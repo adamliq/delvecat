@@ -158,6 +158,9 @@ export interface BuildOptions {
   webUrl?: string;
   /** Publish even if much smaller than the current catalog. */
   replaceSmaller?: boolean;
+  /** Refresh the stacks imported from this index (other stacks send their catalogs
+   * there) with their newest copy, from the same host only. */
+  importIndex?: string;
 }
 
 export interface BuildStatus {
@@ -215,6 +218,7 @@ export function buildSearch(o: BuildOptions): string {
   if (o.instanceName.trim()) args.push(`instancename=${splQuote(o.instanceName.trim())}`);
   if (o.webUrl) args.push(`weburl=${splQuote(o.webUrl)}`);
   if (o.replaceSmaller) args.push("replacesmaller=true");
+  if (o.importIndex && /^[A-Za-z0-9_][A-Za-z0-9_-]*$/.test(o.importIndex.trim())) args.push(`importindex=${o.importIndex.trim()}`);
   return `| delvecatbuild ${args.join(" ")}`;
 }
 

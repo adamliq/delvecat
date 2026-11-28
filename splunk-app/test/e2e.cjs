@@ -581,6 +581,115 @@ const sections = {
     fs.rmSync(dir, { recursive: true, force: true });
   },
 
+  async exchange() {
+    // Catalogs through an index: this stack sends (| delvecatexport, | delvecatbuild send=true)
+    // with | collect; a second stack is simulated by relaying a catalog imported here under
+    // another host name, removing it, and importing it back from the index.
+    const IDX = 'delvecat_exchange';
+    const made = await rest('POST', '/services/data/indexes', 'admin', { name: IDX });
+    check('setup: the exchange index', made.status === 201 || made.status === 409, `HTTP ${made.status}`);
+    const collect = async (spl) => ((await oneshot(spl)).results || []);
+    const manifests = async (where) => ((await oneshot(`search index=${IDX} delvecat_kind=manifest ${where} | stats count`)).results || [])[0]?.count;
+    const arrived = async (gen) => { for (let i = 0; i < 30; i++) { if (await manifests(`delvecat_generation="${gen}"`) === '1') return true; await sleep(2000); } return false; };
+    const sentRows = await collect(`| delvecatexport | collect index=${IDX}`);
+    const own = sentRows[0] || {};
+    check('| delvecatexport | collect sends this stack\'s catalog: a manifest and its parts',
+      own.delvecat_kind === 'manifest' && sentRows.length >= 2 && sentRows.slice(1).every((r) => r.delvecat_kind === 'part' && (r.delvecat_data || '').length <= 65536)
+      && await arrived(own.delvecat_generation), `${sentRows.length} rows`);
+    const built = await collect(`| delvecatbuild replacesmaller=true send=true | collect index=${IDX}`);
+    check('| delvecatbuild send=true builds, publishes and sends', built[0]?.delvecat_kind === 'manifest' && await arrived(built[0].delvecat_generation),
+      `${built.length} rows`);
+
+    // A second stack: the recorded fixtures as instance idx-e2e, imported here as a file, then
+    // sent on as if from host e2e-stack-b, and removed.
+    const fs = require('fs');
+    const path = require('path');
+    const { execSync } = require('child_process');
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'delvecat-e2e-'));
+    const file = path.join(dir, 'b.json');
+    execSync(`uv run delvecat-ingest build --fixtures tests/fixtures/splunk-9.4-dev --instance idx-e2e --instance-name "Stack B e2e" --out ${file}`,
+      { cwd: path.join(__dirname, '../../ingestion'), stdio: 'ignore' });
+    const transfer = (body, user = 'publisher') => fetch(`${MGMT}/services/delvecat/transfer?output_mode=json`, {
+      method: 'POST',
+      headers: { Authorization: 'Basic ' + Buffer.from(`${user}:${USERS[user]}`).toString('base64'), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }));
+    await transfer({ source: 'file', data: fs.readFileSync(file).toString('base64'), filename: 'b.json', mode: 'combine' });
+    const relay = async (host) => (await collect(`| delvecatexport instances="idx-e2e" | collect index=${IDX} host="${host}"`))[0] || {};
+    const b1 = await relay('e2e-stack-b');
+    check('a stack imported here can be relayed (instances=)', b1.delvecat_kind === 'manifest' && await arrived(b1.delvecat_generation));
+    const removed = await transfer({ action: 'remove', instance: 'idx-e2e' });
+    check('setup: the second stack is not in this catalog any more', removed.status === 200 && !((await pointer())?.instances || []).includes('idx-e2e'));
+
+    const pub = await session('publisher');
+    const lookUp = async () => {
+      // Reloaded: builds ran meanwhile (here, by REST), and the states depend on the catalog.
+      await pub.page.goto(app('#/build'));
+      await pub.page.reload();
+      await pub.page.waitForSelector('.transfer', { timeout: 60000 });
+      await sleep(1000);
+      await pub.page.click('.transfer button[role=tab]:has-text("From an index")');
+      await pub.page.click('.transfer button:has-text("Look for catalogs")');
+      await pub.page.waitForSelector('.transfer table.offers, .transfer .muted:has-text("No catalog")', { timeout: 60000 }).catch(() => {});
+      return pub.page.locator('.transfer table.offers tbody tr');
+    };
+    const rowText = async (rows) => (await rows.allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+    let rows = await lookUp();
+    let texts = await rowText(rows);
+    const bRow = texts.findIndex((t) => t.includes('Stack B e2e') && t.includes('e2e-stack-b'));
+    check('From an index lists what stacks sent, with the host and the state', bRow >= 0 && texts[bRow].includes('Not imported yet')
+      && texts.some((t) => t.includes('Sent from this stack')), texts.join(' | ').slice(0, 300));
+    if (bRow >= 0) {
+      await rows.nth(bRow).locator('button:has-text("Import")').click();
+      await pub.page.waitForSelector('.transfer [role=status], .transfer [role=alert]', { timeout: 300000 });
+    }
+    const t = (await pub.page.locator('.transfer').innerText()).replace(/\s+/g, ' ');
+    check('import from the index: combined, and the sending host recorded',
+      ((await pointer())?.instances || []).includes('idx-e2e') && /from index delvecat_exchange, sent by e2e-stack-b/.test(t), t.slice(0, 200));
+
+    // The same copy sent again from another host: listed as that host's, imported only when named.
+    await collect(`search index=${IDX} delvecat_generation="${b1.delvecat_generation}" | collect index=${IDX} host="e2e-echo"`);
+    let echoed = null;
+    for (let i = 0; i < 30 && !echoed; i++) {
+      const list = await transfer({ source: 'index', index: IDX, action: 'list' });
+      echoed = (list.json?.offers || []).find((o) => o.host === 'e2e-echo' && o.generation === b1.delvecat_generation && o.importable) || null;
+      if (!echoed) await sleep(2000);
+    }
+    const unnamed = await transfer({ source: 'index', index: IDX, generation: b1.delvecat_generation, mode: 'combine' });
+    rows = await lookUp();
+    texts = await rowText(rows);
+    check('the same copy sent again from another host is listed apart, and importing it means naming the host',
+      !!echoed && unnamed.status === 400 && /several hosts/.test(unnamed.json?.error || '')
+      && texts.some((r) => r.includes('e2e-echo') && r.includes('sent again by another host') && r.includes('came from e2e-stack-b')),
+      `${unnamed.status} ${JSON.stringify(unnamed.json).slice(0, 120)} | ${texts.join(' | ').slice(0, 300)}`);
+
+    // A newer copy from the same host is taken by a build with importindex; one from another host is not.
+    const b2 = await relay('e2e-stack-b');
+    await arrived(b2.delvecat_generation);
+    let doc = ((await oneshot(`| delvecatbuild replacesmaller=true importindex=${IDX}`)).results || [])[0];
+    rows = await lookUp();
+    texts = await rowText(rows);
+    check('a build with importindex takes the newer copy from the same host',
+      doc?.status === 'done' && texts.some((t) => t.includes('e2e-stack-b') && t.includes('Imported (this copy)')), texts.join(' | ').slice(0, 300));
+    const rogue = await relay('e2e-intruder');
+    await arrived(rogue.delvecat_generation);
+    await oneshot(`| delvecatbuild replacesmaller=true importindex=${IDX}`);
+    const problems = (await buildDoc())?.problems || [];
+    check('a newer copy from another host is not taken, and the build says so',
+      problems.some((p) => p.connector === 'exchange.refresh' && /e2e-intruder/.test(p.message)), JSON.stringify(problems).slice(0, 200));
+    rows = await lookUp();
+    texts = await rowText(rows);
+    check('...while a person still sees both, and can choose', texts.some((t) => t.includes('e2e-intruder') && t.includes('Newer than the copy imported') && t.includes('came from e2e-stack-b'))
+      && texts.some((t) => t.includes('e2e-stack-b') && t.includes('Imported (this copy)'))
+      && texts.some((t) => t.includes('e2e-echo') && t.includes('Older than the copy imported')), texts.join(' | ').slice(0, 400));
+    const viewer = await transfer({ source: 'index', index: IDX, action: 'list' }, 'viewer');
+    check('only publishers and admins can list or import', viewer.status === 403, `HTTP ${viewer.status}`);
+    check('exchange pages without script errors', pub.errors.length === 0, pub.errors.join('; '));
+    await pub.close();
+    await transfer({ action: 'remove', instance: 'idx-e2e' });
+    await rest('DELETE', `/services/data/indexes/${IDX}`);
+  },
+
   async timelimit() {
     const a = await session('admin');
     const doc = await uiBuild(a.page, {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle } from "../generated/catalog";
-import { bytesToBase64, exportName, gzipBundle, importCatalog, jsonPieces } from "./transfer";
+import { bytesToBase64, exportName, gzipBundle, importCatalog, importedFromOtherHost, isIndexName, jsonPieces, listIndexOffers, offerState, sendSearch, type IndexOffer } from "./transfer";
+import { sentTo } from "../components/SchedulePanel";
+import { buildSearch } from "./splunkBuild";
 
 describe("export and import", () => {
   it("names the file after the instances and the day", () => {
@@ -42,5 +44,70 @@ describe("JSON in pieces", () => {
     expect(jsonPieces(obj, 1000).join("")).toBe(JSON.stringify(obj));
     expect(jsonPieces({}, 10).join("")).toBe("{}");
     expect(jsonPieces({ only: undefined, b: 2 }, 10).join("")).toBe(JSON.stringify({ only: undefined, b: 2 }));
+  });
+});
+
+describe("catalogs through an index", () => {
+  const offer = (o: Partial<IndexOffer> = {}): IndexOffer => ({
+    generation: "x20261120T030000Z-0123456789ab", host: "es-sh", instances: [{ id: "es", name: "ES" }],
+    parts: 3, received: 3, complete: true, importable: true, ...o,
+  });
+  const bundle = (instances: CatalogBundle["instances"]) => ({ instances }) as CatalogBundle;
+
+  it("says how a copy stands against this stack's catalog", () => {
+    const sent = offer({ sentAt: "2026-11-20T03:00:00Z" });
+    expect(offerState(sent, bundle([{ id: "hub" }] as CatalogBundle["instances"]))).toBe("new");
+    expect(offerState(sent, bundle([{ id: "es" }] as CatalogBundle["instances"]))).toBe("own");
+    const imported = (generation: string, sentAt: string, host = "es-sh") =>
+      bundle([{ id: "es", imported: { from: "index", generation, host, sentAt } }] as CatalogBundle["instances"]);
+    expect(offerState(sent, imported(sent.generation, "2026-11-20T03:00:00Z"))).toBe("current");
+    expect(offerState(sent, imported("x20261119T030000Z-ffffffffffff", "2026-11-19T03:00:00Z"))).toBe("newer");
+    expect(offerState(sent, imported("x20261121T030000Z-ffffffffffff", "2026-11-21T03:00:00Z"))).toBe("older");
+    // The copy imported, sent again from another host: not "this copy", and that host is named.
+    const elsewhere = imported(sent.generation, "2026-11-20T03:00:00Z", "rogue-hf");
+    expect(offerState(sent, elsewhere)).toBe("resent");
+    expect(importedFromOtherHost(sent, elsewhere)).toBe("rogue-hf");
+    expect(importedFromOtherHost(sent, imported("x20261119T030000Z-ffffffffffff", "2026-11-19T03:00:00Z"))).toBeUndefined();
+    // Imported from a file: against when it was imported.
+    const fromFile = (at: string) => bundle([{ id: "es", imported: { from: "file es.json.gz", at } }] as CatalogBundle["instances"]);
+    expect(offerState(sent, fromFile("2026-11-19T10:00:00+00:00"))).toBe("newer");
+    expect(offerState(sent, fromFile("2026-11-21T10:00:00+00:00"))).toBe("older");
+    expect(importedFromOtherHost(sent, fromFile("2026-11-19T10:00:00+00:00"))).toBeUndefined();
+    expect(offerState(offer({ importable: false, complete: false, received: 1 }), null)).toBe("incomplete");
+  });
+
+  it("writes the searches that send a catalog, and reads the index back from a schedule", () => {
+    expect(sendSearch("delvecat_exchange")).toBe("| delvecatexport | collect index=delvecat_exchange");
+    const build = "| delvecatbuild parts=\"apps\" searchtimeout=300 redact=none";
+    const scheduled = sendSearch("hub_exchange", build);
+    expect(scheduled).toBe(`${build} send=true | collect index=hub_exchange`);
+    expect(sentTo(scheduled)).toBe("hub_exchange");
+    expect(sentTo(build)).toBeUndefined();
+    expect(isIndexName("delvecat_exchange") && !isIndexName('x" OR index=*') && !isIndexName("")).toBe(true);
+  });
+
+  it("refreshes imported stacks from an index only with a valid index name", () => {
+    const base = { parts: ["apps"], searchTimeout: 300, redact: "none" as const, instance: "", instanceName: "" };
+    expect(buildSearch({ ...base, importIndex: "delvecat_exchange" })).toContain(" importindex=delvecat_exchange");
+    expect(buildSearch({ ...base, importIndex: "bad name" })).not.toContain("importindex");
+  });
+
+  it("lists what other stacks sent, asking the app's endpoint", async () => {
+    let sent: unknown;
+    const offers = await listIndexOffers("delvecat_exchange", async (_u, init) => {
+      sent = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ index: "delvecat_exchange", offers: [offer()] }), { status: 200 });
+    });
+    expect(sent).toEqual({ source: "index", index: "delvecat_exchange", action: "list" });
+    expect(offers.map((o) => o.host)).toEqual(["es-sh"]);
+  });
+
+  it("imports the copy chosen, naming the host that sent it", async () => {
+    let sent: unknown;
+    await importCatalog({ source: "index", index: "delvecat_exchange", generation: offer().generation, host: "es-sh", mode: "combine" }, async (_u, init) => {
+      sent = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ host: "es-sh", before: 1, after: 2 }), { status: 200 });
+    });
+    expect(sent).toEqual({ source: "index", index: "delvecat_exchange", generation: offer().generation, host: "es-sh", mode: "combine" });
   });
 });

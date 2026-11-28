@@ -136,19 +136,13 @@ def import_catalog(
     source: str,
     app: str = "delvecat",
     collection: str = "delvecat_catalog",
+    marker: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Combine or replace, then publish to this stack's app (``local`` is a transport
-    allowed to write the app's collection only)."""
+    allowed to write the app's collection only). ``marker`` adds to what each imported
+    instance records about its import (an index import: the index, host and copy)."""
     check_catalog(imported)
-    # Mark the imported instances, so a build on this stack keeps them (and only them).
-    at = datetime.now(UTC).isoformat(timespec="seconds")
-    imported = {
-        **imported,
-        "instances": [
-            {**i, "imported": {"from": source[:200], "at": at, "by": user}}
-            for i in imported["instances"]
-        ],
-    }
+    imported = mark_imported(imported, source, user, marker)
     try:
         current = read_published(local, app, collection)
     except PublishError as exc:
@@ -165,6 +159,15 @@ def import_catalog(
     summary["generation"] = pointer.get("generation")
     summary["source"] = source
     return summary
+
+
+def mark_imported(
+    bundle: dict[str, Any], source: str, user: str, marker: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Mark the instances as imported, so a build on this stack keeps them (and only them)."""
+    at = datetime.now(UTC).isoformat(timespec="seconds")
+    note = {"from": source[:200], "at": at, "by": user, **(marker or {})}
+    return {**bundle, "instances": [{**i, "imported": note} for i in bundle["instances"]]}
 
 
 def fetch_remote(

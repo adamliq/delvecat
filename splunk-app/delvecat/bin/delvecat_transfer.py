@@ -4,6 +4,9 @@ POST a JSON body:
   {"source": "file", "data": "<base64 of the .json or .json.gz>", "mode": "combine"}
   {"source": "stack", "url": "https://host:8089", "token": "...", "verify": true,
    "mode": "combine"}
+  {"source": "index", "index": "delvecat_exchange", "action": "list"} lists the catalogs
+   other stacks sent there (| delvecatexport | collect); with "generation": "<copy>"
+   and "host": "<the host that sent it>" instead of "action", imports that copy.
 {"action": "remove", "instance": "<id>"} publishes the catalog without an imported
 instance.
 mode "combine" keeps this stack's instances and takes the imported ones (an instance in
@@ -24,6 +27,7 @@ from delvecat_connectivity import ALLOWED_ROLES, _reply, _roles  # noqa: E402
 from splunk.persistconn.application import PersistentServerConnectionApplication  # noqa: E402
 
 from delvecat_ingest.connectivity import parse_target  # noqa: E402
+from delvecat_ingest.exchange import DEFAULT_INDEX, check_index, import_offer, offers  # noqa: E402
 from delvecat_ingest.publish import data_path  # noqa: E402
 from delvecat_ingest.transfer import (  # noqa: E402
     TransferError,
@@ -82,6 +86,10 @@ class TransferHandler(PersistentServerConnectionApplication):
             return _reply(400, {"error": "The body must be JSON."})
         local = _local(rest_uri, session.get("authtoken", ""))
         try:
+            if body.get("source") == "index" and body.get("action") == "list":
+                # What other stacks sent to the index (read-only, with your session).
+                index = check_index(str(body.get("index") or DEFAULT_INDEX))
+                return _reply(200, {"index": index, "offers": offers(local, index)})
             try:
                 status = local.get(data_path(APP, COLLECTION) + "/build")
             except EndpointNotFound:
@@ -102,6 +110,21 @@ class TransferHandler(PersistentServerConnectionApplication):
                     ),
                 )
             source = body.get("source")
+            if source == "index":
+                sender = body.get("host")
+                return _reply(
+                    200,
+                    import_offer(
+                        local,
+                        check_index(str(body.get("index") or DEFAULT_INDEX)),
+                        str(body.get("generation") or ""),
+                        session.get("user") or "",
+                        str(body.get("mode") or "combine"),
+                        APP,
+                        COLLECTION,
+                        host=sender if isinstance(sender, str) else None,
+                    ),
+                )
             if source == "file":
                 bundle = parse_catalog(decode_upload(str(body.get("data") or "")))
                 origin = "file " + str(body.get("filename") or "")[:120]
@@ -118,7 +141,7 @@ class TransferHandler(PersistentServerConnectionApplication):
                 bundle = fetch_remote(remote, APP, COLLECTION)
                 origin = "stack " + str(target)
             else:
-                return _reply(400, {"error": "source must be file or stack."})
+                return _reply(400, {"error": "source must be file, stack or index."})
             summary = import_catalog(
                 local,
                 bundle,

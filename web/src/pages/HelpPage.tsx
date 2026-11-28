@@ -119,7 +119,7 @@ const SECTIONS: Section[] = [
   {
     id: "transfer",
     title: "Moving a catalog between stacks",
-    keywords: "export import download upload combine replace es enterprise security ad hoc search head another stack",
+    keywords: "export import download upload combine replace es enterprise security ad hoc search head another stack index collect forwarding delvecatexport",
     body: (
       <>
         <p>
@@ -132,6 +132,7 @@ const SECTIONS: Section[] = [
           <li><strong>Combine</strong> keeps this stack&apos;s catalog and adds the other one, e.g. the ES search head&apos;s objects on the ad hoc search head. Importing the same stack again replaces its earlier copy.</li>
           <li><strong>Replace</strong> publishes the imported catalog alone.</li>
           <li>A build here keeps imported stacks and replaces only this stack&apos;s own part; import again to refresh them. The Build page lists them, flags any not refreshed for over a week, and can remove one.</li>
+          <li><strong>From an index</strong>: other stacks send their catalog into an index their forwarding carries here (<code>| delvecatexport | collect index=delvecat_exchange</code>, or <em>Then send</em> in their schedule); <em>Look for catalogs</em> lists the newest complete copy of each from each host, and <em>Import</em> takes one and records that host. With <em>Refresh stacks imported from index</em> (Options), every build takes newer copies of them, from that host only. No token is needed or stored; a host name is what the sender says, so let only the stacks meant to send forward here.</li>
           <li>With several stacks, Health and Findings filter by stack, Insights groups by stack, and each object page shows its stack.</li>
         </ul>
       </>

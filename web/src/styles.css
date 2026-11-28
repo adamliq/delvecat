@@ -896,3 +896,9 @@ main.content:focus { outline: none; }
 /* Build now in the Current catalog card. */
 .card > .actions { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 12px 0 20px; }
 .palette-empty { margin: 8px 4px; }
+/* Export and import: From an index; Schedule: then send. */
+.index-look { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.index-look input { flex: 1 1 220px; min-width: 0; width: auto; }
+.transfer .offers th, .transfer .offers td { font-size: 0.9rem; vertical-align: top; text-align: left; }
+.schedule-send { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.schedule-send input[type="text"] { width: 16em; max-width: 100%; }

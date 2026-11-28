@@ -246,12 +246,28 @@ export interface Instance {
   version?: string;
   webUrl?: string;
   /**
-   * Set when this instance came into the catalog by Import (from a file or another stack): a build on this stack keeps it.
+   * Set when this instance came into the catalog by Import (from a file, another stack or an index): a build on this stack keeps it.
    */
   imported?: {
     from?: string;
     at?: string;
     by?: string;
+    /**
+     * Imported from this index (a catalog another stack sent): builds with importindex refresh it from there.
+     */
+    index?: string;
+    /**
+     * The host that sent it (index imports): refreshes take copies from this host only.
+     */
+    host?: string;
+    /**
+     * Which sent copy was imported (index imports).
+     */
+    generation?: string;
+    /**
+     * When that copy was sent (index imports).
+     */
+    sentAt?: string;
   };
   roles?: string[];
   /**

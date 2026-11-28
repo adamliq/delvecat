@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useCatalogState } from "../lib/CatalogContext";
 import { PartsPicker } from "../components/PartsPicker";
 import { TransferPanel } from "../components/TransferPanel";
+import { DEFAULT_EXCHANGE_INDEX, isIndexName } from "../lib/transfer";
 import { SchedulePanel } from "../components/SchedulePanel";
 import { CoverageReport } from "../components/CoverageReport";
 import {
@@ -108,6 +109,7 @@ export function BuildPage() {
       searchTimeout: status?.options?.searchTimeout ?? o.searchTimeout,
       fieldIndexes: status?.options?.fieldIndexes ?? o.fieldIndexes,
       redact: (status?.options?.redact as BuildOptions["redact"]) ?? o.redact,
+      importIndex: status?.options?.importIndex ?? o.importIndex,
       instance: status?.instance ?? fromCatalog?.id ?? "",
       instanceName: fromCatalog?.name && fromCatalog.name !== fromCatalog.id ? fromCatalog.name : "",
     }));
@@ -297,6 +299,21 @@ export function BuildPage() {
             <span className="muted">
               (a search running longer is cancelled and its part reported as timed out; 0 for no limit)
             </span>
+          </label>
+          <label>
+            Refresh stacks imported from index{" "}
+            <input
+              value={opts.importIndex ?? ""}
+              placeholder="none"
+              list="delvecat-exchange-index"
+              onChange={(e) => setOpts({ ...opts, importIndex: e.target.value.trim() })}
+              disabled={running}
+              aria-invalid={!!opts.importIndex && !isIndexName(opts.importIndex)}
+            />{" "}
+            <span className="muted">
+              stacks imported from that index (Export and import, From an index) take their newest copy, sent by the same host
+            </span>
+            <datalist id="delvecat-exchange-index"><option value={DEFAULT_EXCHANGE_INDEX} /></datalist>
           </label>
           <label>
             Redaction{" "}

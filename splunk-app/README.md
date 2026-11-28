@@ -263,6 +263,10 @@ one. The same from a search:
   keepimported=false` builds this stack alone). The Build page lists imported stacks
   with where they came from and when, flags any not refreshed for over 7 days, and
   *Remove* publishes the catalog without one.
+- **Catalogs from other stacks through an index**: other stacks send their catalog
+  into an index their forwarding carries here, and this stack imports it from there
+  (*Import*, *From an index*), on a schedule if wanted, with no token anywhere. See
+  [Catalogs from other stacks through an index](#catalogs-from-other-stacks-through-an-index).
 - **Several stacks in one catalog**: Home has a card per stack (objects, findings,
   built here or imported, when and by whom); Health and Findings filter by stack
   (Health's tiles, at-risk and cleanup follow the filter); Insights groups by stack;
@@ -321,6 +325,50 @@ one. The same from a search:
   browser; *Copy link* shares a query. The database is built once per catalog and
   reused when you come back to the page.
 
+## Catalogs from other stacks through an index
+
+Other stacks with the app send their catalog as events into an index that their
+normal forwarding carries to a main stack; the main stack imports it from there. Unlike
+reading another stack directly (which needs its management port and a token each time),
+this needs no inbound access to the other stacks and stores no credential, so it can
+run on a schedule.
+
+1. **The index**: create `delvecat_exchange` (or another name) on the main stack's
+   indexers, and on each sending stack's search head too (`collect` writes only to an
+   index it knows). Keep it short-lived (14 to 30 days: the import looks back 30), and
+   let only `delvecat_publisher` and admins search it: it holds catalog metadata.
+2. **Forwarding**: each sending stack's forwarding must carry that index to the main
+   stack's indexers (for separate stacks, route this index there in its outputs).
+   Search heads that share indexers with the main stack need nothing more.
+3. **Sending** (on each other stack, as a catalog publisher):
+   `| delvecatexport | collect index=delvecat_exchange` sends the published catalog
+   now (`collect` needs the `run_collect` capability, which Splunk's `user` role has
+   unless your stack removed it); *Schedule*, *Then send this stack's catalog to
+   index*, sends it after each scheduled build (`| delvecatbuild ... send=true |
+   collect index=delvecat_exchange`, run like the build as Splunk's system user;
+   between two Splunk 10.4 stacks, one forwarding to the other, the copy was on the
+   main stack 20 s after the scheduled run). Sent: the stack's own part, not the
+   stacks it imported (`instances="a,b"` names others, to relay stacks behind it),
+   compressed, in parts of 64 KB with a manifest, as sourcetype `stash`: not counted
+   against the license. About 120 bytes per object: 10 MB for 89,000 objects, 37 MB
+   for 300,000.
+4. **Importing** (on the main stack): Build, *Export and import*, *Import*, *From an
+   index*, *Look for catalogs* lists the newest complete copy of each stack from each
+   host that sent one, with when it was built and sent; *Import* takes it and records
+   that host. Then *Refresh stacks imported from index* (Options) makes every build,
+   scheduled ones too, take newer copies of those stacks, from the same host only.
+
+Checks: every part must be there and the sha256 must match, or the copy is passed
+over (a copy still arriving waits for the next build); a stack's own catalog is never
+imported over itself; a newer copy of an imported stack sent from another host is not
+taken by builds (the build report says so) but is listed, for a person to judge.
+Copies, and their parts, are told apart by host: the same copy sent again from another
+host is listed as that host's and neither hides nor spoils the first, and an import
+names the host it takes. A host name is whatever the sender says, though: these checks
+keep mistakes apart, they do not stop a forwarder set up to pretend, so let only the
+stacks meant to send forward to the main stack's indexers (forwarder certificates or
+tokens on the receiving port).
+
 ## Publish a catalog
 
 ```sh
@@ -373,7 +421,10 @@ An import reads the other stack the same way and writes only this stack's catalo
 collection, as a build does.
 The one other write is from the Health page, by a publisher or admin who
 accepts or snoozes a finding: one document in the app's own `delvecat_acks`
-collection (or its removal on *Undo*). Nothing outside the app is ever written.
+collection (or its removal on *Undo*). Nothing outside the app is ever written by
+the app. Sending a catalog to another stack through an index is opt-in and done by
+`| collect`, which whoever runs or schedules it adds after `| delvecatexport` or
+`| delvecatbuild send=true` (those only return the events), into the index they name.
 
 Everyone with `delvecat_user` sees the whole catalog: every index, search,
 role and user it describes, including objects their own Splunk permissions
@@ -409,8 +460,13 @@ two builds at once, a publisher who sees less, dry runs, acknowledging findings 
 and Findings), what uses an object and its impact, keyboard use of the menus and
 the Go to dialog, and, when the Splunkbase Version Catalog app is installed (its input
 can stay disabled), Splunkbase versions of the installed apps from test records it
-adds to that app's catalogue and removes again. The header of the
-script lists the users it expects. Last run: Splunk 10.4 and 9.4, all passing.
+adds to that app's catalogue and removes again, and catalogs through an index (in an
+index it creates and deletes again): sending with `| collect`, listing, checking and
+importing a copy, and builds refreshing it from the same host only, with a second
+stack simulated by copies sent under other host names. The header of the script
+lists the users it expects. Last run: Splunk 10.4, all passing (earlier versions on
+9.4 too). Two real stacks, one forwarding to the other, were also tried for the
+index exchange: import, refresh and the scheduled send.
 
 ## Layout
 

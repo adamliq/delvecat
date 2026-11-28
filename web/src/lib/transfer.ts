@@ -138,8 +138,74 @@ async function post(body: unknown, fetchFn: Fetch): Promise<unknown> {
 }
 
 export async function importCatalog(
-  body: { source: "file"; data: string; filename?: string; mode: ImportMode } | { source: "stack"; url: string; token: string; verify: boolean; mode: ImportMode },
+  body:
+    | { source: "file"; data: string; filename?: string; mode: ImportMode }
+    | { source: "stack"; url: string; token: string; verify: boolean; mode: ImportMode }
+    | { source: "index"; index: string; generation: string; host: string; mode: ImportMode },
   fetchFn: Fetch = (u, i) => fetch(u, i),
 ): Promise<ImportSummary> {
   return post(body, fetchFn) as Promise<ImportSummary>;
+}
+
+// --- through an index ---------------------------------------------------------------------
+
+/** The index stacks send their catalogs to, unless told otherwise. */
+export const DEFAULT_EXCHANGE_INDEX = "delvecat_exchange";
+const INDEX_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$/;
+export const isIndexName = (s: string) => INDEX_NAME.test(s);
+
+/** A catalog another stack sent to the index: its newest complete copy from one host. */
+export interface IndexOffer {
+  generation: string;
+  host: string;
+  instances: { id: string; name: string }[];
+  generatedAt?: string;
+  sentAt?: string;
+  objects?: number;
+  relationships?: number;
+  bytes?: number;
+  parts: number;
+  received: number;
+  complete: boolean;
+  importable: boolean;
+  newerIncomplete?: { generation: string; host: string; sentAt?: string; parts: number; received: number };
+}
+
+/** What other stacks sent to ``index`` (read with your own session). */
+export async function listIndexOffers(index: string, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<IndexOffer[]> {
+  const data = (await post({ source: "index", index, action: "list" }, fetchFn)) as { offers?: IndexOffer[] };
+  return data.offers ?? [];
+}
+
+export type OfferState = "own" | "current" | "resent" | "newer" | "older" | "new" | "incomplete";
+
+const time = (iso?: string) => Date.parse(iso ?? "") || 0;
+
+/** How an offer stands against this stack's catalog: sent from here, the copy imported
+ * already (from that host, or sent again from another), a newer or older copy of a stack
+ * imported before (than when the copy imported was sent, or imported, for one from a file
+ * or a stack), a stack not imported yet, or still arriving. */
+export function offerState(offer: IndexOffer, bundle: Pick<CatalogBundle, "instances"> | null): OfferState {
+  if (!offer.importable) return "incomplete";
+  const mine = new Map((bundle?.instances ?? []).map((i) => [i.id, i]));
+  const here = offer.instances.map((i) => mine.get(i.id)).filter((i) => !!i);
+  if (here.some((i) => !i.imported)) return "own";
+  if (!here.length) return "new";
+  if (here.every((i) => i.imported?.generation === offer.generation)) {
+    return here.every((i) => (i.imported?.host ?? "") === offer.host) ? "current" : "resent";
+  }
+  const since = Math.min(...here.map((i) => time(i.imported?.sentAt ?? i.imported?.at)));
+  return time(offer.sentAt) > since ? "newer" : "older";
+}
+
+/** The host the imported copy of this offer's stack came from, when it is not this offer's. */
+export function importedFromOtherHost(offer: IndexOffer, bundle: Pick<CatalogBundle, "instances"> | null): string | undefined {
+  const ids = new Set(offer.instances.map((i) => i.id));
+  const other = (bundle?.instances ?? []).find((i) => ids.has(i.id) && i.imported?.host !== undefined && i.imported.host !== offer.host);
+  return other?.imported?.host;
+}
+
+/** The SPL that sends this stack's catalog: alone, or after each scheduled build. */
+export function sendSearch(index: string, build?: string): string {
+  return build ? `${build} send=true | collect index=${index}` : `| delvecatexport | collect index=${index}`;
 }

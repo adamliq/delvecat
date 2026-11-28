@@ -83,7 +83,10 @@ cd ingestion && uv run delvecat-ingest build --url https://splunk.example.com:80
 
 Splunk Cloud: add `--acs-stack <stack>` (ACS token in `DELVECAT_ACS_TOKEN`).
 Several instances (search heads, indexers, Deployment Server, SOAR, ...): build
-each with its own `--instance` and combine them with `delvecat-ingest merge`.
+each with its own `--instance` and combine them with `delvecat-ingest merge`. In the
+Splunk app, stacks can also send their catalog through an index their forwarding
+carries to a main stack, which imports and refreshes it from there on a schedule,
+with no token stored (see the app's README).
 With the [Splunkbase Version Catalog](https://github.com/adamliq/App_Splunkbase-catalog)
 app installed, a build also reads its catalogue (a KV store collection) and shows, on
 each installed app it lists, the latest Splunkbase release, the Splunk versions it

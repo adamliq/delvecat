@@ -25,6 +25,8 @@ from splunklib.searchcommands import (  # noqa: E402
     validators,
 )
 
+from delvecat_ingest.exchange import export_rows  # noqa: E402
+from delvecat_ingest.exchange import refresh as refresh_from_index  # noqa: E402
 from delvecat_ingest.inapp import PARTS, build_here, resolve_parts  # noqa: E402
 from delvecat_ingest.publish import (  # noqa: E402
     PublishError,
@@ -80,6 +82,13 @@ class DelveCatBuild(GeneratingCommand):
     )
     # Keep instances imported from other stacks (replace only this stack's own part).
     keepimported = Option(require=False, validate=validators.Boolean(), default=True)
+    # Refresh the stacks imported from this index with their newest copy (same host only).
+    importindex = Option(
+        require=False, validate=validators.Match("importindex", r"^[A-Za-z0-9_][A-Za-z0-9_-]*$")
+    )
+    # Return this stack's catalog as events for | collect (to send it to a main stack
+    # through an index) instead of the one-row summary.
+    send = Option(require=False, validate=validators.Boolean(), default=False)
     # Seconds a single search may run before it is cancelled; 0 for no limit.
     searchtimeout = Option(
         require=False, validate=validators.Integer(minimum=0, maximum=86400), default=300
@@ -124,6 +133,8 @@ class DelveCatBuild(GeneratingCommand):
                 "parts": sorted(parts) if parts is not None else None,
                 "searchTimeout": self.searchtimeout,
                 "fieldIndexes": self.fieldindexes or None,
+                "importIndex": self.importindex or None,
+                "send": bool(self.send),
             },
         }
         self._claim(transport, status)
@@ -205,12 +216,24 @@ class DelveCatBuild(GeneratingCommand):
                     f"the current one {before:,}: {why}. Nothing was published. "
                     "Replace it anyway with replacesmaller=true."
                 )
+            refreshed = []
             if imported:
                 progress("adding the instances imported from other stacks")
                 # Only the imported instances of the previous catalog: this stack's own
                 # earlier builds (under another instance id too) are replaced.
                 others = {i["id"] for i in previous["instances"]} - imported
-                bundle, _ = combine(without_instances(previous, others), bundle)
+                kept = without_instances(previous, others)
+                if self.importindex:
+                    progress(f"refreshing the stacks imported from index {self.importindex}")
+                    kept, refreshed = refresh_from_index(
+                        transport, kept, self.importindex, who, sorted(own)[0]
+                    )
+                bundle, _ = combine(kept, bundle)
+            elif self.importindex:
+                _, refreshed = refresh_from_index(
+                    transport, {"instances": []}, self.importindex, who, sorted(own)[0]
+                )
+            bundle["ingestionReport"] = [*bundle.get("ingestionReport", []), *refreshed]
             progress("publishing")
             pointer = publish_bundle(
                 bundle,
@@ -262,6 +285,12 @@ class DelveCatBuild(GeneratingCommand):
                 self._save_own(transport, status)
             self.logger.error("delvecatbuild failed: %s", traceback.format_exc())
             raise
+        if self.send and not self.dryrun:
+            # This stack's own part of what was just published, for | collect.
+            now = time.time()
+            for row in export_rows(bundle):
+                yield {"_time": now, **row}
+            return
         yield {
             "_time": time.time(),
             "status": status["state"],
