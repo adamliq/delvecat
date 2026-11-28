@@ -114,6 +114,13 @@ def unpack(rows):
 def test_sends_only_this_stacks_own_part_in_small_parts(hub, es):
     imported = mark_imported(es, "file es.json.gz", "alice")
     catalog, _ = combine(hub, imported)
+    # This stack's own history stays here (the main stack works out its own).
+    catalog = {
+        **catalog,
+        "changes": {"previousGeneratedAt": "2026-11-19T03:00:00Z", "added": ["a"] * 500},
+        "healthHistory": [{"at": "2026-11-19T03:00:00Z"}],
+        "resolvedFindings": [{"id": "x"}],
+    }
     rows = export_rows(catalog, now=T1, part_chars=4096)
     assert rows[0][KIND] == "manifest" and all(r[KIND] == "part" for r in rows[1:])
     # The same columns in every row, small ones first (search commands keep the first
@@ -128,6 +135,7 @@ def test_sends_only_this_stacks_own_part_in_small_parts(hub, es):
     assert [i["id"] for i in sent["instances"]] == ["hub"]
     assert all(e["instance"] == "hub" for e in sent["entities"])
     assert manifest["objects"] == len(sent["entities"])
+    assert not {"changes", "healthHistory", "resolvedFindings"} & set(sent)
 
 
 def test_names_instances_to_relay_imported_ones(hub, es):

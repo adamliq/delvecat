@@ -8,10 +8,11 @@ reads the index with its own session.
 
 What is sent: the stack's own part of its published catalog (not the stacks it imported
 itself, so two stacks importing each other do not pass catalogs back and forth; or the
-instances named, to relay stacks behind it), as the app publishes it (JSON, gzip,
-base64) in parts of 64 KB, and a manifest: the instances, when the catalog was built
-and sent, how many parts, the sha256 of the compressed catalog and its sizes. As
-sourcetype stash (``collect``'s default) it is not counted against the license.
+instances named, to relay stacks behind it), without this stack's own history (changes
+since its last build, health trend), as the app publishes it (JSON, gzip, base64) in
+parts of 64 KB, and a manifest: the instances, when the catalog was built and sent, how
+many parts, the sha256 of the compressed catalog and its sizes. As sourcetype stash
+(``collect``'s default) it is not counted against the license.
 
 What is imported: the newest complete copy of each stack (every part there, the sha256
 matching); a newer copy still arriving, or with parts lost, is passed over, and parts a
@@ -57,6 +58,7 @@ PART_CHARS = 65536  # events this size pass every forwarding tier and parser unc
 DEFAULT_INDEX = "delvecat_exchange"
 LOOK_BACK = "-30d"  # how far back to look for copies (keep the index shorter than this)
 INDEX_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$")
+OWN_HISTORY = ("changes", "healthHistory", "resolvedFindings")  # not sent: see export_rows
 GENERATION = re.compile(r"^x\d{8}T\d{6}Z-[0-9a-f]{12}$")
 
 
@@ -99,8 +101,12 @@ def export_rows(
             "name the instances to send."
         )
     part = without_instances(bundle, every - chosen)
-    # What this stack noted about its own imports is its business, not the receiver's.
+    # What this stack noted about its own imports is its business, not the receiver's, and
+    # so is its own history (the changes since its last build, its health trend): the main
+    # stack works those out for itself, and the changes alone can be as big as the rest.
     part["instances"] = [{k: v for k, v in i.items() if k != "imported"} for i in part["instances"]]
+    for own_history in OWN_HISTORY:
+        part.pop(own_history, None)
     check_catalog(part)
     pieces, sha, size = encode(part, part_chars)
     when = (now or datetime.now(UTC)).astimezone(UTC)
