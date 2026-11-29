@@ -22,13 +22,76 @@
    },
    "phases": [
     {
-     "name": "Triage"
+     "id": "ph2",
+     "name": "Contain",
+     "order": 2,
+     "tasks": [
+      {
+       "id": "t3",
+       "name": "Block sender",
+       "owner": "jlee",
+       "notes": [
+        {
+         "content": "case note never-store-note"
+        }
+       ],
+       "suggestions": {
+        "playbooks": [
+         {
+          "name": "block_email_sender"
+         }
+        ],
+        "actions": [
+         {
+          "name": "block sender - Exchange"
+         }
+        ],
+        "searches": []
+       }
+      }
+     ]
     },
     {
-     "name": "Contain"
+     "id": "ph1",
+     "name": "Triage",
+     "order": 1,
+     "tasks": [
+      {
+       "id": "t1",
+       "name": "Check reach",
+       "suggestions": {
+        "searches": [
+         {
+          "name": "Errors Anywhere",
+          "spl": "index=web error"
+         }
+        ],
+        "playbooks": [],
+        "actions": []
+       }
+      },
+      {
+       "id": "t2",
+       "name": "Enrich",
+       "ai_summary": "never-store-summary",
+       "suggestions": {
+        "playbooks": [
+         {
+          "name": "block_email_sender"
+         },
+         {
+          "name": "suspicious_email_domain_enrichment"
+         }
+        ]
+       }
+      }
+     ]
     },
     {
-     "name": "Recover"
+     "id": "ph3",
+     "name": "Recover",
+     "order": 3,
+     "tasks": []
     }
    ]
   },
@@ -49,6 +112,13 @@
    "used": false,
    "origin": null,
    "phases": []
+  },
+  {
+   "id": "rp-003",
+   "name": "Insider threat",
+   "creator": "admin",
+   "update_time": 1793000000,
+   "template_status": "published"
   }
  ]
 }

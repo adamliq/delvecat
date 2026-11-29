@@ -12,11 +12,11 @@ from __future__ import annotations
 
 import re
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from ..model import ExtractResult, edge
 from ..splunk_rest import as_bool, iter_entries
-from ..transport import EndpointNotFound
+from ..transport import EndpointForbidden, EndpointNotFound
 from .splunk import run_extractors
 from .splunk.common import NS, Ctx, acl, add_global, content, epoch_to_iso, ref, split_list
 
@@ -444,8 +444,38 @@ RESPONSE_PLAN_FIELDS = (
 _PLAN_PAGE = 100
 
 
+def _plan_suggestions(phases: Any) -> dict[str, Any]:
+    """What a plan's phases hold: their names, how many tasks, and the SOAR playbooks,
+    saved searches and SOAR actions its tasks suggest. Never a task's notes, files, owner
+    or summary (those are case work)."""
+    names: list[str] = []
+    tasks = 0
+    found: dict[str, list[str]] = {"playbooks": [], "searches": [], "actions": []}
+    for phase in sorted(
+        (x for x in phases if isinstance(x, dict)) if isinstance(phases, list) else [],
+        key=lambda x: x.get("order") if isinstance(x.get("order"), (int, float)) else 0,
+    ):
+        if phase.get("name"):
+            names.append(str(phase["name"]))
+        for task in phase.get("tasks") or []:
+            if not isinstance(task, dict):
+                continue
+            tasks += 1
+            sug = task.get("suggestions") if isinstance(task.get("suggestions"), dict) else {}
+            for key in found:
+                for x in sug.get(key) or []:
+                    name = x.get("name") if isinstance(x, dict) else None
+                    if name and str(name) not in found[key]:
+                        found[key].append(str(name))
+    return {"phaseNames": names, "tasks": tasks, **found}
+
+
+_PLAN_DETAILS = 500  # plans whose phases are fetched one by one when the list lacks them
+
+
 def extract_response_plans(ctx: Ctx, out: ExtractResult) -> int:
-    """ES 8 response plans (formerly response templates): the organisation's plans."""
+    """ES 8 response plans (formerly response templates): the organisation's plans, with
+    their phases and the playbooks, saved searches and actions their tasks suggest."""
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
     for page in range(100):  # skip / limit pages; one that brings nothing new ends it
@@ -458,14 +488,27 @@ def extract_response_plans(ctx: Ctx, out: ExtractResult) -> int:
         if len(batch) < _PLAN_PAGE or not new:
             break
     n = 0
+    details = 0
     for item in items:
         name = item.get("name") or item.get("_key") or item.get("id")
         if not name:
             continue
+        plan_id = item.get("id") or item.get("_key")
+        if "phases" not in item and plan_id and details < _PLAN_DETAILS:
+            details += 1
+            try:  # the list may leave the phases out: the plan itself has them
+                one = ctx.transport.get(
+                    f"{MC}/public/v2/responseplans/{quote(str(plan_id), safe='')}"
+                )
+                if isinstance(one, dict):
+                    item = {**one, **{k: v for k, v in item.items() if v is not None}}
+            except (EndpointNotFound, EndpointForbidden):
+                pass
         origin = item.get("origin") if isinstance(item.get("origin"), dict) else {}
         phases = item.get("phases")
+        sug = _plan_suggestions(phases)
         active = item.get("active")
-        add_global(
+        ent = add_global(
             ctx,
             out,
             "responseTemplate",
@@ -475,11 +518,14 @@ def extract_response_plans(ctx: Ctx, out: ExtractResult) -> int:
             updatedAt=_iso(item.get("update_time")),
             disabled=(not as_bool(active)) if active is not None else False,
             properties={
-                "planId": item.get("id") or item.get("_key") or None,
+                "planId": plan_id or None,
                 "version": item.get("version"),
                 "isDefault": as_bool(item["is_default"]) if "is_default" in item else None,
                 "used": as_bool(item["used"]) if "used" in item else None,
                 "phases": len(phases) if isinstance(phases, list) else None,
+                "phaseNames": sug["phaseNames"] or None,
+                "tasks": sug["tasks"] if isinstance(phases, list) else None,
+                "soarActions": sug["actions"] or None,
                 "fromPlan": origin.get("name") or None,
                 "fromPlanVersion": origin.get("version"),
                 "creator": item.get("creator") or None,
@@ -489,6 +535,50 @@ def extract_response_plans(ctx: Ctx, out: ExtractResult) -> int:
                 "templateId": item.get("template_id") or None,
             },
         )
+        for pb in sug["playbooks"]:
+            out.refs.append(ref(ent["id"], "soarPlaybook", pb, "uses"))
+        for search in sug["searches"]:
+            out.refs.append(ref(ent["id"], "savedSearch", search, "uses"))
+        n += 1
+    return n
+
+
+def extract_splunk_response_plans(ctx: Ctx, out: ExtractResult) -> int:
+    """The response plans Splunk publishes for ES (its library, from Splunk Cloud
+    Services): name, versions and when the latest was published. A plan of the
+    organisation made from one is linked to it."""
+    body = ctx.transport.get(f"{MC}/public/v2/responseplans/splunk-owned")
+    manifests = body.get("response_templates") if isinstance(body, dict) else body
+    own = {e["name"]: e for e in out.entities if e["type"] == "responseTemplate"}
+    n = 0
+    for m in manifests if isinstance(manifests, list) else []:
+        if not isinstance(m, dict) or not m.get("name"):
+            continue
+        versions = [v for v in m.get("versions") or [] if isinstance(v, dict)]
+        latest = max(
+            versions,
+            key=lambda v: v.get("version") if isinstance(v.get("version"), (int, float)) else 0,
+            default={},
+        )
+        name = str(m["name"])
+        # An organisation's plan may keep the name of the Splunk plan it was made from.
+        entity_name = f"{name} (Splunk)" if name in own else name
+        ent = add_global(
+            ctx,
+            out,
+            "responseTemplate",
+            entity_name,
+            product=PRODUCT,
+            updatedAt=_iso(latest.get("update_time")),
+            properties={
+                "splunkOwned": True,
+                "latestVersion": latest.get("version"),
+                "versions": len(versions),
+            },
+        )
+        for plan in own.values():
+            if plan["properties"].get("fromPlan") == name:
+                out.edges.append(edge(plan["id"], ent["id"], "uses"))
         n += 1
     return n
 
@@ -514,6 +604,7 @@ EXTRACTORS = {
     "queues": extract_queues,
     "soarApps": extract_soar_apps,
     "responsePlans": extract_response_plans,
+    "splunkResponsePlans": extract_splunk_response_plans,
 }
 
 

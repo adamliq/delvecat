@@ -1,0 +1,31 @@
+{
+ "response_templates": [
+  {
+   "name": "splunk_insider_threat",
+   "versions": [
+    {
+     "version": 1,
+     "update_time": 1690743671.08
+    },
+    {
+     "version": 2,
+     "update_time": 1790743671.08
+    }
+   ],
+   "link": "https://example.com/x"
+  },
+  {
+   "name": "Phishing response",
+   "versions": [
+    {
+     "version": 1,
+     "update_time": 1690743671
+    }
+   ]
+  },
+  {
+   "name": "splunk_threat_investigation",
+   "versions": []
+  }
+ ]
+}

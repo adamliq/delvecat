@@ -1,0 +1,30 @@
+{
+ "id": "rp-003",
+ "name": "Insider threat",
+ "version": 2,
+ "active": true,
+ "used": false,
+ "origin": {
+  "id": "x",
+  "name": "splunk_insider_threat",
+  "version": 1
+ },
+ "phases": [
+  {
+   "name": "Investigate",
+   "order": 1,
+   "tasks": [
+    {
+     "name": "Review access",
+     "suggestions": {
+      "searches": [
+       {
+        "name": "Errors Anywhere"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

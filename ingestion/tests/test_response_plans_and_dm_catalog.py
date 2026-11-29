@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from delvecat_ingest.inapp import build_here
@@ -34,6 +35,35 @@ def test_response_plans():
     assert draft["disabled"] is True and draft["properties"]["phases"] == 0  # not active
 
 
+def test_response_plan_phases_and_what_their_tasks_suggest():
+    bundle, by_id, edges = _build()
+    plan = by_id["acme:responseTemplate:Phishing response"]
+    p = plan["properties"]
+    assert p["phaseNames"] == ["Triage", "Contain", "Recover"] and p["tasks"] == 3  # by order
+    assert p["soarActions"] == ["block sender - Exchange"]
+    errors = next(e["id"] for e in bundle["entities"] if e["name"] == "Errors Anywhere")
+    assert (plan["id"], errors, "uses") in edges  # a saved search a task suggests
+    # Playbooks are referenced by name (linked when the catalog holds the SOAR instance).
+    text = json.dumps(bundle)
+    assert "never-store-note" not in text and "never-store-summary" not in text
+    # A plan the list gives without its phases: read on its own.
+    insider = by_id["acme:responseTemplate:Insider threat"]["properties"]
+    assert (insider["phaseNames"], insider["version"]) == (["Investigate"], 2)
+    assert (by_id["acme:responseTemplate:Insider threat"]["id"], errors, "uses") in edges
+
+
+def test_splunk_owned_response_plans():
+    _, by_id, edges = _build()
+    lib = by_id["acme:responseTemplate:splunk_insider_threat"]
+    assert lib["properties"] == {"splunkOwned": True, "latestVersion": 2, "versions": 2}
+    assert lib["updatedAt"].startswith("2026-")
+    # A plan of the organisation made from it is linked to it.
+    assert ("acme:responseTemplate:Insider threat", lib["id"], "uses") in edges
+    # Same name as one of the organisation's plans: kept apart.
+    assert by_id["acme:responseTemplate:Phishing response (Splunk)"]["properties"]["splunkOwned"]
+    assert not by_id["acme:responseTemplate:Phishing response"]["properties"].get("splunkOwned")
+
+
 class _Pages:
     """Answers response plans 100 at a time by skip/limit, as ES does."""
 
@@ -44,7 +74,7 @@ class _Pages:
         self.calls.append(dict(params or {}))
         skip, limit = params["skip"], params["limit"]
         n = range(skip, min(skip + limit, self.total))
-        return {"items": [{"id": f"rp-{i}", "name": f"Plan {i}"} for i in n]}
+        return {"items": [{"id": f"rp-{i}", "name": f"Plan {i}", "phases": []} for i in n]}
 
 
 def test_response_plans_read_page_by_page():

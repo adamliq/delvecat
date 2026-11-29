@@ -117,8 +117,11 @@ one. The same from a search:
   the detections they mute; ended ones and ones hiding a whole detection are
   flagged), and on ES 8 finding aggregation and suppression rules, automation
   rules, queues (with the roles that may read or change them, whether active, their
-  priority and auto-assignment rules), the SOAR apps configured for ES and response
-  plans (version, phases, whether active or used, the plan each was made from). Read
+  priority and auto-assignment rules), the SOAR apps configured for ES, response
+  plans (version, phases, whether active or used, the plan each was made from, and
+  the SOAR playbooks, saved searches and SOAR actions their tasks suggest, linked to
+  those objects; never a task's notes, files or summaries) and the response plans
+  Splunk publishes for ES (each organisation plan linked to the one it came from). Read
   as the ES 8.7 API reference documents them, falling back on earlier ES 8 releases.
   SQL: "Detections muted, grouped or automated in ES".
 - **Data Management catalog (Splunk Cloud)**: the objects the Data Management
