@@ -25,7 +25,8 @@ export const FUNCTIONS = new Set(
   ).split(" "),
 );
 
-const TOKEN = /(--[^\n]*|\/\*[\s\S]*?\*\/)|('(?:[^']|'')*'?)|("(?:[^"]|"")*"?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_][A-Za-z0-9_]*)|(\s+)|([^\sA-Za-z0-9_'"]+)/g;
+// Punctuation stops where a comment starts ("--" or "/*"), wherever that is.
+const TOKEN = /(--[^\n]*|\/\*[\s\S]*?\*\/)|('(?:[^']|'')*'?)|("(?:[^"]|"")*"?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_][A-Za-z0-9_]*)|(\s+)|((?:(?!--|\/\*)[^\sA-Za-z0-9_'"])+)/g;
 
 /** Split SQL into highlightable tokens (every character belongs to one token). */
 export function tokenize(sql: string, tables: Table[] = []): Token[] {

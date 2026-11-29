@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chartSpec } from "../components/SqlChart";
+import { chartSpec, lineScale } from "../components/SqlChart";
 import type { Table } from "./sql";
 import { EXAMPLES } from "./sql";
 import { explainError, formatSql, jsonPaths, suggestions, tokenize, wordAt } from "./sqlEditor";
@@ -40,6 +40,17 @@ describe("editor helpers", () => {
       for (const c of x.sql.match(/--[^\n]*/g) ?? []) expect(f, x.title).toContain(`${c}\n`);
       expect(formatSql(f), x.title).toBe(f); // formatting again changes nothing
     }
+  });
+  it("starts a comment right after punctuation", () => {
+    const kinds = (sql: string) => tokenize(sql, tables).map((t) => [t.kind, t.text]);
+    expect(kinds("id,--the object")).toEqual([["column", "id"], ["punct", ","], ["comment", "--the object"]]);
+    expect(kinds("(*)/* a */")).toEqual([["punct", "(*)"], ["comment", "/* a */"]]);
+    expect(kinds("x =-1")).toEqual([["text", "x"], ["text", " "], ["punct", "=-"], ["number", "1"]]);
+    expect(formatSql("SELECT id,--the object\n  name\nFROM entities"))
+      .toBe("SELECT id,--the object\nname\nFROM entities;");
+    const f = formatSql("SELECT count(*)--how many\n , type\nFROM entities");
+    expect(f).toBe("SELECT count(*)--how many\n, type\nFROM entities;");
+    expect(formatSql(f)).toBe(f);
   });
   it("suggests tables after FROM and the query's columns first", () => {
     expect(suggestions("SELECT * FROM ed", 16, tables).map((s) => s.text)).toEqual(["edges"]);
@@ -87,6 +98,11 @@ describe("chart detection", () => {
     expect(line?.points.map((p) => p.label)).toEqual(["2026-11-01", "2026-11-02", "2026-11-03"]);
     expect(chartSpec(["a", "b"], [["x", "y"], ["z", "w"]])).toBeUndefined();
     expect(chartSpec(["a", "n"], [["x", 1]])).toBeUndefined();
+  });
+  it("scales a line from 0, or from below its lowest value with a zero line", () => {
+    expect(lineScale([1, 7, 3])).toEqual({ min: 0, max: 10, ticks: [0, 5, 10] });
+    expect(lineScale([-30, 7, 3])).toEqual({ min: -50, max: 10, ticks: [-50, 0, 10] });
+    expect(lineScale([-3, -1])).toEqual({ min: -5, max: 1, ticks: [-5, 0, 1] });
   });
 });
 

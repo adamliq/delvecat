@@ -49,6 +49,16 @@ function niceMax(v: number): number {
   return [1, 2, 2.5, 5, 10].map((m) => m * p).find((m) => m >= v)!;
 }
 
+/** The line chart's value range and its ticks: from 0, or from below the lowest value when
+ * some are negative (then with a tick at 0, the zero line), to a round number above the highest. */
+export function lineScale(values: number[]): { min: number; max: number; ticks: number[] } {
+  const low = Math.min(0, ...values);
+  const max = niceMax(Math.max(...values, 0));
+  if (low >= 0) return { min: 0, max, ticks: [0, max / 2, max] };
+  const min = -niceMax(-low);
+  return { min, max, ticks: [min, 0, max] };
+}
+
 /** The point hovered, if it is still one of the chart's: a new spec (a new query, or every key
  * typed in the results filter) may have fewer points. */
 export function hoveredPoint(spec: ChartSpec, hover: number | null): ChartSpec["points"][number] | undefined {
@@ -124,12 +134,11 @@ function Line({ spec, hover, setHover }: { spec: ChartSpec; hover: number | null
   const pad = { l: 56, r: 16, t: 12, b: 28 };
   const plotW = width - pad.l - pad.r;
   const plotH = height - pad.t - pad.b;
-  const max = niceMax(Math.max(...spec.points.map((p) => p.value), 0));
+  const { min, max, ticks } = lineScale(spec.points.map((p) => p.value));
   const n = spec.points.length;
   const x = (i: number) => pad.l + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
-  const y = (v: number) => pad.t + plotH - (v / max) * plotH;
+  const y = (v: number) => pad.t + plotH - ((v - min) / (max - min)) * plotH;
   const path = spec.points.map((p, i) => `${i ? "L" : "M"}${x(i)},${y(p.value)}`).join(" ");
-  const ticks = [0, max / 2, max];
   const labelAt = [0, Math.floor((n - 1) / 2), n - 1];
   const tip = hoveredPoint(spec, hover);
   const onMove = (e: React.MouseEvent<SVGSVGElement>) => {

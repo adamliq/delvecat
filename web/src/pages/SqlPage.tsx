@@ -22,6 +22,8 @@ export default function SqlPage() {
   const [sql, setSql] = useState(params.get("q") ?? EXAMPLES[0].sql);
   const [db, setDb] = useState<DbState>({ status: "loading" });
   const [result, setResult] = useState<QueryResult | null>(null);
+  // One per result shown: a new result starts the results' sort and filter afresh.
+  const [resultNo, setResultNo] = useState(0);
   const [error, setError] = useState<ErrorHelp | null>(null);
   const [hints, setHints] = useState<string[]>([]);
   const [side, setSide] = useState<Side>("examples");
@@ -89,6 +91,12 @@ export default function SqlPage() {
     let cancelled = false;
     startRun(); // a run on the catalog before (the scope switched) shows nothing now
     setRunning(false);
+    // Its result, hints and error were the other catalog's: the query in the link runs again
+    // on this one once it is ready.
+    setResult(null);
+    setHints([]);
+    setError(null);
+    lastRun.current = null;
     setFilling(null);
     setDb({ status: "loading" });
     catalogDb(catalog)
@@ -132,6 +140,7 @@ export default function SqlPage() {
       const r = await db.query(text);
       if (!current()) return;
       setResult(r);
+      setResultNo((n) => n + 1);
       setError(null);
       setHistory(store.remember(text, r.rows.length));
       // JSON paths the query reads from settings that no object has: likely a typo.
@@ -267,7 +276,7 @@ export default function SqlPage() {
             </div>
           )}
           {hints.map((h) => <p key={h} className="notice small">{h}</p>)}
-          {result && <SqlResults result={result} ids={catalog.byId} downloadAll={db.status === "ready" && lastRun.current ? () => db.csv(lastRun.current!) : undefined} />}
+          {result && <SqlResults key={resultNo} result={result} ids={catalog.byId} downloadAll={db.status === "ready" && lastRun.current ? () => db.csv(lastRun.current!) : undefined} />}
         </div>
 
         <aside className="sql-schema" aria-label="Examples, tables, history and saved queries">
