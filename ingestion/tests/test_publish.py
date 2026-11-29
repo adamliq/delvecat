@@ -362,8 +362,8 @@ def test_who_holds_the_catalog():
     # A build whose search ended (cancelled, killed) or is gone holds nothing.
     assert holder(t, _status("running", "done", 1)) is None
     assert holder(t, _status("running", "gone", 3)) is None
-    # Not found while it wrote its status a moment ago: it may run where it is not seen.
-    assert holder(t, _status("running", "gone", 1)) is not None
+    # Gone a moment after its last word (as right after a cancel): nothing held either.
+    assert holder(t, _status("running", "gone", 0)) is None
     # One that cannot be checked: for 15 minutes after its last word.
     assert holder(t, _status("running", "unsure", 5)) is not None
     assert holder(t, _status("running", "unsure", 20)) is None

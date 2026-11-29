@@ -43,10 +43,6 @@ STATUS = "build"  # the status document: who builds, imports or publishes now (o
 # A status not updated for this long belongs to a build or import that died, unless the
 # build's search is reported running (that is never taken over).
 STALE_SECONDS = 15 * 60
-# A build writes its status at least once a minute. Its search not found while it wrote
-# this recently is not taken for gone: the job may not be visible from here (on another
-# search head cluster member, say) though it runs.
-GONE_GRACE_SECONDS = 2 * 60
 # What a build taken for ended says when the status is given back to it.
 ENDED_MESSAGE = "The build's search ended before it finished (cancelled?)."
 # A generation started this recently may still be being written by another publish.
@@ -231,8 +227,7 @@ def holder(
     """Who holds the catalog by the app's status document, in words for a refusal (with what
     to do), or None when nobody does. A build holds it while its search runs: a search
     reported running is never taken over, however long since its status was updated; one
-    that cannot be checked counts for 15 minutes after its last update, and one whose
-    search is not found for two minutes (it may run where it cannot be seen from here). An
+    that cannot be checked counts for 15 minutes after its last update. An
     import, or a publish from outside, holds it until 15 minutes after its last update (it
     died then)."""
     if not status:
@@ -240,12 +235,10 @@ def holder(
     state, user = status.get("state"), status.get("user") or "someone"
     if state == "running":
         alive = job_state(transport, status.get("sid"))
-        age = status_age(status, now)
-        if (
-            alive == "running"
-            or (alive == "unknown" and age < STALE_SECONDS)
-            or (alive == "gone" and age < GONE_GRACE_SECONDS)
-        ):
+        # A search Splunk does not have is gone (it answers 403, not 404, for another
+        # account's search): right after a cancel too. Should it run on elsewhere, it
+        # stops before publishing, as its status is no longer its own (Superseded).
+        if alive == "running" or (alive == "unknown" and status_age(status, now) < STALE_SECONDS):
             return (
                 f"a build started by {user} is still running (search {status.get('sid')}); "
                 "wait for it or cancel that search"
