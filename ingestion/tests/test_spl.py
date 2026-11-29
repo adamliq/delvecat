@@ -92,6 +92,12 @@ def test_eval_and_where_fields_named_index_are_not_reads():
         ("| from datamodel:Acme_Web.Requests", [R("reads", "dataModel", "Acme_Web")]),
         ("| from lookup:asset_owners", [R("reads", "lookup", "asset_owners")]),
         (
+            '| from savedsearch:"Web - Error Owners"',
+            [R("reads", "savedSearch", "Web - Error Owners")],
+        ),
+        ('| from lookup:"my lookup"', [R("reads", "lookup", "my lookup")]),
+        ('| from datamodel:"Acme_Web.Requests"', [R("reads", "dataModel", "Acme_Web")]),
+        (
             "| inputlookup append=t asset_owners.csv where owner=netops",
             [R("reads", "lookup", "asset_owners.csv")],
         ),
@@ -228,3 +234,111 @@ def test_comments_are_ignored():
 def test_token_built_macros_are_dynamic_not_unresolved():
     a = analyze("`$base_search$($host|s$)` | `dmc_$type$_rangemap`", MACROS.get)
     assert a.unresolved_macros == [] and a.dynamic
+
+
+def test_macro_with_token_arguments_is_used_and_expanded():
+    macros = {"env_filter(1)": ("index=web env=$env$", ["env"])}
+    a = analyze("`env_filter($env_tok$)` | stats count by host", macros.get)
+    assert sorted(a.refs) == [R("reads", "index", "web"), R("uses", "macro", "env_filter(1)")]
+    assert a.macros == ["env_filter(1)"] and a.unresolved_macros == []
+    assert a.dynamic
+    text, used, _ = expand_macros("`env_filter($env_tok$)`", macros.get)
+    assert "index=web env=$env_tok$" in text and used == ["env_filter(1)"]
+    # A macro that does not exist is reported by its arity, as without tokens.
+    b = analyze("index=a `nope($tok$, 2)`", macros.get)
+    assert b.unresolved_macros == ["nope(2)"] and b.dynamic
+
+
+def test_subsearches_and_fragments_that_start_with_a_command_run_it():
+    # Splunk runs a command at the start of a subsearch without a pipe.
+    a = analyze("index=fw [inputlookup bad_ips.csv | fields src_ip] | stats count by src_ip")
+    assert sorted(a.refs) == [R("reads", "index", "fw"), R("reads", "lookup", "bad_ips.csv")]
+    assert not a.implicit_index
+    integrity = (
+        "| rest splunk_server=$splunk_server$ /services/server/info | fields splunk_server"
+        " | join type=outer splunk_server [rest splunk_server=$splunk_server$"
+        " /services/server/status/installed-file-integrity\n    | fields splunk_server check_ready]"
+    )
+    assert not analyze(integrity).implicit_index
+    # appendpipe and foreach run commands on the results so far.
+    for spl in (
+        "index=a | stats count | appendpipe [stats count | where count=0]",
+        "index=a | stats count by host | foreach count* [eval <<FIELD>>=<<FIELD>>+1]",
+        "index=a | stats count by host | appendpipe [search host=web* | stats sum(count)]",
+    ):
+        a = analyze(spl)
+        assert sorted(a.refs) == [R("reads", "index", "a")] and not a.implicit_index, spl
+    assert analyze("index=a | appendpipe [stats count | where count=0]").commands == {
+        "appendpipe",
+        "stats",
+        "where",
+    }
+    # So is a dashboard post-process search, or a macro body.
+    a = analyze("lookup users uid OUTPUT name | table uid name", fragment=True)
+    assert sorted(a.refs) == [R("uses", "lookup", "users")]
+    assert a.commands == {"lookup", "table"}
+    assert analyze("stats count by host", fragment=True).commands == {"stats"}
+    assert refs("outputlookup\tout.csv", fragment=True) == [R("writes", "lookup", "out.csv")]
+
+
+def test_brackets_that_start_with_search_terms_stay_search_terms():
+    assert refs("index=a [search index=b | fields x]") == [
+        R("reads", "index", "a"),
+        R("reads", "index", "b"),
+    ]
+    assert refs("index=a [index=b sourcetype=c | fields x]") == [
+        R("reads", "index", "a"),
+        R("reads", "index", "b"),
+        R("reads", "sourcetype", "c"),
+    ]
+    assert refs("index=a [host=a OR host=b]") == [R("reads", "index", "a")]
+    assert analyze("index=a [search error | fields host]").implicit_index
+    assert analyze("index=a [host=a OR host=b]").implicit_index  # searches default indexes
+    # A fragment that starts with search terms (an eventtype, a constraint) is unchanged.
+    assert refs("sourcetype=x lookup", fragment=True) == [R("reads", "sourcetype", "x")]
+
+
+def test_not_before_a_subsearch_negates_only_the_subsearch():
+    assert refs("index=fw NOT [| inputlookup allow.csv | fields src] sourcetype=fw:traffic") == [
+        R("reads", "index", "fw"),
+        R("reads", "lookup", "allow.csv"),
+        R("reads", "sourcetype", "fw:traffic"),
+    ]
+    a = analyze("NOT [| inputlookup allow.csv | fields src] index=fw | stats count")
+    assert sorted(a.refs) == [R("reads", "index", "fw"), R("reads", "lookup", "allow.csv")]
+    assert not a.implicit_index
+
+
+def test_subsearches_inside_parentheses_are_followed():
+    assert refs("index=a (src=1 OR [| inputlookup hosts.csv | fields src])") == [
+        R("reads", "index", "a"),
+        R("reads", "lookup", "hosts.csv"),
+    ]
+    # Nested ones too, through the subsearch they are in.
+    assert refs("index=a ([search index=b ([| inputlookup c.csv])] OR x=1)") == [
+        R("reads", "index", "a"),
+        R("reads", "index", "b"),
+        R("reads", "lookup", "c.csv"),
+    ]
+
+
+def test_command_names_end_at_any_whitespace():
+    a = analyze("index=a | eval\n x=1\n| outputlookup\n out.csv")
+    assert sorted(a.refs) == [R("reads", "index", "a"), R("writes", "lookup", "out.csv")]
+    assert a.commands == {"eval", "outputlookup"}
+    a = analyze("index=a | collect\tindex=summary_a | delete\n")
+    assert R("writes", "index", "summary_a") in a.refs
+    assert a.commands == {"collect", "delete"}
+
+
+def test_escaped_backslash_before_a_closing_quote():
+    assert refs(r'index=a source="C:\\temp\\" sourcetype=win') == [
+        R("reads", "index", "a"),
+        R("reads", "sourcetype", "win"),
+    ]
+    # An escaped quote still does not end the string, after an escaped backslash too.
+    for spl in (
+        r'index=a source="say \"hi\" sourcetype=x" sourcetype=win',
+        r'index=a source="C:\\\" sourcetype=x" sourcetype=win',
+    ):
+        assert refs(spl) == [R("reads", "index", "a"), R("reads", "sourcetype", "win")], spl

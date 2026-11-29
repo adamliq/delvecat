@@ -201,3 +201,75 @@ def test_field_lineage(bundle, by_id):
     assert defined == ["dev:field:acme:fw/dest", "dev:field:acme:fw/src"]
     assert field_edges(bundle, alias) == ["dev:field:acme:fw/dest_ip", "dev:field:acme:fw/src_ip"]
     assert by_id["dev:field:acme:fw/action"]["properties"]["definedIn"] == "configuration"
+
+
+def test_subsearches_and_fragments_starting_with_a_command(by_id):
+    # join ... [rest ... | fields ...]: the subsearch runs rest, it searches no index.
+    integrity = by_id["dev:dashboard:search/integrity_check_of_installed_files"]
+    assert problems(integrity) == {}
+    # A macro body that starts with eval is an eval, not search terms.
+    macro = by_id["dev:macro:search/truncate_search"]
+    assert macro["lineage"]["fields"]["used"] == [{"name": "search", "how": ["eval"]}]
+    # Post-process searches that start with a command: the fields they compute are not
+    # source fields.
+    job = by_id["dev:dashboard:search/job_details_dashboard"]
+    used = {u["name"] for u in job["lineage"]["fields"]["used"]}
+    assert {"scanCount", "runDuration"} <= used
+    assert not used & {"eventsScannedPerSec", "searchMode"}
+
+
+def _assembled(*entities):
+    """The edges of a catalog of ``entities``, which are then judged for being unused."""
+    from delvecat_ingest.bundle import assemble
+    from delvecat_ingest.health import mark_unused
+    from delvecat_ingest.model import ExtractResult
+
+    b = assemble(
+        [{"id": "i", "name": "i", "kind": "splunkEnterprise"}], ExtractResult(list(entities))
+    )
+    mark_unused(b["entities"], b["edges"], {"usageSavedSearches"})
+    return {(x["from"], x["type"], x["to"]) for x in b["edges"]}
+
+
+def _ko(type_, name, **props):
+    return entity(
+        id=f"i:{type_}:a/{name}",
+        type=type_,
+        name=name,
+        instance="i",
+        app="a",
+        sharing="app",
+        owner="nobody",
+        properties=props,
+    )
+
+
+def test_macro_with_token_arguments_in_a_dashboard():
+    from delvecat_ingest.dashboards import parse_dashboard
+
+    xml = (
+        "<form><row><panel><table><search><query>`env_filter($env_tok$)` | stats count by host"
+        "</query></search></table></panel></row></form>"
+    )
+    searches = [s.as_dict() for s in parse_dashboard(xml)[1]]
+    board = _ko("dashboard", "d", searches=searches)
+    macro = _ko("macro", "env_filter(1)", definition="index=web env=$env$", args=["env"])
+    web = entity(id="i:index:web", type="index", name="web", instance="i")
+    edges = _assembled(board, macro, web)
+    assert (board["id"], "uses", macro["id"]) in edges
+    assert (board["id"], "reads", web["id"]) in edges  # through the macro's body
+    assert board["lineage"]["dynamic"] is True
+    assert "unused" not in macro.get("usage", {})
+
+
+def test_prebuilt_panel_reads_the_saved_searches_it_refers_to():
+    from delvecat_ingest.dashboards import parse_panel
+
+    searches = [
+        s.as_dict()
+        for s in parse_panel('<panel><table><search ref="Web - Errors"/></table></panel>')[0]
+    ]
+    panel = _ko("panel", "p", searches=searches)
+    saved = _ko("savedSearch", "Web - Errors", search="index=web status>=500")
+    assert (panel["id"], "reads", saved["id"]) in _assembled(panel, saved)
+    assert "unused" not in saved.get("usage", {})

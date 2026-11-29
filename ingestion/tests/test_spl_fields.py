@@ -1,3 +1,4 @@
+from delvecat_ingest.spl import analyze
 from delvecat_ingest.spl_fields import analyze_fields
 
 
@@ -152,3 +153,64 @@ def test_counts_and_hashes_hide_values():
     }
     # A hashed field passed through is not reported as output.
     assert used("index=fw | eval src_ip=md5(src_ip) | table src_ip") == {"src_ip": ["eval"]}
+
+
+def fragment_used(spl):
+    return {u["name"]: u["how"] for u in analyze(spl, fragment=True).fields.to_json()["used"]}
+
+
+def test_subsearches_and_fragments_that_start_with_a_command():
+    # [inputlookup ...] reads a lookup: its fields only filter the outer search.
+    assert used("index=fw [inputlookup bad_ips.csv | fields src_ip] | stats count by src_ip") == {
+        "src_ip": ["filter", "groupBy", "output"]
+    }
+    # appendpipe and foreach run on the results so far: count is not a source field.
+    assert used("index=a | appendpipe [stats count | where count=0]") == {}
+    assert used(
+        "index=a | stats sum(bytes) as total by host | appendpipe [stats sum(total) as total]"
+    ) == {"bytes": ["aggregate"], "host": ["groupBy"]}
+    assert used("index=a | appendpipe [stats count by user]") == {"user": ["groupBy"]}
+    assert used("index=a | foreach bytes_* [eval <<FIELD>>=round('<<FIELD>>' / 1024, 2)]") == {}
+    # Dashboard post-process searches and macro bodies.
+    assert fragment_used("lookup users uid OUTPUT name | table uid name") == {
+        "uid": ["lookup", "select", "output"]
+    }
+    assert fragment_used("stats count by host") == {"host": ["groupBy", "output"]}
+    assert fragment_used(
+        'eval search=if(length(search) > 150, substr(search, 0, 150) + "...", search)'
+    ) == {"search": ["eval"]}
+
+
+def test_eval_dot_concatenation():
+    assert used('index=a | eval full=first." ".last') == {"first": ["eval"], "last": ["eval"]}
+    assert used("index=a | eval full=first . last, x='a b'.c") == {
+        "first": ["eval"],
+        "last": ["eval"],
+        "a b": ["eval"],
+        "c": ["eval"],
+    }
+    spl = 'index=hr | eval id="SSN-".ssn | table id name'
+    assert outputs(spl) == {"id": ["ssn"], "name": ["name"]}
+    # Dotted names are still names.
+    assert used('index=a | eval u=lower(Authentication.user), v=a.b."!"') == {
+        "Authentication.user": ["eval"],
+        "a.b": ["eval"],
+    }
+    assert used("index=a | where x > 1.5e3") == {"x": ["filter"]}
+
+
+def test_quoted_field_names_with_spaces():
+    spl = 'index=a | rename dest as "Dest IP" | table source_ip "Dest IP"'
+    assert used(spl) == {"dest": ["rename"], "source_ip": ["select", "output"]}
+    assert outputs(spl) == {"source_ip": ["source_ip"], "Dest IP": ["dest"]}
+    assert outputs('index=a | stats count by "Source IP", dest') == {
+        "count": [],
+        "Source IP": ["Source IP"],
+        "dest": ["dest"],
+    }
+
+
+def test_command_names_end_at_any_whitespace():
+    spl = "index=a | eval\n x=y+1 | stats sum(x)"
+    assert used(spl) == {"y": ["eval"]}
+    assert outputs(spl) == {"sum(x)": ["y"]}

@@ -51,10 +51,10 @@ def parser_assist(transport: Any, entities: list[dict[str, Any]], limit: int = 2
         app = e.get("app") or "search"
         owner = e.get("owner") if e.get("sharing") == "user" else None
         for spl, _ in sources:
-            if tried >= limit:
-                return {"tried": tried, "parsed": parsed, "limited": True}
             if "$" in spl or not needs_parser(spl, macros.resolver(app, owner)):
                 continue  # dashboard tokens: Splunk cannot parse them either
+            if tried >= limit:  # more searches need Splunk's parser than the limit allows
+                return {"tried": tried, "parsed": parsed, "limited": True}
             tried += 1
             try:
                 body = parse(app, spl)

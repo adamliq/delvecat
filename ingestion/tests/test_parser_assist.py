@@ -7,7 +7,8 @@ import copy
 from pathlib import Path
 
 from delvecat_ingest.inapp import build_here
-from delvecat_ingest.parser_assist import splunk_spl
+from delvecat_ingest.model import entity
+from delvecat_ingest.parser_assist import parser_assist, splunk_spl
 from delvecat_ingest.transport import FixtureTransport
 
 FIXTURE = Path(__file__).parent / "fixtures" / "splunk-9.4-dev"
@@ -73,6 +74,41 @@ def test_without_an_answer_the_search_keeps_its_broken_reference():
     s = _search(bundle)
     assert "parsedBySplunk" not in s["lineage"]
     assert any("private_web_events" in u for u in s["lineage"]["unresolved"])
+
+
+class Unanswered:
+    """A transport whose parser never answers; counts what it is asked."""
+
+    def __init__(self):
+        self.asked: list[str] = []
+
+    def parse_spl(self, app, spl):
+        self.asked.append(spl)
+        return None
+
+
+def test_limited_only_when_more_searches_need_the_parser_than_the_limit():
+    def search(name, spl):
+        return entity(
+            id=f"i:savedSearch:a/{name}",
+            type="savedSearch",
+            name=name,
+            instance="i",
+            app="a",
+            properties={"search": spl},
+        )
+
+    searches = [
+        search("one", "`missing_one` | stats count"),
+        search("two", "`missing_two` | stats count"),
+        search("clean", "index=web | stats count"),
+    ]
+    assert parser_assist(Unanswered(), searches, limit=2) == {"tried": 2, "parsed": 0}
+    assert parser_assist(Unanswered(), searches, limit=1) == {
+        "tried": 1,
+        "parsed": 0,
+        "limited": True,
+    }
 
 
 def test_splunk_spl_rebuilds_the_pipeline():

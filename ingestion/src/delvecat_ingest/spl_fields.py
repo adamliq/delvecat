@@ -23,7 +23,16 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from .spl import _subsearches, _tokens, _unquote, split_top
+from .spl import (
+    GENERATING,
+    ON_RESULTS,
+    _subsearches,
+    _tokens,
+    _unquote,
+    as_pipeline,
+    command_and_args,
+    split_top,
+)
 
 # Fields that are about where events come from, not what they hold.
 META = frozenset(
@@ -123,6 +132,16 @@ OPAQUE = frozenset(
         "set",
     }
 )
+# Every command the analysers know by name: the tables above, spl.GENERATING and the
+# commands _command here and in spl act on. A subsearch or fragment that starts with one
+# runs it (see spl.as_pipeline); anything else there is search terms.
+COMMANDS = frozenset().union(
+    GENERATING, GENERATING_SOURCES, TRANSFORMING, OPAQUE,
+    {"where", "eventstats", "streamstats", "eval", "fieldformat", "rename", "table", "fields",
+     "lookup", "rex", "regex", "spath", "iplocation", "bin", "bucket", "discretize", "convert",
+     "makemv", "mvexpand", "nomv", "mvcombine", "fillnull", "filldown", "dedup", "sort", "join",
+     "append", "appendcols", "outputlookup", "collect", "mcollect", "dbxoutput", "dbxlookup"},
+)  # fmt: skip
 
 _STATS_OPTIONS = re.compile(
     r"(?i)(?<![\w.(])(span|limit|useother|usenull|partial|allnum|delim|bins|minspan|start|end"
@@ -137,8 +156,13 @@ _AGG = re.compile(
     r"|(?<![\w.])(count|c)(?![\w(])(?:\s+as\s+(\"[^\"]+\"|'[^']+'|[^\s,]+))?",
     re.I,
 )
+# Field names in an expression, 'quoted' or bare, and the "(" of a function call. A dot
+# between name characters is part of the name (Authentication.user); one that ends a name
+# or touches a quote, space or parenthesis concatenates (first." ".last). Strings, $tokens$
+# and foreach's <<FIELD>> are skipped.
 _IDENT = re.compile(
-    r"'([^']+)'|\"(?:[^\"\\]|\\.)*\"|\$[^$]*\$|(?<![\w.$])([A-Za-z_][\w.:]*)(\s*\()?"
+    r"'([^']+)'|\"(?:[^\"\\]|\\.)*\"|\$[^$]*\$|<<\w+>>"
+    r"|(?<![\w$])(?<!\w\.)([A-Za-z_][\w:]*(?:\.[\w:]+)*)(\s*\()?"
 )
 _NAMED_GROUP = re.compile(r"\(\?P?<([A-Za-z_]\w*)>")
 _AS_PAIR = re.compile(r"(\"[^\"]+\"|'[^']+'|[^\s,]+)\s+as\s+(\"[^\"]+\"|'[^']+'|[^\s,]+)", re.I)
@@ -190,10 +214,15 @@ def _clean(name: str) -> str:
     return name
 
 
+# An item of a comma / space separated list; a double-quoted stretch keeps its commas and
+# spaces ("Dest IP").
+_LIST_ITEM = re.compile(r'(?:"(?:[^"\\]|\\.)*"|[^,\s"])+')
+
+
 def _names(args: str) -> list[str]:
     """Field names from a comma / space separated list, without wildcards or options."""
     out = []
-    for part in re.split(r"[,\s]+", args.strip()):
+    for part in _LIST_ITEM.findall(args):
         part = _clean(part)
         if part and "=" not in part and "*" not in part and part not in ("+", "-"):
             out.append(part)
@@ -210,10 +239,18 @@ class _Pipeline:
         # Fields whose values do not carry their source values (counts, hashes).
         self.masked: set[str] = set()
 
+    def copy(self) -> _Pipeline:
+        """The same pipeline, to run commands on without changing this one."""
+        q = _Pipeline(self.out)
+        q.env = {k: set(v) for k, v in self.env.items()}
+        q.closed, q.projected, q.opaque = self.closed, self.projected, self.opaque
+        q.masked = set(self.masked)
+        return q
+
     # -- references --------------------------------------------------------------------
     def ref(self, raw: str, how: str) -> set[str]:
         name = _clean(raw)
-        if not name or "$" in name or "*" in name:
+        if not name or "$" in name or "*" in name or "<<" in name:  # tokens, wildcards, <<FIELD>>
             return set()
         if name in self.env:
             return set(self.env[name])
@@ -463,35 +500,45 @@ def analyze_fields(spl: str) -> FieldAnalysis:
 def _analyze(spl: str) -> FieldAnalysis:
     out = FieldAnalysis()
     if spl and spl.strip():
-        _pipeline(spl, out)
+        p = _Pipeline(out)
+        _run(spl, p)
+        if p.projected and not p.opaque:
+            out.outputs = {k: v for k, v in p.env.items()}
+            out.masked = set(p.masked)
     return out
 
 
-def _pipeline(spl: str, out: FieldAnalysis) -> None:
+def _run(spl: str, p: _Pipeline, *, new_search: bool = True) -> None:
+    """Run a pipeline's commands on ``p``. ``new_search`` is False for the commands
+    appendpipe and foreach run on the results so far: they do not say where data
+    comes from."""
+    out = p.out
     text = spl.strip()
     starts_with_pipe = text.startswith("|")
-    p = _Pipeline(out)
     for n, segment in enumerate(split_top(text[1:] if starts_with_pipe else text, "|")):
         body, subs = _subsearches(segment)
+        stripped = body.strip()
+        name, rest = command_and_args(stripped)
+        on_results = name in ON_RESULTS and (n > 0 or starts_with_pipe)
         sub_outputs: list[set[str]] = []
         for sub in subs:
-            sa = _analyze(sub)
+            if on_results:  # it sees the fields made so far, and changes nothing here
+                _run(as_pipeline(sub), p.copy(), new_search=False)
+                continue
+            sa = _analyze(as_pipeline(sub))
             if sa.source in ("events", "datamodel"):
                 for f, hows in sa.used.items():
                     out.used.setdefault(f, set()).update(hows)
             if sa.outputs is not None:
                 sub_outputs.append(set(sa.outputs))
-        stripped = body.strip()
         if not stripped:
             continue
-        first, _, rest = stripped.partition(" ")
-        name = first.lower()
-        if n == 0:
-            if not starts_with_pipe:
-                p.terms(rest if name == "search" else stripped)
-                for cols in sub_outputs:
-                    p.refs(sorted(cols), "filter")
-                continue
+        if n == 0 and not starts_with_pipe:
+            p.terms(rest if name == "search" else stripped)
+            for cols in sub_outputs:
+                p.refs(sorted(cols), "filter")
+            continue
+        if n == 0 and new_search:  # a generating command: where the data comes from
             if name == "from":
                 kind = rest.strip().split(":", 1)[0].lower()
                 out.source = {
@@ -510,6 +557,3 @@ def _pipeline(spl: str, out: FieldAnalysis) -> None:
                         p.expression(where[1], "filter")
                 continue
         _command(p, name, rest, sub_outputs)
-    if p.projected and not p.opaque:
-        out.outputs = {k: v for k, v in p.env.items()}
-        out.masked = set(p.masked)

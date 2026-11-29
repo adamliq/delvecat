@@ -130,10 +130,10 @@ def _derive_one(
     """Lineage of one object and the references its SPL makes (None: it has no SPL)."""
     refs: list[Ref] = []
     sources = _spl_sources(e)
-    saved_refs = [
+    saved_refs = [  # <search ref="...">, in a dashboard or a prebuilt panel
         s["ref"]
         for s in (e.get("properties") or {}).get("searches") or []
-        if e["type"] == "dashboard" and s.get("kind") == "savedSearch" and s.get("ref")
+        if e["type"] in ("dashboard", "panel") and s.get("kind") == "savedSearch" and s.get("ref")
     ]
     if not sources and not saved_refs:
         return None

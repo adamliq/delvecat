@@ -160,3 +160,57 @@ def test_reading_a_classified_field_reads_that_classification():
     apply_governance(bundle)
     assert search["governance"]["readsClassified"] == ["PII"]
     assert "readsClassified" not in other.get("governance", {})
+
+
+def test_calculated_field_with_dot_concatenation():
+    entities = [
+        ent("sourcetype", "hr"),
+        ko("calculatedField", "EVAL-full", "hr", field="full", expression='first." ".last'),
+        ko("calculatedField", "EVAL-id", "hr", field="id", expression='"SSN-".ssn'),
+        ko("calculatedField", "EVAL-dept", "hr", field="dept", expression="org.dept"),
+    ]
+    edges = define_fields(entities)
+    fields = sorted(e["name"] for e in entities if e["type"] == "field")
+    assert fields == [f"hr/{n}" for n in ("dept", "first", "full", "id", "last", "org.dept", "ssn")]
+    assert edges_of(edges, "readsField") == [
+        ("TA/hr : EVAL-dept", "hr/org.dept"),
+        ("TA/hr : EVAL-full", "hr/first"),
+        ("TA/hr : EVAL-full", "hr/last"),
+        ("TA/hr : EVAL-id", "hr/ssn"),
+    ]
+
+
+def test_classified_fields_reach_a_lookup_through_concatenation_and_quoted_names():
+    from delvecat_ingest.governance import apply_governance
+
+    def lookup_classes(spl):
+        st, idx = ent("sourcetype", "hr"), ent("index", "hr")
+        ssn = ent("field", "hr/ssn", properties={"field": "ssn"})
+        ssn["annotations"] = {"classifications": ["PII"]}
+        name = ent("field", "hr/name", properties={"field": "name"})
+        search = ent("savedSearch", "TA/s", properties={"search": spl})
+        out = ent("lookup", "out.csv")
+        entities = [st, idx, ssn, name, search, out]
+        derive(entities)
+        edges = [
+            {"from": st["id"], "to": ssn["id"], "type": "contains"},
+            {"from": st["id"], "to": name["id"], "type": "contains"},
+            {"from": st["id"], "to": idx["id"], "type": "feeds"},
+            {"from": search["id"], "to": idx["id"], "type": "reads"},
+            {"from": search["id"], "to": out["id"], "type": "writes"},
+        ]
+        edges += link_fields(entities, edges)
+        apply_governance({"entities": entities, "edges": edges})
+        return {
+            c["name"]: c.get("columns")
+            for c in (out.get("governance") or {}).get("classifications", [])
+        }
+
+    assert lookup_classes("index=hr | table ssn name | outputlookup out.csv") == {"PII": ["ssn"]}
+    assert lookup_classes(
+        'index=hr | eval id="SSN-".ssn | table id name | outputlookup out.csv'
+    ) == {"PII": ["id"]}
+    assert lookup_classes(
+        'index=hr | rename ssn as "Social Security" | table "Social Security" name'
+        " | outputlookup out.csv"
+    ) == {"PII": ["Social Security"]}

@@ -119,22 +119,31 @@ def split_top(s: str, sep: str) -> list[str]:
 
 
 def _subsearches(s: str) -> tuple[str, list[str]]:
-    """Remove top-level ``[ ... ]`` groups; return the remaining text and their contents."""
+    """Take out the ``[ ... ]`` groups that are not inside another one (those inside
+    parentheses included); return the remaining text and their contents.
+
+    Each group leaves an empty quoted string behind: a term standing for what the
+    subsearch returns, so ``NOT [ ... ] index=a`` still negates the subsearch alone.
+    """
     if "[" not in s:
         return s, []
     out, subs = [], []
-    start = None
+    start = 0
     last = 0
-    for i, c, depth in _scan(s):
-        if c == "[" and depth == 0:
-            start = i
-        elif c == "]" and depth == 0 and start is not None:
-            out.append(s[last:start])
-            subs.append(s[start + 1 : i])
-            last = i + 1
-            start = None
+    brackets = 0  # open [ (parentheses do not count)
+    for i, c, _ in _scan(s):
+        if c == "[":
+            if brackets == 0:
+                start = i
+            brackets += 1
+        elif c == "]" and brackets:
+            brackets -= 1
+            if brackets == 0:
+                out.append(s[last:start])
+                subs.append(s[start + 1 : i])
+                last = i + 1
     out.append(s[last:])
-    return " ".join(out), subs
+    return ' "" '.join(out), subs
 
 
 def _unquote(v: str) -> str:
@@ -209,10 +218,12 @@ def expand_macros(
         out.append(spl[last:start])
         last = end + 1
         call = spl[start + 1 : end]
-        if "$" in call:  # macro name or args built from tokens: only known at run time
-            out.append(" $dynamic$ ")
-            continue
         m = _MACRO_CALL.match(call)
+        if "$" in call:  # built from tokens: what it runs is only known at run time
+            out.append(" $dynamic$ ")
+            if not m:  # the name too: nothing more to know
+                continue
+            # Only the arguments: the macro is known, and its body keeps the token text.
         if not m:
             unresolved.append(spl[start + 1 : end])
             out.append(" ")
@@ -241,9 +252,10 @@ def expand_macros(
 # --- search terms ---------------------------------------------------------------------------
 
 
-# An unescaped double quote (the tokenizer's quote toggle), whitespace that ``=`` or
-# ``!=`` sticks to, other whitespace runs, and tokens.
-_QUOTE = re.compile(r'(?<!\\)"')
+# An unescaped double quote (the tokenizer's quote toggle) at the end of the match: one
+# after an even number of backslashes, as _scan reads it ("C:\\" ends at its last quote);
+# whitespace that ``=`` or ``!=`` sticks to, other whitespace runs, and tokens.
+_QUOTE = re.compile(r'(?<!\\)(?:\\\\)*"')
 _EQ_SPACE = re.compile(r"(?<==)\s+|\s+(?=!=|=)")
 _SPACE = re.compile(r"\s+")
 _PIECE = re.compile(r"[()]|[^\s()]+")
@@ -261,7 +273,7 @@ def _tokens(s: str) -> tuple[str, ...]:
         text = _SPACE.sub(" ", _EQ_SPACE.sub("", s))
         return tuple(_PIECE.findall(text))
     # Unquoted and quoted stretches, alternately; a quote opens or closes a stretch.
-    marks = [m.start() for m in _QUOTE.finditer(s)]
+    marks = [m.end() - 1 for m in _QUOTE.finditer(s)]
     parts, quoted, last = [], False, 0
     for at in [*marks, len(s)]:
         chunk = s[last:at]
@@ -414,7 +426,10 @@ def _options(args: str) -> dict[str, str]:
 
 _DATAMODEL_MODES = {"search", "flat", "acceleration_search", "summariesonly"}
 _DATAMODEL_ARG = re.compile(r"datamodel\s*[=:]\s*\"?([\w.-]+)", re.I)
-_FROM_ARG = re.compile(r"^\s*(datamodel|lookup|inputlookup|savedsearch)\s*:\s*\"?([^\s\"|]+)", re.I)
+# from <kind>:<name>, the name quoted when it has spaces (savedsearch:"Web - Errors").
+_FROM_ARG = re.compile(
+    r"^\s*(datamodel|lookup|inputlookup|savedsearch)\s*:\s*(\"(?:[^\"\\]|\\.)*\"|[^\s\"|]+)", re.I
+)
 
 
 def _command(name: str, args: str, out: SplAnalysis) -> None:
@@ -460,7 +475,7 @@ def _command(name: str, args: str, out: SplAnalysis) -> None:
     elif name == "from":
         m = _FROM_ARG.match(args)
         if m:
-            kind, value = m.group(1).lower(), m.group(2)
+            kind, value = m.group(1).lower(), _unquote(m.group(2))
             if kind == "datamodel":
                 model(value)
             elif kind in ("lookup", "inputlookup"):
@@ -512,7 +527,8 @@ def analyze(
 
     ``fragment`` marks SPL that is not a complete search (macro bodies, eventtype
     searches, data model constraints, dashboard post-process searches): a missing
-    index there is expected and is not reported.
+    index there is expected and is not reported, and one that starts with a command
+    (``stats count by host``) runs it, as a subsearch does.
     """
     out = SplAnalysis()
     if not spl or not spl.strip():
@@ -525,6 +541,8 @@ def analyze(
     if "$dynamic$" in expanded:
         out.dynamic = True
         expanded = expanded.replace("$dynamic$", " ")
+    if fragment:
+        expanded = as_pipeline(expanded)
     _analyze_pipeline(expanded, out, fragment=fragment)
     from .spl_fields import analyze_fields  # imports helpers from this module
 
@@ -532,7 +550,33 @@ def analyze(
     return out
 
 
-_COMMAND_NAME = re.compile(r"^[a-z_][a-z0-9_]*$")
+_COMMAND_NAME = re.compile(r"^[a-z_][a-z0-9_]*\Z")
+
+# Commands that run their [ ... ] on the results so far: it is not a search of its own.
+ON_RESULTS = frozenset({"appendpipe", "foreach"})
+
+
+def command_and_args(segment: str) -> tuple[str, str]:
+    """A pipeline segment's command name (lower case) and its arguments. The name ends
+    at any whitespace: a newline or a tab as much as a space."""
+    parts = segment.split(maxsplit=1)
+    if not parts:
+        return "", ""
+    return parts[0].lower(), parts[1] if len(parts) > 1 else ""
+
+
+def as_pipeline(spl: str) -> str:
+    """``spl`` with the leading pipe Splunk assumes when it starts with a known command
+    (other than ``search``) instead of search terms: a subsearch, a macro body or a
+    dashboard post-process search such as ``inputlookup bad_ips.csv | fields ip`` or
+    ``stats count by host`` runs that command."""
+    from .spl_fields import COMMANDS  # the field analysis knows the most commands
+
+    text = spl.lstrip()
+    name = command_and_args(text)[0]
+    if name != "search" and name in COMMANDS:
+        return "| " + text
+    return spl
 
 
 def _analyze_pipeline(spl: str, out: SplAnalysis, *, fragment: bool) -> None:
@@ -541,13 +585,14 @@ def _analyze_pipeline(spl: str, out: SplAnalysis, *, fragment: bool) -> None:
     segments = split_top(text[1:] if starts_with_pipe else text, "|")
     for n, segment in enumerate(segments):
         body, subs = _subsearches(segment)
-        for sub in subs:
-            _analyze_pipeline(sub, out, fragment=False)
         stripped = body.strip()
+        name, rest = command_and_args(stripped)
+        on_results = name in ON_RESULTS and (n > 0 or starts_with_pipe)
+        for sub in subs:
+            # appendpipe and foreach work on results: no index to name there
+            _analyze_pipeline(as_pipeline(sub), out, fragment=on_results)
         if not stripped:
             continue
-        first, _, rest = stripped.partition(" ")
-        name = first.lower()
         if n == 0 and not starts_with_pipe:
             # A base search: "search" is optional.
             clause = rest if name == "search" else stripped

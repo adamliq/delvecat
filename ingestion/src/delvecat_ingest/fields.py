@@ -29,7 +29,11 @@ from collections import defaultdict
 from typing import Any
 
 _NAMED_GROUP = re.compile(r"\(\?P?<([A-Za-z_]\w*)>")
-_IDENT = re.compile(r"'([^']+)'|\"(?:[^\"\\]|\\.)*\"|(?<![\w.$])([A-Za-z_][\w.:]*)(\s*\()?")
+# As spl_fields._IDENT: a dot that ends a name or touches a quote, space or parenthesis
+# concatenates (first." ".last); one between name characters is part of it (a.b).
+_IDENT = re.compile(
+    r"'([^']+)'|\"(?:[^\"\\]|\\.)*\"|(?<![\w$])(?<!\w\.)([A-Za-z_][\w:]*(?:\.[\w:]+)*)(\s*\()?"
+)
 _KEYWORDS = {"and", "or", "not", "xor", "like", "in", "true", "false", "null"}
 _NON_SOURCETYPE = ("source::", "host::", "rule::", "delayedrule::")
 
