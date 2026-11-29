@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
-import { compareStacks, partLabel, type RowState, type StackRow } from "../lib/fingerprints";
+import { compareStacks, hasFingerprints, partLabel, splunkStacks, withChoice, type RowState, type StackRow } from "../lib/fingerprints";
 import { typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 import { wholeCatalog } from "../lib/stacks";
@@ -14,8 +14,8 @@ const STATES: RowState[] = ["different", "onlyA", "onlyB", "same", "unknown"];
 export function StacksPage() {
   const { catalog } = useCatalog();
   const [params, setParams] = useSearchParams();
-  const whole = wholeCatalog(catalog.bundle);
-  const stacks = whole.instances;
+  // Splunk stacks only: SOAR and UBA have no knowledge objects.
+  const stacks = splunkStacks(catalog.bundle);
   const own = stacks.find((i) => !i.imported) ?? stacks[0];
   const a = stacks.find((i) => i.id === params.get("a"))?.id ?? own?.id ?? "";
   const b = stacks.find((i) => i.id === params.get("b") && i.id !== a)?.id ?? stacks.find((i) => i.id !== a)?.id ?? "";
@@ -23,14 +23,7 @@ export function StacksPage() {
   const rows = useMemo(() => (a && b ? compareStacks(catalog.bundle, a, b) : []), [catalog, a, b]);
   const show = (STATES as string[]).includes(params.get("show") ?? "") ? (params.get("show") as RowState) : "different";
   const type = params.get("type") ?? "";
-  const set = (k: string, v: string) => {
-    const next = new URLSearchParams(params);
-    if (v) next.set(k, v);
-    else next.delete(k);
-    next.set("a", a);
-    next.set("b", b);
-    setParams(next, { replace: true });
-  };
+  const set = (k: string, v: string) => setParams(withChoice(params, a, b, k, v), { replace: true });
 
   if (stacks.length < 2) {
     return (
@@ -51,9 +44,11 @@ export function StacksPage() {
     same: "Same settings",
     unknown: "Not compared",
   };
-  const count = (s: RowState) => rows.filter((r) => r.state === s).length;
   const types = [...new Set(rows.map((r) => r.type))].sort((x, y) => typeLabel(x).localeCompare(typeLabel(y)));
-  const shown = rows.filter((r) => r.state === show && (!type || r.type === type));
+  const ofType = type ? rows.filter((r) => r.type === type) : rows;
+  const count = (s: RowState) => ofType.filter((r) => r.state === s).length;
+  const shown = ofType.filter((r) => r.state === show);
+  const fingerprinted = hasFingerprints(catalog.bundle, [a, b]);
   const status = (r: StackRow) => {
     const bits = [r.state === "different" && r.parts.length ? `${label.different}: ${r.parts.map(partLabel).join(", ")}` : label[r.state]];
     if (r.enabledDiffers) bits.push(`enabled on ${r.a?.disabled ? name(b) : name(a)} only`);
@@ -89,6 +84,14 @@ export function StacksPage() {
           </select>
         </label>
       </div>
+
+      {!fingerprinted && (
+        <p className="notice">
+          Neither {name(a)} nor {name(b)} has fingerprints: their catalogs were built before Licoryx Delvecat 0.51.0, so
+          their settings cannot be compared (only which objects are on one stack only). Build both again with 0.51.0 or
+          later.
+        </p>
+      )}
 
       <div className="chips" role="group" aria-label="Show">
         {STATES.map((s) => (
@@ -127,7 +130,8 @@ export function StacksPage() {
           </tbody>
         </table>
         <p className="muted small">
-          Not compared: built by a version without fingerprints, or by other rules. Lookup files&apos; rows and KV Store
+          Not compared: built by a version without fingerprints (before 0.51.0), or by one whose fingerprints follow
+          other rules (build both stacks with the same version). Lookup files&apos; rows and KV Store
           collections&apos; records are data, not settings: not compared. Objects that only one stack&apos;s build read (a part
           left out of a build) show as on one only.
         </p>

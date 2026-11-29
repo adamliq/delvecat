@@ -663,11 +663,14 @@ ORDER BY f.name;`,
   {
     title: "Knowledge objects whose settings differ between stacks",
     sql: `-- The same object (type, app, name) on several stacks with different settings
+-- (with All stacks chosen). Fingerprints are compared only when made by the same rules
+-- (the part before ':'): stacks built by versions with other rules are not compared.
 SELECT substr(id, length(instance) + 2) AS object, type, app,
+  substr(fingerprint, 1, instr(fingerprint, ':') - 1) AS rules,
   group_concat(instance || ' ' || substr(fingerprint, instr(fingerprint, ':') + 1, 6), ', ') AS stacks
 FROM entities
 WHERE fingerprint IS NOT NULL
-GROUP BY object
+GROUP BY object, rules
 HAVING count(DISTINCT fingerprint) > 1
 ORDER BY type, app, object;`,
   },

@@ -56,9 +56,12 @@ const SECTIONS: Section[] = [
           that have the same settings, different settings (for saved searches, which part: search and schedule, alert, actions,
           dispatch, summaries, display), or are on one only. Each build makes a fingerprint of every knowledge object&apos;s full
           settings as Splunk reports them, also those the catalog does not keep, and stores only that; values that change by
-          themselves, secrets and email addresses are left out, and enabled or not, sharing and roles are compared apart. An object&apos;s
-          page says the same in On other stacks. Lookup files&apos; rows are not compared, and a catalog redacted for sharing outside
-          (public profile) has no fingerprints.</dd>
+          themselves, an input&apos;s host name (each server&apos;s own by default) and secrets are left out, a modular input&apos;s own
+          settings count by name only (as the catalog lists them), and enabled or not, sharing and roles are compared apart. An
+          alert&apos;s email settings (recipients, subject, format) are compared. An object&apos;s page says the same in On other
+          stacks. Lookup files&apos; rows are not compared, nor SOAR or UBA (no knowledge objects); fingerprints are compared
+          only when made by the same rules (build both stacks with the same version; the rules changed after 0.51.0), and a
+          catalog redacted for sharing outside (public profile) has no fingerprints.</dd>
         <dt><L to="/coverage">Coverage</L></dt><dd>MITRE ATT&amp;CK and CIM coverage of your detections, and what would let detections that cannot fire work.</dd>
         <dt><L to="/findings">Findings</L></dt><dd>Every warning and critical check in one list, with how to fix each.</dd>
         <dt><L to="/health">Health</L></dt><dd>Findings by area, the trend over builds, who needs to act, what was fixed, and the cleanup report of unused objects. Accept or snooze findings here or on Findings.</dd>

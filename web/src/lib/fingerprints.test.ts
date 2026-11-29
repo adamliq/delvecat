@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { scopedBundle } from "./CatalogContext";
-import { acrossKey, compareStacks, describe as say, differingParts, onOtherStacks, sameness } from "./fingerprints";
+import type { CatalogBundle, Entity } from "../generated/catalog";
+import { acrossKey, compareStacks, hasFingerprints, describe as say, differingParts, onOtherStacks, sameness, splunkStacks, withChoice } from "./fingerprints";
 import { fp, stacksBundle } from "./stacksCatalog.testutil";
 
 const search = { search: "s", alert: "a", display: "d" };
@@ -42,5 +43,55 @@ describe("the same object on several stacks, by fingerprint", () => {
     ]);
     const errors = rows.find((r) => r.type === "savedSearch")!;
     expect([errors.parts, errors.enabledDiffers, errors.permissionsDiffer]).toEqual([["alert", "display"], true, true]);
+  });
+
+  it("lists objects only on a stack built before fingerprints as on one only, like the other's", () => {
+    const ko = (instance: string, rest: string, extra: Partial<Entity> = {}) =>
+      ({ id: `${instance}:macro:${rest}`, type: "macro", name: rest.split("/").pop(), instance, product: "splunk", app: "search", ...extra }) as Entity;
+    const bundle = {
+      ...stacksBundle,
+      entities: [
+        ...stacksBundle.entities,
+        ko("prod", "search/new", { fingerprint: fp("n") }),
+        ko("dr", "search/old"), // built before fingerprints
+        ko("prod", "search/both"),
+        ko("dr", "search/both"),
+        { id: "dr:lookup:search/f.csv", type: "lookup", name: "f.csv", instance: "dr", product: "splunk", properties: { kind: "file" } } as unknown as Entity,
+        { id: "dr:user:bob", type: "user", name: "bob", instance: "dr", product: "splunk" } as Entity,
+      ],
+    } as CatalogBundle;
+    const rows = new Map(compareStacks(bundle, "prod", "dr").map((r) => [r.key, r.state]));
+    expect(rows.get("macro:search/new")).toBe("onlyA");
+    expect(rows.get("macro:search/old")).toBe("onlyB");
+    expect(rows.get("macro:search/both")).toBe("unknown");
+    // Not compared by settings: a lookup file's rows, people.
+    expect(rows.has("lookup:search/f.csv")).toBe(false);
+    expect(rows.has("user:bob")).toBe(false);
+    // On an object's page too: the copy elsewhere, even without fingerprints.
+    expect(onOtherStacks(bundle, bundle.entities.find((e) => e.id === "prod:macro:search/both")!).map((o) => [o.name, o.state])).toEqual([
+      ["DR", "unknown"],
+      ["Dev", "unknown"],
+    ]);
+  });
+
+  it("compares Splunk stacks only, not SOAR or UBA", () => {
+    expect(splunkStacks(stacksBundle).map((i) => i.id)).toEqual(["prod", "dr", "dev"]);
+    expect(onOtherStacks(stacksBundle, byId("prod:macro:search/m1")).map((o) => o.name)).toEqual(["DR", "Dev"]);
+  });
+
+  it("tells whether two stacks have fingerprints at all", () => {
+    expect(hasFingerprints(stacksBundle, ["prod", "dr"])).toBe(true);
+    const bare = { ...stacksBundle, entities: stacksBundle.entities.map(({ fingerprint: _f, ...e }) => e as Entity) } as CatalogBundle;
+    expect(hasFingerprints(bare, ["prod", "dr"])).toBe(false);
+  });
+
+  it("keeps the stack chosen, and the other one, in the address", () => {
+    const at = (q: string, k: string, v: string) => withChoice(new URLSearchParams(q), "prod", "dr", k, v).toString();
+    expect(at("", "a", "dev")).toBe("a=dev&b=dr");
+    expect(at("a=prod&b=dr", "b", "dev")).toBe("a=prod&b=dev");
+    expect(at("", "show", "same")).toBe("show=same&a=prod&b=dr");
+    expect(at("a=prod&b=dr&type=macro", "type", "")).toBe("a=prod&b=dr");
+    // A chosen as B's stack: B goes back to its default.
+    expect(at("a=prod&b=dr", "a", "dr")).toBe("a=dr");
   });
 });

@@ -82,14 +82,57 @@ export interface Counterpart extends Comparison {
   entity?: Entity;
 }
 
+/** Types of objects a build fingerprints (what Splunk reports settings for): compared
+ * whether or not a given copy has one (a stack built before fingerprints has none). */
+export const FINGERPRINTED_TYPES: ReadonlySet<Entity["type"]> = new Set<Entity["type"]>([
+  "savedSearch", "correlationSearch", "scheduledView", "dashboard", "macro", "searchCommand", "eventtype",
+  "fieldExtraction", "fieldAlias", "calculatedField", "automaticLookup", "transform", "lookup", "kvCollection",
+  "dataModel", "workflowAction", "navMenu", "timeRange", "panel", "visualization", "input", "federatedIndex",
+  "addOnAccount", "sourcetype",
+]);
+
+/** Whether ``e`` is compared by its settings: of a type that gets fingerprints, and not a
+ * lookup file (its rows are data, not settings). */
+export function comparedBySettings(e: Pick<Entity, "type" | "properties">): boolean {
+  if (!FINGERPRINTED_TYPES.has(e.type)) return false;
+  return !(e.type === "lookup" && (e.properties as { kind?: string } | undefined)?.kind === "file");
+}
+
+/** Kinds of instance that have knowledge objects (not SOAR or UBA): the stacks compared. */
+const SPLUNK_KINDS = new Set(["splunkEnterprise", "splunkCloud", "deploymentServer"]);
+
+/** The catalog's Splunk stacks (SOAR and UBA have no knowledge objects to compare). */
+export function splunkStacks(bundle: CatalogBundle): CatalogBundle["instances"] {
+  return wholeCatalog(bundle).instances.filter((i) => SPLUNK_KINDS.has(String(i.kind)));
+}
+
+/** Whether any object of the catalog has a fingerprint (else none was built by 0.51+). */
+export function hasFingerprints(bundle: CatalogBundle, stacks?: string[]): boolean {
+  return wholeCatalog(bundle).entities.some((e) => e.fingerprint && (!stacks || stacks.includes(e.instance)));
+}
+
+/** The Stacks page's address after choosing ``value`` for ``key``: the stacks shown are
+ * written in too (so the address keeps them), but never over the one being chosen. */
+export function withChoice(params: URLSearchParams, a: string, b: string, key: string, value: string): URLSearchParams {
+  const next = new URLSearchParams(params);
+  if (value) next.set(key, value);
+  else next.delete(key);
+  if (key !== "a") next.set("a", a);
+  if (key !== "b") next.set("b", b);
+  // Stack B chosen as A: B goes back to its default (the other stacks' first).
+  if (key === "a" && next.get("b") === value) next.delete("b");
+  return next;
+}
+
 /** The same object on each other stack of the catalog (missing ones too), when it is an
  * object compared by its settings. */
 export function onOtherStacks(bundle: CatalogBundle, e: Entity): Counterpart[] {
-  const whole = wholeCatalog(bundle);
-  if (whole.instances.length < 2) return [];
+  if (!comparedBySettings(e)) return [];
+  const stacks = splunkStacks(bundle);
+  if (stacks.length < 2) return [];
   const index = byId(bundle);
   const key = acrossKey(e);
-  const out = whole.instances
+  const out = stacks
     .filter((i) => i.id !== e.instance)
     .map((i): Counterpart => {
       const other = index.get(`${i.id}:${key}`);
@@ -97,7 +140,7 @@ export function onOtherStacks(bundle: CatalogBundle, e: Entity): Counterpart[] {
       if (!other) return { instance: i.id, name, state: "unknown", parts: [], enabledDiffers: false, permissionsDiffer: false };
       return { instance: i.id, name, entity: other, ...compare(e, other) };
     });
-  return e.fingerprint || out.some((c) => c.entity?.fingerprint) ? out : [];
+  return out;
 }
 
 export type RowState = Sameness | "onlyA" | "onlyB";
@@ -113,12 +156,13 @@ export interface StackRow extends Omit<Comparison, "state"> {
 }
 
 /** Knowledge objects of stacks ``a`` and ``b``: on both (the same or not) or on one only.
- * Objects without a fingerprint on either side (data, people, lookup file rows) are not
- * compared. */
+ * Objects of the types that get fingerprints, whether or not they have one ("unknown"
+ * on both without comparable ones); others (data, people, lookup files) are not listed. */
 export function compareStacks(bundle: CatalogBundle, a: string, b: string): StackRow[] {
   const left = new Map<string, Entity>();
   const right = new Map<string, Entity>();
   for (const e of wholeCatalog(bundle).entities) {
+    if (!comparedBySettings(e)) continue;
     if (e.instance === a) left.set(acrossKey(e), e);
     else if (e.instance === b) right.set(acrossKey(e), e);
   }
@@ -126,7 +170,6 @@ export function compareStacks(bundle: CatalogBundle, a: string, b: string): Stac
   for (const key of new Set([...left.keys(), ...right.keys()])) {
     const x = left.get(key);
     const y = right.get(key);
-    if (!x?.fingerprint && !y?.fingerprint) continue;
     const one = (x ?? y) as Entity;
     const base = { key, type: one.type, app: one.app, name: one.displayName ?? one.name, a: x, b: y };
     if (x && y) rows.push({ ...base, ...compare(x, y) });

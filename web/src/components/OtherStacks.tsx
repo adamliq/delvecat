@@ -34,7 +34,8 @@ export function OtherStacks({ catalog, entity }: { catalog: Catalog; entity: Ent
       {there.length > 0 && missing.length > 0 && <p className="small">Not on {missing.map((o) => o.name).join(", ")}.</p>}
       <p className="muted small">
         Compared by a fingerprint of all its settings as Splunk reports them, also those the catalog does not keep (a
-        search&apos;s alert threshold, its display settings); left out: what changes by itself, and secrets. Enabled or not,
+        search&apos;s alert threshold, its display settings); left out: what changes by itself, an input&apos;s host name, and
+        secrets. Not compared: copies built before fingerprints, or by a version with other rules. Enabled or not,
         sharing and roles are compared apart. <Link to={`/stacks?a=${encodeURIComponent(entity.instance)}`}>Compare two stacks</Link>
       </p>
     </section>

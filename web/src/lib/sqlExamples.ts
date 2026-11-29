@@ -30,7 +30,7 @@ export const EXAMPLE_INFO: Record<string, { group: ExampleGroup; description: st
   "Microsoft add-on inputs, the service they read and their account": { group: "Add-ons, inputs and forwarding", description: "Microsoft inputs by service, account and tenant." },
   "Where data is forwarded": { group: "Add-ons, inputs and forwarding", description: "Output groups, destinations and what sends to them." },
   "Data dropped, rerouted or forwarded at index time": { group: "Add-ons, inputs and forwarding", description: "Index-time routing, nullQueue drops and masking per sourcetype." },
-  "Knowledge objects whose settings differ between stacks": { group: "Hygiene and quality", description: "Same type, app and name on several stacks, different fingerprints." },
+  "Knowledge objects whose settings differ between stacks": { group: "Hygiene and quality", description: "Same type, app and name on several stacks, different fingerprints made by the same rules. With All stacks chosen: one stack alone has nothing to compare." },
   "Unused objects by app": { group: "Hygiene and quality", description: "Cleanup candidates, counted per app." },
   "Health findings by domain": { group: "Hygiene and quality", description: "Warnings and critical findings per data domain." },
   "Missing required properties by owner": { group: "Hygiene and quality", description: "Annotation gaps per owner." },

@@ -10,6 +10,7 @@ export const stacksBundle = {
   schemaVersion: "0.2.0", generatedAt: "2026-11-29T00:00:00Z", generator: { name: "t", version: "0" },
   instances: [
     { id: "prod", name: "Prod", kind: "splunkEnterprise" },
+    { id: "soar", name: "SOAR", kind: "soar" }, // no knowledge objects: not a stack compared
     { id: "dr", name: "DR", kind: "splunkEnterprise", imported: { from: "index", at: "2026-11-28T00:00:00Z", by: "alice" } },
     { id: "dev", name: "Dev", kind: "splunkEnterprise", imported: { from: "file", at: "2026-11-28T00:00:00Z", by: "alice" } },
   ],
