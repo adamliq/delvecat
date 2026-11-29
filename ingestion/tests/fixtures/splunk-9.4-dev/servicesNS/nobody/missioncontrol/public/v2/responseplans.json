@@ -10,7 +10,27 @@
    "update_time": 1793000000000,
    "updated_by": "admin",
    "template_status": "published",
-   "template_id": "tpl-phish"
+   "template_id": "tpl-phish",
+   "version": 3,
+   "is_default": false,
+   "active": true,
+   "used": true,
+   "origin": {
+    "id": "tpl-phish",
+    "name": "Splunk phishing plan",
+    "version": 2
+   },
+   "phases": [
+    {
+     "name": "Triage"
+    },
+    {
+     "name": "Contain"
+    },
+    {
+     "name": "Recover"
+    }
+   ]
   },
   {
    "id": "rp-002",
@@ -22,7 +42,13 @@
    "update_time": "2026-10-15T08:00:00Z",
    "updated_by": "admin",
    "template_status": "draft",
-   "template_id": ""
+   "template_id": "",
+   "version": 1,
+   "is_default": false,
+   "active": false,
+   "used": false,
+   "origin": null,
+   "phases": []
   }
  ]
 }

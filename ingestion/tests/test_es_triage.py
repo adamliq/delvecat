@@ -84,8 +84,15 @@ def test_automation_rules_queues_and_soar_apps_without_secrets():
     auto = by_id["acme:esAutomationRule:Enrich brute force"]
     assert auto["properties"]["trigger"] == "finding_created"
     assert (auto["id"], BRUTE, "uses") in edges
-    queue = by_id["acme:esQueue:Tier 1"]
+    queue = by_id["acme:esQueue:Tier 1"]  # ES 8.7: title, role_permissions, is_active
     assert queue["permissions"] == {"read": ["ess_admin", "ess_analyst"], "write": ["ess_admin"]}
+    q = queue["properties"]
+    assert (q["priority"], q["assignmentRules"], q["retention_value"]) == (1, 1, 30)
+    assert queue["updatedAt"].startswith("2023-02-15") and q["created"].startswith("2023-02-15")
+    assert not queue.get("disabled") and "role_permissions" not in q
+    retired = by_id["acme:esQueue:Retired queue"]
+    assert retired["disabled"] is True
+    assert retired["permissions"] == {"read": ["*"], "write": ["*"]}  # wildcard_role_access
     app = by_id["acme:soarApp:VirusTotal v3"]
     assert app["properties"]["configuredInES"] is True
     assert app["properties"]["app_version"] == "2.3.1"
@@ -115,3 +122,19 @@ def test_es7_skips_mission_control():
     assert report["enterpriseSecurity.automationRules"] == "skipped"
     assert report["enterpriseSecurity.suppressions"] == "ok"
     assert "acme:esSuppression:Mute brute force" in by_id
+
+
+class EarlyEs8(FixtureTransport):
+    """ES 8 before 8.7: no documented queues endpoint."""
+
+    def get(self, path, params=None):
+        if path.endswith("/public/v2/queues"):
+            raise EndpointNotFound(path)
+        return super().get(path, params)
+
+
+def test_queues_of_earlier_es8_releases():
+    _, by_id, _ = _build(EarlyEs8(FIXTURE))
+    queue = by_id["acme:esQueue:Tier 1"]
+    assert queue["permissions"] == {"read": ["ess_admin", "ess_analyst"], "write": ["ess_admin"]}
+    assert "acme:esQueue:Retired queue" not in by_id

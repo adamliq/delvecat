@@ -1,0 +1,69 @@
+{
+ "queues": [
+  {
+   "id": "q-1",
+   "title": "Tier 1",
+   "description": "First-line triage",
+   "priority": 1,
+   "allow_override": true,
+   "rules": [
+    {
+     "filters": [
+      {
+       "field": "urgency",
+       "operand": "in",
+       "values": [
+        "high",
+        "critical"
+       ]
+      }
+     ]
+    }
+   ],
+   "wildcard_role_access": false,
+   "role_permissions": {
+    "ess_analyst": {
+     "create": false,
+     "read": true,
+     "update": false,
+     "execute": false,
+     "delete": false
+    },
+    "ess_admin": {
+     "create": true,
+     "read": true,
+     "update": true,
+     "execute": true,
+     "delete": true
+    },
+    "ess_viewer": {
+     "create": false,
+     "read": false,
+     "update": false,
+     "execute": false,
+     "delete": false
+    }
+   },
+   "retention_value": 30,
+   "retention_unit": "days",
+   "is_active": true,
+   "create_time": 1676495280.719843,
+   "update_time": 1676496024.7015831
+  },
+  {
+   "id": "q-2",
+   "title": "Retired queue",
+   "description": "",
+   "priority": 5,
+   "allow_override": false,
+   "rules": [],
+   "wildcard_role_access": true,
+   "role_permissions": {},
+   "retention_value": -1,
+   "retention_unit": "days",
+   "is_active": false,
+   "create_time": 1676495280,
+   "update_time": 1676495280
+  }
+ ]
+}

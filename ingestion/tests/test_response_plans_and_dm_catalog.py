@@ -25,8 +25,44 @@ def test_response_plans():
     assert p["creator"] == "jlee" and p["updatedBy"] == "admin"
     assert p["status"] == "published" and p["templateId"] == "tpl-phish"
     assert p["created"].startswith("2026-") and plan["updatedAt"].startswith("2026-")  # ms epoch
+    # ES 8.7 fields: version, default, used, phases, the plan it was made from.
+    assert (p["version"], p["isDefault"], p["used"], p["phases"]) == (3, False, True, 3)
+    assert (p["fromPlan"], p["fromPlanVersion"]) == ("Splunk phishing plan", 2)
+    assert not plan.get("disabled")
     draft = by_id["acme:responseTemplate:Ransomware"]
     assert draft["properties"]["status"] == "draft" and not draft["properties"].get("templateId")
+    assert draft["disabled"] is True and draft["properties"]["phases"] == 0  # not active
+
+
+class _Pages:
+    """Answers response plans 100 at a time by skip/limit, as ES does."""
+
+    def __init__(self, total):
+        self.total, self.calls = total, []
+
+    def get(self, path, params=None):
+        self.calls.append(dict(params or {}))
+        skip, limit = params["skip"], params["limit"]
+        n = range(skip, min(skip + limit, self.total))
+        return {"items": [{"id": f"rp-{i}", "name": f"Plan {i}"} for i in n]}
+
+
+def test_response_plans_read_page_by_page():
+    from delvecat_ingest.connectors.enterprise_security import extract_response_plans
+    from delvecat_ingest.connectors.splunk.common import Ctx
+    from delvecat_ingest.model import ExtractResult
+
+    for total, calls in ((250, 3), (200, 3), (5, 1)):
+        t, out = _Pages(total), ExtractResult()
+        assert extract_response_plans(Ctx(t, "acme"), out) == total
+        assert len(t.calls) == calls and "RESPONSE" not in str(t.calls)
+
+    class Unpaged(_Pages):  # a server that ignores skip: the same page again ends it
+        def get(self, path, params=None):
+            return super().get(path, {**params, "skip": 0})
+
+    t, out = Unpaged(150), ExtractResult()
+    assert extract_response_plans(Ctx(t, "acme"), out) == 100 and len(t.calls) == 2
 
 
 def test_data_management_catalog_objects():

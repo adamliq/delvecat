@@ -239,6 +239,11 @@ def extract_suppressions(ctx: Ctx, out: ExtractResult) -> int:
 MC = "/servicesNS/nobody/missioncontrol"
 _SECRET = re.compile(r"(secret|password|passwd|token|api_?key|credential|auth)", re.I)
 _MC_SCALARS = (str, int, float, bool)
+# Kept apart from an object's plain settings: its name, state and times.
+_MC_NOT_SETTINGS = {
+    "name", "title", "label", "description", "enabled", "is_enabled", "is_active", "active",
+    "disabled", "create_time", "update_time", "updated_time", "updatedAt",
+}  # fmt: skip
 
 
 def _mc_items(body: Any) -> list[dict[str, Any]]:
@@ -290,7 +295,23 @@ def _refs_by_key(item: dict[str, Any], words: tuple[str, ...]) -> list[str]:
     return out
 
 
+_WRITE_OPS = ("create", "update", "delete", "execute")
+
+
 def _mc_permissions(item: dict[str, Any]) -> dict[str, list[str]] | None:
+    if as_bool(item.get("wildcard_role_access", False)):
+        return {"read": ["*"], "write": ["*"]}  # every role, whatever role_permissions says
+    rp = item.get("role_permissions")
+    if isinstance(rp, dict):  # ES 8.7: {role: {create, read, update, execute, delete}}
+        perms: dict[str, set[str]] = {}
+        for role, ops in rp.items():
+            if not isinstance(ops, dict):
+                continue
+            if as_bool(ops.get("read", False)):
+                perms.setdefault("read", set()).add(str(role))
+            if any(as_bool(ops.get(op, False)) for op in _WRITE_OPS):
+                perms.setdefault("write", set()).add(str(role))
+        return {k: sorted(v) for k, v in perms.items()} or None
     p = item.get("permissions")
     if isinstance(p, dict):
         out = {k: sorted(set(_names(p.get(k)))) for k in ("read", "write") if p.get(k)}
@@ -311,7 +332,9 @@ def _mc_permissions(item: dict[str, Any]) -> dict[str, list[str]] | None:
 def _mc_entity(ctx: Ctx, out: ExtractResult, type_: str, item: dict[str, Any], **extra):
     """One Mission Control object: its name, state and plain settings (never secrets)."""
     name = str(item.get("name") or item.get("title") or item.get("label") or item.get("id"))
-    enabled = item.get("enabled", item.get("is_enabled"))
+    enabled = next(
+        (item[k] for k in ("enabled", "is_enabled", "is_active", "active") if k in item), None
+    )
     disabled = (
         (not as_bool(enabled)) if enabled is not None else as_bool(item.get("disabled", False))
     )
@@ -320,7 +343,7 @@ def _mc_entity(ctx: Ctx, out: ExtractResult, type_: str, item: dict[str, Any], *
         for k, v in item.items()
         if isinstance(v, _MC_SCALARS)
         and not _SECRET.search(k)
-        and k not in ("name", "title", "label", "description", "enabled", "is_enabled", "disabled")
+        and k not in _MC_NOT_SETTINGS
         and not (isinstance(v, str) and len(v) > 500)
     }
     return add_global(
@@ -331,12 +354,11 @@ def _mc_entity(ctx: Ctx, out: ExtractResult, type_: str, item: dict[str, Any], *
         product=PRODUCT,
         description=item.get("description") or None,
         disabled=disabled,
-        updatedAt=item.get("updated_time")
-        or item.get("update_time")
-        or item.get("updatedAt")
-        or None,
+        updatedAt=_iso(
+            item.get("updated_time") or item.get("update_time") or item.get("updatedAt")
+        ),
         permissions=_mc_permissions(item),
-        properties={**settings, **extra},
+        properties={**settings, "created": _iso(item.get("create_time")), **extra},
     )
 
 
@@ -387,9 +409,20 @@ def extract_automation_rules(ctx: Ctx, out: ExtractResult) -> int:
 
 def extract_queues(ctx: Ctx, out: ExtractResult) -> int:
     """Queues findings and investigations are worked in, with who may see them."""
+    try:  # ES 8.7 documents this one; it answers every queue at once ({"queues": [...]})
+        items = _mc_items(ctx.transport.get(f"{MC}/public/v2/queues"))
+    except EndpointNotFound:  # earlier ES 8 releases
+        items = _mc_get(ctx, "v2/queues", {"include_permissions": "true"})
     n = 0
-    for item in _mc_get(ctx, "v2/queues", {"include_permissions": "true"}):
-        _mc_entity(ctx, out, "esQueue", item)
+    for item in items:
+        rules = item.get("rules")
+        _mc_entity(
+            ctx,
+            out,
+            "esQueue",
+            item,
+            assignmentRules=len(rules) if isinstance(rules, list) else None,
+        )
         n += 1
     return n
 
@@ -406,21 +439,32 @@ def extract_soar_apps(ctx: Ctx, out: ExtractResult) -> int:
 
 RESPONSE_PLAN_FIELDS = (
     "id,_key,name,description,creator,create_time,update_time,updated_by,"
-    "template_status,template_id"
+    "template_status,template_id,version,is_default,active,used,origin,phases"
 )
+_PLAN_PAGE = 100
 
 
 def extract_response_plans(ctx: Ctx, out: ExtractResult) -> int:
     """ES 8 response plans (formerly response templates): the organisation's plans."""
-    body = ctx.transport.get(
-        f"{MC}/public/v2/responseplans",
-        {"fields": RESPONSE_PLAN_FIELDS, "sort": "update_time:-1", "type": "orgPlans"},
-    )
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for page in range(100):  # skip / limit pages; one that brings nothing new ends it
+        query = {"fields": RESPONSE_PLAN_FIELDS, "sort": "update_time:-1", "type": "orgPlans"}
+        query.update(skip=page * _PLAN_PAGE, limit=_PLAN_PAGE)
+        batch = _mc_items(ctx.transport.get(f"{MC}/public/v2/responseplans", query))
+        new = [x for x in batch if str(x.get("id") or x.get("_key") or x.get("name")) not in seen]
+        seen.update(str(x.get("id") or x.get("_key") or x.get("name")) for x in new)
+        items.extend(new)
+        if len(batch) < _PLAN_PAGE or not new:
+            break
     n = 0
-    for item in _mc_items(body):
+    for item in items:
         name = item.get("name") or item.get("_key") or item.get("id")
         if not name:
             continue
+        origin = item.get("origin") if isinstance(item.get("origin"), dict) else {}
+        phases = item.get("phases")
+        active = item.get("active")
         add_global(
             ctx,
             out,
@@ -429,8 +473,15 @@ def extract_response_plans(ctx: Ctx, out: ExtractResult) -> int:
             product=PRODUCT,
             description=item.get("description") or None,
             updatedAt=_iso(item.get("update_time")),
+            disabled=(not as_bool(active)) if active is not None else False,
             properties={
                 "planId": item.get("id") or item.get("_key") or None,
+                "version": item.get("version"),
+                "isDefault": as_bool(item["is_default"]) if "is_default" in item else None,
+                "used": as_bool(item["used"]) if "used" in item else None,
+                "phases": len(phases) if isinstance(phases, list) else None,
+                "fromPlan": origin.get("name") or None,
+                "fromPlanVersion": origin.get("version"),
                 "creator": item.get("creator") or None,
                 "created": _iso(item.get("create_time")),
                 "updatedBy": item.get("updated_by") or None,

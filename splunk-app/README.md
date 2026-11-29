@@ -116,8 +116,11 @@ one. The same from a search:
 - **Enterprise Security triage**: review statuses, finding suppressions (with
   the detections they mute; ended ones and ones hiding a whole detection are
   flagged), and on ES 8 finding aggregation and suppression rules, automation
-  rules, queues, the SOAR apps configured for ES and response plans. SQL:
-  "Detections muted, grouped or automated in ES".
+  rules, queues (with the roles that may read or change them, whether active, their
+  priority and auto-assignment rules), the SOAR apps configured for ES and response
+  plans (version, phases, whether active or used, the plan each was made from). Read
+  as the ES 8.7 API reference documents them, falling back on earlier ES 8 releases.
+  SQL: "Detections muted, grouped or automated in ES".
 - **Data Management catalog (Splunk Cloud)**: the objects the Data Management
   metadata catalog lists (datasets, pipelines, destinations...) with kind, type,
   namespace and creator. Skipped on Splunk Enterprise, which lacks the service.
