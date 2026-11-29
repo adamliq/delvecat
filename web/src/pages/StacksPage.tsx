@@ -1,0 +1,137 @@
+import { useMemo } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { DataTable } from "../components/DataTable";
+import type { Entity } from "../generated/catalog";
+import { useCatalog } from "../lib/CatalogContext";
+import { compareStacks, partLabel, type RowState, type StackRow } from "../lib/fingerprints";
+import { typeLabel } from "../lib/labels";
+import { entityPath } from "../lib/routes";
+import { wholeCatalog } from "../lib/stacks";
+
+const STATES: RowState[] = ["different", "onlyA", "onlyB", "same", "unknown"];
+
+/** Knowledge objects of two stacks compared by the fingerprint of their settings. */
+export function StacksPage() {
+  const { catalog } = useCatalog();
+  const [params, setParams] = useSearchParams();
+  const whole = wholeCatalog(catalog.bundle);
+  const stacks = whole.instances;
+  const own = stacks.find((i) => !i.imported) ?? stacks[0];
+  const a = stacks.find((i) => i.id === params.get("a"))?.id ?? own?.id ?? "";
+  const b = stacks.find((i) => i.id === params.get("b") && i.id !== a)?.id ?? stacks.find((i) => i.id !== a)?.id ?? "";
+  const name = (id: string) => stacks.find((i) => i.id === id)?.name ?? id;
+  const rows = useMemo(() => (a && b ? compareStacks(catalog.bundle, a, b) : []), [catalog, a, b]);
+  const show = (STATES as string[]).includes(params.get("show") ?? "") ? (params.get("show") as RowState) : "different";
+  const type = params.get("type") ?? "";
+  const set = (k: string, v: string) => {
+    const next = new URLSearchParams(params);
+    if (v) next.set(k, v);
+    else next.delete(k);
+    next.set("a", a);
+    next.set("b", b);
+    setParams(next, { replace: true });
+  };
+
+  if (stacks.length < 2) {
+    return (
+      <div className="page stacks-page">
+        <h1>Stacks</h1>
+        <p>
+          This catalog has one stack. Import another (<Link to="/build">Build</Link>, Export and import) to see which of their
+          knowledge objects are the same, which differ, and which are on one only.
+        </p>
+      </div>
+    );
+  }
+
+  const label: Record<RowState, string> = {
+    different: "Settings differ",
+    onlyA: `Only on ${name(a)}`,
+    onlyB: `Only on ${name(b)}`,
+    same: "Same settings",
+    unknown: "Not compared",
+  };
+  const count = (s: RowState) => rows.filter((r) => r.state === s).length;
+  const types = [...new Set(rows.map((r) => r.type))].sort((x, y) => typeLabel(x).localeCompare(typeLabel(y)));
+  const shown = rows.filter((r) => r.state === show && (!type || r.type === type));
+  const status = (r: StackRow) => {
+    const bits = [r.state === "different" && r.parts.length ? `${label.different}: ${r.parts.map(partLabel).join(", ")}` : label[r.state]];
+    if (r.enabledDiffers) bits.push(`enabled on ${r.a?.disabled ? name(b) : name(a)} only`);
+    if (r.permissionsDiffer) bits.push("sharing or roles differ");
+    return bits.join("; ");
+  };
+  const link = (e: Entity | undefined, stack: string) =>
+    e ? (wholeCatalog(catalog.bundle) === catalog.bundle ? <Link to={entityPath(e.id)}>{name(stack)}</Link> : name(stack)) : null;
+
+  return (
+    <div className="page stacks-page">
+      <h1>Stacks</h1>
+      <p>
+        The knowledge objects of two stacks, compared by a fingerprint of all their settings as Splunk reports them (also
+        those the catalog does not keep, such as a search&apos;s alert threshold or display settings), made when each catalog
+        was built. Enabled or not, sharing and roles are compared apart.
+      </p>
+      <div className="filters stacks-pick">
+        <label>Stack A{" "}
+          <select value={a} onChange={(e) => set("a", e.target.value)}>
+            {stacks.map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
+          </select>
+        </label>
+        <label>Stack B{" "}
+          <select value={b} onChange={(e) => set("b", e.target.value)}>
+            {stacks.filter((i) => i.id !== a).map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
+          </select>
+        </label>
+        <label>Type{" "}
+          <select value={type} onChange={(e) => set("type", e.target.value)}>
+            <option value="">Every type</option>
+            {types.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}
+          </select>
+        </label>
+      </div>
+
+      <div className="chips" role="group" aria-label="Show">
+        {STATES.map((s) => (
+          <button key={s} type="button" className={`btn btn-small${s === show ? " btn-selected" : ""}`} aria-pressed={s === show} onClick={() => set("show", s)}>
+            {label[s]} <span className="muted">({count(s).toLocaleString()})</span>
+          </button>
+        ))}
+      </div>
+
+      <section>
+        <h2>{label[show]} <span className="muted">({shown.length.toLocaleString()})</span></h2>
+        <DataTable rows={shown} rowKey={(r) => r.key} csvName={`delvecat-stacks-${a}-${b}-${show}.csv`} limit={200}
+          empty={show === "different" ? "No knowledge object differs between these stacks." : "None."}
+          columns={[
+            { label: "Object", value: (r) => r.name },
+            { label: "Type", value: (r) => typeLabel(r.type) },
+            { label: "App", value: (r) => r.app ?? "" },
+            { label: "Status", value: status },
+            { label: "Open", value: () => "", noSort: true, render: (r) => <>{link(r.a, a)}{r.a && r.b ? " · " : ""}{link(r.b, b)}</> },
+          ]} />
+      </section>
+
+      <section>
+        <h2>By type</h2>
+        <table className="mini-table">
+          <thead>
+            <tr><th>Type</th>{STATES.map((s) => <th key={s} className="num">{label[s]}</th>)}</tr>
+          </thead>
+          <tbody>
+            {types.map((t) => (
+              <tr key={t}>
+                <td><button type="button" className="link-btn" onClick={() => set("type", t)}>{typeLabel(t)}</button></td>
+                {STATES.map((s) => <td key={s} className="num">{rows.filter((r) => r.type === t && r.state === s).length || ""}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="muted small">
+          Not compared: built by a version without fingerprints, or by other rules. Lookup files&apos; rows and KV Store
+          collections&apos; records are data, not settings: not compared. Objects that only one stack&apos;s build read (a part
+          left out of a build) show as on one only.
+        </p>
+      </section>
+    </div>
+  );
+}

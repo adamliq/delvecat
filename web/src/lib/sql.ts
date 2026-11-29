@@ -83,6 +83,7 @@ export function catalogTables(
       col("alert_fires", "INTEGER", "Alerts and detections: times triggered in the usage window"),
       col("alerts_suppressed", "INTEGER", "Triggers suppressed by throttling"),
       col("last_used"), col("updated_at"), col("first_seen_at"), col("version", "INTEGER"),
+      col("fingerprint", "TEXT", "Knowledge objects: hash of all their Splunk settings (rules:hash); equal on two stacks when their settings are"),
       col("url", "TEXT", "Link to the object in Splunk"),
       col("settings", "TEXT", "Splunk settings as JSON; use json_extract(settings, '$.cronSchedule')"),
       col("props", "TEXT", "Structured property values as JSON"),
@@ -97,7 +98,8 @@ export function catalogTables(
       e.permissions?.read?.join(", "),
       e.usage?.unused, e.usage?.runs, e.usage?.searches, e.usage?.views,
       e.usage?.alertFires, e.usage?.alertsSuppressed, e.usage?.lastUsed,
-      e.updatedAt, e.firstSeenAt, e.version, e.sourceUrl, e.properties, e.annotations?.properties,
+      e.updatedAt, e.firstSeenAt, e.version, e.fingerprint ? `${e.fingerprint.v}:${e.fingerprint.all}` : undefined,
+      e.sourceUrl, e.properties, e.annotations?.properties,
     ].map(cell);
   }
 
@@ -657,6 +659,17 @@ FROM entities f
 WHERE f.type = 'field'
   AND NOT EXISTS (SELECT 1 FROM edges x WHERE x.to_id = f.id AND x.type = 'readsField')
 ORDER BY f.name;`,
+  },
+  {
+    title: "Knowledge objects whose settings differ between stacks",
+    sql: `-- The same object (type, app, name) on several stacks with different settings
+SELECT substr(id, length(instance) + 2) AS object, type, app,
+  group_concat(instance || ' ' || substr(fingerprint, instr(fingerprint, ':') + 1, 6), ', ') AS stacks
+FROM entities
+WHERE fingerprint IS NOT NULL
+GROUP BY object
+HAVING count(DISTINCT fingerprint) > 1
+ORDER BY type, app, object;`,
   },
   {
     title: "Unused objects by app",

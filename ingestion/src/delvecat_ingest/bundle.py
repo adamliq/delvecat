@@ -38,6 +38,9 @@ _VERSION_FIELDS = (
     "usage",
     "health",
     "quality",
+    # Compared between stacks; versions follow what the catalog stores (the first build
+    # with fingerprints would otherwise count every object as modified).
+    "fingerprint",
 )
 
 

@@ -518,6 +518,28 @@
           "description": "Hash of the entity's extracted content, used to detect changes.",
           "type": "string"
         },
+        "fingerprint": {
+          "description": "Hash of the object's full settings as Splunk reports them (the settings are not stored): the same on two stacks when their settings are the same. Leaves out bookkeeping, values that change by themselves, whether it is enabled, and what redaction never stores.",
+          "type": "object",
+          "required": ["v", "all"],
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "description": "The rules it was made by: fingerprints are compared only when made by the same rules.",
+              "type": "integer"
+            },
+            "all": {
+              "type": "string"
+            },
+            "groups": {
+              "description": "Saved searches: a hash per part of their settings (search, alert, actions, dispatch, summary, display), to say which part differs.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        },
         "annotations": {
           "$ref": "#/$defs/Annotations"
         },

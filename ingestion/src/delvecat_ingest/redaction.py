@@ -511,5 +511,10 @@ def redact_bundle(
     # they hold raw names, and a redacted bundle cannot be merged anyway.
     bundle.pop("references", None)
     bundle.pop("folded", None)
+    # A fingerprint hashes the real settings, names and all: with names made up, it could
+    # tie an object back to them (and a catalog shared outside has nothing to compare).
+    if "pseudonymize" in (profile.users, profile.hosts, profile.sources):
+        for e in bundle.get("entities", []):
+            e.pop("fingerprint", None)
     bundle["redaction"] = {"profile": profile.name, "stablePseudonyms": stable, "counts": counts}
     return counts

@@ -8,6 +8,7 @@ import { AnnotationsTab } from "../components/AnnotationsTab";
 import { DataSources } from "../components/DataSources";
 import { DetectionPanel } from "../components/DetectionPanel";
 import { GovernancePanel } from "../components/GovernancePanel";
+import { OtherStacks } from "../components/OtherStacks";
 import { PropertiesPanel } from "../components/PropertiesPanel";
 import { QualityTab } from "../components/QualityTab";
 import { RelationGraph } from "../components/RelationGraph";
@@ -240,6 +241,8 @@ export function EntityPage() {
           <FieldPanel catalog={catalog} entity={entity} />
 
           <PropertiesPanel catalog={catalog} entity={entity} />
+
+          <OtherStacks catalog={catalog} entity={entity} />
 
           <GovernancePanel catalog={catalog} entity={entity} />
 

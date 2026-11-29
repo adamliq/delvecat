@@ -563,6 +563,23 @@ const sections = {
     await r.page.waitForSelector('.tile-btn', { timeout: 60000 }).catch(() => {});
     await sleep(800);
     check('Health filters by stack', (await r.page.locator('select[aria-label="Stack"]').inputValue().catch(() => '')) === 'es-e2e');
+    // Knowledge objects compared by fingerprint: this Splunk (10.4) and the recorded one (9.4).
+    const ownId = ((await pointer()).instances || []).find((i) => i !== 'es-e2e');
+    await r.page.goto(app(`#/stacks?a=${encodeURIComponent(ownId)}&b=es-e2e&show=same`));
+    await r.page.waitForSelector('.stacks-page .chips', { timeout: 60000 }).catch(() => {});
+    await sleep(800);
+    const counts = Object.fromEntries((await r.page.locator('.stacks-page .chips button').allInnerTexts())
+      .map((t) => [t.replace(/\s*\([\d,]+\)\s*$/, '').trim(), Number((/\(([\d,]+)\)/.exec(t) || [])[1]?.replace(/,/g, '') || 0)]));
+    const sameRows = await r.page.locator('.stacks-page .data-table table tbody tr').count().catch(() => 0);
+    check('Stacks compares knowledge objects by their settings: some the same, some not, some on one only',
+      counts['Same settings'] > 0 && counts['Settings differ'] > 0 && counts['Only on ES e2e'] > 0 && sameRows > 0, JSON.stringify(counts));
+    const sameOne = await r.page.locator('.stacks-page .data-table table tbody tr a').first().getAttribute('href').catch(() => null);
+    if (sameOne) {
+      await r.page.goto(app(sameOne.replace(/^#/, '#')));
+      await r.page.waitForSelector('h2:has-text("On other stacks")', { timeout: 30000 }).catch(() => {});
+      const there = await r.page.locator('section:has(h2:has-text("On other stacks"))').innerText().catch(() => '');
+      check('an object page says how its copy on the other stack compares', /Same settings/.test(there), there.slice(0, 160));
+    }
     await r.page.goto(app('#/build'));
     await r.page.waitForSelector('.imported-list', { timeout: 60000 }).catch(() => {});
     await sleep(800);

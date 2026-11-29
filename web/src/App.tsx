@@ -18,6 +18,7 @@ import { TestingPage } from "./pages/TestingPage";
 import { HelpPage } from "./pages/HelpPage";
 import { FindingsPage } from "./pages/FindingsPage";
 import { ComparePage } from "./pages/ComparePage";
+import { StacksPage } from "./pages/StacksPage";
 import { InsightsPage } from "./pages/InsightsPage";
 import { PropertiesPage } from "./pages/PropertiesPage";
 import { Home } from "./pages/Home";
@@ -65,6 +66,7 @@ function Body() {
       <Route path="/sql" element={<Suspense fallback={<p className="muted">Loading SQL console…</p>}><SqlPage /></Suspense>} />
       <Route path="/insights" element={<InsightsPage />} />
       <Route path="/compare" element={<ComparePage />} />
+      <Route path="/stacks" element={<StacksPage />} />
       <Route path="/schemas" element={<SchemasPage />} />
       <Route path="/coverage" element={<CoveragePage />} />
       <Route path="/health" element={<HealthPage />} />

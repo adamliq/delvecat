@@ -22,6 +22,7 @@ export const MENUS: NavMenu[] = [
       { to: "/domains", label: "Domains", hint: "Business domains and data products" },
       { to: "/schemas", label: "Schemas", hint: "Fields of sourcetypes, lookups and collections" },
       { to: "/compare", label: "Compare", hint: "Two or more schemas side by side" },
+      { to: "/stacks", label: "Stacks", hint: "Knowledge objects the same, different or on one stack only" },
       { to: "/glossary", label: "Glossary", hint: "Business terms and the fields they name" },
     ],
     also: ["/entity/", "/products/", "/properties"],

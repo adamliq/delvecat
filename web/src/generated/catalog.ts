@@ -332,6 +332,22 @@ export interface Entity {
    * Hash of the entity's extracted content, used to detect changes.
    */
   contentHash?: string;
+  /**
+   * Hash of the object's full settings as Splunk reports them (the settings are not stored): the same on two stacks when their settings are the same. Leaves out bookkeeping, values that change by themselves, whether it is enabled, and what redaction never stores.
+   */
+  fingerprint?: {
+    /**
+     * The rules it was made by: fingerprints are compared only when made by the same rules.
+     */
+    v: number;
+    all: string;
+    /**
+     * Saved searches: a hash per part of their settings (search, alert, actions, dispatch, summary, display), to say which part differs.
+     */
+    groups?: {
+      [k: string]: string;
+    };
+  };
   annotations?: Annotations;
   /**
    * Diagnostics from SPL analysis. Derived, so it never changes the catalog version.

@@ -11,6 +11,8 @@ from concurrent.futures import TimeoutError as FuturesTimeout
 from typing import Any
 
 from ...dashboards import dashboard_references, parse_dashboard
+from ...fingerprint import VERSION as FINGERPRINT_VERSION
+from ...fingerprint import digest, settings
 from ...model import ExtractResult, fqn
 from ...splunk_rest import as_bool, iter_entries
 from ...transport import EndpointForbidden, EndpointNotFound, SearchError, search_in_app
@@ -729,6 +731,7 @@ def extract_lookup_files(ctx: Ctx, out: ExtractResult) -> int:
                 "fields": fields or None,
                 "fieldsFrom": "header" if fields else None,
             },
+            fingerprinted=False,  # its REST entry is the file's path, not its rows
         )
     return len(files)
 
@@ -1032,8 +1035,14 @@ def extract_sourcetype_definitions(ctx: Ctx, out: ExtractResult) -> int:
         "category",
         "pulldown_type",
     )
+    entries = list(iter_entries(ctx.transport, f"{NS}/saved/sourcetypes"))
+    # One fingerprint over every app's definition of a sourcetype (it is one object).
+    defined: dict[str, dict[str, Any]] = {}
+    for e in entries:
+        app = acl(e)[0] or ""
+        defined.setdefault(e["name"], {})[app] = settings("sourcetype", content(e))
     n = 0
-    for e in iter_entries(ctx.transport, f"{NS}/saved/sourcetypes"):
+    for e in entries:
         c = content(e)
         app, _, _ = acl(e)
         add_global(
@@ -1048,6 +1057,7 @@ def extract_sourcetype_definitions(ctx: Ctx, out: ExtractResult) -> int:
                 "definedIn": [app] if app else [],
                 "parsing": {k: c.get(k) for k in parsing if c.get(k) not in (None, "")},
             },
+            fingerprint={"v": FINGERPRINT_VERSION, "all": digest(defined[e["name"]])},
         )
         n += 1
     return n

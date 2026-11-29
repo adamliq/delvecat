@@ -277,6 +277,21 @@ one. The same from a search:
   stack's web address and import details. Runs in the app's endpoint
   `/services/delvecat/transfer`; restart Splunk after installing or upgrading to
   0.23.0 (Splunk keeps REST handlers loaded).
+- **Stacks** (Explore): which knowledge objects of two stacks have the same settings,
+  which differ, and which are on one only; an object's page says the same under *On
+  other stacks*. Each build makes a fingerprint of every knowledge object's settings
+  as Splunk reports them over REST (also those the catalog does not keep, such as a
+  search's alert threshold, throttling or display settings) and stores only the hash;
+  saved searches also get one per part (search and schedule, alert, actions,
+  dispatch, summaries, display), to say which part differs. Left out: Splunk's
+  bookkeeping, values that change by themselves (next run, a script input's last
+  run, the IDs Splunk makes for a data model on each install), secrets and email
+  addresses (never hashed, as never stored); enabled or not, sharing and roles are
+  compared apart. Objects match by type, app and name (private ones by owner too).
+  Not compared: lookup files' rows, KV Store records, catalogs built before 0.51.0;
+  the public redaction profile drops fingerprints. SQL: `entities.fingerprint`.
+  Between two Splunk 10.4 stacks, 1,263 of the 1,265 objects on both had the same
+  fingerprint; the two that differed had been changed on one.
 
 - **Help** (menu): what each page does, object pages, health and acknowledging,
   building and publishing, roles, what is and is never collected, annotations, the

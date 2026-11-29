@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any
 
 from ...compat import UTC
+from ...fingerprint import fingerprint
 from ...model import ExtractResult, Ref, Target, edge, entity, fqn
 from ...splunk_rest import as_bool
 from ...transport import Transport
@@ -115,8 +116,11 @@ def add_ko(
     description: str | None = None,
     display_name: str | None = None,
     name: str | None = None,
+    fingerprinted: bool = True,
 ) -> dict[str, Any]:
-    """Add an app-scoped knowledge object plus its app→object edge; return the entity."""
+    """Add an app-scoped knowledge object plus its app→object edge; return the entity.
+    ``fingerprinted``: with the fingerprint of its settings (to tell the same object on
+    other stacks); not for what its settings do not describe (a lookup file's rows)."""
     app, owner, sharing = acl(entry)
     c = content(entry)
     name = name or entry["name"]
@@ -136,6 +140,7 @@ def add_ko(
         properties=properties,
         observed=observed,
         permissions=permissions(entry),
+        fingerprint=fingerprint(type_, c) if fingerprinted else None,
     )
     out.entities.append(ent)
     if e := app_edge(ctx, app, eid):

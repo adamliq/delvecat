@@ -36,7 +36,7 @@ const SECTIONS: Section[] = [
   {
     id: "pages",
     title: "The pages",
-    keywords: "menu navigation browse domains schemas glossary coverage findings health governance insights sql testing palette keyboard shortcut stack",
+    keywords: "menu navigation browse domains schemas glossary coverage findings health governance insights sql testing palette keyboard shortcut stack stacks fingerprint drift differ same settings",
     body: (
       <>
       <p>
@@ -52,6 +52,13 @@ const SECTIONS: Section[] = [
         <dt><L to="/domains">Domains</L></dt><dd>Business areas and the data products they deliver, with how well each is documented and its problems.</dd>
         <dt><L to="/schemas">Schemas</L></dt><dd>Field schemas of sampled sourcetypes, lookups and KV Store collections (a data model's own page lists its datasets, field types, calculations and the searches naming each dataset), their CIM data model coverage, and fields shared across them. <L to="/compare">Compare</L> puts sourcetypes, lookups and data models side by side.</dd>
         <dt><L to="/glossary">Glossary</L></dt><dd>Business terms, the objects and fields they describe, and unused terms.</dd>
+        <dt><L to="/stacks">Stacks</L></dt><dd>With several stacks in the catalog: the knowledge objects of two of them (same type, app and name)
+          that have the same settings, different settings (for saved searches, which part: search and schedule, alert, actions,
+          dispatch, summaries, display), or are on one only. Each build makes a fingerprint of every knowledge object&apos;s full
+          settings as Splunk reports them, also those the catalog does not keep, and stores only that; values that change by
+          themselves, secrets and email addresses are left out, and enabled or not, sharing and roles are compared apart. An object&apos;s
+          page says the same in On other stacks. Lookup files&apos; rows are not compared, and a catalog redacted for sharing outside
+          (public profile) has no fingerprints.</dd>
         <dt><L to="/coverage">Coverage</L></dt><dd>MITRE ATT&amp;CK and CIM coverage of your detections, and what would let detections that cannot fire work.</dd>
         <dt><L to="/findings">Findings</L></dt><dd>Every warning and critical check in one list, with how to fix each.</dd>
         <dt><L to="/health">Health</L></dt><dd>Findings by area, the trend over builds, who needs to act, what was fixed, and the cleanup report of unused objects. Accept or snooze findings here or on Findings.</dd>
@@ -133,7 +140,7 @@ const SECTIONS: Section[] = [
           <li><strong>Replace</strong> publishes the imported catalog alone.</li>
           <li>A build here keeps imported stacks and replaces only this stack&apos;s own part; import again to refresh them. The Build page lists them, flags any not refreshed for over a week, and can remove one.</li>
           <li><strong>From an index</strong>: other stacks send their catalog into an index their forwarding carries here (<code>| delvecatexport | collect index=delvecat_exchange</code>, or <em>Then send</em> in their schedule); <em>Look for catalogs</em> lists the newest complete copy of each from each host, and <em>Import</em> takes one and records that host. With <em>Refresh stacks imported from index</em> (Options), every build takes newer copies of them, from that host only. No token is needed or stored; a host name is what the sender says, so let only the stacks meant to send forward here.</li>
-          <li>With several stacks, Health and Findings filter by stack, Insights groups by stack, and each object page shows its stack.</li>
+          <li>With several stacks, Health and Findings filter by stack, Insights groups by stack, each object page shows its stack and how its copies on the others compare, and <L to="/stacks">Stacks</L> lists what differs between two of them.</li>
         </ul>
       </>
     ),
