@@ -59,7 +59,9 @@ export function SchedulePanel({ search, blocked }: { search: string; blocked?: s
     setError(null);
     setMessage(null);
     try {
-      await saveSchedule({ enabled, cron, search: send ? sendSearch(sendIndex, search) : search });
+      // Turning off while the options above cannot be built keeps the search saved before.
+      const saved = !enabled && blocked ? current.search : send ? sendSearch(sendIndex, search) : search;
+      await saveSchedule({ enabled, cron, search: saved });
       setMessage(enabled
         ? `Scheduled: the catalog will be built ${describe(cron)} (Splunk's clock)${send ? `, then sent to index ${sendIndex}` : ""}.`
         : "Scheduled builds are off.");

@@ -137,6 +137,12 @@ class DelveCatBuild(GeneratingCommand):
             if self.parts is not None
             else None
         )
+        if parts is not None and not parts:
+            # parts="" would build (and publish) a catalog of next to nothing.
+            raise ValueError(
+                "parts names no part: name at least one (see the Build page), or leave "
+                "parts out for all of them. Nothing was built."
+            )
         status = {
             "_key": "build",
             "state": "running",

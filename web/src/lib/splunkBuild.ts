@@ -288,6 +288,19 @@ export function buildInstance(
   return { instance: last ?? own?.id ?? "", instanceName: own?.name && own.name !== own.id ? own.name : "" };
 }
 
+/**
+ * What the Build page's form starts from, given the build status as first read: the last
+ * build's options and instance. Under an import or a publish holding the status, that is
+ * the build it replaced (the claim itself has no options).
+ */
+export function startingOptions(
+  instances: Instance[],
+  status: BuildStatus | null | undefined,
+): Partial<BuildOptions> & Pick<BuildOptions, "instance" | "instanceName"> {
+  const last = lastBuild(status ?? null);
+  return { ...lastBuildOptions(last), ...buildInstance(instances, last) };
+}
+
 async function getJson<T>(path: string, fetchFn: Fetch): Promise<T | null> {
   const sep = path.includes("?") ? "&" : "?";
   const resp = await fetchFn(splunkdUrl(`${path}${sep}output_mode=json`), {
@@ -413,6 +426,14 @@ export function settleRunning(s: BuildStatus, job: JobState | null | "hidden", n
   return { ...s, state: "failed", message: job?.messages.join("; ") || "The build's search ended before it finished (cancelled?)." };
 }
 
+/** Cancel a build's search. Splunk lets only the account that started it (or an admin) do
+ * so: a refusal says that; a search already gone (404) needs no cancelling. */
 export async function cancelBuild(sid: string, fetchFn: Fetch = defaultFetch): Promise<void> {
-  await post(`/services/search/jobs/${encodeURIComponent(sid)}/control`, { action: "cancel" }, fetchFn);
+  const resp = await post(`/services/search/jobs/${encodeURIComponent(sid)}/control`, { action: "cancel" }, fetchFn);
+  if (resp.ok || resp.status === 404) return;
+  if (resp.status === 403) {
+    throw new Error("Only the user who started this build, or an admin, can cancel its search.");
+  }
+  const msg = await resp.json().then((b: { messages?: { text: string }[] }) => b.messages?.map((m) => m.text).join("; ")).catch(() => "");
+  throw new Error(msg || `Could not cancel the build (HTTP ${resp.status}).`);
 }

@@ -297,6 +297,14 @@ def test_the_index_name_is_checked_before_anything_runs(app):
         cmd.importindex = "x" * 90  # the exchange takes up to 80 characters
 
 
+def test_a_build_with_no_parts_is_refused_before_anything_runs(app, monkeypatch):
+    mod, kv = app("delvecatbuild"), FakeKV()
+    for parts in ("", " , "):
+        with pytest.raises(ValueError, match="parts names no part"):
+            build(mod, Stack(kv), monkeypatch, parts=parts, replacesmaller=True)
+    assert "build" not in kv.docs and "current" not in kv.docs
+
+
 def test_a_build_that_keeps_no_imported_stack_says_so(app, monkeypatch, es):
     mod, kv = app("delvecatbuild"), FakeKV()
     build(mod, Stack(kv), monkeypatch, sid="s1")

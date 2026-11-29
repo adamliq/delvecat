@@ -7,13 +7,11 @@ import { DEFAULT_EXCHANGE_INDEX } from "../lib/transfer";
 import { SchedulePanel } from "../components/SchedulePanel";
 import { CoverageReport } from "../components/CoverageReport";
 import {
-  buildInstance,
   buildJobState,
   buildSearch,
   type BuildOptions,
   invalidIndexes,
   isImportIndex,
-  lastBuildOptions,
   DEFAULT_PARTS,
   DEFAULT_SEARCH_TIMEOUT,
   PART_GROUPS,
@@ -25,6 +23,7 @@ import {
   readBuildStatus,
   settleRunning,
   startBuild,
+  startingOptions,
 } from "../lib/splunkBuild";
 import { IN_SPLUNK, readPointer, type Pointer } from "../lib/splunkSource";
 
@@ -117,8 +116,8 @@ export function BuildPage() {
     if ((!bundle || f.catalog) && (!firstStatus || f.status)) return;
     f.catalog ||= !!bundle;
     f.status ||= !!firstStatus;
-    const last = firstStatus?.status ?? null;
-    setOpts((o) => ({ ...o, ...lastBuildOptions(last), ...buildInstance(bundle?.instances ?? [], last) }));
+    // Under an import or a publish holding the status: the build it replaced.
+    setOpts((o) => ({ ...o, ...startingOptions(bundle?.instances ?? [], firstStatus?.status ?? null) }));
   }, [bundle, firstStatus]);
 
   const running = status?.state === "running";
@@ -166,10 +165,13 @@ export function BuildPage() {
     }
   };
 
-  const badIndexes = invalidIndexes(opts.fieldIndexes ?? "");
+  // Only while field discovery is selected: otherwise the option is hidden and not sent.
+  const badIndexes = opts.parts.includes("fields") ? invalidIndexes(opts.fieldIndexes ?? "") : [];
   // A build would leave the refresh out rather than run it with a name Splunk refuses.
   const badImportIndex = !!opts.importIndex && !isImportIndex(opts.importIndex);
   const invalid = badIndexes.length > 0 || badImportIndex;
+  // A build of no part would publish (or schedule) a catalog of next to nothing.
+  const cannotBuild = opts.parts.length === 0 || invalid;
   const indexNames = [
     ...new Set((bundle?.entities ?? []).filter((e) => e.type === "index").map((e) => e.name)),
   ].sort();
@@ -178,6 +180,8 @@ export function BuildPage() {
   // The stacks imported from elsewhere: a build keeps them and replaces the rest.
   const builds = opts.instance.trim() || shown?.instance;
   const others = (bundle?.instances ?? []).filter((i) => i.imported && i.id !== builds);
+  // ... except a redacted build, or a build over a redacted catalog: those keep none.
+  const redacted = opts.redact === "internal" || !!bundle?.redaction;
   const skipped = (shown?.problems ?? []).filter((p) => p.status === "skipped");
   const failed = (shown?.problems ?? []).filter((p) => p.status !== "skipped");
 
@@ -209,11 +213,18 @@ export function BuildPage() {
         )}
         {allowed && (
           <div className="actions">
-            <button type="button" className="btn btn-primary" onClick={() => void start(false)} disabled={busy || running || !!held || opts.parts.length === 0 || invalid}>
+            <button type="button" className="btn btn-primary" onClick={() => void start(false)} disabled={busy || running || !!held || cannotBuild}>
               {running ? "Building…" : busy ? "Starting…" : "Build now"}
             </button>
             {running && status && (
-              <button type="button" className="btn" onClick={() => void cancelBuild(status.sid).then(refresh)}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setError(null);
+                  void cancelBuild(status.sid).then(refresh).catch((e: Error) => setError(e.message));
+                }}
+              >
                 Cancel
               </button>
             )}
@@ -363,19 +374,43 @@ export function BuildPage() {
           {others.length > 0 && (
             <p className="notice">
               The current catalog also has {others.map((i) => i.name).join(", ")}, imported from other stacks
-              or merged outside Splunk. A build here replaces only this Splunk&apos;s part and keeps them (import
-              them again to refresh them).
+              or merged outside Splunk.{" "}
+              {redacted ? (
+                <>
+                  A redacted catalog keeps no stacks imported from others: this build replaces the whole catalog with
+                  this Splunk&apos;s part alone, and drops them.{" "}
+                  {opts.redact === "internal"
+                    ? "Build with Redaction none to keep them."
+                    : "The current catalog is redacted; import them again after a build without redaction."}
+                </>
+              ) : (
+                <>
+                  A build here replaces only this Splunk&apos;s part and keeps them (import them again to refresh
+                  them).
+                </>
+              )}
             </p>
           )}
           <div className="actions">
-            <button type="button" className="btn" onClick={() => void start(false)} disabled={busy || running || !!held || opts.parts.length === 0 || invalid}>
+            <button type="button" className="btn" onClick={() => void start(false)} disabled={busy || running || !!held || cannotBuild}>
               {running ? "Building…" : busy ? "Starting…" : "Build with these options"}
             </button>
           </div>
         </section>
       )}
 
-      {allowed && IN_SPLUNK && <SchedulePanel search={buildSearch(opts)} blocked={invalid ? "Correct the options above first." : undefined} />}
+      {allowed && IN_SPLUNK && (
+        <SchedulePanel
+          search={buildSearch(opts)}
+          blocked={
+            opts.parts.length === 0
+              ? "Select at least one part above first."
+              : invalid
+                ? "Correct the options above first."
+                : undefined
+          }
+        />
+      )}
 
       {error && <p className="error">{error}</p>}
 
@@ -451,7 +486,7 @@ export function BuildPage() {
               </p>
               <p>{shown.partial ? "Select all parts, or replace the catalog anyway." : "Build as an admin, or replace the catalog anyway."}</p>
               {allowed && (
-                <button type="button" className="btn" onClick={() => void start(true)} disabled={busy || running || !!held}>
+                <button type="button" className="btn" onClick={() => void start(true)} disabled={busy || running || !!held || cannotBuild}>
                   Build and replace anyway
                 </button>
               )}

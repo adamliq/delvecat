@@ -4,6 +4,7 @@ import {
   ALL_PARTS,
   buildInstance,
   buildJobState,
+  cancelBuild,
   heldBy,
   lastBuild,
   buildSearch,
@@ -13,6 +14,7 @@ import {
   lastBuildOptions,
   settleRunning,
   STALE_BUILD_MS,
+  startingOptions,
   type BuildStatus,
 } from "./splunkBuild";
 
@@ -118,6 +120,17 @@ describe("following a build's search", () => {
   });
 });
 
+describe("cancelling a build", () => {
+  const answer = (status: number, body: unknown = {}) => async () => new Response(JSON.stringify(body), { status });
+
+  it("says when Splunk refuses, and takes a search already gone as cancelled", async () => {
+    await expect(cancelBuild("s", answer(200))).resolves.toBeUndefined();
+    await expect(cancelBuild("s", answer(404))).resolves.toBeUndefined();
+    await expect(cancelBuild("s", answer(403))).rejects.toThrow("Only the user who started this build, or an admin, can cancel");
+    await expect(cancelBuild("s", answer(500, { messages: [{ text: "boom" }] }))).rejects.toThrow("boom");
+  });
+});
+
 describe("an import or a publish holding the build status", () => {
   const last: BuildStatus = { state: "done", sid: "b1", user: "admin", startedAt: "2026-11-29T10:00:00Z", updatedAt: "2026-11-29T10:05:00Z", step: "done" };
   const importing: BuildStatus = {
@@ -132,6 +145,16 @@ describe("an import or a publish holding the build status", () => {
     expect(heldBy(last, now)).toBeNull();
     expect(lastBuild(last)).toBe(last);
     expect(lastBuild({ ...importing, last: undefined })).toBeNull();
+  });
+
+  it("starts the Build page's form from the build it replaced, not from the claim", () => {
+    const built: BuildStatus = { ...last, instance: "acme", options: { parts: ["apps", "users"], redact: "internal", searchTimeout: 60 } };
+    const own: Instance = { id: "acme", name: "Acme search head", kind: "splunkEnterprise" };
+    const expected = { parts: ["apps", "users"], redact: "internal", searchTimeout: 60, instance: "acme", instanceName: "Acme search head" };
+    expect(startingOptions([own], { ...importing, last: built })).toEqual(expected);
+    expect(startingOptions([own], { ...importing, state: "publishing", last: built })).toEqual(expected);
+    expect(startingOptions([own], built)).toEqual(expected);
+    expect(startingOptions([own], null)).toEqual({ instance: "acme", instanceName: "Acme search head" });
   });
 
   it("takes one with no news for 15 minutes for dead, as builds do", () => {
