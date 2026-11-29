@@ -8,6 +8,7 @@ catalog collection and nothing else (:func:`publish_allowlist`).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import threading
@@ -16,6 +17,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import httpx
+
+from .redact import clean_token, hide
 
 # POST is only permitted to endpoints that read or compute, never configure.
 _POST_ALLOWLIST = (
@@ -168,10 +171,34 @@ def search_in_app(
     return fn(app, name, spl, earliest, latest)
 
 
+# Errors that sending the request again cannot fix: the request itself is wrong.
+_LOCAL_ERRORS = (httpx.LocalProtocolError, httpx.UnsupportedProtocol)
+# Starting a search: Splunk runs it as soon as the request arrives (a one-shot search
+# cannot even be cancelled), so it is sent again only when it cannot have arrived or
+# Splunk turned it away (too busy), never after Splunk or a gateway was slow to answer.
+_SEARCH_START = re.compile(r"^/services(NS/[^/]+/[^/]+)?/search(/v2)?/jobs/?$")
+_NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.ProxyError)
+_TURNED_AWAY = (429, 503)
+
+
+def _worth_again(error: Exception, search: bool) -> bool:
+    """Whether a request that failed with ``error`` may be sent again (``search``: it
+    starts a search)."""
+    if not isinstance(error, httpx.TransportError) or isinstance(error, _LOCAL_ERRORS):
+        return False
+    return not search or isinstance(error, _NOT_SENT)
+
+
 class HttpTransport:
-    """Read-only HTTP client for the Splunk management port (8089) or the ACS API."""
+    """Read-only HTTP client for the Splunk management port (8089) or the ACS API.
+
+    The token loses the whitespace around it and is refused (ValueError) if anything else
+    in it cannot be part of a token. It never appears in an error this class raises."""
 
     RETRY_STATUSES = (429, 502, 503, 504)
+    # How much longer than the search time limit a request that runs a search may wait
+    # for Splunk's answer (queueing, finalizing, sending the results).
+    SEARCH_MARGIN = 60.0
 
     def __init__(
         self,
@@ -190,12 +217,16 @@ class HttpTransport:
         search_timeout: float | None = None,
         poll: float = 0.5,
     ):
+        token = clean_token(token)
+        if not token:
+            raise ValueError("No token was given.")
         # None or 0: searches run as one blocking request with no limit (oneshot).
         self._search_timeout = search_timeout
         self._poll = poll
         # Set to stop this transport's running search jobs (they are cancelled in Splunk).
         self._cancel = threading.Event()
         self._allowed_writes = allowed_writes
+        self._auth = (auth_header, auth_prefix)
         self._client = httpx.Client(
             base_url=base_url.rstrip("/"),
             headers={auth_header: f"{auth_prefix}{token}"},
@@ -204,23 +235,60 @@ class HttpTransport:
             transport=http_transport,
             trust_env=trust_env,  # False for splunkd on the same machine: no proxy
         )
+        self._timeout = timeout
         self._backoff = backoff
         self._retries = retries
         self._splunk_json = splunk_json
 
     def request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         check_read_only(method, path, self._allowed_writes)
+        search = method.upper() == "POST" and bool(_SEARCH_START.match(path))
+        statuses = _TURNED_AWAY if search else self.RETRY_STATUSES
         for attempt in range(self._retries + 1):
+            failure: Exception | None = None
             try:
                 resp = self._client.request(method, path, **kwargs)
-            except httpx.TransportError:
-                if attempt == self._retries:
-                    raise
+            except Exception as exc:
+                if attempt == self._retries or not _worth_again(exc, search):
+                    failure = self._without_token(exc)
+                    if failure is exc:
+                        raise
             else:
-                if resp.status_code not in self.RETRY_STATUSES or attempt == self._retries:
+                if resp.status_code not in statuses or attempt == self._retries:
                     return resp
+            if failure is not None:
+                raise failure  # raised here, not in the except block: nothing chained to it
             time.sleep(self._backoff**attempt if self._backoff else 0)
         raise AssertionError("unreachable")
+
+    def _search_wait(self) -> httpx.Timeout:
+        """Timeouts for a request that runs a search: it may wait as long as the search may
+        run (with no time limit, a one-shot search answers only when it is done)."""
+        limit = self._search_timeout
+        read = max(self._timeout, limit + self.SEARCH_MARGIN) if limit else None
+        return httpx.Timeout(self._timeout, read=read)
+
+    def _without_token(self, error: Exception) -> Exception:
+        """``error``, or a copy of it without the token if its message, or that of an error
+        it came from, quotes the token (HTTP libraries quote a header value they refuse)."""
+        header, prefix = self._auth
+        token = self._client.headers.get(header, "")[len(prefix) :]
+        chain: list[BaseException] = []
+        e: BaseException | None = error
+        while e is not None and not any(e is seen for seen in chain):
+            chain.append(e)
+            e = e.__cause__ or e.__context__
+        if all(hide(str(e), token) == str(e) for e in chain):
+            return error
+        text = hide(str(error), token)
+        try:
+            copy = type(error)(text)
+        except Exception:  # an error type that takes other arguments
+            copy = RuntimeError(f"{type(error).__name__}: {text}")
+        if isinstance(error, httpx.HTTPError) and isinstance(copy, httpx.HTTPError):
+            with contextlib.suppress(RuntimeError):  # RuntimeError: it had no request
+                copy.request = error.request
+        return copy
 
     def _check(self, resp: httpx.Response, label: str) -> None:
         if resp.status_code == 404:
@@ -305,6 +373,7 @@ class HttpTransport:
                 "earliest_time": earliest,
                 "latest_time": latest,
             },
+            timeout=self._search_wait(),
         )
         self._check(resp, f"search {name}")
         body = resp.json()
@@ -332,6 +401,7 @@ class HttpTransport:
                 "latest_time": latest,
                 "timeout": 120,  # keep the finished job only briefly
             },
+            timeout=self._search_wait(),
         )
         self._check(resp, f"search {name}")
         sid = resp.json()["sid"]

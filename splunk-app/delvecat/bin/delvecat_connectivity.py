@@ -93,11 +93,14 @@ class ConnectivityHandler(PersistentServerConnectionApplication):
             timeout = min(30.0, max(2.0, float(body.get("timeout") or 10)))
         except (TypeError, ValueError):
             timeout = 10.0
-        result = check_stack(
-            str(body.get("url") or ""),
-            str(body.get("token") or "") or None,
-            verify=body.get("verify", True) is not False,
-            timeout=timeout,
-            local_version=_app_version(),
-        )
+        try:
+            result = check_stack(
+                str(body.get("url") or ""),
+                str(body.get("token") or "") or None,
+                verify=body.get("verify", True) is not False,
+                timeout=timeout,
+                local_version=_app_version(),
+            )
+        except Exception as exc:  # noqa: BLE001 - never the details: they may quote the token
+            return _reply(500, {"error": f"The test stopped unexpectedly ({type(exc).__name__})."})
         return _reply(200, result)

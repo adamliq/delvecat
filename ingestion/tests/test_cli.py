@@ -70,3 +70,43 @@ def test_live_mode_requires_token(tmp_path, monkeypatch):
         )
         == 2
     )
+
+
+SECRET = "eyJraWQiOiJzcGx1bmsuc2VjcmV0In0.c2VjcmV0LXBheWxvYWQ.AbCdEf0123456789"
+
+
+def test_a_token_from_a_file_with_windows_line_endings_works_and_is_never_shown(
+    tmp_path, monkeypatch, capsys, http_server
+):
+    def answer(method, path, body):
+        if path.startswith("/services/server/info"):
+            return 200, {"entry": [{"content": {"serverName": "sh1", "version": "9.4.1"}}]}
+        return 404, {"messages": [{"type": "ERROR", "text": "Not Found"}]}
+
+    url, seen = http_server(answer)
+    monkeypatch.setenv("DELVECAT_SPLUNK_TOKEN", SECRET + "\r\n")
+    out = tmp_path / "c.json"
+    args = ["--url", url, "--instance", "x", "--only", "serverInfo,indexes", "--out", str(out)]
+    assert main(["build", *args]) == 0
+    assert {r["headers"]["Authorization"] for r in seen} == {f"Bearer {SECRET}"}
+    status = {r["connector"]: r["status"] for r in json.loads(out.read_text())["ingestionReport"]}
+    assert status["splunk.serverInfo"] == "ok" and status["splunk.indexes"] == "skipped"
+    printed = capsys.readouterr()
+    assert SECRET not in out.read_text() + printed.out + printed.err
+
+
+def test_a_token_with_a_character_no_token_has_is_refused_without_showing_it(
+    tmp_path, monkeypatch, capsys
+):
+    url = "https://127.0.0.1:9"  # never asked: the token is refused first
+    out = str(tmp_path / "x.json")
+    cases = {
+        "DELVECAT_SPLUNK_TOKEN": ["build", "--url", url, "--instance", "x", "--out", out],
+        "DELVECAT_PUBLISH_TOKEN": ["publish", str(tmp_path / "c.json"), "--url", url],
+    }
+    for env, args in cases.items():
+        monkeypatch.setenv(env, SECRET[:24] + "\n" + SECRET[24:])
+        assert main(args) == 2
+        err = capsys.readouterr().err
+        assert env in err and "token" in err
+        assert SECRET[:24] not in err and SECRET[24:] not in err

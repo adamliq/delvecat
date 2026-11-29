@@ -21,6 +21,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .compat import UTC
+from .redact import clean_token, hide
 
 APP = "delvecat"
 COLLECTION = "delvecat_catalog"
@@ -101,6 +102,10 @@ def _cert_summary(cert: dict[str, Any] | None, now: datetime) -> tuple[str, int 
 
 Get = Callable[[str], tuple[int, Any]]
 
+# A request that got no answer: no connection, a timeout, a reset, a broken reply (and,
+# from http.client, a header or address it refuses to send).
+REQUEST_ERRORS = (OSError, http.client.HTTPException, ValueError)
+
 
 def _getter(target: Target, token: str, ctx: ssl.SSLContext, timeout: float) -> Get:
     def get(path: str) -> tuple[int, Any]:
@@ -162,6 +167,19 @@ def check_stack(
             "checkedAt": now.isoformat(timespec="seconds"),
             "steps": steps,
         }
+
+    def no_answer(id_: str, title: str, exc: Exception, start: float) -> dict[str, Any]:
+        """A request that failed (timeout, reset...): its step fails, the rest are skipped."""
+        reason = hide(str(exc), token) or type(exc).__name__
+        steps.append(_step(id_, title, "failed", f"Request failed: {reason}.", start))
+        return done(False)
+
+    # Whitespace around the token goes (a token file saved with Windows line endings ends
+    # in a carriage return); one with characters no token has is refused, unsent.
+    try:
+        token, refused = clean_token(token or ""), ""
+    except ValueError as exc:
+        token, refused = "", str(exc)
 
     if get is None:
         # Name, port and TLS, one at a time, so a failure says which.
@@ -268,8 +286,11 @@ def check_stack(
             return done(False)
         finally:
             sock.close()
-        get = _getter(target, token or "", ctx, timeout)
+        get = _getter(target, token, ctx, timeout)
 
+    if refused:
+        steps.append(_step("auth", "Token accepted", "failed", refused))
+        return done(False)
     if not token:
         for id_, title in (
             ("auth", "Token accepted"),
@@ -289,9 +310,8 @@ def check_stack(
     start = time.monotonic()
     try:
         status, data = get("/services/server/info")
-    except (OSError, http.client.HTTPException) as exc:
-        steps.append(_step("auth", "Token accepted", "failed", f"Request failed: {exc}.", start))
-        return done(False)
+    except REQUEST_ERRORS as exc:
+        return no_answer("auth", "Token accepted", exc, start)
     if status in (401, 403):
         steps.append(
             _step(
@@ -334,7 +354,10 @@ def check_stack(
     )
 
     start = time.monotonic()
-    status, data = get(f"/services/apps/local/{APP}")
+    try:
+        status, data = get(f"/services/apps/local/{APP}")
+    except REQUEST_ERRORS as exc:
+        return no_answer("app", "App installed", exc, start)
     if status == 404:
         steps.append(
             _step(
@@ -387,7 +410,12 @@ def check_stack(
     )
 
     start = time.monotonic()
-    status, data = get(f"/servicesNS/nobody/{APP}/storage/collections/data/{COLLECTION}/current")
+    try:
+        status, data = get(
+            f"/servicesNS/nobody/{APP}/storage/collections/data/{COLLECTION}/current"
+        )
+    except REQUEST_ERRORS as exc:
+        return no_answer("catalog", "Catalog published", exc, start)
     if status == 404:
         steps.append(
             _step(

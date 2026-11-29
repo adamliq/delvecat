@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import socket
 
 import pytest
@@ -99,6 +100,133 @@ def test_without_a_token_only_the_network_is_checked():
     r = check_stack("https://sh2:8089", None, get=get)
     assert r["ok"] and not seen
     assert [s["status"] for s in r["steps"]] == ["skipped", "skipped", "skipped"]
+    r = check_stack("https://sh2:8089", " \r\n", get=get)  # only whitespace: no token
+    assert r["ok"] and not seen
+    assert [s["status"] for s in r["steps"]] == ["skipped", "skipped", "skipped"]
+
+
+SECRET = "eyJraWQiOiJzcGx1bmsuc2VjcmV0In0.c2VjcmV0LXBheWxvYWQ.AbCdEf0123456789"
+
+
+def test_a_token_with_characters_no_token_has_fails_the_step_without_showing_it():
+    for bad in ("\n", "\r", " ", "\x00", "é"):
+        get, seen = _getter({"/services/server/info": INFO})
+        r = check_stack("https://sh2:8089", SECRET[:24] + bad + SECRET[24:], get=get)
+        auth = r["steps"][-1]
+        assert not r["ok"] and not seen  # nothing was sent
+        assert auth["step"] == "auth" and auth["status"] == "failed" and "token" in auth["message"]
+        assert SECRET[:24] not in json.dumps(r) and SECRET[24:] not in json.dumps(r)
+
+
+def test_requests_get_the_token_without_the_whitespace_around_it(monkeypatch):
+    from delvecat_ingest import connectivity
+
+    class Socket:
+        def close(self):
+            pass
+
+    class TLS:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def version(self):
+            return "TLSv1.3"
+
+    class Context:
+        def wrap_socket(self, sock, server_hostname=None):
+            return TLS()
+
+    tokens = []
+
+    def getter(target, token, ctx, timeout):
+        tokens.append(token)
+        return _getter({"/services/server/info": INFO, "/services/apps/local/delvecat": APP})[0]
+
+    # The name, port and TLS steps pass without a network; the requests are recorded.
+    address = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 8089))]
+    monkeypatch.setattr(connectivity.socket, "getaddrinfo", lambda *a, **k: address)
+    monkeypatch.setattr(connectivity.socket, "create_connection", lambda *a, **k: Socket())
+    monkeypatch.setattr(connectivity, "_context", lambda verify: Context())
+    monkeypatch.setattr(connectivity, "_getter", getter)
+    r = check_stack("https://sh2:8089", SECRET + "\r\n", verify=False)
+    assert tokens == [SECRET]
+    assert r["ok"] and [s["step"] for s in r["steps"]] == [
+        "dns",
+        "tcp",
+        "tls",
+        "auth",
+        "app",
+        "catalog",
+    ]
+
+
+def _rest_handler(monkeypatch):
+    """The app's REST handler, loaded with a stand-in for Splunk's own module."""
+    import importlib.util
+    import sys
+    import types
+    from pathlib import Path
+
+    class App:
+        def __init__(self):
+            pass
+
+    application = types.ModuleType("splunk.persistconn.application")
+    application.PersistentServerConnectionApplication = App
+    for name in ("splunk", "splunk.persistconn"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    monkeypatch.setitem(sys.modules, "splunk.persistconn.application", application)
+    monkeypatch.setattr(sys, "path", list(sys.path))  # the handler adds its lib folder
+    path = Path(__file__).parents[2] / "splunk-app/delvecat/bin/delvecat_connectivity.py"
+    spec = importlib.util.spec_from_file_location("delvecat_connectivity_handler", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "_roles", lambda uri, key: {"admin"})
+    return module
+
+
+def test_the_rest_handler_answers_without_error_details(monkeypatch):
+    handler = _rest_handler(monkeypatch)
+    with socket.socket() as s:  # a free port nothing listens on
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    body = {"url": f"https://127.0.0.1:{port}", "token": SECRET + "\r\n", "timeout": 3}
+    request = json.dumps({"method": "POST", "payload": json.dumps(body)})
+    reply = handler.ConnectivityHandler(None, None).handle(request)
+    assert reply["status"] == 200 and "refused" in reply["payload"]
+
+    def broken(*args, **kwargs):
+        raise ValueError(f"Invalid header value b'Bearer {SECRET}\\r'")
+
+    monkeypatch.setattr(handler, "check_stack", broken)
+    reply = handler.ConnectivityHandler(None, None).handle(request)
+    assert reply["status"] == 500 and SECRET not in reply["payload"]
+
+
+def test_a_request_that_fails_later_fails_its_step():
+    kv = "/servicesNS/nobody/delvecat/storage/collections/data/delvecat_catalog/current"
+    answers = {"/services/server/info": INFO, "/services/apps/local/delvecat": APP}
+    for broken, step in (("/services/apps/local/delvecat", "app"), (kv, "catalog")):
+
+        def get(path, broken=broken):
+            if path.startswith(broken):
+                raise socket.timeout("timed out")
+            return answers.get(path.split("?")[0], (404, None))
+
+        r = check_stack("https://sh2:8089", "tok", get=get)
+        assert not r["ok"] and r["steps"][-1]["step"] == step
+        assert r["steps"][-1]["status"] == "failed" and "timed out" in r["steps"][-1]["message"]
+
+        def refused(path, broken=broken):
+            if path.startswith(broken):
+                raise ConnectionResetError(104, "Connection reset by peer")
+            return answers.get(path.split("?")[0], (404, None))
+
+        r = check_stack("https://sh2:8089", "tok", get=refused)
+        assert not r["ok"] and r["steps"][-1]["status"] == "failed"
 
 
 def test_name_that_does_not_resolve():

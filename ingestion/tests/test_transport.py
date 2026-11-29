@@ -238,3 +238,157 @@ def test_only_job_cancel_is_allowed_besides_searching():
         check_read_only("POST", "/services/saved/searches/x/control")
     with pytest.raises(WriteAttemptError):
         check_read_only("DELETE", "/services/search/jobs/1700.42")
+
+
+# --- searches wait as long as they may run, and are never started twice -----------
+
+
+def test_a_search_without_a_time_limit_waits_until_it_is_done(http_server):
+    import time
+
+    def answer(method, path, body):
+        if method == "POST":
+            time.sleep(1.0)  # longer than the HTTP timeout below
+        return 200, {"results": [{"n": "1"}]}
+
+    url, seen = http_server(answer)
+    t = HttpTransport(url, "tok", timeout=0.3, backoff=0)  # search time limit 0: none
+    assert t.search("usage", "| tstats count") == [{"n": "1"}]
+    assert [r["method"] for r in seen] == ["POST"]
+
+
+def test_how_long_requests_may_wait_for_an_answer():
+    seen = {}
+
+    def handler(req):
+        seen[req.method, req.url.path] = req.extensions["timeout"]
+        if req.method == "POST":
+            return httpx.Response(201, json={"sid": "9", "results": []})
+        state = {"isDone": True, "dispatchState": "DONE"}
+        return httpx.Response(200, json={"entry": [{"content": state}], "results": []})
+
+    def transport(limit):
+        return HttpTransport(
+            "https://splunk:8089",
+            "tok",
+            timeout=120,
+            http_transport=httpx.MockTransport(handler),
+            search_timeout=limit,
+            poll=0,
+        )
+
+    transport(None).search("q", "| tstats count")
+    assert seen.pop(("POST", "/services/search/jobs"))["read"] is None  # as long as it runs
+    transport(300).search("q", "| tstats count")
+    assert seen.pop(("POST", "/services/search/jobs"))["read"] == 300 + HttpTransport.SEARCH_MARGIN
+    assert {t["read"] for t in seen.values()} == {120}  # everything else: the usual timeout
+
+
+@pytest.mark.parametrize("limit", [None, 300])
+def test_a_search_is_never_sent_again_once_splunk_may_have_it(limit):
+    posts = []
+
+    def handler(req):
+        if req.method == "POST":
+            posts.append(req.url.path)
+            if len(posts) == 1:
+                raise httpx.ReadTimeout("timed out", request=req)
+        return httpx.Response(500)
+
+    t = HttpTransport(
+        "https://splunk:8089",
+        "tok",
+        backoff=0,
+        http_transport=httpx.MockTransport(handler),
+        search_timeout=limit,
+    )
+    with pytest.raises(httpx.ReadTimeout):
+        t.search("usage", "| tstats count")
+    assert len(posts) == 1
+    # A gateway that gave up waiting: the search runs on in Splunk.
+    t = HttpTransport(
+        "https://splunk:8089",
+        "tok",
+        backoff=0,
+        http_transport=httpx.MockTransport(lambda req: posts.append(req) or httpx.Response(504)),
+        search_timeout=limit,
+    )
+    posts.clear()
+    with pytest.raises(httpx.HTTPStatusError):
+        t.search("usage", "| tstats count")
+    assert len(posts) == 1
+
+
+def test_a_search_is_sent_again_when_it_never_reached_splunk_or_splunk_was_busy():
+    answers = ["unreachable", 503, 429, 200]
+
+    def handler(req):
+        answer = answers.pop(0)
+        if answer == "unreachable":
+            raise httpx.ConnectError("connection refused", request=req)
+        return httpx.Response(answer, json={"results": [{"n": "1"}]})
+
+    t = HttpTransport(
+        "https://splunk:8089", "tok", backoff=0, http_transport=httpx.MockTransport(handler)
+    )
+    assert t.search("q", "| tstats count") == [{"n": "1"}] and not answers
+
+
+def test_reads_are_sent_again_after_a_read_timeout():
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        if len(calls) < 3:
+            raise httpx.ReadTimeout("timed out", request=req)
+        return httpx.Response(200, json={"ok": True})
+
+    assert _http(handler).get("/services/x") == {"ok": True} and len(calls) == 3
+
+
+# --- tokens never reach a header unchecked, nor an error message ------------------
+
+SECRET = "eyJraWQiOiJzcGx1bmsuc2VjcmV0In0.c2VjcmV0LXBheWxvYWQ.AbCdEf0123456789"
+
+
+@pytest.mark.parametrize("around", ["{}\r", "{}\n", "{}\r\n", "{} ", " {}\t"])
+def test_whitespace_around_a_token_is_dropped(http_server, around):
+    url, seen = http_server(lambda method, path, body: (200, {"entry": []}))
+    t = HttpTransport(url, around.format(SECRET), backoff=0)
+    assert t.get("/services/server/info") == {"entry": []}
+    assert seen[0]["headers"]["Authorization"] == f"Bearer {SECRET}"
+
+
+@pytest.mark.parametrize("bad", ["a b", "a\nb", "a\rb", "a\x00b", "aéb"])
+def test_a_token_with_characters_no_token_has_is_refused_without_naming_it(bad):
+    token = SECRET[:24] + bad + SECRET[24:]
+    with pytest.raises(ValueError, match="token") as err:
+        HttpTransport("https://splunk:8089", token)
+    assert SECRET[:24] not in str(err.value) and SECRET[24:] not in str(err.value)
+    with pytest.raises(ValueError, match="token"):
+        HttpTransport("https://splunk:8089", " \r\n")  # nothing but whitespace
+
+
+def test_errors_never_carry_the_token_or_the_header():
+    import traceback
+
+    from delvecat_ingest.connectors import splunk
+
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        # What h11 says of a header it refuses: the whole value, token included.
+        raise httpx.LocalProtocolError(f"Illegal header value b'Bearer {SECRET}\\r'")
+
+    t = HttpTransport(
+        "https://splunk:8089", SECRET, backoff=0, http_transport=httpx.MockTransport(handler)
+    )
+    with pytest.raises(httpx.LocalProtocolError) as err:
+        t.get("/services/server/info")
+    shown = "".join(traceback.format_exception(err.type, err.value, err.tb))
+    assert "Illegal header value" in shown and SECRET not in shown
+    assert len(calls) == 1  # what the HTTP library refuses, it refuses again: not retried
+    # What a build reports for the part.
+    reports = splunk.extract(t, "acme", only={"serverInfo"}).reports
+    assert reports[0]["status"] == "failed" and SECRET not in json.dumps(reports)

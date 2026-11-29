@@ -28,15 +28,22 @@ from .governance import apply_governance
 from .merge import MergeError, merge_bundles
 from .model import ExtractResult, merge_facts
 from .parser_assist import parser_assist
+from .redact import clean_token
 from .redaction import load_profile, redact_bundle
 from .transport import FixtureTransport, HttpTransport, RecordingTransport, Transport
 
 
 def _token(env: str) -> str | None:
-    token = os.environ.get(env)
+    """The token in ``env`` without the whitespace around it; None (after saying why,
+    never showing it) when there is none or it cannot be a token."""
+    try:
+        token = clean_token(os.environ.get(env) or "", f"The token in {env}")
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return None
     if not token:
         print(f"error: set {env} to an auth token", file=sys.stderr)
-    return token
+    return token or None
 
 
 def _publish(args: argparse.Namespace) -> int:
