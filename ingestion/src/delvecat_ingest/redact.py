@@ -18,20 +18,42 @@ SENSITIVE_KEY = re.compile(
 # scheme://user:password@host → scheme://host
 URL_CREDENTIALS = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+(?::[^/\s@]*)?@")
 
+# A URL in a value, and the query parameters that carry a credential or who someone is
+# (?api_key=...&username=...): those are left out, the rest of the URL kept.
+URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s\"'<>]+")
+SECRET_PARAM = re.compile(
+    r"(?i)^(?:key|sig|signature|auth|authorization|pwd|pass|session(?:id)?|"
+    r"user(?:name)?|login|e-?mail|mail|"
+    r"[a-z0-9_.-]*(?:passw(?:or)?d|secret|token|api[_-]?key|access[_-]?key|credential|"
+    r"private[_-]?key|session[_-]?key))$"
+)
+
 # What tokens are made of (JWTs, Splunk session keys, SOAR and UBA keys): visible ASCII.
 TOKEN_CHARS = re.compile(r"[!-~]+")
 
 
 def redact(value: Any) -> Any:
     """Recursively remove keys whose name looks like it holds a secret, and strip
-    credentials embedded in URLs."""
+    credentials embedded in URLs (before the host or in the query string)."""
     if isinstance(value, dict):
         return {k: redact(v) for k, v in value.items() if not SENSITIVE_KEY.search(str(k))}
     if isinstance(value, list):
         return [redact(v) for v in value]
-    if isinstance(value, str) and "@" in value and "://" in value:
-        return URL_CREDENTIALS.sub(r"\1", value)
+    if isinstance(value, str) and "://" in value:
+        return URL.sub(lambda m: _clean_url(m.group(0)), value)
     return value
+
+
+def _clean_url(url: str) -> str:
+    """``url`` without credentials before its host or in its query string."""
+    if "@" in url:
+        url = URL_CREDENTIALS.sub(r"\1", url)
+    base, mark, rest = url.partition("?")
+    if not mark:
+        return url
+    query, hash_, fragment = rest.partition("#")
+    kept = [p for p in query.split("&") if p and not SECRET_PARAM.match(p.split("=", 1)[0])]
+    return base + (f"?{'&'.join(kept)}" if kept else "") + hash_ + fragment
 
 
 def clean_token(token: str, what: str = "The token") -> str:

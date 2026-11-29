@@ -25,3 +25,23 @@ def test_redact_strips_credentials_in_urls():
     assert redact(
         ["ftp://anon@host/f", "mailto-ish user@example.com", "https://ok.example/a@b"]
     ) == ["ftp://host/f", "mailto-ish user@example.com", "https://ok.example/a@b"]
+
+
+def test_redact_drops_credentials_in_url_query_strings():
+    assert redact(
+        {
+            "url": "https://api.example.com/feed/?username=soc@acme.example&api_key=K-1&type=ip",
+            "webhook": "https://hooks.example.com/x?token=abc&channel=soc#top",
+            "note": "see https://intel.example/v1?apikey=K-2 and https://ok.example/?q=a&page=2",
+            "plain": "a=1&token=2 is not a URL",
+        }
+    ) == {
+        "url": "https://api.example.com/feed/?type=ip",
+        "webhook": "https://hooks.example.com/x?channel=soc#top",
+        "note": "see https://intel.example/v1 and https://ok.example/?q=a&page=2",
+        "plain": "a=1&token=2 is not a URL",
+    }
+    # Parameters that only look alike stay: a monkey is not a key, an author is not auth.
+    assert redact("https://x.example/?monkey=1&author=me&keyword=k") == (
+        "https://x.example/?monkey=1&author=me&keyword=k"
+    )
