@@ -219,8 +219,8 @@ def test_tiers_are_worked_out_again_by_every_merge():
     assert json.dumps(merged, sort_keys=True) == before  # the merged catalog is left alone
     ents = _by_id(again)
     # The downstream server emea is gone: no longer linked to it, nor fw01 moved to it.
-    assert "deploymentServerInstance" not in ents["top:deploymentClient:ds-emea"]["properties"]
-    assert "movedTo" not in ents["top:deploymentClient:fw01"]["properties"]
+    assert "deploymentServerInstance" not in ents[f"top:deploymentClient:{T2_GUID}"]["properties"]
+    assert "movedTo" not in ents[f"top:deploymentClient:{FW_GUID}"]["properties"]
     assert "upstreamInstance" not in json.dumps(again["instances"])
 
 
