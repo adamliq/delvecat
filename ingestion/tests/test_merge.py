@@ -376,6 +376,12 @@ def test_redacted_catalogs_are_written_without_what_undoes_folds(tmp_path):
     assert "folded" not in compact_bundle(red)
     out = write_bundle(red, tmp_path / "c", shard=True)[0]
     assert "folded" not in json.loads(out.read_text())
+    # Redacting drops it too: it holds the objects as they were, raw names and all.
+    from delvecat_ingest.redaction import load_profile, redact_bundle
+
+    copy = json.loads(json.dumps(m))
+    redact_bundle(copy, load_profile("internal"))
+    assert "folded" not in copy
 
 
 def test_cli_merge_with_previous_keeps_the_history(parts, tmp_path):

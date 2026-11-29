@@ -507,8 +507,9 @@ def redact_bundle(
             if r.get("message"):
                 r["message"] = _mask_ips(r["message"])
 
-    # Kept only so `merge` can link instances; they hold raw names, and a redacted bundle
-    # cannot be merged anyway.
+    # Kept only so `merge` can link instances (references) and undo folded indexes (folded);
+    # they hold raw names, and a redacted bundle cannot be merged anyway.
     bundle.pop("references", None)
+    bundle.pop("folded", None)
     bundle["redaction"] = {"profile": profile.name, "stablePseudonyms": stable, "counts": counts}
     return counts

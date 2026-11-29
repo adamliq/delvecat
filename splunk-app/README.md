@@ -196,7 +196,10 @@ one. The same from a search:
   offers *Build and replace anyway* (`replacesmaller=true`). With only some parts
   selected, that is the expected outcome, and the page says so.
 - **One build at a time**: a second build is refused while one runs. *Cancel*
-  stops it (it is an ordinary search job, also in *Activity > Jobs*).
+  stops it (it is an ordinary search job, also in *Activity > Jobs*). Imports,
+  removals and `delvecat-ingest publish` take turns with builds the same way: each is
+  refused while another holds the catalog (the Build page says which), and one with no
+  news for 15 minutes is taken for dead.
 - **Replaces** the whole catalog with this Splunk's: a catalog of several
   instances published from outside is replaced (the page warns first).
 - **On a schedule**: the Build page's **Schedule** panel turns on the app's own
