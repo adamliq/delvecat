@@ -45,6 +45,54 @@ def test_output_groups():
     assert forwarding["indexAndForward"] is True
 
 
+def _ssl(stanzas):
+    """The ssl property of each tcpout group, from these outputs.conf stanzas."""
+    from delvecat_ingest.connectors.splunk.common import Ctx
+    from delvecat_ingest.connectors.splunk.outputs import extract_outputs
+    from delvecat_ingest.model import ExtractResult
+
+    class Conf:
+        def get(self, path, params=None):
+            assert path == "/servicesNS/-/-/configs/conf-outputs"
+            return {"entry": [{"name": n, "content": c, "acl": {"app": "search"}}
+                              for n, c in stanzas]}  # fmt: skip
+
+    out = ExtractResult()
+    extract_outputs(Ctx(Conf(), "acme"), out)
+    return {e["name"]: (e.get("properties") or {}).get("ssl") for e in out.entities}
+
+
+def test_output_ssl_follows_use_ssl():
+    """useSSL = true | false | legacy (the default: SSL when a client certificate is set);
+    a group without its own setting takes the [tcpout] one."""
+    cert = {"clientCert": "$SPLUNK_HOME/etc/auth/client.pem"}
+    assert _ssl(
+        [
+            ("tcpout", {"defaultGroup": "on"}),
+            ("tcpout:on", {"useSSL": "true"}),
+            ("tcpout:off", {"useSSL": "false", **cert}),
+            ("tcpout:legacy_cert", {"useSSL": "legacy", **cert}),
+            ("tcpout:old_cert_name", {"sslCertPath": "/opt/certs/client.pem"}),
+            ("tcpout:plain", {"server": "idx1:9997"}),
+        ]
+    ) == {
+        "tcpout:on": True,
+        "tcpout:off": None,
+        "tcpout:legacy_cert": True,
+        "tcpout:old_cert_name": True,
+        "tcpout:plain": None,
+    }
+    assert _ssl(
+        [
+            ("tcpout", {"defaultGroup": "inherits", "useSSL": "true"}),
+            ("tcpout:inherits", {"server": "idx1:9997"}),
+            ("tcpout:off", {"useSSL": "0"}),
+        ]
+    ) == {"tcpout:inherits": True, "tcpout:off": None}
+    global_cert = ("tcpout", {"clientCert": "/opt/certs/client.pem"})
+    assert _ssl([global_cert, ("tcpout:legacy", {})]) == {"tcpout:legacy": True}
+
+
 def test_secrets_never_read():
     bundle, _, _ = _build()
     text = json.dumps(bundle)

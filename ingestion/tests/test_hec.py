@@ -122,6 +122,27 @@ def test_idle_token_is_unused_only_when_measured():
     assert not (by_id[TOKEN_ID].get("usage") or {}).get("unused")
 
 
+def test_disabled_acs_token_feeds_nothing():
+    """As for tokens read over REST: a disabled token sends no data anywhere, so merging
+    REST and ACS does not bring its edges back."""
+    from delvecat_ingest.bundle import assemble
+    from delvecat_ingest.connectors import splunk_cloud_acs
+
+    acs = FixtureTransport(Path(__file__).parent / "fixtures" / "acs-sample")
+    b = assemble(
+        [{"id": "c", "name": "c", "kind": "splunkCloud"}], splunk_cloud_acs.extract(acs, "c")
+    )
+    by_id = {e["id"]: e for e in b["entities"]}
+
+    def feeds(token):
+        return {x["to"] for x in b["edges"] if x["from"] == token and x["type"] == "feeds"}
+
+    mobile = "c:input:splunk_httpinput/http://mobile_app"  # disabled: true
+    assert by_id[mobile]["disabled"] is True and not feeds(mobile)
+    store = "c:input:splunk_httpinput/http://acme_storefront"  # enabled
+    assert feeds(store) == {"c:index:web"}
+
+
 def test_disabled_token_still_receiving_requests():
     transport = Patched(
         rest={"/servicesNS/-/-/data/inputs/http": _tokens_with(disabled=True)},

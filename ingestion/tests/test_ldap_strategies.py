@@ -31,6 +31,8 @@ AUTH = [
             "groupBaseDN": "ou=groups,dc=corp",
             "userBaseFilter": "(objectClass=person)",
             "userNameAttribute": "uid",
+            "realNameAttribute": "displayName",
+            "emailAttribute": "mail",
             "groupNameAttribute": "cn",
             "groupMemberAttribute": "member",
             "nestedGroups": "1",
@@ -45,6 +47,7 @@ AUTH = [
             "SSLEnabled": "0",
             "userBaseDN": "ou=people,dc=corp",
             "userNameAttribute": "uid",
+            "emailAttribute": "it-admins@corp.example",  # an address by mistake
         },
     ),
     (
@@ -139,6 +142,16 @@ def test_strategies_are_objects_without_secrets():
     assert "splunk_auth" not in ents and "roleMap_corp_ldap" not in ents
     text = json.dumps(b)
     assert not [s for s in SECRETS if s in text]
+
+
+def test_strategy_keeps_the_email_attribute_name_never_an_address():
+    """emailAttribute names the LDAP attribute that holds addresses ("mail"): kept as
+    mailAttribute, since keys with "email" in them are dropped as personal data."""
+    ents, b, _ = build()
+    corp = ents["corp_ldap"]["properties"]
+    assert corp["mailAttribute"] == "mail" and corp["realNameAttribute"] == "displayName"
+    assert "mailAttribute" not in ents["backup_ldap"]["properties"]
+    assert "@corp.example" not in json.dumps(b)
 
 
 def test_mappings_come_from_conf_and_are_enriched_by_ldap():

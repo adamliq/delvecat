@@ -54,6 +54,70 @@ def test_transform_actions():
     assert actions[2]["action"] == "indexedField" and actions[2]["field"] == "env"
 
 
+def test_ingest_eval_overwrite_assignments():
+    """Assignments with ":=" (which replaces a value instead of adding one) count as "="."""
+    actions = index_time_actions(
+        {
+            "INGEST_EVAL": 'index:=if(match(_raw,"card"),"restricted",index), '
+            'queue:=if(like(_raw,"%debug%"),"nullQueue",queue),pci_flag := "yes", '
+            "'sev':=1"
+        }
+    )
+    assert actions == [
+        {
+            "action": "routeToIndex",
+            "expression": 'if(match(_raw,"card"),"restricted",index)',
+            "targets": ["restricted"],
+        },
+        {"action": "drop", "conditional": True},
+        {"action": "indexedField", "expression": '"yes"', "field": "pci_flag"},
+        {"action": "indexedField", "expression": "1", "field": "sev"},
+    ]
+
+
+def test_ingest_eval_overwrite_routes_the_sourcetype():
+    """A transforms.conf-only INGEST_EVAL with ":=" writes to its index, and the
+    sourcetype it applies to records the route and the drop."""
+    from delvecat_ingest.connectors.splunk.common import Ctx
+    from delvecat_ingest.connectors.splunk.knowledge import (
+        extract_index_time_rules,
+        extract_transforms,
+    )
+    from delvecat_ingest.model import ExtractResult
+    from delvecat_ingest.transport import EndpointNotFound
+
+    ns = "/servicesNS/-/-/"
+    routes = {
+        ns + "data/transforms/extractions": [],  # Splunk's list leaves INGEST_EVAL-only out
+        ns + "configs/conf-transforms": [
+            (
+                "pci_route",
+                {
+                    "INGEST_EVAL": 'index:=if(match(_raw,"card"),"restricted",index), '
+                    'queue:=if(like(_raw,"%debug%"),"nullQueue",queue)'
+                },
+            )
+        ],
+        ns + "configs/conf-props": [("acme:pos", {"TRANSFORMS-pci": "pci_route"})],
+    }
+
+    class Mem:
+        def get(self, path, params=None):
+            if path not in routes:
+                raise EndpointNotFound(path)
+            return {"entry": [{"name": n, "content": c, "acl": {"app": "TA-pos"}}
+                              for n, c in routes[path]]}  # fmt: skip
+
+    out = ExtractResult()
+    ctx = Ctx(Mem(), "acme")
+    extract_transforms(ctx, out)
+    extract_index_time_rules(ctx, out)
+    writes = {(r.known, r.target.name) for r in out.refs if r.edge_type == "writes"}
+    assert ("acme:transform:TA-pos/pci_route", "restricted") in writes
+    feeds = {(r.known, r.target.name) for r in out.refs if r.edge_type == "feeds"}
+    assert ("acme:sourcetype:acme:pos", "restricted") in feeds
+
+
 def test_sourcetype_routing_drops_forwarding_and_masking():
     _, by_id, edges = _build()
     summary = by_id[FW]["properties"]["indexTime"]

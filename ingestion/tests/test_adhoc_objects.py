@@ -80,6 +80,25 @@ def test_names_are_stable_and_whitespace_insensitive():
     assert adhoc_title("a" * 200).endswith("…") and len(adhoc_title("a" * 200)) == 90
 
 
+def test_searches_differing_only_in_whitespace_are_one_object():
+    """Named by the text with its whitespace collapsed, so counted that way too."""
+    spaced = "search index=web  sourcetype=access_combined status>=500\n| stats count by uri_path"
+    out = ExtractResult()
+    rows = [
+        row(spaced, runs=40, users=2, last="1793000000"),
+        row(WEB, prov="rest", runs=25, users=3, last="1793943191"),
+        row(WEB, app="other", runs=1),  # another app: another object
+    ]
+    extract_adhoc_searches(Ctx(Rows(rows), "acme", Options()), out)
+    found = [e for e in out.entities if e["type"] == "adhocSearch"]
+    objs = {e["id"]: e for e in found}
+    assert len(found) == len(objs) == 2  # no two objects share an id
+    o = objs[f"acme:adhocSearch:{adhoc_name('search', WEB)}"]
+    assert o["usage"] == {"runs": 65, "users": 3, "lastUsed": "2026-11-06T05:33:11Z"}
+    assert o["properties"]["search"] == spaced  # as most often typed
+    assert o["properties"]["runFrom"] == ["REST API", "Search"]
+
+
 def test_only_the_most_run_are_kept():
     rows = [row(f"index=web {i}", runs=i) for i in range(1, 6)]
     out = ExtractResult()

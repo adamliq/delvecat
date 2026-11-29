@@ -10,7 +10,9 @@ from xml.etree.ElementTree import Element
 
 from defusedxml import ElementTree as SafeET  # dashboards are user content: parse defensively
 
-MAX_QUERY_CHARS = 4000
+# Lineage analyses the stored query, so a panel's search is kept whole; this only guards
+# against absurdly large ones (a query cut here is marked "truncated").
+MAX_QUERY_CHARS = 100_000
 
 
 @dataclass
@@ -25,7 +27,8 @@ class DashboardSearch:
     def as_dict(self) -> dict[str, Any]:
         d = {k: v for k, v in self.__dict__.items() if v is not None}
         if "query" in d and len(d["query"]) > MAX_QUERY_CHARS:
-            d["query"] = d["query"][:MAX_QUERY_CHARS] + " …"
+            d["query"] = d["query"][:MAX_QUERY_CHARS]
+            d["truncated"] = True
         return d
 
 

@@ -88,6 +88,8 @@ def extract_hec_tokens(ctx: Ctx, out: ExtractResult) -> int:
                 "managedBy": "acs",
             },
         )
+        if ent.get("disabled"):  # a disabled token feeds nothing (as read over REST)
+            continue
         targets = {spec.get("defaultIndex") or "main", *(spec.get("allowedIndexes") or [])}
         out.refs.extend(ref(ent["id"], "index", i, "feeds") for i in sorted(targets))
         if spec.get("defaultSourcetype"):

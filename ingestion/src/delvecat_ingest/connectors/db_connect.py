@@ -31,6 +31,35 @@ PRODUCT = "dbConnect"
 
 
 _HOST_PORT = re.compile(r"^(\[[^\]]+\]|[^/:;?@()=\s]+)(?::(\d+))?")
+# Oracle thin, after the last "@": [protocol://][//]host[:port][:SID | /service]
+_ORACLE_ADDRESS = re.compile(
+    r"(?:(?:[a-z][a-z0-9]*:)?//)?(\[[^\]]+\]|[^:/?;()\s]+)(?::(\d+))?(?:[:/]([^:/?;\s]+))?", re.I
+)
+# Teradata: /KEY=VALUE,KEY=VALUE (a quoted value may hold a comma).
+_COMMA_PARAM = re.compile(r"(?:^|,)\s*([A-Za-z_]+)\s*=\s*('(?:[^']|'')*'|[^,]*)")
+# Never a database name: a parameter string, or anything naming a credential.
+_NOT_A_NAME = re.compile(
+    r"[=@;,]|\b(?:user(?:name)?|password|passwd|pwd|secret|token|key)\b", re.IGNORECASE
+)
+
+
+def _oracle_address(rest: str) -> dict[str, str]:
+    desc = {
+        k.lower(): v
+        for k, v in re.findall(r"\((HOST|PORT|SERVICE_NAME|SID)\s*=\s*([^)]+)\)", rest, re.I)
+    }
+    if desc:
+        return {
+            "host": desc.get("host", ""),
+            "port": desc.get("port", ""),
+            "database": desc.get("service_name") or desc.get("sid", ""),
+        }
+    # user/password@ may come first, and the password may hold an "@": the last one counts.
+    _, at, address = rest.split("?", 1)[0].rpartition("@")
+    m = _ORACLE_ADDRESS.match(address) if at else None
+    if not m:
+        return {}
+    return {"host": m.group(1), "port": m.group(2) or "", "database": m.group(3) or ""}
 
 
 def parse_jdbc_url(url: str | None) -> dict[str, str]:
@@ -39,41 +68,36 @@ def parse_jdbc_url(url: str | None) -> dict[str, str]:
     if not url or not url.lower().startswith("jdbc:"):
         return {}
     rest = url[5:]
+    driver = rest.split(":", 1)[0].lower()
     out: dict[str, str] = {}
     params = dict(
         (k.strip().lower(), v.strip())
         for k, v in re.findall(r"[;?&]\s*([A-Za-z_.]+)\s*=\s*([^;&]*)", rest)
     )
-    if rest.lower().startswith("oracle:"):
-        desc = {
-            k.lower(): v
-            for k, v in re.findall(r"\((HOST|PORT|SERVICE_NAME|SID)\s*=\s*([^)]+)\)", rest, re.I)
-        }
-        if desc:
-            out = {
-                "host": desc.get("host", ""),
-                "port": desc.get("port", ""),
-                "database": desc.get("service_name") or desc.get("sid", ""),
-            }
-        else:
-            m = re.search(r"@(?://)?([^:/]+)(?::(\d+))?(?:[:/]([^?;]+))?", rest)
-            if m:
-                out = {"host": m.group(1), "port": m.group(2) or "", "database": m.group(3) or ""}
+    if driver == "oracle":
+        out = _oracle_address(rest)
     else:
         m = re.search(r"//([^/;?]*)", rest)
         if m:
             hostpart = m.group(1).rsplit("@", 1)[-1]  # drop user:password@
-            h = _HOST_PORT.match(hostpart.split(",")[0])
-            if h:
+            first = hostpart.split(",")[0]
+            h = _HOST_PORT.match(first)
+            # "AwsRegion=..." (Athena), "address=(...)" (MySQL): a property, not a host
+            if h and not first[h.end() :].startswith("="):
                 out = {"host": h.group(1), "port": h.group(2) or ""}
             path = rest[m.end() :]
-            db = re.match(r"/([^;?/]+)", path)
-            if db:
+            if driver == "teradata":  # /DATABASE=sales,DBS_PORT=1025,USER=...,PASSWORD=...
+                td = {k.lower(): v.strip("'") for k, v in _COMMA_PARAM.findall(path[1:])}
+                out["database"] = td.get("database", "")
+                out["port"] = out.get("port") or td.get("dbs_port", "")
+            elif db := re.match(r"/([^;?/:]+)", path):  # DB2, Informix: /DBNAME:key=value;
                 out["database"] = db.group(1)
     for key in ("databasename", "database", "db"):
         if not out.get("database") and params.get(key):
             out["database"] = params[key]
-    return {k: v for k, v in out.items() if v}
+    if _NOT_A_NAME.search(out.get("database", "")):
+        del out["database"]
+    return {k: v.strip() for k, v in out.items() if v and v.strip()}
 
 
 def _mappings(value: str | None) -> list[dict[str, str]]:

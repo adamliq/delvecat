@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import re
 from typing import Any
 
 from ...model import ExtractResult, edge, fqn
@@ -135,6 +136,15 @@ def _int(v: Any) -> int | None:
         return None
 
 
+_ATTRIBUTE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.;_-]*$")  # "mail", or an OID
+
+
+def _attribute(v: Any) -> str | None:
+    """An LDAP attribute's name; anything else (an address set by mistake) is not kept."""
+    name = str(v or "").strip()
+    return name if _ATTRIBUTE_NAME.match(name) else None
+
+
 def _auth_conf(ctx: Ctx) -> dict[str, dict[str, Any]]:
     """authentication.conf by stanza; when the file cannot be listed, its [authentication]
     stanza and Splunk's list of LDAP strategies."""
@@ -186,7 +196,9 @@ def _strategies(ctx: Ctx, out: ExtractResult, conf: dict[str, dict[str, Any]]) -
                 "anonymousReferrals": as_bool(c.get("anonymous_referrals", True)),
                 "userNameAttribute": c.get("userNameAttribute") or None,
                 "realNameAttribute": c.get("realNameAttribute") or None,
-                "emailAttribute": c.get("emailAttribute") or None,
+                # emailAttribute: the attribute holding addresses, not one. Stored under a
+                # key without "email" in it, which redact() drops as personal data.
+                "mailAttribute": _attribute(c.get("emailAttribute")),
                 "groupNameAttribute": c.get("groupNameAttribute") or None,
                 "groupMemberAttribute": c.get("groupMemberAttribute") or None,
                 "groupMappingAttribute": c.get("groupMappingAttribute") or None,

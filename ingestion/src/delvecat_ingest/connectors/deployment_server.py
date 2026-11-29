@@ -43,7 +43,12 @@ INPUT_KINDS = (
     "journald",
     "powershell",
     "admon",
+    "splunktcp-ssl",
+    "tcp-ssl",
 )
+# Kinds whose stanzas are written with one colon: [fschange:<path>],
+# [splunktcp-ssl:<port>], [tcp-ssl:<port>].
+_ONE_COLON_KINDS = ("fschange", "splunktcp-ssl", "tcp-ssl")
 
 
 def _numbered(c: dict[str, Any], prefix: str) -> list[str]:
@@ -213,6 +218,10 @@ def extract_clients(ctx: Ctx, out: ExtractResult) -> int:
 
 def _input_kind(stanza: str) -> str | None:
     kind, sep, _ = stanza.partition("://")
+    if not sep:
+        kind, sep, _ = stanza.partition(":")
+        if kind not in _ONE_COLON_KINDS:
+            return None
     return kind if sep and kind in INPUT_KINDS else None
 
 

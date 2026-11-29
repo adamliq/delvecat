@@ -523,13 +523,14 @@ def _without_predicates(expr: str) -> str:
 
 
 def _ingest_eval_actions(expr: str) -> list[dict[str, Any]]:
-    """INGEST_EVAL = index=if(...,"restricted",index), queue=if(...,"nullQueue",...), x=..."""
+    """INGEST_EVAL = index=if(...,"restricted",index), queue=if(...,"nullQueue",...), x=...
+    Each assignment is "=" or ":=" (which replaces a field's value instead of adding one)."""
     from ...spl import split_top
 
     out: list[dict[str, Any]] = []
     for assignment in split_top(expr, ","):
         name, eq, value = assignment.partition("=")
-        name = name.strip().strip("'\"")
+        name = name.strip().removesuffix(":").strip().strip("'\"")
         if not eq or not name:
             continue
         literals = [v for v in _STRING.findall(_without_predicates(value)) if v]
@@ -737,7 +738,8 @@ HEADER_WORKERS = 4  # header searches at a time
 
 def _read_headers(ctx: Ctx, wanted: list[tuple[dict[str, Any], str]]) -> dict[int, list[str]]:
     """Header field names of these files, a few searches at a time, within the overall
-    time limit (files not reached in time are left without fields)."""
+    time limit (files not reached in time, or whose search failed, are left without
+    fields)."""
     if not wanted:
         return {}
     deadline = time.monotonic() + ctx.options.lookup_header_seconds
@@ -746,7 +748,10 @@ def _read_headers(ctx: Ctx, wanted: list[tuple[dict[str, Any], str]]) -> dict[in
     futures = {pool.submit(lookup_header, ctx, app, e["name"]): e for e, app in wanted}
     try:
         for f in as_completed(futures, timeout=max(0.0, deadline - time.monotonic())):
-            out[id(futures[f])] = f.result()
+            try:
+                out[id(futures[f])] = f.result()
+            except Exception:  # noqa: BLE001 - HTTP 400 or 5xx, a timeout: as with search
+                continue  # errors, only this file goes without its fields
     except FuturesTimeout:
         # Out of time: cancel the header searches still running in Splunk, where the
         # transport can; the files not read are left without fields.

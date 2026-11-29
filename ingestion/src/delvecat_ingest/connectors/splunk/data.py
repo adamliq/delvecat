@@ -355,13 +355,26 @@ def _hec_global(ctx: Ctx, out: ExtractResult) -> bool:
     return enabled
 
 
-def extract_inputs(ctx: Ctx, out: ExtractResult) -> int:
+def _not_read(failed: list[tuple[str, Exception]], of: int, what: str) -> str:
+    """'2 of 6 input lists not readable: monitor (permission denied), ...'."""
+    reasons = ", ".join(
+        f"{name} ({'permission denied' if isinstance(exc, EndpointForbidden) else 'not available'})"
+        for name, exc in failed
+    )
+    return f"{len(failed)} of {of} {what} not readable: {reasons}"
+
+
+def extract_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
+    """Inputs of the kinds Splunk lists over REST. Lists the account cannot read are
+    reported: all of them, the part is skipped; some, it is partial."""
     n = 0
     hec_on = _hec_global(ctx, out)
+    failed: list[tuple[str, Exception]] = []
     for kind, path in INPUT_ENDPOINTS.items():
         try:
             entries = list(iter_entries(ctx.transport, f"{NS}/{path}"))
-        except (EndpointNotFound, EndpointForbidden):
+        except (EndpointNotFound, EndpointForbidden) as exc:
+            failed.append((kind, exc))
             continue
         for e in entries:
             c = content(e)
@@ -404,11 +417,15 @@ def extract_inputs(ctx: Ctx, out: ExtractResult) -> int:
                 if c.get("sourcetype"):
                     out.refs.append(ref(ent["id"], "sourcetype", c["sourcetype"], "feeds"))
             n += 1
+    if len(failed) == len(INPUT_ENDPOINTS):  # none readable: skipped, with the reason
+        raise next((x for _, x in failed if isinstance(x, EndpointForbidden)), failed[0][1])
+    if failed:
+        return n, _not_read(failed, len(INPUT_ENDPOINTS), "input lists")
     return n
 
 
 # Input kinds Splunk has no REST endpoint list for (or only on Windows): read from
-# inputs.conf itself. "fschange" stanzas are written "fschange:<path>".
+# inputs.conf itself.
 CONF_INPUT_KINDS = (
     "batch",
     "WinEventLog",
@@ -424,16 +441,15 @@ CONF_INPUT_KINDS = (
     "tcp-ssl",
     "fschange",
 )
+# Kinds whose stanzas are written with one colon: [fschange:<path>],
+# [splunktcp-ssl:<port>], [tcp-ssl:<port>].
+_ONE_COLON_KINDS = ("fschange", "splunktcp-ssl", "tcp-ssl")
 
 
 def _conf_inputs(ctx: Ctx) -> list[dict[str, Any]]:
+    # Unreadable: raised, so the part is reported as skipped rather than empty.
     if "conf-inputs" not in ctx.cache:
-        try:
-            ctx.cache["conf-inputs"] = list(
-                iter_entries(ctx.transport, f"{NS}/configs/conf-inputs")
-            )
-        except (EndpointNotFound, EndpointForbidden):
-            ctx.cache["conf-inputs"] = []
+        ctx.cache["conf-inputs"] = list(iter_entries(ctx.transport, f"{NS}/configs/conf-inputs"))
     return ctx.cache["conf-inputs"]
 
 
@@ -445,8 +461,10 @@ def extract_conf_inputs(ctx: Ctx, out: ExtractResult) -> int:
     for e in _conf_inputs(ctx):
         stanza = e["name"]
         kind, sep, target = stanza.partition("://")
-        if not sep and stanza.startswith("fschange:"):
-            kind, target = "fschange", stanza[len("fschange:") :]
+        if not sep:
+            kind, _, target = stanza.partition(":")
+            if kind not in _ONE_COLON_KINDS:
+                continue
         if kind not in CONF_INPUT_KINDS or not target:
             continue
         name = f"{kind}://{target}"
@@ -507,21 +525,24 @@ _STANDARD_INPUT_KEYS = frozenset(
 )
 
 
-def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int:
+def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     """Inputs of the kinds add-ons define (modular inputs: cloud services, APIs, journald,
     ...): one per configured stanza, feeding its index and sourcetype like other inputs.
-    Their own settings are listed by name only: values may be accounts, URLs or keys."""
-    try:
-        kinds = list(iter_entries(ctx.transport, "/services/data/modular-inputs"))
-    except (EndpointNotFound, EndpointForbidden):
-        return 0
+    Their own settings are listed by name only: values may be accounts, URLs or keys.
+    Kinds the account may not read make the part partial (an unreadable list of kinds,
+    skipped); a kind with no inputs endpoint of its own has nothing to read."""
+    kinds = list(iter_entries(ctx.transport, "/services/data/modular-inputs"))
     n = 0
+    forbidden: list[tuple[str, Exception]] = []
     for kind in kinds:
         scheme = kind["name"]
         title = content(kind).get("title") or None
         try:
             entries = list(iter_entries(ctx.transport, f"{NS}/data/inputs/{scheme}"))
-        except (EndpointNotFound, EndpointForbidden):
+        except EndpointNotFound:
+            continue
+        except EndpointForbidden as exc:
+            forbidden.append((scheme, exc))
             continue
         for e in entries:
             c = content(e)
@@ -562,6 +583,8 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int:
                 if c.get("sourcetype"):
                     out.refs.append(ref(ent["id"], "sourcetype", c["sourcetype"], "feeds"))
             n += 1
+    if forbidden:
+        return n, _not_read(forbidden, len(kinds), "modular input kinds")
     return n
 
 

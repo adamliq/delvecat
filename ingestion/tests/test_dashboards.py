@@ -1,6 +1,14 @@
 import json
 
-from delvecat_ingest.dashboards import parse_dashboard
+from delvecat_ingest.dashboards import MAX_QUERY_CHARS, parse_dashboard
+
+# A panel search of over 4,000 characters whose lookups come at the very end.
+ZONE = '| eval zone_{0:03d}=if(cidrmatch("10.{0}.0.0/16", src_ip), "z{0}", null()) '
+LONG = (
+    "index=fw sourcetype=acme:fw "
+    + "".join(ZONE.format(i) for i in range(60))
+    + "| lookup assets ip AS src_ip OUTPUT owner | outputlookup fw_zones.csv"
+)
 
 
 def test_simple_xml_inline_saved_and_post_process():
@@ -62,3 +70,56 @@ def test_hostile_or_broken_xml_is_reported_not_raised():
     assert parse_dashboard("<dashboard><row>")[2]
     assert parse_dashboard("") == ("other", [], [])
     assert parse_dashboard('<view template="x"/>')[0] == "html"
+
+
+def _panel(query):
+    return (
+        "<panel><title>Zones</title><table><search>"
+        f"<query><![CDATA[{query}]]></query></search></table></panel>"
+    )
+
+
+def _dashboard(query):
+    return f"<dashboard><row>{_panel(query)}</row></dashboard>"
+
+
+def test_long_panel_searches_are_kept_whole():
+    assert len(LONG) > 4000
+    _, searches, _ = parse_dashboard(_dashboard(LONG))
+    stored = searches[0].as_dict()
+    assert stored["query"] == LONG and "truncated" not in stored
+
+
+def test_only_a_huge_search_is_cut_and_marked():
+    huge = "index=fw " + "| eval x=1 " * (MAX_QUERY_CHARS // 10)
+    _, searches, _ = parse_dashboard(_dashboard(huge))
+    stored = searches[0].as_dict()
+    assert MAX_QUERY_CHARS >= 100_000
+    assert stored["query"] == huge[:MAX_QUERY_CHARS] and stored["truncated"] is True
+
+
+def test_lineage_sees_the_end_of_a_long_panel_search():
+    """Lineage analyses the stored text, so lookups at the end of a long search count."""
+    from delvecat_ingest.connectors.splunk.common import Ctx
+    from delvecat_ingest.connectors.splunk.extras import extract_panels
+    from delvecat_ingest.connectors.splunk.knowledge import extract_dashboards
+    from delvecat_ingest.lineage import derive
+    from delvecat_ingest.model import ExtractResult
+
+    views = {
+        "/servicesNS/-/-/data/ui/views": {"eai:data": _dashboard(LONG)},
+        "/servicesNS/-/-/data/ui/panels": {"eai:data": _panel(LONG)},  # a prebuilt panel
+    }
+
+    class Views:
+        def get(self, path, params=None):
+            return {"entry": [{"name": "fw_zones", "content": views[path],
+                               "acl": {"app": "search", "sharing": "app"}}]}  # fmt: skip
+
+    out = ExtractResult()
+    extract_dashboards(Ctx(Views(), "acme"), out)
+    extract_panels(Ctx(Views(), "acme"), out)
+    assert [e["type"] for e in out.entities] == ["dashboard", "panel"]
+    wanted = {("index", "fw"), ("lookup", "assets"), ("lookup", "fw_zones.csv")}
+    for e in out.entities:
+        assert wanted <= {(r.target.type, r.target.name) for r in derive([e])}, e["type"]

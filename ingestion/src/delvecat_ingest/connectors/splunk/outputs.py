@@ -28,6 +28,23 @@ def output_name(kind: str, group: str | None = None) -> str:
     return f"{kind}:{group}" if group else kind
 
 
+def _uses_ssl(group: dict[str, Any], tcpout: dict[str, Any]) -> bool:
+    """outputs.conf ``useSSL``: true, false, or legacy (the default: SSL when a client
+    certificate is set). A group without a setting of its own takes the [tcpout] one."""
+
+    def setting(*keys: str) -> Any:
+        for c in (group, tcpout):
+            for key in keys:
+                if c.get(key) not in (None, ""):
+                    return c[key]
+        return None
+
+    mode = setting("useSSL")
+    if mode is None or str(mode).strip().lower() == "legacy":
+        return bool(setting("clientCert", "sslCertPath"))
+    return as_bool(mode)
+
+
 def extract_outputs(ctx: Ctx, out: ExtractResult) -> int:
     stanzas = list(iter_entries(ctx.transport, f"{NS}/configs/conf-outputs"))
     discovery = {
@@ -39,6 +56,7 @@ def extract_outputs(ctx: Ctx, out: ExtractResult) -> int:
     for e in stanzas:
         if e["name"] in ("tcpout", "syslog"):
             defaults[e["name"]] = split_list(content(e).get("defaultGroup"))
+    tcpout = next((content(e) for e in stanzas if e["name"] == "tcpout"), {})  # global settings
     forwarding = {
         "tcpoutDefaultGroups": defaults.get("tcpout") or None,
         "syslogDefaultGroups": defaults.get("syslog") or None,
@@ -77,7 +95,7 @@ def extract_outputs(ctx: Ctx, out: ExtractResult) -> int:
                     "clusterManager": dc.get("manager_uri") or dc.get("master_uri") or None,
                     "useAck": as_bool(c.get("useACK", False)),
                     "compressed": as_bool(c.get("compressed", False)),
-                    "ssl": bool(c.get("clientCert") or c.get("sslCertPath")) or None,
+                    "ssl": _uses_ssl(c, tcpout) or None,
                     "default": group in (defaults.get("tcpout") or []),
                 }
             )

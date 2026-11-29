@@ -68,6 +68,37 @@ def test_header_reading_can_be_turned_off_and_skips_failures_and_private_files()
     assert spy.calls == []
 
 
+def test_one_header_search_failing_loses_only_that_files_fields():
+    """Errors other than search errors (HTTP 400 for a search Splunk refuses, a 5xx after
+    retries, a network timeout) lose that file's columns, not every lookup file."""
+    request = httpx.Request("POST", "https://splunk:8089/servicesNS/-/search/search/jobs")
+    errors = {
+        "refused.csv": httpx.HTTPStatusError(
+            "400 Bad Request", request=request, response=httpx.Response(400, request=request)
+        ),
+        "slow.csv": httpx.ReadTimeout("timed out", request=request),
+        "broken.csv": RuntimeError("unexpected answer"),
+    }
+
+    class Files:
+        def get(self, path, params=None):
+            names = ["good.csv", *errors] if path == FILES else []  # no lookup definitions
+            return {"entry": [{"name": n, "acl": {"app": "search", "sharing": "app"},
+                               "content": {}} for n in names]}  # fmt: skip
+
+        def search_in_app(self, app, name, spl, earliest="-24h", latest="now"):
+            for filename, exc in errors.items():
+                if name.endswith(filename):
+                    raise exc
+            return [{"field": "ip"}, {"field": "owner"}]
+
+    files = _files(Files())
+    assert set(files) == {"good.csv", "refused.csv", "slow.csv", "broken.csv"}
+    assert files["good.csv"]["properties"]["fields"] == ["ip", "owner"]
+    for name in errors:
+        assert "fields" not in files[name]["properties"]
+
+
 def test_definitions_and_files_share_fields():
     def_ = {"id": "i:lookup:a/owners", "type": "lookup", "name": "owners", "instance": "i",
             "properties": {"kind": "csv", "filename": "owners.csv"}}  # fmt: skip

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from ..model import ExtractResult, edge
 from ..splunk_rest import as_bool, iter_entries
@@ -31,6 +32,20 @@ def _inputs(ctx: Ctx, scheme: str):
             yield e, e["name"][len(scheme) + 3 :], content(e)
 
 
+def source_url(url: str | None) -> str | None:
+    """A feed's URL as scheme, host and path only. Feeds take their API key, account or
+    signature in the query string (``?username=...&api_key=...``) or before the host
+    (``user:password@``); none of that is kept, nor the fragment."""
+    if not url:
+        return None
+    try:
+        parts = urlsplit(str(url).strip())
+    except ValueError:  # e.g. a malformed IPv6 host: keep nothing rather than all of it
+        return None
+    host = parts.netloc.rpartition("@")[2]
+    return urlunsplit((parts.scheme, host, parts.path, "", "")) or None
+
+
 def extract_threat_intel(ctx: Ctx, out: ExtractResult) -> int:
     n = 0
     for e, name, c in _inputs(ctx, "threatlist"):
@@ -44,7 +59,7 @@ def extract_threat_intel(ctx: Ctx, out: ExtractResult) -> int:
             description=c.get("description") or None,
             disabled=as_bool(c.get("disabled", False)),
             properties={
-                "url": c.get("url") or None,
+                "url": source_url(c.get("url")),
                 "type": c.get("type") or None,
                 "weight": c.get("weight") or None,
                 "intervalSecs": c.get("interval") or None,
@@ -71,7 +86,7 @@ def extract_asset_identity(ctx: Ctx, out: ExtractResult) -> int:
             properties={
                 "target": c.get("target") or c.get("category") or None,
                 "category": c.get("category") or None,
-                "url": url or None,
+                "url": source_url(url),
             },
         )
         if url.startswith("lookup://"):

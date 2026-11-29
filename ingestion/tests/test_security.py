@@ -150,6 +150,46 @@ def test_threat_intel_and_identity_sources(bundle, by_id):
     ]
 
 
+def test_threat_list_url_keeps_no_credentials_or_addresses():
+    """A feed's API key and account often sit in the URL's query string."""
+    inputs = "/servicesNS/-/-/configs/conf-inputs"
+
+    class Feeds(FixtureTransport):
+        def get(self, path, params=None):
+            if path != inputs:
+                return super().get(path, params)
+            url = (
+                "https://soc%40acme.example:Pw-9@api.threatstream.com/api/v2/intelligence/"
+                "?username=soc@acme.example&api_key=ts-KEY-123&type=ip#token=frag-SECRET"
+            )
+            return {
+                "entry": [
+                    {
+                        "name": "threatlist://threatstream",
+                        "acl": {"app": "SA-ThreatIntelligence"},
+                        "content": {"url": url, "type": "threatlist"},
+                    },
+                    {
+                        "name": "identity_manager://cmdb",
+                        "acl": {"app": "SA-IdentityManagement"},
+                        "content": {"url": "https://cmdb.acme.example/export.csv?token=cm-TOK"},
+                    },
+                ]
+            }
+
+    t = Feeds(HERE / "fixtures" / "splunk-9.4-dev")
+    b = assemble([{"id": "dev", "name": "dev", "kind": "splunkEnterprise"}],
+                 enterprise_security.extract(t, "dev"))  # fmt: skip
+    ents = {e["id"]: e for e in b["entities"]}
+    url = ents["dev:threatIntelSource:threatstream"]["properties"]["url"]
+    assert url == "https://api.threatstream.com/api/v2/intelligence/"
+    cmdb = ents["dev:assetIdentitySource:cmdb"]["properties"]["url"]
+    assert cmdb == "https://cmdb.acme.example/export.csv"
+    text = json.dumps(b)
+    secrets = ("ts-KEY-123", "soc@", "soc%40", "Pw-9", "frag-SECRET", "cm-TOK")
+    assert not [s for s in secrets if s in text]
+
+
 def test_escu_style_keys_and_soar_params():
     props = detection_properties(
         {

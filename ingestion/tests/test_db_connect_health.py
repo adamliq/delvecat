@@ -172,11 +172,113 @@ def checks(e):
             "jdbc:sqlserver://[::1]:1433;database=x",
             {"host": "[::1]", "port": "1433", "database": "x"},
         ),
+        (
+            "jdbc:mariadb://maria.corp:3306/inventory?user=bob&password=Pw-9",
+            {"host": "maria.corp", "port": "3306", "database": "inventory"},
+        ),
+        (
+            "jdbc:postgresql://pg.corp:5432/analytics?user=bob&password=Pw-9&ssl=true",
+            {"host": "pg.corp", "port": "5432", "database": "analytics"},
+        ),
+        (
+            "jdbc:sqlserver://mssql.corp:1433;databaseName=legacy;user=sa;password=Pw-9",
+            {"host": "mssql.corp", "port": "1433", "database": "legacy"},
+        ),
+        (
+            "jdbc:oracle:thin:@ora.corp:1521/sales.corp",
+            {"host": "ora.corp", "port": "1521", "database": "sales.corp"},
+        ),
+        # user/password@ before the address, even with "@" in the password
+        (
+            "jdbc:oracle:thin:scott/Pw@9@ora.corp:1521:ORCL",
+            {"host": "ora.corp", "port": "1521", "database": "ORCL"},
+        ),
+        (
+            "jdbc:oracle:thin:@tcps://ora.corp:2484/sales.corp?wallet_location=/w",
+            {"host": "ora.corp", "port": "2484", "database": "sales.corp"},
+        ),
+        # Teradata: comma-separated KEY=VALUE parameters after the host
+        (
+            "jdbc:teradata://td.corp/DATABASE=sales,USER=etl_bob,PASSWORD=Td-Secret-1",
+            {"host": "td.corp", "database": "sales"},
+        ),
+        (
+            "jdbc:teradata://td.corp/DBS_PORT=1025,DATABASE=sales",
+            {"host": "td.corp", "port": "1025", "database": "sales"},
+        ),
+        ("jdbc:teradata://td.corp/USER=etl_bob,PASSWORD=Td-Secret-1", {"host": "td.corp"}),
+        (
+            "jdbc:teradata://td.corp/PASSWORD='a,DATABASE=b',DATABASE=sales",
+            {"host": "td.corp", "database": "sales"},
+        ),
+        # DB2 and Informix: /DBNAME:property=value;...
+        (
+            "jdbc:db2://db2.corp:50000/SALES:user=bob;password=Pw1;",
+            {"host": "db2.corp", "port": "50000", "database": "SALES"},
+        ),
+        (
+            "jdbc:db2://db2.corp:50000/SALES:password=Pw1;",
+            {"host": "db2.corp", "port": "50000", "database": "SALES"},
+        ),
+        (
+            "jdbc:informix-sqli://ifx.corp:9088/stores:INFORMIXSERVER=ol_ifx;user=bob;password=Pw2",
+            {"host": "ifx.corp", "port": "9088", "database": "stores"},
+        ),
+        (
+            "jdbc:snowflake://acct.snowflakecomputing.com/?user=bob&password=Pw-9&db=AN",
+            {"host": "acct.snowflakecomputing.com", "database": "AN"},
+        ),
+        (
+            "jdbc:redshift://rs.abc.us-east-1.redshift.amazonaws.com:5439/dev?user=bob&password=Pw",
+            {"host": "rs.abc.us-east-1.redshift.amazonaws.com", "port": "5439", "database": "dev"},
+        ),
+        # Not a host: a property list (Athena) or a key=value address (MySQL)
+        ("jdbc:awsathena://AwsRegion=us-east-1;User=AKIA1;Password=Pw-9", {}),
+        # Safety net: a "database" that is a parameter string is never kept
+        ("jdbc:acme://h.corp/user:bob", {"host": "h.corp"}),
+        ("jdbc:acme://h.corp/tenant=t1", {"host": "h.corp"}),
+        ("jdbc:acme://h.corp/s@p", {"host": "h.corp"}),
         ("not a url", {}),
     ],
 )
 def test_parse_jdbc_url(url, expected):
     assert parse_jdbc_url(url) == expected
+
+
+def test_jdbc_url_parameters_never_become_the_database():
+    """Teradata and DB2 put the user name and password after the database: only the
+    database name is kept."""
+    routes = {
+        NS + "db_connections": [
+            (
+                "warehouse",
+                {
+                    "connection_type": "teradata",
+                    "identity": "reader",
+                    "customizedJdbcUrl": "jdbc:teradata://td.corp/DATABASE=sales,"
+                    "USER=etl_bob,PASSWORD=Td-Secret-1",
+                },
+            ),
+            (
+                "mainframe",
+                {
+                    "connection_type": "db2",
+                    "identity": "reader",
+                    "customizedJdbcUrl": "jdbc:db2://db2.corp:50000/SALES:user=bob;password=Pw1;",
+                },
+            ),
+        ]
+    }
+    t = Mem({**ROUTES, **routes}, {})
+    b = assemble(
+        [{"id": "hf", "name": "hf", "kind": "splunkEnterprise"}], db_connect.extract(t, "hf")
+    )
+    dbs = {e["name"]: e["properties"] for e in b["entities"] if e["type"] == "dbConnection"}
+    assert (dbs["warehouse"]["host"], dbs["warehouse"]["database"]) == ("td.corp", "sales")
+    assert (dbs["mainframe"]["port"], dbs["mainframe"]["database"]) == ("50000", "SALES")
+    text = str(b)
+    for secret in ("Td-Secret-1", "etl_bob", "Pw1", "user=bob"):
+        assert secret not in text
 
 
 def test_custom_jdbc_url_gives_server_and_database_but_is_never_stored():

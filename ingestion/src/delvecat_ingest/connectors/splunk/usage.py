@@ -87,14 +87,20 @@ def extract_adhoc_searches(ctx: Ctx, out: ExtractResult) -> int:
             continue  # dashboard panels are part of their dashboards
         if not ctx.options.adhoc_splunk_apps and (row["app"] or "") in SPLUNK_APPS:
             continue
-        key = (row["app"] or "search", row["search"])
-        o = objects.setdefault(key, {"runs": 0, "users": 0, "lastUsed": None, "from": set()})
+        # One object per app and text with its whitespace collapsed, as adhoc_name names it.
+        key = (row["app"] or "search", " ".join(row["search"].split()))
+        o = objects.setdefault(
+            key, {"runs": 0, "users": 0, "lastUsed": None, "from": set(), "search": "", "most": -1}
+        )
+        if row["runs"] > o["most"]:  # the text as it was most often typed
+            o["search"], o["most"] = row["search"], row["runs"]
         o["runs"] += row["runs"]
         o["users"] = max(o["users"], to_int(r.get("users")) or 0)  # people may overlap
         o["lastUsed"] = max(filter(None, (o["lastUsed"], row["lastUsed"])), default=None)
         o["from"].add(_provenance_label(prov))
     top = sorted(objects.items(), key=lambda kv: -kv[1]["runs"])[: ctx.options.adhoc_objects]
-    for (app, spl), o in top:
+    for (app, _), o in top:
+        spl = o["search"]
         add_global(
             ctx,
             out,
@@ -376,15 +382,18 @@ def extract_ingest_delay(ctx: Ctx, out: ExtractResult) -> int:
         f"where {ALL} by index, sourcetype",
         earliest="-24h",
     )
+    worst: dict[str, int] = {}
     for r in rows:
         indexed, newest = _float(r.get("indexed")), _float(r.get("newest"))
         if indexed is None or newest is None:
             continue
-        # How far behind the newest indexed event's timestamp is the newest indexing time.
+        # How far behind the newest indexed event's timestamp is the newest indexing time;
+        # a sourcetype in several indexes is as late as its latest index.
         delay = max(0, round(indexed - newest))
-        add_global(
-            ctx, out, "sourcetype", r.get("sourcetype") or "?", observed={"ingestDelaySecs": delay}
-        )
+        st = r.get("sourcetype") or "?"
+        worst[st] = max(delay, worst.get(st, 0))
+    for st, delay in worst.items():
+        add_global(ctx, out, "sourcetype", st, observed={"ingestDelaySecs": delay})
     return len(rows)
 
 
