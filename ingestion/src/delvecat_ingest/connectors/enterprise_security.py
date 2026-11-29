@@ -473,20 +473,33 @@ def _plan_suggestions(phases: Any) -> dict[str, Any]:
 _PLAN_DETAILS = 500  # plans whose phases are fetched one by one when the list lacks them
 
 
-def extract_response_plans(ctx: Ctx, out: ExtractResult) -> int:
-    """ES 8 response plans (formerly response templates): the organisation's plans, with
-    their phases and the playbooks, saved searches and actions their tasks suggest."""
+def _plan_pages(ctx: Ctx, path: str) -> list[dict[str, Any]]:
+    """Response plans page by page (skip / limit): a page that brings nothing new ends it."""
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for page in range(100):  # skip / limit pages; one that brings nothing new ends it
+    for page in range(100):
         query = {"fields": RESPONSE_PLAN_FIELDS, "sort": "update_time:-1", "type": "orgPlans"}
         query.update(skip=page * _PLAN_PAGE, limit=_PLAN_PAGE)
-        batch = _mc_items(ctx.transport.get(f"{MC}/public/v2/responseplans", query))
-        new = [x for x in batch if str(x.get("id") or x.get("_key") or x.get("name")) not in seen]
-        seen.update(str(x.get("id") or x.get("_key") or x.get("name")) for x in new)
+        batch = _mc_items(ctx.transport.get(f"{MC}/{path}", query))
+        new = [x for x in batch if _plan_key(x) not in seen]
+        seen.update(_plan_key(x) for x in new)
         items.extend(new)
         if len(batch) < _PLAN_PAGE or not new:
             break
+    return items
+
+
+def _plan_key(x: dict[str, Any]) -> str:
+    return str(x.get("id") or x.get("_key") or x.get("name"))
+
+
+def extract_response_plans(ctx: Ctx, out: ExtractResult) -> int:
+    """ES 8 response plans (formerly response templates): the organisation's plans, with
+    their phases and the playbooks, saved searches and actions their tasks suggest."""
+    try:
+        items, path = _plan_pages(ctx, "public/v2/responseplans"), "public/v2/responseplans"
+    except EndpointNotFound:  # Mission Control before ES 8.7 named them response templates
+        items, path = _plan_pages(ctx, "v1/responsetemplates"), "v1/responsetemplates"
     n = 0
     details = 0
     for item in items:
@@ -497,9 +510,7 @@ def extract_response_plans(ctx: Ctx, out: ExtractResult) -> int:
         if "phases" not in item and plan_id and details < _PLAN_DETAILS:
             details += 1
             try:  # the list may leave the phases out: the plan itself has them
-                one = ctx.transport.get(
-                    f"{MC}/public/v2/responseplans/{quote(str(plan_id), safe='')}"
-                )
+                one = ctx.transport.get(f"{MC}/{path}/{quote(str(plan_id), safe='')}")
                 if isinstance(one, dict):
                     item = {**one, **{k: v for k, v in item.items() if v is not None}}
             except (EndpointNotFound, EndpointForbidden):

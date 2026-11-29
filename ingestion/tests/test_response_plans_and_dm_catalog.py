@@ -121,3 +121,22 @@ def test_skipped_where_not_available():
     report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
     assert report["splunk.dataManagementCatalog"] == "skipped"
     assert report["enterpriseSecurity.responsePlans"] == "skipped"
+
+
+class OlderMissionControl(FixtureTransport):
+    """Mission Control before ES 8.7: response templates under /v1."""
+
+    def get(self, path, params=None):
+        if "/public/v2/responseplans" in path:
+            raise EndpointNotFound(path)
+        if path.endswith("/v1/responsetemplates"):
+            path = path.replace("/v1/responsetemplates", "/public/v2/responseplans")
+        return super().get(path, params)
+
+
+def test_response_templates_of_older_mission_control():
+    bundle, by_id, _ = _build(OlderMissionControl(FIXTURE))
+    plan = by_id["acme:responseTemplate:Phishing response"]
+    assert plan["properties"]["phaseNames"] == ["Triage", "Contain", "Recover"]
+    report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
+    assert report["enterpriseSecurity.responsePlans"] == "ok"
