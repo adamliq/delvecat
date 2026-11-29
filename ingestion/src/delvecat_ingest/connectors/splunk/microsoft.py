@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ...fingerprint import fingerprint
 from ...model import ExtractResult
 from ...splunk_rest import iter_entries
 from ...transport import EndpointForbidden, EndpointNotFound
@@ -178,7 +179,7 @@ def extract_microsoft_accounts(ctx: Ctx, out: ExtractResult) -> int:
         for e in entries:
             if e["name"] == "default":
                 continue
-            add_ko(
+            ent = add_ko(
                 ctx,
                 out,
                 "addOnAccount",
@@ -186,8 +187,14 @@ def extract_microsoft_accounts(ctx: Ctx, out: ExtractResult) -> int:
                     **e,
                     "acl": {**(e.get("acl") or {}), "app": (e.get("acl") or {}).get("app") or app},
                 },
-                properties=account_properties(app, content(e)),
+                properties=(props := account_properties(app, content(e))),
+                fingerprinted=False,
             )
+            # Values only of the settings the catalog stores; the others by name (they
+            # may hold credentials).
+            stored = {k for k, prop in ACCOUNT_KEEP.items() if prop in props}
+            if fp := fingerprint("addOnAccount", content(e), values=stored):
+                ent["fingerprint"] = fp
             n += 1
     if not found:
         raise EndpointNotFound("no Microsoft add-on (Cloud Services, Office 365, Azure, Security)")

@@ -94,4 +94,9 @@ describe("the same object on several stacks, by fingerprint", () => {
     // A chosen as B's stack: B goes back to its default.
     expect(at("a=prod&b=dr", "a", "dr")).toBe("a=dr");
   });
+
+  it("says nothing on object pages of a catalog built before fingerprints", () => {
+    const old = { ...stacksBundle, entities: stacksBundle.entities.map((e) => ({ ...e, fingerprint: undefined })) };
+    expect(onOtherStacks(old, old.entities.find((e) => e.id === "prod:macro:search/m1")!)).toEqual([]);
+  });
 });

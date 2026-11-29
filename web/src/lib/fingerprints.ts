@@ -126,10 +126,19 @@ export function withChoice(params: URLSearchParams, a: string, b: string, key: s
 
 /** The same object on each other stack of the catalog (missing ones too), when it is an
  * object compared by its settings. */
+const fingerprinted = new WeakMap<CatalogBundle, boolean>();
+function anyFingerprint(bundle: CatalogBundle): boolean {
+  const whole = wholeCatalog(bundle);
+  let any = fingerprinted.get(whole);
+  if (any === undefined) fingerprinted.set(whole, (any = hasFingerprints(whole)));
+  return any;
+}
+
 export function onOtherStacks(bundle: CatalogBundle, e: Entity): Counterpart[] {
   if (!comparedBySettings(e)) return [];
   const stacks = splunkStacks(bundle);
-  if (stacks.length < 2) return [];
+  // A catalog built before fingerprints: nothing to say, rather than "Not compared" everywhere.
+  if (stacks.length < 2 || !anyFingerprint(bundle)) return [];
   const index = byId(bundle);
   const key = acrossKey(e);
   const out = stacks

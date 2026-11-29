@@ -111,3 +111,19 @@ def test_skipped_without_microsoft_add_ons_and_public_profile():
     redact_bundle(public, load_profile("public"), salt="t")
     text = json.dumps(public)
     assert TENANT not in text and "11111111-2222-3333-4444-555555555555" not in text
+
+
+def test_accounts_hash_only_the_values_the_catalog_stores():
+    from delvecat_ingest.connectors.splunk.microsoft import ACCOUNT_KEEP
+    from delvecat_ingest.fingerprint import fingerprint
+
+    _, by_id, _ = _build()
+    fp = by_id["acme:addOnAccount:Splunk_TA_microsoft-cloudservices/prod_app"].get("fingerprint")
+    assert fp and fp["v"] >= 2
+    # An unlisted setting counts by name only: its value changes nothing; a stored one does.
+    stored = {"tenant_id"} & set(ACCOUNT_KEEP)
+    base = {"tenant_id": "t1", "proxy_host": "a.example"}
+    same = fingerprint("addOnAccount", {**base, "proxy_host": "b.example"}, values=stored)
+    assert fingerprint("addOnAccount", base, values=stored) == same
+    other = fingerprint("addOnAccount", {**base, "tenant_id": "t2"}, values=stored)
+    assert stored and other != same
