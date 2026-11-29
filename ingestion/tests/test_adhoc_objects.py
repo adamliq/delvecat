@@ -180,3 +180,14 @@ def test_modified_objects_record_what_changed():
     bundle["changes"] = changes
     redact_bundle(bundle, load_profile("internal"))
     assert "details" not in bundle["changes"]
+
+
+def test_long_searches_are_kept_whole_for_lineage():
+    # What a search writes is often at its end: past 10,000 characters it used to be cut off.
+    long = WEB + ' | eval note="' + "x" * 12000 + '" | outputlookup web_errors.csv'
+    bundle, objs = _adhoc([row(long)])
+    oid = f"acme:adhocSearch:{adhoc_name('search', long)}"
+    props = objs[oid]["properties"]
+    assert props["search"] == long and not props.get("truncated")
+    writes = {x["to"] for x in bundle["edges"] if x["from"] == oid and x["type"] == "writes"}
+    assert any("web_errors.csv" in w for w in writes), writes

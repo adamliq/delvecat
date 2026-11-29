@@ -119,7 +119,9 @@ def extract_adhoc_searches(ctx: Ctx, out: ExtractResult) -> int:
     return len(rows)
 
 
-ADHOC_MAX_CHARS = 10000
+# Kept whole so lineage reads all of it (what it reads and writes is often at the end);
+# only an absurdly large search is cut here, and marked "truncated" (as dashboards.py).
+ADHOC_MAX_CHARS = 100_000
 
 
 def adhoc_name(app: str, spl: str) -> str:
