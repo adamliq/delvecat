@@ -132,15 +132,28 @@ OPAQUE = frozenset(
         "set",
     }
 )
-# Every command the analysers know by name: the tables above, spl.GENERATING and the
-# commands _command here and in spl act on. A subsearch or fragment that starts with one
-# runs it (see spl.as_pipeline); anything else there is search terms.
+# Every command the analysers know by name: the tables above, spl.GENERATING, the
+# commands _command here and in spl act on, and the rest of Splunk's search commands. A
+# subsearch or fragment that starts with one runs it (see spl.as_pipeline); anything else
+# there is search terms.
 COMMANDS = frozenset().union(
     GENERATING, GENERATING_SOURCES, TRANSFORMING, OPAQUE,
     {"where", "eventstats", "streamstats", "eval", "fieldformat", "rename", "table", "fields",
      "lookup", "rex", "regex", "spath", "iplocation", "bin", "bucket", "discretize", "convert",
      "makemv", "mvexpand", "nomv", "mvcombine", "fillnull", "filldown", "dedup", "sort", "join",
      "append", "appendcols", "outputlookup", "collect", "mcollect", "dbxoutput", "dbxlookup"},
+    {"abstract", "accum", "anomalies", "anomalousvalue", "arules", "audit", "bucketdir",
+     "cofilter", "concurrency", "counttable", "crawl", "ctable", "datamodelsimple", "delete",
+     "delta", "diff", "dump", "erex", "findtypes", "folderize", "format", "fromjson", "gauge",
+     "geom", "geomfilter", "geostats", "head", "highlight", "history", "iconify", "input",
+     "inputintelligence", "localize", "localop", "makecontinuous", "mpreview", "msearch", "noop",
+     "nokv", "outlier", "outputcsv", "outputtext", "overlap", "rangemap", "redistribute",
+     "reltime", "replace", "require", "return", "reverse", "rtorder", "run", "runshellscript",
+     "script", "scrub", "searchtxn", "sendalert", "sendemail", "setfields", "sirare", "sitop",
+     "strcat", "tags", "tail", "timewrap", "tojson", "transaction", "trendline", "tscollect",
+     "typeahead", "typelearner", "typer", "uniq", "walklex", "x11", "xmlunescape", "xpath",
+     "xsdisplayconcept", "xsdisplaycontext", "xsfindbestconcept", "xslistconcept",
+     "xslistcontext", "xsupdateddcontext", "xswhere"},
 )  # fmt: skip
 
 _STATS_OPTIONS = re.compile(
@@ -159,9 +172,11 @@ _AGG = re.compile(
 # Field names in an expression, 'quoted' or bare, and the "(" of a function call. A dot
 # between name characters is part of the name (Authentication.user); one that ends a name
 # or touches a quote, space or parenthesis concatenates (first." ".last). Strings, $tokens$
-# and foreach's <<FIELD>> are skipped.
+# and names holding foreach's <<FIELD>>, <<MATCHSTR>> or <<ITEM>> (kb_<<MATCHSTR>>) are
+# skipped.
 _IDENT = re.compile(
-    r"'([^']+)'|\"(?:[^\"\\]|\\.)*\"|\$[^$]*\$|<<\w+>>"
+    r"'([^']+)'|\"(?:[^\"\\]|\\.)*\"|\$[^$]*\$"
+    r"|(?:[\w:]|\.(?=[\w<]))*<<\w+>>(?:<<\w+>>|[\w:]|\.(?=[\w<]))*"
     r"|(?<![\w$])(?<!\w\.)([A-Za-z_][\w:]*(?:\.[\w:]+)*)(\s*\()?"
 )
 _NAMED_GROUP = re.compile(r"\(\?P?<([A-Za-z_]\w*)>")
@@ -192,19 +207,24 @@ class FieldAnalysis:
             "source": self.source,
             "used": [
                 {"name": n, "how": [h for h in HOWS if h in self.used[n]]}
-                for n in sorted(self.used, key=str.lower)
+                for n in sorted(self.used, key=_name_order)
             ],
         }
         if self.outputs is not None:
             out["outputs"] = [
                 {
                     "name": n,
-                    "from": sorted(srcs, key=str.lower),
+                    "from": sorted(srcs, key=_name_order),
                     **({"masked": True} if n in self.masked and srcs else {}),
                 }
                 for n, srcs in self.outputs.items()
             ]
         return out
+
+
+def _name_order(name: str) -> tuple[str, str]:
+    """Case-insensitive, and the same every run for names that differ only in case."""
+    return (name.lower(), name)
 
 
 def _clean(name: str) -> str:

@@ -200,13 +200,18 @@ def strip_comments(spl: str) -> str:
     return _COMMENT.sub(" ", spl)
 
 
+# A $token$ (a dashboard input, an alert's $result.field$): one in a macro call makes
+# what the macro runs known only at run time. A lone "$" (a regex end anchor) is not one.
+_DOLLAR_TOKEN = re.compile(r"\$[A-Za-z_][\w.:-]*\$")
+
+
 def expand_macros(
-    spl: str, resolve: MacroResolver | None, depth: int = 0
+    spl: str, resolve: MacroResolver | None, depth: int = 0, *, unresolved_mark: str = " "
 ) -> tuple[str, list[str], list[str]]:
     """Expand `macro` and `macro(args)` calls.
 
     Returns (expanded SPL, macros used at this level, unresolved macros at any level).
-    Unresolved macros are replaced by a space so the rest still parses.
+    Unresolved macros are replaced by ``unresolved_mark`` (a space) so the rest still parses.
     """
     used: list[str] = []
     unresolved: list[str] = []
@@ -219,14 +224,14 @@ def expand_macros(
         last = end + 1
         call = spl[start + 1 : end]
         m = _MACRO_CALL.match(call)
-        if "$" in call:  # built from tokens: what it runs is only known at run time
+        if _DOLLAR_TOKEN.search(call):  # built from tokens: what it runs is only known at run time
             out.append(" $dynamic$ ")
             if not m:  # the name too: nothing more to know
                 continue
             # Only the arguments: the macro is known, and its body keeps the token text.
         if not m:
             unresolved.append(spl[start + 1 : end])
-            out.append(" ")
+            out.append(unresolved_mark)
             continue
         name, raw_args = m.group(1), m.group(2)
         args = [a.strip() for a in split_top(raw_args, ",")] if raw_args is not None else []
@@ -237,12 +242,14 @@ def expand_macros(
         found = resolve(full) if resolve else None
         if not found:
             unresolved.append(full)
-            out.append(" ")
+            out.append(unresolved_mark)
             continue
         definition, arg_names = found
         for arg_name, value in zip(arg_names, args):
             definition = definition.replace(f"${arg_name}$", _unquote(value))
-        inner, _, inner_unresolved = expand_macros(definition, resolve, depth + 1)
+        inner, _, inner_unresolved = expand_macros(
+            definition, resolve, depth + 1, unresolved_mark=unresolved_mark
+        )
         unresolved.extend(u for u in inner_unresolved if u not in unresolved)
         out.append(f" {inner} ")
     out.append(spl[last:])
@@ -254,9 +261,10 @@ def expand_macros(
 
 # An unescaped double quote (the tokenizer's quote toggle) at the end of the match: one
 # after an even number of backslashes, as _scan reads it ("C:\\" ends at its last quote);
-# whitespace that ``=`` or ``!=`` sticks to, other whitespace runs, and tokens.
+# whitespace that ``=``, ``!=``, ``<=`` or ``>=`` sticks to, other whitespace runs, and
+# tokens.
 _QUOTE = re.compile(r'(?<!\\)(?:\\\\)*"')
-_EQ_SPACE = re.compile(r"(?<==)\s+|\s+(?=!=|=)")
+_EQ_SPACE = re.compile(r"(?<==)\s+|\s+(?=[!<>]?=)")
 _SPACE = re.compile(r"\s+")
 _PIECE = re.compile(r"[()]|[^\s()]+")
 
@@ -265,7 +273,8 @@ _PIECE = re.compile(r"[()]|[^\s()]+")
 def _tokens(s: str) -> tuple[str, ...]:
     """Split a search clause into terms, parentheses and quoted strings.
 
-    Whitespace around ``=`` and ``!=`` is removed first, so ``index = web`` works.
+    Whitespace around ``=``, ``!=``, ``<=`` and ``>=`` is removed first, so
+    ``index = web`` and ``bytes >= 100`` are one term each.
     Text between unescaped double quotes stays whole and joins the term it touches.
     (Cached: the same clause is tokenized for terms and for fields.)
     """
@@ -463,9 +472,11 @@ def _command(name: str, args: str, out: SplAnalysis) -> None:
             if node and "$" not in node:
                 out.datasets.add(f"{m.group(1).split('.')[0]}.{node}")
         if name == "metadata" or name == "eventcount":
-            for k, v in _options(args).items():
-                if k == "index":
-                    ref("reads", "index", v)
+            # index= is a search term above too; a wildcard one (index=*, index=web*) is a
+            # pattern there and must not come back as an exact index name.
+            index = _options(args).get("index")
+            if index and not any(c in index for c in "*?"):
+                ref("reads", "index", index)
     elif name in ("datamodel", "pivot"):
         pos = _positional(args)
         second = pos[1] if len(pos) > 1 else None
@@ -514,7 +525,9 @@ def _command(name: str, args: str, out: SplAnalysis) -> None:
     elif name == "loadjob":
         spec = _options(args).get("savedsearch")
         if spec:
-            ref("reads", "savedSearch", spec.split(":")[-1])
+            # user:app:name, the name free to hold colons ("Web: Errors"); or a bare name.
+            parts = spec.split(":", 2)
+            ref("reads", "savedSearch", parts[2] if len(parts) == 3 else spec)
 
 
 def analyze(
@@ -533,7 +546,11 @@ def analyze(
     out = SplAnalysis()
     if not spl or not spl.strip():
         return out
-    expanded, used, unresolved = expand_macros(spl, resolve_macro)
+    expanded, used, unresolved = expand_macros(
+        spl, resolve_macro, unresolved_mark=f" {_UNRESOLVED} "
+    )
+    base_unresolved = _UNRESOLVED in _base_clause(expanded)
+    expanded = expanded.replace(_UNRESOLVED, " ")
     out.macros = list(dict.fromkeys(used))
     for m in used:
         out.refs.add(("uses", "macro", m, False))
@@ -543,11 +560,24 @@ def analyze(
         expanded = expanded.replace("$dynamic$", " ")
     if fragment:
         expanded = as_pipeline(expanded)
-    _analyze_pipeline(expanded, out, fragment=fragment)
+    _analyze_pipeline(expanded, out, fragment=fragment, base_unresolved=base_unresolved)
     from .spl_fields import analyze_fields  # imports helpers from this module
 
     out.fields = analyze_fields(expanded)
     return out
+
+
+# What an unresolved macro becomes while analysing, until the base search is looked at.
+_UNRESOLVED = "\x00"
+
+
+def _base_clause(spl: str) -> str:
+    """The base search's own terms (no subsearches): "" when the SPL starts with a pipe."""
+    text = spl.strip()
+    if text.startswith("|"):
+        return ""
+    segments = split_top(text, "|")
+    return _subsearches(segments[0])[0] if segments else ""
 
 
 _COMMAND_NAME = re.compile(r"^[a-z_][a-z0-9_]*\Z")
@@ -579,7 +609,11 @@ def as_pipeline(spl: str) -> str:
     return spl
 
 
-def _analyze_pipeline(spl: str, out: SplAnalysis, *, fragment: bool) -> None:
+def _analyze_pipeline(
+    spl: str, out: SplAnalysis, *, fragment: bool, base_unresolved: bool = False
+) -> None:
+    """``base_unresolved``: the base search had a macro that could not be expanded, which
+    may well name the index."""
     text = spl.strip()
     starts_with_pipe = text.startswith("|")
     segments = split_top(text[1:] if starts_with_pipe else text, "|")
@@ -596,9 +630,19 @@ def _analyze_pipeline(spl: str, out: SplAnalysis, *, fragment: bool) -> None:
         if n == 0 and not starts_with_pipe:
             # A base search: "search" is optional.
             clause = rest if name == "search" else stripped
-            has_index = _search_terms(clause, out)
-            uses_knowledge = any(r[1] in ("eventtype", "tag") for r in out.refs)
-            if not has_index and not fragment and not uses_knowledge and not out.dynamic:
+            # Only this clause's own terms say where it reads: not a subsearch's.
+            own = SplAnalysis()
+            has_index = _search_terms(clause, own)
+            out.refs |= own.refs
+            out.dynamic |= own.dynamic
+            uses_knowledge = any(r[1] in ("eventtype", "tag") for r in own.refs)
+            if (
+                not has_index
+                and not fragment
+                and not uses_knowledge
+                and not out.dynamic
+                and not base_unresolved
+            ):
                 out.implicit_index = True
         else:
             if _COMMAND_NAME.match(name):

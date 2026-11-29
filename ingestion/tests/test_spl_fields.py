@@ -214,3 +214,35 @@ def test_command_names_end_at_any_whitespace():
     spl = "index=a | eval\n x=y+1 | stats sum(x)"
     assert used(spl) == {"y": ["eval"]}
     assert outputs(spl) == {"sum(x)": ["y"]}
+
+
+def test_fragments_starting_with_other_commands_run_them():
+    for cmd in (
+        "head 10 limit=5",
+        "tail 5",
+        "reverse",
+        "transaction host maxspan=5m",
+        "geostats count",
+    ):
+        a = analyze(f"{cmd} | stats count by host", fragment=True)
+        assert cmd.split()[0] in a.commands, cmd
+        names = {u["name"] for u in a.fields.to_json()["used"]}
+        assert names <= {"host"}, (cmd, names)
+
+
+def test_foreach_placeholders_inside_names_are_skipped():
+    spl = "index=a | foreach bytes_* [eval kb_<<MATCHSTR>> = bytes_<<MATCHSTR>> / 1024]"
+    assert used(spl) == {}
+    spl = "index=a | foreach * [eval <<FIELD>>_kb = <<FIELD>>_raw / 1024 + size]"
+    assert used(spl) == {"size": ["eval"]}
+
+
+def test_names_differing_only_in_case_sort_the_same_every_time():
+    for spl in ("index=a host=x Host=y HOST=z", "index=a HOST=z Host=y host=x"):
+        names = [u["name"] for u in analyze_fields(spl).to_json()["used"]]
+        assert names == ["HOST", "Host", "host"], spl
+
+
+def test_spaced_comparison_operators_keep_the_filter():
+    for op in (">=", "<=", "!=", ">", "<", "="):
+        assert used(f"index=a bytes {op} 100") == {"bytes": ["filter"]}, op

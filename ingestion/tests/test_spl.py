@@ -342,3 +342,40 @@ def test_escaped_backslash_before_a_closing_quote():
         r'index=a source="C:\\\" sourcetype=x" sourcetype=win',
     ):
         assert refs(spl) == [R("reads", "index", "a"), R("reads", "sourcetype", "win")], spl
+
+
+def test_metadata_and_eventcount_wildcard_index_is_only_a_pattern():
+    for spl in ("| metadata type=sourcetypes index=*", "| eventcount summarize=false index=web*"):
+        index_refs = {r for r in analyze(spl).refs if r[1] == "index"}
+        assert index_refs and all(r[3] for r in index_refs), spl  # no exact index:* / index:web*
+    assert ("reads", "index", "main", False) in analyze("| eventcount index=main").refs
+    assert ("reads", "index", "main", False) in analyze("| metadata type=hosts index=main").refs
+
+
+def test_loadjob_saved_search_name_may_hold_colons():
+    a = analyze('| loadjob savedsearch="admin:search:Web: Errors by host"')
+    assert ("reads", "savedSearch", "Web: Errors by host", False) in a.refs
+    assert ("reads", "savedSearch", "Errors", False) in analyze("| loadjob savedsearch=Errors").refs
+
+
+def test_implicit_index_ignores_subsearch_knowledge_objects():
+    a = analyze("sourcetype=access [search eventtype=bad_hosts | fields host] | stats count")
+    assert a.implicit_index
+    assert ("uses", "eventtype", "bad_hosts", False) in a.refs
+    assert not analyze("eventtype=web [search index=a | fields host]").implicit_index
+
+
+def test_unresolved_macro_in_base_search_is_not_an_implicit_index():
+    a = analyze("`web_data` sourcetype=access | stats count")
+    assert not a.implicit_index
+    assert a.unresolved_macros == ["web_data"]
+    # An unresolved macro further down says nothing about the base search.
+    assert analyze("sourcetype=access | `my_stats`").implicit_index
+
+
+def test_dollar_in_a_macro_argument_is_not_a_token():
+    macros = {"strip(1)": ('replace(x, "$re$", "")', ["re"])}
+    a = analyze('index=a | eval x=`strip("^\\d+$")`', macros.get)
+    assert not a.dynamic
+    assert a.macros == ["strip(1)"]
+    assert analyze("index=a | eval x=`strip($tok$)`", macros.get).dynamic
