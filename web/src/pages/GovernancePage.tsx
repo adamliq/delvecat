@@ -81,6 +81,8 @@ export function GovernancePage() {
     .sort((a, b) => STORE_ORDER.indexOf(a.type) - STORE_ORDER.indexOf(b.type) || a.name.localeCompare(b.name)), [catalog]);
   const classes = [...new Set(stores.flatMap((s) => effectiveClassifications(s).filter((c) => c.sensitive).map((c) => c.name)))].sort();
   const roots = [...new Set(classes.map((c) => c.split(".")[0]))];
+  // A ?classification= no sensitive data here has (a link from another catalog or stack, a typo).
+  const unknown = !!filter && !classes.some((c) => matchesClass(c, filter));
   const matching = stores.filter((s) => effectiveClassifications(s).some((c) => c.sensitive && matchesClass(c.name, filter)));
   const reachable = matching.filter((s) => access(s));
   const reachableIds = new Set(reachable.map((s) => s.id));
@@ -144,10 +146,17 @@ export function GovernancePage() {
           Who can see
           <select value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="">any sensitive data</option>
+            {unknown && <option value={filter}>{filter} (not in this catalog)</option>}
             {roots.map((r) => <option key={r} value={r}>{r} (any)</option>)}
             {classes.filter((c) => !roots.includes(c)).map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </label>
+        {unknown && (
+          <p className="notice" role="status">
+            No sensitive data in this catalog is classified <code>{filter}</code>, so nothing below matches.{" "}
+            <button type="button" className="link-btn" onClick={() => setFilter("")}>Show any sensitive data</button>
+          </p>
+        )}
         <div className="tiles">
           <div className="tile static"><span className="tile-num">{matching.length}</span><span className="tile-label">sensitive data stores</span></div>
           <div className="tile static"><span className="tile-num">{roles.length}</span><span className="tile-label">roles can reach them</span></div>

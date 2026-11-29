@@ -36,7 +36,9 @@ import { PropContext, PropValue } from "../components/PropValue";
 import { SectionNav } from "../components/SectionNav";
 import { SplCode } from "../components/SplCode";
 import { propLabel } from "../lib/propertyFormat";
-import { useCatalog } from "../lib/CatalogContext";
+import { useCatalog, useCatalogState } from "../lib/CatalogContext";
+import type { Catalog } from "../lib/catalog";
+import { wholeCatalog } from "../lib/stacks";
 import { measuredAt } from "../lib/health";
 import { PRODUCT_LABELS, typeLabel } from "../lib/labels";
 import { relationGroups, type RelationGroup } from "../lib/relations";
@@ -87,6 +89,36 @@ function Group({ group }: { group: RelationGroup }) {
   );
 }
 
+/** An id not in the catalog the pages see: with one stack chosen in the header, it may be
+ * another stack's object (a link from that stack's page, a tier, a bookmark). */
+export function NotFound({ catalog, id }: { catalog: Catalog; id: string }) {
+  const { setScope } = useCatalogState();
+  const whole = wholeCatalog(catalog.bundle);
+  const there = whole === catalog.bundle ? undefined : whole.entities.find((e) => e.id === id);
+  if (there) {
+    const name = (i: string) => whole.instances.find((x) => x.id === i)?.name ?? i;
+    return (
+      <div className="stack">
+        <h1>On another stack</h1>
+        <p>
+          {typeLabel(there.type)} <strong>{there.displayName ?? there.name}</strong> is on the stack {name(there.instance)},
+          and only the stack {name(catalog.bundle.instances[0]?.id ?? "")} is shown.
+        </p>
+        <p>
+          <button type="button" className="btn" onClick={() => setScope(there.instance)}>Show {name(there.instance)}</button>{" "}
+          <button type="button" className="btn" onClick={() => setScope("")}>Show every stack</button>
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="stack">
+      <h1>Not found</h1>
+      <p>No object with id <code>{id}</code> is in this bundle.</p>
+    </div>
+  );
+}
+
 type Tab = "overview" | "fields" | "fieldsUsed" | "quality" | "lineage" | "relationships" | "annotations" | "raw";
 
 export function EntityPage() {
@@ -102,14 +134,7 @@ export function EntityPage() {
     setSearchParams(next, { ...options, state: location.state });
   useEffect(() => { if (entity) rememberViewed(entity.id); }, [entity]);
 
-  if (!entity) {
-    return (
-      <div className="stack">
-        <h1>Not found</h1>
-        <p>No object with id <code>{id}</code> is in this bundle.</p>
-      </div>
-    );
-  }
+  if (!entity) return <NotFound catalog={catalog} id={id} />;
 
   const { observed, ...props } = (entity.properties ?? {}) as Record<string, unknown>;
   const code = Object.entries(props).filter(([k, v]) => k in CODE && typeof v === "string" && v);
@@ -344,7 +369,7 @@ export function EntityPage() {
           {observed !== undefined && (
             <section>
               <h2>Observed</h2>
-              <p className="muted small">Measured {new Date(measuredAt(catalog.bundle)).toLocaleString()}; ages are counted from then.</p>
+              <p className="muted small">Measured {new Date(measuredAt(catalog.bundle, entity.instance)).toLocaleString()}; ages are counted from then.</p>
               <PropValue value={Object.fromEntries(Object.entries((observed ?? {}) as Record<string, unknown>)
             .filter(([k]) => k !== "dailyEvents"))} />
             </section>
@@ -355,9 +380,9 @@ export function EntityPage() {
 
       {/* Keyed: its filter starts afresh on another object (a similar schema). */}
       {tab === "fields" && (entity.type === "sourcetype" ? <SchemaTab key={entity.id} catalog={catalog} entity={entity} />
-        : (entity.type === "lookup" || entity.type === "kvCollection") && lookupColumns(entity).length ? <LookupFieldsTab catalog={catalog} entity={entity} />
-        : entity.type === "dataModel" ? <DataModelTab catalog={catalog} entity={entity} />
-        : fields && <FieldsTab table={fields} />)}
+        : (entity.type === "lookup" || entity.type === "kvCollection") && lookupColumns(entity).length ? <LookupFieldsTab key={entity.id} catalog={catalog} entity={entity} />
+        : entity.type === "dataModel" ? <DataModelTab key={entity.id} catalog={catalog} entity={entity} />
+        : fields && <FieldsTab key={entity.id} table={fields} />)}
 
       {tab === "fieldsUsed" && <SearchFieldsTab catalog={catalog} entity={entity} />}
 

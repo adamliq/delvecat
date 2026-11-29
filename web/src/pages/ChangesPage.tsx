@@ -7,7 +7,8 @@ import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 import { useUrlState } from "../lib/urlState";
 
-import { buildChanges, type DiffRow } from "../lib/changes";
+import type { Catalog } from "../lib/catalog";
+import { buildChanges, type BuildChanges, type DiffRow } from "../lib/changes";
 export type { DiffRow };
 
 const show = (v: unknown) => (v === null || v === undefined ? <span className="muted">—</span> : typeof v === "string" ? v : JSON.stringify(v));
@@ -33,6 +34,27 @@ export function DiffTable({ rows }: { rows: DiffRow[] }) {
   );
 }
 
+/** An object added or modified in a build: as it is now, or, gone since, its type and name. */
+export interface ChangedRow {
+  id: string;
+  type: string;
+  entity?: Entity;
+  name?: string;
+}
+
+/** Objects added or modified in an older build may have gone since: they still count, named
+ * from the newer build that removed them (else from their id, instance:type:name). */
+export function changedRow(catalog: Catalog, builds: BuildChanges[], pick: number, id: string): ChangedRow {
+  const e = catalog.byId.get(id);
+  if (e) return { id, type: e.type, entity: e };
+  for (const b of builds.slice(0, pick)) {
+    const r = b.removed.find((x) => x.id === id);
+    if (r) return { id, type: r.type, name: r.name };
+  }
+  const [, type = "", ...rest] = id.split(":");
+  return { id, type, name: rest.join(":") || id };
+}
+
 /** Everything that changed between the previous build and this one: added, modified
  * (with what changed) and removed objects, by type. */
 export function ChangesPage() {
@@ -52,13 +74,16 @@ export function ChangesPage() {
     );
   }
   const details = changes.details;
-  const get = (id: string) => catalog.byId.get(id);
-  const added = changes.added.map(get).filter((e): e is Entity => !!e);
-  const modified = changes.modified.map(get).filter((e): e is Entity => !!e);
+  const added = changes.added.map((id) => changedRow(catalog, builds, pick, id));
+  const modified = changes.modified.map((id) => changedRow(catalog, builds, pick, id));
   const removed = changes.removed;
-  const types = [...new Set([...added, ...modified].map((e) => e.type as string).concat(removed.map((r) => r.type)))].sort();
-  const keep = (t: string) => !type || t === type;
-  const name = (e: Entity) => <><span className="muted rel-type">{typeLabel(e.type)}</span> <Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link></>;
+  const types = [...new Set([...added, ...modified].map((e) => e.type).concat(removed.map((r) => r.type)))].sort();
+  // The type picked applies only while its select is shown (and offers it).
+  const shownType = types.length > 1 && types.includes(type) ? type : "";
+  const keep = (t: string) => !shownType || t === shownType;
+  const name = (r: ChangedRow) => r.entity
+    ? <><span className="muted rel-type">{typeLabel(r.entity.type)}</span> <Link to={entityPath(r.id)}>{r.entity.displayName ?? r.entity.name}</Link></>
+    : <><span className="muted rel-type">{typeLabel(r.type as Entity["type"])}</span> {r.name} <span className="muted small">(removed since)</span></>;
 
   return (
     <div className="stack">
@@ -85,7 +110,7 @@ export function ChangesPage() {
       </div>
       {types.length > 1 && (
         <label className="sort">Type
-          <select value={type} onChange={(e) => setType(e.target.value)}>
+          <select value={shownType} onChange={(e) => setType(e.target.value)}>
             <option value="">All types</option>
             {types.map((t) => <option key={t} value={t}>{pluralTypeLabel(t as Entity["type"])}</option>)}
           </select>
@@ -116,9 +141,9 @@ export function ChangesPage() {
         <h2>Added <span className="muted">({added.filter((e) => keep(e.type)).length})</span></h2>
         <DataTable rows={added.filter((e) => keep(e.type))} rowKey={(e) => e.id} csvName="delvecat-added.csv" limit={100}
           columns={[
-            { label: "Object", value: (e) => e.displayName ?? e.name, render: name },
-            { label: "App", value: (e) => e.app ?? "" },
-            { label: "Owner", value: (e) => e.owner ?? "" },
+            { label: "Object", value: (r) => (r.entity ? r.entity.displayName ?? r.entity.name : r.name ?? ""), render: name },
+            { label: "App", value: (r) => r.entity?.app ?? "" },
+            { label: "Owner", value: (r) => r.entity?.owner ?? "" },
           ]} />
       </section>
 

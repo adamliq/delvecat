@@ -290,11 +290,16 @@ export interface Item {
   handled: boolean;
 }
 
+/** The owner or app filter for findings of objects with none. */
+export const NONE = "(none)";
+
 export interface Filters {
   status?: Severity | "";
   section?: string;
   check?: string;
+  /** An owner, or NONE for objects without one. */
   owner?: string;
+  /** An app, or NONE for objects without one. */
   app?: string;
   /** Instance (stack) id. */
   instance?: string;
@@ -353,8 +358,8 @@ export function filterItems(all: Item[], f: Filters): Item[] {
       (!f.status || x.status === f.status) &&
       (!f.section || x.section === f.section) &&
       (!f.check || x.check === f.check) &&
-      (!f.owner || ownerOf(x.entity) === f.owner) &&
-      (!f.app || (x.entity.app ?? "") === f.app) &&
+      (!f.owner || ownerOf(x.entity) === (f.owner === NONE ? "" : f.owner)) &&
+      (!f.app || (x.entity.app ?? "") === (f.app === NONE ? "" : f.app)) &&
       (!f.instance || x.entity.instance === f.instance) &&
       (!f.onlyNew || x.isNew) &&
       (!text ||

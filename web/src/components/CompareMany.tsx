@@ -44,7 +44,11 @@ export function CompareMany({ catalog, ids, onRemove }: { catalog: Catalog; ids:
   // Same-named objects (one sourcetype on two stacks) are told apart by their stack.
   const label = (c: Column) => `${c.isModel ? "◆ " : ""}${c.entity.displayName ?? c.entity.name}`;
   const stackOf = (c: Column) => catalog.bundle.instances.find((i) => i.id === c.entity.instance)?.name ?? c.entity.instance;
-  const heading = (c: Column) => (cols.filter((o) => label(o) === label(c)).length > 1 ? `${label(c)} (${stackOf(c)})` : label(c));
+  const plain = (c: Column) => c.entity.displayName ?? c.entity.name;
+  const twin = (c: Column) => cols.filter((o) => label(o) === label(c)).length > 1;
+  const heading = (c: Column) => (twin(c) ? `${label(c)} (${stackOf(c)})` : label(c));
+  // The name, with its stack when another one compared has the same name.
+  const named = (c: Column) => (twin(c) ? `${plain(c)} (${stackOf(c)})` : plain(c));
   return (
     <div className="stack">
       <div className="tiles">
@@ -58,7 +62,7 @@ export function CompareMany({ catalog, ids, onRemove }: { catalog: Catalog; ids:
             return (
               <div key={`${m.entity.id}|${s.entity.id}`} className="tile static">
                 <span className="tile-num">{need.length ? Math.round((100 * have) / need.length) : 0}%</span>
-                <span className="tile-label">of {m.entity.name} fields in {s.entity.name} ({have} of {need.length})</span>
+                <span className="tile-label">of {named(m)} fields in {named(s)} ({have} of {need.length})</span>
               </div>
             );
           });
@@ -84,8 +88,8 @@ export function CompareMany({ catalog, ids, onRemove }: { catalog: Catalog; ids:
       <p className="small">
         Comparing:{" "}
         {cols.map((c, i) => (
-          <span key={c.entity.id}>{i > 0 && " · "}<Link to={entityPath(c.entity.id)}>{c.entity.name}</Link>{" "}
-            <button type="button" className="link-btn small" aria-label={`Remove ${c.entity.name}`} onClick={() => onRemove(c.entity.id)}>×</button></span>
+          <span key={c.entity.id}>{i > 0 && " · "}<Link to={entityPath(c.entity.id)}>{named(c)}</Link>{" "}
+            <button type="button" className="link-btn small" aria-label={`Remove ${named(c)}`} onClick={() => onRemove(c.entity.id)}>×</button></span>
         ))}
       </p>
     </div>

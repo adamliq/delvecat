@@ -20,11 +20,15 @@ export function PropertiesPage() {
   const { catalog } = useCatalog();
   const entities = catalog.bundle.entities;
   const defs = propertyDefs(catalog.bundle);
-  const now = measuredAt(catalog.bundle);
+  // Each stack's own measuring time (ages of objects of several stacks).
+  const nowOf = new Map(catalog.bundle.instances.map((i) => [i.id, measuredAt(catalog.bundle, i.id)]));
+  const now = (e: { instance: string }) => nowOf.get(e.instance) ?? measuredAt(catalog.bundle, e.instance);
+  // A value's age (values are of objects of any stack): from the latest measuring time.
+  const latest = Math.max(...nowOf.values(), measuredAt(catalog.bundle));
   // Dates more than a year old (a review, an audit, a certification) are due again.
   const overdue = (d: PropertyDef) => entities.filter((e) => {
     const v = propertyValues(e)[d.id];
-    return v !== undefined && valueStrings(v).some((x) => (now - Date.parse(x)) / 86400000 > OVERDUE_DAYS);
+    return v !== undefined && valueStrings(v).some((x) => (now(e) - Date.parse(x)) / 86400000 > OVERDUE_DAYS);
   }).length;
   return (
     <div className="stack">
@@ -87,14 +91,14 @@ export function PropertiesPage() {
                         const v = propertyValues(e)[d.id];
                         return v !== undefined && valueStrings(v).includes(a.value);
                       }) : [];
-                      const days = d.type === "date" ? (now - Date.parse(a.value)) / 86400000 : 0;
+                      const days = d.type === "date" ? (latest - Date.parse(a.value)) / 86400000 : 0;
                       return (
                         <tr key={a.value}>
                           <td>{d.type === "date" ? formatValue(d, a.value) : <code>{a.value}</code>}</td>
                           <td>{d.type === "date" ? (
                             days > OVERDUE_DAYS
-                              ? <span className="status-label status-warning" title="Older than a year: review it again">! {relative(a.value, now)}, overdue</span>
-                              : <span className="muted">{relative(a.value, now)}</span>
+                              ? <span className="status-label status-warning" title="Older than a year: review it again">! {relative(a.value, latest)}, overdue</span>
+                              : <span className="muted">{relative(a.value, latest)}</span>
                           ) : a.description ?? <span className="muted">—</span>}</td>
                           <td>
                             {n > 0 && d.showInFilters ? <Link to={searchPath({ [`p.${d.id}`]: a.value })}>{n}</Link>

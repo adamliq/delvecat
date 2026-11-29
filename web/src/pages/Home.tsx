@@ -12,6 +12,7 @@ import { PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, typeGroup, typeLabel } fr
 import { entityPath, searchPath } from "../lib/routes";
 import { recentIds } from "../lib/recent";
 import { wholeCatalog } from "../lib/stacks";
+import { governanceCounts } from "../lib/governance";
 
 const KIND_LABELS: Record<string, string> = {
   splunkEnterprise: "Splunk Enterprise",
@@ -81,7 +82,9 @@ export function Home() {
   const broken = bundle.entities.filter((e) => e.lineage?.unresolved?.length).length;
   // Whether health was measured (by any stack: one chosen may have no report of its own).
   const healthReport = wholeCatalog(bundle).ingestionReport?.find((r) => r.connector === "health");
-  const gov = bundle.ingestionReport?.find((r) => r.connector === "governance")?.counts;
+  // The governance report counts every stack: with one chosen, its counts are that stack's.
+  const govReport = bundle.ingestionReport?.find((r) => r.connector === "governance")?.counts;
+  const gov = govReport && wholeCatalog(bundle) !== bundle ? governanceCounts(bundle.entities) : govReport;
   const unhealthy = bundle.entities.filter((e) => e.health);
   const unusedCustom = bundle.entities.filter((e) => e.usage?.unused && !e.usage.builtin).length;
   const noIndex = bundle.entities.filter((e) => e.lineage?.implicitIndex).length;

@@ -30,7 +30,7 @@ export function StoragePanel({ entity }: { entity: Entity }) {
     limit: tiers.some((t) => t.maxSizeMB || t.maxBuckets),
     buckets: tiers.some((t) => t.buckets != null),
   };
-  const oldest = fmtAge(obs.earliestEvent as string | undefined, measuredAt(catalog.bundle));
+  const oldest = fmtAge(obs.earliestEvent as string | undefined, measuredAt(catalog.bundle, entity.instance));
   return (
     <section>
       <h2>Storage and retention</h2>

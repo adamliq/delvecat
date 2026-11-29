@@ -11,7 +11,7 @@ import { checkTitle } from "../lib/findings";
 import { dailySeries, downloadText, isBuiltin, isUnused, measuredAt, toCsv } from "../lib/health";
 import {
   SECTIONS, ago, alertSeries, builtinApps, checkCounts, CLEANUP_TYPES, DEPENDENT_EDGES, filterItems, focusFilters, groupRows, hasPrevious,
-  items as allItems, objectRows, ownerOf, problemSeries, reclaimableMB, resolvedOn, sizeText, thresholdText, type Filters, type Item,
+  items as allItems, NONE, objectRows, ownerOf, problemSeries, reclaimableMB, resolvedOn, sizeText, thresholdText, type Filters, type Item,
 } from "../lib/healthView";
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import { riskMap } from "../lib/risk";
@@ -123,7 +123,7 @@ function Cleanup() {
   const setType = (v: string) => update({ ctype: v });
   const setSafeOnly = (v: boolean) => update({ safe: v });
   const vendorApps = useMemo(() => builtinApps(catalog.entities), [catalog]);
-  const asOf = new Date(measuredAt(catalog.bundle));
+  const asOf = (e: Entity) => new Date(measuredAt(catalog.bundle, e.instance));
   const dependents = useCallback(
     (e: Entity) => catalog.edgesTo(e.id).filter((x) => DEPENDENT_EDGES.has(x.type) && x.from !== e.id).length,
     [catalog],
@@ -182,8 +182,8 @@ function Cleanup() {
           ) },
           { label: "App", value: ({ e }) => e.app ?? "", render: ({ e, builtin: b }) => <>{e.app ?? "—"}{b && <span className="muted small"> (built-in)</span>}</> },
           { label: "Owner", value: ({ e }) => ownerOf(e), render: ({ e }) => ownerOf(e) || <span className="muted">—</span> },
-          { label: "Last used", value: ({ e }) => e.usage?.lastUsed ?? "", render: ({ e }) => (e.usage?.lastUsed ? <span title={new Date(e.usage.lastUsed).toLocaleString()}>{ago(e.usage.lastUsed, asOf)}</span> : <span className="muted">not in the window</span>) },
-          { label: "Last changed", value: ({ e }) => e.updatedAt ?? "", render: ({ e }) => (e.updatedAt ? <span title={new Date(e.updatedAt).toLocaleString()}>{ago(e.updatedAt, asOf)}</span> : <span className="muted">—</span>) },
+          { label: "Last used", value: ({ e }) => e.usage?.lastUsed ?? "", render: ({ e }) => (e.usage?.lastUsed ? <span title={new Date(e.usage.lastUsed).toLocaleString()}>{ago(e.usage.lastUsed, asOf(e))}</span> : <span className="muted">not in the window</span>) },
+          { label: "Last changed", value: ({ e }) => e.updatedAt ?? "", render: ({ e }) => (e.updatedAt ? <span title={new Date(e.updatedAt).toLocaleString()}>{ago(e.updatedAt, asOf(e))}</span> : <span className="muted">—</span>) },
           { label: "Size", value: ({ mb }) => mb ?? -1, render: ({ mb }) => (mb ? sizeText(mb) : <span className="muted">—</span>) },
           { label: "Refers to it", value: ({ deps }) => deps, render: ({ deps }) => (deps === 0 ? <span className="safe-hint" title="No object in the catalog uses, reads or feeds it">nothing (safe to remove)</span> : <>{deps} object{deps === 1 ? "" : "s"}</>) },
           { label: "Why", value: ({ why }) => why },
@@ -368,10 +368,12 @@ export function HealthPage() {
         <select aria-label="Owner" value={filters.owner ?? ""} onChange={(e) => set({ owner: e.target.value })}>
           <option value="">Any owner</option>
           {owners.map((o) => <option key={o} value={o}>{o}</option>)}
+          {all.some((x) => !ownerOf(x.entity)) && <option value={NONE}>No owner</option>}
         </select>
         <select aria-label="App" value={filters.app ?? ""} onChange={(e) => set({ app: e.target.value })}>
           <option value="">Any app</option>
           {apps.map((a) => <option key={a} value={a}>{a}</option>)}
+          {all.some((x) => !x.entity.app) && <option value={NONE}>No app</option>}
         </select>
         {compare && <label className="sort"><input type="checkbox" checked={!!filters.onlyNew} onChange={(e) => set({ onlyNew: e.target.checked })} /> New only</label>}
         <label className="sort"><input type="checkbox" checked={!!filters.showHandled} onChange={(e) => set({ showHandled: e.target.checked })} /> Show acknowledged</label>
@@ -437,7 +439,7 @@ export function HealthPage() {
             csvName={view === "owners" ? "delvecat-health-by-owner.csv" : "delvecat-health-by-app.csv"}
             columns={[
               { label: view === "owners" ? "Owner" : "App", value: (r) => r.key, render: (r) => (
-                <button type="button" className="link-btn" onClick={() => focus({ ...filters, [view === "owners" ? "owner" : "app"]: r.key }, "objects")}>
+                <button type="button" className="link-btn" onClick={() => focus({ ...filters, [view === "owners" ? "owner" : "app"]: r.key || NONE }, "objects")}>
                   {r.key || <span className="muted">(none)</span>}
                 </button>
               ) },

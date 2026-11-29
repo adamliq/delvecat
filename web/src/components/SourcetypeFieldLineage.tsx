@@ -50,6 +50,8 @@ export function SourcetypeFieldLineage({ catalog, entity }: { catalog: Catalog; 
   }
   const consumerList = [...consumers.values()].sort((a, b) => a.entity.type.localeCompare(b.entity.type) || a.entity.name.localeCompare(b.entity.name));
 
+  // Columns are placed by what is drawn: the middle one only holds data models with fields
+  // of this sourcetype (a mapped sourcetype may have none of their fields).
   const x1 = PAD, x2 = PAD + COL_W + GAP, x3 = dmRows.length ? x2 + COL_W + GAP : x2;
   const left: (Box & { name: string; reaches: boolean })[] = fields.map((f, i) => {
     const name = fieldName(f);
@@ -58,7 +60,7 @@ export function SourcetypeFieldLineage({ catalog, entity }: { catalog: Catalog; 
   });
   let y = HEAD_H;
   const mid: (Box & { name: string; model: Entity; header?: boolean })[] = [];
-  for (const m of cim.models) {
+  for (const m of cim.models.filter((m) => fieldsOf(m).length)) {
     mid.push({ key: `h:${m.id}`, name: m.displayName ?? m.name, model: m, x: x2, y, h: ROW_H - 6, header: true });
     y += ROW_H;
     for (const n of fieldsOf(m)) {

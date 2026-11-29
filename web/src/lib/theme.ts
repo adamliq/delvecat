@@ -36,10 +36,16 @@ export async function splunkTheme(fetchFn: (u: string, i?: RequestInit) => Promi
   }
 }
 
-export async function applyTheme(choice: ThemeChoice = savedTheme()): Promise<void> {
+let applied = 0; // counts the choices applied: a later one wins over Splunk's theme still loading
+
+export async function applyTheme(choice: ThemeChoice = savedTheme(), fetchFn?: Parameters<typeof splunkTheme>[0], inSplunk = IN_SPLUNK): Promise<void> {
+  const mine = ++applied;
   if (choice !== "auto") return apply(choice);
   apply(null); // the system's, until Splunk's is known
-  if (IN_SPLUNK) apply(await splunkTheme());
+  if (!inSplunk) return;
+  const theme = await splunkTheme(fetchFn);
+  // The viewer may have chosen light or dark (or auto again) while it loaded.
+  if (mine === applied) apply(theme);
 }
 
 export function chooseTheme(choice: ThemeChoice): void {

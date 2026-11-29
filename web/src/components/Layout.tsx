@@ -41,7 +41,8 @@ export function Layout({ children }: { children: ReactNode }) {
   }, [location.pathname, bundle]);
   const newBuild = !!bundle && !!changes && seen !== bundle.generatedAt && changeCount > 0;
   const [menuOpen, setMenuOpen] = useState(false); // small screens
-  useEffect(() => setMenuOpen(false), [location.pathname]);
+  // Any navigation closes it, also to the page already open (same path: a new location key).
+  useEffect(() => setMenuOpen(false), [location.key]);
   const narrow = useNarrow();
   const toggle = useRef<HTMLButtonElement>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -91,7 +92,8 @@ export function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="shell">
       <a href="#" className="skip-link" inert={sheet || paletteOpen} onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>Skip to content</a>
-      <header className={`topbar${menuOpen ? " menu-open" : ""}`} ref={header} inert={paletteOpen}>
+      <header className={`topbar${menuOpen ? " menu-open" : ""}`} ref={header} inert={paletteOpen}
+        onClick={(e) => { if (menuOpen && (e.target as Element).closest("a")) setMenuOpen(false); }}>
         <Link to="/" className="brand">
           <span className="logo" aria-hidden>LD</span> Licoryx Delvecat
         </Link>

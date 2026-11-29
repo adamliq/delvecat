@@ -28,7 +28,7 @@ export function PropValue({ value, name }: { value: unknown; name?: string }): R
       const t = parseDate(value);
       return (
         <time dateTime={new Date(t).toISOString()} title={`${value}; the age is counted from when the catalog was measured`}>
-          {new Date(t).toLocaleString()} <span className="muted">({relative(value, ctx ? measuredAt(ctx.catalog.bundle) : undefined)})</span>
+          {new Date(t).toLocaleString()} <span className="muted">({relative(value, ctx ? measuredAt(ctx.catalog.bundle, ctx.entity.instance) : undefined)})</span>
         </time>
       );
     }

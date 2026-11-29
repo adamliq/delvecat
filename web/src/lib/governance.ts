@@ -87,6 +87,22 @@ export const readsClassified = (e: Entity) => gov(e).readsClassified ?? [];
 export const stoppedClassifications = (e: Entity) => gov(e).stops ?? [];
 export const isSensitive = (e: Entity) => effectiveClassifications(e).some((c) => c.sensitive);
 
+/** Where classified data can be stored (as the build counts sensitive data stores). */
+export const STORE_TYPES = new Set(["index", "sourcetype", "lookup", "kvCollection", "externalTable", "dataModel", "field"]);
+
+/** The governance report's counts for some objects (one stack's): as the build counts them for
+ * the whole catalog. */
+export function governanceCounts(entities: Entity[]): { sensitiveStores: number; exposedToEveryone: number } {
+  let sensitiveStores = 0;
+  let exposedToEveryone = 0;
+  for (const e of entities) {
+    if (STORE_TYPES.has(e.type) && isSensitive(e)) sensitiveStores++;
+    const a = access(e);
+    if (a?.everyone && !a.masked) exposedToEveryone++;
+  }
+  return { sensitiveStores, exposedToEveryone };
+}
+
 /** "PII.IPAddress" matches a "PII" filter. */
 export const matchesClass = (name: string, filter: string) => !filter || name === filter || name.startsWith(`${filter}.`);
 

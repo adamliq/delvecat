@@ -40,7 +40,8 @@ export function Menu({ label, items, active, badge, align = "left", flat = false
   const ref = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const location = useLocation();
-  useEffect(() => setOpen(false), [location.pathname]);
+  // Any navigation closes it, also to the page already open (same path: a new location key).
+  useEffect(() => setOpen(false), [location.key]);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
@@ -93,7 +94,8 @@ export function Menu({ label, items, active, badge, align = "left", flat = false
         {label}{badge}<span className="menu-caret" aria-hidden>▾</span>
       </button>
       {open && (
-        <div className={`menu-panel menu-${align}`} role="menu" aria-label={label} onKeyDown={onPanelKey}>
+        <div className={`menu-panel menu-${align}`} role="menu" aria-label={label} onKeyDown={onPanelKey}
+          onClick={(e) => { if ((e.target as Element).closest("a")) setOpen(false); }}>
           {items.map((i) => (
             <NavLink key={i.to} to={i.to} role="menuitem" className="menu-item">
               <span className="menu-item-label">{i.label}{i.badge}</span>

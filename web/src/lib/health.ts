@@ -55,9 +55,14 @@ export function downloadText(filename: string, text: string, type = "text/csv") 
  * When the catalog's data was measured: the health report's "as of" time (a replayed
  * recording keeps its own time), else when the bundle was generated. Ages ("3 days
  * old", "2 hours ago") are counted from this, so an old catalog does not look stale.
+ * Each stack of a merged catalog has its own health report: pass ``instance`` (the stack
+ * of the object an age is of) to count from that stack's time.
  */
-export function measuredAt(bundle: Pick<CatalogBundle, "generatedAt" | "ingestionReport">): number {
-  const msg = bundle.ingestionReport?.find((r) => r.connector === "health")?.message;
+export function measuredAt(bundle: Pick<CatalogBundle, "generatedAt" | "ingestionReport">, instance?: string): number {
+  const reports = bundle.ingestionReport?.filter((r) => r.connector === "health") ?? [];
+  const report = (instance !== undefined ? reports.find((r) => r.instance === instance) : undefined)
+    ?? reports.find((r) => !r.instance) ?? (instance === undefined ? reports[0] : undefined);
+  const msg = report?.message;
   const t = msg ? Date.parse(msg.replace(/^as of /, "")) : NaN;
   return Number.isNaN(t) ? Date.parse(bundle.generatedAt) : t;
 }
