@@ -285,11 +285,16 @@ one. The same from a search:
   saved searches also get one per part (search and schedule, alert, actions,
   dispatch, summaries, display), to say which part differs. Left out: Splunk's
   bookkeeping, values that change by themselves (next run, a script input's last
-  run, the IDs Splunk makes for a data model on each install), secrets and email
-  addresses (never hashed, as never stored); enabled or not, sharing and roles are
-  compared apart. Objects match by type, app and name (private ones by owner too).
-  Not compared: lookup files' rows, KV Store records, catalogs built before 0.51.0;
-  the public redaction profile drops fingerprints. SQL: `entities.fingerprint`.
+  run, the IDs Splunk makes for a data model on each install), an input's host name
+  (inherited from each server's own `[default] host`), secrets (never hashed, as never
+  stored; an alert's or scheduled view's email settings are compared, not the mail
+  server's account); a modular input's own settings count by name only, as the
+  catalog lists them. Enabled or not, sharing and roles are compared apart. Objects
+  match by type, app and name (private ones by owner too). Not compared: lookup
+  files' rows, KV Store records, SOAR and UBA (no knowledge objects), catalogs built
+  before 0.51.0; fingerprints are compared only when made by the same rules (they
+  changed after 0.51.0: build both stacks with the same version). The public
+  redaction profile drops fingerprints. SQL: `entities.fingerprint`.
   Between two Splunk 10.4 stacks, 1,263 of the 1,265 objects on both had the same
   fingerprint; the two that differed had been changed on one.
 

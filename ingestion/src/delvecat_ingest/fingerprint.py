@@ -7,9 +7,15 @@ store (a saved search's alert threshold, its display settings). Left out of it:
 - Splunk's own bookkeeping (``eai:*``, except a view's or menu's XML in ``eai:data``);
 - values that change by themselves, or differ on every install (the next scheduled run,
   the IDs Splunk generates for a data model's calculations);
+- the host name an input labels its events with: inputs take it from the server's own
+  ``[default] host`` unless they set one, so it differs on every machine;
 - whether the object is enabled: the catalog has that, and shows it apart;
-- whatever redaction never stores (passwords, tokens, email addresses): nothing kept out
-  of the catalog is hashed either.
+- whatever redaction never stores (passwords, tokens, keys): nothing kept out of the
+  catalog is hashed either. An alert's or scheduled view's email settings are kept (whom
+  it mails, the subject, the format: the catalog stores the recipients too), but not the
+  mail server's account;
+- the values of settings the catalog lists by name only (a modular input's own
+  settings, which may be accounts, URLs or keys): only their names are hashed.
 
 Saved searches also get a hash per group of settings (the search and its schedule,
 alert, actions, dispatch, summaries, display), to say which part differs.
@@ -21,12 +27,15 @@ import contextlib
 import hashlib
 import json
 import re
+from collections.abc import Collection
 from typing import Any
 
-from .redact import redact
+from .redact import SENSITIVE_KEY, redact
 
 # The rules below. Fingerprints are compared only when made by the same rules.
-VERSION = 1
+# 2: an input's host left out; email settings in; secrets under more names left out;
+#    a modular input's own settings by name only.
+VERSION = 2
 
 # Values that change by themselves, or are worked out from others: per type of object.
 _SEARCHES = ("next_scheduled_time", "qualifiedSearch", "triggered_alert_count")
@@ -34,9 +43,15 @@ _VOLATILE: dict[str, tuple[str, ...]] = {
     "savedSearch": _SEARCHES,
     "correlationSearch": _SEARCHES,
     "scheduledView": ("next_scheduled_time",),
-    # The machine's own name, when a script last ran, what a monitor has read so far.
-    "input": ("host_resolved", "starttime", "endtime", "filecount", "filestatecount"),
+    # The machine's own name, also as the host name events are labelled with (inputs
+    # inherit it from the server's own [default] host: machine-specific), when a script
+    # last ran, what a monitor has read so far.
+    "input": ("host", "host_resolved", "starttime", "endtime", "filecount", "filestatecount"),
 }
+# An alert's or scheduled view's email action: kept (redaction drops every key naming
+# email), but not the mail server's account.
+_EMAIL_ACTION = re.compile(r"^action\.email(\.|$)")
+_EMAIL_ACCOUNT = re.compile(r"(auth|user|login)", re.IGNORECASE)
 # Data models: the pivot editor's state, and the summary's own progress.
 _DATA_MODEL_SKIP = re.compile(r"^dataset\.")
 # In a data model's definition: IDs Splunk makes up on each install.
@@ -79,20 +94,35 @@ def _without_ids(value: Any) -> Any:
     return value
 
 
-def settings(type_: str, content: dict[str, Any]) -> dict[str, Any]:
-    """What is hashed: ``content`` (a REST entry's) without what is left out."""
+def _secret(key: str) -> bool:
+    """Whether redaction keeps ``key``'s value out of the catalog (an email action's
+    settings apart: their keys name email, but only the account is a secret)."""
+    if _EMAIL_ACTION.match(key):
+        rest = key[len("action.email") :]
+        return bool(_EMAIL_ACCOUNT.search(rest) or SENSITIVE_KEY.search(rest))
+    return bool(SENSITIVE_KEY.search(key))
+
+
+def settings(
+    type_: str, content: dict[str, Any], *, values: Collection[str] | None = None
+) -> dict[str, Any]:
+    """What is hashed: ``content`` (a REST entry's) without what is left out.
+    ``values``: when given, only these keys' values are hashed, the other keys by name
+    only (for settings the catalog lists by name)."""
     skip = set(_VOLATILE.get(type_, ())) | {"disabled"}
     out = {
-        k: v
+        k: (v if values is None or k in values else None)
         for k, v in content.items()
-        if k not in skip and (not k.startswith("eai:") or k == "eai:data")
+        if k not in skip and (not k.startswith("eai:") or k == "eai:data") and not _secret(k)
     }
     if type_ == "dataModel":
         out = {k: v for k, v in out.items() if not _DATA_MODEL_SKIP.match(k)}
         if isinstance(out.get("description"), str):
             with contextlib.suppress(ValueError):  # not JSON: hashed as it is
                 out["description"] = _without_ids(json.loads(out["description"]))
-    return _normal(redact(out))
+    # Keys are checked above; values still lose what redaction drops (inside a data
+    # model's definition, credentials in URLs).
+    return _normal({k: redact(v) for k, v in out.items()})
 
 
 def digest(value: Any) -> str:
@@ -100,10 +130,13 @@ def digest(value: Any) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
-def fingerprint(type_: str, content: dict[str, Any]) -> dict[str, Any] | None:
+def fingerprint(
+    type_: str, content: dict[str, Any], *, values: Collection[str] | None = None
+) -> dict[str, Any] | None:
     """The fingerprint of an object of ``type_`` with these REST settings (``content``):
-    ``{"v": rules, "all": hash}``, and ``groups`` (a hash per part) for saved searches."""
-    kept = settings(type_, content)
+    ``{"v": rules, "all": hash}``, and ``groups`` (a hash per part) for saved searches.
+    ``values``: as for :func:`settings`."""
+    kept = settings(type_, content, values=values)
     if not kept:
         return None
     out: dict[str, Any] = {"v": VERSION, "all": digest(kept)}

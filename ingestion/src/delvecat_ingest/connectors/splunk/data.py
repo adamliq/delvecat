@@ -6,6 +6,7 @@ import fnmatch
 import re
 from typing import Any
 
+from ...fingerprint import fingerprint
 from ...model import ExtractResult
 from ...splunk_rest import as_bool, iter_entries
 from ...transport import EndpointForbidden, EndpointNotFound, SearchError
@@ -573,7 +574,13 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                         ms := microsoft_input(scheme, acl_app := (e.get("acl") or {}).get("app"), c)
                     ),
                 },
+                fingerprinted=False,
             )
+            # Its own settings by name only, as the catalog lists them: values only of
+            # the settings the catalog stores.
+            stored = {"index", "sourcetype", "source", "interval", *(ms or {}).get("settings", {})}
+            if fp := fingerprint("input", c, values=stored):
+                ent["fingerprint"] = fp
             if ms and ms.get("account"):
                 out.refs.append(ref(ent["id"], "addOnAccount", ms["account"], "uses", app=acl_app))
             if not ent.get("disabled"):
