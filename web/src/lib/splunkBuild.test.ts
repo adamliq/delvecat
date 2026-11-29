@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import type { Instance } from "../generated/catalog";
+import {
+  ALL_PARTS,
+  buildInstance,
+  buildJobState,
+  buildSearch,
+  DEFAULT_PARTS,
+  formKey,
+  isImportIndex,
+  lastBuildOptions,
+  settleRunning,
+  STALE_BUILD_MS,
+  type BuildStatus,
+} from "./splunkBuild";
+
+const base = { parts: ["apps"], searchTimeout: 300, redact: "none" as const, instance: "", instanceName: "" };
+
+describe("the build search takes only values a build accepts", () => {
+  it("writes redaction as none or internal, whatever the status document held", () => {
+    // The Build page fills redact from the shared build status, which publishers can write.
+    const crafted = buildSearch({ ...base, redact: "none | delete" as never });
+    expect(crafted).toContain(" redact=none");
+    expect(crafted).not.toContain("delete");
+    expect(buildSearch({ ...base, redact: "internal" })).toContain(" redact=internal");
+  });
+
+  it("refreshes from an index only with a name of 1 to 80 characters", () => {
+    const longest = `a${"b".repeat(79)}`;
+    expect(isImportIndex(longest)).toBe(true);
+    expect(isImportIndex(`${longest}c`)).toBe(false);
+    expect(isImportIndex("-x")).toBe(false);
+    expect(buildSearch({ ...base, importIndex: longest })).toContain(` importindex=${longest}`);
+    expect(buildSearch({ ...base, importIndex: `${longest}c` })).not.toContain("importindex");
+  });
+});
+
+describe("Splunk Web's CSRF cookie", () => {
+  const cookie = "splunkweb_csrf_token_8000=first; x=1; splunkweb_csrf_token_8443=second%3D";
+  it("takes the one for this page's port when two Splunk Webs share the host", () => {
+    expect(formKey(cookie, "8443")).toBe("second=");
+    expect(formKey(cookie, "8000")).toBe("first");
+  });
+  it("falls back to the only one (a proxy in front, on another port)", () => {
+    expect(formKey("splunkweb_csrf_token_8000=only", "443")).toBe("only");
+    expect(formKey("a=1", "8000")).toBeNull();
+  });
+});
+
+describe("the Build page starts from the last build", () => {
+  const status = (options: Record<string, unknown>, more: Partial<BuildStatus> = {}): BuildStatus =>
+    ({ state: "done", sid: "s1", user: "admin", startedAt: "", updatedAt: "", step: "done", options, ...more }) as BuildStatus;
+
+  it("takes its parts, time limit, field indexes, redaction and import index", () => {
+    expect(lastBuildOptions(status({
+      parts: ["apps", "fields", "inventory"], searchTimeout: 120, fieldIndexes: "web, app_*", redact: "internal", importIndex: "delvecat_exchange",
+    }))).toEqual({ parts: ["apps", "fields", "inventory"], searchTimeout: 120, fieldIndexes: "web, app_*", redact: "internal", importIndex: "delvecat_exchange" });
+  });
+
+  it("leaves out what a build would not take, without failing on the wrong types", () => {
+    expect(lastBuildOptions(status({ parts: "apps", searchTimeout: "300 | x", fieldIndexes: ["web"], redact: "x | delete", importIndex: "a b" })))
+      .toEqual({ redact: "none" });
+    expect(lastBuildOptions(status({ parts: ["gone"], redact: null, importIndex: null, fieldIndexes: null }))).toEqual({});
+    expect(lastBuildOptions(null)).toEqual({});
+  });
+
+  it("reads a build of every part with field discovery (no parts named)", () => {
+    expect(lastBuildOptions(status({ parts: null, fields: true })).parts).toEqual(ALL_PARTS);
+    expect(lastBuildOptions(status({ parts: null, fields: false })).parts).toBeUndefined();
+    expect(DEFAULT_PARTS).not.toContain("fields");
+  });
+
+  const own: Instance = { id: "acme", name: "Acme search head", kind: "splunkEnterprise" };
+  const east: Instance = { id: "east", name: "East", kind: "splunkEnterprise", imported: { from: "index delvecat_exchange" } };
+
+  it("builds this Splunk's own instance, never a stack imported from elsewhere", () => {
+    // A build that kept an imported stack lists it first.
+    expect(buildInstance([east, own], null)).toEqual({ instance: "acme", instanceName: "Acme search head" });
+    expect(buildInstance([east], null)).toEqual({ instance: "", instanceName: "" });
+  });
+
+  it("takes the id and the name from the same instance, the last build's first", () => {
+    expect(buildInstance([east, own], status({}, { instance: "acme" }))).toEqual({ instance: "acme", instanceName: "Acme search head" });
+    expect(buildInstance([east, own], status({}, { instance: "east" }))).toEqual({ instance: "east", instanceName: "" });
+    expect(buildInstance([], status({}, { instance: "acme" }))).toEqual({ instance: "acme", instanceName: "" });
+    expect(buildInstance([{ ...own, name: "acme" }], null)).toEqual({ instance: "acme", instanceName: "" });
+  });
+});
+
+describe("following a build's search", () => {
+  const answer = (status: number, body: unknown = {}) => async () => new Response(JSON.stringify(body), { status });
+  const job = (content: Record<string, unknown>) => ({ entry: [{ content }] });
+
+  it("takes only 404 for a search that is gone; another account's (403) or an error is still running", async () => {
+    expect(await buildJobState("s", answer(404))).toBeNull();
+    expect(await buildJobState("s", answer(403))).toBe("hidden");
+    expect(await buildJobState("s", answer(503))).toBe("hidden");
+    expect(await buildJobState("s", async () => { throw new TypeError("Failed to fetch"); })).toBe("hidden");
+    expect(await buildJobState("s", answer(200, job({ dispatchState: "RUNNING", isDone: false, isFailed: false })))).toMatchObject({ isDone: false });
+  });
+
+  const running: BuildStatus = { state: "running", sid: "s1", user: "jlee", startedAt: "2026-11-29T10:00:00Z", updatedAt: "2026-11-29T10:05:00Z", step: "reading apps" };
+  const at = (iso: string) => Date.parse(iso);
+
+  it("keeps a running build it cannot see as running", () => {
+    expect(settleRunning(running, "hidden", at("2026-11-29T10:06:00Z"))).toBe(running);
+    expect(settleRunning(running, { dispatchState: "RUNNING", isDone: false, isFailed: false, messages: [] }, at("2026-11-29T10:06:00Z"))).toBe(running);
+  });
+
+  it("shows it failed when its search is gone or ended, or it stopped reporting as long as a new build may start", () => {
+    expect(settleRunning(running, null)).toMatchObject({ state: "failed", message: "The build's search ended before it finished (cancelled?)." });
+    expect(settleRunning(running, { dispatchState: "FAILED", isDone: true, isFailed: true, messages: ["boom"] })).toMatchObject({ state: "failed", message: "boom" });
+    const stale = settleRunning(running, "hidden", at("2026-11-29T10:05:00Z") + STALE_BUILD_MS + 1000);
+    expect(stale.state).toBe("failed");
+    expect(running.state).toBe("running"); // not changed in place
+  });
+});

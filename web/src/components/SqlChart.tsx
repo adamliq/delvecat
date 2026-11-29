@@ -49,8 +49,17 @@ function niceMax(v: number): number {
   return [1, 2, 2.5, 5, 10].map((m) => m * p).find((m) => m >= v)!;
 }
 
+/** The point hovered, if it is still one of the chart's: a new spec (a new query, or every key
+ * typed in the results filter) may have fewer points. */
+export function hoveredPoint(spec: ChartSpec, hover: number | null): ChartSpec["points"][number] | undefined {
+  return hover === null ? undefined : spec.points[hover];
+}
+
 export function SqlChart({ spec, columns }: { spec: ChartSpec; columns: string[] }) {
-  const [hover, setHover] = useState<number | null>(null);
+  // The hovered point belongs to the spec it was hovered on: a new spec starts with none.
+  const [hovered, setHovered] = useState<{ spec: ChartSpec; i: number } | null>(null);
+  const hover = hovered?.spec === spec && hoveredPoint(spec, hovered.i) ? hovered.i : null;
+  const setHover = (i: number | null) => setHovered(i === null ? null : { spec, i });
   const title = columns[spec.valueColumn];
   return (
     <figure className="sql-chart">
@@ -74,6 +83,7 @@ function Bars({ spec, hover, setHover }: { spec: ChartSpec; hover: number | null
   const scale = (v: number) => ((v - min) / (max - min || 1)) * plotW;
   const height = spec.points.length * rowH + 20;
   const ticks = [0, 0.5, 1].map((f) => min + f * (max - min));
+  const tip = hoveredPoint(spec, hover);
   return (
     <div className="sql-chart-plot" onMouseLeave={() => setHover(null)}>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Bar chart of ${spec.points.length} rows`} width="100%">
@@ -99,9 +109,9 @@ function Bars({ spec, hover, setHover }: { spec: ChartSpec; hover: number | null
           );
         })}
       </svg>
-      {hover !== null && (
+      {tip && hover !== null && (
         <div className="chart-tip" role="status" style={{ top: `${((hover * rowH) / height) * 100}%` }}>
-          <strong>{spec.points[hover].label}</strong>: {fmt(spec.points[hover].value)}
+          <strong>{tip.label}</strong>: {fmt(tip.value)}
         </div>
       )}
     </div>
@@ -121,6 +131,7 @@ function Line({ spec, hover, setHover }: { spec: ChartSpec; hover: number | null
   const path = spec.points.map((p, i) => `${i ? "L" : "M"}${x(i)},${y(p.value)}`).join(" ");
   const ticks = [0, max / 2, max];
   const labelAt = [0, Math.floor((n - 1) / 2), n - 1];
+  const tip = hoveredPoint(spec, hover);
   const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     const px = ((e.clientX - box.left) / box.width) * width;
@@ -142,16 +153,16 @@ function Line({ spec, hover, setHover }: { spec: ChartSpec; hover: number | null
           </text>
         ))}
         <path d={path} className="chart-line" />
-        {hover !== null && (
+        {tip && hover !== null && (
           <g>
             <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={pad.t + plotH} className="chart-crosshair" />
-            <circle cx={x(hover)} cy={y(spec.points[hover].value)} r={4.5} className="chart-dot" />
+            <circle cx={x(hover)} cy={y(tip.value)} r={4.5} className="chart-dot" />
           </g>
         )}
       </svg>
-      {hover !== null && (
+      {tip && hover !== null && (
         <div className="chart-tip" role="status" style={{ left: `${(x(hover) / width) * 100}%`, right: "auto", top: 0 }}>
-          <strong>{spec.points[hover].label}</strong>: {fmt(spec.points[hover].value)}
+          <strong>{tip.label}</strong>: {fmt(tip.value)}
         </div>
       )}
     </div>

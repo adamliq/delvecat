@@ -90,12 +90,15 @@ type Tab = "overview" | "fields" | "fieldsUsed" | "quality" | "lineage" | "relat
 
 export function EntityPage() {
   const { id = "" } = useParams();
-  const [params, setParams] = useSearchParams();
+  const [params, setSearchParams] = useSearchParams();
   const { catalog } = useCatalog();
   const entity = catalog.byId.get(id);
 
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from;
+  // Tabs and views change the query, not the page: keep the way back to the results.
+  const setParams = (next: URLSearchParams, options?: { replace?: boolean }) =>
+    setSearchParams(next, { ...options, state: location.state });
   useEffect(() => { if (entity) rememberViewed(entity.id); }, [entity]);
 
   if (!entity) {
@@ -347,7 +350,8 @@ export function EntityPage() {
         </PropContext.Provider>
       )}
 
-      {tab === "fields" && (entity.type === "sourcetype" ? <SchemaTab catalog={catalog} entity={entity} />
+      {/* Keyed: its filter starts afresh on another object (a similar schema). */}
+      {tab === "fields" && (entity.type === "sourcetype" ? <SchemaTab key={entity.id} catalog={catalog} entity={entity} />
         : (entity.type === "lookup" || entity.type === "kvCollection") && lookupColumns(entity).length ? <LookupFieldsTab catalog={catalog} entity={entity} />
         : entity.type === "dataModel" ? <DataModelTab catalog={catalog} entity={entity} />
         : fields && <FieldsTab table={fields} />)}

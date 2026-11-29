@@ -3,28 +3,30 @@ import { Link } from "react-router-dom";
 import { useCatalogState } from "../lib/CatalogContext";
 import { PartsPicker } from "../components/PartsPicker";
 import { TransferPanel } from "../components/TransferPanel";
-import { DEFAULT_EXCHANGE_INDEX, isIndexName } from "../lib/transfer";
+import { DEFAULT_EXCHANGE_INDEX } from "../lib/transfer";
 import { SchedulePanel } from "../components/SchedulePanel";
 import { CoverageReport } from "../components/CoverageReport";
 import {
-  ALL_PARTS,
+  buildInstance,
+  buildJobState,
   buildSearch,
   type BuildOptions,
   invalidIndexes,
+  isImportIndex,
+  lastBuildOptions,
   DEFAULT_PARTS,
   DEFAULT_SEARCH_TIMEOUT,
   PART_GROUPS,
   type BuildStatus,
   cancelBuild,
   canBuild,
-  jobState,
   readBuildStatus,
+  settleRunning,
   startBuild,
 } from "../lib/splunkBuild";
 import { IN_SPLUNK, readPointer, type Pointer } from "../lib/splunkSource";
 
 const POLL_MS = 2000;
-const SPLUNK_KINDS = new Set(["splunkEnterprise", "splunkCloud"]);
 
 function when(iso?: string) {
   return iso ? new Date(iso).toLocaleString() : "";
@@ -54,31 +56,35 @@ export function BuildPage() {
     instance: "",
     instanceName: "",
   });
-  const prefilled = useRef(false);
+  // Whether the person has changed the form: then nothing fills it any more.
+  const touched = useRef(false);
+  const edit = (change: Partial<BuildOptions>) => {
+    touched.current = true;
+    setOpts((o) => ({ ...o, ...change }));
+  };
+  // The build status as first read (null when there is none): the form starts from it.
+  const [firstStatus, setFirstStatus] = useState<{ status: BuildStatus | null } | null>(null);
+  const filled = useRef({ catalog: false, status: false });
   // The search this page started: followed until it ends, whatever the status says.
   const watch = useRef<{ sid: string; startedAt: string } | null>(null);
   const [watching, setWatching] = useState(false);
   const reloadedFor = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [s, p] = await Promise.all([readBuildStatus(), readPointer().catch(() => null)]);
-    // A "running" status whose search is gone was cancelled or died.
-    if (s?.state === "running") {
-      const job = await jobState(s.sid).catch(() => null);
-      if (!job || job.isDone || job.isFailed) {
-        s.state = "failed";
-        s.message = job?.messages.join("; ") || "The build's search ended before it finished (cancelled?).";
-      }
-    }
+    const [read, p] = await Promise.all([readBuildStatus(), readPointer().catch(() => null)]);
+    // A "running" status whose search is gone was cancelled or died. Another account's
+    // search is not visible to non-admins (403): it runs as far as this page can tell.
+    const s = read?.state === "running" ? settleRunning(read, await buildJobState(read.sid)) : read;
+    setFirstStatus((f) => f ?? { status: s });
     const w = watch.current;
     if (w && s?.sid === w.sid && s.state !== "running") {
       watch.current = null; // ours, and finished
     } else if (w && s?.sid !== w.sid) {
       // Not (yet) reported by our build: starting, or it failed before writing a status.
-      const job = await jobState(w.sid).catch(() => null);
-      if (!job || job.isDone || job.isFailed) {
+      const job = await buildJobState(w.sid);
+      if (!job || (job !== "hidden" && (job.isDone || job.isFailed))) {
         watch.current = null;
-        setError(job?.messages.join("; ") || "The build ended without reporting. See the search in Splunk's Jobs.");
+        setError((job && job.messages.join("; ")) || "The build ended without reporting. See the search in Splunk's Jobs.");
       } else {
         setStatus({ state: "running", sid: w.sid, user: "you", startedAt: w.startedAt, updatedAt: w.startedAt, step: "starting" });
         setPointer(p);
@@ -94,26 +100,24 @@ export function BuildPage() {
 
   useEffect(() => {
     void canBuild().then(setAllowed);
-    refresh().catch((e: Error) => setError(e.message));
+    refresh().catch((e: Error) => {
+      setFirstStatus((f) => f ?? { status: null });
+      setError(e.message);
+    });
   }, [refresh]);
 
-  // Same instance id as the catalog being replaced, so versions and "first seen" carry over.
+  // The last build's options, and the same instance id as the catalog being replaced (so
+  // versions and "first seen" carry over). The catalog usually comes before the status:
+  // fill from it at once, then again when the status comes, unless the form was changed.
   useEffect(() => {
-    if (prefilled.current || (!status && !bundle)) return;
-    prefilled.current = true;
-    const fromCatalog = bundle?.instances.find((i) => SPLUNK_KINDS.has(String(i.kind)));
-    setOpts((o) => ({
-      ...o,
-      // The last build's choices, if it named its parts.
-      parts: status?.options?.parts?.filter((id) => ALL_PARTS.includes(id)) ?? o.parts,
-      searchTimeout: status?.options?.searchTimeout ?? o.searchTimeout,
-      fieldIndexes: status?.options?.fieldIndexes ?? o.fieldIndexes,
-      redact: (status?.options?.redact as BuildOptions["redact"]) ?? o.redact,
-      importIndex: status?.options?.importIndex ?? o.importIndex,
-      instance: status?.instance ?? fromCatalog?.id ?? "",
-      instanceName: fromCatalog?.name && fromCatalog.name !== fromCatalog.id ? fromCatalog.name : "",
-    }));
-  }, [status, bundle]);
+    if (touched.current) return;
+    const f = filled.current;
+    if ((!bundle || f.catalog) && (!firstStatus || f.status)) return;
+    f.catalog ||= !!bundle;
+    f.status ||= !!firstStatus;
+    const last = firstStatus?.status ?? null;
+    setOpts((o) => ({ ...o, ...lastBuildOptions(last), ...buildInstance(bundle?.instances ?? [], last) }));
+  }, [bundle, firstStatus]);
 
   const running = status?.state === "running";
   useEffect(() => {
@@ -122,8 +126,10 @@ export function BuildPage() {
     return () => clearInterval(t);
   }, [running, watching, refresh]);
 
-  // Show the new catalog as soon as a build finishes.
+  // Show the new catalog as soon as a build finishes: one started here, or one that was
+  // running when the page was opened (by someone else, or before the page was reopened).
   useEffect(() => {
+    if (status?.state === "running") reloadedFor.current ??= "";
     if (status?.state === "done" && !status.dryRun && reloadedFor.current !== status.sid) {
       if (reloadedFor.current !== null) void reload();
       reloadedFor.current = status.sid;
@@ -147,12 +153,17 @@ export function BuildPage() {
   };
 
   const badIndexes = invalidIndexes(opts.fieldIndexes ?? "");
+  // A build would leave the refresh out rather than run it with a name Splunk refuses.
+  const badImportIndex = !!opts.importIndex && !isImportIndex(opts.importIndex);
+  const invalid = badIndexes.length > 0 || badImportIndex;
   const indexNames = [
     ...new Set((bundle?.entities ?? []).filter((e) => e.type === "index").map((e) => e.name)),
   ].sort();
   // Field discovery is optional; leaving anything else out makes a partial catalog.
   const partial = DEFAULT_PARTS.some((id) => !opts.parts.includes(id));
-  const others = (bundle?.instances ?? []).filter((i) => i.id !== (opts.instance || status?.instance));
+  // The stacks imported from elsewhere: a build keeps them and replaces the rest.
+  const builds = opts.instance.trim() || status?.instance;
+  const others = (bundle?.instances ?? []).filter((i) => i.imported && i.id !== builds);
   const skipped = (status?.problems ?? []).filter((p) => p.status === "skipped");
   const failed = (status?.problems ?? []).filter((p) => p.status !== "skipped");
 
@@ -184,7 +195,7 @@ export function BuildPage() {
         )}
         {allowed && (
           <div className="actions">
-            <button type="button" className="btn btn-primary" onClick={() => void start(false)} disabled={busy || running || opts.parts.length === 0 || badIndexes.length > 0}>
+            <button type="button" className="btn btn-primary" onClick={() => void start(false)} disabled={busy || running || opts.parts.length === 0 || invalid}>
               {running ? "Building…" : busy ? "Starting…" : "Build now"}
             </button>
             {running && status && (
@@ -226,7 +237,7 @@ export function BuildPage() {
               value={opts.instance}
               placeholder="this Splunk's server name"
               pattern="[A-Za-z0-9_-]+"
-              onChange={(e) => setOpts({ ...opts, instance: e.target.value })}
+              onChange={(e) => edit({ instance: e.target.value })}
               disabled={running}
             />{" "}
             <span className="muted">keep it the same between builds</span>
@@ -236,7 +247,7 @@ export function BuildPage() {
             <input
               value={opts.instanceName}
               placeholder="e.g. Production search head"
-              onChange={(e) => setOpts({ ...opts, instanceName: e.target.value })}
+              onChange={(e) => edit({ instanceName: e.target.value })}
               disabled={running}
             />
           </label>
@@ -249,7 +260,7 @@ export function BuildPage() {
             <button
               type="button"
               className="btn btn-small"
-              onClick={() => setOpts({ ...opts, parts: DEFAULT_PARTS })}
+              onClick={() => edit({ parts: DEFAULT_PARTS })}
               disabled={running || sameParts(opts.parts, DEFAULT_PARTS)}
             >
               Reset to defaults
@@ -258,7 +269,7 @@ export function BuildPage() {
           <PartsPicker
             groups={PART_GROUPS}
             selected={opts.parts}
-            onChange={(parts) => setOpts({ ...opts, parts })}
+            onChange={(parts) => edit({ parts })}
             disabled={running}
           />
           {opts.parts.includes("fields") && (
@@ -268,7 +279,7 @@ export function BuildPage() {
                 value={opts.fieldIndexes ?? ""}
                 placeholder="all indexes"
                 list="delvecat-index-names"
-                onChange={(e) => setOpts({ ...opts, fieldIndexes: e.target.value })}
+                onChange={(e) => edit({ fieldIndexes: e.target.value })}
                 disabled={running}
                 aria-invalid={badIndexes.length > 0}
               />{" "}
@@ -292,7 +303,7 @@ export function BuildPage() {
               step={30}
               className="input-seconds"
               value={opts.searchTimeout}
-              onChange={(e) => setOpts({ ...opts, searchTimeout: Math.max(0, Number(e.target.value) || 0) })}
+              onChange={(e) => edit({ searchTimeout: Math.max(0, Number(e.target.value) || 0) })}
               disabled={running}
             />{" "}
             seconds per search{" "}
@@ -306,20 +317,23 @@ export function BuildPage() {
               value={opts.importIndex ?? ""}
               placeholder="none"
               list="delvecat-exchange-index"
-              onChange={(e) => setOpts({ ...opts, importIndex: e.target.value.trim() })}
+              onChange={(e) => edit({ importIndex: e.target.value.trim() })}
               disabled={running}
-              aria-invalid={!!opts.importIndex && !isIndexName(opts.importIndex)}
+              aria-invalid={badImportIndex}
             />{" "}
             <span className="muted">
               stacks imported from that index (Export and import, From an index) take their newest copy, sent by the same host
             </span>
             <datalist id="delvecat-exchange-index"><option value={DEFAULT_EXCHANGE_INDEX} /></datalist>
+            {badImportIndex && (
+              <span className="error"> Not an index name (letters, digits, _ and -, up to 80 characters)</span>
+            )}
           </label>
           <label>
             Redaction{" "}
             <select
               value={opts.redact}
-              onChange={(e) => setOpts({ ...opts, redact: e.target.value as BuildOptions["redact"] })}
+              onChange={(e) => edit({ redact: e.target.value as BuildOptions["redact"] })}
               disabled={running}
             >
               <option value="none">none</option>
@@ -340,14 +354,14 @@ export function BuildPage() {
             </p>
           )}
           <div className="actions">
-            <button type="button" className="btn" onClick={() => void start(false)} disabled={busy || running || opts.parts.length === 0 || badIndexes.length > 0}>
+            <button type="button" className="btn" onClick={() => void start(false)} disabled={busy || running || opts.parts.length === 0 || invalid}>
               {running ? "Building…" : busy ? "Starting…" : "Build with these options"}
             </button>
           </div>
         </section>
       )}
 
-      {allowed && IN_SPLUNK && <SchedulePanel search={buildSearch(opts)} />}
+      {allowed && IN_SPLUNK && <SchedulePanel search={buildSearch(opts)} blocked={invalid ? "Correct the options above first." : undefined} />}
 
       {error && <p className="error">{error}</p>}
 

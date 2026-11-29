@@ -5,9 +5,16 @@ import { DEFAULT_EXCHANGE_INDEX, isIndexName, sendSearch } from "../lib/transfer
 /** The index a scheduled search sends the catalog to (``send=true | collect index=``). */
 export const sentTo = (search: string): string | undefined => / send=true \| collect index=([A-Za-z0-9_][A-Za-z0-9_-]*)\s*$/.exec(search)?.[1];
 
+/** When the next scheduled run is: in the viewer's time when it reads as a date, else as Splunk gave it. */
+export function nextRunLabel(nextRun: string): string {
+  const d = new Date(nextRun);
+  return Number.isNaN(d.getTime()) ? nextRun : d.toLocaleString();
+}
+
 /** Build on a schedule: the app's own scheduled report of | delvecatbuild, with the parts
- * and options chosen above. */
-export function SchedulePanel({ search }: { search: string }) {
+ * and options chosen above (not saved while ``blocked`` says why not). */
+export function SchedulePanel({ search, blocked }: { search: string; blocked?: string }) {
+  // undefined while loading (or when it could not be read); null when the report is not in the app.
   const [current, setCurrent] = useState<Schedule | null | undefined>(undefined);
   const [when, setWhen] = useState<When>(fromCron("17 2 * * *"));
   const [busy, setBusy] = useState(false);
@@ -17,6 +24,7 @@ export function SchedulePanel({ search }: { search: string }) {
   const [send, setSend] = useState(false);
   const [sendIndex, setSendIndex] = useState(DEFAULT_EXCHANGE_INDEX);
 
+  // A failure to read it keeps what is shown (the form, after a save) and says why.
   const load = () =>
     readSchedule()
       .then((s) => {
@@ -26,10 +34,17 @@ export function SchedulePanel({ search }: { search: string }) {
         setSend(!!to);
         if (to) setSendIndex(to);
       })
-      .catch((e: Error) => { setCurrent(null); setError(e.message); });
+      .catch((e: Error) => setError(e.message));
   useEffect(() => { void load(); }, []);
 
-  if (current === undefined) return null;
+  if (current === undefined) {
+    return error ? (
+      <section className="card">
+        <h2>Schedule</h2>
+        <p className="error">{error}</p>
+      </section>
+    ) : null;
+  }
   if (current === null) {
     return (
       <section className="card">
@@ -62,7 +77,7 @@ export function SchedulePanel({ search }: { search: string }) {
       <h2>Schedule</h2>
       <p>
         {current.enabled
-          ? <>Builds run {describe(current.cron)}{current.nextRun ? <>; next at {new Date(current.nextRun).toLocaleString()}</> : null}{sentTo(current.search) ? <>, and send this stack&apos;s catalog to index {sentTo(current.search)}</> : null}.</>
+          ? <>Builds run {describe(current.cron)}{current.nextRun ? <>; next at {nextRunLabel(current.nextRun)}</> : null}{sentTo(current.search) ? <>, and send this stack&apos;s catalog to index {sentTo(current.search)}</> : null}.</>
           : <>Builds run only when someone starts one.</>}
       </p>
       <p className="muted small">
@@ -112,8 +127,9 @@ export function SchedulePanel({ search }: { search: string }) {
             </p>
           )}
           <div className="schedule-actions">
-            <button type="submit" className="btn" disabled={busy || !cron || (send && !isIndexName(sendIndex))}>{current.enabled ? "Update the schedule" : "Turn on"}</button>
+            <button type="submit" className="btn" disabled={busy || !cron || (send && !isIndexName(sendIndex)) || !!blocked}>{current.enabled ? "Update the schedule" : "Turn on"}</button>
             {current.enabled && <button type="button" className="btn btn-small" disabled={busy} onClick={() => void save(false)}>Turn off</button>}
+            {blocked && <span className="muted small">{blocked}</span>}
           </div>
         </form>
       ) : (

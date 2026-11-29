@@ -41,6 +41,10 @@ export function CompareMany({ catalog, ids, onRemove }: { catalog: Catalog; ids:
     return { name, types, present: types.filter(Boolean).length, differs: typed.size > 1, inModel: models.some((m) => m.fields.has(name)) };
   });
   const common = rows.filter((r) => r.present === cols.length).length;
+  // Same-named objects (one sourcetype on two stacks) are told apart by their stack.
+  const label = (c: Column) => `${c.isModel ? "◆ " : ""}${c.entity.displayName ?? c.entity.name}`;
+  const stackOf = (c: Column) => catalog.bundle.instances.find((i) => i.id === c.entity.instance)?.name ?? c.entity.instance;
+  const heading = (c: Column) => (cols.filter((o) => label(o) === label(c)).length > 1 ? `${label(c)} (${stackOf(c)})` : label(c));
   return (
     <div className="stack">
       <div className="tiles">
@@ -69,7 +73,7 @@ export function CompareMany({ catalog, ids, onRemove }: { catalog: Catalog; ids:
           { label: "Field", value: (r) => r.name, render: (r) => <><code>{r.name}</code>{r.differs && <> <span className="status-label status-warning" title="Typed differently across sourcetypes">! type</span></>}</> },
           { label: "In", value: (r) => r.present, render: (r) => `${r.present} of ${cols.length}` },
           ...cols.map((c, i) => ({
-            label: `${c.isModel ? "◆ " : ""}${c.entity.displayName ?? c.entity.name}`,
+            label: heading(c),
             value: (r: (typeof rows)[number]) => r.types[i] ?? "",
             render: (r: (typeof rows)[number]) => (r.types[i]
               ? <span className={c.isModel ? "cmp-model" : undefined}>{c.isModel ? "✓" : r.types[i]}</span>

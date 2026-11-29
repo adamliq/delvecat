@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { CatalogProvider } from "./lib/CatalogContext";
 import "./styles.css";
 
@@ -14,9 +15,12 @@ function mount() {
   }
   createRoot(root).render(
     <StrictMode>
-      <CatalogProvider>
-        <App />
-      </CatalogProvider>
+      {/* The last resort: pages have their own, below the header. */}
+      <ErrorBoundary whole>
+        <CatalogProvider>
+          <App />
+        </CatalogProvider>
+      </ErrorBoundary>
     </StrictMode>,
   );
 }

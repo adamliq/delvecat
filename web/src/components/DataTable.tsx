@@ -103,10 +103,11 @@ export function DataTable<T>({
       )}
       <div className="table-wrap">
         <table className={className}>
+          {/* Cells are keyed by position: labels can repeat (SELECT a.name AS name, b.name AS name). */}
           <thead>
             <tr>
               {columns.map((c, i) => (
-                <th key={c.label} className={c.className} aria-sort={sort?.column === i ? sort.dir : undefined}>
+                <th key={i} className={c.className} aria-sort={sort?.column === i ? sort.dir : undefined}>
                   {c.noSort ? c.label : (
                     <button type="button" className="th-sort" onClick={() => toggle(i)}>
                       {c.label}
@@ -120,7 +121,7 @@ export function DataTable<T>({
           <tbody>
             {sorted.slice(0, shown).map((r) => (
               <tr key={rowKey(r)}>
-                {columns.map((c) => <td key={c.label} className={c.className}>{c.render ? c.render(r) : String(c.value(r) ?? "—")}</td>)}
+                {columns.map((c, i) => <td key={i} className={c.className}>{c.render ? c.render(r) : String(c.value(r) ?? "—")}</td>)}
               </tr>
             ))}
           </tbody>

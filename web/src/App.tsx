@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { HashRouter, Link, Route, Routes, useLocation } from "react-router-dom";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { useCatalogState } from "./lib/CatalogContext";
 import { IN_SPLUNK } from "./lib/splunkSource";
@@ -79,11 +80,23 @@ function Body() {
   );
 }
 
+/** The page: when it fails to render it says so, and the header stays usable to go elsewhere. */
+function Page() {
+  // The key is new for each navigation in the app; a URL typed in keeps it ("default").
+  const { key, pathname, search } = useLocation();
+  const { state } = useCatalogState();
+  return (
+    <ErrorBoundary resetKeys={[key, pathname, search, state]}>
+      <Body />
+    </ErrorBoundary>
+  );
+}
+
 export function App() {
   return (
     <HashRouter>
       <Layout>
-        <Body />
+        <Page />
       </Layout>
     </HashRouter>
   );

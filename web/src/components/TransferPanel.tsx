@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { CatalogBundle } from "../generated/catalog";
 import {
   bytesToBase64, DEFAULT_EXCHANGE_INDEX, exportCatalog, importAgeDays, importCatalog, importedFromOtherHost, isIndexName, listIndexOffers, offerState,
@@ -14,6 +14,8 @@ const STATE_WORDS: Record<OfferState, string> = {
   new: "Not imported yet",
   incomplete: "Still arriving",
 };
+/** One copy in the index: a generation sent by a host. */
+const offerKey = (o: IndexOffer) => `${o.generation}|${o.host}`;
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
 const mb = (n?: number) => (n === undefined ? "—" : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
@@ -34,6 +36,10 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
   const [token, setToken] = useState("");
   const [verify, setVerify] = useState(true);
   const [busy, setBusy] = useState<"export" | "import" | null>(null);
+  // The copy being imported from the index (its row says so; the others wait).
+  const [importing, setImporting] = useState<string | null>(null);
+  // Lookups answered after a newer one started are dropped (the newer one decides).
+  const lookups = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<ImportSummary | null>(null);
 
@@ -67,19 +73,22 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
 
   // What other stacks sent to the index (| delvecatexport | collect index=...).
   const look = async (name = index) => {
+    const seq = ++lookups.current;
     setLooking(true);
     setError(null);
     try {
-      setFound({ index: name, offers: await listIndexOffers(name) });
+      const offers = await listIndexOffers(name);
+      if (seq === lookups.current) setFound({ index: name, offers });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (seq === lookups.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLooking(false);
+      if (seq === lookups.current) setLooking(false);
     }
   };
   const importOffer = async (offer: IndexOffer, name: string) => {
     if (mode === "replace" && !window.confirm("Replace this stack's catalog with the imported one? Its own objects will be gone until the next build.")) return;
     setBusy("import");
+    setImporting(offerKey(offer));
     setError(null);
     setDone(null);
     try {
@@ -90,6 +99,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(null);
+      setImporting(null);
     }
   };
 
@@ -200,7 +210,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
                         const state = offerState(o, bundle);
                         const otherHost = importedFromOtherHost(o, bundle);
                         return (
-                          <tr key={o.generation + o.host}>
+                          <tr key={offerKey(o)}>
                             <td>{o.instances.map((i) => i.name).join(", ")}{o.instances.some((i) => i.name !== i.id) && <div className="muted small">{o.instances.map((i) => i.id).join(", ")}</div>}</td>
                             <td><code>{o.host || "?"}</code></td>
                             <td>{when(o.generatedAt)}</td>
@@ -215,7 +225,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
                             <td>
                               {state !== "own" && state !== "current" && state !== "incomplete" && (
                                 <button type="button" className="btn btn-small" disabled={busy !== null} onClick={() => void importOffer(o, found.index)}>
-                                  {busy === "import" ? "Importing…" : state === "new" ? "Import" : "Import this copy"}
+                                  {importing === offerKey(o) ? "Importing…" : state === "new" ? "Import" : "Import this copy"}
                                 </button>
                               )}
                             </td>

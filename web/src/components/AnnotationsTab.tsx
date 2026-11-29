@@ -3,16 +3,22 @@ import type { AnnotationSource, Entity } from "../generated/catalog";
 import { annotationSnippet, editLinks } from "../lib/annotate";
 
 export function AnnotationsTab({ entity, source }: { entity: Entity; source?: AnnotationSource }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
   const snippet = annotationSnippet(entity);
   const links = source ? editLinks(entity, source) : undefined;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(snippet);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setCopied("copied");
+      setTimeout(() => setCopied(null), 2000);
     } catch {
-      setCopied(false);
+      // No clipboard (Splunk Web over plain HTTP, or not allowed): copy it from a prompt.
+      try {
+        window.prompt("Copy this entry", snippet);
+        setCopied(null);
+      } catch {
+        setCopied("failed");
+      }
     }
   };
 
@@ -66,7 +72,10 @@ export function AnnotationsTab({ entity, source }: { entity: Entity; source?: An
         )}
         <div className="snippet-head">
           <span className="muted small">YAML entry</span>
-          <button type="button" className="btn btn-small" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
+          <span>
+            <span className="error small" role="status">{copied === "failed" ? "Could not copy: select the entry below and copy it. " : ""}</span>
+            <button type="button" className="btn btn-small" onClick={() => void copy()}>{copied === "copied" ? "Copied" : "Copy"}</button>
+          </span>
         </div>
         <pre className="code">{snippet}</pre>
       </section>

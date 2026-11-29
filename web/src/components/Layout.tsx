@@ -187,6 +187,7 @@ export function Layout({ children }: { children: ReactNode }) {
 function LoadMenu({ onFile, onFolder }: { onFile: () => void; onFolder: () => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
@@ -194,9 +195,10 @@ function LoadMenu({ onFile, onFolder }: { onFile: () => void; onFolder: () => vo
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
   const pick = (fn: () => void) => { setOpen(false); fn(); };
+  // Escape closes it and returns to the button, as the bar's menus do (not to the page).
   return (
-    <div className="menu" ref={ref} onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
-      <button type="button" className="btn" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)}>Load catalog ▾</button>
+    <div className="menu" ref={ref} onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); button.current?.focus(); } }}>
+      <button ref={button} type="button" className="btn" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)}>Load catalog ▾</button>
       {open && (
         <div className="menu-panel menu-right" role="menu">
           <button type="button" role="menuitem" className="menu-item" onClick={() => pick(onFile)}>

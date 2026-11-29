@@ -3,6 +3,7 @@
  * search job with the viewer's session and follows it through the "build" status
  * document the command keeps in the app's collection.
  */
+import type { Instance } from "../generated/catalog";
 import { APP, COLLECTION, splunkdUrl } from "./splunkSource";
 
 export interface Part {
@@ -145,6 +146,13 @@ export function invalidIndexes(text: string): string[] {
   return parseIndexList(text).filter((n) => !INDEX_NAME.test(n));
 }
 
+/** An index name as the app's endpoints accept one (1 to 80 characters), for importindex. */
+const IMPORT_INDEX = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$/;
+export const isImportIndex = (name: string) => IMPORT_INDEX.test(name);
+
+/** Redaction as the build takes it: none or internal, nothing else. */
+export const redactOption = (value: unknown): BuildOptions["redact"] => (value === "internal" ? "internal" : "none");
+
 export interface BuildOptions {
   /** Part ids to run (see PART_GROUPS). */
   parts: string[];
@@ -195,10 +203,24 @@ export interface JobState {
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 const defaultFetch: Fetch = (u, i) => fetch(u, i);
 
-/** Splunk Web wants its CSRF token (a cookie) back in a header on every POST. */
-export function formKey(cookie: string = globalThis.document?.cookie ?? ""): string | null {
-  const m = /(?:^|;\s*)splunkweb_csrf_token_\d+=([^;]+)/.exec(cookie);
-  return m ? decodeURIComponent(m[1]) : null;
+/** The port this page was loaded from (Splunk Web's), with the scheme's default spelled out. */
+function pagePort(loc: Pick<Location, "port" | "protocol"> | undefined = globalThis.location): string {
+  if (!loc) return "";
+  return loc.port || (loc.protocol === "https:" ? "443" : loc.protocol === "http:" ? "80" : "");
+}
+
+/** Splunk Web wants its CSRF token (a cookie) back in a header on every POST. The cookie is
+ * named after Splunk Web's port, and cookies are shared by every port of a host: with two
+ * Splunk Webs on one host take this one's, else the only one (the first, as a last guess). */
+export function formKey(cookie: string = globalThis.document?.cookie ?? "", port: string = pagePort()): string | null {
+  const tokens = [...cookie.matchAll(/(?:^|;\s*)splunkweb_csrf_token_(\d+)=([^;]+)/g)];
+  const m = tokens.find((t) => t[1] === port) ?? tokens[0];
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[2]);
+  } catch {
+    return m[2];
+  }
 }
 
 /** Quote a value for SPL: double quotes, with backslashes and quotes escaped. */
@@ -210,7 +232,8 @@ export function buildSearch(o: BuildOptions): string {
   const args = [
     `parts=${splQuote(withNeeds(o.parts).join(","))}`,
     `searchtimeout=${Math.max(0, Math.round(o.searchTimeout))}`,
-    `redact=${o.redact}`,
+    // Never written as given: the Build page fills it from the build status.
+    `redact=${redactOption(o.redact)}`,
   ];
   const indexes = parseIndexList(o.fieldIndexes ?? "");
   if (o.parts.includes("fields") && indexes.length) args.push(`fieldindexes=${splQuote(indexes.join(","))}`);
@@ -218,8 +241,48 @@ export function buildSearch(o: BuildOptions): string {
   if (o.instanceName.trim()) args.push(`instancename=${splQuote(o.instanceName.trim())}`);
   if (o.webUrl) args.push(`weburl=${splQuote(o.webUrl)}`);
   if (o.replaceSmaller) args.push("replacesmaller=true");
-  if (o.importIndex && /^[A-Za-z0-9_][A-Za-z0-9_-]*$/.test(o.importIndex.trim())) args.push(`importindex=${o.importIndex.trim()}`);
+  // The Build page does not start a build while the name is not valid.
+  const importIndex = o.importIndex?.trim();
+  if (importIndex && isImportIndex(importIndex)) args.push(`importindex=${importIndex}`);
   return `| delvecatbuild ${args.join(" ")}`;
+}
+
+const SPLUNK_KINDS = new Set(["splunkEnterprise", "splunkCloud"]);
+
+/**
+ * What the last build chose, for the Build page to start from. Only values a build takes:
+ * the status document is shared (publishers can write it), so anything else is left out.
+ */
+export function lastBuildOptions(status: BuildStatus | null | undefined): Partial<BuildOptions> {
+  const o = (status?.options ?? {}) as Record<string, unknown>;
+  const out: Partial<BuildOptions> = {};
+  if (Array.isArray(o.parts)) {
+    const parts = o.parts.filter((id): id is string => typeof id === "string" && ALL_PARTS.includes(id));
+    if (parts.length) out.parts = parts;
+  } else if (o.fields === true) {
+    out.parts = ALL_PARTS; // every part (none named), with field discovery
+  }
+  if (typeof o.searchTimeout === "number" && Number.isFinite(o.searchTimeout) && o.searchTimeout >= 0) out.searchTimeout = o.searchTimeout;
+  if (typeof o.fieldIndexes === "string") out.fieldIndexes = o.fieldIndexes;
+  if (o.redact !== undefined && o.redact !== null) out.redact = redactOption(o.redact);
+  if (typeof o.importIndex === "string" && isImportIndex(o.importIndex)) out.importIndex = o.importIndex;
+  return out;
+}
+
+/**
+ * The instance a build here replaces, so versions and "first seen" carry over: the one the
+ * last build made, else this catalog's own Splunk; never a stack imported from elsewhere
+ * (a build keeps those). Its id and name come from the same instance.
+ */
+export function buildInstance(
+  instances: Instance[],
+  status: BuildStatus | null | undefined,
+): Pick<BuildOptions, "instance" | "instanceName"> {
+  const last = typeof status?.instance === "string" && status.instance ? status.instance : undefined;
+  const own = last
+    ? instances.find((i) => i.id === last && !i.imported)
+    : instances.find((i) => SPLUNK_KINDS.has(String(i.kind)) && !i.imported);
+  return { instance: last ?? own?.id ?? "", instanceName: own?.name && own.name !== own.id ? own.name : "" };
 }
 
 async function getJson<T>(path: string, fetchFn: Fetch): Promise<T | null> {
@@ -300,6 +363,39 @@ export async function jobState(sid: string, fetchFn: Fetch = defaultFetch): Prom
   if (!c) return null;
   const messages = (c.messages ?? []).filter((m) => /^(fatal|error)$/i.test(m.type)).map((m) => m.text);
   return { dispatchState: c.dispatchState, isDone: !!c.isDone, isFailed: !!c.isFailed, messages };
+}
+
+/**
+ * A build's search as the Build page follows it: its state; null when it is gone (Splunk
+ * answers 404); "hidden" when Splunk does not say, taken as still running: 403 for another
+ * account's search (only admins see those), or an error that may pass.
+ */
+export async function buildJobState(sid: string, fetchFn: Fetch = defaultFetch): Promise<JobState | null | "hidden"> {
+  try {
+    return await jobState(sid, fetchFn);
+  } catch {
+    return "hidden";
+  }
+}
+
+/** How long a "running" status may go without an update before the build command takes the
+ * build for dead and lets another one start (its STALE_SECONDS). */
+export const STALE_BUILD_MS = 15 * 60 * 1000;
+
+/**
+ * A "running" status as the Build page shows it, given the state of its search: failed when
+ * the search is gone or has ended; still running when Splunk does not show the search to this
+ * viewer, unless the status has not moved for so long that a new build may start.
+ */
+export function settleRunning(s: BuildStatus, job: JobState | null | "hidden", now: number = Date.now()): BuildStatus {
+  if (s.state !== "running") return s;
+  if (job === "hidden") {
+    const updated = Date.parse(s.updatedAt || s.startedAt);
+    if (!(now - updated > STALE_BUILD_MS)) return s;
+    return { ...s, state: "failed", message: "The build has not reported for 15 minutes and its search is not visible to you: it probably stopped." };
+  }
+  if (job && !job.isDone && !job.isFailed) return s;
+  return { ...s, state: "failed", message: job?.messages.join("; ") || "The build's search ended before it finished (cancelled?)." };
 }
 
 export async function cancelBuild(sid: string, fetchFn: Fetch = defaultFetch): Promise<void> {

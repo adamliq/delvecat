@@ -5,7 +5,8 @@ import type { Catalog } from "../lib/catalog";
 import { fieldName } from "../lib/fieldLineage";
 import { typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
-import { cimCoverage, schemaFields } from "../lib/schema";
+import { cimCoverage, dataModelFields, schemaFields } from "../lib/schema";
+import { traceLines } from "./lineageTrace";
 
 const COL_W = 220;
 const GAP = 110;
@@ -22,7 +23,13 @@ export function SourcetypeFieldLineage({ catalog, entity }: { catalog: Catalog; 
   const fields = schemaFields(catalog, entity);
   if (!fields.length) return null;
   const cim = cimCoverage(catalog, entity);
-  const dmRows = cim.models.flatMap((m) => [...cim.cimFields].sort().map((n) => ({ model: m, name: n })));
+  // Each data model's own fields among this sourcetype's (cim.cimFields has every model's).
+  const modelFields = new Map(cim.models.map((m) => {
+    const names = dataModelFields(m).names;
+    return [m.id, [...cim.cimFields].filter((n) => names.has(n)).sort()] as const;
+  }));
+  const fieldsOf = (m: Entity) => modelFields.get(m.id) ?? [];
+  const dmRows = cim.models.flatMap((m) => fieldsOf(m).map((n) => ({ model: m, name: n })));
 
   // Consumers: objects reading a field directly, or reading a data model and using one of its fields.
   const consumers = new Map<string, { entity: Entity; fields: Set<string>; viaModel: Set<string> }>();
@@ -39,7 +46,7 @@ export function SourcetypeFieldLineage({ catalog, entity }: { catalog: Catalog; 
     const e = catalog.byId.get(x.from);
     if (!e || x.type !== "reads") continue;
     const used = (e.lineage?.fields?.used ?? []).map((u) => u.name.slice(u.name.lastIndexOf(".") + 1));
-    for (const n of used) if (cim.cimFields.has(n)) add(e, `${m.id}|${n}`, m.id);
+    for (const n of used) if (fieldsOf(m).includes(n)) add(e, `${m.id}|${n}`, m.id);
   }
   const consumerList = [...consumers.values()].sort((a, b) => a.entity.type.localeCompare(b.entity.type) || a.entity.name.localeCompare(b.entity.name));
 
@@ -54,7 +61,7 @@ export function SourcetypeFieldLineage({ catalog, entity }: { catalog: Catalog; 
   for (const m of cim.models) {
     mid.push({ key: `h:${m.id}`, name: m.displayName ?? m.name, model: m, x: x2, y, h: ROW_H - 6, header: true });
     y += ROW_H;
-    for (const n of [...cim.cimFields].sort()) {
+    for (const n of fieldsOf(m)) {
       mid.push({ key: `d:${m.id}|${n}`, name: n, model: m, x: x2, y, h: ROW_H - 6 });
       y += ROW_H;
     }
@@ -82,18 +89,8 @@ export function SourcetypeFieldLineage({ catalog, entity }: { catalog: Catalog; 
   for (const d of mid.filter((m) => !m.header)) {
     for (const r of right.filter((r) => r.c.viaModel.has(`${d.model.id}|${d.name}`))) edges.push({ key: `${d.key}>${r.key}`, d: curve(d.x + COL_W, midY(d), r.x, midY(r)), ends: [d.key, r.key] });
   }
-  const lit = new Set<string>();
-  if (active) {
-    const seen = new Set([active]);
-    const stack = [active];
-    while (stack.length) {
-      const k = stack.pop()!;
-      for (const e of edges) if (e.ends.includes(k)) {
-        lit.add(e.key);
-        for (const end of e.ends) if (!seen.has(end)) { seen.add(end); stack.push(end); }
-      }
-    }
-  }
+  // Hovering a node lights the paths through it: what feeds it and what it feeds.
+  const lit = active ? traceLines(edges, active) : new Set<string>();
   const hover = (key: string) => ({
     tabIndex: 0, onMouseEnter: () => setActive(key), onMouseLeave: () => setActive(null), onFocus: () => setActive(key), onBlur: () => setActive(null),
   });

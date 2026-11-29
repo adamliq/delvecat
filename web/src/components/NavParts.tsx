@@ -258,7 +258,8 @@ export function CommandPalette({ open, setOpen, search, byId }: {
       : recentIds().map((id) => byId?.get(id)).filter((e): e is Entity => !!e).slice(0, 8);
     return [...pages.slice(0, t ? 6 : 4), ...objects.map((e) => ({ key: e.id, to: entityPath(e.id), label: name(e), kind: typeLabel(e.type) }))];
   };
-  const rows = useMemo(() => rowsFor(typed), [typed, search, byId, indexReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Worked out again each time it opens: the objects viewed since then come first.
+  const rows = useMemo(() => rowsFor(typed), [typed, search, byId, indexReady, open]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!open) return null;
   const pending = typed !== q.trim().toLowerCase();
   const go = (to: string) => { setOpen(false); navigate(to); };

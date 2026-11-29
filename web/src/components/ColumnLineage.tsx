@@ -6,6 +6,7 @@ import { HOW_LABELS, usedFields } from "../lib/fieldLineage";
 import { effectiveClassifications } from "../lib/governance";
 import { typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
+import { traceLines } from "./lineageTrace";
 
 const COL_W = 210;
 const GAP = 120;
@@ -40,6 +41,22 @@ interface Node {
   classes: string[];
   note?: string;
   muted?: boolean;
+}
+
+/** A column in the drawing. A component of its own (not made anew on each render), so the
+ * one focused stays in the page when focusing it lights the paths, and Tab moves on. */
+function NodeBox({ n, active, onActive }: { n: Node; active: boolean; onActive: (key: string | null) => void }) {
+  return (
+    <div className={`col-node${n.muted ? " col-node-muted" : ""}${active ? " col-node-active" : ""}`}
+      style={{ left: n.x, top: n.y, width: COL_W, height: ROW_H - 6 }}
+      tabIndex={0} onMouseEnter={() => onActive(n.key)} onMouseLeave={() => onActive(null)}
+      onFocus={() => onActive(n.key)} onBlur={() => onActive(null)}
+      title={[n.name, n.note, n.classes.length ? `sensitive: ${n.classes.join(", ")}` : ""].filter(Boolean).join(" · ")}>
+      <code className="col-node-name">{n.name}</code>
+      {n.note && <span className="col-node-note">{n.note}</span>}
+      {n.classes.map((c) => <span key={c} className="node-badge node-badge-sensitive">{c}</span>)}
+    </div>
+  );
 }
 
 /**
@@ -118,31 +135,9 @@ export function ColumnLineage({ catalog, entity }: { catalog: Catalog; entity: E
     }
   });
   // Hovering a node lights every path through it, upstream and downstream.
-  const lit = new Set<string>();
-  if (active) {
-    const touch = (k: string) => edges.filter((e) => e.ends.includes(k));
-    const seen = new Set([active]);
-    const stack = [active];
-    while (stack.length) {
-      const k = stack.pop()!;
-      for (const e of touch(k)) {
-        lit.add(e.key);
-        for (const end of e.ends) if (!seen.has(end)) { seen.add(end); stack.push(end); }
-      }
-    }
-  }
+  const lit = active ? traceLines(edges, active) : new Set<string>();
 
-  const NodeBox = ({ n }: { n: Node }) => (
-    <div className={`col-node${n.muted ? " col-node-muted" : ""}${active === n.key ? " col-node-active" : ""}`}
-      style={{ left: n.x, top: n.y, width: COL_W, height: ROW_H - 6 }}
-      tabIndex={0} onMouseEnter={() => setActive(n.key)} onMouseLeave={() => setActive(null)}
-      onFocus={() => setActive(n.key)} onBlur={() => setActive(null)}
-      title={[n.name, n.note, n.classes.length ? `sensitive: ${n.classes.join(", ")}` : ""].filter(Boolean).join(" · ")}>
-      <code className="col-node-name">{n.name}</code>
-      {n.note && <span className="col-node-note">{n.note}</span>}
-      {n.classes.map((c) => <span key={c} className="node-badge node-badge-sensitive">{c}</span>)}
-    </div>
-  );
+  const box = (n: Node) => <NodeBox key={n.key} n={n} active={active === n.key} onActive={setActive} />;
 
   return (
     <section>
@@ -161,14 +156,14 @@ export function ColumnLineage({ catalog, entity }: { catalog: Catalog; entity: E
           </svg>
           <div className="col-head" style={{ left: PAD, width: COL_W }}>Source fields</div>
           <div className="col-head" style={{ left: PAD + COL_W + GAP, width: COL_W }}>Result columns</div>
-          {left.map((n) => <NodeBox key={n.key} n={n} />)}
-          {mid.map((n) => <NodeBox key={n.key} n={n} />)}
+          {left.map(box)}
+          {mid.map(box)}
           {right.map((r, ti) => (
             <div key={r.target.id}>
               <div className="col-head" style={{ left: PAD + 2 * (COL_W + GAP), width: COL_W, top: ti === 0 ? 0 : r.nodes[0].y - HEAD_H + 6 }}>
                 Writes to {typeLabel(r.target.type).toLowerCase()} <Link to={entityPath(r.target.id)}>{r.target.displayName ?? r.target.name}</Link>
               </div>
-              {r.nodes.map((n) => <NodeBox key={n.key} n={n} />)}
+              {r.nodes.map(box)}
             </div>
           ))}
         </div>

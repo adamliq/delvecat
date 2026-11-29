@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DataTable } from "../components/DataTable";
 import { Link, useSearchParams } from "react-router-dom";
 import { useCatalog } from "../lib/CatalogContext";
@@ -64,8 +64,10 @@ export function CoveragePage() {
   const [attack, setAttack] = useState<AttackData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
-  const show = (params.get("show") as "summary" | "all" | "gaps" | "detected") || "summary";
   const highlight = params.get("technique")?.toUpperCase().split(".")[0];
+  // A technique asked for (a detection's chip links here) is shown in the matrix: the summary has no cells.
+  const show = (params.get("show") as "summary" | "all" | "gaps" | "detected") || (highlight ? "all" : "summary");
+  const matrix = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     loadAttack().then(setAttack).catch((e: Error) => setError(e.message));
@@ -73,6 +75,10 @@ export function CoveragePage() {
 
   const cov = useMemo(() => (attack ? coverage(catalog, attack) : null), [catalog, attack]);
   const models = useMemo(() => (cov ? dataModelCoverage(catalog, cov.detections) : []), [catalog, cov]);
+  // ...and scrolled to once the matrix is there (its first tactic: a technique can be in several).
+  useEffect(() => {
+    if (highlight) matrix.current?.querySelector(".cell-highlight")?.scrollIntoView?.({ block: "center", inline: "center" });
+  }, [highlight, cov]);
 
   if (error) return <div className="stack"><h1>Detection coverage</h1><p className="error">{error}</p></div>;
   if (!cov || !attack) return <p className="muted">Loading ATT&CK reference data…</p>;
@@ -82,7 +88,7 @@ export function CoveragePage() {
   const emptyTactics = cov.columns.filter((c) => !c.cells.some((x) => x.state === "covered"));
   const setShow = (v: string) => {
     const next = new URLSearchParams(params);
-    if (v === "summary") next.delete("show");
+    if (v === "summary" && !highlight) next.delete("show");
     else next.set("show", v);
     setParams(next, { replace: true });
   };
@@ -164,7 +170,7 @@ export function CoveragePage() {
         </ul>
         {show === "summary" && <TacticSummary columns={cov.columns} onShow={setShow} />}
         {show !== "summary" && shownColumns.length === 0 && <p className="muted">Nothing to show for this filter.</p>}
-        <div className="attack-scroll" hidden={show === "summary" || shownColumns.length === 0}>
+        <div className="attack-scroll" ref={matrix} hidden={show === "summary" || shownColumns.length === 0}>
           <div className="attack-matrix" style={{ gridTemplateColumns: `repeat(${shownColumns.length}, minmax(132px, 1fr))` }}>
             {shownColumns.map(({ tactic, cells }) => {
               const covered = cells.filter((c) => c.state === "covered").length;

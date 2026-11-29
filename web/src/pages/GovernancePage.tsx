@@ -120,6 +120,8 @@ export function GovernancePage() {
   const userRoles = userFilter
     ? new Set(catalog.edgesFrom(userFilter).filter((x) => x.type === "memberOf").map((x) => x.to))
     : undefined;
+  // The user of ?user=, which may not be in this catalog (another stack chosen, or gone since).
+  const selectedUser = userFilter ? byId.get(userFilter) : undefined;
   const matrixRoles = [...roles].filter((r) => !userRoles || userRoles.has(r.id)).sort((a, b) => accessOf.get(b.id)!.size - accessOf.get(a.id)!.size || a.name.localeCompare(b.name)).slice(0, MATRIX_ROLES)
     .sort((a, b) => a.name.localeCompare(b.name));
   const cell = (role: Entity, store: Entity) => {
@@ -209,9 +211,14 @@ export function GovernancePage() {
             <select value={userFilter} onChange={(e) => { const next = new URLSearchParams(params); if (e.target.value) next.set("user", e.target.value); else next.delete("user"); setParams(next, { replace: true }); }}>
               <option value="">Every role</option>
               {users.map((u) => <option key={u.id} value={u.id}>{u.displayName ?? u.name}</option>)}
+              {userFilter && !users.some((u) => u.id === userFilter) && (
+                <option value={userFilter}>{selectedUser ? selectedUser.displayName ?? selectedUser.name : `${userFilter} (not in this catalog)`}</option>
+              )}
             </select>
           </label>
-          {userFilter && <p className="small">{catalog.byId.get(userFilter)?.displayName ?? catalog.byId.get(userFilter)?.name} reaches {sensitiveAccess(catalog.byId.get(userFilter)!, catalog).filter((a) => reachableIds.has(a.id)).length} of these data stores through {matrixRoles.length} role{matrixRoles.length === 1 ? "" : "s"} (imported roles included in the access).</p>}
+          {userFilter && (selectedUser
+            ? <p className="small">{selectedUser.displayName ?? selectedUser.name} reaches {sensitiveAccess(selectedUser, catalog).filter((a) => reachableIds.has(a.id)).length} of these data stores through {matrixRoles.length} role{matrixRoles.length === 1 ? "" : "s"} (imported roles included in the access).</p>
+            : <p className="small">User <code>{userFilter}</code> is not in this catalog. Choose <em>Every role</em> or another user.</p>)}
           <p className="muted small">✓ search: the role can search the index (including access inherited from imported roles). ◐ filtered: a search filter limits which events it sees. ✓ read: read permission on a lookup or collection.</p>
           <div className="table-wrap">
             <table className="mini-table matrix">

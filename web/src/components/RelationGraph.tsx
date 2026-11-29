@@ -83,7 +83,8 @@ export function RelationGraph({ catalog, entity, groups, onShowList }: {
     return focus ? (
       <div key={`focus:${e.id}`} className="lineage-node lineage-node-focus" style={style} title={label}>{inner}</div>
     ) : (
-      <Link key={`${x}:${e.id}`} to={`${entityPath(e.id)}?tab=relationships&view=graph`} className="lineage-node" style={style} title={label} aria-label={label}>{inner}</Link>
+      // By place as well: one object can be in two groups of a side (read and written by a search).
+      <Link key={`${x}:${y}:${e.id}`} to={`${entityPath(e.id)}?tab=relationships&view=graph`} className="lineage-node" style={style} title={label} aria-label={label}>{inner}</Link>
     );
   };
 
