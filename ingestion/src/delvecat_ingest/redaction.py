@@ -17,7 +17,11 @@ Profiles say what to do with each kind of personal or infrastructure detail:
 
 Pseudonyms are keyed hashes (HMAC-SHA256). With a stable secret salt
 (``DELVECAT_REDACT_SALT``) the same user gets the same pseudonym in every build;
-without one a random salt is used and pseudonyms change each run.
+without one a random salt is used and pseudonyms change each run. An object's id is
+pseudonymized the same way wherever it appears, whether or not the catalog still has
+the object: relationships, changes, resolved findings, data products; names in the
+ingestion report's messages get their pseudonyms too. A build compared with a previous
+catalog redacted the same way is matched with it by pseudonym (:func:`match_previous`).
 
 Known limits: names inside SPL text and free-text descriptions are not rewritten
 (IP addresses are, with ``ips: mask``).
@@ -30,6 +34,7 @@ import hmac
 import os
 import re
 import secrets
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -193,14 +198,113 @@ def _renamed(type_: str, name: str, profile: Profile, rename: Any) -> str:
     return name
 
 
+def _new_id(id_: str, profile: Profile, rename: Callable[[str, str], str]) -> str:
+    """The id an object gets under the profile: the same whether the catalog has the
+    object or only names it (a removed object, a finding, a data product asset)."""
+    try:
+        instance, type_, rest = id_.split(":", 2)
+    except ValueError:
+        return id_
+    if type_ == "user" and profile.users == "pseudonymize":
+        rest = rename("user", rest)
+    elif type_ in HOST_TYPES and profile.hosts == "pseudonymize":
+        rest = rename("host", rest)
+    elif type_ == "source" and profile.sources == "pseudonymize":
+        rest = rename("source", rest)
+    elif profile.users == "pseudonymize" and "/@" in rest:  # private knowledge object
+        app, _, tail = rest.partition("/@")
+        owner, _, name = tail.partition("/")
+        rest = f"{app}/@{rename('user', owner)}/{name}"
+    else:
+        return id_
+    return f"{instance}:{type_}:{rest}"
+
+
+def _pseudonymous(id_: str, profile: Profile) -> bool:
+    """Whether the parts of ``id_`` the profile pseudonymizes are pseudonyms already."""
+    seen: list[bool] = []
+
+    def check(kind: str, value: str) -> str:
+        seen.append(re.fullmatch(rf"{kind}-[0-9a-f]{{8,}}", value) is not None)
+        return value
+
+    _new_id(id_, profile, check)
+    return bool(seen) and all(seen)
+
+
+def _prepared(
+    salt: bytes, entities: list[dict[str, Any]]
+) -> tuple[_Pseudonyms, set[str], set[str]]:
+    """Pseudonyms for a catalog's objects (every value noted up front), and the user and
+    host names the catalog has."""
+    pseudo = _Pseudonyms(salt)
+    users = {e["name"] for e in entities if e["type"] == "user"} | {
+        e["owner"] for e in entities if e.get("owner") and e["owner"] != "nobody"
+    }
+    hosts = {e["name"] for e in entities if e["type"] in HOST_TYPES}
+    for e in entities:
+        props = e.get("properties") or {}
+        hosts.update(str(props[k]) for k in ("hostname", "dns") if props.get(k))
+    pseudo.prepare("user", users)
+    pseudo.prepare("host", hosts)
+    pseudo.prepare("source", (e["name"] for e in entities if e["type"] == "source"))
+    return pseudo, users, hosts
+
+
+def _renamed_in_text(text: str, names: dict[str, str]) -> str:
+    """``text`` with each name in ``names`` (a user, host or source) replaced by its
+    pseudonym wherever it stands on its own, not inside a longer name."""
+    found = sorted((n for n in names if n and n in text), key=len, reverse=True)
+    if not found:
+        return text
+    alternatives = "|".join(map(re.escape, found))
+    pattern = rf"(?<![\w.-])(?:{alternatives})(?![\w-])(?!\.\w)"
+    return re.sub(pattern, lambda m: names[m.group(0)], text)
+
+
+def match_previous(
+    previous: dict[str, Any], entities: list[dict[str, Any]], profile: Profile, salt: str
+) -> tuple[dict[str, Any], set[str]]:
+    """Make a catalog redacted with ``profile`` comparable with a new, unredacted build
+    of ``entities`` that will be redacted the same way, with the same ``salt``.
+
+    Pseudonyms come out the same every time, so the previous catalog's objects that the
+    build still has are found under the ids the build's objects will get; in the copy
+    returned they have their real ids and names again, so versions, first-seen dates and
+    findings carry over. Also returned: the ids that stay pseudonyms (objects the build
+    no longer has), which :func:`redact_bundle` then leaves as they are."""
+    pseudo, _, _ = _prepared(salt.encode(), entities)
+    now: dict[str, dict[str, Any]] = {}
+    for e in entities:
+        if (new := _new_id(e["id"], profile, pseudo)) != e["id"]:
+            now[new] = e
+    matched: list[dict[str, Any]] = []
+    kept: set[str] = set()
+    for e in previous.get("entities", []):
+        if (same := now.get(e["id"])) is not None:
+            matched.append({**e, "id": same["id"], "name": same["name"]})
+        else:
+            matched.append(e)
+            if _pseudonymous(e["id"], profile):
+                kept.add(e["id"])
+    return {**previous, "entities": matched}, kept
+
+
 def redact_bundle(
-    bundle: dict[str, Any], profile: Profile, salt: str | None = None
+    bundle: dict[str, Any],
+    profile: Profile,
+    salt: str | None = None,
+    redacted_ids: Collection[str] = (),
 ) -> dict[str, Any]:
-    """Redact ``bundle`` in place according to ``profile``; return counts of what changed."""
+    """Redact ``bundle`` in place according to ``profile``; return counts of what changed.
+
+    ``redacted_ids``: ids of objects the catalog no longer has, named by a previous
+    catalog redacted the same way (see :func:`match_previous`): pseudonyms already, so
+    the changes and resolved findings that list them keep them as they are."""
     salt = salt if salt is not None else os.environ.get("DELVECAT_REDACT_SALT")
     stable = bool(salt)
-    pseudo = _Pseudonyms((salt or secrets.token_hex(16)).encode())
     entities = bundle["entities"]
+    pseudo, users, hosts = _prepared((salt or secrets.token_hex(16)).encode(), entities)
     counts = {
         "users": 0,
         "hosts": 0,
@@ -211,38 +315,18 @@ def redact_bundle(
         "adhocSearches": 0,
     }
 
-    users = {e["name"] for e in entities if e["type"] == "user"} | {
-        e["owner"] for e in entities if e.get("owner") and e["owner"] != "nobody"
-    }
-    hosts = {e["name"] for e in entities if e["type"] in HOST_TYPES}
-    for e in entities:
-        props = e.get("properties") or {}
-        hosts.update(str(props[k]) for k in ("hostname", "dns") if props.get(k))
-
-    pseudo.prepare("user", users)
-    pseudo.prepare("host", hosts)
-    pseudo.prepare("source", (e["name"] for e in entities if e["type"] == "source"))
-
     def rename(kind: str, value: str) -> str:
         return pseudo(kind, value)
 
     id_map: dict[str, str] = {}
+
+    def new_id(id_: str) -> str:
+        if id_ not in id_map:
+            id_map[id_] = _new_id(id_, profile, rename)
+        return id_map[id_]
+
     for e in entities:
-        old_id = e["id"]
-        instance, type_, rest = old_id.split(":", 2)
-        new_rest = rest
-        if type_ == "user" and profile.users == "pseudonymize":
-            new_rest = rename("user", rest)
-        elif type_ in HOST_TYPES and profile.hosts == "pseudonymize":
-            new_rest = rename("host", rest)
-        elif type_ == "source" and profile.sources == "pseudonymize":
-            new_rest = rename("source", rest)
-        elif profile.users == "pseudonymize" and "/@" in rest:  # private knowledge object
-            app, _, tail = rest.partition("/@")
-            owner, _, name = tail.partition("/")
-            new_rest = f"{app}/@{rename('user', owner)}/{name}"
-        if new_rest != rest:
-            id_map[old_id] = f"{instance}:{type_}:{new_rest}"
+        new_id(e["id"])
 
     for e in entities:
         props = e.get("properties") or {}
@@ -359,23 +443,37 @@ def redact_bundle(
         if e["id"] in id_map:
             e["id"] = id_map[e["id"]]
 
+    for inst in bundle.get("instances", []):
+        if profile.urls == "drop":
+            inst.pop("webUrl", None)
+        props = inst.get("properties") or {}
+        if profile.hosts == "pseudonymize" and props.get("serverName"):
+            props["serverName"] = rename("host", str(props["serverName"]))
+
     for edge in bundle["edges"]:
         edge["from"] = id_map.get(edge["from"], edge["from"])
         edge["to"] = id_map.get(edge["to"], edge["to"])
+
+    # Objects named outside the entities, whether the catalog has them or not (removed
+    # ones): the same ids and names as the objects themselves.
+    def rename_listed(items: list[dict[str, Any]]) -> None:
+        for r in items:
+            if r["id"] not in redacted_ids:
+                r["id"] = new_id(r["id"])
+                r["name"] = _renamed(r["type"], r["name"], profile, rename)
+
     if ch := bundle.get("changes"):
         # Before/after values can hold anything redaction rewrites elsewhere (names,
         # hosts, URLs, addresses): a redacted catalog lists what changed, not how.
         ch.pop("details", None)
         for k in ("added", "modified"):
-            ch[k] = [id_map.get(i, i) for i in ch[k]]
-        for r in ch["removed"]:
-            r["id"] = id_map.get(r["id"], r["id"])
-            r["name"] = _renamed(r["type"], r["name"], profile, rename)
+            ch[k] = [new_id(i) for i in ch[k]]
+        rename_listed(ch["removed"])
     # Earlier builds' changes hold ids and values from before redaction: left out.
     bundle.pop("changeHistory", None)
-    for r in bundle.get("resolvedFindings", []):
-        r["id"] = id_map.get(r["id"], r["id"])
-        r["name"] = _renamed(r["type"], r["name"], profile, rename)
+    rename_listed(bundle.get("resolvedFindings", []))
+    for product in bundle.get("dataProducts", []):
+        product["assets"] = [new_id(a) for a in product.get("assets", [])]
 
     def remap_ids(value: Any) -> Any:
         """Ids embedded in derived data (governance, annotations sources stay as-is)."""
@@ -391,18 +489,23 @@ def redact_bundle(
         if "governance" in e:
             e["governance"] = remap_ids(e["governance"])
 
-    for inst in bundle.get("instances", []):
-        if profile.urls == "drop":
-            inst.pop("webUrl", None)
-        props = inst.get("properties") or {}
-        if profile.hosts == "pseudonymize" and props.get("serverName"):
-            props["serverName"] = rename("host", str(props["serverName"]))
+    # What the build reported (errors, unresolved names) can name users, hosts and
+    # sources: each gets its pseudonym there too.
+    renamed = {value: name for (_, value), name in sorted(pseudo.map.items())}
+    for r in bundle.get("ingestionReport", []):
+        if r.get("message"):
+            r["message"] = _renamed_in_text(r["message"], renamed)
 
     if profile.ips == "mask":
         bundle["entities"] = _mask_ips(bundle["entities"])
         if "resolvedFindings" in bundle:
             bundle["resolvedFindings"] = _mask_ips(bundle["resolvedFindings"])
+        if ch:
+            ch["removed"] = _mask_ips(ch["removed"])
         bundle["instances"] = _mask_ips(bundle["instances"])
+        for r in bundle.get("ingestionReport", []):
+            if r.get("message"):
+                r["message"] = _mask_ips(r["message"])
 
     # Kept only so `merge` can link instances; they hold raw names, and a redacted bundle
     # cannot be merged anyway.

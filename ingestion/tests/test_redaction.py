@@ -1,9 +1,11 @@
 import json
+import re
+import shutil
 from pathlib import Path
 
 import pytest
 
-from delvecat_ingest.bundle import load_bundle, validate
+from delvecat_ingest.bundle import load_bundle, validate, write_bundle
 from delvecat_ingest.cli import main
 from delvecat_ingest.redaction import load_profile, redact_bundle
 
@@ -125,6 +127,196 @@ def test_profile_file_and_cli(plain, tmp_path, monkeypatch):
         == 2
     )
     assert main(["redact", str(plain), "--out", str(out)]) == 2
+
+
+def _small_bundle(gone: bool) -> dict:
+    """A catalog with a user, a host, a source and a private object; ``gone``: those of
+    another build (bob, 10.9.8.7, an old source, carol's search) are no longer in it, and
+    only its changes, findings, data products and report name them."""
+
+    def ent(id_, type_, name, **extra):
+        return {"id": id_, "type": type_, "name": name, "instance": "acme", **extra}
+
+    def private(owner, name):
+        id_ = f"acme:savedSearch:search/@{owner}/{name}"
+        return ent(id_, "savedSearch", name, app="search", owner=owner)
+
+    others = [
+        ent("acme:user:bob", "user", "bob"),
+        ent("acme:host:10.9.8.7", "host", "10.9.8.7"),
+        ent("acme:source:/var/log/old.log", "source", "/var/log/old.log"),
+        private("carol", "Old"),
+    ]
+    entities = [
+        ent("acme:user:alice", "user", "alice"),
+        ent("acme:host:web01", "host", "web01"),
+        ent("acme:source:/var/log/app.log", "source", "/var/log/app.log"),
+        private("alice", "Mine"),
+        ent("acme:index:main", "index", "main"),
+        *([] if gone else others),
+    ]
+    bundle = {
+        "generatedAt": "2026-11-02T00:00:00Z",
+        "instances": [{"id": "acme", "name": "acme", "kind": "splunkEnterprise"}],
+        "entities": entities,
+        "edges": [{"from": "acme:user:alice", "to": "acme:index:main", "type": "reads"}],
+        "ingestionReport": [
+            {
+                "connector": "splunk.usage",
+                "status": "failed",
+                "message": "search for bob on web01 (10.1.2.3) failed: acme:user:bob, "
+                "acme:savedSearch:search/@carol/Old, /var/log/old.log",
+            }
+        ],
+    }
+    if gone:
+        removed = [{"id": e["id"], "type": e["type"], "name": e["name"]} for e in others]
+        finding = {"check": "x", "status": "warning", "message": "from 10.1.2.3", "how": "removed"}
+        bundle["changes"] = {
+            "previousGeneratedAt": "2026-11-01T00:00:00Z",
+            "added": ["acme:user:alice"],
+            "removed": removed,
+            "modified": ["acme:savedSearch:search/@alice/Mine", "acme:host:web01"],
+        }
+        bundle["resolvedFindings"] = [{**r, **finding} for r in removed]
+        bundle["dataProducts"] = [
+            {"name": "People", "assets": [e["id"] for e in [*entities, *others]]}
+        ]
+        target = {"type": "host", "name": "web01"}
+        bundle["references"] = [{"known": "acme:user:alice", "edgeType": "reads", "target": target}]
+    return bundle
+
+
+def test_ids_are_pseudonymised_the_same_way_wherever_they_appear():
+    raw = ["alice", "bob", "carol", "web01", "10.9.8.7", "10.1.2.3", "app.log", "old.log"]
+    b = _small_bundle(gone=True)
+    redact_bundle(b, load_profile("public"), salt="s")
+    text = json.dumps(b)
+    assert [s for s in raw if s in text] == []
+    # The objects that are gone get the ids they had when they were there.
+    then = _small_bundle(gone=False)
+    redact_bundle(then, load_profile("public"), salt="s")
+    ids = {e["id"] for e in then["entities"]}
+    names = {e["id"]: e["name"] for e in then["entities"]}
+    assert {r["id"] for r in b["changes"]["removed"]} <= ids
+    assert all(r["name"] == names[r["id"]] for r in b["changes"]["removed"])
+    assert {r["id"] for r in b["resolvedFindings"]} <= ids
+    assert set(b["dataProducts"][0]["assets"]) == ids
+    current = {e["id"] for e in b["entities"]}
+    assert {*b["changes"]["added"], *b["changes"]["modified"]} <= current
+    assert "acme:index:main" in current and "references" not in b
+    message = b["ingestionReport"][0]["message"]
+    assert "<ip>" in message and "acme:savedSearch:search/@user-" in message
+
+
+# A name in the text, not part of the hex digits of a pseudonym.
+HEXLESS = r"(?<![0-9a-f]){}(?![0-9a-f])"
+
+
+def _build(out, *extra, fixtures=RECORDED, instance="acme"):
+    args = ["build", "--fixtures", str(fixtures), "--instance", instance, "--out", str(out)]
+    return main([*args, *extra])
+
+
+def test_a_public_catalog_compared_with_an_earlier_one_names_nobody(tmp_path, monkeypatch):
+    monkeypatch.setenv("DELVECAT_REDACT_SALT", "pepper")
+    products = tmp_path / "annotations"
+    products.mkdir()
+    (products / "products.yaml").write_text(
+        "dataProducts:\n"
+        "  - name: Hosts and people\n"
+        "    assets:\n"
+        "      - id: acme:host:127.0.0.1\n"
+        "      - id: acme:host:dc01\n"
+        "      - id: acme:user:jlee\n"
+        "      - id: acme:savedSearch:acme_secops/@jlee/Windows - Failed Logons by User\n"
+    )
+    first = tmp_path / "first.json"
+    assert _build(first, "--generated-at", "2026-11-01T00:00:00+00:00") == 0
+    earlier = load_bundle(first)
+    finding = {"check": "x", "status": "warning", "message": "seen from 10.1.2.3"}
+    for id_, type_, name, extra in [
+        ("acme:user:gone_user", "user", "gone_user", {}),
+        ("acme:host:gone-host-01", "host", "gone-host-01", {}),
+        ("acme:host:10.9.8.7", "host", "10.9.8.7", {}),
+        ("acme:source:/var/log/gone_source.log", "source", "/var/log/gone_source.log", {}),
+        ("acme:savedSearch:search/@gone_owner/Old", "savedSearch", "Old", {"app": "search"}),
+    ]:
+        health = {"status": "warning", "checks": [dict(finding)]}
+        earlier["entities"].append(
+            {"id": id_, "type": type_, "name": name, "instance": "acme", **extra, "health": health}
+        )
+    write_bundle(earlier, first)
+
+    out = tmp_path / "public.json"
+    public = ["--redact-profile", "public", "--annotations", str(products)]
+    assert _build(out, "--previous", str(first), *public) == 0
+    text = out.read_text()
+    raw = ["gone_user", "gone-host", "gone_source", "gone_owner", "jlee", "dc01"]
+    raw += ["10.9.8.7", "127.0.0.1", "10.1.2.3"]
+    # (not inside a pseudonym's hex digits: "dc01" can be part of one)
+    assert [s for s in raw if re.search(HEXLESS.format(re.escape(s)), text)] == []
+    b = load_bundle(out)
+    ids = {e["id"] for e in b["entities"]}
+    assert len(b["dataProducts"][0]["assets"]) == 4 and set(b["dataProducts"][0]["assets"]) <= ids
+    assert len(b["changes"]["removed"]) == 5 and len(b["resolvedFindings"]) == 5
+    assert {r["id"] for r in b["resolvedFindings"]} == {r["id"] for r in b["changes"]["removed"]}
+
+
+NO_CHANGES = {"added": [], "removed": [], "modified": []}
+
+
+def test_versions_carry_over_from_one_public_build_to_the_next(tmp_path, monkeypatch):
+    monkeypatch.setenv("DELVECAT_REDACT_SALT", "pepper")
+    public = ["--redact-profile", "public"]
+    first, second = tmp_path / "first", tmp_path / "second.json"
+    assert _build(first, *public, "--shard", "--generated-at", "2026-11-01T00:00:00+00:00") == 0
+    assert _build(second, *public, "--previous", str(first), "--generated-at", "2026-11-02") == 0
+    b1, b2 = load_bundle(first), load_bundle(second)
+    assert b2["changes"] == {"previousGeneratedAt": "2026-11-01T00:00:00Z", **NO_CHANGES}
+    versions = {e["id"]: (e["version"], e["firstSeenAt"]) for e in b1["entities"]}
+    assert {e["id"]: (e["version"], e["firstSeenAt"]) for e in b2["entities"]} == versions
+    assert b2["healthHistory"][0]["at"] == "2026-11-01T00:00:00Z"
+
+    # A user who left is listed as removed under the pseudonym the catalog knew.
+    fixtures = tmp_path / "fixtures"
+    shutil.copytree(RECORDED, fixtures)
+    users = fixtures / "services" / "authentication" / "users.json"
+    listed = json.loads(users.read_text())
+    listed["entry"] = [u for u in listed["entry"] if u["name"] != "mpatel"]
+    users.write_text(json.dumps(listed))
+    third = tmp_path / "third.json"
+    assert _build(third, *public, "--previous", str(second), fixtures=fixtures) == 0
+    b3 = load_bundle(third)
+    gone = sorted({e["id"] for e in b2["entities"]} - {e["id"] for e in b3["entities"]})
+    assert len(gone) == 1 and gone[0].startswith("acme:user:user-")
+    assert [r["id"] for r in b3["changes"]["removed"]] == gone
+    assert b3["changes"]["added"] == []
+    known = {e["id"] for e in b3["entities"]} | set(gone)
+    assert {r["id"] for r in b3.get("resolvedFindings", [])} <= known
+
+
+def test_versions_carry_over_from_one_public_merge_to_the_next(tmp_path, monkeypatch):
+    monkeypatch.setenv("DELVECAT_REDACT_SALT", "pepper")
+    parts = []
+    for instance in ("sh", "idx"):
+        parts.append(str(tmp_path / f"{instance}.json"))
+        assert _build(parts[-1], instance=instance) == 0
+    first, second, third = (tmp_path / f"{n}.json" for n in ("first", "second", "third"))
+    merge = ["merge", *parts, "--redact-profile", "public"]
+    assert main([*merge, "--out", str(first), "--generated-at", "2026-11-01"]) == 0
+    after_first = ["--previous", str(first), "--generated-at", "2026-11-02"]
+    assert main([*merge, *after_first, "--out", str(second)]) == 0
+    assert main([*merge, "--previous", str(second), "--out", str(third)]) == 0
+    b1, b2, b3 = load_bundle(first), load_bundle(second), load_bundle(third)
+    # (A merge with a previous catalog works content hashes out again, a first one does
+    # not: redacted or not, an object or two count as modified once.)
+    assert b2["changes"]["added"] == b2["changes"]["removed"] == []
+    assert b3["changes"] == {"previousGeneratedAt": "2026-11-02T00:00:00Z", **NO_CHANGES}
+    first_seen = {e["id"]: e["firstSeenAt"] for e in b1["entities"]}
+    assert {e["id"]: e["firstSeenAt"] for e in b3["entities"]} == first_seen
+    versions = {e["id"]: e["version"] for e in b2["entities"]}
+    assert {e["id"]: e["version"] for e in b3["entities"]} == versions
 
 
 def test_pseudonyms_never_collide_and_stay_short_when_they_can(monkeypatch):

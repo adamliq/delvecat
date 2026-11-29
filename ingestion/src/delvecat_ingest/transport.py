@@ -217,7 +217,7 @@ class HttpTransport:
         search_timeout: float | None = None,
         poll: float = 0.5,
     ):
-        token = clean_token(token)
+        token = clean_token(token or "")
         if not token:
             raise ValueError("No token was given.")
         # None or 0: searches run as one blocking request with no limit (oneshot).

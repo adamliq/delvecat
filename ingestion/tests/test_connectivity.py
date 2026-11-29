@@ -163,8 +163,9 @@ def test_requests_get_the_token_without_the_whitespace_around_it(monkeypatch):
     ]
 
 
-def _rest_handler(monkeypatch):
-    """The app's REST handler, loaded with a stand-in for Splunk's own module."""
+def _rest_handler(monkeypatch, name="delvecat_connectivity"):
+    """One of the app's REST handlers, loaded with a stand-in for Splunk's own module;
+    the caller is an admin."""
     import importlib.util
     import sys
     import types
@@ -176,16 +177,46 @@ def _rest_handler(monkeypatch):
 
     application = types.ModuleType("splunk.persistconn.application")
     application.PersistentServerConnectionApplication = App
-    for name in ("splunk", "splunk.persistconn"):
-        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    for module_name in ("splunk", "splunk.persistconn"):
+        monkeypatch.setitem(sys.modules, module_name, types.ModuleType(module_name))
     monkeypatch.setitem(sys.modules, "splunk.persistconn.application", application)
-    monkeypatch.setattr(sys, "path", list(sys.path))  # the handler adds its lib folder
-    path = Path(__file__).parents[2] / "splunk-app/delvecat/bin/delvecat_connectivity.py"
-    spec = importlib.util.spec_from_file_location("delvecat_connectivity_handler", path)
+    monkeypatch.setattr(sys, "path", list(sys.path))  # the handlers add their folders
+    path = Path(__file__).parents[2] / "splunk-app" / "delvecat" / "bin" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, name, module)  # gone again after the test
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "_roles", lambda uri, key: {"admin"})
     return module
+
+
+def test_the_transfer_handler_never_answers_with_the_token(monkeypatch):
+    import httpx
+
+    from delvecat_ingest.transport import EndpointNotFound, HttpTransport
+
+    _rest_handler(monkeypatch)  # the transfer handler imports it
+    handler = _rest_handler(monkeypatch, "delvecat_transfer")
+
+    class Local:  # this stack, with no build running
+        def get(self, path, params=None):
+            raise EndpointNotFound(path)
+
+    def refuse(req):
+        # What the HTTP library says of a header it will not send: the value, quoted.
+        raise httpx.LocalProtocolError(f"Illegal header value {req.headers['authorization']!r}")
+
+    def remote(*args, **kwargs):
+        return HttpTransport(*args, **kwargs, backoff=0, http_transport=httpx.MockTransport(refuse))
+
+    monkeypatch.setattr(handler, "_local", lambda uri, key: Local())
+    monkeypatch.setattr(handler, "HttpTransport", remote)
+    for token, status in ((SECRET + "\r\n", 502), (SECRET[:24] + "\n" + SECRET[24:], 400)):
+        body = {"source": "stack", "url": "https://sh2.example.com:8089", "token": token}
+        request = json.dumps({"method": "POST", "payload": json.dumps(body)})
+        reply = handler.TransferHandler(None, None).handle(request)
+        assert reply["status"] == status
+        assert SECRET[:24] not in reply["payload"] and SECRET[24:] not in reply["payload"]
 
 
 def test_the_rest_handler_answers_without_error_details(monkeypatch):

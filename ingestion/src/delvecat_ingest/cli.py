@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,7 @@ from .merge import MergeError, merge_bundles
 from .model import ExtractResult, merge_facts
 from .parser_assist import parser_assist
 from .redact import clean_token
-from .redaction import load_profile, redact_bundle
+from .redaction import Profile, load_profile, match_previous, redact_bundle
 from .transport import FixtureTransport, HttpTransport, RecordingTransport, Transport
 
 
@@ -37,7 +38,7 @@ def _token(env: str) -> str | None:
     """The token in ``env`` without the whitespace around it; None (after saying why,
     never showing it) when there is none or it cannot be a token."""
     try:
-        token = clean_token(os.environ.get(env) or "", f"The token in {env}")
+        token = clean_token(os.environ.get(env) or "", f"the token in {env}")
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return None
@@ -237,6 +238,7 @@ def _build(args: argparse.Namespace) -> int:
             previous = load_bundle(prev_path)
         else:
             print(f"note: previous bundle {prev_path} not found; starting fresh", file=sys.stderr)
+    previous, redacted_ids = _comparable(previous, result.entities, args)
 
     generated_at = parse_iso(args.generated_at) if args.generated_at else None
     bundle = assemble(instances, result, generated_at, previous)
@@ -245,7 +247,7 @@ def _build(args: argparse.Namespace) -> int:
 
     if not args.annotations:
         apply_governance(bundle)  # access facts are useful even without classifications
-    if (code := _redact_into(bundle, args)) is not None:
+    if (code := _redact_into(bundle, args, redacted_ids)) is not None:
         return code
     problems = validate(bundle)
     if problems:
@@ -293,18 +295,48 @@ def _annotate_into(bundle: dict[str, Any], args: argparse.Namespace) -> int | No
     return None
 
 
-def _redact_into(bundle: dict[str, Any], args: argparse.Namespace) -> int | None:
+def _profile(args: argparse.Namespace) -> Profile | None:
+    """The redaction profile asked for, if any (ValueError if it is invalid)."""
     if not (args.redact_profile or args.redact_profile_file):
         return None
+    return load_profile(
+        args.redact_profile,
+        Path(args.redact_profile_file) if args.redact_profile_file else None,
+    )
+
+
+def _comparable(
+    previous: dict[str, Any] | None, entities: list[dict[str, Any]], args: argparse.Namespace
+) -> tuple[dict[str, Any] | None, set[str]]:
+    """The previous catalog ready to compare the new build with, and the ids in it that
+    are pseudonyms already. A catalog redacted with the profile asked for names objects
+    by their pseudonyms, which come out the same with the same DELVECAT_REDACT_SALT: its
+    objects are matched with those of the build by the ids they will get, so versions
+    and first-seen dates carry over (see redaction.match_previous)."""
     try:
-        profile = load_profile(
-            args.redact_profile,
-            Path(args.redact_profile_file) if args.redact_profile_file else None,
-        )
+        profile = _profile(args)
+    except ValueError:
+        return previous, set()  # said when redacting
+    if previous is None or profile is None:
+        return previous, set()
+    if (previous.get("redaction") or {}).get("profile") != profile.name:
+        return previous, set()
+    salt = os.environ.get("DELVECAT_REDACT_SALT") or ""
+    # Without a salt the pseudonyms are new: nothing matches, but nothing is renamed twice.
+    return match_previous(previous, entities if salt else [], profile, salt)
+
+
+def _redact_into(
+    bundle: dict[str, Any], args: argparse.Namespace, redacted_ids: Collection[str] = ()
+) -> int | None:
+    try:
+        profile = _profile(args)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    counts = redact_bundle(bundle, profile)
+    if profile is None:
+        return None
+    counts = redact_bundle(bundle, profile, redacted_ids=redacted_ids)
     if not bundle["redaction"]["stablePseudonyms"] and profile.users == "pseudonymize":
         print(
             "note: DELVECAT_REDACT_SALT is not set, so pseudonyms change on every build",
@@ -338,6 +370,8 @@ def _merge(args: argparse.Namespace) -> int:
             if args.previous and Path(args.previous).exists()
             else None
         )
+        entities = [e for _, b in inputs for e in b.get("entities", [])]
+        previous, redacted_ids = _comparable(previous, entities, args)
         generated_at = parse_iso(args.generated_at) if args.generated_at else None
         bundle = merge_bundles(inputs, generated_at, previous)
     except (MergeError, FileNotFoundError, ValueError) as exc:
@@ -345,7 +379,7 @@ def _merge(args: argparse.Namespace) -> int:
         return 2
     if args.annotations and (code := _annotate_into(bundle, args)) is not None:
         return code
-    if (code := _redact_into(bundle, args)) is not None:
+    if (code := _redact_into(bundle, args, redacted_ids)) is not None:
         return code
     problems = validate(bundle)
     if problems:
