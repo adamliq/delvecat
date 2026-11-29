@@ -172,7 +172,10 @@ export interface BuildOptions {
 }
 
 export interface BuildStatus {
-  state: "running" | "done" | "failed";
+  /** "importing", "publishing": an import, a removal or a publish from outside holds the
+   * status while it writes the catalog (builds wait); ``last`` is the build it replaced. */
+  state: "running" | "done" | "failed" | "importing" | "publishing";
+  last?: BuildStatus;
   sid: string;
   user: string;
   startedAt: string;
@@ -381,6 +384,18 @@ export async function buildJobState(sid: string, fetchFn: Fetch = defaultFetch):
 /** How long a "running" status may go without an update before the build command takes the
  * build for dead and lets another one start (its STALE_SECONDS). */
 export const STALE_BUILD_MS = 15 * 60 * 1000;
+
+/** The import, removal or publish from outside that holds the status now, if any: one with
+ * no news for 15 minutes is taken for dead (as builds and imports do: they take over). */
+export function heldBy(s: BuildStatus | null, now: number = Date.now()): BuildStatus | null {
+  if (!s || (s.state !== "importing" && s.state !== "publishing")) return null;
+  return now - (Date.parse(s.updatedAt || s.startedAt) || 0) > STALE_BUILD_MS ? null : s;
+}
+
+/** The build to show as the last one: under an import or publish holding the status, the
+ * build it replaced. */
+export const lastBuild = (s: BuildStatus | null): BuildStatus | null =>
+  s && (s.state === "importing" || s.state === "publishing") ? (s.last ?? null) : s;
 
 /**
  * A "running" status as the Build page shows it, given the state of its search: failed when

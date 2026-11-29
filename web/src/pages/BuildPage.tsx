@@ -20,6 +20,8 @@ import {
   type BuildStatus,
   cancelBuild,
   canBuild,
+  heldBy,
+  lastBuild,
   readBuildStatus,
   settleRunning,
   startBuild,
@@ -120,14 +122,26 @@ export function BuildPage() {
   }, [bundle, firstStatus]);
 
   const running = status?.state === "running";
+  // An import, a removal or a publish from outside writing the catalog: builds wait.
+  const held = heldBy(status);
+  const shown = lastBuild(status);
   useEffect(() => {
-    if (!running && !watching) return;
+    if (!running && !watching && !held) return;
     const t = setInterval(() => void refresh().catch(() => undefined), POLL_MS);
     return () => clearInterval(t);
-  }, [running, watching, refresh]);
+  }, [running, watching, held, refresh]);
 
   // Show the new catalog as soon as a build finishes: one started here, or one that was
   // running when the page was opened (by someone else, or before the page was reopened).
+  // ... and when an import or publish from outside has finished writing it.
+  const wasHeld = useRef(false);
+  useEffect(() => {
+    if (held) wasHeld.current = true;
+    else if (wasHeld.current) {
+      wasHeld.current = false;
+      void reload();
+    }
+  }, [held, reload]);
   useEffect(() => {
     if (status?.state === "running") reloadedFor.current ??= "";
     if (status?.state === "done" && !status.dryRun && reloadedFor.current !== status.sid) {
@@ -162,10 +176,10 @@ export function BuildPage() {
   // Field discovery is optional; leaving anything else out makes a partial catalog.
   const partial = DEFAULT_PARTS.some((id) => !opts.parts.includes(id));
   // The stacks imported from elsewhere: a build keeps them and replaces the rest.
-  const builds = opts.instance.trim() || status?.instance;
+  const builds = opts.instance.trim() || shown?.instance;
   const others = (bundle?.instances ?? []).filter((i) => i.imported && i.id !== builds);
-  const skipped = (status?.problems ?? []).filter((p) => p.status === "skipped");
-  const failed = (status?.problems ?? []).filter((p) => p.status !== "skipped");
+  const skipped = (shown?.problems ?? []).filter((p) => p.status === "skipped");
+  const failed = (shown?.problems ?? []).filter((p) => p.status !== "skipped");
 
   return (
     <div className="stack">
@@ -195,7 +209,7 @@ export function BuildPage() {
         )}
         {allowed && (
           <div className="actions">
-            <button type="button" className="btn btn-primary" onClick={() => void start(false)} disabled={busy || running || opts.parts.length === 0 || invalid}>
+            <button type="button" className="btn btn-primary" onClick={() => void start(false)} disabled={busy || running || !!held || opts.parts.length === 0 || invalid}>
               {running ? "Building…" : busy ? "Starting…" : "Build now"}
             </button>
             {running && status && (
@@ -354,7 +368,7 @@ export function BuildPage() {
             </p>
           )}
           <div className="actions">
-            <button type="button" className="btn" onClick={() => void start(false)} disabled={busy || running || opts.parts.length === 0 || invalid}>
+            <button type="button" className="btn" onClick={() => void start(false)} disabled={busy || running || !!held || opts.parts.length === 0 || invalid}>
               {running ? "Building…" : busy ? "Starting…" : "Build with these options"}
             </button>
           </div>
@@ -365,29 +379,38 @@ export function BuildPage() {
 
       {error && <p className="error">{error}</p>}
 
-      {status && (
+      {held && (
+        <section className="card" aria-live="polite">
+          <h2>{held.state === "importing" ? "Import in progress" : "Publishing in progress"}</h2>
+          <p>
+            <strong>{held.step}</strong> · started by {held.user} {seconds(held.startedAt)} ago. Builds wait
+            until it has finished.
+          </p>
+        </section>
+      )}
+      {shown && (
         <section className="card" aria-live="polite">
           <h2>
             {running
               ? "Building"
-              : status.state === "done"
+              : shown.state === "done"
                 ? "Last build"
-                : status.reason === "smaller"
+                : shown.reason === "smaller"
                   ? "Last build was not published"
                   : "Last build failed"}
           </h2>
           {running && (
             <p>
-              <strong>{status.step}</strong> · started by {status.user} {seconds(status.startedAt)} ago
+              <strong>{shown.step}</strong> · started by {shown.user} {seconds(shown.startedAt)} ago
             </p>
           )}
-          {status.state === "done" && (
+          {shown.state === "done" && (
             <>
               <p>
-                {status.dryRun ? "Dry run: " : ""}
-                {status.entities?.toLocaleString()} objects and {status.edges?.toLocaleString()} relationships
-                from <code>{status.instance}</code>, built by {status.user} on {when(status.finishedAt)} in{" "}
-                {seconds(status.startedAt, status.finishedAt)}. <Link to="/">Open the catalog</Link>
+                {shown.dryRun ? "Dry run: " : ""}
+                {shown.entities?.toLocaleString()} objects and {shown.edges?.toLocaleString()} relationships
+                from <code>{shown.instance}</code>, built by {shown.user} on {when(shown.finishedAt)} in{" "}
+                {seconds(shown.startedAt, shown.finishedAt)}. <Link to="/">Open the catalog</Link>
               </p>
               {failed.length > 0 && (
                 <>
@@ -404,7 +427,7 @@ export function BuildPage() {
               {skipped.length > 0 && (
                 <details>
                   <summary className="muted">
-                    {skipped.length} skipped (products not installed, or not visible to {status.user})
+                    {skipped.length} skipped (products not installed, or not visible to {shown.user})
                   </summary>
                   <ul>
                     {skipped.map((p) => (
@@ -417,27 +440,27 @@ export function BuildPage() {
               )}
             </>
           )}
-          {status.state === "failed" && status.reason === "smaller" && (
+          {shown.state === "failed" && shown.reason === "smaller" && (
             <div className="notice">
               <p>
-                <strong>Not published.</strong> This build found {status.entities?.toLocaleString()} objects (not counting fields); the
-                current catalog has {status.previousEntities?.toLocaleString()}.{" "}
-                {status.partial
+                <strong>Not published.</strong> This build found {shown.entities?.toLocaleString()} objects (not counting fields); the
+                current catalog has {shown.previousEntities?.toLocaleString()}.{" "}
+                {shown.partial
                   ? "Only some parts were selected, so the new catalog holds only what they read; publishing it would hide the rest from everyone."
-                  : `${status.user} probably sees less of this Splunk than whoever built the current one, so publishing would hide objects from everyone.`}
+                  : `${shown.user} probably sees less of this Splunk than whoever built the current one, so publishing would hide objects from everyone.`}
               </p>
-              <p>{status.partial ? "Select all parts, or replace the catalog anyway." : "Build as an admin, or replace the catalog anyway."}</p>
+              <p>{shown.partial ? "Select all parts, or replace the catalog anyway." : "Build as an admin, or replace the catalog anyway."}</p>
               {allowed && (
-                <button type="button" className="btn" onClick={() => void start(true)} disabled={busy || running}>
+                <button type="button" className="btn" onClick={() => void start(true)} disabled={busy || running || !!held}>
                   Build and replace anyway
                 </button>
               )}
             </div>
           )}
-          {status.state === "failed" && status.reason !== "smaller" && (
+          {shown.state === "failed" && shown.reason !== "smaller" && (
             <p className="error">
-              {status.message} (started by {status.user} on {when(status.startedAt)}, search{" "}
-              <code>{status.sid}</code>)
+              {shown.message} (started by {shown.user} on {when(shown.startedAt)}, search{" "}
+              <code>{shown.sid}</code>)
             </p>
           )}
         </section>

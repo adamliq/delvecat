@@ -4,6 +4,8 @@ import {
   ALL_PARTS,
   buildInstance,
   buildJobState,
+  heldBy,
+  lastBuild,
   buildSearch,
   DEFAULT_PARTS,
   formKey,
@@ -113,5 +115,27 @@ describe("following a build's search", () => {
     const stale = settleRunning(running, "hidden", at("2026-11-29T10:05:00Z") + STALE_BUILD_MS + 1000);
     expect(stale.state).toBe("failed");
     expect(running.state).toBe("running"); // not changed in place
+  });
+});
+
+describe("an import or a publish holding the build status", () => {
+  const last: BuildStatus = { state: "done", sid: "b1", user: "admin", startedAt: "2026-11-29T10:00:00Z", updatedAt: "2026-11-29T10:05:00Z", step: "done" };
+  const importing: BuildStatus = {
+    state: "importing", sid: "importing-1", user: "alice", step: "publishing the imported catalog",
+    startedAt: "2026-11-29T11:00:00Z", updatedAt: "2026-11-29T11:01:00Z", last,
+  };
+
+  it("names what holds it, and shows the last build under it", () => {
+    const now = Date.parse("2026-11-29T11:02:00Z");
+    expect(heldBy(importing, now)).toBe(importing);
+    expect(lastBuild(importing)).toBe(last);
+    expect(heldBy(last, now)).toBeNull();
+    expect(lastBuild(last)).toBe(last);
+    expect(lastBuild({ ...importing, last: undefined })).toBeNull();
+  });
+
+  it("takes one with no news for 15 minutes for dead, as builds do", () => {
+    expect(heldBy(importing, Date.parse("2026-11-29T11:17:00Z"))).toBeNull();
+    expect(heldBy({ ...importing, state: "publishing" }, Date.parse("2026-11-29T11:10:00Z"))?.state).toBe("publishing");
   });
 });
