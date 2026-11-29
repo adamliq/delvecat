@@ -424,7 +424,19 @@
             "index": {"type": "string", "description": "Imported from this index (a catalog another stack sent): builds with importindex refresh it from there."},
             "host": {"type": "string", "description": "The host that sent it (index imports): refreshes take copies from this host only."},
             "generation": {"type": "string", "description": "Which sent copy was imported (index imports)."},
-            "sentAt": {"type": "string", "format": "date-time", "description": "When that copy was sent (index imports)."}
+            "sentAt": {"type": "string", "format": "date-time", "description": "When that copy was sent (index imports)."},
+            "defines": {
+              "description": "What the imported catalog defined for the whole catalog, by name: taking this instance out takes out what no instance left brought and no object left uses.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "glossary": {"type": "array", "items": {"type": "string"}},
+                "classifications": {"type": "array", "items": {"type": "string"}},
+                "structuredProperties": {"type": "array", "items": {"type": "string"}},
+                "domains": {"type": "array", "items": {"type": "string"}},
+                "dataProducts": {"type": "array", "items": {"type": "string"}}
+              }
+            }
           }
         },
         "roles": {

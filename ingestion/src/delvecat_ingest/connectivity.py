@@ -36,7 +36,14 @@ class Target:
         self.host, self.port = host, port
 
     def __str__(self) -> str:
-        return f"{self.host}:{self.port}"
+        # An IPv6 address in brackets, as in a URL: fd00::5 port 8089 is [fd00::5]:8089.
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return f"{host}:{self.port}"
+
+    @property
+    def url(self) -> str:
+        """The base URL of its REST API."""
+        return f"https://{self}"
 
 
 def parse_target(url: str) -> Target:

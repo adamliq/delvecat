@@ -24,6 +24,9 @@ from typing import Any
 from .health import SEVERITY
 
 DS_TYPES = ("serverClass", "deploymentApp")
+# What linking tiers writes on objects' properties: worked out again by every merge.
+TIER_PROPERTIES = frozenset({"deploymentServerInstance", "receivedFrom", "movedTo"})
+_TIER_TYPES = ("deploymentClient", "deploymentApp")
 
 
 def _set_health(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
@@ -44,7 +47,20 @@ def _tier(inst: str, upstream: dict[str, str], seen: frozenset = frozenset()) ->
 def link_deployment_tiers(
     entities: list[dict[str, Any]], instances: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """Annotate tiers in place; returns the new upstream app → downstream app edges."""
+    """Annotate tiers in place; returns the new upstream app → downstream app edges.
+    What an earlier merge marked is cleared first: tiers are worked out from what the
+    instances have now (a downstream server taken out is no longer linked)."""
+    for e in entities:
+        p = e.get("properties")
+        if e["type"] in _TIER_TYPES and p and not TIER_PROPERTIES.isdisjoint(p):
+            e["properties"] = {k: v for k, v in p.items() if k not in TIER_PROPERTIES}
+    for inst in instances:
+        conf = (inst.get("properties") or {}).get("deploymentClient")
+        if isinstance(conf, dict) and "upstreamInstance" in conf:
+            inst["properties"] = {
+                **inst["properties"],
+                "deploymentClient": {k: v for k, v in conf.items() if k != "upstreamInstance"},
+            }
     ds_ids = {e["instance"] for e in entities if e["type"] in DS_TYPES}
     if not ds_ids:
         return []

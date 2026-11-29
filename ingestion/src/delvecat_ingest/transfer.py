@@ -20,10 +20,12 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from .bundle import expand_bundle, supported_version
+from .bundle import apply_versions, change_history, expand_bundle, supported_version
 from .compat import UTC
+from .governance import apply_governance
 from .merge import MergeError, fold, merge_bundles, unfold
 from .publish import Claim, PublishError, Unreadable, publish_bundle, read_published
+from .quality import apply_quality
 
 MAX_UNCOMPRESSED = 1_500_000_000  # a catalog this big would not load in a browser anyway
 
@@ -81,10 +83,97 @@ def _source(ref: dict[str, Any], instance_of: dict[str, Any]) -> str:
     return str(instance_of.get(known) or known.split(":", 1)[0])
 
 
+# What a catalog defines for the whole catalog, and what names each item.
+_DEFINITIONS = (
+    ("glossary", "term"),
+    ("classifications", "name"),
+    ("structuredProperties", "id"),
+    ("domains", "name"),
+    ("dataProducts", "name"),
+)
+
+
+def _named(key: str, name: Any) -> str:
+    return str(name).lower() if key == "glossary" else str(name)  # terms match without case
+
+
+def defined_by(bundle: dict[str, Any]) -> dict[str, list[str]]:
+    """The glossary terms, classifications, structured properties, domains and data
+    products a catalog defines (recorded on its instances when it is imported)."""
+    out = {}
+    for key, field in _DEFINITIONS:
+        items = bundle.get(key) or []
+        names = sorted({str(x[field]) for x in items if isinstance(x, dict) and x.get(field)})
+        if names:
+            out[key] = names
+    return out
+
+
+def _in_use(bundle: dict[str, Any]) -> dict[str, set[str]]:
+    """The definitions the objects of ``bundle`` use (by their annotations)."""
+    used: dict[str, set[str]] = {key: set() for key, _ in _DEFINITIONS}
+    for e in bundle["entities"]:
+        ann = e.get("annotations") or {}
+        used["glossary"].update(_named("glossary", t) for t in ann.get("glossaryTerms") or [])
+        for key in ("classifications", "stopsClassifications"):
+            used["classifications"].update(map(str, ann.get(key) or []))
+        used["structuredProperties"].update(map(str, ann.get("properties") or {}))
+        used["dataProducts"].update(map(str, ann.get("dataProducts") or []))
+        if ann.get("domain"):
+            used["domains"].add(str(ann["domain"]))
+    return used
+
+
+def _drop_definitions(out: dict[str, Any], drop: dict[str, set[str]], gone: set[str]) -> None:
+    """Take out of ``out`` the definitions that only the instances taken out brought
+    (``drop``), unless an object left uses them, and the data products' assets among the
+    objects ``gone``: a product left with none goes too, one with assets left stays (they
+    came from a stack left)."""
+    used = _in_use(out)
+    if out.get("dataProducts"):
+        products = []
+        for p in out["dataProducts"]:
+            assets = [a for a in p.get("assets") or [] if a not in gone]
+            name = str(p.get("name"))
+            if len(assets) < len(p.get("assets") or []):
+                p = {**p, "assets": assets}
+                if not assets:
+                    continue
+            elif not assets and name in drop.get("dataProducts", set()) - used["dataProducts"]:
+                continue
+            products.append(p)
+        out["dataProducts"] = products
+    products = out.get("dataProducts") or []
+    used["domains"].update(str(p["domain"]) for p in products if p.get("domain"))
+    for key, field in _DEFINITIONS:
+        if key == "dataProducts" or not out.get(key) or not drop.get(key):
+            continue
+
+        def keeps(x: dict[str, Any], key: str = key, field: str = field) -> bool:
+            names = [x.get(field), *(x.get("synonyms") or [])]
+            return _named(key, x.get(field)) not in drop[key] or any(
+                _named(key, n) in used[key] for n in names
+            )
+
+        while True:  # a domain left keeps its parent
+            kept = [x for x in out[key] if keeps(x)]
+            parents = {str(x["parent"]) for x in kept if key == "domains" and x.get("parent")}
+            if parents <= used[key]:
+                break
+            used[key] |= parents
+        out[key] = kept
+    for key, _ in _DEFINITIONS:
+        if key in out and not out[key]:
+            out.pop(key)
+
+
 def without_instances(bundle: dict[str, Any], ids: set[str]) -> dict[str, Any]:
     """The bundle less the objects, relationships, reports and open references of these
     instances. Indexes folded across instances (see merge) are unfolded first, so that the
-    instances left get back what they had on their own, then folded again among them."""
+    instances left get back what they had on their own, then folded again among them.
+    Of imported instances, what they alone defined for the whole catalog (glossary terms,
+    domains, data products, ...) goes too, unless an object left uses it, and so do the
+    data products' assets among their objects."""
     base = unfold(bundle)
     instance_of = {e["id"]: e.get("instance") for e in base["entities"]}
     gone = {i for i, inst in instance_of.items() if inst in ids}
@@ -100,6 +189,19 @@ def without_instances(bundle: dict[str, Any], ids: set[str]) -> dict[str, Any]:
     if "references" in base:
         out["references"] = [r for r in base["references"] if _source(r, instance_of) not in ids]
     out.pop("mergedFrom", None)
+    imported = {
+        i["id"]: i["imported"] for i in base["instances"] if i["id"] in ids and i.get("imported")
+    }
+    if imported:
+        drop: dict[str, set[str]] = {}
+        for note in imported.values():
+            for key, names in (note.get("defines") or {}).items():
+                drop.setdefault(key, set()).update(_named(key, n) for n in names)
+        for inst in out["instances"]:  # also brought by a stack left
+            for key, names in ((inst.get("imported") or {}).get("defines") or {}).items():
+                drop.get(key, set()).difference_update(_named(key, n) for n in names)
+        objects = {i for i, inst in instance_of.items() if inst in imported}
+        _drop_definitions(out, drop, objects)
     return fold(out)
 
 
@@ -254,9 +356,12 @@ def import_catalog(
 def mark_imported(
     bundle: dict[str, Any], source: str, user: str, marker: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Mark the instances as imported, so a build on this stack keeps them (and only them)."""
+    """Mark the instances as imported, so a build on this stack keeps them (and only them),
+    with what the catalog defines for the whole catalog (taken out with them)."""
     at = datetime.now(UTC).isoformat(timespec="seconds")
     note = {"from": source[:200], "at": at, "by": user, **(marker or {})}
+    if defines := defined_by(bundle):
+        note["defines"] = defines
     return {**bundle, "instances": [{**i, "imported": note} for i in bundle["instances"]]}
 
 
@@ -291,15 +396,36 @@ def imported_instances(bundle: dict[str, Any] | None, own: set[str]) -> set[str]
     }
 
 
+def after_removal(
+    rest: dict[str, Any], current: dict[str, Any], now: datetime | None = None
+) -> dict[str, Any]:
+    """``rest`` (``current`` without some instances) as it is published: compared with
+    ``current`` (versions go on, the objects taken out are listed as removed, the history
+    of changes goes on), its governance and quality worked out again without them."""
+    ts = (now or datetime.now(UTC)).astimezone(UTC).replace(microsecond=0)
+    generated = ts.isoformat().replace("+00:00", "Z")
+    # Copies: the objects left are those of ``current``, which must stay as they were.
+    out = {**rest, "entities": [dict(e) for e in rest["entities"]], "generatedAt": generated}
+    out.pop("changeHistory", None)
+    out["changes"] = apply_versions(out["entities"], generated, current)
+    if history := change_history(current):
+        out["changeHistory"] = history
+    apply_governance(out)
+    apply_quality(out)
+    return out
+
+
 def remove_instance(
     local: Any,
     instance_id: str,
     user: str,
     app: str = "delvecat",
     collection: str = "delvecat_catalog",
+    now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Publish this stack's catalog without an imported instance. Refused (Busy) while a
-    build or an import holds the catalog."""
+    """Publish this stack's catalog without an imported instance: its objects listed as
+    removed in the changes, governance worked out again without them. Refused (Busy)
+    while a build or an import holds the catalog."""
     step = f"removing {instance_id} from the catalog"
     with Claim(local, user, step, app=app, collection=collection) as held:
         current = _read_here(local, app, collection, "Nothing was removed.")
@@ -316,6 +442,7 @@ def remove_instance(
         rest = without_instances(current, {instance_id})
         if not rest["instances"]:
             raise TransferError("That is the only instance in the catalog: nothing would be left.")
+        rest = after_removal(rest, current, now)
         pointer = publish_bundle(
             rest, local, app, collection,
             extra={"publishedBy": user, "removedInstance": instance_id}, log=lambda _m: None,

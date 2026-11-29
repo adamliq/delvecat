@@ -43,6 +43,12 @@ STATUS = "build"  # the status document: who builds, imports or publishes now (o
 # A status not updated for this long belongs to a build or import that died, unless the
 # build's search is reported running (that is never taken over).
 STALE_SECONDS = 15 * 60
+# A build writes its status at least once a minute. Its search not found while it wrote
+# this recently is not taken for gone: the job may not be visible from here (on another
+# search head cluster member, say) though it runs.
+GONE_GRACE_SECONDS = 2 * 60
+# What a build taken for ended says when the status is given back to it.
+ENDED_MESSAGE = "The build's search ended before it finished (cancelled?)."
 # A generation started this recently may still be being written by another publish.
 GRACE_SECONDS = 60 * 60
 READ_ATTEMPTS = 3  # a catalog replaced while it is read is read again, the new one
@@ -192,15 +198,15 @@ def read_status(
 
 
 def job_state(transport: Any, sid: Any) -> str:
-    """Whether a build's search job still runs: "running", "ended" (done, failed, cancelled
-    or gone) or "unknown" (it could not be told)."""
+    """Whether a build's search job still runs: "running", "ended" (done, failed or
+    cancelled), "gone" (no such job here) or "unknown" (it could not be told)."""
     if not sid:
         return "ended"
     try:
         job = transport.get(f"/services/search/jobs/{quote(str(sid), safe='')}")
         content = job["entry"][0]["content"]
     except EndpointNotFound:
-        return "ended"
+        return "gone"
     except Exception:  # noqa: BLE001 - cannot tell
         return "unknown"
     if content.get("dispatchState") in ("DONE", "FAILED", "FINALIZING") or content.get("isFailed"):
@@ -225,14 +231,21 @@ def holder(
     """Who holds the catalog by the app's status document, in words for a refusal (with what
     to do), or None when nobody does. A build holds it while its search runs: a search
     reported running is never taken over, however long since its status was updated; one
-    that cannot be checked counts for 15 minutes after its last update. An import, or a
-    publish from outside, holds it until 15 minutes after its last update (it died then)."""
+    that cannot be checked counts for 15 minutes after its last update, and one whose
+    search is not found for two minutes (it may run where it cannot be seen from here). An
+    import, or a publish from outside, holds it until 15 minutes after its last update (it
+    died then)."""
     if not status:
         return None
     state, user = status.get("state"), status.get("user") or "someone"
     if state == "running":
         alive = job_state(transport, status.get("sid"))
-        if alive == "running" or (alive == "unknown" and status_age(status, now) < STALE_SECONDS):
+        age = status_age(status, now)
+        if (
+            alive == "running"
+            or (alive == "unknown" and age < STALE_SECONDS)
+            or (alive == "gone" and age < GONE_GRACE_SECONDS)
+        ):
             return (
                 f"a build started by {user} is still running (search {status.get('sid')}); "
                 "wait for it or cancel that search"
@@ -283,7 +296,12 @@ class Claim:
         # The status to put back: the last build's (an import that died kept it too).
         last = (current or {}).get("last") if (current or {}).get("state") in CLAIMS else current
         if last:
-            self.doc["last"] = {k: v for k, v in last.items() if k == "_key" or k[:1] != "_"}
+            last = {k: v for k, v in last.items() if k == "_key" or k[:1] != "_"}
+            if last.get("state") == "running":
+                # A build taken for ended: given back as failed, never as running, which
+                # would let it go on (and publish over this) if it were still alive.
+                last.update(state="failed", reason="error", message=ENDED_MESSAGE)
+            self.doc["last"] = last
         self.doc["startedAt"] = _stamp()
         self._save()
         self.held = True

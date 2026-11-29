@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 
 from delvecat_ingest.bundle import assemble
 from delvecat_ingest.connectors import deployment_server
 from delvecat_ingest.merge import merge_bundles
+from delvecat_ingest.model import ExtractResult
 from delvecat_ingest.transport import EndpointNotFound
 
 NOW = datetime(2026, 11, 25, 20, 20, tzinfo=timezone.utc)
@@ -202,6 +204,24 @@ def test_moved_forwarder_is_not_reported_as_silent():
     assert old["properties"]["movedTo"] == "emea"
     assert not any(c["check"] == "phoneHome" for c in (old.get("health") or {}).get("checks", []))
     assert "movedTo" not in ents[f"emea:deploymentClient:{FW_GUID}"]["properties"]
+
+
+def test_tiers_are_worked_out_again_by_every_merge():
+    from delvecat_ingest.transfer import without_instances
+
+    top = _build(TIER1, "top")
+    merged = merge_bundles([("t1", top), ("t2", _build(TIER2, "emea"))], NOW)
+    before = json.dumps(merged, sort_keys=True)
+    alone = without_instances(merged, {"emea"})
+    other = {**assemble([{"id": "sh", "name": "sh", "kind": "splunkEnterprise"}],
+                        ExtractResult(), NOW), "entities": []}  # fmt: skip
+    again = merge_bundles([("top", alone), ("other", other)], NOW)
+    assert json.dumps(merged, sort_keys=True) == before  # the merged catalog is left alone
+    ents = _by_id(again)
+    # The downstream server emea is gone: no longer linked to it, nor fw01 moved to it.
+    assert "deploymentServerInstance" not in ents["top:deploymentClient:ds-emea"]["properties"]
+    assert "movedTo" not in ents["top:deploymentClient:fw01"]["properties"]
+    assert "upstreamInstance" not in json.dumps(again["instances"])
 
 
 def test_upstream_alone_still_explains_the_failed_install():

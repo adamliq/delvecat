@@ -14,6 +14,11 @@ def test_address_rules():
     t = parse_target("sh.example.com")
     assert (t.host, t.port) == ("sh.example.com", 8089)
     assert str(parse_target("https://sh.example.com:9089/")) == "sh.example.com:9089"
+    assert parse_target("sh.example.com").url == "https://sh.example.com:8089"
+    # An IPv6 address keeps its brackets in the URL (without them it is no URL at all).
+    v6 = parse_target("https://[fd00::5]:9089")
+    assert (v6.host, v6.port, str(v6)) == ("fd00::5", 9089, "[fd00::5]:9089")
+    assert parse_target("[fd00::5]").url == "https://[fd00::5]:8089"
     for bad, why in [
         ("http://sh:8089", "https"),
         ("https://user:pw@sh:8089", "credentials"),

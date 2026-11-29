@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from delvecat_ingest.compat import UTC
@@ -269,6 +270,30 @@ def test_an_import_taking_over_stops_the_build_before_it_publishes(app, monkeypa
     assert "current" not in kv.docs and kv.docs["build"]["sid"] == "importing-2"
 
 
+def test_a_build_taken_for_ended_is_not_given_its_turn_back(app, monkeypatch, es):
+    """An import that took a build for ended (its search not found) gives the status back
+    marked failed: the build, alive after all, stops instead of publishing over it."""
+    mod, kv = app("delvecatbuild"), FakeKV()
+    real = mod.build_here
+    publish_bundle(es, transport(kv), log=lambda _m: None)
+
+    def import_meanwhile(*args, **kwargs):
+        bundle = real(*args, **kwargs)
+        sid = kv.docs["build"]["sid"]
+        kv.docs["build"]["updatedAt"] = ago(5)  # not heard from for a while, search not found
+        import_catalog(transport(kv), es, "replace", "bob", "file es.json.gz")
+        given_back = kv.docs["build"]
+        assert (given_back["sid"], given_back["state"]) == (sid, "failed")
+        assert "ended before it finished" in given_back["message"]
+        return bundle
+
+    monkeypatch.setattr(mod, "build_here", import_meanwhile)
+    with pytest.raises(mod.Superseded):
+        build(mod, Stack(kv), monkeypatch)
+    assert [i["id"] for i in read_back(kv)["instances"]] == ["es"]  # the import stays
+    assert kv.docs["build"]["state"] == "failed"
+
+
 def test_the_status_is_kept_fresh_during_a_long_part(app, monkeypatch):
     mod, kv = app("delvecatbuild"), FakeKV()
     monkeypatch.setattr(mod, "HEARTBEAT_SECONDS", 0.05)
@@ -350,6 +375,28 @@ def _post(handler, body):
     return reply["status"], json.loads(reply["payload"])
 
 
+def test_transfer_reads_another_stack_at_an_ipv6_address(app, monkeypatch, es):
+    mod, kv = app("delvecat_transfer"), FakeKV()
+    monkeypatch.setattr(mod, "_roles", lambda *_a: {"delvecat_publisher"})
+    monkeypatch.setattr(mod, "_local", lambda *_a: transport(kv))
+    other = FakeKV()
+    publish_bundle(es, transport(other), log=lambda _m: None)
+    seen = []
+
+    def remote(base, *_a, **_k):
+        seen.append(base)
+        httpx.URL(base)  # a valid URL
+        return transport(other)
+
+    monkeypatch.setattr(mod, "HttpTransport", remote)
+    handler = mod.TransferHandler(None, None)
+    body = {"source": "stack", "url": "https://[fd00::5]:8089", "token": "t", "mode": "replace"}
+    status, reply = _post(handler, body)
+    assert status == 200, reply
+    assert seen == ["https://[fd00::5]:8089"] and reply["source"] == "stack [fd00::5]:8089"
+    assert [i["id"] for i in read_back(kv)["instances"]] == ["es"]
+
+
 def test_transfer_waits_for_a_live_build_only(app, monkeypatch, es):
     mod, kv = app("delvecat_transfer"), FakeKV()
     monkeypatch.setattr(mod, "_roles", lambda *_a: {"delvecat_publisher"})
@@ -373,7 +420,8 @@ def test_transfer_waits_for_a_live_build_only(app, monkeypatch, es):
     del kv.jobs["s-live"]
     status, body = _post(handler, {"action": "remove", "instance": "es"})
     assert status == 400 and "built here, not imported" in body["error"]
-    assert kv.docs["build"]["sid"] == "s-live"  # the status it found, given back
+    # The status it found, given back as failed: the build taken for ended cannot go on.
+    assert (kv.docs["build"]["sid"], kv.docs["build"]["state"]) == ("s-live", "failed")
     # Another import holds the catalog: 409, not a failure.
     save_doc(
         transport(kv),

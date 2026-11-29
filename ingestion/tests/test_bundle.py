@@ -69,6 +69,14 @@ def test_content_hash_ignores_observed_measurements():
     assert content_hash(changed) != content_hash(idx("web"))
 
 
+def test_content_hash_ignores_what_merges_work_out_again():
+    plain = idx("web")
+    derived = idx("web")
+    derived["governance"] = {"access": {"roles": ["hub:role:admin"], "users": []}}
+    derived["properties"]["movedTo"] = "emea"
+    assert content_hash(derived) == content_hash(plain)
+
+
 def test_versioning_across_runs():
     first = [idx("web"), idx("fw")]
     assert apply_versions(first, "2026-01-01T00:00:00Z", None) is None

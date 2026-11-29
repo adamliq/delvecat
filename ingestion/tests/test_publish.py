@@ -233,7 +233,8 @@ def test_status_doc_survives_and_catalog_reads_back(bundle_file):
     save_doc(t, {"_key": "build", "state": "running"})
     publish(bundle_file, t, part_chars=1000, log=lambda _: None)
     publish_bundle(dict(BUNDLE, generatedAt="x"), t, part_chars=700, log=lambda _: None)
-    assert kv.docs["build"]["state"] == "running"
+    # Kept, as failed: a build with no search to check was taken for ended.
+    assert kv.docs["build"]["state"] == "failed"
     assert read_published(t)["generatedAt"] == "x"
     assert read_published(transport(FakeKV())) is None
 
@@ -360,7 +361,9 @@ def test_who_holds_the_catalog():
     assert "still running (search live)" in holder(t, _status("running", "live", 120))
     # A build whose search ended (cancelled, killed) or is gone holds nothing.
     assert holder(t, _status("running", "done", 1)) is None
-    assert holder(t, _status("running", "gone", 1)) is None
+    assert holder(t, _status("running", "gone", 3)) is None
+    # Not found while it wrote its status a moment ago: it may run where it is not seen.
+    assert holder(t, _status("running", "gone", 1)) is not None
     # One that cannot be checked: for 15 minutes after its last word.
     assert holder(t, _status("running", "unsure", 5)) is not None
     assert holder(t, _status("running", "unsure", 20)) is None
@@ -374,7 +377,7 @@ def test_a_publish_from_outside_takes_its_turn(bundle_file):
     kv = FakeKV()
     t = transport(kv)
     kv.jobs = {"live": "RUNNING"}
-    last_build = _status("running", "live", 1, step="splunk.fields")
+    last_build = _status("running", "live", 3, step="splunk.fields")
     save_doc(t, last_build)
     with pytest.raises(Busy, match="a build started by alice is still running"):
         publish(bundle_file, t, log=lambda _: None)
@@ -386,7 +389,8 @@ def test_a_publish_from_outside_takes_its_turn(bundle_file):
     kv.on_write = None
     assert read_back(kv) == BUNDLE
     assert any(s.get("state") == "publishing" for s in seen)  # held while it wrote
-    assert kv.docs["build"]["sid"] == "live"  # and the last build's status given back
+    # The last build's status given back, as failed: taken for ended, it cannot go on.
+    assert (kv.docs["build"]["sid"], kv.docs["build"]["state"]) == ("live", "failed")
 
 
 def test_a_claim_taken_over_publishes_nothing():

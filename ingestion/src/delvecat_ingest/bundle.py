@@ -26,8 +26,10 @@ from .link import link_hosts
 from .model import GLOBAL_TYPES, ExtractResult, Ref, Target
 from .resolve import Resolver
 from .risk import risk_table
+from .tiers import TIER_PROPERTIES
 
-# Bookkeeping and human annotations never count as a change to the Splunk object.
+# Bookkeeping and human annotations never count as a change to the Splunk object, nor
+# what is derived from them or from other objects once versioned.
 CHURN_TYPES = frozenset({"adhocSearch"})
 _VERSION_FIELDS = (
     "version",
@@ -38,10 +40,17 @@ _VERSION_FIELDS = (
     "usage",
     "health",
     "quality",
+    # Worked out from annotations and access after the objects are versioned, again by
+    # every merge (a stack imported or refreshed): it is not what the object is.
+    "governance",
     # Compared between stacks; versions follow what the catalog stores (the first build
     # with fingerprints would otherwise count every object as modified).
     "fingerprint",
 )
+
+
+# Measurements, and the tiers a merge links deployment servers in (``tiers``).
+_DERIVED_PROPERTIES = frozenset({"observed", *TIER_PROPERTIES})
 
 
 def find_schema(start: Path | None = None, name: str = "catalog.schema.json") -> Path:
@@ -139,7 +148,9 @@ def content_hash(entity: dict[str, Any]) -> str:
     """Hash of what an entity *is*, ignoring run-to-run measurements and bookkeeping."""
     core = {k: v for k, v in entity.items() if k not in (*_VERSION_FIELDS, "updatedAt")}
     if isinstance(core.get("properties"), dict):
-        core["properties"] = {k: v for k, v in core["properties"].items() if k != "observed"}
+        core["properties"] = {
+            k: v for k, v in core["properties"].items() if k not in _DERIVED_PROPERTIES
+        }
     raw = json.dumps(core, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
@@ -167,7 +178,7 @@ def property_diff(old: dict[str, Any], new: dict[str, Any]) -> list[dict[str, An
     def flat(e: dict[str, Any]) -> dict[str, Any]:
         out = {k: v for k, v in e.items() if k not in skip}
         for k, v in (e.get("properties") or {}).items():
-            if k != "observed":
+            if k not in _DERIVED_PROPERTIES:
                 out[f"properties.{k}"] = v
         return out
 
@@ -210,7 +221,9 @@ def apply_versions(
         else:
             e["firstSeenAt"] = old.get("firstSeenAt", generated_at)
             e["version"] = old.get("version", 1)
-            if (old.get("contentHash") or content_hash(old)) != h:
+            # The stored hash, else (a catalog from an earlier release, which hashed more)
+            # the previous object hashed as it is hashed now.
+            if old.get("contentHash") != h and content_hash(old) != h:
                 e["version"] += 1
                 modified.append(e["id"])
         e["contentHash"] = h

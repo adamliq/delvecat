@@ -400,10 +400,13 @@ class DelveCatBuild(GeneratingCommand):
     def _save_own(transport, status):
         """Write the status, unless a newer build (or an import) has claimed it: a cancelled
         search keeps running for a few seconds and must not overwrite the one that replaced
-        it."""
-        sid = (read_status(transport, APP, COLLECTION) or {}).get("sid")
+        it. Nor one an import took for ended: it gives the status back marked failed."""
+        current = read_status(transport, APP, COLLECTION) or {}
+        sid = current.get("sid")
         if sid not in (None, status["sid"]):
             raise Superseded(f"build {status['sid']} was replaced by {sid}; stopping")
+        if sid is not None and current.get("state") != "running":
+            raise Superseded(f"build {status['sid']} was taken for ended meanwhile; stopping")
         save_doc(transport, status, APP, COLLECTION)
 
 

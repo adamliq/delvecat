@@ -133,7 +133,7 @@ class TransferHandler(PersistentServerConnectionApplication):
             elif source == "stack":
                 target = parse_target(str(body.get("url") or ""))
                 remote = HttpTransport(
-                    f"https://{target.host}:{target.port}",
+                    target.url,
                     str(body.get("token") or ""),
                     verify=body.get("verify", True) is not False,
                     trust_env=False,

@@ -101,6 +101,21 @@ def _before_fold(target: dict[str, Any]) -> dict[str, Any]:
     return saved
 
 
+def _own(e: dict[str, Any]) -> dict[str, Any]:
+    """A copy of an object for the merge to change (versions, governance, tiers, broken
+    references cleared, unused flags): the bundles merged are often the very catalog the
+    result is compared with (``previous``), whose objects must stay as they were."""
+    out = dict(e)
+    for k in ("properties", "usage"):
+        if isinstance(out.get(k), dict):
+            out[k] = dict(out[k])
+    if isinstance(out.get("lineage"), dict):
+        out["lineage"] = {
+            k: list(v) if isinstance(v, list) else v for k, v in out["lineage"].items()
+        }
+    return out
+
+
 def _key(edge: dict[str, Any]) -> tuple[str, str, str]:
     return edge["from"], edge["to"], edge["type"]
 
@@ -264,7 +279,7 @@ def merge_bundles(
             if e["id"] in seen_ids:
                 raise MergeError(f"entity {e['id']} appears in more than one bundle")
             seen_ids.add(e["id"])
-            entities.append(e)
+            entities.append(_own(e))
         for edge in b["edges"]:
             if _key(edge) not in edge_keys:
                 edge_keys.add(_key(edge))

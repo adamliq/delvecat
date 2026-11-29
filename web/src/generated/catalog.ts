@@ -287,6 +287,16 @@ export interface Instance {
      * When that copy was sent (index imports).
      */
     sentAt?: string;
+    /**
+     * What the imported catalog defined for the whole catalog, by name: taking this instance out takes out what no instance left brought and no object left uses.
+     */
+    defines?: {
+      glossary?: string[];
+      classifications?: string[];
+      structuredProperties?: string[];
+      domains?: string[];
+      dataProducts?: string[];
+    };
   };
   roles?: string[];
   /**

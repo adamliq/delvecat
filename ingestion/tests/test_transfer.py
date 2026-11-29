@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from delvecat_ingest.connectors.splunk import EXTRACTORS
+from delvecat_ingest.governance import apply_governance
 from delvecat_ingest.inapp import build_here
 from delvecat_ingest.publish import Busy, publish_bundle, save_doc
 from delvecat_ingest.transfer import (
@@ -171,6 +172,64 @@ def test_remove_an_imported_stack(adhoc, es):
         remove_instance(transport(kv), "nope", "bob")
 
 
+def test_removing_a_stack_takes_out_what_came_with_it(adhoc, es):
+    hub = classified(adhoc)
+    other = copy.deepcopy(es)
+    other["glossary"] = [{"term": "Storefront"}, {"term": "Shared"}]
+    other["domains"] = [
+        {"name": "Security"},
+        {"name": "Parent"},
+        {"name": "Child", "parent": "Parent"},
+    ]
+    es_ids = [e["id"] for e in other["entities"][:3]]
+    hub_ids = [e["id"] for e in hub["entities"][:2]]
+    other["dataProducts"] = [
+        {"name": "ES alerts", "assets": es_ids},
+        {"name": "Both", "assets": [*es_ids, *hub_ids]},
+    ]
+    # An object of this stack uses the domain Child (its parent goes with it), and a term.
+    hub["entities"][0].setdefault("annotations", {}).update(
+        domain="Child", glossaryTerms=["shared"]
+    )
+    kv = FakeKV()
+    publish_bundle(hub, transport(kv), log=lambda _m: None)
+    import_catalog(transport(kv), other, "combine", "alice", "file es.json.gz")
+    both = read_back(kv)
+    assert both["instances"][1]["imported"]["defines"]["glossary"] == ["Shared", "Storefront"]
+    assert any(r.startswith("es:") for r in roles_with_access(both))
+    remove_instance(transport(kv), "es", "bob", now=T2)
+    back = read_back(kv)
+    ids = {e["id"] for e in back["entities"]}
+    # Governance no longer lists the stack's roles or users.
+    for e in back["entities"]:
+        access = (e.get("governance") or {}).get("access") or {}
+        assert set(access.get("roles", []) + access.get("users", [])) <= ids, e["id"]
+    # The removal is a change like any other, and the import's changes go to the history.
+    changes = back["changes"]
+    assert changes["added"] == [] and changes["modified"] == []
+    assert {r["id"] for r in changes["removed"]} == {
+        e["id"] for e in other["entities"] if e["type"] != "adhocSearch"
+    }
+    assert back["generatedAt"] == stamp(T2)
+    assert back["changeHistory"][0]["generatedAt"] == both["generatedAt"]
+    assert all(e["version"] == 1 for e in back["entities"])
+    # What only that stack defined goes, unless an object left uses it.
+    assert [t["term"] for t in back["glossary"]] == ["Shared"]
+    assert sorted(d["name"] for d in back["domains"]) == ["Child", "Parent"]
+    assert back["dataProducts"] == [{"name": "Both", "assets": sorted(hub_ids)}]
+    # A build after keeps none of it.
+    again = build(json.loads(json.dumps(back)), instance="adhoc", at=T3)
+    assert "glossary" not in again and "dataProducts" not in again
+
+
+def test_importing_a_stack_again_takes_its_new_definitions(adhoc, es):
+    older = {**es, "glossary": [{"term": "Old"}], "domains": [{"name": "Gone"}]}
+    both, _ = combine(adhoc, mark_imported(older, "file es.json.gz", "alice"))
+    newer = {**es, "glossary": [{"term": "New"}]}
+    again, _ = combine(both, mark_imported(newer, "file es.json.gz", "alice"))
+    assert [t["term"] for t in again["glossary"]] == ["New"] and "domains" not in again
+
+
 # --- a build on a stack with imported stacks: what carries over ---------------------------
 
 T0, T1, T2, T3 = (datetime(2026, 11, d, 3, 0, tzinfo=timezone.utc) for d in (1, 2, 3, 4))
@@ -246,6 +305,80 @@ def test_an_import_keeps_the_history(adhoc, es):
     result, _ = combine(first, mark_imported(es, "file es.json.gz", "alice"))
     assert result["changeHistory"][0]["generatedAt"] == adhoc["generatedAt"]
     assert result["changeHistory"][1] == {"x": 1}
+
+
+def classified(bundle):
+    """A stack built with annotations classifying its indexes (as a CLI build does)."""
+    out = copy.deepcopy(bundle)
+    for e in out["entities"]:
+        if e["type"] == "index":
+            e["annotations"] = {"classifications": ["PII"]}
+    out["classifications"] = [{"name": "PII", "sensitive": True}]
+    apply_governance(out)
+    return json.loads(json.dumps(out))
+
+
+def roles_with_access(catalog, ids=None):
+    return {
+        r
+        for e in catalog["entities"]
+        if ids is None or e["id"] in ids
+        for r in ((e.get("governance") or {}).get("access") or {}).get("roles", [])
+    }
+
+
+def test_a_classified_imported_stack_is_not_modified_by_builds_here(es):
+    hub = json.loads(json.dumps(build(None)))
+    catalog, _ = combine(hub, mark_imported(classified(es), "file es.json.gz", "alice"), now=T1)
+    catalog = json.loads(json.dumps(catalog))
+    governed = {
+        e["id"] for e in catalog["entities"] if e["instance"] == "es" and e.get("governance")
+    }
+    # Its access now includes this stack's roles too (worked out by the merge).
+    assert "hub:role:admin" in roles_with_access(catalog, governed)
+    for at in (T2, T3):
+        catalog = json.loads(json.dumps(build(catalog, at=at)))
+        changes = catalog["changes"]
+        assert (changes["added"], changes["removed"], changes["modified"]) == ([], [], [])
+        assert all(e["version"] == 1 for e in catalog["entities"])
+    assert governed <= {e["id"] for e in catalog["entities"] if e.get("governance")}
+
+
+def test_daily_refreshes_of_imported_stacks_leave_a_classified_one_unchanged(es):
+    from delvecat_ingest.exchange import export_rows, fetch, offers
+    from delvecat_ingest.exchange import refresh as refresh_from
+
+    from .test_exchange import FakeIndex
+
+    days = [datetime(2026, 11, d, 3, 0, tzinfo=timezone.utc) for d in range(1, 8)]
+    idx = build_here(FixtureTransport(FIXTURE), "idx", "Indexers", generated_at=days[0])
+    index = FakeIndex()
+    index.send(export_rows(idx, now=days[0]), "idx-host")
+    hub = json.loads(json.dumps(build(None)))
+    catalog, _ = combine(hub, mark_imported(classified(es), "file es.json.gz", "alice"), now=T1)
+    offer = offers(index)[0]
+    marker = {"index": "delvecat_exchange", "host": "idx-host"}
+    marker.update(generation=offer["generation"], sentAt=offer["sentAt"])
+    copy_ = fetch(index, "delvecat_exchange", offer)
+    catalog, _ = combine(catalog, mark_imported(copy_, "index", "alice", marker), now=days[2])
+    catalog = json.loads(json.dumps(catalog))
+    versions = {e["id"]: e["version"] for e in catalog["entities"]}
+    for day in days[3:]:
+        index.send(export_rows(idx, now=day), "idx-host")  # the same stack, a new copy daily
+        bundle = build_here(
+            FixtureTransport(FIXTURE), "hub", "hub", previous=catalog, generated_at=day
+        )
+        kept, _ = imports_kept(catalog, bundle)
+
+        def refresh(k):
+            return refresh_from(index, k, "delvecat_exchange", "sched", "hub")
+
+        catalog, reports = rebuild(catalog, bundle, kept, refresh, now=day)
+        assert any(r.get("status") == "ok" for r in reports)
+        catalog = json.loads(json.dumps(catalog))
+        modified = catalog["changes"]["modified"]
+        assert modified == [], modified
+    assert {e["id"]: e["version"] for e in catalog["entities"]} == versions
 
 
 def test_a_build_drops_the_references_of_the_build_it_replaces(es):
@@ -397,7 +530,8 @@ def test_imports_and_removals_wait_for_a_build(adhoc, es):
     remove_instance(transport(kv), "es", "bob")
     kv.on_write = None
     assert "importing" in seen  # held while it wrote
-    assert kv.docs["build"]["sid"] == "live"  # the status it found, given back
+    # The status it found, given back as failed: the build taken for ended cannot go on.
+    assert (kv.docs["build"]["sid"], kv.docs["build"]["state"]) == ("live", "failed")
     assert {i["id"] for i in read_back(kv)["instances"]} == {"adhoc"}
 
 
