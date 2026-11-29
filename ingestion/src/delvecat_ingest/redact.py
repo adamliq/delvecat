@@ -18,9 +18,9 @@ SENSITIVE_KEY = re.compile(
 # scheme://user:password@host → scheme://host
 URL_CREDENTIALS = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+(?::[^/\s@]*)?@")
 
-# A URL in a value, and the query parameters that carry a credential or who someone is
-# (?api_key=...&username=...): those are left out, the rest of the URL kept.
-URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s\"'<>]+")
+# A web URL in a value, and the query parameters that carry a credential or who someone is
+# (?api_key=...&username=...): those are left out, the rest of the URL kept as written.
+URL = re.compile(r"(?i)\b(?:https?|ftps?|wss?)://[^\s\"'<>]+")
 SECRET_PARAM = re.compile(
     r"(?i)^(?:key|sig|signature|auth|authorization|pwd|pass|session(?:id)?|"
     r"user(?:name)?|login|e-?mail|mail|"
@@ -40,19 +40,24 @@ def redact(value: Any) -> Any:
     if isinstance(value, list):
         return [redact(v) for v in value]
     if isinstance(value, str) and "://" in value:
-        return URL.sub(lambda m: _clean_url(m.group(0)), value)
+        if "@" in value:
+            value = URL_CREDENTIALS.sub(r"\1", value)
+        return URL.sub(lambda m: _clean_query(m.group(0)), value)
     return value
 
 
-def _clean_url(url: str) -> str:
-    """``url`` without credentials before its host or in its query string."""
-    if "@" in url:
-        url = URL_CREDENTIALS.sub(r"\1", url)
-    base, mark, rest = url.partition("?")
-    if not mark:
+def _clean_query(url: str) -> str:
+    """``url`` without the query parameters that carry a credential, exactly as written
+    otherwise. A regular expression that matches URLs (a field extraction's) is no URL:
+    left alone."""
+    if "\\" in url or "(?" in url:
         return url
+    base, mark, rest = url.partition("?")
     query, hash_, fragment = rest.partition("#")
-    kept = [p for p in query.split("&") if p and not SECRET_PARAM.match(p.split("=", 1)[0])]
+    params = [p for p in query.split("&") if p]
+    kept = [p for p in params if not SECRET_PARAM.match(p.split("=", 1)[0])]
+    if not mark or len(kept) == len(params):
+        return url
     return base + (f"?{'&'.join(kept)}" if kept else "") + hash_ + fragment
 
 

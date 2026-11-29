@@ -45,3 +45,16 @@ def test_redact_drops_credentials_in_url_query_strings():
     assert redact("https://x.example/?monkey=1&author=me&keyword=k") == (
         "https://x.example/?monkey=1&author=me&keyword=k"
     )
+
+
+def test_redact_leaves_regular_expressions_and_plain_urls_as_they_are():
+    # Field extractions and transforms match URLs: their text is not a URL to clean.
+    regexes = [
+        r'(?<url>\w++://(?<domain>[a-zA-Z0-9\-.:]++)(?:/[^\s"]*)?)',
+        r"https?://(?<host>[^/]+)(?<path>/[^?\s]*)\??(?<qs>\S*)",
+        r"https://api\.example\.com/\?token=(?<tok>\w+)",
+    ]
+    assert redact({"REGEX": regexes}) == {"REGEX": regexes}
+    # A URL with nothing to leave out keeps its exact text.
+    assert redact("https://x.example/a?b=1;c=2&&d") == "https://x.example/a?b=1;c=2&&d"
+    assert redact("see https://x.example/? for more") == "see https://x.example/? for more"
