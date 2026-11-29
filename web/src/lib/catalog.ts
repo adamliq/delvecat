@@ -54,6 +54,44 @@ export function expandBundle(b: CatalogBundle): CatalogBundle {
   return s;
 }
 
+const contentKeys = new WeakMap<CatalogBundle, string>();
+
+/** What a loaded catalog's content is: the published copy (generation and hash) in Splunk,
+ * a fingerprint of the files read otherwise; undefined for a catalog not loaded that way.
+ * A catalog annotated and published again keeps its build time and size, not this. */
+export const contentKey = (b: CatalogBundle): string | undefined => contentKeys.get(b);
+
+export function withContentKey<T extends CatalogBundle>(b: T, key: string | undefined): T {
+  if (key) contentKeys.set(b, key);
+  return b;
+}
+
+/** A quick fingerprint of bytes (not a cryptographic hash), every byte counting: four at a
+ * time, so a large catalog file takes a fraction of a second. */
+export function fingerprint(bytes: Uint8Array): string {
+  if (bytes.byteOffset % 4) bytes = bytes.slice(); // words are read from a 4-byte boundary
+  let a = 0x9747b28c ^ bytes.length;
+  let b = 0x811c9dc5;
+  const mix = (w: number) => {
+    let k = Math.imul(w, 0xcc9e2d51);
+    k = Math.imul((k << 15) | (k >>> 17), 0x1b873593);
+    a ^= k;
+    a = (Math.imul((a << 13) | (a >>> 19), 5) + 0xe6546b64) | 0;
+    b = Math.imul(b ^ w, 0x85ebca6b);
+    b = (b << 13) | (b >>> 19);
+  };
+  const words = bytes.length >>> 2;
+  const view = new Uint32Array(bytes.buffer, bytes.byteOffset, words);
+  for (let i = 0; i < words; i++) mix(view[i]);
+  for (let i = words * 4; i < bytes.length; i++) mix(bytes[i]);
+  const fmix = (h: number) => {
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return ((h ^ (h >>> 16)) >>> 0).toString(16).padStart(8, "0");
+  };
+  return `${fmix(a)}${fmix(b)}-${bytes.length}`;
+}
+
 /** Light structural check; full validation happens in delvecat-ingest. */
 export function parseBundle(text: string): CatalogBundle {
   let data: unknown;
@@ -258,14 +296,17 @@ export async function fetchBundle(url: string, onStage?: (stage: string) => void
   onStage?.("Downloading the catalog…");
   const resp = await fetch(url, { cache: "no-cache" });
   if (!resp.ok) throw new BundleError(`Could not load ${url} (HTTP ${resp.status}).`);
-  const manifest = parseBundleBytes(new Uint8Array(await resp.arrayBuffer()));
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  const manifest = parseBundleBytes(bytes);
   if (manifest.shards?.length) onStage?.(`Downloading and reading ${manifest.shards.length} catalog files…`);
   const base = new URL(url, window.location.href);
-  return inlineShards(manifest, async (shard) => {
+  const bundle = await inlineShards(manifest, async (shard) => {
     const r = await fetch(new URL(shard.path, base), { cache: "no-cache" });
     if (!r.ok) throw new BundleError(`Could not load shard ${shard.path} (HTTP ${r.status}).`);
     return r.arrayBuffer();
   });
+  // A manifest lists its shards' sha256 (checked as they are read): its fingerprint covers them.
+  return withContentKey(bundle, fingerprint(bytes));
 }
 
 /**
@@ -279,7 +320,8 @@ export async function openLocalFiles(files: File[]): Promise<{ bundle: CatalogBu
     files.find((f) => /(^|\/)catalog\.json$/.test(pathOf(f)) && !/\/entities\//.test(pathOf(f))) ??
     (files.length === 1 ? files[0] : undefined);
   if (!manifestFile) throw new BundleError("Select catalog.json (and its shard files), or the bundle folder.");
-  const manifest = parseBundleBytes(new Uint8Array(await manifestFile.arrayBuffer()));
+  const bytes = new Uint8Array(await manifestFile.arrayBuffer());
+  const manifest = parseBundleBytes(bytes);
   const root = pathOf(manifestFile).replace(/catalog\.json$/, "");
   const bundle = await inlineShards(manifest, async (shard) => {
     const exact = files.find((f) => pathOf(f) === root + shard.path);
@@ -288,5 +330,5 @@ export async function openLocalFiles(files: File[]): Promise<{ bundle: CatalogBu
     if (!file) throw new BundleError(`Missing shard file ${shard.path}. Open the whole bundle folder.`);
     return file.arrayBuffer();
   });
-  return { bundle, label: `local ${manifest.shards?.length ? "folder" : "file"}: ${pathOf(manifestFile)}` };
+  return { bundle: withContentKey(bundle, fingerprint(bytes)), label: `local ${manifest.shards?.length ? "folder" : "file"}: ${pathOf(manifestFile)}` };
 }

@@ -7,6 +7,7 @@ import { EXAMPLES, VIEWS, type QueryResult, type Table } from "../lib/sql";
 import { catalogDb, keepSaved, savedSize, Stopped, type CatalogDb, type LoadProgress } from "../lib/sqlDb";
 import { explainError, formatSql, jsonPaths, type ErrorHelp } from "../lib/sqlEditor";
 import { EXAMPLE_GROUPS, exampleInfo } from "../lib/sqlExamples";
+import { latest } from "../lib/latest";
 import * as store from "../lib/sqlStore";
 import { sharedQueries, type SharedQuery } from "../lib/sharedQueries";
 
@@ -80,9 +81,15 @@ export default function SqlPage() {
   };
   const editor = useRef<SqlEditorHandle>(null);
   const lastRun = useRef<string | null>(null);
+  // Runs can overlap (Ctrl+Enter or an example while a table fills for the last one): only
+  // the one started last shows its result, and the others' are dropped.
+  const [startRun] = useState(() => latest());
 
   useEffect(() => {
     let cancelled = false;
+    startRun(); // a run on the catalog before (the scope switched) shows nothing now
+    setRunning(false);
+    setFilling(null);
     setDb({ status: "loading" });
     catalogDb(catalog)
       .then((d) => {
@@ -94,7 +101,7 @@ export default function SqlPage() {
     return () => {
       cancelled = true; // the database stays cached for the next visit
     };
-  }, [catalog]);
+  }, [catalog, startRun]);
 
   // Tables and views, for completion and highlighting in the editor.
   const tables = useMemo<Table[]>(
@@ -104,20 +111,26 @@ export default function SqlPage() {
 
   const run = useCallback(async (text: string) => {
     if (db.status !== "ready") return;
+    const current = startRun();
     lastRun.current = text;
     setParams((p) => { const next = new URLSearchParams(p); next.set("q", text); return next; }, { replace: true });
+    setRunning(true); // filling the tables is part of the run
+    setFilling(null);
     try {
       // Fill the tables this query uses (and entities, for the hints below) on first use.
-      await db.ensure(`${text} entities`, setFilling);
+      await db.ensure(`${text} entities`, (p) => current() && setFilling(p));
     } catch (e) {
+      if (!current()) return;
       setFilling(null);
+      setRunning(false);
       setError({ message: e instanceof Stopped ? "Stopped." : `Could not load the catalog into SQLite: ${e instanceof Error ? e.message : String(e)}` });
       return;
     }
+    if (!current()) return;
     setFilling(null);
     try {
-      setRunning(true);
       const r = await db.query(text);
+      if (!current()) return;
       setResult(r);
       setError(null);
       setHistory(store.remember(text, r.rows.length));
@@ -131,15 +144,17 @@ export default function SqlPage() {
           /* not a valid path: the query's own error says so */
         }
       }
+      if (!current()) return;
       setHints(missing.map((path) => `No object's settings contain ${path}: check the key (an object's Raw tab shows its properties).`));
     } catch (e) {
+      if (!current()) return;
       setResult(null);
       setHints([]);
       setError(e instanceof Stopped ? { message: "Stopped." } : explainError(e instanceof Error ? e.message : String(e), text, db.tables));
     } finally {
-      setRunning(false);
+      if (current()) setRunning(false);
     }
-  }, [db, setParams]);
+  }, [db, setParams, startRun]);
 
   // Run the query in the link (shared links, back / forward) once the database is ready.
   const linked = params.get("q");

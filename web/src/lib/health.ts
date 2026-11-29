@@ -18,6 +18,13 @@ export function dailySeries(e: Entity): DailySeries | null {
   return d && Array.isArray(d.counts) && d.counts.length ? d : null;
 }
 
+/** The reader's date of a time, "2026-11-27" (for file names: at 8 pm in Los Angeles it is
+ * still the 27th, though already the 28th in UTC). */
+export function localDate(d: Date = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
 export function dayLabel(start: string, offset: number): string {
   const d = new Date(`${start}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + offset);

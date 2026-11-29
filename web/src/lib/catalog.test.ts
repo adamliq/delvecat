@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle } from "../generated/catalog";
-import { BundleError, Catalog, compactEdges, defaultBundleUrl, parseBundle } from "./catalog";
+import { BundleError, Catalog, compactEdges, contentKey, defaultBundleUrl, fingerprint, openLocalFiles, parseBundle } from "./catalog";
 import { pluralTypeLabel, typeLabel } from "./labels";
 import { EntitySearch } from "./search";
 
@@ -112,5 +112,32 @@ describe("compact relationships (schema 0.2)", () => {
   });
   it("refuses a version it does not know", () => {
     expect(() => parseBundle(JSON.stringify({ schemaVersion: "0.3.0", instances: [], entities: [], edges: [] }))).toThrow(/Unsupported schema version/);
+  });
+});
+
+describe("what a loaded catalog is", () => {
+  it("is told by its files' content, also when its build time and size stay the same", async () => {
+    const file = (b: unknown) => new File([JSON.stringify(b)], "catalog.json");
+    const annotated = { ...bundle, entities: bundle.entities.map((e, i) => (i ? e : { ...e, annotations: { description: "Web shop" } })) };
+    const a = await openLocalFiles([file(bundle)]);
+    const again = await openLocalFiles([file(bundle)]);
+    const b = await openLocalFiles([file(annotated)]);
+    expect(contentKey(a.bundle)).toMatch(/\S/);
+    expect(contentKey(again.bundle)).toBe(contentKey(a.bundle));
+    expect(contentKey(b.bundle)).not.toBe(contentKey(a.bundle));
+    expect(contentKey(parseBundle(JSON.stringify(bundle)))).toBeUndefined(); // only loads know it
+  });
+
+  it("fingerprints bytes, every byte counting", () => {
+    const bytes = new TextEncoder().encode(JSON.stringify(bundle));
+    const changed = bytes.slice();
+    changed[changed.length - 3] ^= 1;
+    expect(fingerprint(bytes)).toBe(fingerprint(bytes.slice()));
+    expect(fingerprint(changed)).not.toBe(fingerprint(bytes));
+    expect(fingerprint(bytes.subarray(1))).not.toBe(fingerprint(bytes.subarray(0, bytes.length - 1)));
+    const words = new Uint8Array(4096).fill(7);
+    const moved = words.slice();
+    moved[1000] = 8;
+    expect(fingerprint(moved)).not.toBe(fingerprint(words));
   });
 });

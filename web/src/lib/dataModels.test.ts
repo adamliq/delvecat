@@ -49,6 +49,18 @@ describe("data models", () => {
     expect(datasetSearches(c, assets, hosts).map((e) => e.name)).toEqual(["hosts"]);
   });
 
+  it("finds the searches naming a dataset quickly when there are many", () => {
+    const many = Array.from({ length: 40_000 }, (_, i) => ent("savedSearch", `s${i}`, { lineage: { dataModelDatasets: ["Assets.Hosts", "Assets.Hosts.Servers"] } }));
+    const big = new Catalog({ ...bundle, entities: [assets, ...many] });
+    const t = performance.now();
+    const found = datasetSearches(big, assets, servers);
+    expect(performance.now() - t).toBeLessThan(500); // 7.5 s before
+    expect(found).toHaveLength(40_000);
+    expect(datasetSearches(big, assets, hosts)).toHaveLength(40_000);
+    const m = dataModelsWithField(big, "ip");
+    expect(m.map((r) => [r.model.name, r.datasets])).toEqual([["Assets", ["Hosts", "Servers"]]]);
+  });
+
   it("lists field names, finds models by field, and makes them searchable", () => {
     expect(dataModelColumns(assets)).toEqual(["ip", "mac", "owner", "rack"]);
     expect(dataModelsWithField(c, "RACK").map((r) => [r.model.name, r.datasets])).toEqual([["Assets", ["Servers"]]]);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { ackKey, ackLabel, browserStore, isHandled, splunkStore, type Ack } from "./acks";
 import {
-  REMEDIES, SECTIONS, ago, alertSeries, builtinApps, checkCounts, filterItems, groupRows, items, objectRows,
+  REMEDIES, SECTIONS, ago, alertSeries, builtinApps, checkCounts, daysAgo, filterItems, groupRows, items, objectRows,
   problemSeries, reclaimableMB, searchLink, sectionOf, sizeText, thresholdText,
 } from "./healthView";
 import { CHECK_TITLES } from "./findings";
@@ -153,6 +153,24 @@ describe("thresholds, series and cleanup", () => {
     expect(problemSeries(e)).toEqual({ start: "2026-11-01", counts: [0, 2] });
     expect(alertSeries(e)).toEqual({ start: "2026-11-01", counts: [5, 9] });
     expect(problemSeries({} as Entity)).toBeNull();
+  });
+
+  it("counts ages in calendar days of the reader's time zone", () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "Europe/Paris";
+    try {
+      const nine = new Date("2026-11-20T08:00:00Z"); // 09:00 in Paris
+      expect(ago("2026-11-20T07:30:00Z", nine)).toBe("today"); // 08:30
+      expect(ago("2026-11-19T23:30:00Z", nine)).toBe("today"); // 00:30 today
+      expect(ago("2026-11-19T22:30:00Z", nine)).toBe("yesterday"); // 23:30 yesterday, 9.5 hours ago
+      expect(ago("2026-11-19T09:00:00Z", nine)).toBe("yesterday"); // 10:00 yesterday, 23 hours ago
+      expect(ago("2026-11-18T09:00:00Z", nine)).toBe("2 days ago"); // 47 hours ago
+      expect(ago("2026-11-21T09:00:00Z", nine)).toBe("today"); // later than now
+      expect(ago("2026-03-29T12:00:00Z", new Date("2026-03-30T08:00:00Z"))).toBe("yesterday"); // over the change to summer time
+      expect(daysAgo("2026-11-01T12:00:00Z", nine)).toBe(19);
+    } finally {
+      process.env.TZ = tz;
+    }
   });
 
   it("sizes, ages and built-in apps", () => {

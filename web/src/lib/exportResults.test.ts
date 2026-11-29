@@ -51,4 +51,14 @@ describe("search results export", () => {
     expect(exportFileName("Firewall  Denied!", d)).toBe("delvecat-firewall-denied-2026-11-07.csv");
     expect(exportFileName("", d)).toBe("delvecat-catalog-2026-11-07.csv");
   });
+
+  it("dates the file with the reader's day, not the UTC one", () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "America/Los_Angeles";
+    try {
+      expect(exportFileName("web", new Date("2026-11-28T04:00:00Z"))).toBe("delvecat-web-2026-11-27.csv"); // 8 pm on the 27th
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
 });

@@ -9,7 +9,7 @@
  * to the worker as JSON. Where the browser allows, the database is kept in its private
  * storage (OPFS): a later visit with the same catalog opens the filled tables at once.
  */
-import type { Catalog } from "./catalog";
+import { contentKey, type Catalog } from "./catalog";
 import { riskMap } from "./risk";
 import { catalogTables, EDGE_INDEXES, needsEdgeIndexes, schemaStatements, tableIndexes, tablesIn, type QueryResult, type Table } from "./sql";
 import type { OpenInfo, QueryOutput } from "./sqlEngine";
@@ -56,10 +56,11 @@ const batchFor = (t: Table) => Math.max(20000, Math.min(100000, Math.round(1_000
 const IN_FLIGHT = 3;
 const sleep = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
-/** What the saved database must match: this build of the app, this catalog and scope. */
+/** What the saved database must match: this build of the app, this catalog (its content:
+ * annotated and published again, it keeps its build time and counts) and scope. */
 export function catalogKey(bundle: Catalog["bundle"], tables: Table[]): string {
   const build = typeof __DELVECAT_BUILD__ === "string" ? __DELVECAT_BUILD__ : "dev";
-  return [build, bundle.generatedAt, bundle.instances.map((i) => i.id).join(","), bundle.entities.length,
+  return [build, bundle.generatedAt, contentKey(bundle) ?? "", bundle.instances.map((i) => i.id).join(","), bundle.entities.length,
     bundle.edges.length, schemaStatements(tables).join(";")].join("|");
 }
 
@@ -123,6 +124,14 @@ export function catalogDb(catalog: Catalog): Promise<CatalogDb> {
 }
 
 async function open(catalog: Catalog, onClose: (close: () => void) => void): Promise<CatalogDb> {
+  // Closing works from the start: a catalog replaced while its database is still opening
+  // (the scope switched, a reload) lets go of the browser's storage for the next one.
+  let closed = false; // another catalog replaced this one
+  let conn: Conn | undefined;
+  onClose(() => {
+    closed = true;
+    conn?.close(new Restarted("closed"));
+  });
   const tables = catalogTables(catalog.bundle, () => riskMap(catalog)); // risk: only if queried
   const key = catalogKey(catalog.bundle, tables);
   const schema = schemaStatements(tables);
@@ -139,15 +148,15 @@ async function open(catalog: Catalog, onClose: (close: () => void) => void): Pro
     counts.clear();
     edgesIndexed = false;
   };
-  let conn: Conn;
   const start = async () => {
-    conn = connect(() => {
+    if (closed) throw new Restarted("closed");
+    const c = (conn = connect(() => {
       restart();
       state.saved = false;
       state.memoryReason = "the browser's storage is full";
       state.reopened = false;
-    });
-    const info = await conn.call<OpenInfo>({ op: "open", key, schema, save: keepSaved() });
+    }));
+    const info = await c.call<OpenInfo>({ op: "open", key, schema, save: keepSaved() });
     state.saved = info.saved;
     state.memoryReason = info.memoryReason;
     state.reopened = Object.keys(info.loaded).length > 0;
@@ -158,12 +167,7 @@ async function open(catalog: Catalog, onClose: (close: () => void) => void): Pro
     edgesIndexed = info.indexed.includes("edges");
   };
   await start();
-  let closed = false; // another catalog replaced this one
-  onClose(() => {
-    closed = true;
-    conn.close(new Restarted("closed"));
-  });
-  const call = <T,>(m: Request) => conn.call<T>(m);
+  const call = <T,>(m: Request) => conn!.call<T>(m);
 
   const filling = new Map<string, Promise<void>>();
   let waiting = 0; // queries waiting for a table: background fills give way meanwhile
@@ -271,7 +275,7 @@ async function open(catalog: Catalog, onClose: (close: () => void) => void): Pro
   let ready: Promise<void> = Promise.resolve();
   const stop = () => {
     restart();
-    conn.close(new Stopped());
+    conn?.close(new Stopped());
     ready = start();
     prefetching = null;
     return ready;
@@ -292,7 +296,7 @@ async function open(catalog: Catalog, onClose: (close: () => void) => void): Pro
   const clearSaved = async (keep: boolean) => {
     setKeepSaved(keep);
     restart();
-    conn.close(new Stopped());
+    conn?.close(new Stopped());
     let removed = true;
     try {
       const root = await navigator.storage?.getDirectory?.();

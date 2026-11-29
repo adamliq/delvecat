@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { CatalogBundle } from "../generated/catalog";
 import { demoBundle } from "./demoCatalog.testutil";
 import { catalogTables, EDGE_INDEXES, EXAMPLES, fillDatabase, needsEdgeIndexes, runQuery, schemaStatements, tableIndexes, tablesIn } from "./sql";
+import { formatSql } from "./sqlEditor";
 import { fileFor, splitStatements, SqlEngine } from "./sqlEngine";
 
 const require = createRequire(import.meta.url);
@@ -29,9 +30,16 @@ function filled(b: CatalogBundle = bundle) {
 
 describe("splitStatements", () => {
   it("splits where SQLite says a statement ends", () => {
-    expect(splitStatements(sqlite3, "SELECT ';'; SELECT 2;\n-- done\n")).toEqual(["SELECT ';';", " SELECT 2;", "\n-- done\n"]);
+    expect(splitStatements(sqlite3, "SELECT ';'; SELECT 2;")).toEqual(["SELECT ';';", " SELECT 2;"]);
     expect(splitStatements(sqlite3, "SELECT 1")).toEqual(["SELECT 1"]);
     expect(splitStatements(sqlite3, "  ;  ;")).toEqual([]);
+  });
+
+  it("leaves out parts that are only comments", () => {
+    expect(splitStatements(sqlite3, "SELECT ';'; SELECT 2;\n-- done\n")).toEqual(["SELECT ';';", " SELECT 2;"]);
+    expect(splitStatements(sqlite3, "SELECT 1; /* x */;")).toEqual(["SELECT 1;"]);
+    expect(splitStatements(sqlite3, "-- a\n/* b */ -- c")).toEqual([]);
+    expect(splitStatements(sqlite3, "-- first\nSELECT '--';")).toEqual(["-- first\nSELECT '--';"]);
   });
 });
 
@@ -70,6 +78,18 @@ describe("SqlEngine", () => {
     const r = e.query("SELECT 1 AS a; SELECT 2 AS b, 3 AS c;");
     expect(r.columns).toEqual(["b", "c"]);
     expect(r.rows).toEqual([[2, 3]]);
+  });
+
+  it("runs a query followed by a comment, and gives it as CSV", async () => {
+    const { e } = filled();
+    expect(e.query("SELECT 7 AS n;\n-- later").rows).toEqual([[7]]);
+    expect(e.query("SELECT 8 AS n; /* x */;").rows).toEqual([[8]]);
+    expect((await e.csv("SELECT 9 AS n;\n-- later").text()).replace(/^﻿/, "")).toBe('"n"\n"9"\n');
+  });
+
+  it("gives the same results for every example once formatted", () => {
+    const { e } = filled();
+    for (const x of EXAMPLES) expect(e.query(formatSql(x.sql)).rows, x.title).toEqual(e.query(x.sql).rows);
   });
 
   it("cannot be changed by a query", () => {

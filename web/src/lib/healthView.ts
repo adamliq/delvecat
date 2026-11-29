@@ -5,8 +5,10 @@
  */
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { isHandled, type Ack } from "./acks";
+import type { Catalog } from "./catalog";
 import { checkTitle } from "./findings";
 import type { DailySeries } from "./health";
+import { stackOf, wholeCatalog } from "./stacks";
 
 export type Severity = "warning" | "critical";
 
@@ -301,8 +303,19 @@ export interface Filters {
   showHandled?: boolean;
 }
 
-/** Whether the bundle can tell new findings from old: it has an earlier build to compare with. */
-export const hasPrevious = (bundle: CatalogBundle): boolean => (bundle.healthHistory?.length ?? 0) > 1;
+/** Whether the bundle can tell new findings from old: it has an earlier build to compare with
+ * (one stack of a catalog has what the whole catalog has). */
+export const hasPrevious = (bundle: CatalogBundle): boolean => (wholeCatalog(bundle).healthHistory?.length ?? 0) > 1;
+
+/** The findings filters a Health tile or summary row shows: these, on the stack chosen (the
+ * tiles count that stack's findings), every other filter cleared. */
+export const focusFilters = (current: Filters, patch: Partial<Filters>): Filters => ({ instance: current.instance, ...patch });
+
+/** Findings the previous build had and this one does not, on one stack (every one with none). */
+export function resolvedOn(catalog: Catalog, stack?: string): NonNullable<CatalogBundle["resolvedFindings"]> {
+  const all = catalog.bundle.resolvedFindings ?? [];
+  return stack ? all.filter((r) => stackOf(catalog, r.id) === stack) : all;
+}
 
 export function items(entities: Entity[], bundle: CatalogBundle, acks: Map<string, Ack>, now: Date = new Date()): Item[] {
   const compare = hasPrevious(bundle);
@@ -486,12 +499,19 @@ export function sizeText(mb: number): string {
   return `${Math.round(mb).toLocaleString()} MB`;
 }
 
-/** "3 days ago", "today": how long since an ISO time. */
+/** Calendar days from an ISO time to now in the reader's time zone: 0 the same day, 1 the
+ * day before (however few hours ago), negative for a later day; NaN for no time. */
+export function daysAgo(iso: string, now: Date = new Date()): number {
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  // Rounded: a day with a change to or from summer time is 23 or 25 hours long.
+  return Math.round((day(now) - day(new Date(iso))) / 86400000);
+}
+
+/** "3 days ago", "today": how long since an ISO time, in calendar days. */
 export function ago(iso: string | undefined, now: Date = new Date()): string {
   if (!iso) return "";
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return "";
-  const days = Math.floor((now.getTime() - t) / 86400000);
+  const days = daysAgo(iso, now);
+  if (Number.isNaN(days)) return "";
   if (days <= 0) return "today";
   if (days === 1) return "yesterday";
   if (days < 60) return `${days} days ago`;

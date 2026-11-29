@@ -50,6 +50,25 @@ export function describe(cron: string): string {
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
+/**
+ * Splunk's next run time as a time Date reads (ISO): "2026-11-29 02:17:00 CET" is in the
+ * server's zone, named by an abbreviation browsers do not know (CET, IST, AEDT) and that can
+ * mean several zones (IST: India, Ireland, Israel). UTC, GMT and numeric offsets give the
+ * exact time; with a zone name the time is read on Splunk's clock, as the schedule itself
+ * is. A number is epoch seconds. Undefined when it is not a time.
+ */
+export function splunkTime(v: unknown): string | undefined {
+  if (typeof v === "number") return Number.isFinite(v) && v > 0 ? new Date(v * 1000).toISOString() : undefined;
+  if (typeof v !== "string") return undefined;
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?\s*(Z|UTC|GMT|UT|[+-]\d{2}:?\d{2}|[A-Za-z][A-Za-z0-9+-]*)?$/.exec(v.trim());
+  if (!m) return undefined;
+  const [, date, clock, zone] = m;
+  const time = clock.length === 5 ? `${clock}:00` : clock;
+  const offset = !zone ? "" : /^(Z|UTC|GMT|UT)$/i.test(zone) ? "Z" : /^[+-]\d/.test(zone) ? zone.replace(/^([+-]\d{2}):?(\d{2})$/, "$1:$2") : "";
+  const iso = `${date}T${time}${offset}`;
+  return Number.isNaN(new Date(iso).getTime()) ? undefined : iso;
+}
+
 export async function readSchedule(fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<Schedule | null> {
   const resp = await fetchFn(splunkdUrl(`${path()}?output_mode=json`), { credentials: "same-origin", cache: "no-store" });
   if (resp.status === 404) return null;
@@ -62,7 +81,7 @@ export async function readSchedule(fetchFn: Fetch = (u, i) => fetch(u, i)): Prom
     enabled: !on(c.disabled) && on(c.is_scheduled),
     cron: String(c.cron_schedule ?? ""),
     search: String(c.search ?? ""),
-    nextRun: typeof c.next_scheduled_time === "string" && c.next_scheduled_time ? c.next_scheduled_time : undefined,
+    nextRun: splunkTime(c.next_scheduled_time),
     canWrite: e.acl?.can_write !== false,
   };
 }

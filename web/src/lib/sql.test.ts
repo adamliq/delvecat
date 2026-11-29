@@ -207,4 +207,18 @@ describe("tables filled on first use", () => {
     expect(tables.find((t) => t.name === "entities")!.slice!(0, 2)).toHaveLength(2);
     expect(edges.built).toBe(false); // never read
   });
+
+  it("finds the tables of a query whose comments or quoted names hold an apostrophe", () => {
+    const tables = catalogTables(bundle);
+    const names = (sql: string) => tablesIn(sql, tables).map((t) => t.name);
+    expect(names("-- what's at risk\nSELECT * FROM risk WHERE severity='critical'")).toEqual(["risk"]);
+    expect(names("/* it's */ SELECT e.name FROM entities e JOIN health_checks h ON h.entity_id = e.id WHERE h.status = 'warning'"))
+      .toEqual(["entities", "health_checks"]);
+    expect(names(`SELECT name AS "owner's name" FROM entities WHERE app = 'x' -- don't\n UNION SELECT entity_id FROM labels`))
+      .toEqual(["entities", "labels"]);
+    expect(names(`SELECT * FROM "settings"`)).toEqual(["settings"]); // a quoted table name is still the table
+    // strings (with '' inside) and comments still name no table
+    expect(names("SELECT 'it''s the edges table -- or labels' AS x FROM entities /* risk */")).toEqual(["entities"]);
+    expect(names("SELECT 1 -- FROM edges")).toEqual([]);
+  });
 });

@@ -47,7 +47,8 @@ const userReach = new WeakMap<Catalog, Map<string, SensitiveAccess[]>>();
 /**
  * Sensitive data an object can reach. Roles carry it (inherited roles included);
  * a user's is the union of their roles', derived here rather than stored on every
- * user (older bundles that stored it still work).
+ * user (older bundles that stored it still work). Where several roles reach the same
+ * data, the widest access wins: unfiltered when any of them is.
  */
 export function sensitiveAccess(e: Entity, catalog?: Catalog): SensitiveAccess[] {
   const own = gov(e).sensitiveAccess;
@@ -57,14 +58,23 @@ export function sensitiveAccess(e: Entity, catalog?: Catalog): SensitiveAccess[]
   if (!cache) userReach.set(catalog, (cache = new Map()));
   let reach = cache.get(e.id);
   if (!reach) {
-    const byStore = new Map<string, SensitiveAccess>();
+    const byStore = new Map<string, SensitiveAccess & { viaRoles: string[] }>();
     const roles = catalog.edgesFrom(e.id).filter((x) => x.type === "memberOf").map((x) => x.to).sort();
     for (const rid of roles) {
       const role = catalog.byId.get(rid);
       for (const a of role ? gov(role).sensitiveAccess ?? [] : []) {
-        const item = byStore.get(a.id) ?? { ...a, viaRoles: [] };
-        item.viaRoles = [...(item.viaRoles ?? []), rid];
-        byStore.set(a.id, item);
+        const item = byStore.get(a.id);
+        if (!item) {
+          byStore.set(a.id, { ...a, viaRoles: [rid] });
+          continue;
+        }
+        item.viaRoles.push(rid);
+        // Filtered only while every role reaching it is filtered (a role's search filter
+        // does not limit what another role of the user can search).
+        if (item.filtered && !a.filtered) item.filtered = a.filtered ?? false;
+        if (a.classifications.some((c) => !item.classifications.includes(c))) {
+          item.classifications = [...new Set([...item.classifications, ...a.classifications])].sort();
+        }
       }
     }
     reach = [...byStore.values()].sort((a, b) => a.id.localeCompare(b.id));

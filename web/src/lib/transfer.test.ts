@@ -9,6 +9,17 @@ describe("export and import", () => {
     expect(exportName({ instances: [{ id: "sh1" }, { id: "es:1" }] } as CatalogBundle)).toMatch(/^delvecat-sh1\+es_1-\d{4}-\d{2}-\d{2}\.json\.gz$/);
   });
 
+  it("dates the file with the reader's day, not the UTC one", () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "America/Los_Angeles";
+    try {
+      // 8 pm on 27 November in Los Angeles is already the 28th in UTC
+      expect(exportName({ instances: [{ id: "sh1" }] } as CatalogBundle, new Date("2026-11-28T04:00:00Z"))).toBe("delvecat-sh1-2026-11-27.json.gz");
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+
   it("gzips the catalog in its stored form, without its shard list", async () => {
     const blob = await gzipBundle({ schemaVersion: "0.1.0", instances: [{ id: "a" }], entities: [], edges: [], shards: [{ path: "x" }] } as unknown as CatalogBundle);
     const text = await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).text();

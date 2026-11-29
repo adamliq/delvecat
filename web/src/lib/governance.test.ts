@@ -46,6 +46,32 @@ describe("user reach", () => {
     expect(sensitiveAccess(u)).toEqual([]); // without the catalog only stored data is read
   });
 
+  it("gives a user the widest access any of their roles has to a data store", async () => {
+    const { Catalog } = await import("./catalog");
+    const { sensitiveAccess } = await import("./governance");
+    const role = (name: string, filtered: boolean, classifications: string[]) => ({
+      id: `i:role:${name}`, type: "role" as const, name, product: "splunk" as const, instance: "i",
+      governance: { sensitiveAccess: [{ id: "i:index:pii", classifications, how: "search", filtered }] },
+    });
+    const u = { id: "i:user:ada", type: "user" as const, name: "ada", product: "splunk" as const, instance: "i" };
+    const c = new Catalog({
+      schemaVersion: "0.1.2", generatedAt: "2026-01-01T00:00:00Z", generator: { name: "t", version: "0" },
+      instances: [{ id: "i", name: "i", kind: "splunkEnterprise" }],
+      // aaa sorts first and only searches through a search filter; zzz searches it all
+      entities: [role("aaa", true, ["PII.Email"]), role("zzz", false, ["PII.Email", "PII.Phone"]), u],
+      edges: [{ from: u.id, to: "i:role:zzz", type: "memberOf" }, { from: u.id, to: "i:role:aaa", type: "memberOf" }],
+    });
+    expect(sensitiveAccess(u, c)).toEqual([{
+      id: "i:index:pii", classifications: ["PII.Email", "PII.Phone"], how: "search", filtered: false, viaRoles: ["i:role:aaa", "i:role:zzz"],
+    }]);
+    // the roles themselves are left as they are
+    expect(sensitiveAccess(c.byId.get("i:role:aaa")!, c)).toEqual([{ id: "i:index:pii", classifications: ["PII.Email"], how: "search", filtered: true }]);
+    // filtered only when every role reaching it is filtered
+    const only = { ...u, id: "i:user:bob", name: "bob" };
+    const c2 = new Catalog({ ...c.bundle, entities: [...c.bundle.entities, only], edges: [{ from: only.id, to: "i:role:aaa", type: "memberOf" }] });
+    expect(sensitiveAccess(only, c2)[0]).toMatchObject({ filtered: true, viaRoles: ["i:role:aaa"] });
+  });
+
   it("gives identity groups (SAML, LDAP) the reach of the roles they map to", async () => {
     const { Catalog } = await import("./catalog");
     const { sensitiveAccess } = await import("./governance");

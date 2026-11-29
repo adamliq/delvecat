@@ -68,4 +68,31 @@ describe("coverage", () => {
       ["Endpoint", false, false, false],
     ]);
   });
+
+  it("keeps each stack's data models apart", () => {
+    const on = (inst: string) => {
+      const x = (id: string, type: Entity["type"], extra: Partial<Entity> = {}) => e(`${inst}:${type}:${id}`, type, { instance: inst, ...extra });
+      return [
+        x("cim/Authentication", "dataModel", { name: "Authentication", properties: { accelerated: inst === "prod" } }),
+        x(`es/brute_${inst}`, "correlationSearch", { properties: { mitreAttack: ["T1110"] } }),
+        x("es/ps", "correlationSearch", { properties: { mitreAttack: ["T1059"] }, lineage: { unresolved: ["dataModel:Endpoint"] } }),
+      ];
+    };
+    const b: CatalogBundle = {
+      ...bundle,
+      instances: [{ id: "prod", name: "Prod", kind: "splunkEnterprise" }, { id: "dr", name: "DR", kind: "splunkEnterprise" }],
+      entities: [...on("prod"), ...on("dr")],
+      edges: ["prod", "dr"].map((i) => ({ from: `${i}:correlationSearch:es/brute_${i}`, to: `${i}:dataModel:cim/Authentication`, type: "reads" as const })),
+    };
+    const two = new Catalog(b);
+    const models = dataModelCoverage(two, coverage(two, attack).detections);
+    expect(models.map((m) => [m.name, m.instance, m.entity?.id, m.accelerated, m.detections.map((d) => d.entity.id)])).toEqual([
+      ["Authentication (DR)", "dr", "dr:dataModel:cim/Authentication", false, ["dr:correlationSearch:es/brute_dr"]],
+      ["Authentication (Prod)", "prod", "prod:dataModel:cim/Authentication", true, ["prod:correlationSearch:es/brute_prod"]],
+      ["Endpoint (DR)", "dr", undefined, false, ["dr:correlationSearch:es/ps"]],
+      ["Endpoint (Prod)", "prod", undefined, false, ["prod:correlationSearch:es/ps"]],
+    ]);
+    expect(models.map((m) => m.model)).toEqual(["Authentication", "Authentication", "Endpoint", "Endpoint"]);
+    expect(new Set(models.map((m) => m.name)).size).toBe(models.length); // the page keys rows by name
+  });
 });

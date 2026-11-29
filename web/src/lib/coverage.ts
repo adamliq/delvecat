@@ -130,26 +130,47 @@ export function coverage(catalog: Catalog, attack: AttackData): Coverage {
 }
 
 export interface DataModelCoverage {
+  /** The data model's name; with its stack's, "Authentication (Prod)", when the rows are of several stacks. */
   name: string;
+  /** The data model's name as detections name it. */
+  model: string;
+  /** The stack (instance id) of the detections that use it. */
+  instance: string;
   entity?: Entity;
   accelerated: boolean;
   hasData: boolean;
   detections: DetectionStatus[];
 }
 
-/** CIM data models that detections depend on, and whether data reaches them. */
+/** CIM data models that detections depend on, and whether data reaches them: one row per
+ * stack, as each stack has its own (accelerated or not, with data or not). */
 export function dataModelCoverage(catalog: Catalog, detections: DetectionStatus[]): DataModelCoverage[] {
-  const names = new Set(detections.flatMap((d) => d.dataModels));
-  return [...names].sort().map((name) => {
-    const entity = catalog.ofType("dataModel").find((e) => e.name === name);
-    return {
-      name,
-      entity,
-      accelerated: Boolean(entity && props(entity).accelerated),
-      hasData: Boolean(entity && hasData(catalog, entity)),
-      detections: detections.filter((d) => d.dataModels.includes(name)),
-    };
-  });
+  const rows = new Map<string, DataModelCoverage>();
+  for (const d of detections) {
+    for (const model of new Set(d.dataModels)) {
+      const instance = d.entity.instance;
+      const key = `${instance}\u0000${model}`;
+      let row = rows.get(key);
+      if (!row) {
+        const entity = catalog.findOne(instance, "dataModel", model);
+        row = {
+          name: model,
+          model,
+          instance,
+          entity,
+          accelerated: Boolean(entity && props(entity).accelerated),
+          hasData: Boolean(entity && hasData(catalog, entity)),
+          detections: [],
+        };
+        rows.set(key, row);
+      }
+      row.detections.push(d);
+    }
+  }
+  const stacks = new Set([...rows.values()].map((r) => r.instance));
+  const stackName = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
+  if (stacks.size > 1) for (const r of rows.values()) r.name = `${r.model} (${stackName(r.instance)})`;
+  return [...rows.values()].sort((a, b) => (a.model < b.model ? -1 : a.model > b.model ? 1 : 0) || a.name.localeCompare(b.name));
 }
 
 export async function loadAttack(): Promise<AttackData> {

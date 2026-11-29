@@ -1,6 +1,7 @@
 import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { contentKey } from "./catalog";
 import { fetchSplunkCatalog, splunkdUrl } from "./splunkSource";
 
 describe("splunkdUrl", () => {
@@ -45,6 +46,13 @@ describe("fetchSplunkCatalog", () => {
     const r = await fetchSplunkCatalog(fetcher(store(3)));
     expect(r?.bundle.schemaVersion).toBe("0.1.0");
     expect(r?.pointer.parts).toBe(3);
+  });
+
+  it("knows the published copy it read (its generation and hash)", async () => {
+    const docs = store(2, "g7");
+    const r = await fetchSplunkCatalog(fetcher(docs));
+    const pointer = docs.get("current") as { sha256: string };
+    expect(contentKey(r!.bundle)).toBe(`g7:${pointer.sha256}`);
   });
 
   it("returns null when nothing is published", async () => {

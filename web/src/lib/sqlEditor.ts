@@ -56,18 +56,24 @@ const CLAUSES = [
 ];
 
 /** A readable layout: one clause per line, AND/OR indented, keywords upper-cased.
- * Strings and comments are left exactly as they are. */
+ * Strings, quoted names and comments are left exactly as they are, and a line comment
+ * keeps the line break that ends it. */
 export function formatSql(sql: string): string {
+  // Strings, quoted names and comments stand aside (as placeholders) while spaces and lines
+  // are rearranged around them.
+  const kept: string[] = [];
+  const keep = (text: string) => `\u0000${kept.push(text) - 1}\u0000`;
   const parts: string[] = [];
+  let lineComment = false;
   for (const t of tokenize(sql)) {
-    if (t.kind === "keyword") parts.push(t.text.toUpperCase());
-    else if (t.kind === "text" && /^\s+$/.test(t.text)) parts.push(" ");
+    // A -- comment runs to the end of its line: the space after it keeps its line break.
+    if (t.kind === "text" && /^\s+$/.test(t.text)) parts.push(lineComment ? "\n" : " ");
+    else if (t.kind === "keyword") parts.push(t.text.toUpperCase());
+    else if (t.kind === "string" || t.kind === "comment" || (t.kind === "column" && t.text.startsWith('"'))) parts.push(keep(t.text));
     else parts.push(t.text);
+    lineComment = t.kind === "comment" && t.text.startsWith("--");
   }
   let s = parts.join("").replace(/ +/g, " ").trim();
-  // Protect strings and comments from the clause breaks.
-  const kept: string[] = [];
-  s = s.replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, (m) => `\u0000${kept.push(m) - 1}\u0000`);
   for (const clause of CLAUSES) {
     const re = new RegExp(`\\s+(${clause.toUpperCase().replace(" ", "\\s+")})\\b`, "g");
     s = s.replace(re, "\n$1");
@@ -78,8 +84,10 @@ export function formatSql(sql: string): string {
     const line = s.slice(s.lastIndexOf("\n", offset) + 1, offset);
     return line.length > 60 ? ",\n       " : ", ";
   });
-  s = s.replace(/\u0000(\d+)\u0000/g, (_, i: string) => kept[Number(i)]);
-  return s.replace(/\s*;\s*$/, "") + ";";
+  s = s.replace(/\s*;\s*$/, "");
+  const last = /\u0000(\d+)\u0000$/.exec(s);
+  if (!last || !kept[Number(last[1])].startsWith("--")) s += ";"; // after a -- comment it would be part of it
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i: string) => kept[Number(i)]);
 }
 
 // --- autocomplete --------------------------------------------------------------------------
@@ -116,7 +124,11 @@ export function suggestions(sql: string, cursor: number, tables: Table[], max = 
   const used = tablesInQuery(sql, tables);
   const out: (Suggestion & { rank: number })[] = [];
   for (const t of tables) {
-    if (t.name.toLowerCase().startsWith(w)) out.push({ text: t.name, kind: "table", detail: `${t.rows.length.toLocaleString()} rows`, rank: afterTableKeyword ? 0 : 2 });
+    if (t.name.toLowerCase().startsWith(w)) {
+      // Rows only when known already: reading them would build a large table on the page.
+      const rows = t.built ? t.rows.length : t.count;
+      out.push({ text: t.name, kind: "table", ...(rows === undefined ? {} : { detail: `${rows.toLocaleString()} rows` }), rank: afterTableKeyword ? 0 : 2 });
+    }
     if (afterTableKeyword) continue;
     for (const c of t.columns) {
       if (c.name.toLowerCase().startsWith(w)) {

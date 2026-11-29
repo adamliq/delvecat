@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Edge, Entity, EntityType } from "../generated/catalog";
 import { Catalog } from "./catalog";
-import { fieldsOfTerm, termsOfField } from "./glossaryFields";
+import { fieldsOfTerm, glossaryRows, sourcetypeNamed, termsOfField, termUsage } from "./glossaryFields";
 import { kpis } from "./insights";
 import { problems } from "./risk";
 import { cimCoverage, compareSchemas, dataModelFields, dataModelsOf, fieldType, nullRate, similarSchemas } from "./schema";
@@ -58,6 +58,39 @@ describe("schemas", () => {
   it("links glossary terms to fields by name", () => {
     expect(termsOfField(c, fwF[0])).toEqual(["Source address"]);
     expect(fieldsOfTerm(c, bundle.glossary![0]).map((f) => f.name).sort()).toEqual(["fw/src_ip", "web/src_ip"]);
+  });
+
+  it("lists glossary terms with their objects, fields and sourcetypes", () => {
+    const withUse = new Catalog({
+      ...bundle,
+      entities: [...bundle.entities, ent("savedSearch", "s", { annotations: { glossaryTerms: ["source ADDRESS"] } })],
+      glossary: [{ term: "Source address", fields: ["src_ip"] }, { term: "Unused" }],
+    });
+    const rows = glossaryRows(withUse);
+    expect(rows.map((r) => [r.t.term, r.objects, r.tf.fields.map((f) => f.name), [...r.tf.sourcetypes]])).toEqual([
+      ["Source address", 1, ["fw/src_ip", "web/src_ip"], ["fw", "web"]],
+      ["Unused", 0, [], []],
+    ]);
+    expect(termUsage(withUse).get("source address")!.map((e) => e.name)).toEqual(["s"]);
+    expect(sourcetypeNamed(withUse, "web")).toBe(web);
+    expect(sourcetypeNamed(withUse, "nope")).toBeUndefined();
+  });
+
+  it("works the glossary out once per catalog, quickly however large", () => {
+    const sts = Array.from({ length: 1500 }, (_, i) => ent("sourcetype", `st${i}`));
+    const names = ["user", "src_ip", "dest_ip", "action", "app", "status"];
+    const fields = sts.flatMap((s) => names.map((n) => fld(s.name, n, false, 1)));
+    const filler = Array.from({ length: 150_000 }, (_, i) => ent("savedSearch", `s${i}`, i % 1000 ? {} : { annotations: { glossaryTerms: ["User"] } }));
+    const big = new Catalog({ ...bundle, entities: [...filler, ...sts, ...fields], edges: [], glossary: names.map((n) => ({ term: n === "user" ? "User" : n, fields: [n] })) });
+    const t = performance.now();
+    const rows = glossaryRows(big);
+    let linked = 0;
+    for (const r of rows) for (const st of r.tf.sourcetypes) if (sourcetypeNamed(big, st)?.name === st) linked++;
+    expect(performance.now() - t).toBeLessThan(2000); // the page took 15 s a render at 300,000 objects
+    expect(linked).toBe(1500 * names.length);
+    expect(glossaryRows(big)).toBe(rows); // typing in the filter box does not work it out again
+    expect(rows.find((r) => r.t.term === "User")).toMatchObject({ objects: 150 });
+    expect(rows[0].tf.fields).toHaveLength(1500);
   });
 
   it("counts failing quality checks as a risk, but not health ones twice", () => {

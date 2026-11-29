@@ -23,9 +23,16 @@ export function userCapabilities(catalog: Catalog, user: Entity): Map<string, st
   const out = new Map<string, string[]>(); // capability -> roles giving it
   for (const r of userRoles(catalog, user)) {
     const { own, inherited } = roleCapabilities(r);
-    for (const c of [...own, ...inherited]) out.set(c, [...(out.get(c) ?? []), r.name]);
+    for (const c of [...own, ...inherited]) push(out, c, r.name);
   }
   return out;
+}
+
+/** Add to a list in a map (lists grow in place: copying them is quadratic on large estates). */
+function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
 }
 
 export interface Holders {
@@ -44,17 +51,27 @@ export function holders(catalog: Catalog, cap: Entity): Holders {
     const roles = catalog.ofType("role");
     const members = new Map<string, Entity[]>(); // role id -> users
     for (const u of catalog.ofType("user")) {
-      for (const r of userRoles(catalog, u)) members.set(r.id, [...(members.get(r.id) ?? []), u]);
+      for (const r of userRoles(catalog, u)) push(members, r.id, u);
     }
+    const seen = new Map<string, Set<Entity>>(); // capability -> its users so far, each once
     for (const r of roles) {
       const { own, inherited } = roleCapabilities(r);
       for (const [list, key] of [[own, "direct"], [inherited, "inherited"]] as const) {
         for (const c of list) {
           const id = `${r.instance}\u0000${c}`;
-          const h = all.get(id) ?? { direct: [], inherited: [], users: [] };
+          let h = all.get(id);
+          let users = seen.get(id);
+          if (!h || !users) {
+            all.set(id, (h = { direct: [], inherited: [], users: [] }));
+            seen.set(id, (users = new Set()));
+          }
           h[key].push(r);
-          for (const u of members.get(r.id) ?? []) if (!h.users.includes(u)) h.users.push(u);
-          all.set(id, h);
+          for (const u of members.get(r.id) ?? []) {
+            if (!users.has(u)) {
+              users.add(u);
+              h.users.push(u);
+            }
+          }
         }
       }
     }

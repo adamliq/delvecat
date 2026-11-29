@@ -23,10 +23,28 @@ group("scheduled builds", () => {
     };
     const s = await readSchedule(fetchFn);
     expect(s).toMatchObject({ enabled: true, cron: "17 2 * * *", canWrite: true });
+    expect(new Date(s!.nextRun!).toISOString()).toBe("2026-11-25T02:17:00.000Z");
     await saveSchedule({ enabled: false, cron: "30 3 * * 1", search: '| delvecatbuild parts="apps"' }, fetchFn);
     const post = calls[1];
     expect(post.url).toContain("/saved/searches/Licoryx%20Delvecat%20-%20scheduled%20build");
     const body = new URLSearchParams(String(post.init?.body));
     expect(Object.fromEntries(body)).toMatchObject({ disabled: "1", cron_schedule: "30 3 * * 1", is_scheduled: "1", search: '| delvecatbuild parts="apps"' });
+  });
+
+  it("reads the next run in any of Splunk's time zones as a time the page can show", async () => {
+    const read = async (next: unknown) => (await readSchedule(async () => new Response(JSON.stringify({
+      entry: [{ content: { disabled: false, is_scheduled: true, cron_schedule: "17 2 * * *", search: "| delvecatbuild", next_scheduled_time: next } }],
+    }))))!.nextRun;
+    const local = (v?: string) => {
+      const d = new Date(v ?? "");
+      return Number.isNaN(d.getTime()) ? "Invalid Date" : [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].join(" ");
+    };
+    // Zone names are ambiguous (IST is India, Ireland or Israel): the time is Splunk's own clock's, as the schedule is
+    for (const zone of ["CET", "CEST", "IST", "AEDT", "PST"]) expect(local(await read(`2026-11-29 02:17:00 ${zone}`)), zone).toBe("2026 11 29 2 17");
+    expect(new Date((await read("2026-11-29 02:17:00 GMT"))!).toISOString()).toBe("2026-11-29T02:17:00.000Z");
+    expect(new Date((await read("2026-11-29 02:17:00 +0100"))!).toISOString()).toBe("2026-11-29T01:17:00.000Z");
+    expect(new Date((await read(1795915020))!).toISOString()).toBe("2026-11-29T01:17:00.000Z"); // epoch seconds
+    expect(await read("soon")).toBeUndefined();
+    expect(await read("")).toBeUndefined();
   });
 });

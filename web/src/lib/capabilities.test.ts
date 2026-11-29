@@ -35,4 +35,21 @@ describe("capabilities", () => {
   it("gives a user's capabilities with the roles giving them", () => {
     expect(Object.fromEntries(userCapabilities(c, ann))).toEqual({ edit_user: ["ops"], search: ["ops"] });
   });
+  it("lists the holders of a role with many users quickly, each user once", () => {
+    const users = Array.from({ length: 20_000 }, (_, i) => ent("user", `u${i}`));
+    const big = ent("role", "big", { properties: { capabilities: ["search", "edit_user"], importedCapabilities: ["search"] } });
+    const both = ent("role", "both", { properties: { capabilities: ["search"] } });
+    const many = new Catalog({
+      ...bundle,
+      entities: [editUser, search, big, both, ...users],
+      edges: [...users.map((u) => ({ from: u.id, to: big.id, type: "memberOf" as const })), { from: users[0].id, to: both.id, type: "memberOf" }],
+    });
+    const t = performance.now();
+    const h = holders(many, search);
+    expect(performance.now() - t).toBeLessThan(400); // 1.4 s before, growing four times per doubling
+    expect(h.direct.map((r) => r.name)).toEqual(["big", "both"]);
+    expect(h.users).toHaveLength(20_000);
+    expect(h.users[0]).toBe(users[0]);
+    expect(holders(many, editUser).users).toHaveLength(20_000);
+  });
 });

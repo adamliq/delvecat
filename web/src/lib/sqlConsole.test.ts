@@ -24,6 +24,23 @@ describe("editor helpers", () => {
     expect(formatSql("select type from entities where type = 'a where b' and disabled = 0 order by type"))
       .toBe("SELECT type\nFROM entities\nWHERE type = 'a where b'\n  AND disabled = 0\nORDER BY type;");
   });
+  it("keeps line comments on their own line, and strings and comments exactly as written", () => {
+    expect(formatSql("-- note\nselect type from entities")).toBe("-- note\nSELECT type\nFROM entities;");
+    expect(formatSql("select   name -- the  name\n  from entities where name = 'a  b'"))
+      .toBe("SELECT name -- the  name\nFROM entities\nWHERE name = 'a  b';");
+    expect(formatSql(`select "two  words" from entities /* a  b */ where x = 1`))
+      .toBe(`SELECT "two  words"\nFROM entities /* a  b */\nWHERE x = 1;`);
+    // a comment at the end is not given the closing semicolon
+    expect(formatSql("select 1 -- done")).toBe("SELECT 1 -- done");
+    for (const x of EXAMPLES) {
+      const f = formatSql(x.sql);
+      // what is left once comments go is the same query (whitespace aside), and every comment stays
+      const strip = (s: string) => s.replace(/--[^\n]*|\s+|;$/g, "").toLowerCase();
+      expect(strip(f), x.title).toBe(strip(x.sql));
+      for (const c of x.sql.match(/--[^\n]*/g) ?? []) expect(f, x.title).toContain(`${c}\n`);
+      expect(formatSql(f), x.title).toBe(f); // formatting again changes nothing
+    }
+  });
   it("suggests tables after FROM and the query's columns first", () => {
     expect(suggestions("SELECT * FROM ed", 16, tables).map((s) => s.text)).toEqual(["edges"]);
     const sql = "SELECT la FROM entities";
@@ -31,6 +48,23 @@ describe("editor helpers", () => {
     expect(wordAt("SELECT typ", 10)).toEqual([7, 10, "typ"]);
     // A complete upper-case keyword is not completed ("DESC" is not "description").
     expect(suggestions("SELECT * FROM entities ORDER BY id DESC", 39, tables)).toEqual([]);
+  });
+  it("suggests without building a table's rows", () => {
+    let built = 0;
+    const lazy = (name: string, count?: number) => ({
+      name, doc: "", count, built: false, columns: [{ name: `${name}_id`, type: "TEXT" }],
+      get rows() { built++; return [[1], [2]]; },
+    }) as unknown as Table;
+    const big = [lazy("settings"), lazy("entities", 300_000), lazy("edges", 2_000_000)];
+    expect(suggestions("S", 1, big).find((s) => s.text === "settings")).toEqual({ text: "settings", kind: "table" });
+    expect(suggestions("SELECT * FROM e", 15, big)).toEqual([
+      { text: "edges", kind: "table", detail: "2,000,000 rows" },
+      { text: "entities", kind: "table", detail: "300,000 rows" },
+    ]);
+    expect(built).toBe(0);
+    // a table already built says how many rows it has
+    const done = { name: "labels", doc: "", columns: [], built: true, rows: [[1], [2], [3]] } as unknown as Table;
+    expect(suggestions("SELECT * FROM la", 16, [done])).toEqual([{ text: "labels", kind: "table", detail: "3 rows" }]);
   });
   it("explains errors with a position and a close name", () => {
     const sql = "SELECT lastused\nFROM entities";

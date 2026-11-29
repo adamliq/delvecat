@@ -10,13 +10,14 @@ import { useCatalog } from "../lib/CatalogContext";
 import { checkTitle } from "../lib/findings";
 import { dailySeries, downloadText, isBuiltin, isUnused, measuredAt, toCsv } from "../lib/health";
 import {
-  SECTIONS, ago, alertSeries, builtinApps, checkCounts, CLEANUP_TYPES, DEPENDENT_EDGES, filterItems, groupRows, hasPrevious,
-  items as allItems, objectRows, ownerOf, problemSeries, reclaimableMB, sizeText, thresholdText, type Filters, type Item,
+  SECTIONS, ago, alertSeries, builtinApps, checkCounts, CLEANUP_TYPES, DEPENDENT_EDGES, filterItems, focusFilters, groupRows, hasPrevious,
+  items as allItems, objectRows, ownerOf, problemSeries, reclaimableMB, resolvedOn, sizeText, thresholdText, type Filters, type Item,
 } from "../lib/healthView";
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import { riskMap } from "../lib/risk";
 import { entityPath } from "../lib/routes";
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
+import { wholeCatalog } from "../lib/stacks";
 
 const ICON = { critical: "✕", warning: "!", ok: "✓" } as const;
 
@@ -197,7 +198,8 @@ type View = "objects" | "owners" | "apps";
 export function HealthPage() {
   const { catalog } = useCatalog();
   const bundle = catalog.bundle;
-  const report = bundle.ingestionReport?.find((r) => r.connector === "health");
+  // The whole catalog when the app is limited to one stack: builds keep some things for it only.
+  const whole = wholeCatalog(bundle);
   const store = useMemo(() => ackStore(), []);
   const [acks, setAcks] = useState<Ack[]>([]);
   const [canWrite, setCanWrite] = useState(false);
@@ -241,6 +243,10 @@ export function HealthPage() {
   const ackMap = useMemo(() => new Map(acks.map((a) => [`${a.entity}\u0000${a.check}`, a])), [acks]);
   // With a stack chosen, everything on the page (tiles included) is about that stack.
   const stack = params.get("instance") ?? "";
+  // Each stack of a merged catalog has its own health report (when it measured health).
+  const here = stack || (whole !== bundle ? bundle.instances[0]?.id : undefined);
+  const healthReports = whole.ingestionReport?.filter((r) => r.connector === "health") ?? [];
+  const report = healthReports.find((r) => !!here && r.instance === here) ?? healthReports[0];
   const all = useMemo(
     () => allItems(stack ? catalog.entities.filter((e) => e.instance === stack) : catalog.entities, bundle, ackMap),
     [catalog, bundle, ackMap, stack],
@@ -249,7 +255,10 @@ export function HealthPage() {
   const list = useMemo(() => filterItems(all, filters), [all, filters]);
   const counts = useMemo(() => checkCounts(filterItems(all, { ...filters, check: undefined })), [all, filters]);
   const compare = hasPrevious(bundle);
-  const resolved = bundle.resolvedFindings ?? [];
+  const resolved = useMemo(() => resolvedOn(catalog, stack), [catalog, stack]);
+  // Builds count the trend for every stack together: with one chosen, it is not that stack's.
+  const trend = whole.healthHistory ?? [];
+  const trendOfAll = whole !== bundle || (!!stack && bundle.instances.length > 1);
   const unusedCustom = catalog.entities.filter((e) => isUnused(e) && !isBuiltin(e) && (!stack || e.instance === stack)).length;
   const atRisk = useMemo(() => [...riskMap(catalog).keys()].filter((id) => !stack || catalog.byId.get(id)?.instance === stack).length, [catalog, stack]);
 
@@ -267,7 +276,7 @@ export function HealthPage() {
 
   const set = (patch: Partial<Filters>) => update(toParams(patch));
   const focus = (patch: Partial<Filters>, v: View = "objects") => {
-    setFilters({ ...patch }, v);
+    setFilters(focusFilters(filters, patch), v); // on the stack chosen, as the tiles count
     requestAnimationFrame(() => listTop.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -320,8 +329,16 @@ export function HealthPage() {
         ))}
       </div>
 
-      {(bundle.healthHistory?.length ?? 0) > 1 ? (
-        <HealthTrend history={bundle.healthHistory!} />
+      {trend.length > 1 ? (
+        <>
+          {trendOfAll && (
+            <p className="muted small">
+              All stacks: builds keep this trend for the whole catalog, so it counts every stack, not only{" "}
+              {whole.instances.find((i) => i.id === here)?.name ?? here}.
+            </p>
+          )}
+          <HealthTrend history={trend} />
+        </>
       ) : (
         <p className="muted small">The trend and what changed appear after the next build: each build is compared with the one before it.</p>
       )}

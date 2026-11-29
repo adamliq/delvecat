@@ -5,11 +5,13 @@ import { CoverageReport } from "../components/CoverageReport";
 import { PropValue } from "../components/PropValue";
 import { effectiveDescription } from "../lib/annotate";
 import { detectionStatus, isDetection } from "../lib/coverage";
+import { daysAgo } from "../lib/healthView";
 import { useRiskMap } from "../lib/risk";
 import { useCatalog } from "../lib/CatalogContext";
 import { PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, typeGroup, typeLabel } from "../lib/labels";
 import { entityPath, searchPath } from "../lib/routes";
 import { recentIds } from "../lib/recent";
+import { wholeCatalog } from "../lib/stacks";
 
 const KIND_LABELS: Record<string, string> = {
   splunkEnterprise: "Splunk Enterprise",
@@ -21,9 +23,9 @@ const KIND_LABELS: Record<string, string> = {
 
 const CHANGE_LIMIT = 15;
 
-/** "3 days ago" from now (when a stack was built or imported). */
+/** "3 days ago" from now (when a stack was built or imported), in calendar days. */
 function agoText(iso: string): string {
-  const days = Math.floor((Date.now() - Date.parse(iso)) / 86400000);
+  const days = daysAgo(iso);
   if (Number.isNaN(days)) return "";
   return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
 }
@@ -77,7 +79,8 @@ export function Home() {
   const atRisk = risk?.size;
   const missingRequired = bundle.entities.filter((e) => e.annotations?.missingProperties?.length).length;
   const broken = bundle.entities.filter((e) => e.lineage?.unresolved?.length).length;
-  const healthReport = bundle.ingestionReport?.find((r) => r.connector === "health");
+  // Whether health was measured (by any stack: one chosen may have no report of its own).
+  const healthReport = wholeCatalog(bundle).ingestionReport?.find((r) => r.connector === "health");
   const gov = bundle.ingestionReport?.find((r) => r.connector === "governance")?.counts;
   const unhealthy = bundle.entities.filter((e) => e.health);
   const unusedCustom = bundle.entities.filter((e) => e.usage?.unused && !e.usage.builtin).length;

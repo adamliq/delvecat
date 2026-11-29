@@ -46,19 +46,35 @@ const READ_PRAGMAS = new Set(["table_info", "table_xinfo", "table_list", "index_
   "foreign_key_list", "function_list", "pragma_list", "collation_list", "compile_options", "database_list", "module_list"]);
 
 /** Statements one by one, split where SQLite says a statement is complete (quotes,
- * comments and trigger bodies are handled by SQLite itself). */
+ * comments and trigger bodies are handled by SQLite itself). Parts with nothing but
+ * comments (a note after the last statement) are left out: SQLite cannot prepare them. */
 export function splitStatements(sqlite3: Sqlite3Static, sql: string): string[] {
   const out: string[] = [];
   let start = 0;
   for (let i = sql.indexOf(";"); i >= 0; i = sql.indexOf(";", i + 1)) {
     const part = sql.slice(start, i + 1);
     if (sqlite3.capi.sqlite3_complete(part)) {
-      if (part.replace(/;\s*$/, "").trim()) out.push(part);
+      if (hasStatement(part)) out.push(part);
       start = i + 1;
     }
   }
-  if (sql.slice(start).trim()) out.push(sql.slice(start));
+  if (hasStatement(sql.slice(start))) out.push(sql.slice(start));
   return out;
+}
+
+/** Whether a part holds more than spaces, semicolons and comments. */
+function hasStatement(part: string): boolean {
+  for (let i = 0; i < part.length; ) {
+    if (part.startsWith("--", i)) {
+      const end = part.indexOf("\n", i);
+      i = end < 0 ? part.length : end + 1;
+    } else if (part.startsWith("/*", i)) {
+      const end = part.indexOf("*/", i + 2);
+      i = end < 0 ? part.length : end + 2;
+    } else if (part[i] === ";" || /\s/.test(part[i])) i++;
+    else return true;
+  }
+  return false;
 }
 
 export class SqlEngine {

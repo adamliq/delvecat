@@ -336,10 +336,23 @@ export function createSchema(db: Database, tables: Table[]) {
   for (const s of schemaStatements(tables)) db.run(s);
 }
 
-/** Tables a query names (words outside string literals and comments). */
+/** Strings, quoted names and comments, in the order they open: whichever opens first runs to
+ * its end, so an apostrophe in a comment or a quoted name starts no string. */
+const QUOTED = /'(?:[^']|'')*'?|"(?:[^"]|"")*"?|`[^`]*`?|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
+
+/** Tables a query names (words outside string literals and comments; quoted names count). */
 export function tablesIn(sql: string, tables: Table[]): Table[] {
-  const text = sql.replace(/'(?:[^']|'')*'/g, "''").replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ").toLowerCase();
-  const words = new Set(text.match(/[a-z_][a-z0-9_]*/g) ?? []);
+  const words = new Set<string>();
+  const add = (text: string) => {
+    for (const w of text.toLowerCase().match(/[a-z_][a-z0-9_]*/g) ?? []) words.add(w);
+  };
+  let at = 0;
+  for (const m of sql.matchAll(QUOTED)) {
+    add(sql.slice(at, m.index));
+    if (m[0][0] === '"' || m[0][0] === "`") add(m[0].slice(1));
+    at = m.index + m[0].length;
+  }
+  add(sql.slice(at));
   for (const v of VIEWS) if (words.has(v.name)) for (const t of v.over) words.add(t); // a view needs its tables
   return tables.filter((t) => words.has(t.name));
 }

@@ -6,6 +6,7 @@
  */
 import type { CatalogBundle } from "../generated/catalog";
 import { compactEdges } from "./catalog";
+import { localDate } from "./health";
 import { formKey } from "./splunkBuild";
 import { readPointer, splunkdUrl, type Pointer } from "./splunkSource";
 
@@ -24,12 +25,10 @@ export interface ImportSummary {
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-const day = () => new Date().toISOString().slice(0, 10);
-
-/** A file name that says what the catalog is: its instances and today's date. */
-export function exportName(bundle: Pick<CatalogBundle, "instances">): string {
+/** A file name that says what the catalog is: its instances and today's date (the reader's). */
+export function exportName(bundle: Pick<CatalogBundle, "instances">, now = new Date()): string {
   const ids = bundle.instances.map((i) => i.id).join("+").replace(/[^A-Za-z0-9_+-]/g, "_").slice(0, 80) || "catalog";
-  return `delvecat-${ids}-${day()}.json.gz`;
+  return `delvecat-${ids}-${localDate(now)}.json.gz`;
 }
 
 function save(blob: Blob, name: string) {

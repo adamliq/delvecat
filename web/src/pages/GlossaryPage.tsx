@@ -1,40 +1,18 @@
+import { memo } from "react";
 import { Link, useParams } from "react-router-dom";
 import { flag, useUrlState } from "../lib/urlState";
 
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
-import type { Entity, GlossaryTerm } from "../generated/catalog";
+import type { GlossaryTerm } from "../generated/catalog";
 import { EntityRow } from "../components/EntityBits";
 import { parseSource } from "../lib/annotate";
 import { useCatalog } from "../lib/CatalogContext";
 import type { Catalog } from "../lib/catalog";
 import { fieldName } from "../lib/fieldLineage";
-import { fieldsOfTerm } from "../lib/glossaryFields";
+import { glossaryRows, sourcetypeNamed, termFields, termUsage } from "../lib/glossaryFields";
 import { effectiveClassifications } from "../lib/governance";
 import { entityPath, glossaryPath } from "../lib/routes";
 import { fieldType, nullRate } from "../lib/schema";
-
-/** Fields that carry a term, with the field names typed differently across sourcetypes. */
-function termFields(catalog: Catalog, def: GlossaryTerm) {
-  const fields = fieldsOfTerm(catalog, def).sort((a, b) => fieldName(a).localeCompare(fieldName(b)) || a.name.localeCompare(b.name));
-  const types = new Map<string, Set<string>>();
-  for (const f of fields) {
-    const t = fieldType(f);
-    if (t !== "unknown") types.set(fieldName(f), (types.get(fieldName(f)) ?? new Set()).add(t));
-  }
-  const inconsistent = [...types.entries()].filter(([, t]) => t.size > 1).map(([n]) => n);
-  return { fields, inconsistent, sourcetypes: new Set(fields.map((f) => String((f.properties as { sourcetype?: string })?.sourcetype))) };
-}
-
-function usage(entities: Entity[]): Map<string, Entity[]> {
-  const map = new Map<string, Entity[]>();
-  for (const e of entities) {
-    for (const t of e.annotations?.glossaryTerms ?? []) {
-      const key = t.toLowerCase();
-      map.set(key, [...(map.get(key) ?? []), e]);
-    }
-  }
-  return map;
-}
 
 /** Resolve a term or one of its synonyms (case-insensitive). */
 function findTerm(glossary: GlossaryTerm[], name: string): GlossaryTerm | undefined {
@@ -46,7 +24,7 @@ export function GlossaryPage() {
   const { term } = useParams();
   const { catalog } = useCatalog();
   const glossary = catalog.bundle.glossary ?? [];
-  const used = usage(catalog.entities);
+  const used = termUsage(catalog); // worked out once per catalog, as each term's fields are
   const [params, update] = useUrlState();
   const q = params.get("q") ?? "";
   const sort = params.get("sort") ?? "name";
@@ -93,11 +71,8 @@ export function GlossaryPage() {
 
   const defined = new Set(glossary.flatMap((t) => [t.term, ...(t.synonyms ?? [])].map((n) => n.toLowerCase())));
   const undefinedTerms = [...used.keys()].filter((k) => !defined.has(k));
-  const count = (t: GlossaryTerm) =>
-    new Set([t.term, ...(t.synonyms ?? [])].flatMap((n) => used.get(n.toLowerCase()) ?? [])).size;
   const text = q.trim().toLowerCase();
-  const rows = glossary
-    .map((t) => ({ t, objects: count(t), tf: termFields(catalog, t) }))
+  const rows = glossaryRows(catalog)
     .filter(({ t, objects, tf }) => (!unusedOnly || (!objects && !tf.fields.length))
       && (!text || `${t.term} ${(t.synonyms ?? []).join(" ")} ${t.description ?? ""} ${t.owner ?? ""}`.toLowerCase().includes(text)))
     .sort((a, b) => (sort === "used" ? b.objects + b.tf.fields.length - (a.objects + a.tf.fields.length) : 0)
@@ -139,14 +114,7 @@ export function GlossaryPage() {
             <dd>
               {t.description ?? <span className="muted">No definition.</span>}
               {t.synonyms?.length ? <div className="muted small">Also called: {t.synonyms.join(", ")}</div> : null}
-              {tf.sourcetypes.size > 0 && (
-                <div className="small">From sourcetypes:{" "}
-                  {[...tf.sourcetypes].sort().map((st, i) => {
-                    const e = catalog.entities.find((x) => x.type === "sourcetype" && x.name === st);
-                    return <span key={st}>{i > 0 && ", "}{e ? <Link to={`${entityPath(e.id)}?tab=fields`}>{st}</Link> : st}</span>;
-                  })}
-                </div>
-              )}
+              {tf.sourcetypes.size > 0 && <SourcetypeLinks catalog={catalog} names={tf.sourcetypes} />}
             </dd>
           </div>
         ))}
@@ -166,6 +134,19 @@ export function GlossaryPage() {
     </div>
   );
 }
+
+/** A term's sourcetypes, each linked to its fields: drawn again only when the catalog changes
+ * (not on each keystroke in the filter box; there can be thousands). */
+const SourcetypeLinks = memo(function SourcetypeLinks({ catalog, names }: { catalog: Catalog; names: Set<string> }) {
+  return (
+    <div className="small">From sourcetypes:{" "}
+      {[...names].sort().map((st, i) => {
+        const e = sourcetypeNamed(catalog, st);
+        return <span key={st}>{i > 0 && ", "}{e ? <Link to={`${entityPath(e.id)}?tab=fields`}>{st}</Link> : st}</span>;
+      })}
+    </div>
+  );
+});
 
 function TermFields({ catalog, def }: { catalog: Catalog; def: GlossaryTerm }) {
   const { fields, inconsistent, sourcetypes } = termFields(catalog, def);

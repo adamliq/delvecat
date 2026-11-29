@@ -83,7 +83,7 @@ export function datasetSearches(catalog: Catalog, model: Entity, d: Dataset): En
   if (!index) {
     index = new Map();
     for (const e of catalog.entities) {
-      for (const k of e.lineage?.dataModelDatasets ?? []) index.set(k.toLowerCase(), [...(index.get(k.toLowerCase()) ?? []), e]);
+      for (const k of e.lineage?.dataModelDatasets ?? []) push(index, k.toLowerCase(), e);
     }
     searchIndex.set(catalog, index);
   }
@@ -105,14 +105,19 @@ export function dataModelsWithField(catalog: Catalog, name: string, instance?: s
       const where = new Map<string, string[]>();
       for (const d of datasetsOf(m)) {
         for (const f of d.fields ?? []) {
-          if (META.has(f)) continue;
-          const k = f.toLowerCase();
-          where.set(k, [...(where.get(k) ?? []), d.displayName ?? d.name]);
+          if (!META.has(f)) push(where, f.toLowerCase(), d.displayName ?? d.name);
         }
       }
-      for (const [k, datasets] of where) index.set(k, [...(index.get(k) ?? []), { model: m, datasets }]);
+      for (const [k, datasets] of where) push(index, k, { model: m, datasets });
     }
     fieldIndex.set(catalog, index);
   }
   return (index.get(name.toLowerCase()) ?? []).filter((r) => !instance || r.model.instance === instance);
+}
+
+/** Add to a list in a map (lists grow in place: copying them is quadratic on large estates). */
+function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
 }

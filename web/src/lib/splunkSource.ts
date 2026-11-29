@@ -8,7 +8,7 @@
  * viewer's own session, so the collection's permissions decide who can see it.
  */
 import type { CatalogBundle } from "../generated/catalog";
-import { BundleError, parseBundle, parseBundleBytes } from "./catalog";
+import { BundleError, parseBundle, parseBundleBytes, withContentKey } from "./catalog";
 import { clearCachedCatalog, readCachedCatalog, writeCachedCatalog } from "./browserCache";
 
 /** What loading is doing, for the loading screen. */
@@ -155,7 +155,9 @@ export async function fetchSplunkCatalog(
       return null;
     }
     try {
-      return { bundle: await readGeneration(pointer, fetchFn, onStage, attempt === 0), pointer };
+      // The copy published: what the SQL console's saved tables are kept for (see contentKey).
+      const bundle = withContentKey(await readGeneration(pointer, fetchFn, onStage, attempt === 0), `${pointer.generation}:${pointer.sha256}`);
+      return { bundle, pointer };
     } catch (err) {
       if (!(err instanceof StaleGeneration) || attempt >= 2) {
         if (err instanceof StaleGeneration) throw new BundleError("The catalog changed while loading. Reload the page.");

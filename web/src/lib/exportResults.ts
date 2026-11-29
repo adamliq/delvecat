@@ -1,6 +1,7 @@
 import type { Entity } from "../generated/catalog";
 import { effectiveDescription } from "./annotate";
 import { effectiveClassifications } from "./governance";
+import { localDate } from "./health";
 import { PRODUCT_LABELS, typeLabel } from "./labels";
 import type { Risk } from "./risk";
 import { entityPath } from "./routes";
@@ -44,8 +45,8 @@ export function resultRows(entities: Entity[], ctx: ExportContext): (string | nu
   return [header, ...rows];
 }
 
-/** "delvecat-firewall-2026-11-07.csv"; "delvecat-catalog-…" with no query. */
+/** "delvecat-firewall-2026-11-07.csv" (the reader's date); "delvecat-catalog-…" with no query. */
 export function exportFileName(query: string, now = new Date()): string {
   const slug = query.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "catalog";
-  return `delvecat-${slug}-${now.toISOString().slice(0, 10)}.csv`;
+  return `delvecat-${slug}-${localDate(now)}.csv`;
 }

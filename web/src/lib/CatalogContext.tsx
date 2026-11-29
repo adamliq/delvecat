@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CatalogBundle, Entity } from "../generated/catalog";
-import { Catalog, defaultBundleUrl, fetchBundle, openLocalFiles } from "./catalog";
+import { Catalog, contentKey, defaultBundleUrl, fetchBundle, openLocalFiles, withContentKey } from "./catalog";
+import { latest } from "./latest";
 import { riskLater, riskMap, type Risk } from "./risk";
+import { cutFrom, historyOn } from "./stacks";
 import { IN_SPLUNK, fetchSplunkCatalog } from "./splunkSource";
 import { lookupColumns } from "./lookups";
 import { dataModelColumns } from "./dataModels";
@@ -67,31 +69,46 @@ function ready(bundle: CatalogBundle, origin: string): State {
 
 const SCOPE_KEY = "delvecat.scope";
 
-/** The catalog limited to one stack: its instance, objects, and the relationships between them. */
+/** The catalog limited to one stack: its instance, objects, the relationships between them,
+ * and its history (changes, findings fixed, build reports). The health trend, which builds
+ * count for every stack together, is left out (it is not this stack's): see wholeCatalog. */
 export function scopedBundle(b: CatalogBundle, instance: string): CatalogBundle {
   const entities = b.entities.filter((e) => e.instance === instance);
   const ids = new Set(entities.map((e) => e.id));
-  const { riskTable: _whole, ...rest } = b; // risk of the whole catalog: worked out again for one stack
+  // Risk of the whole catalog: worked out again for one stack.
+  const { riskTable: _whole, healthHistory: _trend, ...rest } = b;
   void _whole;
-  return {
+  void _trend;
+  const scoped: CatalogBundle = {
     ...rest,
+    ...historyOn(b, instance, ids),
     instances: b.instances.filter((i) => i.id === instance),
     entities,
     edges: b.edges.filter((x) => ids.has(x.from) && ids.has(x.to)),
   };
+  return withContentKey(cutFrom(scoped, b), contentKey(b));
 }
 
 export function CatalogProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>({ status: "loading" });
+  // Loads can overlap (a slow default catalog and one opened from files, reloads): only the
+  // one started last may show its result.
+  const [startLoad] = useState(() => latest());
 
   // In the Splunk app: the catalog published to this Splunk's KV store; elsewhere a URL.
   const load = useCallback(() => {
-    const fail = (err: Error) => setState({ status: "error", message: err.message });
-    const stage = (s: string) => setState({ status: "loading", stage: s });
+    const current = startLoad();
+    const show = (s: State) => {
+      if (current()) setState(s);
+    };
+    const fail = (err: Error) => show({ status: "error", message: err.message });
+    const stage = (s: string) => show({ status: "loading", stage: s });
     // Show "Preparing" before the synchronous set-up (seconds on large catalogs).
     const prepare = (b: CatalogBundle, origin: string) => {
       stage(`Preparing ${b.entities.length.toLocaleString()} objects and ${b.edges.length.toLocaleString()} relationships…`);
-      return new Promise<void>((r) => setTimeout(r, 30)).then(() => setState(ready(b, origin)));
+      return new Promise<void>((r) => setTimeout(r, 30)).then(() => {
+        if (current()) setState(ready(b, origin));
+      });
     };
     const override = new URLSearchParams(window.location.search).get("bundle");
     if (IN_SPLUNK && !override) {
@@ -112,7 +129,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     return fetchBundle(url, stage)
       .then((b) => prepare(b, url))
       .catch(fail);
-  }, []);
+  }, [startLoad]);
 
   useEffect(() => {
     void load();
@@ -120,13 +137,14 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
 
   // Local files are parsed in the browser and never uploaded anywhere.
   const openFiles = useCallback(async (files: File[]) => {
+    const current = startLoad();
     try {
       const { bundle, label } = await openLocalFiles(files);
-      setState(ready(bundle, label));
+      if (current()) setState(ready(bundle, label));
     } catch (err) {
-      setState({ status: "error", message: (err as Error).message });
+      if (current()) setState({ status: "error", message: (err as Error).message });
     }
-  }, []);
+  }, [startLoad]);
 
   // Limit every page to one stack (catalogs of several stacks); remembered per browser.
   const [scope, setScopeState] = useState<string>(() => {
