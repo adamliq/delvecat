@@ -10,6 +10,7 @@ command-line delvecat-ingest does, and writes nothing but the app's own collecti
 import contextlib
 import os
 import sys
+import threading
 import time
 import traceback
 from datetime import datetime, timezone
@@ -25,22 +26,27 @@ from splunklib.searchcommands import (  # noqa: E402
     validators,
 )
 
-from delvecat_ingest.exchange import export_rows  # noqa: E402
+from delvecat_ingest.exchange import INDEX_NAME, export_rows  # noqa: E402
 from delvecat_ingest.exchange import refresh as refresh_from_index  # noqa: E402
 from delvecat_ingest.inapp import PARTS, build_here, resolve_parts  # noqa: E402
 from delvecat_ingest.publish import (  # noqa: E402
     PublishError,
+    Unreadable,
+    holder,
     publish_bundle,
     read_published,
+    read_status,
     save_doc,
 )
-from delvecat_ingest.transfer import combine, imported_instances, without_instances  # noqa: E402
+from delvecat_ingest.transfer import imports_kept, rebuild, without_instances  # noqa: E402
 from delvecat_ingest.transport import EndpointNotFound, HttpTransport, publish_allowlist  # noqa: E402
 
 APP = "delvecat"
 COLLECTION = "delvecat_catalog"
-STALE_SECONDS = 15 * 60  # a "running" status older than this is a build that died
 DATA = f"/servicesNS/nobody/{APP}/storage/collections/data/{COLLECTION}"
+# A part reports progress only when it starts, and one can run for hours (field
+# discovery): the status is updated this often meanwhile, so a live build never looks dead.
+HEARTBEAT_SECONDS = 60
 # A catalog with under 80% of the current one's objects (not counting fields) is not
 # published unasked: a builder who sees less of Splunk easily loses 20-40% of them.
 SMALLER = 0.8
@@ -51,7 +57,20 @@ class MuchSmaller(RuntimeError):
 
 
 class Superseded(RuntimeError):
-    """A newer build took over (this one was cancelled, or ran too long)."""
+    """A newer build, or an import, took over (this one was cancelled, or taken for dead)."""
+
+
+class _Held:
+    """The build's hold on the status, as publish_bundle checks one before the switch."""
+
+    def __init__(self, check):
+        self.confirm = check
+
+    def take(self):
+        pass
+
+    def keep_alive(self):
+        pass
 
 
 def _objects(bundle):
@@ -83,8 +102,9 @@ class DelveCatBuild(GeneratingCommand):
     # Keep instances imported from other stacks (replace only this stack's own part).
     keepimported = Option(require=False, validate=validators.Boolean(), default=True)
     # Refresh the stacks imported from this index with their newest copy (same host only).
+    # The exchange's own rule for index names, checked before anything runs.
     importindex = Option(
-        require=False, validate=validators.Match("importindex", r"^[A-Za-z0-9_][A-Za-z0-9_-]*$")
+        require=False, validate=validators.Match("importindex", INDEX_NAME.pattern)
     )
     # Return this stack's catalog as events for | collect (to send it to a main stack
     # through an index) instead of the one-row summary.
@@ -139,17 +159,61 @@ class DelveCatBuild(GeneratingCommand):
         }
         self._claim(transport, status)
         last = [0.0]
+        lock = threading.Lock()  # one status write at a time: this thread's or the heartbeat's
+        stop = threading.Event()
+        lost = []  # a newer build or an import took over
+
+        def save():
+            if lost:
+                raise lost[0]
+            last[0] = time.time()
+            status["updatedAt"] = _now()
+            self._save_own(transport, status)
 
         def progress(step):
-            status["step"] = step
-            status["updatedAt"] = _now()
-            if time.time() - last[0] > 2:  # at most one status write every 2 seconds
-                last[0] = time.time()
-                self._save_own(transport, status)
+            with lock:
+                if lost:
+                    raise lost[0]
+                status["step"] = step
+                status["updatedAt"] = _now()
+                if time.time() - last[0] > 2:  # at most one status write every 2 seconds
+                    save()
 
+        def check():
+            """Still this build's turn (an import may have taken it for dead), right before
+            the catalog is switched, whenever the status was last written."""
+            with lock:
+                save()
+
+        def heartbeat():
+            while not stop.wait(HEARTBEAT_SECONDS):
+                with lock:
+                    if stop.is_set():
+                        return
+                    try:
+                        save()
+                    except Superseded as exc:
+                        lost.append(exc)
+                        return
+                    except Exception:  # noqa: BLE001 - the next one may get through
+                        pass
+
+        threading.Thread(target=heartbeat, name="delvecatbuild-status", daemon=True).start()
         try:
             progress("reading the published catalog")
-            previous = read_published(transport, APP, COLLECTION)
+            try:
+                previous = read_published(transport, APP, COLLECTION, strict=True)
+            except Unreadable as exc:
+                # Not "nothing published": building on nothing would drop the stacks
+                # imported into it, unseen, and the safeguard against a smaller catalog.
+                if not self.replacesmaller:
+                    raise RuntimeError(
+                        f"{exc}: it may be being replaced, so try again in a minute. Nothing "
+                        "was published. If it stays so, replacesmaller=true replaces it with "
+                        "this stack's catalog alone (stacks imported into it must then be "
+                        "imported again)."
+                    ) from None
+                previous = None
             try:
                 published_by = transport.get(f"{DATA}/current").get("publishedBy")
             except EndpointNotFound:
@@ -170,14 +234,7 @@ class DelveCatBuild(GeneratingCommand):
             # Instances imported from other stacks (Export and import) stay: this build
             # replaces only this stack's own part of the catalog.
             own = {i["id"] for i in bundle["instances"]}
-            imported = (
-                imported_instances(previous, own)
-                if previous
-                and self.keepimported
-                and not previous.get("redaction")
-                and not bundle.get("redaction")
-                else set()
-            )
+            imported, not_kept = imports_kept(previous, bundle, bool(self.keepimported))
             # Fields left out (fields=false) are not "seeing less": compare everything else.
             mine = without_instances(previous, imported) if previous and imported else previous
             before = _objects(mine) if mine else 0
@@ -186,7 +243,8 @@ class DelveCatBuild(GeneratingCommand):
                 # Usually a selection of parts, or someone who sees less of Splunk than
                 # whoever built it last.
                 some = parts is not None and resolve_parts(parts) | {"fields"} != set(PARTS)
-                status.update(entities=after, previousEntities=before, partial=some)
+                with lock:
+                    status.update(entities=after, previousEntities=before, partial=some)
                 why = (
                     "only some parts were selected, and the catalog holds only what they read"
                     if some
@@ -219,22 +277,30 @@ class DelveCatBuild(GeneratingCommand):
             refreshed = []
             if imported:
                 progress("adding the instances imported from other stacks")
-                # Only the imported instances of the previous catalog: this stack's own
-                # earlier builds (under another instance id too) are replaced.
-                others = {i["id"] for i in previous["instances"]} - imported
-                kept = without_instances(previous, others)
-                if self.importindex:
+
+                def refresh(kept):
                     progress(f"refreshing the stacks imported from index {self.importindex}")
-                    kept, refreshed = refresh_from_index(
+                    return refresh_from_index(
                         transport, kept, self.importindex, who, sorted(own)[0]
                     )
-                bundle, _ = combine(kept, bundle)
+
+                # Compared with the whole previous catalog: this stack's objects keep their
+                # versions, first-seen dates and findings, and the history goes on.
+                bundle, refreshed = rebuild(
+                    previous, bundle, imported, refresh if self.importindex else None
+                )
             elif self.importindex:
                 _, refreshed = refresh_from_index(
-                    transport, {"instances": []}, self.importindex, who, sorted(own)[0]
+                    transport,
+                    {"instances": []},
+                    self.importindex,
+                    who,
+                    sorted(own)[0],
+                    why_not=not_kept,
                 )
             bundle["ingestionReport"] = [*bundle.get("ingestionReport", []), *refreshed]
             progress("publishing")
+            check()  # stop here if an import took over meanwhile
             pointer = publish_bundle(
                 bundle,
                 transport,
@@ -248,43 +314,50 @@ class DelveCatBuild(GeneratingCommand):
                     "sid": info.sid,
                 },
                 log=lambda m: None,
+                hold=_Held(check),
             )
             problems = [r for r in bundle["ingestionReport"] if r["status"] not in ("ok",)]
-            status.update(
-                state="done",
-                step="done",
-                finishedAt=_now(),
-                updatedAt=_now(),
-                dryRun=bool(self.dryrun),
-                generation=pointer["generation"],
-                entities=pointer["entities"],
-                edges=pointer["edges"],
-                instance=sorted(own)[0],
-                keptInstances=sorted(imported),
-                problems=[
-                    {
-                        "connector": r["connector"],
-                        "status": r["status"],
-                        "message": r.get("message", ""),
-                    }
-                    for r in problems
-                ][:50],
-            )
-            self._save_own(transport, status)
-        except Superseded:
-            raise  # the status belongs to the newer build now: leave it alone
-        except Exception as exc:
-            status.update(
-                state="failed",
-                finishedAt=_now(),
-                updatedAt=_now(),
-                message=str(exc)[:2000],
-                reason="smaller" if isinstance(exc, MuchSmaller) else "error",
-            )
-            with contextlib.suppress(Exception):  # report the original error, not this one
+            with lock:
+                stop.set()
+                status.update(
+                    state="done",
+                    step="done",
+                    finishedAt=_now(),
+                    updatedAt=_now(),
+                    dryRun=bool(self.dryrun),
+                    generation=pointer["generation"],
+                    entities=pointer["entities"],
+                    edges=pointer["edges"],
+                    instance=sorted(own)[0],
+                    keptInstances=sorted(imported),
+                    problems=[
+                        {
+                            "connector": r["connector"],
+                            "status": r["status"],
+                            "message": r.get("message", ""),
+                        }
+                        for r in problems
+                    ][:50],
+                )
                 self._save_own(transport, status)
+        except Superseded:
+            raise  # the status belongs to the newer build (or the import) now: leave it alone
+        except Exception as exc:
+            with lock:
+                stop.set()
+                status.update(
+                    state="failed",
+                    finishedAt=_now(),
+                    updatedAt=_now(),
+                    message=str(exc)[:2000],
+                    reason="smaller" if isinstance(exc, MuchSmaller) else "error",
+                )
+                with contextlib.suppress(Exception):  # report the original error, not this one
+                    self._save_own(transport, status)
             self.logger.error("delvecatbuild failed: %s", traceback.format_exc())
             raise
+        finally:
+            stop.set()
         if self.send and not self.dryrun:
             # This stack's own part of what was just published, for | collect.
             now = time.time()
@@ -303,55 +376,29 @@ class DelveCatBuild(GeneratingCommand):
         }
 
     def _claim(self, transport, status):
-        """Only one build at a time: refuse while another one is running."""
-        path = f"{DATA}/build"
+        """One at a time: refuse while another build runs, or an import or a publish from
+        outside holds the catalog. One that died is taken over; a build whose search is
+        reported running never is, however long since it last wrote its status."""
         try:
-            current = transport.get(path)
-        except EndpointNotFound:
-            current = None
+            current = read_status(transport, APP, COLLECTION)
         except Exception as exc:  # noqa: BLE001
             raise PublishError(
                 f"cannot use the {COLLECTION} collection: "
                 f"you need the delvecat_publisher role ({exc})"
             ) from None
-        if current and current.get("state") == "running" and current.get("sid") != status["sid"]:
-            try:
-                age = time.time() - datetime.fromisoformat(current["updatedAt"]).timestamp()
-            except (KeyError, ValueError):
-                age = STALE_SECONDS + 1
-            if age < STALE_SECONDS and self._job_alive(transport, current.get("sid")):
-                raise RuntimeError(
-                    f"a build started by {current.get('user')} is still running "
-                    f"(search {current.get('sid')}); wait for it or cancel that search"
-                )
+        if (current or {}).get("sid") != status["sid"] and (who := holder(transport, current)):
+            raise RuntimeError(who)
         save_doc(transport, status, APP, COLLECTION)
 
     @staticmethod
     def _save_own(transport, status):
-        """Write the status, unless a newer build has claimed it: a cancelled search keeps
-        running for a few seconds and must not overwrite the build that replaced it."""
-        try:
-            sid = transport.get(f"{DATA}/build").get("sid")
-        except EndpointNotFound:
-            sid = None
+        """Write the status, unless a newer build (or an import) has claimed it: a cancelled
+        search keeps running for a few seconds and must not overwrite the one that replaced
+        it."""
+        sid = (read_status(transport, APP, COLLECTION) or {}).get("sid")
         if sid not in (None, status["sid"]):
-            raise Superseded(f"build {status['sid']} was replaced by build {sid}; stopping")
+            raise Superseded(f"build {status['sid']} was replaced by {sid}; stopping")
         save_doc(transport, status, APP, COLLECTION)
-
-    @staticmethod
-    def _job_alive(transport, sid):
-        """Whether the search of an earlier build is still running (not cancelled or dead)."""
-        if not sid:
-            return False
-        try:
-            job = transport.get(f"/services/search/jobs/{sid}")["entry"][0]["content"]
-        except EndpointNotFound:
-            return False
-        except Exception:  # noqa: BLE001 - cannot tell: assume it runs
-            return True
-        return job.get("dispatchState") not in ("DONE", "FAILED", "FINALIZING") and not job.get(
-            "isFailed"
-        )
 
 
 dispatch(DelveCatBuild, sys.argv, sys.stdin, sys.stdout, __name__)

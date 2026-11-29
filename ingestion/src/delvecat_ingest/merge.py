@@ -15,6 +15,10 @@ module joins them and recomputes what crosses instances:
   it, app by app (``tiers.link_deployment_tiers``).
 - Broken-reference diagnostics fixed by another instance are cleared, objects
   that gained consumers lose their "unused" flag, and governance is recomputed.
+- **Indexes a search head only sees in data** are folded into the configured index of
+  the same name on another instance. What that changes is kept (``folded``), so that
+  merging again, or taking an instance out (``transfer.without_instances``), starts
+  from what each instance had on its own instead of folding again over a fold.
 
 Inputs must come from distinct instance ids and must not be redacted (redact the
 merged result instead).
@@ -22,12 +26,21 @@ merged result instead).
 
 from __future__ import annotations
 
+import copy
+import json
 from datetime import datetime
 from pathlib import PurePath
 from typing import Any
 
 from . import SCHEMA_VERSION, __version__
-from .bundle import apply_versions, expand_bundle, ref_from_json, ref_to_json, supported_version
+from .bundle import (
+    apply_versions,
+    change_history,
+    expand_bundle,
+    ref_from_json,
+    ref_to_json,
+    supported_version,
+)
 from .compat import UTC
 from .fields import link_fields
 from .governance import apply_governance
@@ -37,6 +50,9 @@ from .link import link_hosts
 from .quality import apply_quality
 from .resolve import Resolver
 from .tiers import link_deployment_tiers
+
+# What folding a stub changes on the index it is folded into (and its observations).
+FOLDED_FIELDS = ("usage", "health", "annotations")
 
 
 class MergeError(ValueError):
@@ -76,8 +92,126 @@ def _fold_stub(stub: dict[str, Any], target: dict[str, Any]) -> None:
         target["annotations"] = stub["annotations"]
 
 
+def _before_fold(target: dict[str, Any]) -> dict[str, Any]:
+    """What folding changes on an index, as it is before (put back when the fold is undone)."""
+    saved = {k: copy.deepcopy(target[k]) for k in FOLDED_FIELDS if k in target}
+    observed = (target.get("properties") or {}).get("observed")
+    if observed is not None:
+        saved["observed"] = copy.deepcopy(observed)
+    return saved
+
+
 def _key(edge: dict[str, Any]) -> tuple[str, str, str]:
     return edge["from"], edge["to"], edge["type"]
+
+
+def _fold(
+    entities: list[dict[str, Any]], edges: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str], list[dict[str, Any]]]:
+    """Fold observation-only index stubs into the configured index of the same name on
+    another instance, where there is exactly one. Returns the objects and relationships
+    after it, which stub went into which index, and how to undo it (``folded``): each
+    index as it was before and the stubs folded into it. The indexes changed are copies:
+    the objects passed in are left as they are."""
+    configured: dict[str, list[dict[str, Any]]] = {}
+    for e in entities:
+        if e["type"] == "index" and not _is_stub_index(e):
+            configured.setdefault(e["name"], []).append(e)
+    id_map: dict[str, str] = {}
+    folded: dict[str, dict[str, Any]] = {}
+    changed: dict[str, dict[str, Any]] = {}
+    for e in entities:
+        if not _is_stub_index(e):
+            continue
+        targets = [t for t in configured.get(e["name"], []) if t["instance"] != e["instance"]]
+        if len(targets) != 1:  # several indexer clusters with this name: leave it alone
+            continue
+        target = targets[0]
+        if target["id"] not in folded:
+            folded[target["id"]] = {
+                "into": target["id"],
+                "target": _before_fold(target),
+                "stubs": [],
+            }
+            changed[target["id"]] = copy.deepcopy(target)
+        folded[target["id"]]["stubs"].append(copy.deepcopy(e))
+        _fold_stub(e, changed[target["id"]])
+        id_map[e["id"]] = target["id"]
+    if not id_map:
+        return entities, edges, id_map, []
+    entities = [changed.get(e["id"], e) for e in entities if e["id"] not in id_map]
+    remapped, keys = [], set()
+    for edge in edges:
+        if edge["from"] in id_map or edge["to"] in id_map:
+            edge = {
+                **edge,
+                "from": id_map.get(edge["from"], edge["from"]),
+                "to": id_map.get(edge["to"], edge["to"]),
+            }
+        if _key(edge) not in keys and edge["from"] != edge["to"]:
+            keys.add(_key(edge))
+            remapped.append(edge)
+    return entities, remapped, id_map, list(folded.values())
+
+
+def fold(bundle: dict[str, Any]) -> dict[str, Any]:
+    """``bundle`` with each instance's index stubs folded into the configured index on
+    another instance, as a merge does (a shallow copy, when anything is folded)."""
+    entities, edges, _, folded = _fold(bundle["entities"], bundle["edges"])
+    if not folded:
+        return bundle
+    return {**bundle, "entities": entities, "edges": edges, "folded": folded}
+
+
+def _restored(entity: dict[str, Any], saved: dict[str, Any]) -> dict[str, Any]:
+    """An index as it was before stubs were folded into it."""
+    out = {k: v for k, v in entity.items() if k not in FOLDED_FIELDS}
+    out.update(copy.deepcopy({k: saved[k] for k in FOLDED_FIELDS if k in saved}))
+    props = {k: v for k, v in (entity.get("properties") or {}).items() if k != "observed"}
+    if "observed" in saved:
+        props["observed"] = copy.deepcopy(saved["observed"])
+    if props or "properties" in entity:
+        out["properties"] = props
+    return out
+
+
+def unfold(bundle: dict[str, Any]) -> dict[str, Any]:
+    """``bundle`` with its folds undone: each stub back as it was, with the relationships
+    its instance had with it, and each index it went into as it was before. That is, what
+    the instances had on their own. A shallow copy; ``bundle`` itself is left as it is."""
+    records = bundle.get("folded") or []
+    if not records:
+        return bundle
+    out = {k: v for k, v in bundle.items() if k != "folded"}
+    instance_of = {e["id"]: e.get("instance") for e in bundle["entities"]}
+    saved: dict[str, dict[str, Any]] = {}
+    stubs: list[dict[str, Any]] = []
+    stub_for: dict[tuple[str, Any], str] = {}  # (index, instance) -> that instance's stub
+    for r in records:
+        if r["into"] in instance_of:
+            saved[r["into"]] = r.get("target") or {}
+        for s in r["stubs"]:
+            if s["id"] not in instance_of:  # never two objects with one id
+                instance_of[s["id"]] = s.get("instance")
+                stubs.append(copy.deepcopy(s))
+                stub_for[(r["into"], s.get("instance"))] = s["id"]
+    out["entities"] = [
+        _restored(e, saved[e["id"]]) if e["id"] in saved else e for e in bundle["entities"]
+    ] + stubs
+    # A stub's instance reached the index through its stub (the fold moved its
+    # relationships onto the index): back to the stub.
+    edges, keys = [], set()
+    for edge in bundle["edges"]:
+        f, t = edge["from"], edge["to"]
+        if t in saved and (stub := stub_for.get((t, instance_of.get(f)))):
+            edge = {**edge, "to": stub}
+        elif f in saved and (stub := stub_for.get((f, instance_of.get(t)))):
+            edge = {**edge, "from": stub}
+        if _key(edge) not in keys:
+            keys.add(_key(edge))
+            edges.append(edge)
+    out["edges"] = edges
+    return out
 
 
 def merge_bundles(
@@ -85,7 +219,9 @@ def merge_bundles(
     generated_at: datetime | None = None,
     previous: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """``bundles`` is a list of (source label, bundle). Returns the merged bundle."""
+    """``bundles`` is a list of (source label, bundle). Returns the merged bundle.
+    ``previous``: the catalog this one replaces (versions, changes and their history,
+    findings' first-seen dates)."""
     if len(bundles) < 2:
         raise MergeError("merge needs at least two bundles")
     instances: list[dict[str, Any]] = []
@@ -106,6 +242,9 @@ def merge_bundles(
                 )
             owner[inst["id"]] = label
             instances.append(inst)
+    # Merged catalogs among them (an earlier combine) take part as their instances had
+    # them: stubs folded there are folded again below, not a fold over a fold.
+    bundles = [(label, unfold(b)) for label, b in bundles]
 
     entities: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
@@ -152,33 +291,9 @@ def merge_bundles(
         source = source or b.get("annotationSource")
 
     # 0. fold observation-only index stubs into the configured index on another instance
-    configured: dict[str, list[dict[str, Any]]] = {}
-    for e in entities:
-        if e["type"] == "index" and not _is_stub_index(e):
-            configured.setdefault(e["name"], []).append(e)
-    id_map: dict[str, str] = {}
-    for e in entities:
-        if not _is_stub_index(e):
-            continue
-        targets = [t for t in configured.get(e["name"], []) if t["instance"] != e["instance"]]
-        if len(targets) == 1:  # several indexer clusters with this name: leave it alone
-            _fold_stub(e, targets[0])
-            id_map[e["id"]] = targets[0]["id"]
-    if id_map:
-        entities = [e for e in entities if e["id"] not in id_map]
-        remapped, edge_keys = [], set()
-        for edge in edges:
-            edge = {
-                **edge,
-                "from": id_map.get(edge["from"], edge["from"]),
-                "to": id_map.get(edge["to"], edge["to"]),
-            }
-            if _key(edge) not in edge_keys and edge["from"] != edge["to"]:
-                edge_keys.add(_key(edge))
-                remapped.append(edge)
-        edges = remapped
-        for j in open_refs:
-            j["known"] = id_map.get(j["known"], j["known"])
+    entities, edges, id_map, folded = _fold(entities, edges)
+    if id_map:  # relationships moved onto the indexes
+        edge_keys = {_key(edge) for edge in edges}
 
     by_id = {e["id"]: e for e in entities}
     new_edges: list[dict[str, Any]] = []
@@ -188,18 +303,30 @@ def merge_bundles(
             edge_keys.add(_key(edge))
             new_edges.append(edge)
 
-    # 1. re-resolve references across instances
+    # 1. re-resolve references across instances. All are kept, resolved ones too, as their
+    # instance made them (their object folded or not): the next merge resolves them again
+    # (an instance built again comes back linked as before), and they go with their
+    # instance when it is taken out.
     resolver = Resolver(entities)
-    still_open: list[dict[str, Any]] = []
+    kept_refs: list[dict[str, Any]] = []
+    still_open = 0
+    seen_refs: set[str] = set()
     for j in open_refs:
         ref = ref_from_json(j)
+        as_json = ref_to_json(ref)
+        text = json.dumps(as_json, sort_keys=True)
+        if text in seen_refs:
+            continue  # the same reference twice resolves the same way
+        seen_refs.add(text)
+        kept_refs.append(as_json)
+        known_id = id_map.get(ref.known, ref.known)
         matches = resolver.candidates(ref.target)
         for m in matches:
-            a, b = (ref.known, m["id"]) if ref.known_is_from else (m["id"], ref.known)
+            a, b = (known_id, m["id"]) if ref.known_is_from else (m["id"], known_id)
             if a != b:
                 add({"from": a, "to": b, "type": ref.edge_type, "origin": ref.origin})
         if matches:
-            known = by_id.get(ref.known)
+            known = by_id.get(known_id)
             lin = (known or {}).get("lineage") or {}
             label = f"{ref.target.type}:{ref.target.name}"
             if label in lin.get("unresolved", []):
@@ -209,7 +336,7 @@ def merge_bundles(
                 if not lin:
                     known.pop("lineage", None)
         if not matches or ref.target.pattern:
-            still_open.append(ref_to_json(ref))  # patterns stay open for further merges
+            still_open += 1  # patterns stay open for further merges
 
     # 2. machines to hosts on any instance; deployment servers in tiers
     for edge in link_hosts(entities):
@@ -268,10 +395,14 @@ def merge_bundles(
         merged["dataProducts"] = sorted(products.values(), key=lambda p: p["name"].lower())
     if source:
         merged["annotationSource"] = source
-    if still_open:
-        merged["references"] = still_open
+    if kept_refs:
+        merged["references"] = kept_refs
+    if folded:
+        merged["folded"] = folded
     if previous is not None:
         merged["changes"] = apply_versions(entities, generated, previous)
+        if history := change_history(previous):
+            merged["changeHistory"] = history
     if any(r["connector"] == "health" for r in merged["ingestionReport"]):
         if previous is not None:
             apply_health_history(merged, previous, generated)
@@ -284,6 +415,8 @@ def merge_bundles(
                     merged["resolvedFindings"] = [
                         {**r, "id": id_map.get(r["id"], r["id"])} for r in best["resolvedFindings"]
                     ]
+    elif previous and previous.get("healthHistory"):
+        merged["healthHistory"] = previous["healthHistory"]  # a partial build keeps the trend
 
     apply_governance(merged)
     apply_quality(merged)
@@ -297,7 +430,7 @@ def merge_bundles(
                 "crossInstanceEdges": len(new_edges),
                 "foldedIndexes": len(id_map),
                 "deploymentTierLinks": len(tier_edges),
-                "openReferences": len(still_open),
+                "openReferences": still_open,
                 "noLongerUnused": revived,
             },
         }

@@ -12,7 +12,8 @@ instance.
 mode "combine" keeps this stack's instances and takes the imported ones (an instance in
 both is replaced); "replace" publishes the imported catalog alone. Only catalog
 publishers and admins may call it. The other stack is only read; the token is used
-for that and never stored, logged or returned.
+for that and never stored, logged or returned. An import or a removal is refused
+(409) while a build runs or another import holds the catalog.
 """
 
 import json
@@ -28,7 +29,7 @@ from splunk.persistconn.application import PersistentServerConnectionApplication
 
 from delvecat_ingest.connectivity import parse_target  # noqa: E402
 from delvecat_ingest.exchange import DEFAULT_INDEX, check_index, import_offer, offers  # noqa: E402
-from delvecat_ingest.publish import data_path  # noqa: E402
+from delvecat_ingest.publish import Busy, holder, read_status  # noqa: E402
 from delvecat_ingest.transfer import (  # noqa: E402
     TransferError,
     decode_upload,
@@ -37,10 +38,14 @@ from delvecat_ingest.transfer import (  # noqa: E402
     parse_catalog,
     remove_instance,
 )
-from delvecat_ingest.transport import EndpointNotFound, HttpTransport, publish_allowlist  # noqa: E402
+from delvecat_ingest.transport import HttpTransport, publish_allowlist  # noqa: E402
 
 APP = "delvecat"
 COLLECTION = "delvecat_catalog"
+
+
+def _sentence(text):
+    return f"{text[:1].upper()}{text[1:]}."
 
 
 def _local(rest_uri, session_key):
@@ -90,14 +95,11 @@ class TransferHandler(PersistentServerConnectionApplication):
                 # What other stacks sent to the index (read-only, with your session).
                 index = check_index(str(body.get("index") or DEFAULT_INDEX))
                 return _reply(200, {"index": index, "offers": offers(local, index)})
-            try:
-                status = local.get(data_path(APP, COLLECTION) + "/build")
-            except EndpointNotFound:
-                status = None
-            if (status or {}).get("state") == "running":
-                return _reply(
-                    409, {"error": "A build is running on this stack: import when it has finished."}
-                )
+            # Before reading another stack or a big file: refused at once while a build runs
+            # (its search still running) or another import holds the catalog, as a build
+            # refuses; one that died does not hold it. The import holds it itself, below.
+            if who := holder(local, read_status(local, APP, COLLECTION)):
+                return _reply(409, {"error": _sentence(who)})
             if body.get("action") == "remove":
                 return _reply(
                     200,
@@ -151,6 +153,8 @@ class TransferHandler(PersistentServerConnectionApplication):
                 APP,
                 COLLECTION,
             )
+        except Busy as exc:
+            return _reply(409, {"error": _sentence(str(exc))})
         except (TransferError, ValueError) as exc:
             return _reply(400, {"error": str(exc)})
         except Exception as exc:  # noqa: BLE001 - errors name hosts and paths, never the token

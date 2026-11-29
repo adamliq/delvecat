@@ -21,7 +21,9 @@ made seeing which host sent it; builds with ``importindex`` then refresh it from
 index, taking copies from that host only. A copy of the stack sent from any other host is
 not taken (the build reports it), so whatever can forward into the index cannot slip a
 catalog in for a stack already imported, nor hide or spoil the copies of the host it was
-imported from: copies, and their parts, are told apart by host.
+imported from: copies, and their parts, are told apart by host. Nor does a copy bring in
+other stacks it holds: only those imported from that host are taken. A copy that cannot
+be taken (damaged, redacted, from a newer version) is reported, and the last one kept.
 """
 
 from __future__ import annotations
@@ -31,11 +33,12 @@ import binascii
 import gzip
 import hashlib
 import json
+import math
 import re
 from datetime import datetime
 from typing import Any
 
-from .bundle import expand_bundle
+from .bundle import expand_bundle, supported_version
 from .compat import UTC
 from .publish import ENCODING, encode, read_published
 from .transfer import (
@@ -58,7 +61,8 @@ PART_CHARS = 65536  # events this size pass every forwarding tier and parser unc
 DEFAULT_INDEX = "delvecat_exchange"
 LOOK_BACK = "-30d"  # how far back to look for copies (keep the index shorter than this)
 INDEX_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$")
-OWN_HISTORY = ("changes", "healthHistory", "resolvedFindings")  # not sent: see export_rows
+# Not sent: see export_rows.
+OWN_HISTORY = ("changes", "changeHistory", "healthHistory", "resolvedFindings")
 GENERATION = re.compile(r"^x\d{8}T\d{6}Z-[0-9a-f]{12}$")
 
 
@@ -90,7 +94,7 @@ def export_rows(
 ) -> list[dict[str, Any]]:
     """The events that send ``bundle``'s own instances (or ``instances``, imported ones
     too, to relay them): a manifest, then the compressed catalog in parts. For
-    ``| collect``: fields only, no _time (collect stamps them now)."""
+    ``| collect``: fields only; the commands returning them add ``_time``."""
     every = {i["id"] for i in bundle.get("instances", [])}
     chosen = own_instances(bundle) if instances is None else set(instances)
     if unknown := chosen - every:
@@ -102,8 +106,9 @@ def export_rows(
         )
     part = without_instances(bundle, every - chosen)
     # What this stack noted about its own imports is its business, not the receiver's, and
-    # so is its own history (the changes since its last build, its health trend): the main
-    # stack works those out for itself, and the changes alone can be as big as the rest.
+    # so is its own history (the changes since its last build and before, its health
+    # trend): the main stack works those out for itself, and the changes alone can be as
+    # big as the rest.
     part["instances"] = [{k: v for k, v in i.items() if k != "imported"} for i in part["instances"]]
     for own_history in OWN_HISTORY:
         part.pop(own_history, None)
@@ -181,6 +186,18 @@ def _search(transport: Any, name: str, spl: str, earliest: str) -> list[dict[str
     return transport.search(name, spl, earliest, "now")
 
 
+def _number(value: Any) -> int | None:
+    """A part number as the parts search counts it: a whole number from 1 (anything else,
+    a field with several values say, is not a part of ours)."""
+    if isinstance(value, (list, tuple, dict)):
+        return None
+    try:
+        n = float(str(value).strip())
+    except ValueError:
+        return None
+    return int(n) if math.isfinite(n) and n >= 1 and n == int(n) else None
+
+
 def offers(
     transport: Any, index: str = DEFAULT_INDEX, earliest: str = LOOK_BACK
 ) -> list[dict[str, Any]]:
@@ -195,16 +212,21 @@ def offers(
         earliest,
     )
     # Copies are told apart by host too: the same copy sent again from another host is
-    # listed as that host's, and neither hides the first nor mixes its parts in.
-    have = {
-        (str(r.get(GEN)), str(r.get("host") or "")): int(r.get("parts") or 0)
-        for r in _search(
-            transport,
-            "exchange parts",
-            f'search index="{index}" {KIND}=part | stats dc({PART}) as parts by {GEN} host',
-            earliest,
-        )
-    }
+    # listed as that host's, and neither hides the first nor mixes its parts in. Only
+    # whole numbers from 1 count as parts, and a copy is complete when it has as many as
+    # its manifest says, the highest being the last: a stray number (a part sent twice
+    # under another one, or junk) never stands in for a part that is missing.
+    have: dict[tuple[str, str], tuple[int, int]] = {}
+    for r in _search(
+        transport,
+        "exchange parts",
+        f'search index="{index}" {KIND}=part | eval p=tonumber({PART}) '
+        f"| where p>=1 AND p=floor(p) | stats dc(p) as parts max(p) as top by {GEN} host",
+        earliest,
+    ):
+        counted, top = _number(r.get("parts")), _number(r.get("top"))
+        if counted and top:
+            have[(str(r.get(GEN)), str(r.get("host") or ""))] = (counted, top)
     seen: set[tuple[str, str]] = set()
     by_stack: dict[tuple[tuple[str, ...], str], list[dict[str, Any]]] = {}
     for r in rows:
@@ -214,6 +236,8 @@ def offers(
             continue  # not a manifest of ours, or the same copy sent twice
         seen.add((m["generation"], host))
         key = (tuple(sorted(i["id"] for i in m["instances"])), host)
+        counted, top = have.get((m["generation"], host), (0, 0))
+        complete = counted == m["parts"] and top == m["parts"]
         offer = {
             "generation": m["generation"],
             "host": host,
@@ -226,11 +250,12 @@ def offers(
             "relationships": m.get("relationships"),
             "bytes": m.get("bytes"),
             "parts": m["parts"],
-            "received": min(have.get((m["generation"], host), 0), m["parts"]),
+            # Never all of them for a copy that is not complete (stray numbers count too).
+            "received": min(counted, m["parts"] if complete else m["parts"] - 1),
             "sha256": m.get("sha256"),
             "schemaVersion": m.get("schemaVersion"),
+            "complete": complete,
         }
-        offer["complete"] = offer["received"] == m["parts"]
         by_stack.setdefault(key, []).append(offer)
     out = []
     for copies in by_stack.values():
@@ -271,10 +296,9 @@ def fetch(
     for r in rows:
         if sender and str(r.get("host") or "") != sender:
             continue
-        try:
-            pieces.setdefault(int(r[PART]), str(r.get(DATA) or ""))
-        except (KeyError, ValueError):
-            continue
+        n = _number(r.get(PART))
+        if n is not None and isinstance(r.get(DATA), (str, type(None))):
+            pieces.setdefault(n, str(r.get(DATA) or ""))
     count = int(offer["parts"])
     if missing := [n for n in range(1, count + 1) if n not in pieces]:
         raise ExchangeError(
@@ -289,11 +313,27 @@ def fetch(
     if hashlib.sha256(packed).hexdigest() != offer.get("sha256"):
         raise ExchangeError(f"The copy {generation} is damaged: its checksum does not match.")
     try:
-        bundle = expand_bundle(json.loads(gzip.decompress(packed)))
+        bundle = json.loads(gzip.decompress(packed))
     except (OSError, EOFError, ValueError):
         raise ExchangeError(f"The copy {generation} is damaged (not a gzipped catalog).") from None
+    if not isinstance(bundle, dict):
+        raise ExchangeError(f"The copy {generation} is not a catalog.")
+    # As stored (compact) and as a catalog: a newer Licoryx Delvecat may change either.
+    version = bundle.get("modelVersion", bundle.get("schemaVersion"))
+    if not supported_version(bundle.get("schemaVersion")) or not supported_version(version):
+        raise ExchangeError(
+            f"The copy {generation} is a catalog of schema version {version}, which this "
+            "version of Licoryx Delvecat cannot read: upgrade the app here."
+        )
+    try:
+        bundle = expand_bundle(bundle)
+    except (KeyError, TypeError, ValueError, IndexError):
+        raise ExchangeError(f"The copy {generation} is damaged (its relationships).") from None
     check_catalog(bundle)
-    got = sorted(i["id"] for i in bundle["instances"])
+    try:
+        got = sorted(str(i["id"]) for i in bundle["instances"])
+    except (KeyError, TypeError):
+        raise ExchangeError(f"The copy {generation} is damaged (instances without ids).") from None
     if got != sorted(i["id"] for i in offer["instances"]):
         raise ExchangeError(f"The copy {generation} holds other instances than its manifest says.")
     return bundle
@@ -361,77 +401,146 @@ def import_offer(
     return summary
 
 
+def _report(status: str, message: str, own: str | None = None) -> dict[str, Any]:
+    r = {"connector": "exchange.refresh", "status": status, "message": message}
+    return {**r, "instance": own} if own else r
+
+
+def _why(exc: Exception) -> str:
+    return str(exc).rstrip(".") or type(exc).__name__
+
+
+def _ids(offer: dict[str, Any]) -> set[str]:
+    return {x["id"] for x in offer["instances"]}
+
+
+def _refreshed(
+    transport: Any,
+    kept: dict[str, Any],
+    index: str,
+    user: str,
+    offer: dict[str, Any],
+    ids: set[str],
+) -> dict[str, Any]:
+    """``kept`` with the stacks ``ids`` replaced by their copy in ``offer``. Any other stack
+    the copy holds is left out: it was not imported from that host, or not at all."""
+    fresh = fetch(transport, index, offer)
+    if others := {i["id"] for i in fresh["instances"]} - ids:
+        fresh = without_instances(fresh, others)
+    fresh = mark_imported(
+        fresh, f"index {index}, sent by {offer['host']}", user, _marker(index, offer)
+    )
+    return combine(kept, fresh)[0]
+
+
 def refresh(
-    transport: Any, kept: dict[str, Any], index: str, user: str, own: str | None = None
+    transport: Any,
+    kept: dict[str, Any],
+    index: str,
+    user: str,
+    own: str | None = None,
+    why_not: str | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """For a build with ``importindex``: replace the stacks imported from ``index`` with
-    their newest complete copy sent by the same host. Returns the catalog of imported
-    stacks and a report per stack for the build report."""
+    their newest complete copy sent by the same host. Of a copy that holds other stacks
+    too, only those imported from that host are taken. A copy that cannot be read or
+    combined is reported and the last one kept; so are all of them when the index cannot
+    be searched. Returns the catalog of imported stacks and the reports for the build
+    report, one per copy. ``why_not``: why the build keeps no imported stack to refresh."""
     check_index(index)
     targets = [
         i for i in kept.get("instances", []) if (i.get("imported") or {}).get("index") == index
     ]
-
-    def report(status: str, message: str) -> dict[str, Any]:
-        r = {"connector": "exchange.refresh", "status": status, "message": message}
-        return {**r, "instance": own} if own else r
-
     if not targets:
+        if why_not:
+            return kept, [_report("skipped", f"not refreshed: {why_not}", own)]
         return kept, [
-            report(
+            _report(
                 "skipped",
                 f"no stack is imported from index {index} yet: import them once from the "
                 "Build page (Export and import, From an index)",
+                own,
             )
         ]
-    found = offers(transport, index)
-    reports = []
-    done: set[str] = set()
+    try:
+        found = offers(transport, index)
+    except Exception as exc:  # noqa: BLE001 - the build goes on with the copies it has
+        return kept, [
+            _report(
+                "failed",
+                f"could not look for newer copies in index {index} ({_why(exc)}); kept the "
+                "imported stacks as they were",
+                own,
+            )
+        ]
+    mark = {i["id"]: i.get("imported") or {} for i in targets}
+    name = {i["id"]: i.get("name") or i["id"] for i in targets}
+
+    def names(ids: list[str]) -> str:
+        return ", ".join(name[i] for i in ids)
+
+    # What to say and do, copy by copy: each once, however many stacks it holds, in the
+    # order of the stacks.
+    plan: dict[tuple[str, ...], dict[str, Any]] = {}
     for inst in targets:
-        if inst["id"] in done:
-            continue
-        name = inst.get("name") or inst["id"]
-        mark = inst.get("imported") or {}
-        mine = [o for o in found if inst["id"] in {x["id"] for x in o["instances"]}]
-        same = [o for o in mine if o["host"] == mark.get("host")]
-        other = [o for o in mine if o["host"] != mark.get("host")]
+        host = mark[inst["id"]].get("host")
+        mine = [o for o in found if inst["id"] in _ids(o)]
+        same = [o for o in mine if o["host"] == host]
+        other = [o for o in mine if o["host"] != host]
         if other and (not same or str(other[0].get("sentAt")) > str(same[0].get("sentAt"))):
+            key = ("elsewhere", other[0]["generation"], other[0]["host"], str(host))
+            step = plan.setdefault(key, {"ids": [], "offer": other[0], "host": host})
+            step["ids"].append(inst["id"])
+        # The newest complete copy from that host: a newer one still arriving (of this
+        # stack alone, or with others) waits for the next build.
+        offer = next((o for o in same if o.get("importable")), None)
+        if offer is not None:
+            key = ("take", offer["generation"], offer["host"])
+            plan.setdefault(key, {"ids": [], "offer": offer})["ids"].append(inst["id"])
+        elif same:
+            plan.setdefault(("incomplete",), {"ids": []})["ids"].append(inst["id"])
+        elif not other:
+            plan.setdefault(("none",), {"ids": []})["ids"].append(inst["id"])
+
+    reports = []
+    for key, step in plan.items():
+        ids = step["ids"]
+        if key[0] == "elsewhere":
             reports.append(
-                report(
+                _report(
                     "skipped",
-                    f"{name}: a newer copy came from {other[0]['host'] or 'an unknown host'}, "
-                    f"not from {mark.get('host') or 'the host it was imported from'}: not taken "
-                    "(import it from the Build page if that host is right)",
+                    f"{names(ids)}: a newer copy came from "
+                    f"{step['offer']['host'] or 'an unknown host'}, not from "
+                    f"{step['host'] or 'the host it was imported from'}: not taken (import it "
+                    "from the Build page if that host is right)",
+                    own,
                 )
             )
-        if not same:
-            if not other:
-                reports.append(report("skipped", f"{name}: no copy in index {index}"))
             continue
-        offer = same[0]
-        if not offer.get("importable"):
-            reports.append(
-                report("skipped", f"{name}: the newest copy is still incomplete; kept the last one")
-            )
+        if key[0] == "incomplete":
+            message = f"{names(ids)}: the newest copy is still incomplete; kept the last one"
+            reports.append(_report("skipped", message, own))
             continue
-        if offer["generation"] == mark.get("generation"):
-            reports.append(report("ok", f"{name}: up to date (copy sent {offer.get('sentAt')})"))
+        if key[0] == "none":
+            reports.append(_report("skipped", f"{names(ids)}: no copy in index {index}", own))
+            continue
+        offer = step["offer"]
+        current = [i for i in ids if mark[i].get("generation") == offer["generation"]]
+        stale = [i for i in ids if i not in current]
+        if current:
+            message = f"{names(current)}: up to date (copy sent {offer.get('sentAt')})"
+            reports.append(_report("ok", message, own))
+        if not stale:
             continue
         try:
-            fresh = fetch(transport, index, offer)
-        except ExchangeError as exc:
-            reports.append(report("failed", f"{name}: {exc}"))
+            kept = _refreshed(transport, kept, index, user, offer, set(stale))
+        except Exception as exc:  # noqa: BLE001 - one bad copy must not fail the whole build
+            message = f"{names(stale)}: {_why(exc)}; kept the last copy"
+            reports.append(_report("failed", message, own))
             continue
-        fresh = mark_imported(
-            fresh, f"index {index}, sent by {offer['host']}", user, _marker(index, offer)
+        message = (
+            f"{names(stale)}: refreshed with the copy sent {offer.get('sentAt')} "
+            f"({offer.get('objects')} objects)"
         )
-        kept, _ = combine(kept, fresh)
-        done |= {x["id"] for x in offer["instances"]}
-        reports.append(
-            report(
-                "ok",
-                f"{name}: refreshed with the copy sent {offer.get('sentAt')} "
-                f"({offer.get('objects')} objects)",
-            )
-        )
+        reports.append(_report("ok", message, own))
     return kept, reports

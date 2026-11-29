@@ -1,5 +1,6 @@
 import copy
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -229,7 +230,15 @@ def test_broken_reference_fixed_by_another_instance():
     s = next(e for e in m["entities"] if e["id"] == "sh:savedSearch:a/s")
     assert s["lineage"] == {"unresolved": ["lookup:gone"]}
     assert ("sh:savedSearch:a/s", "reads", "idx:index:web") in edges(m)
-    assert "references" not in m  # resolved, and not a pattern
+    report = next(r for r in m["ingestionReport"] if r["connector"] == "merge")
+    assert report["counts"]["openReferences"] == 0  # resolved, and not a pattern
+    # Kept all the same, so that the link comes back when idx is built again.
+    assert m["references"] == [ref("sh:savedSearch:a/s", "index", "web")]
+    from delvecat_ingest.transfer import without_instances
+
+    rebuilt = unit("idx", [ent("idx:index:web", properties={"datatype": "event"})])
+    again = merge_bundles([("sh", without_instances(m, {"idx"})), ("idx", rebuilt)])
+    assert ("sh:savedSearch:a/s", "reads", "idx:index:web") in edges(again)
 
 
 def test_unused_cleared_when_another_instance_uses_it():
@@ -277,3 +286,106 @@ def test_merge_errors_and_versions():
     second = merge_bundles([("a", copy.deepcopy(a)), ("b", b2)], previous=first)
     assert second["changes"]["added"] == ["b:index:z"]
     assert second["changes"]["modified"] == ["b:index:y"]
+
+
+def test_merge_with_previous_carries_the_history_on():
+    a = unit("a", [ent("a:index:x")])
+    b = unit("b", [ent("b:index:y")])
+    first = merge_bundles([("a", copy.deepcopy(a)), ("b", copy.deepcopy(b))])
+    b2 = unit("b", [ent("b:index:y"), ent("b:index:z")])
+    second = merge_bundles(
+        [("a", copy.deepcopy(a)), ("b", copy.deepcopy(b2))],
+        generated_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
+        previous=first,
+    )
+    assert "changeHistory" not in second  # the first had no changes to keep
+    third = merge_bundles(
+        [("a", copy.deepcopy(a)), ("b", copy.deepcopy(b2))],
+        generated_at=datetime(2026, 3, 1, tzinfo=timezone.utc),
+        previous=second,
+    )
+    assert third["changes"]["added"] == []
+    assert [h["generatedAt"] for h in third["changeHistory"]] == ["2026-02-01T00:00:00Z"]
+    assert third["changeHistory"][0]["added"] == ["b:index:z"]
+
+
+def stub_and_index():
+    idx = unit(
+        "idx",
+        [
+            ent(
+                "idx:index:web",
+                properties={"datatype": "event"},
+                usage={"searches": 2},
+                health={"status": "ok", "checks": []},
+            )
+        ],
+    )
+    sh = unit(
+        "sh",
+        [
+            ent(
+                "sh:index:web",
+                properties={"observed": {"eventCount": 5}},
+                usage={"searches": 3},
+                health={
+                    "status": "warning",
+                    "checks": [{"check": "noData", "status": "warning", "message": "quiet"}],
+                },
+            ),
+            ent("sh:savedSearch:a/s", app="a"),
+        ],
+        edges=[{"from": "sh:savedSearch:a/s", "to": "sh:index:web", "type": "reads"}],
+    )
+    return idx, sh
+
+
+def test_folding_is_kept_to_be_undone():
+    from delvecat_ingest.merge import unfold
+
+    idx, sh = stub_and_index()
+    m = merge_bundles([("idx", copy.deepcopy(idx)), ("sh", copy.deepcopy(sh))])
+    web = next(e for e in m["entities"] if e["id"] == "idx:index:web")
+    assert web["usage"]["searches"] == 5 and web["health"]["status"] == "warning"
+    assert ("sh:savedSearch:a/s", "reads", "idx:index:web") in edges(m)
+    assert [f["into"] for f in m["folded"]] == ["idx:index:web"]
+    assert validate(m) == []
+    back = unfold(m)
+    by = {e["id"]: e for e in back["entities"]}
+    assert by["sh:index:web"] == sh["entities"][0]
+    assert by["idx:index:web"]["usage"] == {"searches": 2}
+    assert by["idx:index:web"]["health"] == {"status": "ok", "checks": []}
+    assert "observed" not in by["idx:index:web"]["properties"]
+    assert ("sh:savedSearch:a/s", "reads", "sh:index:web") in edges(back)
+    assert ("sh:savedSearch:a/s", "reads", "idx:index:web") not in edges(back)
+    # Merged again (an import, a build): the same, not folded twice.
+    again = merge_bundles([("m", m), ("other", unit("o", [ent("o:index:q")]))])
+    web = next(e for e in again["entities"] if e["id"] == "idx:index:web")
+    assert web["usage"]["searches"] == 5 and len(again["folded"][0]["stubs"]) == 1
+    # The merged inputs are left as they were.
+    assert idx == stub_and_index()[0] and "folded" not in idx
+
+
+def test_redacted_catalogs_are_written_without_what_undoes_folds(tmp_path):
+    from delvecat_ingest.bundle import compact_bundle, write_bundle
+
+    idx, sh = stub_and_index()
+    m = merge_bundles([("idx", idx), ("sh", sh)])
+    assert "folded" in compact_bundle(m)
+    red = {**m, "redaction": {"profile": "internal"}}
+    assert "folded" not in compact_bundle(red)
+    out = write_bundle(red, tmp_path / "c", shard=True)[0]
+    assert "folded" not in json.loads(out.read_text())
+
+
+def test_cli_merge_with_previous_keeps_the_history(parts, tmp_path):
+    inputs = [str(p) for p in parts.values()]
+    outs = [tmp_path / f"m{n}.json" for n in range(3)]
+    for n, out in enumerate(outs):
+        previous = ["--previous", str(outs[n - 1])] if n else []
+        stamp = ["--generated-at", f"2026-0{n + 1}-01T00:00:00+00:00"]
+        assert main(["merge", *inputs, *previous, *stamp, "--out", str(out)]) == 0
+    last = load_bundle(outs[-1])
+    assert last["folded"] and validate(last) == []  # what undoes the folds, as the schema says
+    assert last["changes"]["added"] == [] and last["changes"]["removed"] == []
+    assert [h["generatedAt"] for h in last["changeHistory"]] == ["2026-02-01T00:00:00Z"]

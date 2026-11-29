@@ -248,6 +248,12 @@ def assemble(
     generated_at: datetime | None = None,
     previous: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """The bundle of one build. ``previous``: the catalog it replaces, which may be a merged
+    one: it is compared with what the instances had on their own (indexes a merge folded
+    into another instance's count as they were, their versions and first-seen dates go on)."""
+    from .merge import unfold  # merging builds on this module
+
+    previous = unfold(previous) if previous else previous
     ts = (generated_at or datetime.now(UTC)).astimezone(UTC).replace(microsecond=0)
     generated = ts.isoformat().replace("+00:00", "Z")
     entities = merge_entities(result.entities)
@@ -519,12 +525,20 @@ def expand_edges(table: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _stored(bundle: dict[str, Any]) -> dict[str, Any]:
+    """What is written of a bundle: a redacted one leaves out what a merge keeps to undo
+    folded indexes (objects as they were before redaction; it is never merged again)."""
+    if bundle.get("redaction") and "folded" in bundle:
+        return {k: v for k, v in bundle.items() if k != "folded"}
+    return bundle
+
+
 def compact_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
     """The bundle as it is stored: relationships in an ``edgeTable`` (shallow copy)."""
     if bundle.get("edgeTable") is not None:
-        return bundle
+        return _stored(bundle)
     return {
-        **bundle,
+        **_stored(bundle),
         "schemaVersion": COMPACT_VERSION,
         "modelVersion": bundle.get("schemaVersion", SCHEMA_VERSION),
         "edges": [],
@@ -645,7 +659,7 @@ def write_bundle(
             shard_info["entityType"] = etype
         shards.append(shard_info)
     manifest = {
-        **bundle,
+        **_stored(bundle),
         "schemaVersion": COMPACT_VERSION,
         "modelVersion": bundle.get("schemaVersion", SCHEMA_VERSION),
         "entities": [],

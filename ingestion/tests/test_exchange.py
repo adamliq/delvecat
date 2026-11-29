@@ -31,7 +31,7 @@ from delvecat_ingest.exchange import (
 from delvecat_ingest.inapp import build_here
 from delvecat_ingest.publish import publish_bundle
 from delvecat_ingest.transfer import combine, mark_imported
-from delvecat_ingest.transport import FixtureTransport
+from delvecat_ingest.transport import FixtureTransport, SearchError
 
 from .test_publish import FakeKV, read_back, transport
 
@@ -72,18 +72,28 @@ class FakeIndex:
                 for e in self.events
                 if e.get(KIND) == "manifest"
             ]
-        if name == "exchange parts":  # stats dc(part) by generation host
+        if name == "exchange parts":  # whole part numbers from 1: dc and max by generation host
+            assert "p=tonumber(delvecat_part)" in spl and "where p>=1 AND p=floor(p)" in spl
+            assert "stats dc(p) as parts max(p) as top by delvecat_generation host" in spl
             seen: dict[tuple, set] = {}
             for e in self.events:
                 if e.get(KIND) == "part":
-                    seen.setdefault((e[GEN], e["host"]), set()).add(e[PART])
-            return [{GEN: g, "host": h, "parts": str(len(p))} for (g, h), p in seen.items()]
+                    try:
+                        p = float(e.get(PART))
+                    except (TypeError, ValueError):
+                        continue  # tonumber() gives null: the where drops it
+                    if p >= 1 and p == int(p):
+                        seen.setdefault((e[GEN], e["host"]), set()).add(int(p))
+            return [
+                {GEN: g, "host": h, "parts": str(len(p)), "top": str(max(p))}
+                for (g, h), p in seen.items()
+            ]
         if name == "exchange fetch":  # newest first, | dedup part host
             assert "host=" not in spl  # the sender's host name stays out of the SPL
             gen = re.search(r'delvecat_generation="([^"]+)"', spl)[1]
             out, seen_parts = [], set()
             for e in reversed(self.events):
-                key = (e.get(PART), e["host"])
+                key = (str(e.get(PART)), e["host"])
                 if e.get(KIND) == "part" and e[GEN] == gen and key not in seen_parts:
                     seen_parts.add(key)
                     out.append({"host": e["host"], PART: e[PART], DATA: e[DATA]})
@@ -284,3 +294,194 @@ def test_refresh_with_nothing_imported_from_that_index_says_so():
 
 def test_parts_are_small_enough_for_any_forwarder():
     assert exchange.PART_CHARS == 65536
+
+
+T4 = datetime(2026, 11, 23, 3, 0, tzinfo=timezone.utc)
+INDEX = "delvecat_exchange"
+
+
+def imported(index, offer):
+    """What the main stack holds after importing ``offer`` (from the Build page)."""
+    return mark_imported(
+        fetch(index, INDEX, offer),
+        f"index {INDEX}, sent by {offer['host']}",
+        "alice",
+        {
+            "index": INDEX,
+            "host": offer["host"],
+            "generation": offer["generation"],
+            "sentAt": offer["sentAt"],
+        },
+    )
+
+
+def offer_of(index, generation, host):
+    return next(o for o in offers(index) if o["generation"] == generation and o["host"] == host)
+
+
+@pytest.fixture(scope="module")
+def relay(hub, es):
+    """A stack that imported es, so it can send both (to relay es)."""
+    return combine(hub, mark_imported(es, "file es.json.gz", "alice"))[0]
+
+
+def marks(catalog):
+    return {i["id"]: i.get("imported") or {} for i in catalog["instances"]}
+
+
+def test_one_bad_copy_does_not_fail_the_build(hub, es, monkeypatch):
+    index = FakeIndex()
+    index.send(export_rows(es, now=T1), "es-sh")
+    index.send(export_rows(hub, now=T1), "hub-sh")
+    kept = combine(
+        imported(index, offer_of(index, export_rows(es, now=T1)[0][GEN], "es-sh")),
+        imported(index, offer_of(index, export_rows(hub, now=T1)[0][GEN], "hub-sh")),
+    )[0]
+    # es-sh now sends es from a newer Licoryx Delvecat; hub-sh a newer hub.
+    with monkeypatch.context() as m:
+        m.setattr(exchange, "check_catalog", lambda _b: None)
+        index.send(export_rows({**es, "schemaVersion": "0.9.0"}, now=T2), "es-sh")
+    index.send(export_rows(hub, now=T2), "hub-sh")
+    fresh, reports = refresh(index, kept, INDEX, "scheduled build", "main")
+    failed = [r for r in reports if r["status"] == "failed"]
+    assert len(failed) == 1 and failed[0]["instance"] == "main"
+    assert failed[0]["message"].startswith("ES search head: The copy x20261121")
+    assert "schema version 0.9.0" in failed[0]["message"] and "upgrade" in failed[0]["message"]
+    assert failed[0]["message"].endswith("kept the last copy")
+    assert marks(fresh)["es"]["sentAt"] == "2026-11-20T03:00:00Z"  # the last copy kept
+    assert marks(fresh)["hub"]["sentAt"] == "2026-11-21T03:00:00Z"  # the other refreshed
+    # A redacted copy cannot be combined: the same.
+    index.send(export_rows({**es, "redaction": {"profile": "internal"}}, now=T3), "es-sh")
+    fresh, reports = refresh(index, fresh, INDEX, "scheduled build", "main")
+    assert any(r["status"] == "failed" and "redacted" in r["message"] for r in reports)
+    assert marks(fresh)["es"]["sentAt"] == "2026-11-20T03:00:00Z"
+
+
+def test_a_failed_search_for_copies_keeps_every_stack(es):
+    index = FakeIndex()
+    index.send(export_rows(es, now=T1), "es-sh")
+    kept = imported(index, offers(index)[0])
+
+    class Down:
+        def search(self, *a, **kw):
+            raise SearchError("search exchange manifests timed out after 300 s")
+
+    same, reports = refresh(Down(), kept, INDEX, "scheduled build", "main")
+    assert same is kept and [r["status"] for r in reports] == ["failed"]
+    assert "could not look for newer copies" in reports[0]["message"]
+    assert "timed out" in reports[0]["message"]
+
+
+def test_a_refresh_takes_only_the_stacks_imported_from_that_host(hub, es, relay):
+    index = FakeIndex()
+    index.send(export_rows(es, now=T1), "h")
+    kept = imported(index, offers(index)[0])
+    # h now sends es together with hub, which nobody imported here.
+    index.send(export_rows(relay, {"es", "hub"}, now=T2), "h")
+    fresh, reports = refresh(index, kept, INDEX, "scheduled build", "main")
+    assert [i["id"] for i in fresh["instances"]] == ["es"]
+    assert marks(fresh)["es"]["sentAt"] == "2026-11-21T03:00:00Z"
+    assert all(e["instance"] == "es" for e in fresh["entities"])
+    assert [r["status"] for r in reports] == ["ok"] and "refreshed" in reports[0]["message"]
+
+    # hub was imported from h2: a copy from h does not replace it.
+    index.send(export_rows(hub, now=T1), "h2")
+    h2 = offer_of(index, export_rows(hub, now=T1)[0][GEN], "h2")
+    both = combine(kept, imported(index, h2))[0]
+    index.send(export_rows(relay, {"es", "hub"}, now=T3), "h")
+    fresh, reports = refresh(index, both, INDEX, "scheduled build", "main")
+    assert (
+        marks(fresh)["hub"]["host"] == "h2"
+        and marks(fresh)["hub"]["generation"] == h2["generation"]
+    )
+    assert marks(fresh)["es"]["sentAt"] == "2026-11-22T03:00:00Z"
+    hub_lines = [r["message"] for r in reports if r["message"].startswith("Main search head")]
+    assert any("newer copy came from h, not from h2: not taken" in m for m in hub_lines)
+    assert any("up to date" in m for m in hub_lines)
+
+
+def test_the_newest_complete_copy_is_taken_while_a_relay_still_arrives(es, relay):
+    index = FakeIndex()
+    index.send(export_rows(es, now=T1), "h")
+    kept = imported(index, offers(index)[0])
+    index.send(export_rows(es, now=T2), "h")  # es alone, complete
+    arriving = export_rows(relay, {"es", "hub"}, now=T3)
+    index.send(arriving[:-1], "h")  # es with hub, newer, its last part still on the way
+    fresh, reports = refresh(index, kept, INDEX, "scheduled build", "main")
+    assert marks(fresh)["es"]["sentAt"] == "2026-11-21T03:00:00Z"
+    assert [r["status"] for r in reports] == ["ok"] and "refreshed" in reports[0]["message"]
+
+
+def test_stray_part_numbers_never_make_a_copy_complete(es):
+    index = FakeIndex()
+    older = export_rows(es, now=T1, part_chars=8192)
+    index.send(older, "h")
+    newer = export_rows(es, now=T2, part_chars=8192)
+    count = len(newer) - 1
+    # Part 2 lost; a part numbered past the last, and junk numbers, arrived instead.
+    junk = [{**newer[3], PART: p} for p in (count + 5, "0", "-1", "2.5", "x")]
+    index.send([*newer[:2], *newer[3:], *junk], "h")
+    found = offers(index)[0]
+    assert found["generation"] == older[0][GEN] and found["importable"]
+    assert found["newerIncomplete"]["generation"] == newer[0][GEN]
+    assert found["newerIncomplete"]["received"] == count - 1
+    assert fetch(index, INDEX, found)["instances"][0]["id"] == "es"
+    # Even with the lost part back, a number past the last says the copy is not as sent.
+    index.send(newer[2:3], "h")
+    assert offers(index)[0]["generation"] == older[0][GEN]
+
+
+def test_a_part_with_several_numbers_is_not_a_part(es):
+    rows = export_rows(es, now=T1, part_chars=8192)
+    index = FakeIndex()
+    index.send(rows, "h")
+    offer = offers(index)[0]
+    index.events = [{**e, PART: [e[PART], "9"]} if e.get(PART) == "2" else e for e in index.events]
+    with pytest.raises(ExchangeError, match="incomplete: 1 of"):
+        fetch(index, INDEX, offer)
+
+
+def test_a_copy_of_several_stacks_is_reported_once(relay):
+    index = FakeIndex()
+    rows = export_rows(relay, {"es", "hub"}, now=T1, part_chars=8192)
+    index.send(rows, "h")
+    kept = imported(index, offers(index)[0])
+    _, reports = refresh(index, kept, INDEX, "scheduled build", "main")
+    assert [r["message"] for r in reports] == [
+        "Main search head, ES search head: up to date (copy sent 2026-11-20T03:00:00Z)"
+    ]
+    # A newer copy of both from elsewhere: one warning.
+    index.send(export_rows(relay, {"es", "hub"}, now=T2), "rogue")
+    _, reports = refresh(index, kept, INDEX, "scheduled build", "main")
+    assert [r["status"] for r in reports] == ["skipped", "ok"]
+    assert "rogue" in reports[0]["message"] and reports[0]["message"].count("search head") == 2
+    # A newer copy of both from h that fails: one failure.
+    bad = export_rows(relay, {"es", "hub"}, now=T3, part_chars=8192)
+    index.send([*bad[:2], {**bad[2], DATA: "A" * len(bad[2][DATA])}, *bad[3:]], "h")
+    same, reports = refresh(index, kept, INDEX, "scheduled build", "main")
+    failed = [r for r in reports if r["status"] == "failed"]
+    assert len(failed) == 1 and "checksum" in failed[0]["message"] and same is kept
+
+
+def test_says_why_nothing_is_refreshed_when_imports_are_not_kept():
+    why = "keepimported=false builds this stack alone"
+    _, reports = refresh(FakeIndex(), {"instances": []}, INDEX, "a", "hub", why_not=why)
+    assert reports == [
+        {
+            "connector": "exchange.refresh",
+            "status": "skipped",
+            "message": f"not refreshed: {why}",
+            "instance": "hub",
+        }
+    ]
+
+
+def test_the_build_command_checks_the_index_name_as_the_exchange_does():
+    source = Path(__file__).parents[2] / "splunk-app" / "delvecat" / "bin" / "delvecatbuild.py"
+    assert 'Match("importindex", INDEX_NAME.pattern)' in source.read_text(encoding="utf-8")
+    assert exchange.INDEX_NAME.match("x" * 80) and not exchange.INDEX_NAME.match("x" * 90)
+
+
+def test_the_sending_stacks_whole_history_stays_there(hub):
+    rows = export_rows({**hub, "changeHistory": [{"previousGeneratedAt": "x"}]}, now=T1)
+    assert "changeHistory" not in unpack(rows)[1]

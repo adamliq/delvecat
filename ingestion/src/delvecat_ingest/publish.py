@@ -4,8 +4,14 @@ The app keeps the catalog in its own KV store collection: gzip-compressed JSON,
 base64-encoded and split into parts (a KV store document is limited in size),
 plus a pointer document ``current``. A new catalog is written as a new
 generation first; the pointer then switches to it in one write, and only then
-are older generations deleted. A page loading meanwhile sees either the old or
-the new catalog, never a mix (the sha256 in the pointer checks this).
+are older generations deleted: the one it replaced, and any other started over an
+hour ago (an interrupted publish), never one that another publish may still be
+writing. A page loading meanwhile sees either the old or the new catalog, never a
+mix (the sha256 in the pointer checks this).
+
+Builds, imports and publishes take turns: each holds the app's status document
+``build`` while it writes, and refuses while another one does (``holder``); a
+holder that died is taken over.
 
 This is the only write Licoryx Delvecat makes to Splunk, and only to that collection
 (see ``transport.publish_allowlist``).
@@ -14,15 +20,18 @@ This is the only write Licoryx Delvecat makes to Splunk, and only to that collec
 from __future__ import annotations
 
 import base64
+import contextlib
 import gzip
 import hashlib
 import io
 import json
+import time
 import uuid
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from .bundle import compact_bundle, expand_bundle, load_bundle, write_json
 from .compat import UTC
@@ -30,10 +39,32 @@ from .transport import EndpointForbidden, EndpointNotFound
 
 ENCODING = "gzip+base64"
 DEFAULT_PART_CHARS = 4 * 1024 * 1024  # well under the KV store's 16 MB document limit
+STATUS = "build"  # the status document: who builds, imports or publishes now (or built last)
+# A status not updated for this long belongs to a build or import that died, unless the
+# build's search is reported running (that is never taken over).
+STALE_SECONDS = 15 * 60
+# A generation started this recently may still be being written by another publish.
+GRACE_SECONDS = 60 * 60
+READ_ATTEMPTS = 3  # a catalog replaced while it is read is read again, the new one
+# States of a status held by an import or a publish from outside the app (a build's
+# is "running"), and how a refusal names them.
+CLAIMS = {"importing": "an import", "publishing": "a publish from outside the app"}
 
 
 class PublishError(RuntimeError):
     pass
+
+
+class Unreadable(PublishError):
+    """A catalog is published, but it cannot be read whole (being replaced, or damaged)."""
+
+    def __init__(self, reason: str):
+        super().__init__(f"the published catalog cannot be read whole: {reason}")
+        self.reason = reason
+
+
+class Busy(PublishError):
+    """A build, an import or a publish from outside holds the catalog now."""
 
 
 def encode(
@@ -70,24 +101,66 @@ def _current(transport: Any, data: str, app: str, collection: str) -> dict[str, 
     return docs[0] if docs else None
 
 
+def _read_generation(
+    transport: Any, data: str, pointer: dict[str, Any]
+) -> tuple[dict[str, Any] | None, str]:
+    """The catalog a pointer names, or None and why it cannot be read."""
+    if pointer.get("encoding") != ENCODING:
+        return None, f"it is stored as {pointer.get('encoding')!r}, which this version cannot read"
+    try:
+        count, generation = int(pointer["parts"]), str(pointer["generation"])
+    except (KeyError, TypeError, ValueError):
+        return None, "its pointer is damaged"
+    pieces = []
+    for n in range(count):
+        try:
+            pieces.append(str(transport.get(f"{data}/{generation}-{n}")["data"]))
+        except EndpointNotFound:
+            return None, f"part {n + 1} of {count} of {generation} is missing"
+        except (KeyError, TypeError):
+            return None, f"part {n + 1} of {count} of {generation} is damaged"
+    try:
+        packed = base64.b64decode("".join(pieces))
+    except ValueError:
+        return None, f"{generation} is damaged (not base64)"
+    if hashlib.sha256(packed).hexdigest() != pointer.get("sha256"):
+        return None, f"the checksum of {generation} does not match"
+    try:
+        bundle = json.loads(gzip.decompress(packed))
+    except (OSError, EOFError, ValueError):
+        return None, f"{generation} is damaged (not a gzipped catalog)"
+    if not isinstance(bundle, dict):
+        return None, f"{generation} is not a catalog"
+    return expand_bundle(bundle), ""
+
+
 def read_published(
-    transport: Any, app: str = "delvecat", collection: str = "delvecat_catalog"
+    transport: Any,
+    app: str = "delvecat",
+    collection: str = "delvecat_catalog",
+    *,
+    strict: bool = False,
 ) -> dict[str, Any] | None:
-    """The catalog currently published to the app, or None (e.g. to use as --previous)."""
+    """The catalog currently published to the app, or None when there is none (e.g. to use
+    as --previous). A catalog replaced while it is read is read again (the new one); one
+    that still cannot be read whole is None too, or with ``strict`` raises Unreadable, so
+    that "could not read it" is not taken for "nothing is published"."""
     data = data_path(app, collection)
     pointer = _current(transport, data, app, collection)
-    if not pointer or pointer.get("encoding") != ENCODING:
-        return None
-    text = ""
-    for n in range(int(pointer["parts"])):
-        try:
-            text += transport.get(f"{data}/{pointer['generation']}-{n}")["data"]
-        except EndpointNotFound:
-            return None  # replaced meanwhile
-    packed = base64.b64decode(text)
-    if hashlib.sha256(packed).hexdigest() != pointer["sha256"]:
-        return None
-    return expand_bundle(json.loads(gzip.decompress(packed)))
+    why = ""
+    for _ in range(READ_ATTEMPTS):
+        if not pointer:
+            return None
+        bundle, why = _read_generation(transport, data, pointer)
+        if bundle is not None:
+            return bundle
+        again = _current(transport, data, app, collection)
+        if again and again.get("generation") == pointer.get("generation"):
+            break  # not replaced meanwhile: it is damaged
+        pointer = again
+    if strict:
+        raise Unreadable(why)
+    return None
 
 
 def save_doc(
@@ -98,6 +171,170 @@ def save_doc(
 ) -> None:
     """Upsert one document of the collection (the app's build status)."""
     _post(transport, f"{data_path(app, collection)}/batch_save", [doc], doc.get("_key", "doc"))
+
+
+# --- taking turns: the status document ----------------------------------------------------
+
+
+def _stamp() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def read_status(
+    transport: Any, app: str = "delvecat", collection: str = "delvecat_catalog"
+) -> dict[str, Any] | None:
+    """The app's status document: the build running or done last, or an import holding it."""
+    try:
+        doc = transport.get(f"{data_path(app, collection)}/{STATUS}")
+    except EndpointNotFound:
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def job_state(transport: Any, sid: Any) -> str:
+    """Whether a build's search job still runs: "running", "ended" (done, failed, cancelled
+    or gone) or "unknown" (it could not be told)."""
+    if not sid:
+        return "ended"
+    try:
+        job = transport.get(f"/services/search/jobs/{quote(str(sid), safe='')}")
+        content = job["entry"][0]["content"]
+    except EndpointNotFound:
+        return "ended"
+    except Exception:  # noqa: BLE001 - cannot tell
+        return "unknown"
+    if content.get("dispatchState") in ("DONE", "FAILED", "FINALIZING") or content.get("isFailed"):
+        return "ended"
+    return "running"
+
+
+def status_age(status: dict[str, Any], now: datetime | None = None) -> float:
+    """Seconds since the status was last updated (infinite when it does not say)."""
+    try:
+        then = datetime.fromisoformat(str(status["updatedAt"]).replace("Z", "+00:00"))
+    except (KeyError, ValueError):
+        return float("inf")
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=UTC)
+    return ((now or datetime.now(UTC)) - then).total_seconds()
+
+
+def holder(
+    transport: Any, status: dict[str, Any] | None, now: datetime | None = None
+) -> str | None:
+    """Who holds the catalog by the app's status document, in words for a refusal (with what
+    to do), or None when nobody does. A build holds it while its search runs: a search
+    reported running is never taken over, however long since its status was updated; one
+    that cannot be checked counts for 15 minutes after its last update. An import, or a
+    publish from outside, holds it until 15 minutes after its last update (it died then)."""
+    if not status:
+        return None
+    state, user = status.get("state"), status.get("user") or "someone"
+    if state == "running":
+        alive = job_state(transport, status.get("sid"))
+        if alive == "running" or (alive == "unknown" and status_age(status, now) < STALE_SECONDS):
+            return (
+                f"a build started by {user} is still running (search {status.get('sid')}); "
+                "wait for it or cancel that search"
+            )
+        return None
+    if state in CLAIMS and status_age(status, now) < STALE_SECONDS:
+        since = f" (since {status['startedAt']})" if status.get("startedAt") else ""
+        return f"{CLAIMS[state]} by {user} is in progress{since}; try again when it has finished"
+    return None
+
+
+class Claim:
+    """An import, a removal or a publish from outside holding the app's status document
+    while it writes the catalog (a build holds it with its own status). ``take`` refuses
+    (Busy) while another build or import holds it; ``release`` puts back the status it
+    replaced (the Build page shows the last build), if it still holds it. As a context
+    manager, it is taken on entering and released on leaving."""
+
+    KEEP_ALIVE = 60  # seconds between updates while it writes
+
+    def __init__(
+        self,
+        transport: Any,
+        user: str,
+        step: str,
+        state: str = "importing",
+        app: str = "delvecat",
+        collection: str = "delvecat_catalog",
+    ):
+        self._transport, self._app, self._collection = transport, app, collection
+        self.doc: dict[str, Any] = {
+            "_key": STATUS,
+            "state": state,
+            "sid": f"{state}-{uuid.uuid4().hex[:12]}",
+            "user": user,
+            "step": step,
+        }
+        self.held = False
+        self._saved = 0.0
+
+    def take(self) -> None:
+        """Hold it (once): refused while a build or another import or publish does."""
+        if self.held:
+            return
+        current = read_status(self._transport, self._app, self._collection)
+        if who := holder(self._transport, current):
+            raise Busy(who)
+        # The status to put back: the last build's (an import that died kept it too).
+        last = (current or {}).get("last") if (current or {}).get("state") in CLAIMS else current
+        if last:
+            self.doc["last"] = {k: v for k, v in last.items() if k == "_key" or k[:1] != "_"}
+        self.doc["startedAt"] = _stamp()
+        self._save()
+        self.held = True
+
+    def _save(self) -> None:
+        self.doc["updatedAt"] = _stamp()
+        save_doc(self._transport, self.doc, self._app, self._collection)
+        self._saved = time.monotonic()
+
+    def confirm(self) -> None:
+        """Check that it is still held, before the catalog is switched: a build or an
+        import that took this one for dead may have taken over (raises Busy then)."""
+        current = read_status(self._transport, self._app, self._collection)
+        if (current or {}).get("sid") != self.doc["sid"]:
+            self.held = False
+            raise Busy(
+                "another build or import took over meanwhile; nothing was published, try again"
+            )
+        if time.monotonic() - self._saved >= self.KEEP_ALIVE:
+            self._save()
+
+    def keep_alive(self) -> None:
+        """Say it is alive now and then while writing (at most once a minute)."""
+        if time.monotonic() - self._saved >= self.KEEP_ALIVE:
+            self.confirm()
+
+    def release(self) -> None:
+        """Put back the status it replaced, if it still holds it."""
+        if not self.held:
+            return
+        self.held = False
+        with contextlib.suppress(Exception):  # report the original error, if any, not this one
+            current = read_status(self._transport, self._app, self._collection)
+            if (current or {}).get("sid") != self.doc["sid"]:
+                return  # someone else holds it now: theirs to keep
+            if self.doc.get("last"):
+                save_doc(self._transport, self.doc["last"], self._app, self._collection)
+            else:
+                query = json.dumps({"_key": STATUS})
+                data = data_path(self._app, self._collection)
+                self._transport.request("DELETE", data, params={"query": query})
+
+    def __enter__(self) -> Claim:
+        self.take()
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self.release()
+
+
+# --- publishing ------------------------------------------------------------------------------
 
 
 def publish(
@@ -111,20 +348,21 @@ def publish(
     force: bool = False,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
-    """Write the bundle at ``path`` to the app's collection; returns the new pointer."""
+    """Write the bundle at ``path`` to the app's collection; returns the new pointer. Not
+    while a build or an import holds the catalog in the app (Busy): it would publish over
+    it, or be lost under it."""
     data = data_path(app, collection)
     _current(transport, data, app, collection)  # access check before reading a big bundle
-    return publish_bundle(
-        load_bundle(path),
-        transport,
-        app=app,
-        collection=collection,
-        part_chars=part_chars,
-        now=now,
-        dry_run=dry_run,
-        force=force,
-        log=log,
-    )
+    bundle = load_bundle(path)
+    options = {"app": app, "collection": collection, "part_chars": part_chars, "now": now}
+    if dry_run:
+        return publish_bundle(bundle, transport, dry_run=True, force=force, log=log, **options)
+    step = "publishing a catalog built outside the app (delvecat-ingest publish)"
+    claim = Claim(transport, "delvecat-ingest publish", step, "publishing", app, collection)
+    try:  # taken when there is something to write (not for an unchanged catalog)
+        return publish_bundle(bundle, transport, force=force, log=log, hold=claim, **options)
+    finally:
+        claim.release()
 
 
 def publish_bundle(
@@ -138,8 +376,11 @@ def publish_bundle(
     force: bool = False,
     extra: dict[str, Any] | None = None,
     log: Callable[[str], None] = print,
+    hold: Claim | None = None,
 ) -> dict[str, Any]:
-    """Write ``bundle`` to the app's collection; returns the new pointer."""
+    """Write ``bundle`` to the app's collection; returns the new pointer. ``hold``: the
+    claim of the import or publish writing it (taken here if it is not yet), kept alive
+    meanwhile and checked before the switch."""
     data = data_path(app, collection)
     current = _current(transport, data, app, collection)
     parts, sha, size = encode(bundle, part_chars)
@@ -172,19 +413,57 @@ def publish_bundle(
         log("unchanged since the last publish; nothing written (use --force to rewrite)")
         return current
 
+    if hold is not None:
+        hold.take()
     for n, chunk in enumerate(parts):
         doc = {"_key": f"{generation}-{n}", "generation": generation, "part": n, "data": chunk}
         _post(transport, f"{data}/batch_save", [doc], f"part {n + 1} of {len(parts)}")
+        if hold is not None:
+            hold.keep_alive()
+    if hold is not None:
+        hold.confirm()
     # The switch: one write, after every part is stored.
     _post(transport, f"{data}/batch_save", [pointer], "pointer")
-    # Parts of older generations (and of an interrupted publish); never the pointer or
-    # the build status, which have no part number.
-    stale = {"$and": [{"part": {"$gte": 0}}, {"generation": {"$ne": generation}}]}
+    _delete_older(transport, app, collection, generation, current, now, log)
+    log(f"published to {app}/{collection}")
+    return pointer
+
+
+def _delete_older(
+    transport: Any,
+    app: str,
+    collection: str,
+    generation: str,
+    replaced: dict[str, Any] | None,
+    now: datetime,
+    log: Callable[[str], None],
+) -> None:
+    """Delete the parts of the generation just replaced, and of any other started over an
+    hour ago (an interrupted publish): never this one, never the one the pointer names now
+    (another publish may have switched it since), and never one started within the hour,
+    which another publish may still be writing (deleting it would leave that publish's
+    pointer naming a catalog with parts missing). The pointer and the build status have no
+    part number: never deleted."""
+    data = data_path(app, collection)
+    keep = {generation}
+    with contextlib.suppress(PublishError):
+        latest = _current(transport, data, app, collection)
+        if latest and latest.get("generation"):
+            keep.add(str(latest["generation"]))
+    cutoff = f"g{(now - timedelta(seconds=GRACE_SECONDS)).strftime('%Y%m%dT%H%M%SZ')}"
+    older: list[dict[str, Any]] = [{"generation": {"$lt": cutoff}}]
+    if replaced and replaced.get("generation") and str(replaced["generation"]) not in keep:
+        older.append({"generation": str(replaced["generation"])})
+    stale = {
+        "$and": [
+            {"part": {"$gte": 0}},
+            *({"generation": {"$ne": g}} for g in sorted(keep)),
+            {"$or": older},
+        ]
+    }
     resp = transport.request("DELETE", data, params={"query": json.dumps(stale)})
     if resp.status_code >= 400:
         log(f"warning: could not delete older catalogs (HTTP {resp.status_code})")
-    log(f"published to {app}/{collection}")
-    return pointer
 
 
 def _post(transport: Any, path: str, docs: list[dict[str, Any]], label: str) -> None:

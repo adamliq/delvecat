@@ -5,6 +5,9 @@ Combining keeps this stack's instances and takes the imported ones; an instance 
 both (a stack exported again) is replaced by the imported copy, so importing the
 same stack every day refreshes it. The other stack is only read (its published
 catalog, GETs only); the token is used for those reads and never stored.
+
+An import or a removal holds the app's status document while it writes (as a build
+does): it is refused while a build or another import runs, and a build waits for it.
 """
 
 from __future__ import annotations
@@ -13,13 +16,14 @@ import base64
 import gzip
 import io
 import json
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
 from .bundle import expand_bundle, supported_version
 from .compat import UTC
-from .merge import MergeError, merge_bundles
-from .publish import PublishError, publish_bundle, read_published
+from .merge import MergeError, fold, merge_bundles, unfold
+from .publish import Claim, PublishError, Unreadable, publish_bundle, read_published
 
 MAX_UNCOMPRESSED = 1_500_000_000  # a catalog this big would not load in a browser anyway
 
@@ -70,18 +74,33 @@ def decode_upload(text: str) -> bytes:
         raise TransferError("The upload is not valid base64.") from None
 
 
+def _source(ref: dict[str, Any], instance_of: dict[str, Any]) -> str:
+    """The instance an open reference comes from: that of the object it starts from
+    (``known``), whose id begins with its instance."""
+    known = str(ref.get("known") or "")
+    return str(instance_of.get(known) or known.split(":", 1)[0])
+
+
 def without_instances(bundle: dict[str, Any], ids: set[str]) -> dict[str, Any]:
-    """The bundle less the objects, relationships and reports of these instances."""
-    out = dict(bundle)
-    gone = {e["id"] for e in bundle["entities"] if e.get("instance") in ids}
-    out["instances"] = [i for i in bundle["instances"] if i["id"] not in ids]
-    out["entities"] = [e for e in bundle["entities"] if e["id"] not in gone]
-    out["edges"] = [x for x in bundle["edges"] if x["from"] not in gone and x["to"] not in gone]
+    """The bundle less the objects, relationships, reports and open references of these
+    instances. Indexes folded across instances (see merge) are unfolded first, so that the
+    instances left get back what they had on their own, then folded again among them."""
+    base = unfold(bundle)
+    instance_of = {e["id"]: e.get("instance") for e in base["entities"]}
+    gone = {i for i, inst in instance_of.items() if inst in ids}
+    out = dict(base)
+    out["instances"] = [i for i in base["instances"] if i["id"] not in ids]
+    out["entities"] = [e for e in base["entities"] if e["id"] not in gone]
+    out["edges"] = [x for x in base["edges"] if x["from"] not in gone and x["to"] not in gone]
     out["ingestionReport"] = [
-        r for r in bundle.get("ingestionReport", []) if r.get("instance") not in ids
+        r for r in base.get("ingestionReport", []) if r.get("instance") not in ids
     ]
+    # They would be resolved again by the next merge, bringing back what their instance no
+    # longer has (a role's index grant removed since, say).
+    if "references" in base:
+        out["references"] = [r for r in base["references"] if _source(r, instance_of) not in ids]
     out.pop("mergedFrom", None)
-    return out
+    return fold(out)
 
 
 def combine(
@@ -89,8 +108,11 @@ def combine(
     imported: dict[str, Any],
     mode: str = "combine",
     now: datetime | None = None,
+    previous: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The catalog to publish, and what happened (for the page)."""
+    """The catalog to publish, and what happened (for the page). Versions, first-seen
+    dates, findings and the history of changes carry on from ``previous``: by default
+    ``current``, the catalog published here."""
     if mode not in ("combine", "replace"):
         raise TransferError("Mode must be combine or replace.")
     new_ids = {i["id"] for i in imported["instances"]}
@@ -113,19 +135,75 @@ def combine(
         if not kept["instances"]:
             result = imported
         else:
-            try:
-                result = merge_bundles(
-                    [("this stack", kept), ("imported", imported)],
-                    generated_at=now or datetime.now(UTC),
-                    previous=current,
-                )
-            except MergeError as exc:
-                raise TransferError(f"Cannot combine the catalogs: {exc}.") from None
+            result = _merge(
+                [("this stack", kept), ("imported", imported)],
+                now,
+                current if previous is None else previous,
+            )
     summary["after"] = len(result["entities"])
     summary["instances"] = [
         {"id": i["id"], "name": i.get("name") or i["id"]} for i in result["instances"]
     ]
     return result, summary
+
+
+def _merge(
+    parts: list[tuple[str, dict[str, Any]]], now: datetime | None, previous: dict[str, Any] | None
+) -> dict[str, Any]:
+    try:
+        return merge_bundles(parts, generated_at=now or datetime.now(UTC), previous=previous)
+    except MergeError as exc:
+        raise TransferError(f"Cannot combine the catalogs: {exc}.") from None
+
+
+def imports_kept(
+    previous: dict[str, Any] | None, bundle: dict[str, Any], keep: bool = True
+) -> tuple[set[str], str | None]:
+    """The instances imported into the ``previous`` catalog that a build of this stack's
+    ``bundle`` keeps, and why it keeps none of them when some were imported."""
+    imported = imported_instances(previous, {i["id"] for i in bundle["instances"]})
+    if not imported:
+        return set(), None
+    if not keep:
+        return set(), "keepimported=false builds this stack alone"
+    if (previous or {}).get("redaction") or bundle.get("redaction"):
+        return set(), "a redacted catalog keeps no stacks imported from others"
+    return imported, None
+
+
+def rebuild(
+    previous: dict[str, Any],
+    bundle: dict[str, Any],
+    imported: set[str],
+    refresh: Callable[[dict[str, Any]], tuple[dict[str, Any], list[dict[str, Any]]]] | None = None,
+    now: datetime | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """What a build on this stack publishes: its new ``bundle`` with the ``imported``
+    instances of the ``previous`` catalog (``refresh`` may first replace them with newer
+    copies, returning them and its reports). Compared with the whole previous catalog,
+    this stack's part included: its objects keep their versions and first-seen dates, its
+    findings when they were first seen, and the history of changes goes on. Returns the
+    catalog and the reports."""
+    if not imported:
+        return bundle, []
+    kept = without_instances(previous, {i["id"] for i in previous["instances"]} - imported)
+    reports: list[dict[str, Any]] = []
+    if refresh is not None:
+        kept, reports = refresh(kept)
+    # This stack first, as an import combines them.
+    return _merge([("this stack", bundle), ("imported stacks", kept)], now, previous), reports
+
+
+def _read_here(local: Any, app: str, collection: str, what: str) -> dict[str, Any] | None:
+    try:
+        return read_published(local, app, collection, strict=True)
+    except Unreadable as exc:
+        raise TransferError(
+            f"The catalog published here cannot be read whole ({exc.reason}): it may be "
+            f"being replaced, so try again in a minute. {what}"
+        ) from None
+    except PublishError as exc:
+        raise TransferError(str(exc)) from None
 
 
 def import_catalog(
@@ -140,22 +218,34 @@ def import_catalog(
 ) -> dict[str, Any]:
     """Combine or replace, then publish to this stack's app (``local`` is a transport
     allowed to write the app's collection only). ``marker`` adds to what each imported
-    instance records about its import (an index import: the index, host and copy)."""
+    instance records about its import (an index import: the index, host and copy).
+    Refused (Busy) while a build or another import holds the catalog."""
     check_catalog(imported)
     imported = mark_imported(imported, source, user, marker)
-    try:
-        current = read_published(local, app, collection)
-    except PublishError as exc:
-        raise TransferError(str(exc)) from None
-    result, summary = combine(current, imported, mode)
-    pointer = publish_bundle(
-        result,
-        local,
-        app,
-        collection,
-        extra={"publishedBy": user, "importedFrom": source[:200]},
-        log=lambda _msg: None,
-    )
+    step = f"importing a catalog ({source[:200]})"
+    with Claim(local, user, step, app=app, collection=collection) as held:
+        if mode == "replace":
+            # Replaced whatever it holds: no need to read it whole.
+            try:
+                current = read_published(local, app, collection)
+            except PublishError as exc:
+                raise TransferError(str(exc)) from None
+        else:
+            # Not readable is not "nothing published": combining with nothing would
+            # publish the imported stack alone.
+            current = _read_here(
+                local, app, collection, "Or choose Replace to publish the imported catalog alone."
+            )
+        result, summary = combine(current, imported, mode)
+        pointer = publish_bundle(
+            result,
+            local,
+            app,
+            collection,
+            extra={"publishedBy": user, "importedFrom": source[:200]},
+            log=lambda _msg: None,
+            hold=held,
+        )
     summary["generation"] = pointer.get("generation")
     summary["source"] = source
     return summary
@@ -175,17 +265,19 @@ def fetch_remote(
 ) -> dict[str, Any]:
     """The catalog published on another stack (``remote`` is a read-only transport)."""
     try:
-        bundle = read_published(remote, app, collection)
+        bundle = read_published(remote, app, collection, strict=True)
+    except Unreadable:
+        raise TransferError(
+            "The other stack's catalog cannot be read whole: it may be being replaced there, "
+            "so try again in a minute."
+        ) from None
     except PublishError:
         raise TransferError(
             "Cannot read the other stack's catalog: install Licoryx Delvecat there, and use "
             "a token of an account with the delvecat_user or delvecat_publisher role."
         ) from None
     if bundle is None:
-        raise TransferError(
-            "The other stack has no published catalog (or it changed while reading): "
-            "build one there first."
-        )
+        raise TransferError("The other stack has no published catalog: build one there first.")
     check_catalog(bundle)
     return bundle
 
@@ -206,27 +298,29 @@ def remove_instance(
     app: str = "delvecat",
     collection: str = "delvecat_catalog",
 ) -> dict[str, Any]:
-    """Publish this stack's catalog without an imported instance."""
-    try:
-        current = read_published(local, app, collection)
-    except PublishError as exc:
-        raise TransferError(str(exc)) from None
-    if not current:
-        raise TransferError("No catalog is published here.")
-    inst = next((i for i in current["instances"] if i["id"] == instance_id), None)
-    if inst is None:
-        raise TransferError(f"No instance {instance_id} in this catalog.")
-    if not inst.get("imported"):
-        raise TransferError(
-            f"{inst.get('name') or instance_id} was built here, not imported: build again instead."
-        )
-    rest = without_instances(current, {instance_id})
-    if not rest["instances"]:
-        raise TransferError("That is the only instance in the catalog: nothing would be left.")
-    pointer = publish_bundle(
-        rest, local, app, collection,
-        extra={"publishedBy": user, "removedInstance": instance_id}, log=lambda _m: None,
-    )  # fmt: skip
+    """Publish this stack's catalog without an imported instance. Refused (Busy) while a
+    build or an import holds the catalog."""
+    step = f"removing {instance_id} from the catalog"
+    with Claim(local, user, step, app=app, collection=collection) as held:
+        current = _read_here(local, app, collection, "Nothing was removed.")
+        if not current:
+            raise TransferError("No catalog is published here.")
+        inst = next((i for i in current["instances"] if i["id"] == instance_id), None)
+        if inst is None:
+            raise TransferError(f"No instance {instance_id} in this catalog.")
+        if not inst.get("imported"):
+            raise TransferError(
+                f"{inst.get('name') or instance_id} was built here, not imported: "
+                "build again instead."
+            )
+        rest = without_instances(current, {instance_id})
+        if not rest["instances"]:
+            raise TransferError("That is the only instance in the catalog: nothing would be left.")
+        pointer = publish_bundle(
+            rest, local, app, collection,
+            extra={"publishedBy": user, "removedInstance": instance_id}, log=lambda _m: None,
+            hold=held,
+        )  # fmt: skip
     return {
         "removed": instance_id,
         "before": len(current["entities"]),

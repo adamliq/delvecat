@@ -228,6 +228,25 @@ export interface CatalogBundle {
   };
   references?: OpenReference[];
   /**
+   * Indexes a search head only sees in data, folded by a merge into the configured index of the same name on another instance, as they were before, with that index's usage, health, annotations and observations from before: merging again, or taking an instance out, starts from what each instance had on its own. Bookkeeping for merges, like references; left out of redacted catalogs.
+   */
+  folded?: {
+    /**
+     * The id of the index they were folded into.
+     */
+    into: string;
+    /**
+     * What folding changed on that index, as it was before.
+     */
+    target?: {
+      usage?: {};
+      health?: {};
+      annotations?: {};
+      observed?: {};
+    };
+    stubs: Entity[];
+  }[];
+  /**
    * Bundles combined by `delvecat-ingest merge`.
    */
   mergedFrom?: {

@@ -27,7 +27,7 @@ from splunklib.searchcommands import (  # noqa: E402
 )
 
 from delvecat_ingest.exchange import export_rows  # noqa: E402
-from delvecat_ingest.publish import read_published  # noqa: E402
+from delvecat_ingest.publish import Unreadable, read_published  # noqa: E402
 from delvecat_ingest.transport import HttpTransport  # noqa: E402
 
 APP = "delvecat"
@@ -50,7 +50,13 @@ class DelveCatExport(GeneratingCommand):
             trust_env=False,
             timeout=600,
         )  # read-only: no writes allowed
-        bundle = read_published(transport, APP, COLLECTION)
+        try:
+            bundle = read_published(transport, APP, COLLECTION, strict=True)
+        except Unreadable as exc:
+            raise RuntimeError(
+                f"The catalog published here cannot be read whole ({exc.reason}): it may be "
+                "being replaced, so try again in a minute."
+            ) from None
         if bundle is None:
             raise RuntimeError(
                 "No catalog is published here yet: build one first (| delvecatbuild)."

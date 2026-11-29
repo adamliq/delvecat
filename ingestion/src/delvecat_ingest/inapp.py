@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from .bundle import assemble
@@ -119,11 +120,14 @@ def build_here(
     progress: Callable[[str], None] | None = None,
     parts: set[str] | None = None,
     field_indexes: str | None = None,
+    generated_at: datetime | None = None,
 ) -> dict[str, Any]:
     """Extract this Splunk into a catalog bundle (not written anywhere).
 
     ``parts`` names the parts to run (see PARTS); None runs them all, with field
-    discovery and usage as ``fields`` and ``usage`` say."""
+    discovery and usage as ``fields`` and ``usage`` say. ``generated_at``: when it is
+    built (now by default). ``previous``: the catalog published here, which may hold
+    other stacks merged in."""
     say = progress or (lambda _: None)
     instance_id = instance_id or default_instance_id(transport)
     if not INSTANCE_ID.match(instance_id):
@@ -171,7 +175,7 @@ def build_here(
 
     check_memory(len(result.entities))
     say("assemble")
-    bundle = assemble([instance], result, None, previous)
+    bundle = assemble([instance], result, generated_at, previous)
     say("governance")
     apply_governance(bundle)
     if redact == "internal":

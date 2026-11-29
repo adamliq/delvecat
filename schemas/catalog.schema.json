@@ -189,6 +189,33 @@
         "$ref": "#/$defs/OpenReference"
       }
     },
+    "folded": {
+      "description": "Indexes a search head only sees in data, folded by a merge into the configured index of the same name on another instance, as they were before, with that index's usage, health, annotations and observations from before: merging again, or taking an instance out, starts from what each instance had on its own. Bookkeeping for merges, like references; left out of redacted catalogs.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["into", "stubs"],
+        "properties": {
+          "into": {
+            "description": "The id of the index they were folded into.",
+            "type": "string"
+          },
+          "target": {
+            "description": "What folding changed on that index, as it was before.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "usage": { "type": "object" },
+              "health": { "type": "object" },
+              "annotations": { "type": "object" },
+              "observed": { "type": "object" }
+            }
+          },
+          "stubs": { "type": "array", "items": { "$ref": "#/$defs/Entity" } }
+        }
+      }
+    },
     "mergedFrom": {
       "description": "Bundles combined by `delvecat-ingest merge`.",
       "type": "array",

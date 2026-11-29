@@ -22,7 +22,7 @@ sys.path.insert(0, HERE)
 from delvecat_connectivity import _reply  # noqa: E402
 from splunk.persistconn.application import PersistentServerConnectionApplication  # noqa: E402
 
-from delvecat_ingest.publish import data_path, read_published  # noqa: E402
+from delvecat_ingest.publish import Unreadable, data_path, read_published  # noqa: E402
 from delvecat_ingest.query import CatalogIndex, QueryError  # noqa: E402
 from delvecat_ingest.transport import (  # noqa: E402
     EndpointForbidden,
@@ -76,7 +76,15 @@ class CatalogHandler(PersistentServerConnectionApplication):
         key = (pointer.get("generation"), pointer.get("sha256"))
         if _cache["key"] != key:
             try:
-                bundle = read_published(local, APP, COLLECTION)
+                bundle = read_published(local, APP, COLLECTION, strict=True)
+            except Unreadable as exc:
+                return _reply(
+                    409,
+                    {
+                        "error": f"The catalog cannot be read whole ({exc.reason}): it may be "
+                        "being replaced, so try again in a minute."
+                    },
+                )
             except Exception as exc:  # noqa: BLE001
                 return _reply(502, {"error": f"Could not read the catalog: {type(exc).__name__}"})
             if bundle is None:
