@@ -116,8 +116,11 @@ one. The same from a search:
 - **Enterprise Security triage**: review statuses, finding suppressions (with
   the detections they mute; ended ones and ones hiding a whole detection are
   flagged), and on ES 8 finding aggregation and suppression rules, automation
-  rules, queues (with the roles that may read or change them, whether active, their
-  priority and auto-assignment rules), the SOAR apps configured for ES, response
+  rules, the SOAR apps, assets and playbooks Mission Control shows (an asset's
+  name, product, app and whether it is configured, never its configuration; with
+  them, automation rules and response plans link to the playbooks they run without
+  reading SOAR itself), queues (with the roles that may read or change them, whether active, their
+  priority and auto-assignment rules), response
   plans (version, phases, whether active or used, the plan each was made from, and
   the SOAR playbooks, saved searches and SOAR actions their tasks suggest, linked to
   those objects; never a task's notes, files or summaries) and the response plans

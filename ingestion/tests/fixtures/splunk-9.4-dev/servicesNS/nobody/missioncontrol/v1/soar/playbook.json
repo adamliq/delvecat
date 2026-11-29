@@ -1,0 +1,32 @@
+{
+ "items": [
+  {
+   "id": 31,
+   "name": "block_email_sender",
+   "active": true,
+   "scm_name": "local",
+   "category": "Response",
+   "labels": [
+    "phishing"
+   ],
+   "tags": [],
+   "playbook_type": "automation",
+   "python_version": "3",
+   "version": 4,
+   "update_time": 1790000000
+  },
+  {
+   "id": 32,
+   "name": "suspicious_email_domain_enrichment",
+   "active": false,
+   "scm_name": "community",
+   "labels": "*"
+  },
+  {
+   "id": 12,
+   "name": "enrich_identity",
+   "active": true,
+   "scm_name": "local"
+  }
+ ]
+}

@@ -437,6 +437,79 @@ def extract_soar_apps(ctx: Ctx, out: ExtractResult) -> int:
     return n
 
 
+def _soar_labels(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [x.strip() for x in value.split(",") if x.strip()]
+    return _names(value) if isinstance(value, list) else []
+
+
+def extract_soar_assets(ctx: Ctx, out: ExtractResult) -> int:
+    """SOAR assets as Mission Control shows them (the connection SOAR actions run through):
+    name, product, the SOAR app they belong to and whether they are configured. Their
+    configuration (hosts, accounts, keys) is never read into the catalog."""
+    apps = {
+        str((e.get("properties") or {}).get("id")): e
+        for e in out.entities
+        if e["type"] == "soarApp" and (e.get("properties") or {}).get("id") is not None
+    }
+    n = 0
+    for a in _mc_get(ctx, "v1/soar/asset", {"sort": "name", "order": "asc"}):
+        app = apps.get(str(a.get("app") or a.get("app_id")))
+        ent = add_global(
+            ctx,
+            out,
+            "soarAsset",
+            str(a.get("name") or a.get("id")),
+            product="soar",
+            description=a.get("description") or None,
+            disabled=as_bool(a.get("disabled", False)),
+            properties={
+                "vendor": a.get("product_vendor") or None,
+                "productName": a.get("product_name") or None,
+                "app": app["name"] if app else None,
+                "type": a.get("type") or None,
+                "tags": _soar_labels(a.get("tags")) or None,
+                "configured": bool(a.get("configuration")) if "configuration" in a else None,
+                "viaMissionControl": True,
+            },
+        )
+        if app:
+            out.edges.append(edge(ent["id"], app["id"], "uses"))
+        n += 1
+    return n
+
+
+def extract_soar_playbooks(ctx: Ctx, out: ExtractResult) -> int:
+    """SOAR playbooks as Mission Control shows them: what automation rules and response
+    plans name, so those link to them without reading SOAR itself."""
+    n = 0
+    for p in _mc_get(ctx, "v1/soar/playbook", {"sort": "name", "order": "asc"}):
+        active = p.get("active")
+        add_global(
+            ctx,
+            out,
+            "soarPlaybook",
+            str(p.get("name") or p.get("id")),
+            product="soar",
+            description=p.get("description") or None,
+            disabled=(not as_bool(active)) if active is not None else False,
+            updatedAt=_iso(p.get("update_time")),
+            properties={
+                "id": p.get("id"),
+                "repository": p.get("scm_name") or p.get("scm") or None,
+                "category": p.get("category") or None,
+                "labels": _soar_labels(p.get("labels") or p.get("label")) or None,
+                "tags": _soar_labels(p.get("tags")) or None,
+                "playbookType": p.get("playbook_type") or None,
+                "pythonVersion": p.get("python_version") or None,
+                "version": p.get("version"),
+                "viaMissionControl": True,
+            },
+        )
+        n += 1
+    return n
+
+
 RESPONSE_PLAN_FIELDS = (
     "id,_key,name,description,creator,create_time,update_time,updated_by,"
     "template_status,template_id,version,is_default,active,used,origin,phases"
@@ -614,6 +687,8 @@ EXTRACTORS = {
     "automationRules": extract_automation_rules,
     "queues": extract_queues,
     "soarApps": extract_soar_apps,
+    "soarAssets": extract_soar_assets,
+    "soarPlaybooks": extract_soar_playbooks,
     "responsePlans": extract_response_plans,
     "splunkResponsePlans": extract_splunk_response_plans,
 }

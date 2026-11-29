@@ -1,0 +1,29 @@
+{
+ "items": [
+  {
+   "id": 7,
+   "name": "vt-prod",
+   "app": 101,
+   "product_vendor": "VirusTotal",
+   "product_name": "VirusTotal",
+   "type": "reputation",
+   "tags": [
+    "prod"
+   ],
+   "disabled": false,
+   "description": "VirusTotal lookups",
+   "configuration": {
+    "apikey": "never-store-asset-key",
+    "server": "vt.internal.example"
+   }
+  },
+  {
+   "id": 8,
+   "name": "exchange-old",
+   "app": 999,
+   "product_vendor": "Microsoft",
+   "disabled": true,
+   "configuration": {}
+  }
+ ]
+}

@@ -138,3 +138,26 @@ def test_queues_of_earlier_es8_releases():
     queue = by_id["acme:esQueue:Tier 1"]
     assert queue["permissions"] == {"read": ["ess_admin", "ess_analyst"], "write": ["ess_admin"]}
     assert "acme:esQueue:Retired queue" not in by_id
+
+
+def test_soar_assets_and_playbooks_through_mission_control():
+    bundle, by_id, edges = _build()
+    vt = by_id["acme:soarAsset:vt-prod"]
+    assert vt["properties"]["app"] == "VirusTotal v3" and vt["properties"]["configured"] is True
+    assert vt["properties"]["viaMissionControl"] is True and vt["product"] == "soar"
+    assert (vt["id"], "acme:soarApp:VirusTotal v3", "uses") in edges
+    assert by_id["acme:soarAsset:exchange-old"]["disabled"] is True
+    assert not by_id["acme:soarAsset:exchange-old"]["properties"].get("app")  # app not shown
+    text = json.dumps(bundle)
+    assert "never-store-asset-key" not in text and "vt.internal.example" not in text
+    pb = by_id["acme:soarPlaybook:block_email_sender"]
+    assert pb["properties"]["labels"] == ["phishing"] and pb["updatedAt"].startswith("2026-")
+    assert by_id["acme:soarPlaybook:suspicious_email_domain_enrichment"]["disabled"] is True
+    # Automation rules and response plans now link to the playbooks they run.
+    assert (
+        "acme:esAutomationRule:Enrich brute force",
+        "acme:soarPlaybook:enrich_identity",
+        "uses",
+    ) in edges
+    plan = "acme:responseTemplate:Phishing response"
+    assert (plan, "acme:soarPlaybook:block_email_sender", "uses") in edges
