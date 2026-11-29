@@ -28,6 +28,14 @@ def _json(value: Any) -> Any:
     return value
 
 
+def _items(value: Any) -> list[Any]:
+    """An annotation's values: a list as is, a single string as one value, else none
+    (a bare string must not be read character by character)."""
+    if isinstance(value, list):
+        return value
+    return [value] if isinstance(value, str) and value.strip() else []
+
+
 def is_detection(c: dict[str, Any]) -> bool:
     return as_bool(c.get("action.correlationsearch.enabled", False)) or any(
         k.startswith("action.escu.") for k in c
@@ -46,13 +54,13 @@ def detection_properties(c: dict[str, Any]) -> dict[str, Any]:
         out: list[str] = []
         for source in (ann, escu_map):
             for k in keys:
-                for v in source.get(k) or []:
+                for v in _items(source.get(k)):
                     if isinstance(v, str) and v not in out:
                         out.append(v)
         return out
 
     stories = merged("analytic_story")
-    for s in _json(c.get("action.escu.analytic_story")) or []:
+    for s in _items(_json(c.get("action.escu.analytic_story"))):
         if isinstance(s, str) and s not in stories:
             stories.append(s)
     risk = _json(c.get("action.risk.param._risk")) or []
@@ -75,7 +83,7 @@ def detection_properties(c: dict[str, Any]) -> dict[str, Any]:
         "cis20": merged("cis20"),
         "nist": merged("nist"),
         "dataModels": [
-            d for d in _json(c.get("action.escu.data_models")) or [] if isinstance(d, str)
+            d for d in _items(_json(c.get("action.escu.data_models"))) if isinstance(d, str)
         ],
         "securityDomain": c.get("action.notable.param.security_domain") or None,
         "severity": c.get("action.notable.param.severity") or None,

@@ -32,10 +32,34 @@ def _inputs(ctx: Ctx, scheme: str):
             yield e, e["name"][len(scheme) + 3 :], content(e)
 
 
+# A path segment that may be a key: one naming a key or token, a UUID, or a run of 16 or
+# more key characters (letters, digits, + = % ~) with a digit in it: an oinkcode, an API
+# key, a hash. Words joined by _ or - ("malware_domains_2024") are not runs.
+_KEY_WORD = re.compile(
+    r"api[_-]?key|access[_-]?key|license[_-]?key|token|secret|passw|oinkcode", re.I
+)
+_KEY_RUN = re.compile(r"(?=.*\d)[A-Za-z0-9+=%~]{16,}")
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+KEY_PLACEHOLDER = "…"
+
+
+def _path_segment(segment: str) -> str:
+    if (
+        _KEY_WORD.search(segment)
+        or _UUID.search(segment)
+        or any(_KEY_RUN.fullmatch(p) for p in re.split(r"[_.-]", segment))
+    ):
+        return KEY_PLACEHOLDER
+    return segment
+
+
 def source_url(url: str | None) -> str | None:
     """A feed's URL as scheme, host and path only. Feeds take their API key, account or
-    signature in the query string (``?username=...&api_key=...``) or before the host
-    (``user:password@``); none of that is kept, nor the fragment."""
+    signature in the query string (``?username=...&api_key=...``), before the host
+    (``user:password@``) or in the path (Emerging Threats Pro:
+    ``/<oinkcode>/reputation/...``). Neither the query, the user part nor the fragment is
+    kept, and a path segment that looks like a key (a key or token word in it, or 16 or
+    more key characters with a digit) is replaced by "…"."""
     if not url:
         return None
     try:
@@ -43,7 +67,8 @@ def source_url(url: str | None) -> str | None:
     except ValueError:  # e.g. a malformed IPv6 host: keep nothing rather than all of it
         return None
     host = parts.netloc.rpartition("@")[2]
-    return urlunsplit((parts.scheme, host, parts.path, "", "")) or None
+    path = "/".join(_path_segment(s) for s in parts.path.split("/"))
+    return urlunsplit((parts.scheme, host, path, "", "")) or None
 
 
 def extract_threat_intel(ctx: Ctx, out: ExtractResult) -> int:

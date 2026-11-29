@@ -405,12 +405,12 @@ def extract_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
                     "hecEnabled": hec_on if kind == "http" else None,
                 },
             )
-            if kind == "http" and c.get("outputgroup"):
-                out.refs.append(
-                    ref(ent["id"], "outputGroup", f"tcpout:{c['outputgroup']}", "feeds")
-                )
             # A disabled input, or a token while HEC is off, feeds nothing.
             if not ent.get("disabled") and (kind != "http" or hec_on):
+                if kind == "http" and c.get("outputgroup"):
+                    out.refs.append(
+                        ref(ent["id"], "outputGroup", f"tcpout:{c['outputgroup']}", "feeds")
+                    )
                 index = c.get("index")
                 targets = {index if index and index != "default" else "main"}
                 targets.update(split_list(c.get("indexes")))

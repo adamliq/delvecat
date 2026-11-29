@@ -1,6 +1,6 @@
 import json
 
-from delvecat_ingest.dashboards import MAX_QUERY_CHARS, parse_dashboard
+from delvecat_ingest.dashboards import MAX_QUERY_CHARS, dashboard_references, parse_dashboard
 
 # A panel search of over 4,000 characters whose lookups come at the very end.
 ZONE = '| eval zone_{0:03d}=if(cidrmatch("10.{0}.0.0/16", src_ip), "z{0}", null()) '
@@ -30,6 +30,31 @@ def test_simple_xml_inline_saved_and_post_process():
         ("postProcess", "Errors", "| search status>=500 | stats count by uri", None, "base"),
         ("savedSearch", "Top pages", None, "Web - Top Error Pages", None),
     ]
+
+
+def test_dashboard_studio_definition_with_odd_items():
+    def studio(definition: str) -> str:
+        return f'<dashboard version="2"><definition><![CDATA[{definition}]]></definition>' + (
+            "</dashboard>"
+        )
+
+    good = {"type": "ds.search", "options": {"query": "index=web"}}
+    for definition in (
+        json.dumps({"dataSources": {"ds1": None, "ds2": good}}),
+        json.dumps(
+            {
+                "visualizations": {"v1": None, "v2": {"dataSources": None}},
+                "dataSources": {"ds2": good},
+            }
+        ),
+        json.dumps({"dataSources": {"ds2": {"type": "ds.search", "options": None}}}),
+        "[]",
+        "null",
+    ):
+        framework, searches, warnings = parse_dashboard(studio(definition))
+        assert framework == "dashboardStudio" and warnings == []
+        assert [s.query for s in searches] in ([], ["index=web"])
+        assert dashboard_references(studio(definition))["visualizations"] == []
 
 
 def test_dashboard_studio_definition():

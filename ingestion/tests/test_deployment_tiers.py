@@ -164,7 +164,7 @@ def test_top_tier_has_no_client_config_and_keeps_class_app_settings():
     assert sc == {"uf_base": {"restartSplunkd": True, "stateOnClient": "enabled"}}
     relay = _by_id(b)["top:serverClass:emea_relay"]["properties"]["appSettings"]
     assert relay["fw_inputs"] == {"restartSplunkd": False, "stateOnClient": "noop"}
-    client = _by_id(b)["top:deploymentClient:ds-emea"]
+    client = _by_id(b)[f"top:deploymentClient:{T2_GUID}"]
     failure = client["properties"]["observed"]["appFailures"]["uf_base"]
     assert "Application does not exist" in failure["reason"]
     assert failure["serverClasses"] == ["all_forwarders", "emea_relay"]
@@ -178,7 +178,7 @@ def test_merge_joins_the_tiers():
     assert inst["emea"]["deploymentTier"] == 2
     assert inst["emea"]["deploymentClient"]["upstreamInstance"] == "top"
     ents = _by_id(merged)
-    ds = ents["top:deploymentClient:ds-emea"]
+    ds = ents[f"top:deploymentClient:{T2_GUID}"]
     assert ds["properties"]["deploymentServerInstance"] == "emea"
     edges = {(e["from"], e["to"]) for e in merged["edges"] if e["type"] == "deploys"}
     assert ("top:deploymentApp:fw_inputs", "emea:deploymentApp:fw_inputs") in edges
@@ -198,15 +198,15 @@ def test_merge_joins_the_tiers():
 def test_moved_forwarder_is_not_reported_as_silent():
     merged = merge_bundles([("t1", _build(TIER1, "top")), ("t2", _build(TIER2, "emea"))], NOW)
     ents = _by_id(merged)
-    old = ents["top:deploymentClient:fw01"]
+    old = ents[f"top:deploymentClient:{FW_GUID}"]
     assert old["properties"]["movedTo"] == "emea"
     assert not any(c["check"] == "phoneHome" for c in (old.get("health") or {}).get("checks", []))
-    assert "movedTo" not in ents["emea:deploymentClient:fw01"]["properties"]
+    assert "movedTo" not in ents[f"emea:deploymentClient:{FW_GUID}"]["properties"]
 
 
 def test_upstream_alone_still_explains_the_failed_install():
     b = _build(TIER1, "top")
-    msg = _by_id(b)["top:deploymentClient:ds-emea"]["health"]["checks"][0]["message"]
+    msg = _by_id(b)[f"top:deploymentClient:{T2_GUID}"]["health"]["checks"][0]["message"]
     assert msg.startswith("Apps not installed: uf_base (Failed to install")
 
 
@@ -231,3 +231,18 @@ def test_unused_app_is_flagged_and_versions_are_read(tmp_path):
     retired = ents["top:deploymentApp:retired"]
     checks = {c["check"]: c["message"] for c in retired["health"]["checks"]}
     assert checks["deploymentAppUnused"].startswith("In no server class and on no client")
+
+
+def test_clients_with_the_same_hostname_stay_apart():
+    a, b = "0A6C7F2E-1111-4E0B-9D4C-0E1F2A3B4C5D", "0A6C7F2E-2222-4E0B-9D4C-0E1F2A3B4C5D"
+    routes = {k: list(v) for k, v in TIER1.items()}
+    routes["/services/deployment/server/clients"] = [
+        _client("web01", a, ["all_forwarders"], {"uf_base": _app(None, ["all_forwarders"])}, 1),
+        _client("web01", b, ["emea_relay"], {"fw_inputs": _app(None, ["emea_relay"])}, 2),
+    ]
+    ents = _by_id(_build(routes, "top"))
+    one, two = ents[f"top:deploymentClient:{a}"], ents[f"top:deploymentClient:{b}"]
+    assert one["displayName"] == two["displayName"] == "web01"
+    assert one["properties"]["serverClasses"] == ["all_forwarders"]
+    assert two["properties"]["serverClasses"] == ["emea_relay"]
+    assert ents["top:deploymentApp:uf_base"]["properties"]["clientCount"] == 1

@@ -22,7 +22,7 @@ import time
 from ..model import ExtractResult, edge, fqn
 from ..splunk_rest import as_bool
 from .splunk import run_extractors
-from .splunk.common import Ctx, add_global, epoch_to_iso, ref, to_int
+from .splunk.common import Ctx, add_global, epoch_seconds, epoch_to_iso, ref, to_int
 
 APP = "splunk_app_stream"
 PRODUCT = "stream"
@@ -66,7 +66,7 @@ def extract_streams(ctx: Ctx, out: ExtractResult) -> int:
         protocol = d.get("protocolName") or name
         enabled = as_bool(d.get("enabled", False))
         estimate = "sendToIndexer" in d and not as_bool(d.get("sendToIndexer"))
-        expires = to_int(d.get("expirationDate"))
+        expires = epoch_seconds(d.get("expirationDate"))  # seconds or milliseconds
         expired = bool(expires) and expires < now
         sends = enabled and not estimate and not expired
         index = d.get("index") or "main"

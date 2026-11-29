@@ -170,6 +170,38 @@ def test_estimate_mode_and_expired_captures_feed_nothing():
     assert "Ephemeral capture expired" in checks(s["pcap_42"])["streamExpired"]
 
 
+def test_expiry_in_milliseconds():
+    now = int(time.time())
+    on = {"enabled": True, "index": "stream"}
+    docs = [
+        {"id": "old_ms", **on, "expirationDate": (now - 86400) * 1000},
+        {"id": "new_ms", **on, "expirationDate": (now + 86400) * 1000},
+        {"id": "bogus", **on, "expirationDate": 10**30},
+    ]
+
+    class Ms(Mem):
+        def get(self, path, params=None):
+            return docs if path == KV + "streams" else []
+
+    r = stream.extract(Ms([]), "s")
+    assert not [x for x in r.reports if x["status"] == "failed"]
+    p = {e["name"]: e["properties"] for e in r.entities}
+    assert p["old_ms"]["expired"] and not p["old_ms"]["sendsData"]
+    assert p["old_ms"]["expiresAt"].startswith(time.strftime("%Y", time.gmtime(now - 86400)))
+    assert not p["new_ms"].get("expired") and p["new_ms"]["sendsData"]
+    assert p["bogus"].get("expiresAt") is None
+
+
+def test_epoch_to_iso_seconds_milliseconds_and_out_of_range():
+    from delvecat_ingest.connectors.splunk.common import epoch_to_iso
+
+    assert epoch_to_iso(1795917946) == "2026-11-29T02:05:46Z"
+    assert epoch_to_iso(1795917946000) == "2026-11-29T02:05:46Z"
+    assert epoch_to_iso("1795917946000") == "2026-11-29T02:05:46Z"
+    for bad in (10**30, float("inf"), float("nan"), -5, 0, "x", None):
+        assert epoch_to_iso(bad) is None
+
+
 def test_filters_and_aggregation_are_kept():
     s, _ = build()
     assert s["tcp"]["properties"]["filters"] == {

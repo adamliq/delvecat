@@ -153,9 +153,8 @@ def test_role_patterns_cover_remote_indexes_and_governance(merged):
 
 
 def test_deployment_and_soar_links(merged):
-    assert ("acme-ds:deploymentClient:uf-linux-01", "feeds", "acme:host:uf-linux-01") in edges(
-        merged, frm="acme-ds:deploymentClient:uf-linux-01"
-    )
+    client = "acme-ds:deploymentClient:CD93342B-03EB-4531-8E8B-E9D3D89DD71F"  # uf-linux-01
+    assert (client, "feeds", "acme:host:uf-linux-01") in edges(merged, frm=client)
     feeding_os = {f for f, _, _ in edges(merged, to="acme-idx:index:os")}
     assert any(f.startswith("acme-ds:input:acme_linux_inputs") for f in feeding_os)
     assert (BRUTE, "triggers", "soar:soarLabel:brute_force") in edges(merged, frm=BRUTE)

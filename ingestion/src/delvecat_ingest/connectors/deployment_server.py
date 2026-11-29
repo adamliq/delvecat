@@ -181,17 +181,21 @@ def extract_clients(ctx: Ctx, out: ExtractResult) -> int:
     for e in iter_entries(ctx.transport, "/services/deployment/server/clients"):
         c = content(e)
         hostname = c.get("hostname") or c.get("instanceName") or e["name"]
+        # Keyed by the client's GUID: two machines can report the same hostname (clones,
+        # reused names) and must stay two clients. The hostname is what people read.
+        guid = c.get("guid") or e["name"]
         apps = c.get("applications") or {}
         classes = c.get("serverClasses") or {}
         ent = add_global(
             ctx,
             out,
             "deploymentClient",
-            hostname,
+            guid,
             product=PRODUCT,
+            displayName=hostname if hostname != guid else None,
             properties={
                 "hostname": hostname,
-                "guid": c.get("guid") or e["name"],
+                "guid": guid,
                 "dns": c.get("dns") or None,
                 "ip": c.get("ip") or None,
                 "machineType": c.get("utsname") or None,

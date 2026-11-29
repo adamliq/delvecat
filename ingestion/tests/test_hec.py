@@ -156,3 +156,31 @@ def test_disabled_token_still_receiving_requests():
     assert token["disabled"] is True
     assert token["health"]["checks"][0]["check"] == "hecDisabledInUse"
     assert "250 requests" in token["health"]["checks"][0]["message"]
+
+
+def test_disabled_token_or_hec_off_feeds_no_output_group():
+    """A token's output group is fed only while the token and HEC are both on."""
+    from delvecat_ingest.connectors.splunk import data
+    from delvecat_ingest.connectors.splunk.common import Ctx
+    from delvecat_ingest.model import ExtractResult
+
+    def group_refs(token_disabled: bool, hec_disabled: bool) -> list[str]:
+        transport = Patched(
+            rest={
+                "/servicesNS/-/-/data/inputs/http": _tokens_with(
+                    disabled=token_disabled, outputgroup="siem"
+                ),
+                "/services/data/inputs/http/http": _global(hec_disabled),
+            }
+        )
+        out = ExtractResult()
+        data.extract_inputs(Ctx(transport, "acme"), out)
+        return [
+            r.target.name
+            for r in out.refs
+            if r.known == TOKEN_ID and r.target.type == "outputGroup" and r.edge_type == "feeds"
+        ]
+
+    assert group_refs(False, False) == ["tcpout:siem"]
+    assert group_refs(True, False) == []  # the token is disabled
+    assert group_refs(False, True) == []  # [http] disabled = 1

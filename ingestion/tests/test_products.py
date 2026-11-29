@@ -84,7 +84,8 @@ def test_server_classes_apps_and_clients(bundle, by_id):
     assert out_edges(bundle, "dev:serverClass:linux_hosts", "deploys") == [
         ("deploys", "dev:deploymentApp:acme_linux_inputs")
     ]
-    client = by_id["dev:deploymentClient:uf-linux-01"]
+    client = by_id["dev:deploymentClient:CD93342B-03EB-4531-8E8B-E9D3D89DD71F"]  # by GUID
+    assert client["displayName"] == client["properties"]["hostname"] == "uf-linux-01"
     assert client["product"] == "deploymentServer"
     assert client["properties"]["serverClasses"] == ["all_forwarders", "linux_hosts"]
     assert client["properties"]["observed"]["apps"] == {
@@ -117,7 +118,7 @@ def test_app_inputs_merge_default_and_local(bundle, by_id):
 def test_which_forwarders_feed_an_index(bundle):
     up = upstream(bundle, "dev:index:os")
     assert {
-        "dev:deploymentClient:uf-linux-01",
+        "dev:deploymentClient:CD93342B-03EB-4531-8E8B-E9D3D89DD71F",
         "dev:forwarder:uf-linux-01",
         "dev:host:uf-linux-01",
         "dev:deploymentApp:acme_linux_inputs",

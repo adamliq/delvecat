@@ -81,6 +81,10 @@ def _simple_xml(root: Element) -> list[DashboardSearch]:
     return found
 
 
+def _obj(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
 def _studio(root: Element) -> tuple[list[DashboardSearch], list[str]]:
     definition = _text(root.find("definition"))
     if not definition:
@@ -89,14 +93,21 @@ def _studio(root: Element) -> tuple[list[DashboardSearch], list[str]]:
         data = json.loads(definition)
     except ValueError:
         return [], ["could not parse Dashboard Studio JSON definition"]
+    # Anything not shaped as Studio expects (null items, a non-object definition) is
+    # skipped rather than failing every dashboard.
+    data = _obj(data)
     titles: dict[str, str] = {}
-    for viz in (data.get("visualizations") or {}).values():
-        ds = (viz.get("dataSources") or {}).get("primary")
-        if ds and viz.get("title"):
+    for viz in _obj(data.get("visualizations")).values():
+        if not isinstance(viz, dict):
+            continue
+        ds = _obj(viz.get("dataSources")).get("primary")
+        if ds and isinstance(ds, str) and viz.get("title"):
             titles.setdefault(ds, viz["title"])
     found = []
-    for ds_id, ds in (data.get("dataSources") or {}).items():
-        options = ds.get("options") or {}
+    for ds_id, ds in _obj(data.get("dataSources")).items():
+        if not isinstance(ds, dict):
+            continue
+        options = _obj(ds.get("options"))
         title = ds.get("name") or titles.get(ds_id)
         kind = ds.get("type")
         if kind == "ds.search" and options.get("query"):
@@ -138,7 +149,7 @@ def dashboard_references(source: str) -> dict[str, list[Any]]:
             data = json.loads(_text(root.find("definition")) or "{}")
         except ValueError:
             data = {}
-        for v in (data.get("visualizations") or {}).values():
+        for v in _obj(_obj(data).get("visualizations")).values():
             if isinstance(v, dict) and v.get("type"):
                 viz.add(str(v["type"]))
     else:

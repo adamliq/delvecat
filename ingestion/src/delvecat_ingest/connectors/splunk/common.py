@@ -82,14 +82,27 @@ def split_list(value: Any) -> list[str]:
     return [p.strip() for v in items for p in str(v).replace(";", ",").split(",") if p.strip()]
 
 
-def epoch_to_iso(value: Any) -> str | None:
+def epoch_seconds(value: Any) -> float | None:
+    """A Unix time in seconds, or None. Values past 1e11 (year 5138 in seconds) are
+    taken as milliseconds, which some products (Stream) store."""
     try:
         ts = float(value)
     except (TypeError, ValueError):
         return None
-    if ts <= 0:
+    if ts != ts or ts <= 0:  # NaN or not set
         return None
-    return datetime.fromtimestamp(ts, UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return ts / 1000 if ts > 1e11 else ts
+
+
+def epoch_to_iso(value: Any) -> str | None:
+    ts = epoch_seconds(value)
+    if ts is None:
+        return None
+    try:
+        when = datetime.fromtimestamp(ts, UTC)
+    except (OverflowError, ValueError, OSError):  # still out of range: not a real time
+        return None
+    return when.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def to_int(value: Any) -> int | None:

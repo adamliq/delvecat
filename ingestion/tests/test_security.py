@@ -190,6 +190,44 @@ def test_threat_list_url_keeps_no_credentials_or_addresses():
     assert not [s for s in secrets if s in text]
 
 
+def test_threat_feed_url_drops_keys_in_the_path():
+    url = enterprise_security.source_url
+    # Emerging Threats Pro puts the oinkcode in the path
+    et = "https://rules.emergingthreatspro.com"
+    assert url(f"{et}/0a1b2c3d4e5f6a7b/reputation/iprepdata.txt") == (
+        f"{et}/…/reputation/iprepdata.txt"
+    )
+    assert url("https://feeds.example/v1/apikey=abc/list") == "https://feeds.example/v1/…/list"
+    assert url("https://feeds.example/d/0b9e6c2a-1f3e-4c5d-9a7b-123456789abc/x.csv") == (
+        "https://feeds.example/d/…/x.csv"
+    )
+    assert url("https://feeds.example/k/Zx81QmT0vLr2Pq7Ys/ips") == "https://feeds.example/k/…/ips"
+    # ordinary paths are kept
+    for kept in (
+        "https://feeds.example/feeds/v1/iplist.txt",
+        "https://iplists.firehol.org/files/firehol_level1.netset",
+        "https://feeds.example/lists/malware_domains_2024.txt",
+    ):
+        assert url(kept) == kept
+
+
+def test_annotations_given_as_strings_are_one_value():
+    props = detection_properties(
+        {
+            "action.correlationsearch.enabled": "1",
+            "action.correlationsearch.annotations": json.dumps(
+                {"analytic_story": "Brute Force", "mitre_attack": "T1110", "nist": 5}
+            ),
+            "action.escu.analytic_story": "Credential Access",
+            "action.escu.data_models": "Authentication",
+        }
+    )
+    assert props["analyticStories"] == ["Brute Force", "Credential Access"]
+    assert props["mitreAttack"] == ["T1110"]
+    assert props["nist"] == []
+    assert props["dataModels"] == ["Authentication"]
+
+
 def test_escu_style_keys_and_soar_params():
     props = detection_properties(
         {
