@@ -20,6 +20,7 @@ from datetime import datetime
 from statistics import median
 from typing import Any
 
+from .compat import parse_iso
 from .connectors.splunk.capabilities import risk_of
 from .cron import runs_per_day
 from .lineage import (
@@ -95,7 +96,7 @@ def _parse(ts: Any) -> datetime | None:
     if not ts:
         return None
     try:
-        return datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        return parse_iso(str(ts))  # Splunk's "+0000" too, on Python 3.9
     except ValueError:
         return None
 

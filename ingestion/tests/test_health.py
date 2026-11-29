@@ -232,3 +232,10 @@ def test_recorded_instance_is_judged_as_of_its_recording(tmp_path):
         for e in b["entities"]
         for c in (e.get("health") or {}).get("checks", [])
     )
+
+
+def test_freshness_reads_splunks_offsets():
+    # Splunk writes index times as ...+0000, which Python 3.9 cannot read without help.
+    dead = idx("dead", totalEventCount=10, latestEvent="2026-10-01T00:00:00+0000")
+    evaluate_health([dead], AS_OF)
+    assert checks(dead) == [("freshness", "critical")]

@@ -5,13 +5,13 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from . import __version__
 from .annotations import AnnotationError, apply_annotations, load_annotations
 from .bundle import assemble, load_bundle, validate, write_bundle
+from .compat import parse_iso
 from .connectors import (
     db_connect,
     deployment_server,
@@ -231,7 +231,7 @@ def _build(args: argparse.Namespace) -> int:
         else:
             print(f"note: previous bundle {prev_path} not found; starting fresh", file=sys.stderr)
 
-    generated_at = datetime.fromisoformat(args.generated_at) if args.generated_at else None
+    generated_at = parse_iso(args.generated_at) if args.generated_at else None
     bundle = assemble(instances, result, generated_at, previous)
     if args.annotations and (code := _annotate_into(bundle, args)) is not None:
         return code
@@ -331,7 +331,7 @@ def _merge(args: argparse.Namespace) -> int:
             if args.previous and Path(args.previous).exists()
             else None
         )
-        generated_at = datetime.fromisoformat(args.generated_at) if args.generated_at else None
+        generated_at = parse_iso(args.generated_at) if args.generated_at else None
         bundle = merge_bundles(inputs, generated_at, previous)
     except (MergeError, FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
