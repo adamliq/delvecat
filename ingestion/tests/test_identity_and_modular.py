@@ -43,8 +43,11 @@ def test_modular_input_feeds_its_index_and_hides_its_settings(bundle):
         "sqs_queue",
     ]
     text = json.dumps(bundle)
-    for value in ("should-never-appear", "acme-prod", "acme-cloudtrail-queue", "eu-west-1"):
+    for value in ("should-never-appear", "acme-cloudtrail-queue", "eu-west-1"):
         assert value not in text
+    # Except the add-on account it reads with, by name, linked to it.
+    assert p["account"] == "acme-prod"
+    assert "acme:addOnAccount:Splunk_TA_aws/acme-prod" in _edges(bundle, eid, "uses")
     # Feeds the index it names (a sourcetype gets an edge once it is in the catalog).
     assert "acme:index:main" in _edges(bundle, eid, "feeds")
 

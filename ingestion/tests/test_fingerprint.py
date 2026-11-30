@@ -234,13 +234,15 @@ def _trail(**content: Any) -> dict[str, Any]:
 
 def test_nothing_kept_out_of_the_catalog_is_hashed():
     """A modular input's own settings are listed by name only, so only their names are
-    hashed: their values (accounts, queues, keys) change nothing."""
+    hashed: their values (queues, regions, keys) change nothing. The add-on account an
+    input reads with is kept, so it is compared."""
     here = _trail()
     assert "aws_account" in here["properties"]["settingNames"]
-    assert "acme-prod" not in json.dumps(here)
+    assert "acme-cloudtrail-queue" not in json.dumps(here)
     assert here["fingerprint"]["v"] == VERSION
-    other = _trail(aws_account="acme-dev", sqs_queue="q2", aws_region="us-east-1")
+    other = _trail(sqs_queue="q2", aws_region="us-east-1")
     assert other["fingerprint"] == here["fingerprint"]
+    assert _trail(aws_account="acme-dev")["fingerprint"] != here["fingerprint"]
     # What the catalog does store is compared, and so are which settings it has.
     assert _trail(index="aws")["fingerprint"] != here["fingerprint"]
     assert _trail(interval="60")["fingerprint"] != here["fingerprint"]
