@@ -508,7 +508,7 @@ def extract_conf_inputs(ctx: Ctx, out: ExtractResult) -> int:
 
 
 # Settings every input has; the rest of a modular input's settings are its own.
-_STANDARD_INPUT_KEYS = frozenset(
+STANDARD_INPUT_KEYS = _STANDARD_INPUT_KEYS = frozenset(
     {
         "index",
         "sourcetype",

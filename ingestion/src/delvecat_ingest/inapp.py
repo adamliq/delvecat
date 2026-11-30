@@ -154,6 +154,12 @@ def build_here(
     for name, extract in PRODUCTS.items():
         if name in chosen:
             say(f"products.{name}")
+            if name == "deploymentServer":  # its own deployment apps folder too
+                apps_dir = deployment_server.local_apps_dir(transport)
+                result.extend(
+                    deployment_server.extract(transport, instance_id, apps_dir, only_on_server=True)
+                )
+                continue
             result.extend(extract(transport, instance_id))
     if platform and options.parser_assist:
         say("asking Splunk to parse searches the analyser cannot follow")

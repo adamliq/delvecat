@@ -1,9 +1,13 @@
 """Deployment Server connector: server classes, deployment apps, clients, pushed inputs.
 
 REST (on the Deployment Server): ``deployment/server/{serverclasses,applications,clients}``
-and ``configs/conf-serverclass`` for the class → app mapping. Optionally reads the
-deployment apps folder (``--deployment-apps-dir``) to catalogue the inputs each app
-pushes to forwarders, which REST does not expose.
+and ``configs/conf-serverclass`` for the class → app mapping. The deployment apps folder
+is read too (REST does not show what is in the apps): built in Splunk on the Deployment
+Server, its own folder (``repositoryLocation``, else ``$SPLUNK_HOME/etc/deployment-apps``);
+from the command line, ``--deployment-apps-dir``. Each app's ``inputs.conf`` stanzas
+become inputs (every kind; add-on inputs by setting name only, with the add-on account
+they name; never a HEC token) and its ``outputs.conf`` groups become output groups that
+inputs routed with ``_TCP_ROUTING`` feed. Files are only read.
 
 Two tiers: a deployment server can itself be a deployment client of an upstream one,
 receiving apps into its own ``deployment-apps`` folder and passing them on. Each server
@@ -13,15 +17,20 @@ upstream); ``tiers.link_deployment_tiers`` joins the tiers when their builds are
 
 from __future__ import annotations
 
+import os
+import re
 from pathlib import Path
 from typing import Any
 
 from ..confparse import read_app_conf
+from ..fingerprint import fingerprint
 from ..model import ExtractResult, edge, fqn
 from ..splunk_rest import as_bool, iter_entries
 from ..transport import EndpointForbidden, EndpointNotFound
 from .splunk import run_extractors
 from .splunk.common import Ctx, add_global, content, epoch_to_iso, ref, split_list, to_int
+from .splunk.data import STANDARD_INPUT_KEYS, input_accounts
+from .splunk.outputs import _SECRET as OUTPUT_SECRET
 
 PRODUCT = "deploymentServer"
 NS_SYSTEM = "/servicesNS/nobody/system"
@@ -229,81 +238,194 @@ def _input_kind(stanza: str) -> str | None:
     return kind if sep and kind in INPUT_KINDS else None
 
 
-def extract_app_inputs(ctx: Ctx, out: ExtractResult, apps_dir: Path) -> int:
-    """Inputs (and output targets) inside each deployment app on disk."""
-    n = 0
-    for app_dir in sorted(
-        p for p in apps_dir.iterdir() if p.is_dir() and not p.name.startswith("_")
-    ):
-        app_id = fqn(ctx.instance, "deploymentApp", app_dir.name)
-        conf = read_app_conf(app_dir, "app")
-        add_global(
+# An add-on's input kind: [aws_cloudtrail://name], [sfdc_object://name].
+_MODULAR_KIND = re.compile(r"^[A-Za-z0-9_.-]+$")
+# Settings of a built-in input that hold a secret (a HEC token's value).
+_INPUT_SECRETS = {"token"}
+
+
+def _stanza_kind(stanza: str) -> tuple[str, bool] | None:
+    """(kind, built in) of an inputs.conf stanza; None for one that is not an input
+    ([default], [http], [SSL], [splunktcp] global settings)."""
+    if kind := _input_kind(stanza):
+        return kind, True
+    kind, sep, rest = stanza.partition("://")
+    if sep and rest and _MODULAR_KIND.match(kind):
+        return kind, False
+    return None
+
+
+def local_apps_dir(transport: Any) -> Path | None:
+    """The deployment apps folder of the Splunk this build runs in: serverclass.conf's
+    ``repositoryLocation``, else ``$SPLUNK_HOME/etc/deployment-apps``. None when there is
+    no such folder (or no $SPLUNK_HOME: not running in Splunk)."""
+    home = os.environ.get("SPLUNK_HOME")
+    if not home:
+        return None
+    repo = None
+    try:
+        for e in iter_entries(transport, f"{NS_SYSTEM}/configs/conf-serverclass"):
+            if e["name"] == "global":
+                repo = content(e).get("repositoryLocation") or None
+    except (EndpointNotFound, EndpointForbidden):
+        pass
+    path = Path(str(repo or "$SPLUNK_HOME/etc/deployment-apps").replace("$SPLUNK_HOME", home))
+    return path if path.is_dir() else None
+
+
+def _app_outputs(
+    ctx: Ctx, out: ExtractResult, app_dir: Path, app_id: str
+) -> tuple[dict[str, str], list[str]]:
+    """The output groups an app's outputs.conf defines, as objects: {group: id}, and the
+    app's default groups. Never passwords, keys or certificates."""
+    app = app_dir.name
+    outputs = read_app_conf(app_dir, "outputs")
+    tcpout = outputs.get("tcpout") or {}
+    defaults = split_list(tcpout.get("defaultGroup"))
+    groups: dict[str, str] = {}
+    for stanza, c in outputs.items():
+        kind, _, group = stanza.partition(":")
+        if kind not in ("tcpout", "syslog") or not group or kind == "tcpout-server":
+            continue
+        props = {
+            "kind": kind,
+            "group": group,
+            "deploymentApp": app,
+            "servers": split_list(c.get("server")) or None,
+            "indexerDiscovery": c.get("indexerDiscovery") or None if kind == "tcpout" else None,
+            "useAck": as_bool(c["useACK"]) if "useACK" in c else None,
+            "compressed": as_bool(c["compressed"]) if "compressed" in c else None,
+            "ssl": (as_bool(c["useSSL"]) if "useSSL" in c else bool(c.get("clientCert")) or None)
+            if kind == "tcpout"
+            else None,
+            "protocol": c.get("type") or None if kind == "syslog" else None,
+            "default": group in defaults if kind == "tcpout" else None,
+        }
+        ent = add_global(
             ctx,
             out,
-            "deploymentApp",
-            app_dir.name,
+            "outputGroup",
+            f"{app}:{stanza}",
             product=PRODUCT,
-            displayName=(conf.get("ui") or {}).get("label") or None,
+            displayName=stanza,
+            disabled=as_bool(c.get("disabled", False)),
+            properties={k: v for k, v in props.items() if not OUTPUT_SECRET.search(k)},
+        )
+        out.edges.append(edge(app_id, ent["id"], "deploys"))
+        if kind == "tcpout":
+            groups[group] = ent["id"]
+    return groups, defaults
+
+
+def extract_app_inputs(ctx: Ctx, out: ExtractResult, apps_dir: Path) -> int | tuple[int, str]:
+    """Inputs and output groups inside each deployment app on disk (only read)."""
+    n = 0
+    unread: list[str] = []
+    apps = sorted(p for p in apps_dir.iterdir() if p.is_dir() and not p.name.startswith("_"))
+    routed: list[tuple[str, list[str], str]] = []  # (input id, groups, app)
+    groups: dict[str, list[str]] = {}
+    for app_dir in apps:
+        try:
+            n += _one_app(ctx, out, app_dir, routed, groups)
+        except OSError as exc:  # a file the account may not read
+            unread.append(f"{app_dir.name} ({exc.strerror or exc})")
+    for input_id, names, _app in routed:  # routed to groups any deployment app defines
+        for g in names:
+            for gid in groups.get(g, []):
+                out.edges.append(edge(input_id, gid, "feeds"))
+    if unread:
+        return n, f"{len(unread)} deployment app(s) not readable: " + ", ".join(unread[:5])
+    return n
+
+
+def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
+    app = app_dir.name
+    app_id = fqn(ctx.instance, "deploymentApp", app)
+    conf = read_app_conf(app_dir, "app")
+    add_global(
+        ctx,
+        out,
+        "deploymentApp",
+        app,
+        product=PRODUCT,
+        displayName=(conf.get("ui") or {}).get("label") or None,
+        properties={
+            "onDisk": True,
+            # What forwarders get: the app's own version (launcher, else id stanza).
+            "version": (conf.get("launcher") or {}).get("version")
+            or (conf.get("id") or {}).get("version")
+            or None,
+            "label": (conf.get("ui") or {}).get("label") or None,
+        },
+    )
+    own_groups, defaults = _app_outputs(ctx, out, app_dir, app_id)
+    for g, gid in own_groups.items():
+        groups.setdefault(g, []).append(gid)
+    inputs = read_app_conf(app_dir, "inputs")
+    defaults_stanza = inputs.get("default", {})
+    n = 0
+    for stanza, keys in inputs.items():
+        found = _stanza_kind(stanza)
+        if not found:
+            continue
+        kind, builtin = found
+        merged = {**defaults_stanza, **keys}
+        index = merged.get("index") or "main"
+        own = sorted(
+            k for k, v in merged.items() if k not in STANDARD_INPUT_KEYS and v not in (None, "")
+        )
+        named = [] if builtin else input_accounts(merged)
+        routing = split_list(merged.get("_TCP_ROUTING")) or None
+        if builtin:
+            hashed = {k: v for k, v in merged.items() if k not in _INPUT_SECRETS}
+            fp = fingerprint("input", hashed)
+        else:  # an add-on's settings by name only: values of those the catalog keeps
+            kept = {"index", "sourcetype", "source", "interval"} | {
+                k for k in merged if k in ("account", "global_account") or k.endswith("_account")
+            }
+            fp = fingerprint("input", merged, values=kept)
+        ent = add_global(
+            ctx,
+            out,
+            "input",
+            f"{app}:{stanza}",
+            product=PRODUCT,
+            displayName=stanza,
+            disabled=as_bool(merged.get("disabled", False)),
+            fingerprint=fp,
             properties={
-                "onDisk": True,
-                # What forwarders get: the app's own version (launcher, else id stanza).
-                "version": (conf.get("launcher") or {}).get("version")
-                or (conf.get("id") or {}).get("version")
-                or None,
-                "label": (conf.get("ui") or {}).get("label") or None,
+                "kind": kind,
+                "deploymentApp": app,
+                "stanza": stanza,
+                "index": index,
+                "sourcetype": merged.get("sourcetype") or None,
+                "host": merged.get("host") or None,
+                "source": merged.get("source") or None,
+                "interval": merged.get("interval") or None,
+                "tcpRouting": routing,
+                "modular": True if not builtin else None,
+                "settingNames": own or None if not builtin else None,
+                "account": named[0] if len(named) == 1 else None,
+                "accounts": named if len(named) > 1 else None,
             },
         )
-        inputs = read_app_conf(app_dir, "inputs")
-        defaults = inputs.get("default", {})
-        for stanza, keys in inputs.items():
-            kind = _input_kind(stanza)
-            if not kind:
-                continue
-            merged = {**defaults, **keys}
-            index = merged.get("index") or "main"
-            ent = add_global(
-                ctx,
-                out,
-                "input",
-                f"{app_dir.name}:{stanza}",
-                product=PRODUCT,
-                displayName=stanza,
-                disabled=as_bool(merged.get("disabled", False)),
-                properties={
-                    "kind": kind,
-                    "deploymentApp": app_dir.name,
-                    "stanza": stanza,
-                    "index": index,
-                    "sourcetype": merged.get("sourcetype") or None,
-                    "host": merged.get("host") or None,
-                    "source": merged.get("source") or None,
-                    "interval": merged.get("interval") or None,
-                },
-            )
-            out.edges.append(edge(app_id, ent["id"], "deploys"))
-            if not ent.get("disabled"):
-                out.refs.append(ref(ent["id"], "index", index, "feeds"))
-                if merged.get("sourcetype"):
-                    out.refs.append(ref(ent["id"], "sourcetype", merged["sourcetype"], "feeds"))
-            n += 1
-        outputs = read_app_conf(app_dir, "outputs")
-        servers = sorted(
-            {
-                s
-                for k, v in outputs.items()
-                if k.startswith("tcpout:")
-                for s in split_list(v.get("server"))
-            }
+        out.edges.append(edge(app_id, ent["id"], "deploys"))
+        if not ent.get("disabled"):
+            out.refs.append(ref(ent["id"], "index", index, "feeds"))
+            if merged.get("sourcetype"):
+                out.refs.append(ref(ent["id"], "sourcetype", merged["sourcetype"], "feeds"))
+            targets = routing or [g for g in defaults if g in own_groups]
+            if targets:
+                routed.append((ent["id"], targets, app))
+        n += 1
+    servers = sorted(
+        {s for k, v in read_app_conf(app_dir, "outputs").items() if k.startswith("tcpout:")
+         for s in split_list(v.get("server"))}
+    )  # fmt: skip
+    if servers:
+        add_global(
+            ctx, out, "deploymentApp", app, product=PRODUCT, properties={"forwardsTo": servers}
         )
-        if servers:
-            add_global(
-                ctx,
-                out,
-                "deploymentApp",
-                app_dir.name,
-                product=PRODUCT,
-                properties={"forwardsTo": servers},
-            )
     return n
 
 
@@ -346,7 +468,11 @@ def extract_client_config(ctx: Ctx, out: ExtractResult) -> int:
     return 1
 
 
-def extract(transport, instance: str, apps_dir: Path | None = None) -> ExtractResult:
+def extract(
+    transport, instance: str, apps_dir: Path | None = None, *, only_on_server: bool = False
+) -> ExtractResult:
+    """``only_on_server``: read ``apps_dir`` only when this Splunk is a Deployment Server
+    (it answers with server classes or apps): every Splunk has a deployment-apps folder."""
     out = ExtractResult()
     ctx = Ctx(transport, instance)
     extractors = {
@@ -356,7 +482,15 @@ def extract(transport, instance: str, apps_dir: Path | None = None) -> ExtractRe
         "clients": extract_clients,
     }
     if apps_dir is not None:
-        extractors["appInputs"] = lambda c, o: extract_app_inputs(c, o, apps_dir)
+
+        def app_inputs(c: Ctx, o: ExtractResult) -> int | tuple[int, str]:
+            if only_on_server and not any(
+                e["type"] in ("serverClass", "deploymentApp") for e in o.entities
+            ):
+                return 0
+            return extract_app_inputs(c, o, apps_dir)
+
+        extractors["appInputs"] = app_inputs
     extractors["clientConfig"] = extract_client_config  # last: it marks the apps' origin
     run_extractors(ctx, extractors, "deploymentServer", out)
     _mark_use(ctx, out)

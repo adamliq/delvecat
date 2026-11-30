@@ -1,0 +1,211 @@
+"""Inputs and output groups inside a Deployment Server's deployment apps, read from disk."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+from delvecat_ingest import inapp
+from delvecat_ingest.bundle import assemble
+from delvecat_ingest.connectors import deployment_server as ds
+from delvecat_ingest.transport import EndpointNotFound
+
+NOW = datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc)
+SECRETS = ("Hec-Token-1", "Out-Pass-1", "aws-secret-1", "acme-queue")
+
+
+class NoRest:
+    def get(self, path, params=None):
+        raise EndpointNotFound(path)
+
+
+def _write(root, app, layer, name, text):
+    d = root / app / layer
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}.conf").write_text(text)
+
+
+def _apps(root):
+    _write(
+        root,
+        "org_inputs",
+        "default",
+        "inputs",
+        """
+[default]
+host = $decideOnStartup
+
+[monitor:///var/log/secure]
+index = os
+sourcetype = linux_secure
+
+[http://hec1]
+token = Hec-Token-1
+index = web
+
+[aws_cloudtrail://trail]
+aws_account = prod
+sqs_queue = acme-queue
+secret_key = aws-secret-1
+index = aws
+
+[WinEventLog://Security]
+disabled = 1
+
+[http]
+port = 8088
+""",
+    )
+    _write(
+        root,
+        "org_inputs",
+        "local",
+        "inputs",
+        """
+[monitor:///var/log/secure]
+index = os_secure
+_TCP_ROUTING = siem
+""",
+    )
+    _write(
+        root,
+        "org_inputs",
+        "default",
+        "app",
+        "[launcher]\nversion = 1.2.0\n[ui]\nlabel = Org inputs\n",
+    )
+    _write(
+        root,
+        "org_outputs",
+        "default",
+        "outputs",
+        """
+[tcpout]
+defaultGroup = primary
+
+[tcpout:primary]
+server = idx1:9997, idx2:9997
+sslPassword = Out-Pass-1
+useACK = true
+
+[tcpout:siem]
+server = siem:9997
+""",
+    )
+    _write(root, "org_fwd", "default", "inputs", "[tcp://514]\nindex = net\n")
+    _write(
+        root,
+        "org_fwd",
+        "default",
+        "outputs",
+        "[tcpout]\ndefaultGroup = local\n\n[tcpout:local]\nserver = hf:9997\n",
+    )
+
+
+def build(tmp_path):
+    _apps(tmp_path)
+    out = ds.extract(NoRest(), "ds", tmp_path)
+    b = assemble([{"id": "ds", "name": "ds", "kind": "deploymentServer"}], out, NOW)
+    by_id = {e["id"]: e for e in b["entities"]}
+    edges = {(x["from"], x["to"], x["type"]) for x in b["edges"]}
+    return by_id, edges, b, out
+
+
+def test_every_input_kind_layered_without_secrets(tmp_path):
+    by_id, edges, b, _ = build(tmp_path)
+    secure = by_id["ds:input:org_inputs:monitor:///var/log/secure"]["properties"]
+    assert (secure["index"], secure["tcpRouting"]) == ("os_secure", ["siem"])  # local wins
+    assert by_id["ds:input:org_inputs:WinEventLog://Security"]["disabled"] is True
+    aws = by_id["ds:input:org_inputs:aws_cloudtrail://trail"]
+    p = aws["properties"]
+    assert p["modular"] is True and p["account"] == "prod"
+    assert p["settingNames"] == ["aws_account", "secret_key", "sqs_queue"]
+    assert "ds:input:org_inputs:http" not in by_id  # global settings, not an input
+    assert "ds:input:org_inputs:http://hec1" in by_id
+    text = json.dumps(b)
+    for secret in SECRETS:
+        assert secret not in text
+    assert (
+        "ds:deploymentApp:org_inputs",
+        "ds:input:org_inputs:aws_cloudtrail://trail",
+        "deploys",
+    ) in edges
+
+
+def test_output_groups_and_routing(tmp_path):
+    by_id, edges, _, _ = build(tmp_path)
+    primary = by_id["ds:outputGroup:org_outputs:tcpout:primary"]["properties"]
+    assert primary["servers"] == ["idx1:9997", "idx2:9997"] and primary["default"] is True
+    assert primary["useAck"] is True
+    # Routed explicitly to a group another deployment app defines.
+    assert (
+        "ds:input:org_inputs:monitor:///var/log/secure",
+        "ds:outputGroup:org_outputs:tcpout:siem",
+        "feeds",
+    ) in edges
+    # No routing: the default group of its own app.
+    assert ("ds:input:org_fwd:tcp://514", "ds:outputGroup:org_fwd:tcpout:local", "feeds") in edges
+    assert (
+        "ds:deploymentApp:org_outputs",
+        "ds:outputGroup:org_outputs:tcpout:primary",
+        "deploys",
+    ) in edges
+
+
+def test_deployed_inputs_are_fingerprinted(tmp_path):
+    by_id, _, _, _ = build(tmp_path)
+    aws = by_id["ds:input:org_inputs:aws_cloudtrail://trail"]["fingerprint"]
+    assert aws["v"] >= 2
+    # An add-on's own values are not hashed: another queue or key, the same fingerprint.
+    other = tmp_path / "other"
+    _apps(other)
+    text = (other / "org_inputs/default/inputs.conf").read_text().replace("acme-queue", "q2")
+    (other / "org_inputs/default/inputs.conf").write_text(text.replace("aws-secret-1", "k2"))
+    out = ds.extract(NoRest(), "ds", other)
+    again = next(e for e in out.entities if e["id"] == "ds:input:org_inputs:aws_cloudtrail://trail")
+    assert again["fingerprint"] == aws
+
+
+def test_an_unreadable_app_makes_the_part_partial(tmp_path, monkeypatch):
+    real = ds.read_app_conf
+
+    def flaky(app_dir, name):
+        if app_dir.name == "org_fwd":
+            raise PermissionError(13, "Permission denied")
+        return real(app_dir, name)
+
+    monkeypatch.setattr(ds, "read_app_conf", flaky)
+    _, _, _, out = build(tmp_path)
+    report = {r["connector"]: r for r in out.reports}["deploymentServer.appInputs"]
+    assert report["status"] == "partial" and "org_fwd (Permission denied)" in report["message"]
+
+
+def test_in_splunk_build_reads_its_own_folder_only_on_a_deployment_server(tmp_path, monkeypatch):
+    apps = tmp_path / "etc" / "deployment-apps"
+    apps.mkdir(parents=True)
+    _apps(apps)
+    monkeypatch.setenv("SPLUNK_HOME", str(tmp_path))
+    assert ds.local_apps_dir(NoRest()) == apps
+    # Not a Deployment Server (no server classes or apps over REST): the folder is left alone.
+    out = ds.extract(NoRest(), "sh", apps, only_on_server=True)
+    assert not [e for e in out.entities if e["type"] == "input"]
+    monkeypatch.delenv("SPLUNK_HOME")
+    assert ds.local_apps_dir(NoRest()) is None
+    assert inapp  # the in-Splunk build passes this folder (see inapp.build_here)
+
+
+def test_repository_location_is_followed(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    class Conf:
+        def get(self, path, params=None):
+            if path.endswith("/configs/conf-serverclass"):
+                loc = "$SPLUNK_HOME/repo"
+                return {
+                    "entry": [{"name": "global", "content": {"repositoryLocation": loc}, "acl": {}}]
+                }
+            raise EndpointNotFound(path)
+
+    monkeypatch.setenv("SPLUNK_HOME", str(tmp_path))
+    assert ds.local_apps_dir(Conf()) == repo
