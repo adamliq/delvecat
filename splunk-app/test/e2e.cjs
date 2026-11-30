@@ -189,6 +189,7 @@ const sections = {
     await visit('#/insights', 'h1', 'Insights page', (t) => /Insights/i.test(t));
     await visit('#/deployment', 'h1', 'Deployment page', (t) => /Deployment topology/.test(t));
     await visit('#/dataflow', 'h1', 'Data flow page', (t) => /Data flow/.test(t));
+    await visit('#/datasize', 'h1', 'Data size page', (t) => /Data size/.test(t) && /On disk/.test(t));
     await v.page.goto(app('#/sql'));
     await v.page.waitForSelector('button:has-text("Run")', { timeout: 30000 });
     await sleep(2000);

@@ -22,6 +22,7 @@ import { ComparePage } from "./pages/ComparePage";
 import { StacksPage } from "./pages/StacksPage";
 import { DeploymentPage } from "./pages/DeploymentPage";
 import { DataFlowPage } from "./pages/DataFlowPage";
+import { DataSizePage } from "./pages/DataSizePage";
 import { InsightsPage } from "./pages/InsightsPage";
 import { PropertiesPage } from "./pages/PropertiesPage";
 import { Home } from "./pages/Home";
@@ -72,6 +73,7 @@ function Body() {
       <Route path="/stacks" element={<StacksPage />} />
       <Route path="/deployment" element={<DeploymentPage />} />
       <Route path="/dataflow" element={<DataFlowPage />} />
+      <Route path="/datasize" element={<DataSizePage />} />
       <Route path="/schemas" element={<SchemasPage />} />
       <Route path="/coverage" element={<CoveragePage />} />
       <Route path="/health" element={<HealthPage />} />

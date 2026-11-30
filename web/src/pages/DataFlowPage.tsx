@@ -1,6 +1,6 @@
 import { onTabKeys } from "../lib/tabKeys";
 import { useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
 import {
@@ -14,14 +14,11 @@ import { ForwardingView } from "../components/ForwardingView";
 import { BloomGraph } from "../components/BloomGraph";
 import { FLOW_MODEL } from "../lib/flowGraph";
 import { forwarding } from "../lib/forwarding";
-import { DataSizeView } from "../components/DataSizeView";
-import type { Measure } from "../lib/dataSize";
 
 const VIEWS: [string, string][] = [
   ["indexes", "Indexes"],
   ["flow", "Flows"],
   ["graph", "Graph"],
-  ["size", "Data size"],
   ["forwarding", "Forwarding tiers"],
   ["routing", "Routing"],
   ["trace", "Trace"],
@@ -42,6 +39,7 @@ export function DataFlowPage() {
   const model = useMemo(() => dataFlow(catalog), [catalog]);
   const fwd = useMemo(() => forwarding(catalog), [catalog]);
   const view = params.get("view") ?? "indexes";
+  if (view === "size") return <Navigate to="/datasize" replace />;
   const set = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k);
@@ -83,9 +81,6 @@ export function DataFlowPage() {
       {view === "indexes" && <IndexTable model={model} onlyProblems={params.get("problems") === "1"} setOnlyProblems={(on) => set({ problems: on ? "1" : undefined })} open={(id) => set({ view: "trace", sel: id })} />}
       {view === "flow" && <FlowTab model={model} />}
       {view === "graph" && <BloomGraph model={FLOW_MODEL} catalog={catalog} start={params.get("start") ?? undefined} setStart={(id) => set({ start: id })} />}
-      {view === "size" && <DataSizeView catalog={catalog} flows={model.indexes} focus={params.get("in") ?? undefined} setFocus={(id) => set({ in: id })}
-        measure={(params.get("by") as Measure | null) ?? "disk"} setMeasure={(m) => set({ by: m === "disk" ? undefined : m })}
-        internal={params.get("internal") === "1"} setInternal={(on) => set({ internal: on ? "1" : undefined, in: undefined })} />}
       {view === "forwarding" && <ForwardingView f={fwd} />}
       {view === "routing" && <RoutingTab model={model} />}
       {view === "trace" && <TraceTab model={model} sel={params.get("sel") ?? undefined} setSel={(id) => set({ sel: id })} />}
