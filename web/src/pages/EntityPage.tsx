@@ -1,5 +1,6 @@
 import { onTabKeys } from "../lib/tabKeys";
 import { stageOf } from "../lib/flowGraph";
+import { inDeployment } from "../lib/deploymentGraph";
 import { useEffect, useState } from "react";
 import { TierPanel } from "../components/TierPanel";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
@@ -202,6 +203,9 @@ export function EntityPage() {
           {/* Part of the data flow: open the graph blooming from it. */}
           {stageOf(entity) && (
             <>{" "}<Link className="link-btn small" to={`/dataflow?view=graph&start=${encodeURIComponent(entity.id)}`}>Show in graph</Link></>
+          )}
+          {inDeployment(entity) && (
+            <>{" "}<Link className="link-btn small" to={`/deployment?view=graph&start=${encodeURIComponent(entity.id)}`}>Show in deployment graph</Link></>
           )}
         </p>
         {a?.description ? (

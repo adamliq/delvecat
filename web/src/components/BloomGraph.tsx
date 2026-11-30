@@ -9,7 +9,7 @@ import { Link } from "react-router-dom";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationLinkDatum, type SimulationNodeDatum } from "d3-force";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
-import { bloom, flowNeighbours, stageOf, startable, startObject, weightOf, weightText, type Stage } from "../lib/flowGraph";
+import { bloomWith, type GraphModel, type StageDef } from "../lib/graphModel";
 import { typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 import { propLabel } from "../lib/propertyFormat";
@@ -21,7 +21,7 @@ interface Node extends SimulationNodeDatum {
   entity?: Entity;
   /** A bundle of an object's many neighbours of one type. */
   bundle?: { type: string; members: Entity[]; links: { source: string; target: string; kind: string }[]; anchor: string };
-  stage: Stage;
+  stage: string;
   label: string;
   weight: number;
   expanded?: boolean;
@@ -30,32 +30,35 @@ interface Node extends SimulationNodeDatum {
 }
 interface Edge extends SimulationLinkDatum<Node> { key: string; kind: string }
 
-const STAGE_LABEL: Record<Stage, string> = { collect: "Collected", route: "Routed", store: "Stored", use: "Used" };
 const OPEN_AT_ONCE = 25;
-const STAGE_X: Record<Stage, number> = { collect: 0.15, route: 0.38, store: 0.58, use: 0.85 };
 const MAX_NODES = 400;
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-function radius(n: Node, maxW: number): number {
+function radius(n: Node, maxW: number, sized?: string): number {
   if (n.bundle) return 14;
-  if (n.stage === "store" && maxW > 0) return 9 + 17 * Math.sqrt(n.weight / maxW);
+  if (n.stage === sized && maxW > 0) return 9 + 17 * Math.sqrt(n.weight / maxW);
   return 9;
 }
 
-/** The node's mark: shape by stage, so stages read without colour too. */
-function Shape({ n, r }: { n: Node; r: number }) {
-  const cls = `bloom-shape bloom-${n.stage}${n.bundle ? " bloom-bundle" : ""}`;
-  if (n.stage === "collect") return <rect className={cls} x={-r} y={-r} width={2 * r} height={2 * r} rx={3} />;
-  if (n.stage === "route") return <rect className={cls} x={-r * 0.8} y={-r * 0.8} width={r * 1.6} height={r * 1.6} transform="rotate(45)" />;
-  if (n.stage === "use") {
-    const pts = Array.from({ length: 6 }, (_, i) => `${r * Math.cos((Math.PI / 3) * i)},${r * Math.sin((Math.PI / 3) * i)}`).join(" ");
-    return <polygon className={cls} points={pts} />;
+/** The node's mark: a shape for each stage, so stages read without colour too. */
+function Shape({ def, r, bundle }: { def?: StageDef; r: number; bundle?: boolean }) {
+  const cls = `bloom-shape${bundle ? " bloom-bundle" : ""}`;
+  const style = { fill: def?.color };
+  const shape = def?.shape ?? "circle";
+  if (shape === "square") return <rect className={cls} style={style} x={-r} y={-r} width={2 * r} height={2 * r} rx={3} />;
+  if (shape === "diamond") return <rect className={cls} style={style} x={-r * 0.8} y={-r * 0.8} width={r * 1.6} height={r * 1.6} transform="rotate(45)" />;
+  if (shape === "hexagon" || shape === "triangle") {
+    const k = shape === "hexagon" ? 6 : 3;
+    const pts = Array.from({ length: k }, (_, i) => { const a = (2 * Math.PI * i) / k - (k === 3 ? Math.PI / 2 : 0); return `${r * 1.1 * Math.cos(a)},${r * 1.1 * Math.sin(a)}`; }).join(" ");
+    return <polygon className={cls} style={style} points={pts} />;
   }
-  return <circle className={cls} r={r} />;
+  return <circle className={cls} style={style} r={r} />;
 }
 
-export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; start?: string; setStart: (id: string | undefined) => void }) {
-  const first = useMemo(() => (start ? catalog.byId.get(start) : undefined) ?? startObject(catalog), [catalog, start]);
+export function BloomGraph({ model, catalog, start, setStart }: { model: GraphModel; catalog: Catalog; start?: string; setStart: (id: string | undefined) => void }) {
+  const stageDef = (id: string) => model.stages.find((x) => x.id === id);
+  const typeName = (e: Entity) => model.typeName?.(e) ?? typeLabel(e.type);
+  const first = useMemo(() => (start ? model.resolve?.(catalog, start) ?? catalog.byId.get(start) : undefined) ?? model.startObject(catalog), [model, catalog, start]);
   const nodes = useRef(new Map<string, Node>());
   const edges = useRef(new Map<string, Edge>());
   const sim = useRef<Simulation<Node, Edge> | null>(null);
@@ -63,7 +66,7 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
   const [selected, setSelected] = useState<string | undefined>(first?.id);
   const [hover, setHover] = useState<string | undefined>();
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
-  const [hidden, setHidden] = useState<Set<Stage>>(new Set());
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
   // Filters: what the graph shows of what it holds (the starting object always stays).
   const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(new Set());
   const [stack, setStack] = useState("");
@@ -88,7 +91,7 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
       sim.current = forceSimulation<Node, Edge>()
         .force("charge", forceManyBody<Node>().strength(-260).distanceMax(420))
         // Stages left to right, as the data goes: collected, routed, stored, used.
-        .force("x", forceX<Node>((n) => STAGE_X[n.stage] * W).strength(0.12))
+        .force("x", forceX<Node>((n) => ((n.entity && model.xOf?.(n.entity)) ?? stageDef(n.stage)?.x ?? 0.5) * W).strength(0.12))
         .force("y", forceY<Node>(H / 2).strength(0.05))
         .on("tick", () => {
           if (fitWhenSettled.current && (sim.current?.alpha() ?? 1) < 0.08) { fitWhenSettled.current = false; fitRef.current(); }
@@ -97,7 +100,7 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
     }
     sim.current.nodes(list);
     sim.current.force("link", forceLink<Node, Edge>(links).id((n) => n.id).distance((l) => ((l.source as Node).bundle || (l.target as Node).bundle ? 60 : 85)).strength(0.6));
-    sim.current.force("collide", forceCollide<Node>((n) => radius(n, maxW) + 8));
+    sim.current.force("collide", forceCollide<Node>((n) => radius(n, maxW, model.sizedStage) + 8));
     sim.current.alpha(0.8).restart();
     fitWhenSettled.current = true;
   }, [redraw]);
@@ -107,7 +110,7 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
   const node = (e: Entity, near?: Node, by?: string): Node => {
     let n = nodes.current.get(e.id);
     if (!n) {
-      n = { id: e.id, entity: e, stage: stageOf(e) ?? "store", label: e.displayName ?? e.name, weight: weightOf(e), by,
+      n = { id: e.id, entity: e, stage: model.stageOf(e) ?? model.stages[0].id, label: e.displayName ?? e.name, weight: model.weightOf(e), by,
         x: (near?.x ?? W / 2) + (Math.random() - 0.5) * 60, y: (near?.y ?? H / 2) + (Math.random() - 0.5) * 60 };
       nodes.current.set(e.id, n);
     }
@@ -125,7 +128,7 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
     && (!stack || e.instance === stack)
     && (!app || (e.app ?? "") === app)
     && (!problems || (!!e.health?.status && e.health.status !== "ok"))
-    && (!minDaily || stageOf(e) !== "store" || weightOf(e) >= minDaily);
+    && (!minDaily || model.stageOf(e) !== model.sizedStage || model.weightOf(e) >= minDaily);
   const passes = (n: Node) => {
     if (n.id === startId) return true;
     if (hidden.has(n.stage)) return false;
@@ -157,7 +160,7 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
       return;
     }
     if (!n.entity) return;
-    const { single, bundles } = bloom(catalog, id);
+    const { single, bundles } = bloomWith(model, catalog, id);
     for (const s of single) { node(s.entity, n, id); link(s.link.source, s.link.target, s.link.kind); }
     for (const b of bundles) {
       const shown = b.items.filter((i) => nodes.current.has(i.entity.id));
@@ -167,7 +170,7 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
       const bid = `bundle:${id}:${b.type}`;
       const sample = rest[0].entity;
       nodes.current.set(bid, {
-        id: bid, stage: stageOf(sample) ?? "store", weight: 0, by: id,
+        id: bid, stage: model.stageOf(sample) ?? model.stages[0].id, weight: 0, by: id,
         label: `+${rest.length.toLocaleString()} ${typeLabel(b.type as Entity["type"]).toLowerCase()}`,
         bundle: { type: b.type, members: rest.map((r) => r.entity), links: rest.map((r) => r.link), anchor: id },
         x: (n.x ?? W / 2) + (Math.random() - 0.5) * 60, y: (n.y ?? H / 2) + (Math.random() - 0.5) * 60,
@@ -214,7 +217,8 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
     nodes.current.clear();
     edges.current.clear();
     const n = node(e);
-    n.fx = W / 2; n.fy = H / 2;
+    // Pinned where its stage is (a server on the left, an index in the middle).
+    n.fx = ((model.xOf?.(e) ?? stageDef(n.stage)?.x ?? 0.5) * 0.8 + 0.1) * W; n.fy = H / 2;
     setSelected(e.id);
     setView({ x: 0, y: 0, k: 1 });
     expandRef.current(e.id);
@@ -289,7 +293,7 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
   const near = new Set<string>(focus ? [focus] : []);
   if (focus) for (const e of links) { const s = (e.source as Node).id, t = (e.target as Node).id; if (s === focus) near.add(t); if (t === focus) near.add(s); }
   const sel = selected ? nodes.current.get(selected) : undefined;
-  const matches = useMemo(() => startable(catalog, q), [catalog, q]);
+  const matches = useMemo(() => model.startable(catalog, q), [model, catalog, q]);
   const typeCounts = [...all.reduce((m, n) => {
     const t = n.bundle ? n.bundle.type : n.entity!.type;
     return m.set(t, (m.get(t) ?? 0) + (n.bundle ? n.bundle.members.length : 1));
@@ -298,7 +302,7 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
   const stacks = [...new Set(ents.map((e) => e.instance))].sort();
   const apps = [...new Set(ents.map((e) => e.app ?? "").filter(Boolean))].sort();
   const marked = (n: Node) => !!mark.trim() && n.label.toLowerCase().includes(mark.trim().toLowerCase());
-  const counts = (["collect", "route", "store", "use"] as Stage[]).map((s) => [s, [...nodes.current.values()].filter((n) => n.stage === s).length] as const);
+  const counts = model.stages.map((s) => [s.id, [...nodes.current.values()].filter((n) => n.stage === s.id).length] as const);
 
   const onKey = (e: React.KeyboardEvent, n: Node) => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelected(n.id); }
@@ -311,12 +315,12 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
     <div className="bloom">
       <div className="topo-toolbar">
         <span className="bloom-find">
-          <input type="search" placeholder="Start from an index, sourcetype, host, input, search…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find an object to start from" />
+          <input type="search" placeholder={model.searchHint ?? "Start from…"} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find an object to start from" />
           {matches.length > 0 && (
             <ul className="bloom-matches" role="listbox" aria-label="Objects to start from">
               {matches.map((m) => (
                 <li key={m.id}><button type="button" role="option" aria-selected={false} onClick={() => { setQ(""); setStart(m.id); begin(m); }}>
-                  {m.displayName ?? m.name} <span className="muted small">{typeLabel(m.type)}</span>
+                  {m.displayName ?? m.name} <span className="muted small">{typeName(m)}</span>
                 </button></li>
               ))}
             </ul>
@@ -331,8 +335,8 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
           {counts.map(([s, n]) => (
             <label key={s} className="bloom-legend-item">
               <input type="checkbox" checked={!hidden.has(s)} onChange={(e) => setHidden((h) => { const x = new Set(h); if (e.target.checked) x.delete(s); else x.add(s); return x; })} />
-              <svg width="16" height="16" viewBox="-9 -9 18 18" aria-hidden="true"><Shape n={{ id: s, stage: s, label: "", weight: 0 }} r={7} /></svg>
-              {STAGE_LABEL[s]} <span className="muted">{n}</span>
+              <svg width="16" height="16" viewBox="-9 -9 18 18" aria-hidden="true"><Shape def={stageDef(s)} r={7} /></svg>
+              {stageDef(s)?.label} <span className="muted">{n}</span>
             </label>
           ))}
         </span>
@@ -361,10 +365,12 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
             {apps.map((x) => <option key={x} value={x}>{x}</option>)}
           </select>
         )}
-        <select aria-label="Smallest indexes and sourcetypes shown" value={minDaily} onChange={(e) => setMinDaily(Number(e.target.value))}>
-          <option value={0}>Any volume</option>
-          {[1e3, 1e5, 1e6, 1e7].map((v) => <option key={v} value={v}>Stores with {new Intl.NumberFormat(undefined, { notation: "compact" }).format(v)}+ a day</option>)}
-        </select>
+        {model.sizeFilter && (
+          <select aria-label={model.sizeFilter.label} value={minDaily} onChange={(e) => setMinDaily(Number(e.target.value))}>
+            <option value={0}>{model.sizeFilter.any}</option>
+            {model.sizeFilter.values.map((v) => <option key={v} value={v}>{model.sizeFilter!.option(new Intl.NumberFormat(undefined, { notation: "compact" }).format(v))}</option>)}
+          </select>
+        )}
         <label className="sort"><input type="checkbox" checked={problems} onChange={(e) => setProblems(e.target.checked)} /> Only with health problems</label>
         <input type="search" className="bloom-mark" placeholder="Highlight…" value={mark} onChange={(e) => setMark(e.target.value)} aria-label="Highlight objects whose name contains" />
         <span className="muted small" role="status">{list.length.toLocaleString()} of {all.length.toLocaleString()} shown</span>
@@ -381,8 +387,8 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
             {links.map((e) => {
               let s = e.source as Node, t = e.target as Node;
               // Arrows go the way data goes: a search reads an index, so the index → the search.
-              if (e.kind === "reads") [s, t] = [t, s];
-              const rt = radius(t, maxW) + 3;
+              if (model.reversed?.(e.kind)) [s, t] = [t, s];
+              const rt = radius(t, maxW, model.sizedStage) + 3;
               const dx = (t.x ?? 0) - (s.x ?? 0), dy = (t.y ?? 0) - (s.y ?? 0), d = Math.hypot(dx, dy) || 1;
               const on = focus && (near.has(s.id) && near.has(t.id)) && (s.id === focus || t.id === focus);
               return (
@@ -393,13 +399,13 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
               );
             })}
             {list.map((n) => {
-              const r = radius(n, maxW);
+              const r = radius(n, maxW, model.sizedStage);
               const dim = mark.trim() ? !marked(n) && n.id !== selected : !!focus && !near.has(n.id);
               // Busy graphs: name the object in focus, its neighbours when few, bundles and the
               // largest stores; the rest on hover or focus.
               const label = n.id === selected || n.id === hover || list.length <= 30 || !!n.bundle || marked(n)
-                || (near.has(n.id) && near.size <= 16) || (n.stage === "store" && n.weight >= maxW * 0.3);
-              const name = n.bundle ? n.label : `${typeLabel(n.entity!.type)}: ${n.label}`;
+                || (near.has(n.id) && near.size <= 16) || (n.stage === model.sizedStage && n.weight >= maxW * 0.3);
+              const name = n.bundle ? n.label : `${typeName(n.entity!)}: ${n.label}`;
               return (
                 <g key={n.id} transform={`translate(${n.x ?? 0},${n.y ?? 0})`} tabIndex={0} role="button"
                   aria-label={`${name}${n.bundle ? ". Press plus to open" : n.expanded ? ", expanded" : ". Press plus to expand"}`}
@@ -408,8 +414,8 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
                   onPointerDown={(e) => onDown(e, n.id)} onDoubleClick={(e) => { e.stopPropagation(); expand(n.id); }}
                   onPointerEnter={() => setHover(n.id)} onPointerLeave={() => setHover(undefined)}
                   onFocus={() => setHover(n.id)} onBlur={() => setHover(undefined)} onKeyDown={(e) => onKey(e, n)}>
-                  <title>{`${name}${n.entity && weightText(n.entity) ? ` · ${weightText(n.entity)}` : ""}`}</title>
-                  <Shape n={n} r={r} />
+                  <title>{`${name}${n.entity && model.weightText(n.entity) ? ` · ${model.weightText(n.entity)}` : ""}`}</title>
+                  <Shape def={stageDef(n.stage)} r={r} bundle={!!n.bundle} />
                   {n.bundle && <text className="bloom-bundle-count" textAnchor="middle" dy="4">{n.bundle.members.length > 99 ? "99+" : n.bundle.members.length}</text>}
                   {!n.bundle && !n.expanded && <circle className="bloom-more" cx={r * 0.8} cy={-r * 0.8} r={3} />}
                   {label && <text className="bloom-label" x={r + 4} y={4}>{short(n.label, 28)}</text>}
@@ -421,9 +427,9 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
         <aside className="bloom-panel" aria-label="Selected object">
           {sel ? (
             <>
-              <span className="type-badge">{sel.bundle ? "Bundle" : typeLabel(sel.entity!.type)}</span>
+              <span className="type-badge">{sel.bundle ? "Bundle" : typeName(sel.entity!)}</span>
               <h3>{sel.bundle ? sel.label : sel.entity!.displayName ?? sel.entity!.name}</h3>
-              <p className="small muted">{STAGE_LABEL[sel.stage]}{sel.entity && weightText(sel.entity) ? ` · ${weightText(sel.entity)}` : ""}{sel.entity?.instance ? ` · ${sel.entity.instance}` : ""}</p>
+              <p className="small muted">{stageDef(sel.stage)?.label}{sel.entity && model.weightText(sel.entity) ? ` · ${model.weightText(sel.entity)}` : ""}{sel.entity?.instance ? ` · ${sel.entity.instance}` : ""}</p>
               <div className="bloom-actions">
                 <button type="button" className="btn btn-small btn-primary" onClick={() => expand(sel.id)} disabled={!!sel.expanded && !sel.bundle}>
                   {sel.bundle ? `Open ${Math.min(OPEN_AT_ONCE, sel.bundle.members.length)}` : sel.expanded ? "Expanded" : "Expand"}
@@ -432,8 +438,8 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
                 <button type="button" className="btn btn-small" onClick={() => hide(sel.id)}>Hide</button>
                 {sel.entity && <button type="button" className="btn btn-small" onClick={() => { setStart(sel.id); begin(sel.entity!); }}>Start here</button>}
               </div>
-              {sel.entity && <p className="small"><Link to={entityPath(sel.entity.id)}>Open its page</Link></p>}
-              {sel.entity && <Neighbours catalog={catalog} id={sel.entity.id} />}
+              {sel.entity && <p className="small"><Link to={model.pageOf?.(sel.entity) ?? entityPath(sel.entity.id)}>Open its page</Link></p>}
+              {sel.entity && <Neighbours model={model} catalog={catalog} id={sel.entity.id} />}
               {sel.entity && <NodeProperties key={sel.entity.id} catalog={catalog} entity={sel.entity} />}
               {sel.bundle && <p className="small muted">The largest first: {sel.bundle.members.slice(0, 5).map((m) => m.displayName ?? m.name).join(", ")}{sel.bundle.members.length > 5 ? "…" : ""}</p>}
             </>
@@ -493,13 +499,13 @@ function NodeProperties({ catalog, entity }: { catalog: Catalog; entity: Entity 
   );
 }
 
-function Neighbours({ catalog, id }: { catalog: Catalog; id: string }) {
+function Neighbours({ model, catalog, id }: { model: GraphModel; catalog: Catalog; id: string }) {
   const by = useMemo(() => {
     const m = new Map<string, number>();
-    for (const n of flowNeighbours(catalog, id)) m.set(n.entity.type, (m.get(n.entity.type) ?? 0) + 1);
+    for (const n of model.neighbours(catalog, id)) m.set(n.entity.type, (m.get(n.entity.type) ?? 0) + 1);
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
-  }, [catalog, id]);
-  if (!by.length) return <p className="small muted">Nothing in the data flow connects to it.</p>;
+  }, [model, catalog, id]);
+  if (!by.length) return <p className="small muted">Nothing connects to it here.</p>;
   return (
     <ul className="small bloom-neighbours">
       {by.map(([t, n]) => <li key={t}>{typeLabel(t as Entity["type"])} <span className="muted">{n.toLocaleString()}</span></li>)}

@@ -1,4 +1,6 @@
 import { onTabKeys } from "../lib/tabKeys";
+import { BloomGraph } from "../components/BloomGraph";
+import { deploymentModel } from "../lib/deploymentGraph";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
@@ -16,6 +18,7 @@ const VIEWS: [string, string][] = [
   ["flow", "Flows"],
   ["tree", "Tree"],
   ["host", "Host"],
+  ["graph", "Graph"],
 ];
 
 const prop = <T,>(e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
@@ -26,6 +29,7 @@ export function DeploymentPage() {
   const { catalog } = useCatalog();
   const [params, setParams] = useSearchParams();
   const servers = useMemo(() => topology(catalog), [catalog]);
+  const graphModel = useMemo(() => deploymentModel(catalog), [catalog]);
   const view = params.get("view") ?? "matrix";
   const selected = params.get("sel") ? catalog.byId.get(params.get("sel")!) : undefined;
   const setParam = (changes: Record<string, string | undefined>) => {
@@ -74,6 +78,8 @@ export function DeploymentPage() {
       {view === "matrix" && <AppMatrix servers={servers} />}
       {view === "flow" && <FlowView servers={servers} />}
       {view === "tree" && <TopoTree servers={servers} />}
+      {view === "graph" && <BloomGraph model={graphModel} catalog={catalog} start={params.get("start") ?? undefined}
+        setStart={(id) => { const next = new URLSearchParams(params); if (id) next.set("start", id); else next.delete("start"); setParams(next, { replace: true }); }} />}
       {view === "host" && <HostPath catalog={catalog} servers={servers} hostId={params.get("host") ?? undefined} setHostId={(id) => setParam({ host: id })} />}
       {view === "bands" && <div className={selected ? "topo-layout with-panel" : "topo-layout"}>
         <div className="topo-servers">
