@@ -12,6 +12,7 @@ import { Sparkline } from "../components/Sparkline";
 import { SankeyChart } from "../components/SankeyChart";
 import { ForwardingView } from "../components/ForwardingView";
 import { BloomGraph } from "../components/BloomGraph";
+import { FLOW_MODEL } from "../lib/flowGraph";
 import { forwarding } from "../lib/forwarding";
 
 const VIEWS: [string, string][] = [
@@ -78,7 +79,7 @@ export function DataFlowPage() {
       </div>
       {view === "indexes" && <IndexTable model={model} onlyProblems={params.get("problems") === "1"} setOnlyProblems={(on) => set({ problems: on ? "1" : undefined })} open={(id) => set({ view: "trace", sel: id })} />}
       {view === "flow" && <FlowTab model={model} />}
-      {view === "graph" && <BloomGraph catalog={catalog} start={params.get("start") ?? undefined} setStart={(id) => set({ start: id })} />}
+      {view === "graph" && <BloomGraph model={FLOW_MODEL} catalog={catalog} start={params.get("start") ?? undefined} setStart={(id) => set({ start: id })} />}
       {view === "forwarding" && <ForwardingView f={fwd} />}
       {view === "routing" && <RoutingTab model={model} />}
       {view === "trace" && <TraceTab model={model} sel={params.get("sel") ?? undefined} setSel={(id) => set({ sel: id })} />}

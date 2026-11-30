@@ -6,6 +6,7 @@
  */
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
+import type { GraphModel } from "./graphModel";
 
 export type Stage = "collect" | "route" | "store" | "use";
 
@@ -124,3 +125,24 @@ export function startable(catalog: Catalog, q: string, limit = 10): Entity[] {
   const order: Stage[] = ["store", "collect", "route", "use"];
   return out.sort((a, b) => order.indexOf(STAGE[a.type]) - order.indexOf(STAGE[b.type]) || (a.displayName ?? a.name).length - (b.displayName ?? b.name).length).slice(0, limit);
 }
+
+/** The data flow as a graph model: collected, routed, stored, used. */
+export const FLOW_MODEL: GraphModel = {
+  name: "Data flow",
+  stages: [
+    { id: "collect", label: "Collected", x: 0.15, shape: "square", color: "var(--viz-slot-3, #1baf7a)" },
+    { id: "route", label: "Routed", x: 0.38, shape: "diamond", color: "var(--viz-b, #6250d6)" },
+    { id: "store", label: "Stored", x: 0.58, shape: "circle", color: "var(--viz-slot-1, #2a78d6)" },
+    { id: "use", label: "Used", x: 0.85, shape: "hexagon", color: "var(--viz-slot-2, #eb6834)" },
+  ],
+  sizedStage: "store",
+  stageOf,
+  neighbours: flowNeighbours,
+  startObject,
+  startable,
+  weightOf,
+  weightText,
+  reversed: (kind) => kind === "reads",
+  searchHint: "Start from an index, sourcetype, host, input, search…",
+  sizeFilter: { label: "Smallest indexes and sourcetypes shown", any: "Any volume", values: [1e3, 1e5, 1e6, 1e7], option: (v) => `Stores with ${v}+ a day` },
+};
