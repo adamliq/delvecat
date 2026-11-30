@@ -294,16 +294,16 @@ export function HealthPage() {
 
   const critical = open.filter((x) => x.status === "critical");
   const criticalIds = new Set(critical.map((x) => x.entity.id));
-  const tiles: { num: number; label: string; onClick: () => void; title: string }[] = [
-    { num: criticalIds.size, label: "objects critical", onClick: () => focus({ status: "critical" }), title: "Show critical findings" },
-    { num: new Set(open.filter((x) => x.status === "warning" && !criticalIds.has(x.entity.id)).map((x) => x.entity.id)).size, label: "objects with warnings", onClick: () => focus({ status: "warning" }), title: "Show warnings" },
+  const tiles: { num: number; label: string; one?: string; tone?: "critical" | "warning"; onClick: () => void; title: string }[] = [
+    { num: criticalIds.size, label: "objects critical", one: "object critical", tone: "critical", onClick: () => focus({ status: "critical" }), title: "Show critical findings" },
+    { num: new Set(open.filter((x) => x.status === "warning" && !criticalIds.has(x.entity.id)).map((x) => x.entity.id)).size, label: "objects with warnings", one: "object with warnings", tone: "warning", onClick: () => focus({ status: "warning" }), title: "Show warnings" },
     ...(compare ? [
       { num: open.filter((x) => x.isNew).length, label: "new since the last build", onClick: () => focus({ onlyNew: true }), title: "Show findings that are new" },
       { num: resolved.length, label: "fixed since the last build", onClick: () => jump("resolved"), title: "Show what was fixed" },
     ] : []),
     { num: all.length - open.length, label: "acknowledged", onClick: () => focus({ showHandled: true }), title: "Show acknowledged findings too" },
     { num: atRisk, label: "at risk upstream", onClick: () => jump("at-risk"), title: "Objects that depend on something with a problem" },
-    { num: unusedCustom, label: "unused objects (custom apps)", onClick: () => jump("cleanup"), title: "Cleanup report" },
+    { num: unusedCustom, label: "unused objects (custom apps)", one: "unused object (custom apps)", onClick: () => jump("cleanup"), title: "Cleanup report" },
   ];
 
   const sections = SECTIONS.map((s) => ({ ...s, rows: objectRows(list.filter((x) => x.section === s.id)) }))
@@ -318,13 +318,19 @@ export function HealthPage() {
           <button type="button" className="btn btn-small" onClick={() => window.print()} title="Print or save as PDF: every finding on this page, with how to fix it">Print report</button>
         </div>
         <p className="lede">Data freshness, volume, ingestion and scheduler problems, tokens, storage, and objects nobody uses.</p>
-        <p className="muted small">{asOf(report.message)} Thresholds: {thresholdText(report.thresholds)}.</p>
+        <p className="muted small">{asOf(report.message)}</p>
+        <details className="health-thresholds">
+          <summary className="small">Thresholds</summary>
+          <p className="muted small">{thresholdText(report.thresholds)}.</p>
+        </details>
       </div>
 
+      <div className="health-top">
+      <div className="health-top-main">
       <div className="tiles">
         {tiles.map((t) => (
-          <button key={t.label} type="button" className="tile tile-btn" onClick={t.onClick} title={t.title}>
-            <span className="tile-num">{t.num.toLocaleString()}</span><span className="tile-label">{t.label}</span>
+          <button key={t.label} type="button" className={`tile tile-btn${t.tone && t.num > 0 ? ` tile-${t.tone}` : ""}`} onClick={t.onClick} title={t.title}>
+            <span className="tile-num">{t.num.toLocaleString()}</span><span className="tile-label">{t.num === 1 ? t.one ?? t.label : t.label}</span>
           </button>
         ))}
       </div>
@@ -343,12 +349,14 @@ export function HealthPage() {
         <p className="muted small">The trend and what changed appear after the next build: each build is compared with the one before it.</p>
       )}
 
+      </div>
       {counts.length > 0 && (
-        <section>
+        <section className="health-top-checks">
           <h2>Findings by check</h2>
           <CheckBars counts={counts} selected={filters.check} onSelect={(check) => set({ check })} />
         </section>
       )}
+      </div>
 
       <div ref={listTop} className="health-filters">
         <input type="search" placeholder="Filter findings" aria-label="Filter findings" value={filters.text ?? ""} onChange={(e) => set({ text: e.target.value })} />
@@ -382,9 +390,9 @@ export function HealthPage() {
       </div>
 
       <div className="results-bar">
-        <div className="seg" role="tablist" aria-label="Group findings">
+        <div className="seg" role="group" aria-label="Group findings">
           {([["objects", "By object"], ["owners", "By owner"], ["apps", "By app"]] as [View, string][]).map(([v, label]) => (
-            <button key={v} type="button" role="tab" aria-selected={view === v} className={view === v ? "active" : undefined} onClick={() => setView(v)}>{label}</button>
+            <button key={v} type="button" aria-pressed={view === v} className={view === v ? "active" : undefined} onClick={() => setView(v)}>{label}</button>
           ))}
         </div>
         <span className="muted small" role="status">{list.length.toLocaleString()} finding{list.length === 1 ? "" : "s"}{active ? " match" : ""} on {new Set(list.map((x) => x.entity.id)).size.toLocaleString()} object{new Set(list.map((x) => x.entity.id)).size === 1 ? "" : "s"}</span>
@@ -401,6 +409,7 @@ export function HealthPage() {
         <section key={s.id} id={`health-${s.id}`}>
           <h2>{s.title} <span className="muted">({s.rows.length})</span></h2>
           <DataTable
+            className="mini-table health-findings"
             rows={s.rows}
             rowKey={(r) => r.entity.id}
             limit={25}

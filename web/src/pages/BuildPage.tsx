@@ -12,6 +12,7 @@ import {
   type BuildOptions,
   invalidIndexes,
   isImportIndex,
+  ALL_PARTS,
   DEFAULT_PARTS,
   DEFAULT_SEARCH_TIMEOUT,
   PART_GROUPS,
@@ -70,6 +71,7 @@ export function BuildPage() {
   const watch = useRef<{ sid: string; startedAt: string } | null>(null);
   const [watching, setWatching] = useState(false);
   const reloadedFor = useRef<string | null>(null);
+  const statusRef = useRef<HTMLHeadingElement>(null);
 
   const refresh = useCallback(async () => {
     const [read, p] = await Promise.all([readBuildStatus(), readPointer().catch(() => null)]);
@@ -185,6 +187,22 @@ export function BuildPage() {
   const skipped = (shown?.problems ?? []).filter((p) => p.status === "skipped");
   const failed = (shown?.problems ?? []).filter((p) => p.status !== "skipped");
 
+  const partCount = opts.parts.length;
+  const summary = `${partCount === ALL_PARTS.length ? `All ${ALL_PARTS.length}` : `${partCount} of ${ALL_PARTS.length}`} parts · Redaction ${opts.redact}`;
+  const go = (replaceSmaller = false) => {
+    if (replaceSmaller && shown?.state === "failed" && shown.reason === "smaller" &&
+      !window.confirm(`Replace the catalog's ${shown.previousEntities?.toLocaleString() ?? "current"} objects with ${shown.entities?.toLocaleString() ?? "fewer"}? The objects this build did not read stay hidden from everyone until a full build.`)) return;
+    void start(replaceSmaller).then(() => {
+      statusRef.current?.scrollIntoView({ block: "nearest" });
+      statusRef.current?.focus();
+    });
+  };
+  const buildButton = (primary: boolean) => (
+    <button type="button" className={primary ? "btn btn-primary" : "btn"} onClick={() => go(false)} disabled={busy || running || !!held || cannotBuild}>
+      {running ? "Building…" : busy ? "Starting…" : "Build now"}
+    </button>
+  );
+
   return (
     <div className="stack">
       <h1>Build the catalog</h1>
@@ -213,9 +231,7 @@ export function BuildPage() {
         )}
         {allowed && (
           <div className="actions">
-            <button type="button" className="btn btn-primary" onClick={() => void start(false)} disabled={busy || running || !!held || cannotBuild}>
-              {running ? "Building…" : busy ? "Starting…" : "Build now"}
-            </button>
+            {buildButton(true)}
             {running && status && (
               <button
                 type="button"
@@ -229,99 +245,200 @@ export function BuildPage() {
               </button>
             )}
             <span className="muted small">
-              {partial ? "Only the selected parts: " : "Every default part, "}see <a href="#build-options" onClick={(e) => { e.preventDefault(); document.getElementById("build-options")?.scrollIntoView({ block: "start" }); }}>Options</a> below.
+              {summary} · <a href="#build-options" onClick={(e) => { e.preventDefault(); document.getElementById("build-options")?.scrollIntoView({ block: "start" }); }}>Change</a>
             </span>
           </div>
         )}
+        {allowed === false && (
+          <p className="notice">
+            Building needs the <code>delvecat_publisher</code> role (or admin). Ask a Splunk admin, or have the
+            catalog built and published with <code>delvecat-ingest publish</code>.
+          </p>
+        )}
+
+        {/* Where the button is: what the build is doing, how it ended, and any error. */}
+        <div className="build-status" aria-live="polite">
+          {error && <p className="error">{error}</p>}
+          {held && (
+            <div className="build-status-box">
+              <h3 ref={statusRef} tabIndex={-1}>{held.state === "importing" ? "Import in progress" : "Publishing in progress"}</h3>
+              <p>
+                <strong>{held.step}</strong> · started by {held.user} {seconds(held.startedAt)} ago. Builds wait
+                until it has finished.
+              </p>
+            </div>
+          )}
+          {shown && (
+            <div className={`build-status-box${shown.state === "failed" ? " failed" : ""}`}>
+              <h3 ref={held ? undefined : statusRef} tabIndex={-1}>
+                {running
+                  ? "Building"
+                  : shown.state === "done"
+                    ? "Last build"
+                    : shown.reason === "smaller"
+                      ? "Last build was not published"
+                      : "Last build failed"}
+              </h3>
+              {running && (
+                <p>
+                  <strong>{stepLabel(shown.step)}</strong> · started by {shown.user} {seconds(shown.startedAt)} ago
+                </p>
+              )}
+              {shown.state === "done" && (
+                <>
+                  <p>
+                    {shown.dryRun ? "Dry run: " : ""}
+                    {shown.entities?.toLocaleString()} objects and {shown.edges?.toLocaleString()} relationships
+                    from <code>{shown.instance}</code>, built by {shown.user} on {when(shown.finishedAt)} in{" "}
+                    {seconds(shown.startedAt, shown.finishedAt)}. <Link to="/">Open the catalog</Link>
+                  </p>
+                  {failed.length > 0 && (
+                    <>
+                      <p className="error">Some parts could not be read:</p>
+                      <ul>
+                        {failed.map((p) => (
+                          <li key={p.connector}>
+                            <code>{p.connector}</code> {p.status}: {p.message}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {skipped.length > 0 && (
+                    <details>
+                      <summary className="muted">
+                        {skipped.length} skipped (products not installed, or not visible to {shown.user})
+                      </summary>
+                      <ul>
+                        {skipped.map((p) => (
+                          <li key={p.connector}>
+                            <code>{p.connector}</code>: {p.message}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </>
+              )}
+              {shown.state === "failed" && shown.reason === "smaller" && (
+                <div className="notice">
+                  <p>
+                    <strong>Not published.</strong> This build found {shown.entities?.toLocaleString()} objects (not counting fields); the
+                    current catalog has {shown.previousEntities?.toLocaleString()}.{" "}
+                    {shown.partial
+                      ? "Only some parts were selected, so the new catalog holds only what they read; publishing it would hide the rest from everyone."
+                      : `${shown.user} probably sees less of this Splunk than whoever built the current one, so publishing would hide objects from everyone.`}
+                  </p>
+                  <p>{shown.partial ? "Select all parts, or replace the catalog anyway." : "Build as an admin, or replace the catalog anyway."}</p>
+                  {allowed && (
+                    <button type="button" className="btn" onClick={() => go(true)} disabled={busy || running || !!held || cannotBuild}>
+                      Build and replace anyway
+                    </button>
+                  )}
+                </div>
+              )}
+              {shown.state === "failed" && shown.reason !== "smaller" && (
+                <p className="error">
+                  {shown.message} (started by {shown.user} on {when(shown.startedAt)}, search{" "}
+                  <code>{shown.sid}</code>)
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
         {bundle?.ingestionReport?.length ? (
           <>
             <h3>What the last build did</h3>
             <CoverageReport bundle={bundle} open={false} />
           </>
         ) : null}
-        {IN_SPLUNK && (
-          <p className="small"><Link to="/testing">Test a connection to another stack</Link> before importing from it.</p>
-        )}
       </section>
-
-      <TransferPanel bundle={bundle} canImport={!!allowed} inSplunk={IN_SPLUNK} onImported={() => { void refresh(); reload(); }} />
-
-      {allowed === false && (
-        <p className="notice">
-          Building needs the <code>delvecat_publisher</code> role (or admin). Ask a Splunk admin, or have the
-          catalog built and published with <code>delvecat-ingest publish</code>.
-        </p>
-      )}
 
       {allowed && (
         <section className="card build-form" id="build-options">
           <h2>Options</h2>
-          <label>
-            Instance id{" "}
+          <div className="field">
+            <label htmlFor="build-instance">Instance id</label>
             <input
+              id="build-instance"
               value={opts.instance}
               placeholder="this Splunk's server name"
               pattern="[A-Za-z0-9_-]+"
               onChange={(e) => edit({ instance: e.target.value })}
               disabled={running}
-            />{" "}
-            <span className="muted">keep it the same between builds</span>
-          </label>
-          <label>
-            Name{" "}
+              aria-describedby="build-instance-hint"
+            />
+            <span className="muted small" id="build-instance-hint">Keep it the same between builds.</span>
+          </div>
+          <div className="field">
+            <label htmlFor="build-name">Name</label>
             <input
+              id="build-name"
               value={opts.instanceName}
               placeholder="e.g. Production search head"
               onChange={(e) => edit({ instanceName: e.target.value })}
               disabled={running}
             />
-          </label>
-          <div className="parts-reset">
-            <span className="muted small">
-              {sameParts(opts.parts, DEFAULT_PARTS)
-                ? "The default parts are selected."
-                : "Starts from the last build's selection."}
-            </span>
-            <button
-              type="button"
-              className="btn btn-small"
-              onClick={() => edit({ parts: DEFAULT_PARTS })}
-              disabled={running || sameParts(opts.parts, DEFAULT_PARTS)}
-            >
-              Reset to defaults
-            </button>
           </div>
-          <PartsPicker
-            groups={PART_GROUPS}
-            selected={opts.parts}
-            onChange={(parts) => edit({ parts })}
-            disabled={running}
-          />
+          <details className="parts-details">
+            <summary>
+              <strong>Parts to read</strong>{" "}
+              <span className="muted">
+                {partCount === ALL_PARTS.length ? `all ${ALL_PARTS.length}` : `${partCount} of ${ALL_PARTS.length}`} selected
+                {sameParts(opts.parts, DEFAULT_PARTS) ? " (the defaults)" : ""}
+              </span>{" "}
+              <span className="link-like">Change</span>
+            </summary>
+            <div className="parts-reset">
+              <span className="muted small">
+                {sameParts(opts.parts, DEFAULT_PARTS)
+                  ? "The default parts are selected."
+                  : "Starts from the last build's selection."}
+              </span>
+              <button
+                type="button"
+                className="btn btn-small"
+                onClick={() => edit({ parts: DEFAULT_PARTS })}
+                disabled={running || sameParts(opts.parts, DEFAULT_PARTS)}
+              >
+                Reset to defaults
+              </button>
+            </div>
+            <PartsPicker
+              groups={PART_GROUPS}
+              selected={opts.parts}
+              onChange={(parts) => edit({ parts })}
+              disabled={running}
+            />
+          </details>
           {opts.parts.includes("fields") && (
-            <label>
-              Discover fields only in indexes{" "}
+            <div className="field">
+              <label htmlFor="build-field-indexes">Discover fields only in indexes</label>
               <input
+                id="build-field-indexes"
                 value={opts.fieldIndexes ?? ""}
                 placeholder="all indexes"
                 list="delvecat-index-names"
                 onChange={(e) => edit({ fieldIndexes: e.target.value })}
                 disabled={running}
                 aria-invalid={badIndexes.length > 0}
-              />{" "}
-              <span className="muted">comma-separated, * wildcards (e.g. web, app_*); empty for all</span>
+              />
+              <span className="muted small">Comma-separated, * wildcards (e.g. web, app_*); empty for all.</span>
               <datalist id="delvecat-index-names">
                 {indexNames.map((n) => (
                   <option key={n} value={n} />
                 ))}
               </datalist>
               {badIndexes.length > 0 && (
-                <span className="error"> Not index names: {badIndexes.join(", ")}</span>
+                <span className="error">Not index names: {badIndexes.join(", ")}</span>
               )}
-            </label>
+            </div>
           )}
-          <label>
-            Search time limit{" "}
+          <div className="field">
+            <label htmlFor="build-timeout">Search time limit (seconds per search)</label>
             <input
+              id="build-timeout"
               type="number"
               min={0}
               max={86400}
@@ -330,33 +447,32 @@ export function BuildPage() {
               value={opts.searchTimeout}
               onChange={(e) => edit({ searchTimeout: Math.max(0, Number(e.target.value) || 0) })}
               disabled={running}
-            />{" "}
-            seconds per search{" "}
-            <span className="muted">
-              (a search running longer is cancelled and its part reported as timed out; 0 for no limit)
-            </span>
-          </label>
-          <label>
-            Refresh stacks imported from index{" "}
+            />
+            <span className="muted small">A search running longer is cancelled and its part reported as timed out; 0 for no limit.</span>
+          </div>
+          <div className="field">
+            <label htmlFor="build-import-index">Refresh stacks imported from index</label>
             <input
+              id="build-import-index"
               value={opts.importIndex ?? ""}
               placeholder="none"
               list="delvecat-exchange-index"
               onChange={(e) => edit({ importIndex: e.target.value.trim() })}
               disabled={running}
               aria-invalid={badImportIndex}
-            />{" "}
-            <span className="muted">
-              stacks imported from that index (Export and import, From an index) take their newest copy, sent by the same host
+            />
+            <span className="muted small">
+              Stacks imported from that index (Export and import, From an index) take their newest copy, sent by the same host.
             </span>
             <datalist id="delvecat-exchange-index"><option value={DEFAULT_EXCHANGE_INDEX} /></datalist>
             {badImportIndex && (
-              <span className="error"> Not an index name (letters, digits, _ and -, up to 80 characters)</span>
+              <span className="error">Not an index name (letters, digits, _ and -, up to 80 characters)</span>
             )}
-          </label>
-          <label>
-            Redaction{" "}
+          </div>
+          <div className="field">
+            <label htmlFor="build-redact">Redaction</label>
             <select
+              id="build-redact"
               value={opts.redact}
               onChange={(e) => edit({ redact: e.target.value as BuildOptions["redact"] })}
               disabled={running}
@@ -364,7 +480,7 @@ export function BuildPage() {
               <option value="none">none</option>
               <option value="internal">internal: drop personal names, keep only email domains</option>
             </select>
-          </label>
+          </div>
           {partial && opts.parts.length > 0 && (
             <p className="notice">
               Only the selected parts are read: the published catalog will hold just what they find, and replaces
@@ -392,9 +508,8 @@ export function BuildPage() {
             </p>
           )}
           <div className="actions">
-            <button type="button" className="btn" onClick={() => void start(false)} disabled={busy || running || !!held || cannotBuild}>
-              {running ? "Building…" : busy ? "Starting…" : "Build with these options"}
-            </button>
+            {buildButton(false)}
+            <span className="muted small">{summary}. The progress shows under Current catalog.</span>
           </div>
         </section>
       )}
@@ -412,94 +527,18 @@ export function BuildPage() {
         />
       )}
 
-      {error && <p className="error">{error}</p>}
-
-      {held && (
-        <section className="card" aria-live="polite">
-          <h2>{held.state === "importing" ? "Import in progress" : "Publishing in progress"}</h2>
-          <p>
-            <strong>{held.step}</strong> · started by {held.user} {seconds(held.startedAt)} ago. Builds wait
-            until it has finished.
-          </p>
-        </section>
-      )}
-      {shown && (
-        <section className="card" aria-live="polite">
-          <h2>
-            {running
-              ? "Building"
-              : shown.state === "done"
-                ? "Last build"
-                : shown.reason === "smaller"
-                  ? "Last build was not published"
-                  : "Last build failed"}
-          </h2>
-          {running && (
-            <p>
-              <strong>{shown.step}</strong> · started by {shown.user} {seconds(shown.startedAt)} ago
-            </p>
-          )}
-          {shown.state === "done" && (
-            <>
-              <p>
-                {shown.dryRun ? "Dry run: " : ""}
-                {shown.entities?.toLocaleString()} objects and {shown.edges?.toLocaleString()} relationships
-                from <code>{shown.instance}</code>, built by {shown.user} on {when(shown.finishedAt)} in{" "}
-                {seconds(shown.startedAt, shown.finishedAt)}. <Link to="/">Open the catalog</Link>
-              </p>
-              {failed.length > 0 && (
-                <>
-                  <p className="error">Some parts could not be read:</p>
-                  <ul>
-                    {failed.map((p) => (
-                      <li key={p.connector}>
-                        <code>{p.connector}</code> {p.status}: {p.message}
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              {skipped.length > 0 && (
-                <details>
-                  <summary className="muted">
-                    {skipped.length} skipped (products not installed, or not visible to {shown.user})
-                  </summary>
-                  <ul>
-                    {skipped.map((p) => (
-                      <li key={p.connector}>
-                        <code>{p.connector}</code>: {p.message}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </>
-          )}
-          {shown.state === "failed" && shown.reason === "smaller" && (
-            <div className="notice">
-              <p>
-                <strong>Not published.</strong> This build found {shown.entities?.toLocaleString()} objects (not counting fields); the
-                current catalog has {shown.previousEntities?.toLocaleString()}.{" "}
-                {shown.partial
-                  ? "Only some parts were selected, so the new catalog holds only what they read; publishing it would hide the rest from everyone."
-                  : `${shown.user} probably sees less of this Splunk than whoever built the current one, so publishing would hide objects from everyone.`}
-              </p>
-              <p>{shown.partial ? "Select all parts, or replace the catalog anyway." : "Build as an admin, or replace the catalog anyway."}</p>
-              {allowed && (
-                <button type="button" className="btn" onClick={() => void start(true)} disabled={busy || running || !!held || cannotBuild}>
-                  Build and replace anyway
-                </button>
-              )}
-            </div>
-          )}
-          {shown.state === "failed" && shown.reason !== "smaller" && (
-            <p className="error">
-              {shown.message} (started by {shown.user} on {when(shown.startedAt)}, search{" "}
-              <code>{shown.sid}</code>)
-            </p>
-          )}
-        </section>
+      <TransferPanel bundle={bundle} canImport={!!allowed} inSplunk={IN_SPLUNK} onImported={() => { void refresh(); reload(); }} />
+      {IN_SPLUNK && (
+        <p className="small"><Link to="/testing">Test a connection to another stack</Link> before importing from it.</p>
       )}
     </div>
   );
+}
+
+/** A build step as people read it: "splunk.dashboards" is the Dashboards part. */
+const PART_LABEL = new Map(PART_GROUPS.flatMap((g) => g.parts.map((p) => [p.id, p.label] as const)));
+export function stepLabel(step: string): string {
+  const m = /^[a-z]+\.([A-Za-z0-9]+)/.exec(step);
+  const label = m && PART_LABEL.get(m[1]);
+  return label ? `Reading ${label.replace(/ \(.*\)$/, "")}` : step.charAt(0).toUpperCase() + step.slice(1);
 }

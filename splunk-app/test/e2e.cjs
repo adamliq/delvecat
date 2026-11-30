@@ -76,10 +76,16 @@ const mainText = async (page) => (await page.locator('main').innerText().catch((
 async function uiBuild(page, { setup, replaceAnyway } = {}) {
   const prev = (await buildDoc())?.sid;
   await page.goto(app('#/build'));
-  await page.waitForSelector('fieldset.parts', { timeout: 30000 });
+  await page.waitForSelector('fieldset.parts', { state: 'attached', timeout: 30000 });
   await sleep(1500);
+  // The parts list is folded away until someone opens it.
+  await page.evaluate(() => document.querySelectorAll('details.parts-details').forEach((d) => { d.open = true; }));
   if (setup) await setup(page);
+  // Replacing with a smaller catalog asks first.
+  const accept = (d) => void d.accept();
+  page.once('dialog', accept);
   await page.click(replaceAnyway ? 'button:has-text("Build and replace anyway")' : 'button:has-text("Build now")');
+  page.off('dialog', accept);
   const doc = await waitBuild(prev);
   await sleep(2500); // the page polls every 2 s
   return doc;
@@ -516,7 +522,7 @@ const sections = {
     await download.saveAs(saved);
     const exported = JSON.parse(require('zlib').gunzipSync(fs.readFileSync(saved)).toString());
     check('export downloads the published catalog', exported.entities.length === before.entities && /\.json\.gz$/.test(saved), `${exported.entities.length} objects, ${path.basename(saved)}`);
-    await p.page.click('.transfer button[role=tab]:has-text("From a file")');
+    await p.page.click('.transfer .seg button:has-text("From a file")');
     await p.page.setInputFiles('.transfer input[type=file]', file);
     await p.page.click('.transfer button:has-text("Import")');
     await p.page.waitForSelector('.transfer [role=status], .transfer [role=alert]', { timeout: 300000 });
@@ -542,7 +548,7 @@ const sections = {
       body: new URLSearchParams({ name: 'publisher', audience: 'delvecat-e2e', expires_on: '+1h' }).toString(),
     });
     const made = (await madeResp.json().catch(() => ({})))?.entry?.[0]?.content || {};
-    await p.page.click('.transfer button[role=tab]:has-text("From another stack")');
+    await p.page.click('.transfer .seg button:has-text("From another stack")');
     await p.page.fill('.transfer input[type=text]', 'https://127.0.0.1:8089');
     await p.page.fill('.transfer input[type=password]', made.token || '');
     await p.page.click('.transfer label:has-text("Verify the TLS certificate") input');
@@ -647,7 +653,7 @@ const sections = {
       await pub.page.reload();
       await pub.page.waitForSelector('.transfer', { timeout: 60000 });
       await sleep(1000);
-      await pub.page.click('.transfer button[role=tab]:has-text("From an index")');
+      await pub.page.click('.transfer .seg button:has-text("From an index")');
       await pub.page.click('.transfer button:has-text("Look for catalogs")');
       await pub.page.waitForSelector('.transfer table.offers, .transfer .muted:has-text("No catalog")', { timeout: 60000 }).catch(() => {});
       return pub.page.locator('.transfer table.offers tbody tr');
@@ -737,7 +743,7 @@ const sections = {
     await a.page.waitForSelector('button:has-text("Cancel")', { timeout: 20000 });
     await sleep(1500);
     await a.page.click('button:has-text("Cancel")');
-    try { await a.page.waitForSelector('h2:has-text("Last build failed")', { timeout: 30000 }); } catch {}
+    try { await a.page.waitForSelector(':is(h2, h3):has-text("Last build failed")', { timeout: 30000 }); } catch {}
     check('Cancel stops a running build', (await mainText(a.page)).includes('ended before it finished'));
     const prev = (await buildDoc())?.sid;
     await a.page.click('button:has-text("Build now")');

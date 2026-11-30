@@ -652,7 +652,7 @@ button.tile { font: inherit; color: inherit; text-align: left; cursor: pointer; 
 .trend-dot.trend-critical { fill: var(--status-critical); }
 .trend-dot.trend-warning { fill: var(--status-warning); }
 .check-bars { display: grid; gap: 2px; max-width: 760px; }
-.check-bar { display: grid; grid-template-columns: minmax(140px, 240px) 1fr 52px; align-items: center; gap: 10px;
+.check-bar { display: grid; grid-template-columns: minmax(140px, 240px) 1fr; align-items: center; gap: 10px;
   font: inherit; color: var(--text); background: transparent; border: 0; border-radius: 4px; padding: 3px 6px; cursor: pointer; text-align: left; }
 .check-bar:hover { background: var(--accent-soft); }
 .check-bar.active { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
@@ -662,9 +662,9 @@ button.tile { font: inherit; color: inherit; text-align: left; cursor: pointer; 
 .check-bar-seg:last-child { border-radius: 0 4px 4px 0; }
 .check-bar-seg.seg-critical { background: var(--status-critical); }
 .check-bar-seg.seg-warning { background: var(--status-warning); }
-.check-bar-num { font-variant-numeric: tabular-nums; color: var(--muted); text-align: right; font-size: 0.85rem; }
+.check-bar-num { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.85rem; margin-left: 6px; line-height: 14px; }
 .health-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; scroll-margin-top: 12px; }
-.health-filters input[type="search"] { min-width: 220px; }
+.health-filters input[type="search"] { min-width: 180px; }
 .finding + .finding { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border); }
 .finding-handled { opacity: 0.65; }
 .remedy, .ack-form { margin-top: 4px; font-size: 0.88rem; }
@@ -680,6 +680,7 @@ button.tile { font: inherit; color: inherit; text-align: left; cursor: pointer; 
 .safe-hint::before { content: "✓ "; color: var(--status-good); }
 .stack-tight { display: grid; gap: 2px; }
 .health-filters select, .health-filters input[type="search"] { width: auto; margin: 0; }
+.health-filters select { max-width: 12em; }
 .check-bars-more { justify-self: start; margin: 4px 6px; }
 .ack-form select, .ack-form input[type="text"] { width: auto; margin: 0; padding: 3px 6px; font: inherit; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); }
 .ack-form input[type="text"] { min-width: 200px; }
@@ -1017,3 +1018,41 @@ main.content:focus { outline: none; }
 @media (max-width: 900px) { .dataflow-trace { grid-template-columns: 1fr; } }
 .topo-diagram-arrow.configured { stroke-dasharray: 5 4; }
 .dataflow-forwarding h2 { font-size: 1.05em; margin: 16px 0 6px; }
+
+/* Build page: the build's progress and result where the button is. */
+.build-status:empty { display: none; }
+.build-status { margin-top: 12px; }
+.build-status-box { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 8px 12px; background: var(--bg); }
+.build-status-box.failed { border-left-color: var(--danger); }
+.build-status-box h3 { margin: 0 0 4px; font-size: 1rem; }
+.build-status-box h3:focus { outline: none; }
+.build-status-box h3:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.build-status-box p { margin: 4px 0; }
+/* Stacked fields: label, input, hint. */
+.build-form .field { display: grid; gap: 4px; max-width: 640px; margin: 0 0 14px; }
+.build-form .field label { font-weight: 500; }
+.build-form .field input, .build-form .field select { width: 100%; max-width: 28rem; }
+.build-form .field .input-seconds { max-width: 8rem; }
+.parts-details { margin: 4px 0 14px; }
+.parts-details > summary { cursor: pointer; padding: 6px 0; }
+.parts-details > summary .link-like { color: var(--accent); }
+.parts-details[open] > summary .link-like { display: none; }
+/* "Then send ... to index": the checkbox on the line of its words. */
+.schedule-form label.schedule-send { flex-direction: row; align-items: center; flex-wrap: wrap; }
+
+/* Health: tiles and the findings by check side by side on wide windows, so the findings
+   themselves start nearer the top. */
+.health-top { display: grid; gap: 16px 32px; }
+@media (min-width: 1200px) { .health-top:has(.health-top-checks) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
+.health-top-main { display: grid; gap: 12px; align-content: start; }
+.health-top-checks h2 { margin-top: 0; }
+.health-thresholds > summary { cursor: pointer; color: var(--accent); width: fit-content; }
+.health-thresholds p { margin: 4px 0 0; }
+/* Health findings on phones: each object a card, nothing cut off or out of sight. */
+@media (max-width: 700px) {
+  .health-findings, .health-findings tbody, .health-findings tr, .health-findings td { display: block; width: 100%; }
+  .health-findings thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .health-findings tr { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; background: var(--surface); }
+  .health-findings td { border: 0; padding: 3px 0; overflow-wrap: anywhere; }
+  .health-findings td[data-label="Owner"]::before, .health-findings td[data-label="Daily events"]::before, .health-findings td[data-label="Per day"]::before { content: attr(data-label) ": "; color: var(--muted); font-size: 0.85rem; }
+}

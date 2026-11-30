@@ -121,7 +121,7 @@ export function DataTable<T>({
           <tbody>
             {sorted.slice(0, shown).map((r) => (
               <tr key={rowKey(r)}>
-                {columns.map((c, i) => <td key={i} className={c.className}>{c.render ? c.render(r) : String(c.value(r) ?? "—")}</td>)}
+                {columns.map((c, i) => <td key={i} className={c.className} data-label={c.label}>{c.render ? c.render(r) : String(c.value(r) ?? "—")}</td>)}
               </tr>
             ))}
           </tbody>

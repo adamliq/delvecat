@@ -91,11 +91,12 @@ export function CheckBars({ counts, selected, onSelect }: { counts: CheckCount[]
             onClick={() => onSelect(active ? undefined : c.check)}
             title={`${checkTitle(c.check)}: ${c.critical} critical, ${c.warning} warning. Click to ${active ? "show all" : "show only these"}.`}>
             <span className="check-bar-label">{checkTitle(c.check)}</span>
+            {/* The count follows the end of its bar. */}
             <span className="check-bar-track">
-              {c.critical > 0 && <span className="check-bar-seg seg-critical" style={{ width: `${(c.critical / max) * 100}%` }} />}
-              {c.warning > 0 && <span className="check-bar-seg seg-warning" style={{ width: `${(c.warning / max) * 100}%` }} />}
+              {c.critical > 0 && <span className="check-bar-seg seg-critical" style={{ width: `calc((100% - 4em) * ${c.critical / max})` }} />}
+              {c.warning > 0 && <span className="check-bar-seg seg-warning" style={{ width: `calc((100% - 4em) * ${c.warning / max})` }} />}
+              <span className="check-bar-num">{total.toLocaleString()}</span>
             </span>
-            <span className="check-bar-num">{total.toLocaleString()}</span>
           </button>
         );
       })}

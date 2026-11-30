@@ -179,10 +179,10 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
         <p className="notice">Importing needs the <code>delvecat_publisher</code> role (or admin).</p>
       ) : (
         <form className={from === "index" ? "testing-form wide" : "testing-form"} onSubmit={(e) => void doImport(e)}>
-          <div className="seg" role="tablist" aria-label="Import from">
-            <button type="button" role="tab" aria-selected={from === "stack"} className={from === "stack" ? "active" : undefined} onClick={() => setFrom("stack")}>From another stack</button>
-            <button type="button" role="tab" aria-selected={from === "file"} className={from === "file" ? "active" : undefined} onClick={() => setFrom("file")}>From a file</button>
-            <button type="button" role="tab" aria-selected={from === "index"} className={from === "index" ? "active" : undefined} onClick={() => setFrom("index")}>From an index</button>
+          <div className="seg" role="group" aria-label="Import from">
+            <button type="button" aria-pressed={from === "stack"} className={from === "stack" ? "active" : undefined} onClick={() => setFrom("stack")}>From another stack</button>
+            <button type="button" aria-pressed={from === "file"} className={from === "file" ? "active" : undefined} onClick={() => setFrom("file")}>From a file</button>
+            <button type="button" aria-pressed={from === "index"} className={from === "index" ? "active" : undefined} onClick={() => setFrom("index")}>From an index</button>
           </div>
           {from === "index" ? (
             <>
