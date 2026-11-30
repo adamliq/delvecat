@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle } from "../generated/catalog";
 import { Catalog } from "./catalog";
-import { buildChanges, objectHistory } from "./changes";
+import { buildChanges, buildPoints, changesByType, combineChanges, objectHistory, type BuildChanges } from "./changes";
 
 const bundle = {
   schemaVersion: "0.1.2", generatedAt: "2026-11-03T00:00:00Z", generator: { name: "t", version: "0" },
@@ -25,5 +25,55 @@ describe("change history", () => {
       { generatedAt: "2026-11-01T00:00:00Z", kind: "added", rows: [] },
     ]);
     expect(objectHistory(c, "z")).toEqual([]);
+  });
+});
+
+describe("changes between two builds", () => {
+  // Oldest to newest: b3 (1 Nov), b2 (2 Nov), b1 (3 Nov), b0 (4 Nov).
+  const step = (at: string, prev: string, c: Partial<BuildChanges>): BuildChanges =>
+    ({ generatedAt: at, previousGeneratedAt: prev, added: [], modified: [], removed: [], details: {}, ...c });
+  const rm = (id: string) => ({ id, type: id.split(":")[1], name: id.split(":")[2] });
+  const builds: BuildChanges[] = [
+    step("4", "3", { modified: ["s:savedSearch:a"], details: { "s:savedSearch:a": [{ key: "search", before: "v2", after: "v3" }] }, removed: [rm("s:lookup:tmp")] }),
+    step("3", "2", { added: ["s:lookup:tmp", "s:index:new"], modified: ["s:savedSearch:b"], details: { "s:savedSearch:b": [{ key: "cron", before: "x", after: "y" }] } }),
+    step("2", "1", { modified: ["s:savedSearch:a", "s:savedSearch:b", "s:macro:m"], details: {
+      "s:savedSearch:a": [{ key: "search", before: "v1", after: "v2" }], "s:savedSearch:b": [{ key: "cron", before: "y", after: "x" }] } }),
+    step("1", "0", { removed: [rm("s:dashboard:d")] }),
+  ];
+
+  it("lists the points: each build and the one before the oldest", () => {
+    expect(buildPoints(builds)).toEqual(["4", "3", "2", "1", "0"]);
+  });
+
+  it("one step is that build's own changes", () => {
+    const c = combineChanges(builds, 0, 1)!;
+    expect([c.added, c.modified, c.removed.map((r) => r.id)]).toEqual([[], ["s:savedSearch:a"], ["s:lookup:tmp"]]);
+  });
+
+  it("over several builds: net added, removed and modified, first before and last after", () => {
+    const c = combineChanges(builds, 0, 4)!;
+    expect(c.steps).toBe(4);
+    expect(c.added).toEqual(["s:index:new"]); // the lookup was added and removed again: nothing
+    expect(c.removed.map((r) => r.id)).toEqual(["s:dashboard:d"]);
+    expect(c.modified.sort()).toEqual(["s:macro:m", "s:savedSearch:a"]); // b's cron went back to x
+    expect(c.details["s:savedSearch:a"]).toEqual([{ key: "search", before: "v1", after: "v3" }]);
+    expect(c.partial.has("s:macro:m")).toBe(true); // modified, no details kept
+    expect(combineChanges(builds, 2, 2)).toBeUndefined();
+  });
+
+  it("removed and added again is modified", () => {
+    const bs = [step("2", "1", { added: ["s:index:x"] }), step("1", "0", { removed: [rm("s:index:x")] })];
+    const c = combineChanges(bs, 0, 2)!;
+    expect([c.added, c.removed, c.modified, c.readded.has("s:index:x")]).toEqual([[], [], ["s:index:x"], true]);
+  });
+
+  it("counts by type, the most changed first", () => {
+    const c = combineChanges(builds, 0, 4)!;
+    expect(changesByType(c, (id) => id.split(":")[1])).toEqual([
+      { type: "dashboard", added: 0, modified: 0, removed: 1 },
+      { type: "index", added: 1, modified: 0, removed: 0 },
+      { type: "macro", added: 0, modified: 1, removed: 0 },
+      { type: "savedSearch", added: 0, modified: 1, removed: 0 },
+    ]);
   });
 });

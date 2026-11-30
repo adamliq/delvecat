@@ -8,7 +8,7 @@ import { entityPath } from "../lib/routes";
 import { useUrlState } from "../lib/urlState";
 
 import type { Catalog } from "../lib/catalog";
-import { buildChanges, type BuildChanges, type DiffRow } from "../lib/changes";
+import { buildChanges, buildPoints, changesByType, combineChanges, type BuildChanges, type DiffRow } from "../lib/changes";
 export type { DiffRow };
 
 const show = (v: unknown) => (v === null || v === undefined ? <span className="muted">—</span> : typeof v === "string" ? v : JSON.stringify(v));
@@ -55,16 +55,25 @@ export function changedRow(catalog: Catalog, builds: BuildChanges[], pick: numbe
   return { id, type, name: rest.join(":") || id };
 }
 
-/** Everything that changed between the previous build and this one: added, modified
- * (with what changed) and removed objects, by type. */
+/** Everything that changed between two builds (by default the previous one and this one):
+ * added, modified (with what changed) and removed objects, by type. */
 export function ChangesPage() {
   const { catalog } = useCatalog();
   const builds = buildChanges(catalog);
+  const points = buildPoints(builds);
   const [params, setParams] = useUrlState();
   const type = params.get("type") ?? "";
   const setType = (v: string) => setParams({ type: v || null });
-  const pick = Math.min(Math.max(0, Number(params.get("build") ?? 0) || 0), Math.max(0, builds.length - 1));
-  const changes = builds[pick];
+  const last = Math.max(0, points.length - 1);
+  const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(lo, v), hi);
+  // "build" (one build against the one before) is the older address of a range.
+  const legacy = params.get("build");
+  let to = clamp(Number(params.get("to") ?? legacy ?? 0) || 0, 0, Math.max(0, last - 1));
+  let from = clamp(Number(params.get("from") ?? (legacy ? Number(legacy) + 1 : to + 1)) || to + 1, 1, last);
+  if (from <= to) from = to + 1;
+  if (from > last) { from = last; to = Math.min(to, last - 1); }
+  const setRange = (f: number, t: number) => setParams({ from: f === t + 1 && t === 0 ? null : String(f), to: t === 0 ? null : String(t), build: null });
+  const changes = combineChanges(builds, to, from);
   if (!changes) {
     return (
       <div className="stack">
@@ -74,40 +83,81 @@ export function ChangesPage() {
     );
   }
   const details = changes.details;
-  const added = changes.added.map((id) => changedRow(catalog, builds, pick, id));
-  const modified = changes.modified.map((id) => changedRow(catalog, builds, pick, id));
-  const removed = changes.removed;
-  const types = [...new Set([...added, ...modified].map((e) => e.type).concat(removed.map((r) => r.type)))].sort();
+  const added = changes.added.map((id) => changedRow(catalog, builds, to, id));
+  const modified = changes.modified.map((id) => changedRow(catalog, builds, to, id));
+  const removed = [...changes.removed];
+  // By type, then name: related objects together.
+  const nameOf = (r: ChangedRow) => (r.entity ? r.entity.displayName ?? r.entity.name : r.name ?? r.id);
+  const order = (a: ChangedRow, b: ChangedRow) => a.type.localeCompare(b.type) || nameOf(a).localeCompare(nameOf(b));
+  added.sort(order); modified.sort(order);
+  removed.sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
+  const typeOf = new Map([...added, ...modified].map((r) => [r.id, r.type]));
+  const byType = changesByType(changes, (id) => typeOf.get(id) ?? "");
+  const types = byType.map((t) => t.type).sort();
   // The type picked applies only while its select is shown (and offers it).
   const shownType = types.length > 1 && types.includes(type) ? type : "";
   const keep = (t: string) => !shownType || t === shownType;
   const name = (r: ChangedRow) => r.entity
     ? <><span className="muted rel-type">{typeLabel(r.entity.type)}</span> <Link to={entityPath(r.id)}>{r.entity.displayName ?? r.entity.name}</Link></>
     : <><span className="muted rel-type">{typeLabel(r.type as Entity["type"])}</span> {r.name} <span className="muted small">(removed since)</span></>;
+  // In a summary that opens and closes: the name as text (a link there would sit inside the
+  // summary's own control), with the link inside.
+  const label = (r: ChangedRow) => <><span className="muted rel-type">{typeLabel((r.entity?.type ?? r.type) as Entity["type"])}</span> {r.entity ? r.entity.displayName ?? r.entity.name : r.name}{!r.entity && <span className="muted small"> (removed since)</span>}</>;
+  const when = (i: number) => new Date(points[i]).toLocaleString();
 
   return (
     <div className="stack">
       <div>
         <h1>Changes</h1>
-        <p className="lede">What changed in Splunk between the build of {new Date(changes.previousGeneratedAt).toLocaleString()} and the one of {new Date(changes.generatedAt).toLocaleString()}.</p>
+        <p className="lede">What changed in Splunk between the build of {when(from)} and the one of {when(to)}{changes.steps > 1 ? `, over ${changes.steps} builds` : ""}.</p>
       </div>
-      {builds.length > 1 && (
-        <label className="sort">Build
-          <select value={pick} onChange={(e) => setParams({ build: e.target.value === "0" ? null : e.target.value })}>
-            {builds.map((b, i) => (
-              <option key={b.generatedAt} value={i}>
-                {new Date(b.generatedAt).toLocaleString()}{i === 0 ? " (latest)" : ""} · {b.added.length} added, {b.modified.length} modified, {b.removed.length} removed
-              </option>
-            ))}
-          </select>
-        </label>
+      {points.length > 2 && (
+        <div className="changes-range">
+          <label className="sort">From
+            <select value={from} onChange={(e) => setRange(Number(e.target.value), to)}>
+              {points.map((p, i) => i > to && <option key={p + i} value={i}>{new Date(p).toLocaleString()}{i === last ? " (oldest kept)" : ""}</option>)}
+            </select>
+          </label>
+          <label className="sort">To
+            <select value={to} onChange={(e) => { const t = Number(e.target.value); setRange(Math.max(from, t + 1), t); }}>
+              {points.map((p, i) => i < from && <option key={p + i} value={i}>{new Date(p).toLocaleString()}{i === 0 ? " (latest)" : ""}</option>)}
+            </select>
+          </label>
+          <span className="small">
+            Compare with{" "}
+            <button type="button" className="link-btn" aria-pressed={from === to + 1} onClick={() => setRange(to + 1, to)}>the build before</button>
+            {" · "}
+            <button type="button" className="link-btn" aria-pressed={from === last} onClick={() => setRange(last, to)}>the oldest kept</button>
+          </span>
+        </div>
       )}
-      {pick > 0 && <p className="muted small">Objects added or modified then may have changed or gone since; links open them as they are now.</p>}
+      {to > 0 && <p className="muted small">Objects added or modified then may have changed or gone since; links open them as they are now.</p>}
+      {changes.steps > 1 && <p className="muted small">Over several builds: an object added and removed again in between is left out; a setting changed more than once shows its first value and its last. Up to {builds.length} builds are kept.</p>}
       <div className="tiles">
         <div className="tile static"><span className="tile-num">{added.length}</span><span className="tile-label">added</span></div>
         <div className="tile static"><span className="tile-num">{modified.length}</span><span className="tile-label">modified</span></div>
         <div className="tile static"><span className="tile-num">{removed.length}</span><span className="tile-label">removed</span></div>
       </div>
+      {byType.length > 1 && (
+        <section aria-labelledby="by-type-h">
+          <h2 id="by-type-h">By type</h2>
+          <div className="table-wrap">
+            <table className="data-table changes-by-type">
+              <thead><tr><th scope="col">Type</th><th scope="col" className="num">Added</th><th scope="col" className="num">Modified</th><th scope="col" className="num">Removed</th></tr></thead>
+              <tbody>
+                {byType.map((t) => (
+                  <tr key={t.type} className={shownType === t.type ? "selected" : ""}>
+                    <th scope="row"><button type="button" className="link-btn" aria-pressed={shownType === t.type} onClick={() => setType(shownType === t.type ? "" : t.type)}>{pluralTypeLabel(t.type as Entity["type"])}</button></th>
+                    <td className="num">{t.added ? `+${t.added.toLocaleString()}` : <span className="muted">0</span>}</td>
+                    <td className="num">{t.modified ? t.modified.toLocaleString() : <span className="muted">0</span>}</td>
+                    <td className="num">{t.removed ? `−${t.removed.toLocaleString()}` : <span className="muted">0</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       {types.length > 1 && (
         <label className="sort">Type
           <select value={shownType} onChange={(e) => setType(e.target.value)}>
@@ -126,10 +176,10 @@ export function ChangesPage() {
               return (
                 <li key={e.id}>
                   {rows.length ? (
-                    <LazyDetails summary={<>{name(e)} <span className="muted small">{rows.map((r) => keyLabel(r.key)).slice(0, 4).join(", ")}{rows.length > 4 ? "…" : ""}</span></>}>
-                      {() => <DiffTable rows={rows} />}
+                    <LazyDetails summary={<>{label(e)} <span className="muted small">{rows.map((r) => keyLabel(r.key)).slice(0, 4).join(", ")}{rows.length > 4 ? "…" : ""}{changes.partial.has(e.id) ? " · some changes have no details kept" : ""}{changes.readded.has(e.id) ? " · removed and added again" : ""}</span></>}>
+                      {() => <>{e.entity && <p className="small"><Link to={entityPath(e.id)}>Open {e.entity.displayName ?? e.entity.name}</Link></p>}<DiffTable rows={rows} /></>}
                     </LazyDetails>
-                  ) : <>{name(e)} <span className="muted small">(details not kept)</span></>}
+                  ) : <>{name(e)} <span className="muted small">({changes.readded.has(e.id) ? "removed and added again" : "details not kept"})</span></>}
                 </li>
               );
             })}

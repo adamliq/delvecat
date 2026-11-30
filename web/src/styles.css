@@ -1263,3 +1263,6 @@ a mark { color: var(--text); }
 .size-found { min-width: 300px; max-height: 320px; overflow-y: auto; }
 /* Inside a tile, a "smaller" group: many parts too small to draw, in a light neutral. */
 .size-rect.size-other-inner { fill: var(--size-none); stroke: var(--surface); stroke-width: 2; }
+.changes-range { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.changes-by-type tr.selected th, .changes-by-type tr.selected td { background: var(--accent-soft); }
+.changes-by-type { width: auto; min-width: min(100%, 520px); }
