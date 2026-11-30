@@ -36,7 +36,7 @@ const SECTIONS: Section[] = [
   {
     id: "pages",
     title: "The pages",
-    keywords: "menu navigation deployment topology cluster drift browse domains schemas glossary coverage findings health governance insights sql testing palette keyboard shortcut stack stacks fingerprint drift differ same settings",
+    keywords: "menu navigation data flow forwarding tier heavy forwarder splunk cloud routing deployment topology cluster drift browse domains schemas glossary coverage findings health governance insights sql testing palette keyboard shortcut stack stacks fingerprint drift differ same settings",
     body: (
       <>
       <p>
@@ -62,6 +62,7 @@ const SECTIONS: Section[] = [
           stacks. Lookup files&apos; rows are not compared, nor SOAR or UBA (no knowledge objects); fingerprints are compared
           only when made by the same rules (build both stacks with the same version; the rules changed after 0.51.0), and a
           catalog redacted for sharing outside (public profile) has no fingerprints.</dd>
+        <dt><L to="/dataflow">Data flow</L></dt><dd>How data is collected (by kind of input), forwarded and routed, stored and read. <em>Indexes</em> lists each index&apos;s daily events, sourcetypes, hosts, inputs and readers, marking indexes nobody reads and indexes read but empty; <em>Flows</em> shows events a day from input to sourcetype, index and reader (what nobody reads ends in Not read); <em>Forwarding tiers</em> shows the hops from forwarders through heavy forwarders to the indexers or Splunk Cloud, from what the receivers and forwarders logged in the last day and from outputs.conf (build where the forwarders&apos; _internal data can be searched: the indexers or Splunk Cloud); <em>Routing</em> lists transforms that change the index, the output group or drop events, and the output groups; <em>Trace</em> shows what feeds an index, sourcetype or host and what reads it.</dd>
         <dt><L to="/deployment">Deployment</L></dt><dd>Deployment servers by tier, with arrows where apps pass to a lower tier; select one for its server classes, apps, clients and where the data goes. <em>Apps by server</em> shows the version each server serves and on how many clients, marking versions other than the top tier&apos;s, failed installs and apps no class deploys. <em>Flows</em> shows hosts from server to server class, app and index (for every server at once, without classes); <em>Tree</em> browses and searches; <em>Host</em> shows one forwarder&apos;s path. Servers of one tier serving the same classes and app versions are shown as one cluster: Splunk does not record clusters, so this is inferred.</dd>
         <dt><L to="/coverage">Coverage</L></dt><dd>MITRE ATT&amp;CK and CIM coverage of your detections, and what would let detections that cannot fire work.</dd>
         <dt><L to="/findings">Findings</L></dt><dd>Every warning and critical check in one list, with how to fix each.</dd>

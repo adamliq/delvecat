@@ -55,7 +55,7 @@ export function DataFlowPage() {
   return (
     <div className="dataflow-page">
       <h1>Data flow</h1>
-      <p className="muted small">Proof of concept. How data comes in (inputs, HTTP Event Collector, DB Connect, Stream, searches writing results), where it is routed, the indexes it lands in, and what reads it. Volumes are the last week&apos;s average events a day the build counted; a sourcetype&apos;s share of an index is from its own count there.</p>
+      <p className="muted small">How data comes in (inputs, HTTP Event Collector, DB Connect, Stream, searches writing results), where it is routed, the indexes it lands in, and what reads it. Volumes are the last week&apos;s average events a day the build counted; a sourcetype&apos;s share of an index is from its own count there.</p>
       <div className="chips topo-summary">
         <span className="chip">{plural(ix.length, "index", "indexes")}</span>
         <span className="chip">{compact.format(total)} events a day</span>
@@ -67,7 +67,7 @@ export function DataFlowPage() {
         {unread.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: "1" })}>{plural(unread.length, "index", "indexes")} nobody reads</button>}
         {empty.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: "1" })}>{plural(empty.length, "index", "indexes")} read but empty</button>}
       </div>
-      <Pipeline model={model} tiers={fwd.hops.length ? fwd.tiers : undefined} intermediates={fwd.intermediates.length} />
+      <Pipeline model={model} tiers={fwd.hops.length ? fwd.tiers : undefined} intermediates={fwd.intermediates.length} go={(v) => set({ view: v })} />
       <div className="tabs topo-tabs" role="tablist">
         {VIEWS.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? "tab active" : "tab"} onClick={() => set({ view: id })}>{label}</button>
@@ -86,7 +86,11 @@ export function DataFlowPage() {
 
 /** Four stages left to right: collected, routed, stored, used; widths of nothing, counts and
  * volumes in the boxes. */
-function Pipeline({ model, tiers, intermediates }: { model: DataFlowModel; tiers?: number; intermediates: number }) {
+function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; tiers?: number; intermediates: number; go: (view: string) => void }) {
+  const act = (view: string, what: string) => ({
+    className: "topo-diagram-node", role: "button", tabIndex: 0, "aria-label": what,
+    onClick: () => go(view), onKeyDown: (e: React.KeyboardEvent) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go(view)),
+  });
   const collect = new Map<CollectKind, { n: Set<string>; perDay: number }>();
   const use = new Map<UseKind, { n: Set<string>; indexes: number }>();
   const own = model.indexes.filter((i) => !i.internal);
@@ -108,9 +112,9 @@ function Pipeline({ model, tiers, intermediates }: { model: DataFlowModel; tiers
   const H = 30 + rows * (rowH + gap);
   const storeH = H - 30 - gap;
   const routeBoxes = [
-    { title: `${plural(model.hosts, "host")}${model.forwarders.length ? ` · ${plural(model.forwarders.length, "forwarder")}` : ""}`, sub: tiers === undefined ? "send data in" : tiers ? `through ${plural(tiers, "forwarding tier")} (${plural(intermediates, "intermediate")})` : "straight to the indexers" },
-    { title: `${plural(model.outputs.length, "output group")}`, sub: servers.size ? `to ${plural(servers.size, "receiver")}` : "no receivers known" },
-    { title: `${plural(model.routing.length, "routing transform")}`, sub: [toIdx && `${toIdx} to an index`, toOut && `${toOut} to output groups`, drops && `${drops} drop events`].filter(Boolean).join(" · ") || "none" },
+    { view: "forwarding", title: `${plural(model.hosts, "host")}${model.forwarders.length ? ` · ${plural(model.forwarders.length, "forwarder")}` : ""}`, sub: tiers === undefined ? "send data in" : tiers ? `through ${plural(tiers, "forwarding tier")} (${plural(intermediates, "intermediate")})` : "straight to the indexers" },
+    { view: "routing", title: `${plural(model.outputs.length, "output group")}`, sub: servers.size ? `to ${plural(servers.size, "receiver")}` : "no receivers known" },
+    { view: "routing", title: `${plural(model.routing.length, "routing transform")}`, sub: [toIdx && `${toIdx} to an index`, toOut && `${toOut} to output groups`, drops && `${drops} drop events`].filter(Boolean).join(" · ") || "none" },
   ];
   const mid = (i: number) => 30 + i * (rowH + gap) + rowH / 2;
   return (
@@ -122,20 +126,20 @@ function Pipeline({ model, tiers, intermediates }: { model: DataFlowModel; tiers
       <path d={`M${colX[1] + boxW},${H / 2} L${colX[2] - 6},${H / 2}`} className="topo-diagram-arrow" markerEnd="url(#df-arrow)" />
       {useRows.map((_, i) => <path key={`u${i}`} d={`M${colX[2] + boxW},${H / 2} C${colX[2] + boxW + 20},${H / 2} ${colX[3] - 20},${mid(i)} ${colX[3] - 6},${mid(i)}`} className="topo-diagram-arrow dataflow-thin" markerEnd="url(#df-arrow)" />)}
       {collectRows.map(([k, c], i) => (
-        <g key={k} className="topo-diagram-node static" transform={`translate(${colX[0]},${30 + i * (rowH + gap)})`}>
+        <g key={k} {...act("flow", `${COLLECT_LABEL[k]}: show the flows`)} transform={`translate(${colX[0]},${30 + i * (rowH + gap)})`}>
           <rect width={boxW} height={rowH} rx={6} className={k === "unknown" ? "warn" : ""} />
           <text x={10} y={19} className="topo-diagram-name small">{COLLECT_LABEL[k]}</text>
           <text x={10} y={37} className="topo-diagram-sub">{c.n.size ? plural(c.n.size, ...COLLECT_NOUN[k]) + " · " : ""}{perDay(c.perDay)}</text>
         </g>
       ))}
       {routeBoxes.map((b, i) => (
-        <g key={i} className="topo-diagram-node static" transform={`translate(${colX[1]},${H / 2 - (routeBoxes.length * (rowH + gap)) / 2 + i * (rowH + gap)})`}>
+        <g key={i} {...act(b.view, `${b.title}: open ${b.view}`)} transform={`translate(${colX[1]},${H / 2 - (routeBoxes.length * (rowH + gap)) / 2 + i * (rowH + gap)})`}>
           <rect width={boxW} height={rowH} rx={6} />
           <text x={10} y={19} className="topo-diagram-name small">{b.title}</text>
           <text x={10} y={37} className="topo-diagram-sub">{short(b.sub, 40)}</text>
         </g>
       ))}
-      <g className="topo-diagram-node static" transform={`translate(${colX[2]},30)`}>
+      <g {...act("indexes", "Indexes: open the list")} transform={`translate(${colX[2]},30)`}>
         <rect width={boxW} height={storeH} rx={8} className={unread.length ? "warn" : ""} />
         <text x={10} y={22} className="topo-diagram-name">{plural(own.length, "index", "indexes")}</text>
         <text x={10} y={42} className="topo-diagram-sub">{perDay(own.reduce((t, i) => t + i.perDay, 0))} · internal ones left out</text>
@@ -145,7 +149,7 @@ function Pipeline({ model, tiers, intermediates }: { model: DataFlowModel; tiers
         ))}
       </g>
       {useRows.map(([k, u], i) => (
-        <g key={k} className="topo-diagram-node static" transform={`translate(${colX[3]},${30 + i * (rowH + gap)})`}>
+        <g key={k} {...act("indexes", `${USE_LABEL[k]}: see the indexes read`)} transform={`translate(${colX[3]},${30 + i * (rowH + gap)})`}>
           <rect width={boxW} height={rowH} rx={6} />
           <text x={10} y={19} className="topo-diagram-name small">{USE_LABEL[k]}</text>
           <text x={10} y={37} className="topo-diagram-sub">{u.n.size.toLocaleString()} · read {plural(u.indexes, "index", "indexes")}</text>
@@ -207,7 +211,8 @@ function IndexRow({ i, open }: { i: FlowIndex; open: (id: string) => void }) {
 // --- Flows --------------------------------------------------------------------------------------
 
 function FlowTab({ model }: { model: DataFlowModel }) {
-  const [sts, setSts] = useState(true);
+  // Hundreds of sourcetypes are mostly Other: start without them then.
+  const [sts, setSts] = useState(() => new Set(model.indexes.flatMap((i) => i.sourcetypes.map((s) => s.st.id))).size <= 60);
   const [internal, setInternal] = useState(false);
   const flow = useMemo(() => flowSankey(model.indexes.filter((i) => internal || !i.internal), sts), [model, sts, internal]);
   return (

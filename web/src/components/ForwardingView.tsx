@@ -81,12 +81,16 @@ export function ForwardingView({ f }: { f: Forwarding }) {
     inCol.forEach((b, i) => pos.set(b.id, { x: 10 + c * colW, y: 30 + i * (rowH + gap) }));
     height = Math.max(height, 30 + inCol.length * (rowH + gap));
   }
+  // An arrow past a column runs in a lane under the boxes, not behind them.
+  const skips = [...arrows.values()].filter((a) => (pos.get(a.to)?.x ?? 0) - (pos.get(a.from)?.x ?? 0) > colW * 1.5);
+  const lanes = skips.length;
+  const laneOf = new Map(skips.map((a, i) => [a, i]));
   const tierName = (c: number) => (c === 0 ? "Forwarders" : c === last ? "Indexed in" : `Forwarding tier ${c}`);
   return (
     <div className="dataflow-forwarding">
       <p>{forwardingSummary(f)}</p>
       {f.loops.length > 0 && <p className="status-label status-warning">Forwarding loop: {f.loops[0]}</p>}
-      <svg className="topo-diagram" style={{ maxWidth: cols * colW + 20 }} viewBox={`0 0 ${cols * colW} ${height}`} role="img" aria-label="Forwarding tiers">
+      <svg className="topo-diagram" style={{ maxWidth: cols * colW + 20 }} viewBox={`0 0 ${cols * colW} ${height + lanes * 10 + (lanes ? 6 : 0)}`} role="img" aria-label="Forwarding tiers">
         <desc>{f.routes.map((r) => describeRoute(f, r)).join(". ")}</desc>
         {Array.from({ length: cols }, (_, c) => <text key={c} x={10 + c * colW} y={18} className="topo-diagram-tier">{tierName(c)}</text>)}
         <defs><marker id="fw-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" className="topo-diagram-arrowhead" /></marker></defs>
@@ -95,7 +99,9 @@ export function ForwardingView({ f }: { f: Forwarding }) {
           if (!p || !q) return null;
           const x1 = p.x + boxW, y1 = p.y + rowH / 2, x2 = q.x, y2 = q.y + rowH / 2;
           const back = x2 <= x1;
-          const d = back ? `M${p.x + boxW / 2},${p.y + rowH} C${p.x + boxW / 2},${p.y + rowH + 30} ${q.x + boxW / 2},${q.y + rowH + 30} ${q.x + boxW / 2},${q.y + rowH + 4}` : `M${x1},${y1} C${x1 + 25},${y1} ${x2 - 25},${y2} ${x2 - 6},${y2}`;
+          const lane = laneOf.get(a);
+          const ly = height + 4 + (lane ?? 0) * 10;
+          const d = lane !== undefined ? `M${x1},${y1} C${x1 + 20},${y1} ${x1 + 10},${ly} ${x1 + 30},${ly} L${x2 - 40},${ly} C${x2 - 15},${ly} ${x2 - 25},${y2} ${x2 - 6},${y2}` : back ? `M${p.x + boxW / 2},${p.y + rowH} C${p.x + boxW / 2},${p.y + rowH + 30} ${q.x + boxW / 2},${q.y + rowH + 30} ${q.x + boxW / 2},${q.y + rowH + 4}` : `M${x1},${y1} C${x1 + 25},${y1} ${x2 - 25},${y2} ${x2 - 6},${y2}`;
           return <path key={`${a.from}>${a.to}`} d={d} className={`topo-diagram-arrow${a.seen ? "" : " configured"}`} markerEnd="url(#fw-arrow)"><title>{a.seen ? "Seen in the last 24 hours" : "In outputs.conf, not seen sending"}</title></path>;
         })}
         {boxes.map((b) => {
