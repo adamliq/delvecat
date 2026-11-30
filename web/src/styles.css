@@ -910,7 +910,7 @@ main.content:focus { outline: none; }
 .schedule-send { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .schedule-send input[type="text"] { width: 16em; max-width: 100%; }
 
-/* Deployment topology (proof of concept) */
+/* Deployment topology */
 .deployment-page .topo-summary { margin: 8px 0 16px; }
 .topo-layout { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
 .topo-layout.with-panel { grid-template-columns: minmax(0, 1fr) 340px; }
@@ -945,20 +945,20 @@ main.content:focus { outline: none; }
   .topo-row { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 }
 
-/* Deployment views (prototypes) */
+/* Deployment views */
 .topo-diagram { width: 100%; max-width: 980px; height: auto; display: block; margin: 4px 0 16px; }
 .topo-diagram-tier { font-size: 12px; fill: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 .topo-diagram-node { cursor: pointer; }
 .topo-diagram-node rect { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
-.topo-diagram-node rect.warn { stroke: #c98a00; }
-.topo-diagram-node rect.critical { stroke: #d14343; }
+.topo-diagram-node rect.warn { stroke: var(--warn); }
+.topo-diagram-node rect.critical { stroke: var(--danger); }
 .topo-diagram-node:hover rect, .topo-diagram-node:focus rect { stroke-width: 3; }
 .topo-diagram-name { font-weight: 600; font-size: 14px; fill: var(--text, currentColor); }
 .topo-diagram-sub { font-size: 12px; fill: var(--muted); }
 .topo-diagram-arrow { fill: none; stroke: var(--muted); stroke-width: 1.5; }
 .topo-diagram-arrowhead { fill: var(--muted); }
-.warn-text { fill: #b07800; color: #b07800; }
-.critical-text { fill: #c23a3a; color: #c23a3a; }
+.warn-text { fill: var(--warn); color: var(--warn); }
+.critical-text { fill: var(--danger); color: var(--danger); }
 .topo-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 8px 0 12px; flex-wrap: wrap; }
 .topo-tabs .tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 6px 12px; font: inherit; color: var(--muted); cursor: pointer; }
 .topo-tabs .tab.active { color: var(--text, inherit); border-bottom-color: var(--accent); font-weight: 600; }
@@ -970,6 +970,14 @@ main.content:focus { outline: none; }
 .topo-cell.warn { background: rgba(201, 138, 0, 0.14); }
 .topo-cell.critical { background: rgba(209, 67, 67, 0.14); }
 .topo-cell.idle { background: rgba(127, 127, 127, 0.1); }
+.topo-key { padding: 0 4px; border-radius: 3px; }
+.topo-key.warn { background: rgba(201, 138, 0, 0.14); }
+.topo-key.critical { background: rgba(209, 67, 67, 0.14); }
+.topo-key.idle { background: rgba(127, 127, 127, 0.1); }
+.topo-flow-table { margin-top: 8px; }
+.topo-flow-table table { max-width: 640px; }
+.topo-diagram-node:focus { outline: none; }
+.topo-diagram-node:focus-visible rect { stroke-width: 3; stroke-dasharray: 4 2; }
 .topo-flow { width: 100%; height: auto; display: block; }
 .topo-flow-link { fill: none; stroke: var(--accent); stroke-opacity: 0.25; }
 .topo-flow-link:hover { stroke-opacity: 0.55; }

@@ -8,7 +8,7 @@ import { entityPath, searchPath } from "../lib/routes";
 import { typeLabel } from "../lib/labels";
 import { AppMatrix, FlowView, HostPath, TierDiagram, TopoTree } from "../components/DeploymentViews";
 
-/** The views below the tier diagram (prototypes). */
+/** The views below the tier diagram. */
 const VIEWS: [string, string][] = [
   ["matrix", "Apps by server"],
   ["bands", "Server classes"],
@@ -27,6 +27,11 @@ export function DeploymentPage() {
   const servers = useMemo(() => topology(catalog), [catalog]);
   const view = params.get("view") ?? "matrix";
   const selected = params.get("sel") ? catalog.byId.get(params.get("sel")!) : undefined;
+  const setParam = (changes: Record<string, string | undefined>) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k);
+    setParams(next, { replace: true });
+  };
   const select = (id: string | null) => {
     const next = new URLSearchParams(params);
     if (id) next.set("sel", id);
@@ -42,11 +47,12 @@ export function DeploymentPage() {
     );
   }
   const all = (f: (s: TopoServer) => number) => servers.reduce((n, s) => n + f(s), 0);
-  const apps = all((s) => new Set([...s.classes.flatMap((c) => c.apps.map((a) => a.app.id)), ...s.unserved.map((a) => a.id)]).size);
+  // By name: each server holds its own copy of an app.
+  const apps = new Set(servers.flatMap((s) => [...s.classes.flatMap((c) => c.apps.map((a) => a.app.name)), ...s.unserved.map((a) => a.name)])).size;
   return (
     <div className="deployment-page">
       <h1>Deployment topology</h1>
-      <p className="muted small">Prototype. The deployment servers by tier (select one for its server classes), then other views: apps by server (versions and drift), server classes, flows from server to index, a tree to browse, and one host's path.</p>
+      <p className="muted small">The deployment servers by tier (select one for its server classes), then: apps by server (versions and drift), server classes, flows from server to index, a tree to browse, and one host's path. Servers of one tier serving the same classes and app versions are shown as one cluster: Splunk does not record clusters, so this is inferred.</p>
       <div className="chips topo-summary">
         <span className="chip">{plural(all((s) => s.nodes.length), "deployment server")}</span>
         {servers.some((s) => s.nodes.length > 1) && <span className="chip">{plural(servers.filter((s) => s.nodes.length > 1).length, "cluster")}</span>}
@@ -67,7 +73,7 @@ export function DeploymentPage() {
       {view === "matrix" && <AppMatrix servers={servers} />}
       {view === "flow" && <FlowView servers={servers} />}
       {view === "tree" && <TopoTree servers={servers} />}
-      {view === "host" && <HostPath catalog={catalog} servers={servers} />}
+      {view === "host" && <HostPath catalog={catalog} servers={servers} hostId={params.get("host") ?? undefined} setHostId={(id) => setParam({ host: id })} />}
       {view === "bands" && <div className={selected ? "topo-layout with-panel" : "topo-layout"}>
         <div className="topo-servers">
           {servers.map((s) => (
@@ -78,7 +84,8 @@ export function DeploymentPage() {
         </div>
         {selected && (
           <SidePanel catalog={catalog} e={selected} close={() => select(null)}
-            cluster={servers.find((s) => s.nodes.length > 1 && s.nodes.some((n) => n.id === selected.instance))} />
+            cluster={servers.find((s) => s.nodes.length > 1 && s.nodes.some((n) => n.id === selected.instance))}
+            showPath={(id) => setParam({ view: "host", host: id, sel: undefined })} />
         )}
       </div>}
     </div>
@@ -194,7 +201,7 @@ function filterSummary(cls: Entity): string {
   return parts.filter(Boolean).join(" · ") || "no filter";
 }
 
-function SidePanel({ catalog, e, close, cluster }: { catalog: Catalog; e: Entity; close: () => void; cluster?: TopoServer }) {
+function SidePanel({ catalog, e, close, cluster, showPath }: { catalog: Catalog; e: Entity; close: () => void; cluster?: TopoServer; showPath: (id: string) => void }) {
   const related = (edge: string, dir: "from" | "to", type?: string) => [
     ...new Map(
       (dir === "from" ? catalog.edgesFrom(e.id).map((x) => x.type === edge && catalog.byId.get(x.to)) : catalog.edgesTo(e.id).map((x) => x.type === edge && catalog.byId.get(x.from)))
@@ -231,6 +238,7 @@ function SidePanel({ catalog, e, close, cluster }: { catalog: Catalog; e: Entity
         {list("On clients", related("deploys", "from", "deploymentClient"), (x) => (failedApps(x).includes(e.name) ? "failed to install" : undefined))}
       </>}
       {e.type === "deploymentClient" && <>
+        <p><button type="button" className="link-btn" onClick={() => showPath(e.id)}>Show its path to the indexes</button></p>
         <p className="small">{[prop<string>(e, "machineType"), prop<string>(e, "splunkVersion") && `Splunk ${prop<string>(e, "splunkVersion")}`, prop<string>(e, "lastPhoneHome") && `last phoned home ${new Date(prop<string>(e, "lastPhoneHome")!).toLocaleString()}`].filter(Boolean).join(" · ")}</p>
         {list("Server classes", related("memberOf", "from", "serverClass"))}
         {failures && Object.keys(failures).length > 0 && (

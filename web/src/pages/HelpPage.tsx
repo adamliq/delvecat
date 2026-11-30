@@ -36,7 +36,7 @@ const SECTIONS: Section[] = [
   {
     id: "pages",
     title: "The pages",
-    keywords: "menu navigation browse domains schemas glossary coverage findings health governance insights sql testing palette keyboard shortcut stack stacks fingerprint drift differ same settings",
+    keywords: "menu navigation deployment topology cluster drift browse domains schemas glossary coverage findings health governance insights sql testing palette keyboard shortcut stack stacks fingerprint drift differ same settings",
     body: (
       <>
       <p>
@@ -62,6 +62,7 @@ const SECTIONS: Section[] = [
           stacks. Lookup files&apos; rows are not compared, nor SOAR or UBA (no knowledge objects); fingerprints are compared
           only when made by the same rules (build both stacks with the same version; the rules changed after 0.51.0), and a
           catalog redacted for sharing outside (public profile) has no fingerprints.</dd>
+        <dt><L to="/deployment">Deployment</L></dt><dd>Deployment servers by tier, with arrows where apps pass to a lower tier; select one for its server classes, apps, clients and where the data goes. <em>Apps by server</em> shows the version each server serves and on how many clients, marking versions other than the top tier&apos;s, failed installs and apps no class deploys. <em>Flows</em> shows hosts from server to server class, app and index (for every server at once, without classes); <em>Tree</em> browses and searches; <em>Host</em> shows one forwarder&apos;s path. Servers of one tier serving the same classes and app versions are shown as one cluster: Splunk does not record clusters, so this is inferred.</dd>
         <dt><L to="/coverage">Coverage</L></dt><dd>MITRE ATT&amp;CK and CIM coverage of your detections, and what would let detections that cannot fire work.</dd>
         <dt><L to="/findings">Findings</L></dt><dd>Every warning and critical check in one list, with how to fix each.</dd>
         <dt><L to="/health">Health</L></dt><dd>Findings by area, the trend over builds, who needs to act, what was fixed, and the cleanup report of unused objects. Accept or snooze findings here or on Findings.</dd>
