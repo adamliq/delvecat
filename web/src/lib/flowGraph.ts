@@ -1,0 +1,113 @@
+/**
+ * The data flow as a graph to explore one hop at a time: where data is collected (hosts,
+ * forwarders, inputs), routed (transforms, output groups), stored (sourcetypes, indexes)
+ * and used (searches, detections, dashboards, data models, UBA, DB outputs). Built from
+ * the catalog's own links and the forwarders' hops; nothing new is collected.
+ */
+import type { Entity } from "../generated/catalog";
+import type { Catalog } from "./catalog";
+
+export type Stage = "collect" | "route" | "store" | "use";
+
+const STAGE: Record<string, Stage> = {
+  host: "collect", forwarder: "collect", deploymentClient: "collect", streamForwarder: "collect",
+  input: "collect", dbInput: "collect", streamDefinition: "collect", deploymentApp: "collect",
+  transform: "route", outputGroup: "route",
+  sourcetype: "store", index: "store",
+  savedSearch: "use", correlationSearch: "use", dashboard: "use", dataModel: "use", adhocSearch: "use",
+  uebaDataSource: "use", dbOutput: "use", uebaOutputConnector: "use",
+};
+/** Links that carry or use data (not "contains", "memberOf" and the like). */
+const FLOW_EDGES = new Set(["feeds", "reads", "writes", "uses", "deploys"]);
+
+export const stageOf = (e: Entity): Stage | undefined => STAGE[e.type];
+
+export interface GraphLink { source: string; target: string; kind: string }
+
+/** Neighbours of an object in the data flow, by link, both ways. */
+export function flowNeighbours(catalog: Catalog, id: string): { entity: Entity; link: GraphLink }[] {
+  const out: { entity: Entity; link: GraphLink }[] = [];
+  const seen = new Set<string>();
+  const add = (e: Entity | undefined, link: GraphLink) => {
+    if (!e || !STAGE[e.type] || e.id === id) return;
+    const key = `${link.source}>${link.target}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ entity: e, link });
+  };
+  for (const x of catalog.edgesFrom(id)) if (FLOW_EDGES.has(x.type)) add(catalog.byId.get(x.to), { source: id, target: x.to, kind: x.type });
+  for (const x of catalog.edgesTo(id)) if (FLOW_EDGES.has(x.type)) add(catalog.byId.get(x.from), { source: x.from, target: id, kind: x.type });
+  // Forwarders: who sent to whom (the receivers' metrics), by name.
+  const self = catalog.byId.get(id);
+  if (self?.type === "forwarder") {
+    const byName = forwarderNames(catalog);
+    for (const r of ((self.properties as Record<string, unknown> | undefined)?.receivers as { host: string }[] | undefined) ?? []) {
+      const to = byName.get(r.host.toLowerCase()) ?? byName.get(r.host.toLowerCase().split(".")[0]);
+      if (to) add(to, { source: id, target: to.id, kind: "sends to" });
+    }
+    const name = self.name.toLowerCase();
+    for (const f of catalog.ofType("forwarder")) {
+      const rs = ((f.properties as Record<string, unknown> | undefined)?.receivers as { host: string }[] | undefined) ?? [];
+      if (rs.some((r) => r.host.toLowerCase() === name || r.host.toLowerCase().split(".")[0] === name.split(".")[0])) add(f, { source: f.id, target: id, kind: "sends to" });
+    }
+  }
+  return out;
+}
+
+const names = new WeakMap<Catalog, Map<string, Entity>>();
+function forwarderNames(catalog: Catalog): Map<string, Entity> {
+  let m = names.get(catalog);
+  if (!m) {
+    m = new Map();
+    for (const f of catalog.ofType("forwarder")) {
+      m.set(f.name.toLowerCase(), f);
+      m.set(f.name.toLowerCase().split(".")[0], f);
+    }
+    names.set(catalog, m);
+  }
+  return m;
+}
+
+/** How big a node is drawn: an index or sourcetype by its events a day, others alike. */
+export function weightOf(e: Entity): number {
+  const o = ((e.properties as Record<string, unknown> | undefined)?.observed ?? {}) as Record<string, unknown>;
+  const daily = (o.dailyEvents as { counts?: number[] } | undefined)?.counts;
+  if (daily?.length) return daily.slice(-7).reduce((a, b) => a + b, 0) / Math.min(7, daily.length);
+  if (typeof o.eventCount === "number") return o.eventCount / 7;
+  if (typeof o.kbReceived24h === "number") return o.kbReceived24h;
+  return 0;
+}
+
+/** Neighbours in groups by type: a type with more than `max` of them is one bundle. */
+export function bloom(catalog: Catalog, id: string, max = 12) {
+  const all = flowNeighbours(catalog, id);
+  const byType = new Map<string, { entity: Entity; link: GraphLink }[]>();
+  for (const n of all) byType.set(n.entity.type, [...(byType.get(n.entity.type) ?? []), n]);
+  const single: { entity: Entity; link: GraphLink }[] = [];
+  const bundles: { type: string; items: { entity: Entity; link: GraphLink }[] }[] = [];
+  for (const [type, items] of byType) {
+    if (items.length > max) bundles.push({ type, items: items.sort((a, b) => weightOf(b.entity) - weightOf(a.entity)) });
+    else single.push(...items);
+  }
+  return { single, bundles };
+}
+
+/** A good first object: the index with the most events a day (else any data flow object). */
+export function startObject(catalog: Catalog): Entity | undefined {
+  const ix = catalog.ofType("index").filter((e) => !e.name.startsWith("_"));
+  return ix.sort((a, b) => weightOf(b) - weightOf(a))[0] ?? catalog.ofType("sourcetype")[0] ?? catalog.entities.find((e) => STAGE[e.type]);
+}
+
+/** Objects someone can start from, for the search box. */
+export function startable(catalog: Catalog, q: string, limit = 10): Entity[] {
+  const t = q.trim().toLowerCase();
+  if (t.length < 2) return [];
+  const out: Entity[] = [];
+  for (const e of catalog.entities) {
+    if (!STAGE[e.type]) continue;
+    if ((e.displayName ?? e.name).toLowerCase().includes(t)) out.push(e);
+    if (out.length >= limit * 4) break;
+  }
+  const order: Stage[] = ["store", "collect", "route", "use"];
+  return out.sort((a, b) => order.indexOf(STAGE[a.type]) - order.indexOf(STAGE[b.type]) || (a.displayName ?? a.name).length - (b.displayName ?? b.name).length).slice(0, limit);
+}

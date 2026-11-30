@@ -1,0 +1,385 @@
+/**
+ * An interactive data flow graph that blooms out from one object: select a node to see
+ * what it is, expand it (double-click, the Expand button or "+") to bring in its
+ * neighbours, open a bundle ("+214 hosts") for its members, drag to arrange (and pin),
+ * pan and zoom. Large fan-outs arrive as bundles so the graph stays readable.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationLinkDatum, type SimulationNodeDatum } from "d3-force";
+import type { Entity } from "../generated/catalog";
+import type { Catalog } from "../lib/catalog";
+import { bloom, flowNeighbours, stageOf, startable, startObject, weightOf, type Stage } from "../lib/flowGraph";
+import { typeLabel } from "../lib/labels";
+import { entityPath } from "../lib/routes";
+
+interface Node extends SimulationNodeDatum {
+  id: string;
+  entity?: Entity;
+  /** A bundle of an object's many neighbours of one type. */
+  bundle?: { type: string; members: Entity[]; links: { source: string; target: string; kind: string }[]; anchor: string };
+  stage: Stage;
+  label: string;
+  weight: number;
+  expanded?: boolean;
+  /** Who brought it in (to fold it away again). */
+  by?: string;
+}
+interface Edge extends SimulationLinkDatum<Node> { key: string; kind: string }
+
+const STAGE_LABEL: Record<Stage, string> = { collect: "Collected", route: "Routed", store: "Stored", use: "Used" };
+const OPEN_AT_ONCE = 25;
+const STAGE_X: Record<Stage, number> = { collect: 0.15, route: 0.38, store: 0.58, use: 0.85 };
+const MAX_NODES = 400;
+const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+function radius(n: Node, maxW: number): number {
+  if (n.bundle) return 14;
+  if (n.stage === "store" && maxW > 0) return 9 + 17 * Math.sqrt(n.weight / maxW);
+  return 9;
+}
+
+/** The node's mark: shape by stage, so stages read without colour too. */
+function Shape({ n, r }: { n: Node; r: number }) {
+  const cls = `bloom-shape bloom-${n.stage}${n.bundle ? " bloom-bundle" : ""}`;
+  if (n.stage === "collect") return <rect className={cls} x={-r} y={-r} width={2 * r} height={2 * r} rx={3} />;
+  if (n.stage === "route") return <rect className={cls} x={-r * 0.8} y={-r * 0.8} width={r * 1.6} height={r * 1.6} transform="rotate(45)" />;
+  if (n.stage === "use") {
+    const pts = Array.from({ length: 6 }, (_, i) => `${r * Math.cos((Math.PI / 3) * i)},${r * Math.sin((Math.PI / 3) * i)}`).join(" ");
+    return <polygon className={cls} points={pts} />;
+  }
+  return <circle className={cls} r={r} />;
+}
+
+export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; start?: string; setStart: (id: string | undefined) => void }) {
+  const first = useMemo(() => (start ? catalog.byId.get(start) : undefined) ?? startObject(catalog), [catalog, start]);
+  const nodes = useRef(new Map<string, Node>());
+  const edges = useRef(new Map<string, Edge>());
+  const sim = useRef<Simulation<Node, Edge> | null>(null);
+  const [, setFrame] = useState(0);
+  const [selected, setSelected] = useState<string | undefined>(first?.id);
+  const [hover, setHover] = useState<string | undefined>();
+  const [view, setView] = useState({ x: 0, y: 0, k: 1 });
+  const [hidden, setHidden] = useState<Set<Stage>>(new Set());
+  const [q, setQ] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const svg = useRef<SVGSVGElement>(null);
+  // After a bloom, fit the view once the layout has settled (unless the person moved it).
+  const fitWhenSettled = useRef(false);
+  const W = 1100, H = 640;
+
+  const redraw = useCallback(() => setFrame((f) => f + 1), []);
+
+  const restart = useCallback(() => {
+    const list = [...nodes.current.values()];
+    const links = [...edges.current.values()];
+    const maxW = Math.max(1, ...list.map((n) => n.weight));
+    if (!sim.current) {
+      sim.current = forceSimulation<Node, Edge>()
+        .force("charge", forceManyBody<Node>().strength(-260).distanceMax(420))
+        // Stages left to right, as the data goes: collected, routed, stored, used.
+        .force("x", forceX<Node>((n) => STAGE_X[n.stage] * W).strength(0.12))
+        .force("y", forceY<Node>(H / 2).strength(0.05))
+        .on("tick", () => {
+          if (fitWhenSettled.current && (sim.current?.alpha() ?? 1) < 0.08) { fitWhenSettled.current = false; fitRef.current(); }
+          redraw();
+        });
+    }
+    sim.current.nodes(list);
+    sim.current.force("link", forceLink<Node, Edge>(links).id((n) => n.id).distance((l) => ((l.source as Node).bundle || (l.target as Node).bundle ? 60 : 85)).strength(0.6));
+    sim.current.force("collide", forceCollide<Node>((n) => radius(n, maxW) + 8));
+    sim.current.alpha(0.8).restart();
+    fitWhenSettled.current = true;
+  }, [redraw]);
+
+  useEffect(() => () => { sim.current?.stop(); }, []);
+
+  const node = (e: Entity, near?: Node, by?: string): Node => {
+    let n = nodes.current.get(e.id);
+    if (!n) {
+      n = { id: e.id, entity: e, stage: stageOf(e) ?? "store", label: e.displayName ?? e.name, weight: weightOf(e), by,
+        x: (near?.x ?? W / 2) + (Math.random() - 0.5) * 60, y: (near?.y ?? H / 2) + (Math.random() - 0.5) * 60 };
+      nodes.current.set(e.id, n);
+    }
+    return n;
+  };
+  const link = (source: string, target: string, kind: string) => {
+    const key = `${source}>${target}`;
+    if (!edges.current.has(key) && nodes.current.has(source) && nodes.current.has(target)) edges.current.set(key, { key, source, target, kind });
+  };
+
+  const expand = useCallback((id: string) => {
+    const n = nodes.current.get(id);
+    if (!n) return;
+    if (nodes.current.size >= MAX_NODES) { setNote(`The graph holds ${MAX_NODES} objects at most: hide or fold some first.`); return; }
+    setNote(null);
+    if (n.bundle) {
+      // Open a bundle: its first members join, the rest stay bundled.
+      const take = n.bundle.members.slice(0, OPEN_AT_ONCE);
+      for (const m of take) node(m, n, n.bundle.anchor);
+      for (const l of n.bundle.links) if (take.some((m) => m.id === l.source || m.id === l.target)) link(l.source, l.target, l.kind);
+      n.bundle.members = n.bundle.members.slice(OPEN_AT_ONCE);
+      n.bundle.links = n.bundle.links.filter((l) => !take.some((m) => m.id === l.source || m.id === l.target));
+      if (!n.bundle.members.length) {
+        nodes.current.delete(id);
+        for (const [k, e] of edges.current) if (e.key.includes(id)) edges.current.delete(k);
+      } else n.label = `+${n.bundle.members.length.toLocaleString()} ${typeLabel(n.bundle.type as Entity["type"]).toLowerCase()}`;
+      restart();
+      return;
+    }
+    if (!n.entity) return;
+    const { single, bundles } = bloom(catalog, id);
+    for (const s of single) { node(s.entity, n, id); link(s.link.source, s.link.target, s.link.kind); }
+    for (const b of bundles) {
+      const shown = b.items.filter((i) => nodes.current.has(i.entity.id));
+      const rest = b.items.filter((i) => !nodes.current.has(i.entity.id));
+      for (const s of shown) link(s.link.source, s.link.target, s.link.kind);
+      if (!rest.length) continue;
+      const bid = `bundle:${id}:${b.type}`;
+      const sample = rest[0].entity;
+      nodes.current.set(bid, {
+        id: bid, stage: stageOf(sample) ?? "store", weight: 0, by: id,
+        label: `+${rest.length.toLocaleString()} ${typeLabel(b.type as Entity["type"]).toLowerCase()}`,
+        bundle: { type: b.type, members: rest.map((r) => r.entity), links: rest.map((r) => r.link), anchor: id },
+        x: (n.x ?? W / 2) + (Math.random() - 0.5) * 60, y: (n.y ?? H / 2) + (Math.random() - 0.5) * 60,
+      });
+      // The bundle sits on the side its members are: upstream or downstream of the object.
+      if (rest[0].link.target === id) link(bid, id, rest[0].link.kind); else link(id, bid, rest[0].link.kind);
+    }
+    n.expanded = true;
+    restart();
+  }, [catalog, restart]);
+
+  /** Fold: take away what this node brought in that nothing else holds. */
+  const fold = useCallback((id: string) => {
+    const n = nodes.current.get(id);
+    if (!n) return;
+    for (const [k, m] of nodes.current) {
+      if (m.by !== id || k === selected) continue;
+      const others = [...edges.current.values()].filter((e) => (e.source as Node).id === k || (e.target as Node).id === k || e.source === k || e.target === k)
+        .some((e) => { const o = (e.source as Node).id === k || e.source === k ? (e.target as Node).id ?? e.target : (e.source as Node).id ?? e.source; return o !== id; });
+      if (others && !m.bundle) continue;
+      nodes.current.delete(k);
+    }
+    for (const [k, e] of edges.current) {
+      const s = (e.source as Node).id ?? (e.source as string), t = (e.target as Node).id ?? (e.target as string);
+      if (!nodes.current.has(s) || !nodes.current.has(t)) edges.current.delete(k);
+    }
+    n.expanded = false;
+    restart();
+  }, [restart, selected]);
+
+  const hide = useCallback((id: string) => {
+    nodes.current.delete(id);
+    for (const [k, e] of edges.current) {
+      const s = (e.source as Node).id ?? (e.source as string), t = (e.target as Node).id ?? (e.target as string);
+      if (s === id || t === id) edges.current.delete(k);
+    }
+    setSelected(undefined);
+    restart();
+  }, [restart]);
+
+  // Start (again) from one object, bloomed one hop.
+  const begin = useCallback((e: Entity) => {
+    nodes.current.clear();
+    edges.current.clear();
+    const n = node(e);
+    n.fx = W / 2; n.fy = H / 2;
+    setSelected(e.id);
+    setView({ x: 0, y: 0, k: 1 });
+    expand(e.id);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expand]);
+  useEffect(() => { if (first) begin(first); }, [first, begin]);
+
+  // --- pan, zoom and drag ------------------------------------------------------------------
+  const toGraph = (clientX: number, clientY: number) => {
+    const r = svg.current!.getBoundingClientRect();
+    const sx = ((clientX - r.left) / r.width) * W, sy = ((clientY - r.top) / r.height) * H;
+    return { x: (sx - view.x) / view.k, y: (sy - view.y) / view.k, sx, sy };
+  };
+  const drag = useRef<{ id?: string; x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
+  const onDown = (e: React.PointerEvent, id?: string) => {
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    const p = toGraph(e.clientX, e.clientY);
+    drag.current = { id, x: p.sx, y: p.sy, vx: view.x, vy: view.y, moved: false };
+  };
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const p = toGraph(e.clientX, e.clientY);
+    if (Math.abs(p.sx - d.x) + Math.abs(p.sy - d.y) > 3) d.moved = true;
+    if (d.id) {
+      const n = nodes.current.get(d.id);
+      if (n) { n.fx = p.x; n.fy = p.y; sim.current?.alphaTarget(0.2).restart(); }
+    } else { fitWhenSettled.current = false; setView((v) => ({ ...v, x: d.vx + (p.sx - d.x), y: d.vy + (p.sy - d.y) })); }
+  };
+  const onUp = () => {
+    const d = drag.current;
+    drag.current = null;
+    sim.current?.alphaTarget(0);
+    if (d?.id && !d.moved) setSelected(d.id);
+  };
+  const onWheel = (e: React.WheelEvent) => {
+    e.preventDefault();
+    fitWhenSettled.current = false;
+    const p = toGraph(e.clientX, e.clientY);
+    setView((v) => {
+      const k = Math.min(3, Math.max(0.25, v.k * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+      return { k, x: p.sx - p.x * k, y: p.sy - p.y * k };
+    });
+  };
+  const zoom = (f: number) => setView((v) => {
+    const k = Math.min(3, Math.max(0.25, v.k * f));
+    return { k, x: W / 2 - ((W / 2 - v.x) / v.k) * k, y: H / 2 - ((H / 2 - v.y) / v.k) * k };
+  });
+  const fitRef = useRef<() => void>(() => undefined);
+  const fit = () => {
+    const list = [...nodes.current.values()].filter((n) => !hidden.has(n.stage));
+    if (!list.length) return;
+    const xs = list.map((n) => n.x ?? 0), ys = list.map((n) => n.y ?? 0);
+    const [x0, x1, y0, y1] = [Math.min(...xs) - 60, Math.max(...xs) + 60, Math.min(...ys) - 40, Math.max(...ys) + 40];
+    // Never larger than 1.4: a small graph stays at a readable size, not blown up.
+    const k = Math.min(1.4, Math.max(0.25, Math.min(W / (x1 - x0), H / (y1 - y0))));
+    setView({ k, x: W / 2 - ((x0 + x1) / 2) * k, y: H / 2 - ((y0 + y1) / 2) * k });
+  };
+  fitRef.current = fit;
+
+  // --- drawing ------------------------------------------------------------------------------
+  const list = [...nodes.current.values()].filter((n) => !hidden.has(n.stage));
+  const shown = new Set(list.map((n) => n.id));
+  const links = [...edges.current.values()].filter((e) => shown.has((e.source as Node).id) && shown.has((e.target as Node).id));
+  const maxW = Math.max(1, ...list.map((n) => n.weight));
+  const focus = hover ?? selected;
+  const near = new Set<string>(focus ? [focus] : []);
+  if (focus) for (const e of links) { const s = (e.source as Node).id, t = (e.target as Node).id; if (s === focus) near.add(t); if (t === focus) near.add(s); }
+  const sel = selected ? nodes.current.get(selected) : undefined;
+  const matches = useMemo(() => startable(catalog, q), [catalog, q]);
+  const counts = (["collect", "route", "store", "use"] as Stage[]).map((s) => [s, [...nodes.current.values()].filter((n) => n.stage === s).length] as const);
+
+  const onKey = (e: React.KeyboardEvent, n: Node) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelected(n.id); }
+    else if (e.key === "+" || e.key === "=") { e.preventDefault(); expand(n.id); }
+    else if (e.key === "-") { e.preventDefault(); fold(n.id); }
+    else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); hide(n.id); }
+  };
+
+  return (
+    <div className="bloom">
+      <div className="topo-toolbar">
+        <span className="bloom-find">
+          <input type="search" placeholder="Start from an index, sourcetype, host, input, search…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find an object to start from" />
+          {matches.length > 0 && (
+            <ul className="bloom-matches" role="listbox" aria-label="Objects to start from">
+              {matches.map((m) => (
+                <li key={m.id}><button type="button" role="option" aria-selected={false} onClick={() => { setQ(""); setStart(m.id); begin(m); }}>
+                  {m.displayName ?? m.name} <span className="muted small">{typeLabel(m.type)}</span>
+                </button></li>
+              ))}
+            </ul>
+          )}
+        </span>
+        <button type="button" className="btn btn-small" onClick={() => first && begin(first)}>Start again</button>
+        <button type="button" className="btn btn-small" onClick={fit}>Fit</button>
+        <button type="button" className="btn btn-small" onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
+        <button type="button" className="btn btn-small" onClick={() => zoom(0.8)} aria-label="Zoom out">−</button>
+        <button type="button" className="btn btn-small" onClick={() => { for (const n of nodes.current.values()) { n.fx = undefined; n.fy = undefined; } sim.current?.alpha(0.5).restart(); }}>Release pins</button>
+        <span className="bloom-legend" role="group" aria-label="Show stages">
+          {counts.map(([s, n]) => (
+            <label key={s} className="bloom-legend-item">
+              <input type="checkbox" checked={!hidden.has(s)} onChange={(e) => setHidden((h) => { const x = new Set(h); if (e.target.checked) x.delete(s); else x.add(s); return x; })} />
+              <svg width="16" height="16" viewBox="-9 -9 18 18" aria-hidden="true"><Shape n={{ id: s, stage: s, label: "", weight: 0 }} r={7} /></svg>
+              {STAGE_LABEL[s]} <span className="muted">{n}</span>
+            </label>
+          ))}
+        </span>
+      </div>
+      {note && <p className="notice small">{note}</p>}
+      <div className="bloom-body">
+        <svg ref={svg} className="bloom-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Data flow graph: select an object, expand it to see what it connects to"
+          onPointerDown={(e) => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp} onWheel={onWheel}>
+          <defs>
+            <marker id="bloom-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" className="bloom-arrowhead" /></marker>
+          </defs>
+          <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
+            {links.map((e) => {
+              let s = e.source as Node, t = e.target as Node;
+              // Arrows go the way data goes: a search reads an index, so the index → the search.
+              if (e.kind === "reads") [s, t] = [t, s];
+              const rt = radius(t, maxW) + 3;
+              const dx = (t.x ?? 0) - (s.x ?? 0), dy = (t.y ?? 0) - (s.y ?? 0), d = Math.hypot(dx, dy) || 1;
+              const on = focus && (near.has(s.id) && near.has(t.id)) && (s.id === focus || t.id === focus);
+              return (
+                <line key={e.key} x1={s.x} y1={s.y} x2={(t.x ?? 0) - (dx / d) * rt} y2={(t.y ?? 0) - (dy / d) * rt}
+                  className={`bloom-link${on ? " on" : ""}${focus && !on ? " dim" : ""}`} markerEnd="url(#bloom-arrow)">
+                  <title>{`${s.label} → ${t.label} (${e.kind})`}</title>
+                </line>
+              );
+            })}
+            {list.map((n) => {
+              const r = radius(n, maxW);
+              const dim = !!focus && !near.has(n.id);
+              // Busy graphs: name the object in focus, its neighbours when few, bundles and the
+              // largest stores; the rest on hover or focus.
+              const label = n.id === selected || n.id === hover || list.length <= 30 || !!n.bundle
+                || (near.has(n.id) && near.size <= 16) || (n.stage === "store" && n.weight >= maxW * 0.3);
+              const name = n.bundle ? n.label : `${typeLabel(n.entity!.type)}: ${n.label}`;
+              return (
+                <g key={n.id} transform={`translate(${n.x ?? 0},${n.y ?? 0})`} tabIndex={0} role="button"
+                  aria-label={`${name}${n.bundle ? ". Press plus to open" : n.expanded ? ", expanded" : ". Press plus to expand"}`}
+                  aria-pressed={n.id === selected}
+                  className={`bloom-node${n.id === selected ? " selected" : ""}${dim ? " dim" : ""}${n.fx != null ? " pinned" : ""}`}
+                  onPointerDown={(e) => onDown(e, n.id)} onDoubleClick={(e) => { e.stopPropagation(); expand(n.id); }}
+                  onPointerEnter={() => setHover(n.id)} onPointerLeave={() => setHover(undefined)}
+                  onFocus={() => setHover(n.id)} onBlur={() => setHover(undefined)} onKeyDown={(e) => onKey(e, n)}>
+                  <title>{`${name}${n.weight ? ` · ${compact.format(n.weight)} a day` : ""}`}</title>
+                  <Shape n={n} r={r} />
+                  {n.bundle && <text className="bloom-bundle-count" textAnchor="middle" dy="4">{n.bundle.members.length > 99 ? "99+" : n.bundle.members.length}</text>}
+                  {!n.bundle && !n.expanded && <circle className="bloom-more" cx={r * 0.8} cy={-r * 0.8} r={3} />}
+                  {label && <text className="bloom-label" x={r + 4} y={4}>{short(n.label, 28)}</text>}
+                </g>
+              );
+            })}
+          </g>
+        </svg>
+        <aside className="bloom-panel" aria-label="Selected object">
+          {sel ? (
+            <>
+              <span className="type-badge">{sel.bundle ? "Bundle" : typeLabel(sel.entity!.type)}</span>
+              <h3>{sel.bundle ? sel.label : sel.entity!.displayName ?? sel.entity!.name}</h3>
+              <p className="small muted">{STAGE_LABEL[sel.stage]}{sel.weight ? ` · ${compact.format(sel.weight)} events a day` : ""}{sel.entity?.instance ? ` · ${sel.entity.instance}` : ""}</p>
+              <div className="bloom-actions">
+                <button type="button" className="btn btn-small btn-primary" onClick={() => expand(sel.id)} disabled={!!sel.expanded && !sel.bundle}>
+                  {sel.bundle ? `Open ${Math.min(OPEN_AT_ONCE, sel.bundle.members.length)}` : sel.expanded ? "Expanded" : "Expand"}
+                </button>
+                {sel.expanded && <button type="button" className="btn btn-small" onClick={() => fold(sel.id)}>Fold</button>}
+                <button type="button" className="btn btn-small" onClick={() => hide(sel.id)}>Hide</button>
+                {sel.entity && <button type="button" className="btn btn-small" onClick={() => { setStart(sel.id); begin(sel.entity!); }}>Start here</button>}
+              </div>
+              {sel.entity && <p className="small"><Link to={entityPath(sel.entity.id)}>Open its page</Link></p>}
+              {sel.entity && <Neighbours catalog={catalog} id={sel.entity.id} />}
+              {sel.bundle && <p className="small muted">The largest first: {sel.bundle.members.slice(0, 5).map((m) => m.displayName ?? m.name).join(", ")}{sel.bundle.members.length > 5 ? "…" : ""}</p>}
+            </>
+          ) : <p className="muted small">Select an object in the graph.</p>}
+          <p className="small muted bloom-help">Double-click or <kbd>+</kbd> to expand, <kbd>−</kbd> to fold, <kbd>Delete</kbd> to hide. Drag a node to pin it, drag the background to pan, scroll to zoom. Arrows go the way the data goes.</p>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function Neighbours({ catalog, id }: { catalog: Catalog; id: string }) {
+  const by = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const n of flowNeighbours(catalog, id)) m.set(n.entity.type, (m.get(n.entity.type) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [catalog, id]);
+  if (!by.length) return <p className="small muted">Nothing in the data flow connects to it.</p>;
+  return (
+    <ul className="small bloom-neighbours">
+      {by.map(([t, n]) => <li key={t}>{typeLabel(t as Entity["type"])} <span className="muted">{n.toLocaleString()}</span></li>)}
+    </ul>
+  );
+}

@@ -1101,3 +1101,38 @@ a mark { color: var(--text); }
 }
 /* Five tiles fit beside the chart on wide windows. */
 .health-top-main .tiles { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+
+/* Data flow: the bloom graph. */
+.bloom-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
+@media (max-width: 900px) { .bloom-body { grid-template-columns: 1fr; } }
+.bloom-svg { width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); touch-action: none; cursor: grab; user-select: none; }
+.bloom-svg:active { cursor: grabbing; }
+.bloom-shape { stroke: var(--surface); stroke-width: 1.5; }
+.bloom-collect { fill: var(--viz-slot-3, #1baf7a); }
+.bloom-route { fill: var(--viz-b, #6250d6); }
+.bloom-store { fill: var(--viz-slot-1, #2a78d6); }
+.bloom-use { fill: var(--viz-slot-2, #eb6834); }
+.bloom-bundle { fill-opacity: 0.35; stroke: currentColor; stroke-dasharray: 3 2; color: var(--muted); }
+.bloom-bundle-count { font-size: 10px; font-weight: 700; fill: var(--text); pointer-events: none; }
+.bloom-node { cursor: pointer; outline: none; }
+.bloom-node.dim { opacity: 0.28; }
+.bloom-node.selected .bloom-shape, .bloom-node:focus-visible .bloom-shape { stroke: var(--text); stroke-width: 3; }
+.bloom-node.pinned .bloom-shape { stroke-dasharray: 2 2; stroke: var(--text); }
+.bloom-more { fill: var(--surface); stroke: var(--muted); stroke-width: 1; }
+.bloom-label { font-size: 11px; fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.bloom-link { stroke: var(--muted); stroke-opacity: 0.45; stroke-width: 1.2; }
+.bloom-link.on { stroke: var(--accent); stroke-opacity: 0.9; stroke-width: 2; }
+.bloom-link.dim { stroke-opacity: 0.12; }
+.bloom-arrowhead { fill: var(--muted); }
+.bloom-panel { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--surface); }
+.bloom-panel h3 { margin: 6px 0 2px; font-size: 1.05rem; overflow-wrap: anywhere; }
+.bloom-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.bloom-neighbours { margin: 4px 0; padding-left: 18px; }
+.bloom-help { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 10px; }
+.bloom-find { position: relative; }
+.bloom-find input { min-width: 320px; }
+.bloom-matches { position: absolute; z-index: 5; top: 100%; left: 0; min-width: 320px; margin: 2px 0 0; padding: 4px 0; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
+.bloom-matches button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 5px 10px; font: inherit; color: inherit; cursor: pointer; }
+.bloom-matches button:hover, .bloom-matches button:focus-visible { background: var(--accent-soft); }
+.bloom-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.bloom-legend-item { display: inline-flex; gap: 4px; align-items: center; font-size: 0.85rem; }
