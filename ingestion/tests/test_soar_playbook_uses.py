@@ -1,0 +1,66 @@
+"""SOAR playbooks linked to the assets and apps their action blocks run on (export)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from delvecat_ingest.connectors import soar
+from delvecat_ingest.transport import EndpointNotFound, FixtureTransport
+
+FIXTURE = Path(__file__).parent / "fixtures" / "soar-sample"
+
+
+def _extract():
+    out = soar.extract(FixtureTransport(FIXTURE), "soar")
+    return (
+        out,
+        {e["id"]: e for e in out.entities},
+        {(x["from"], x["to"], x["type"]) for x in out.edges},
+    )
+
+
+def test_playbooks_use_the_assets_and_apps_of_their_action_blocks():
+    out, by_id, edges = _extract()
+    brute = by_id["soar:soarPlaybook:brute_force_response"]  # editor JSON
+    assert brute["properties"]["actions"] == ["block ip", "run query"]
+    assert brute["properties"]["assets"] == ["edge_firewall", "es_search_head"]
+    for to in ("soar:soarAsset:edge_firewall", "soar:soarAsset:es_search_head",
+               "soar:soarApp:Palo Alto Networks Firewall", "soar:soarApp:Splunk"):  # fmt: skip
+        assert (brute["id"], to, "uses") in edges
+    triage = by_id["soar:soarPlaybook:malware_triage"]  # Python only: phantom.act(...)
+    assert triage["properties"]["actions"] == ["get user attributes", "lookup domain"]
+    assert (triage["id"], "soar:soarAsset:corp_ad", "uses") in edges
+    assert (triage["id"], "soar:soarApp:Active Directory LDAP", "uses") in edges  # via the asset
+    assert not any(e[1] == "soar:soarAsset:missing_asset" for e in edges)  # no such asset
+    # Never the code or block parameters.
+    text = json.dumps([e for e in out.entities])
+    assert "never-store" not in text
+
+
+class Unreadable(FixtureTransport):
+    """One export missing (404), one that is no tar file."""
+
+    def get_bytes(self, path, params=None):
+        if "/203/" in path:
+            return b"not a tarball"
+        if "/204/" in path:
+            raise EndpointNotFound(path)
+        return super().get_bytes(path, params)
+
+
+def test_unreadable_exports_are_reported():
+    out = soar.extract(Unreadable(FIXTURE), "soar")
+    report = {r["connector"]: r for r in out.reports}["soar.playbooks"]
+    assert report["status"] == "partial" and "2 playbook export(s)" in report["message"]
+    by_id = {e["id"]: e for e in out.entities}
+    assert "actions" not in by_id["soar:soarPlaybook:enrich_everything"]["properties"]
+    # The fixture's own exports all read: nothing partial.
+    assert {r["status"] for r in _extract()[0].reports} == {"ok"}
+
+
+def test_a_file_that_is_no_export_is_refused():
+    with pytest.raises(ValueError):
+        soar.playbook_uses(b"\x00garbage")

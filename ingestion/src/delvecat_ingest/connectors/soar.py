@@ -5,17 +5,26 @@ Endpoints: ``/rest/version``, ``/rest/playbook``, ``/rest/asset``, ``/rest/app``
 ``{"count", "num_pages", "data": [...]}``). Asset configuration is never read
 into the catalog: it holds credentials.
 
-Lineage: ES detection --triggers--> SOAR label --triggers--> playbook; asset uses app.
+Lineage: ES detection --triggers--> SOAR label --triggers--> playbook; asset uses app;
+playbook uses the assets (and so apps) its action blocks run on. Those come from the
+playbook's export (``/rest/playbook/<id>/export``, a gzipped tar of its editor JSON and
+Python), of which only action, app and asset names are read: never the code, block
+parameters or anything else in it.
 Response shapes follow the SOAR REST API documentation and have not been checked
 against a live SOAR server by this project yet.
 """
 
 from __future__ import annotations
 
+import ast
+import io
+import json
+import tarfile
 from typing import Any
 
 from ..model import ExtractResult, edge, fqn
 from ..splunk_rest import as_bool
+from ..transport import EndpointForbidden, EndpointNotFound
 from .splunk import run_extractors
 from .splunk.common import Ctx, add_global
 
@@ -103,9 +112,93 @@ def extract_assets(ctx: Ctx, out: ExtractResult) -> int:
     return len(assets)
 
 
+# A playbook export member larger than this is not read.
+_MEMBER_MAX = 5 * 1024 * 1024
+# Playbooks whose export is read in one build.
+_EXPORTS_MAX = 2000
+
+
+def _strings(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [value] if value else []
+    if isinstance(value, list):
+        return [x for x in value if isinstance(x, str) and x]
+    return []
+
+
+def _from_editor_json(doc: Any, found: dict[str, set[str]]) -> None:
+    """Action blocks of the playbook editor's JSON: {"action", "connector", "connectorConfigs"}."""
+    stack = [doc]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if isinstance(node.get("action"), str) and (
+                "connector" in node or "connectorConfigs" in node or "assets" in node
+            ):
+                found["actions"].add(node["action"])
+                found["apps"].update(_strings(node.get("connector")))
+                found["assets"].update(_strings(node.get("connectorConfigs")))
+                found["assets"].update(_strings(node.get("assets")))
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+
+
+def _from_python(source: str, found: dict[str, set[str]]) -> None:
+    """phantom.act("action", ..., assets=["name"]) calls, read from the parsed code (never
+    run): the action and asset names only."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return
+    for call in ast.walk(tree):
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)):
+            continue
+        if call.func.attr != "act":
+            continue
+        args = {k.arg: k.value for k in call.keywords if k.arg}
+        action = args.get("action") or (call.args[0] if call.args else None)
+        if isinstance(action, ast.Constant) and isinstance(action.value, str):
+            found["actions"].add(action.value)
+        assets = args.get("assets")
+        if isinstance(assets, (ast.List, ast.Tuple)):
+            found["assets"].update(
+                x.value
+                for x in assets.elts
+                if isinstance(x, ast.Constant) and isinstance(x.value, str)
+            )
+
+
+def playbook_uses(export: bytes) -> dict[str, list[str]]:
+    """The actions, apps and assets a playbook export's action blocks name."""
+    found: dict[str, set[str]] = {"actions": set(), "apps": set(), "assets": set()}
+    try:
+        with tarfile.open(fileobj=io.BytesIO(export), mode="r:*") as tar:
+            for member in tar.getmembers():
+                if not member.isfile() or member.size > _MEMBER_MAX:
+                    continue
+                if not member.name.endswith((".json", ".py")):
+                    continue
+                handle = tar.extractfile(member)
+                if handle is None:
+                    continue
+                text = handle.read().decode("utf-8", errors="replace")
+                if member.name.endswith(".json"):
+                    try:
+                        _from_editor_json(json.loads(text), found)
+                    except ValueError:
+                        continue
+                else:
+                    _from_python(text, found)
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        raise ValueError(f"not a playbook export: {exc}") from None
+    return {k: sorted(v) for k, v in found.items()}
+
+
 def extract_playbooks(ctx: Ctx, out: ExtractResult) -> int:
     playbooks = _paged(ctx, "/rest/playbook")
     labels_seen: set[str] = set()
+    budget = {"left": _EXPORTS_MAX, "unread": 0}
     for p in playbooks:
         labels = _labels(p.get("labels") or p.get("label"))
         ent = add_global(
@@ -128,6 +221,7 @@ def extract_playbooks(ctx: Ctx, out: ExtractResult) -> int:
                 "version": p.get("version"),
             },
         )
+        _link_uses(ctx, out, ent, p, budget)
         for label in labels:
             if label == "*":
                 continue  # runs on every label
@@ -135,7 +229,54 @@ def extract_playbooks(ctx: Ctx, out: ExtractResult) -> int:
                 add_global(ctx, out, "soarLabel", label, product=PRODUCT)
                 labels_seen.add(label)
             out.edges.append(edge(fqn(ctx.instance, "soarLabel", label), ent["id"], "triggers"))
+    if budget["unread"]:
+        return len(playbooks), (
+            f"{budget['unread']} playbook export(s) could not be read: "
+            "their assets and apps are not linked"
+        )
     return len(playbooks)
+
+
+def _link_uses(
+    ctx: Ctx, out: ExtractResult, ent: dict[str, Any], p: dict[str, Any], budget
+) -> None:
+    """Link a playbook to the assets and apps its action blocks run on."""
+    get_bytes = getattr(ctx.transport, "get_bytes", None)
+    if get_bytes is None or p.get("id") is None or budget["left"] <= 0:
+        return
+    budget["left"] -= 1
+    try:
+        uses = playbook_uses(get_bytes(f"/rest/playbook/{p['id']}/export"))
+    except (EndpointNotFound, EndpointForbidden, ValueError):
+        budget["unread"] += 1
+        return
+    props = ent.setdefault("properties", {})
+    if uses["actions"]:
+        props["actions"] = uses["actions"]
+    if uses["assets"]:
+        props["assets"] = uses["assets"]
+    assets = {
+        e["name"]: e
+        for e in out.entities
+        if e["type"] == "soarAsset" and e["instance"] == ent["instance"]
+    }
+    apps = {
+        e["name"]
+        for e in out.entities
+        if e["type"] == "soarApp" and e["instance"] == ent["instance"]
+    }
+    app_names = set(uses["apps"])
+    for name in uses["assets"]:
+        asset = assets.get(name)
+        if asset is None:
+            continue
+        out.edges.append(edge(ent["id"], asset["id"], "uses"))
+        app = (asset.get("properties") or {}).get("app")
+        if app:
+            app_names.add(app)
+    for name in sorted(app_names):
+        if name in apps:
+            out.edges.append(edge(ent["id"], fqn(ctx.instance, "soarApp", name), "uses"))
 
 
 def extract_custom_functions(ctx: Ctx, out: ExtractResult) -> int:

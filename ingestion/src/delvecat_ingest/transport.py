@@ -142,6 +142,14 @@ class FixtureTransport:
         body = self._load(path, path)
         return body.get("__list__", body)
 
+    def get_bytes(self, path: str, params: dict[str, Any] | None = None) -> bytes:
+        """A binary response (a download): ``<root>/<path>.bin``."""
+        check_read_only("GET", path)
+        file = self.root / (path.strip("/") + ".bin")
+        if not file.is_file():
+            raise EndpointNotFound(path)
+        return file.read_bytes()
+
     def search(
         self, name: str, spl: str, earliest: str = "-24h", latest: str = "now"
     ) -> list[dict[str, Any]]:
@@ -305,6 +313,17 @@ class HttpTransport:
         self._check(resp, path)
         return resp.json()
 
+    # A download larger than this is not read (a playbook export is a few hundred KB).
+    MAX_DOWNLOAD = 20 * 1024 * 1024
+
+    def get_bytes(self, path: str, params: dict[str, Any] | None = None) -> bytes:
+        """A binary response (a download such as a playbook export), at most MAX_DOWNLOAD."""
+        resp = self.request("GET", path, params=dict(params or {}))
+        self._check(resp, path)
+        if len(resp.content) > self.MAX_DOWNLOAD:
+            raise ValueError(f"{path}: download larger than {self.MAX_DOWNLOAD} bytes")
+        return resp.content
+
     def search(
         self, name: str, spl: str, earliest: str = "-24h", latest: str = "now"
     ) -> list[dict[str, Any]]:
@@ -466,6 +485,10 @@ class RecordingTransport:
         file = self.root / (relative.strip("/") + ".json")
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(json.dumps(redact(body), indent=1, sort_keys=True) + "\n", "utf-8")
+
+    def get_bytes(self, path: str, params: dict[str, Any] | None = None) -> bytes:
+        # Downloads (playbook exports hold code, which may hold secrets) are never recorded.
+        return self.inner.get_bytes(path, params)  # type: ignore[attr-defined]
 
     def get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         try:
