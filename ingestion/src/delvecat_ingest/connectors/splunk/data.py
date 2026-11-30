@@ -11,6 +11,7 @@ from ...model import ExtractResult
 from ...splunk_rest import as_bool, iter_entries
 from ...transport import EndpointForbidden, EndpointNotFound, SearchError
 from .common import NS, Ctx, add_global, add_ko, content, epoch_to_iso, ref, split_list, to_int
+from .microsoft import ADD_ONS as MICROSOFT_ADD_ONS
 from .microsoft import microsoft_input
 
 ALL_INDEXES = "(index=* OR index=_*)"
@@ -526,15 +527,70 @@ _STANDARD_INPUT_KEYS = frozenset(
 )
 
 
+# A modular input's setting naming the add-on account it reads with (account = Account).
+_ACCOUNT_KEY = re.compile(r"^(account|global_account|account_name|accountname|.+_account)$", re.I)
+_ACCOUNT_NAME = re.compile(r"^[\w][\w .:-]{0,99}$")
+
+
+def input_accounts(c: dict[str, Any]) -> list[str]:
+    """The add-on accounts a modular input names: the values of its account settings
+    (``account``, ``global_account``, ``<x>_account``). Names only, as the add-on's account
+    configuration calls them; a value that is not a plain name (an address, a key) is not
+    one."""
+    names: list[str] = []
+    for k, v in c.items():
+        if not isinstance(v, str) or not _ACCOUNT_KEY.match(k) or "email" in k.lower():
+            continue
+        for name in (x.strip() for x in v.split(",")):
+            if name and "@" not in name and _ACCOUNT_NAME.match(name) and name not in names:
+                names.append(name)
+    return names
+
+
+def _addon_accounts(ctx: Ctx, out: ExtractResult, wanted: dict[str, set[str]]) -> None:
+    """Accounts of the add-ons whose inputs name one, as objects (Microsoft add-ons are
+    read on their own): the stanzas of ``<app>_account.conf`` (the convention of add-ons
+    built with Splunk's UCC framework), names only; else those the inputs name."""
+    for app, names in sorted(wanted.items()):
+        if app in MICROSOFT_ADD_ONS:
+            continue
+        stanzas: list[str] = []
+        for conf in dict.fromkeys((f"{app.lower()}_account", f"{app}_account")):
+            try:
+                path = f"/servicesNS/nobody/{app}/configs/conf-{conf}"
+                stanzas = [e["name"] for e in iter_entries(ctx.transport, path)]
+                break
+            except (EndpointNotFound, EndpointForbidden):
+                continue
+        listed = bool(stanzas)
+        for name in sorted(set(stanzas) - {"default"} | names):
+            add_ko(
+                ctx,
+                out,
+                "addOnAccount",
+                {"name": name, "acl": {"app": app, "owner": "nobody", "sharing": "app"}},
+                properties={
+                    "addOn": app,
+                    "accountKind": "account",
+                    # Not among the add-on's configured accounts: named by an input only.
+                    "configured": (name in stanzas) if listed else None,
+                },
+                fingerprinted=False,
+            )
+
+
 def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     """Inputs of the kinds add-ons define (modular inputs: cloud services, APIs, journald,
     ...): one per configured stanza, feeding its index and sourcetype like other inputs.
-    Their own settings are listed by name only: values may be accounts, URLs or keys.
+    Their own settings are listed by name only: values may be URLs or keys; but the add-on
+    account an input reads with (``account = Account``) is kept by name, and linked to
+    that account (an ``addOnAccount``, from the add-on's account configuration).
     Kinds the account may not read make the part partial (an unreadable list of kinds,
     skipped); a kind with no inputs endpoint of its own has nothing to read."""
     kinds = list(iter_entries(ctx.transport, "/services/data/modular-inputs"))
     n = 0
     forbidden: list[tuple[str, Exception]] = []
+    accounts: dict[str, set[str]] = {}
     for kind in kinds:
         scheme = kind["name"]
         title = content(kind).get("title") or None
@@ -547,6 +603,8 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
             continue
         for e in entries:
             c = content(e)
+            acl_app = (e.get("acl") or {}).get("app")
+            named = input_accounts(c)
             own = sorted(
                 k
                 for k, v in c.items()
@@ -570,19 +628,25 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                     "source": c.get("source") or None,
                     "interval": c.get("interval") or None,
                     "settingNames": own or None,
-                    "microsoft": (
-                        ms := microsoft_input(scheme, acl_app := (e.get("acl") or {}).get("app"), c)
-                    ),
+                    # The add-on account(s) it reads with, by name.
+                    "account": named[0] if len(named) == 1 else None,
+                    "accounts": named if len(named) > 1 else None,
+                    "microsoft": (ms := microsoft_input(scheme, acl_app, c)),
                 },
                 fingerprinted=False,
             )
             # Its own settings by name only, as the catalog lists them: values only of
             # the settings the catalog stores.
             stored = {"index", "sourcetype", "source", "interval", *(ms or {}).get("settings", {})}
+            stored |= {k for k in c if _ACCOUNT_KEY.match(k) and "email" not in k.lower()}
             if fp := fingerprint("input", c, values=stored):
                 ent["fingerprint"] = fp
-            if ms and ms.get("account"):
-                out.refs.append(ref(ent["id"], "addOnAccount", ms["account"], "uses", app=acl_app))
+            for account in dict.fromkeys(
+                [*([ms["account"]] if ms and ms.get("account") else []), *named]
+            ):
+                out.refs.append(ref(ent["id"], "addOnAccount", account, "uses", app=acl_app))
+            if named and acl_app:
+                accounts.setdefault(acl_app, set()).update(named)
             if not ent.get("disabled"):
                 index = c.get("index")
                 target = index if index and index != "default" else "main"
@@ -590,6 +654,7 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                 if c.get("sourcetype"):
                     out.refs.append(ref(ent["id"], "sourcetype", c["sourcetype"], "feeds"))
             n += 1
+    _addon_accounts(ctx, out, accounts)
     if forbidden:
         return n, _not_read(forbidden, len(kinds), "modular input kinds")
     return n

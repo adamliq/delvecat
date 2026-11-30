@@ -97,7 +97,12 @@ kept per day (`usage.scheduler.daily`, `usage.alertDaily`).
 Inputs that add-ons define (modular inputs: cloud services, APIs, journald...)
 are `input` objects like the built-in kinds, with `modular: true`, the input
 kind's title and `feeds` edges to their index and sourcetype. Their own settings
-are listed by name only (`settingNames`): values can be accounts, queues or keys.
+are listed by name only (`settingNames`): values can be accounts, queues or keys. The
+add-on account an input reads with (`account = Account`, `global_account`,
+`<x>_account`) is kept by name (`account`), and the input `uses` that account: an
+`addOnAccount` for each stanza of the add-on's `<app>_account.conf` (names only, never
+their usernames, passwords or endpoints), or for each account an input names when that
+file cannot be read.
 
 Each LDAP strategy is an `authStrategy` object, read from `authentication.conf`
 (so the LDAP server need not answer): whether it is in use and in which order,
