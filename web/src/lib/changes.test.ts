@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle } from "../generated/catalog";
 import { Catalog } from "./catalog";
-import { buildChanges, buildPoints, changesByType, combineChanges, objectHistory, type BuildChanges } from "./changes";
+import { buildChanges, buildPoints, capabilityChanges, changesByType, combineChanges, listChange, objectHistory, type BuildChanges } from "./changes";
 
 const bundle = {
   schemaVersion: "0.1.2", generatedAt: "2026-11-03T00:00:00Z", generator: { name: "t", version: "0" },
@@ -75,5 +75,46 @@ describe("changes between two builds", () => {
       { type: "macro", added: 0, modified: 1, removed: 0 },
       { type: "savedSearch", added: 0, modified: 1, removed: 0 },
     ]);
+  });
+});
+
+describe("capability changes", () => {
+  const step = (at: string, prev: string, c: Partial<BuildChanges>): BuildChanges =>
+    ({ generatedAt: at, previousGeneratedAt: prev, added: [], modified: [], removed: [], details: {}, ...c });
+  const nameOf = (id: string) => ({ type: id.split(":")[1], name: id.split(":")[2] });
+
+  it("reads list items, recorded or worked out from whole lists", () => {
+    expect(listChange({ key: "k", before: "x", after: "y", added: ["a"], removed: [] })).toEqual({ added: ["a"], removed: [] });
+    expect(listChange({ key: "k", before: '["a","b"]', after: '["b","c"]' })).toEqual({ added: ["c"], removed: ["a"] });
+    expect(listChange({ key: "k", before: '["a",', after: "x" })).toBeUndefined(); // cut short
+    expect(listChange({ key: "k", before: "a", after: "b" })).toBeUndefined();
+  });
+
+  it("granted, taken away, inherited and defined", () => {
+    const c = capabilityChanges({
+      added: ["s:capability:my_cap"], removed: [{ id: "s:capability:old_cap", type: "capability", name: "old_cap" }],
+      modified: ["s:role:analyst", "s:role:power", "s:macro:m"],
+      details: {
+        "s:role:analyst": [{ key: "properties.capabilities", added: ["edit_roles", "my_cap"], removed: ["schedule_search"] }],
+        "s:role:power": [{ key: "properties.importedCapabilities", added: ["edit_roles"], removed: [] }, { key: "properties.srchJobsQuota", before: 3, after: 5 }],
+        "s:macro:m": [{ key: "properties.capabilities", added: ["nonsense"] }],
+      },
+    }, nameOf);
+    expect(c).toEqual([
+      { capability: "edit_roles", granted: [{ role: "analyst", id: "s:role:analyst", inherited: false }, { role: "power", id: "s:role:power", inherited: true }], revoked: [] },
+      { capability: "my_cap", granted: [{ role: "analyst", id: "s:role:analyst", inherited: false }], revoked: [], defined: "added" },
+      { capability: "old_cap", granted: [], revoked: [], defined: "removed" },
+      { capability: "schedule_search", granted: [], revoked: [{ role: "analyst", id: "s:role:analyst", inherited: false }] },
+    ]);
+  });
+
+  it("granted then taken away again over a range is no change", () => {
+    const builds = [
+      step("3", "2", { modified: ["s:role:r"], details: { "s:role:r": [{ key: "properties.capabilities", added: [], removed: ["edit_user"] }] } }),
+      step("2", "1", { modified: ["s:role:r"], details: { "s:role:r": [{ key: "properties.capabilities", added: ["edit_user", "list_users"], removed: [] }] } }),
+    ];
+    const c = combineChanges(builds, 0, 2)!;
+    expect(c.details["s:role:r"]).toEqual([{ key: "properties.capabilities", before: undefined, after: undefined, added: ["list_users"], removed: [] }]);
+    expect(combineChanges([builds[0], step("2", "1", { modified: ["s:role:r"], details: { "s:role:r": [{ key: "properties.capabilities", added: ["edit_user"], removed: [] }] } })], 0, 2)?.modified).toEqual([]);
   });
 });

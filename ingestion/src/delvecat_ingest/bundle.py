@@ -186,8 +186,40 @@ def property_diff(old: dict[str, Any], new: dict[str, Any]) -> list[dict[str, An
     rows = []
     for key in sorted(set(a) | set(b)):
         if a.get(key) != b.get(key):
-            rows.append({"key": key, "before": _short(a.get(key)), "after": _short(b.get(key))})
+            row: dict[str, Any] = {
+                "key": key,
+                "before": _short(a.get(key)),
+                "after": _short(b.get(key)),
+            }
+            # A list of names (a role's capabilities, imported roles, indexes): which were
+            # added and removed, since the whole list cut short may not show them.
+            items = _list_change(a.get(key), b.get(key))
+            if items:
+                row.update(items)
+            rows.append(row)
     return rows[:MAX_DIFF_KEYS]
+
+
+MAX_LIST_ITEMS = 100  # items added or removed listed for a changed list
+
+
+def _list_change(before: Any, after: Any) -> dict[str, list[Any]] | None:
+    """Items added to and removed from a list of scalars, or None when either side is not one."""
+
+    def scalars(v: Any) -> list[Any] | None:
+        if v is None:
+            return []
+        if isinstance(v, list) and all(isinstance(x, (str, int, float, bool)) for x in v):
+            return v
+        return None
+
+    old, new = scalars(before), scalars(after)
+    if old is None or new is None or (before is None and after is None):
+        return None
+    was, now = set(old), set(new)
+    added = sorted((x for x in now - was), key=str)[:MAX_LIST_ITEMS]
+    removed = sorted((x for x in was - now), key=str)[:MAX_LIST_ITEMS]
+    return {"added": added, "removed": removed} if added or removed else None
 
 
 HISTORY_BUILDS = 9  # earlier builds whose changes are kept besides the latest

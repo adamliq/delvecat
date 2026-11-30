@@ -623,6 +623,14 @@ export interface ChangeSummary {
       key: string;
       before?: unknown;
       after?: unknown;
+      /**
+       * For a list (a role's capabilities, imported roles, indexes): the items added (up to 100).
+       */
+      added?: unknown[];
+      /**
+       * For a list: the items removed (up to 100).
+       */
+      removed?: unknown[];
     }[];
   };
   added: string[];

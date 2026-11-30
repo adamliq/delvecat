@@ -1016,7 +1016,9 @@
               "properties": {
                 "key": {"type": "string"},
                 "before": {},
-                "after": {}
+                "after": {},
+                "added": {"description": "For a list (a role's capabilities, imported roles, indexes): the items added (up to 100).", "type": "array", "items": {}},
+                "removed": {"description": "For a list: the items removed (up to 100).", "type": "array", "items": {}}
               }
             }
           }

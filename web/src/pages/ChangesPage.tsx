@@ -8,7 +8,7 @@ import { entityPath } from "../lib/routes";
 import { useUrlState } from "../lib/urlState";
 
 import type { Catalog } from "../lib/catalog";
-import { buildChanges, buildPoints, changesByType, combineChanges, type BuildChanges, type DiffRow } from "../lib/changes";
+import { buildChanges, buildPoints, capabilityChanges, changesByType, combineChanges, listChange, type BuildChanges, type DiffRow } from "../lib/changes";
 export type { DiffRow };
 
 const show = (v: unknown) => (v === null || v === undefined ? <span className="muted">—</span> : typeof v === "string" ? v : JSON.stringify(v));
@@ -21,16 +21,37 @@ export function DiffTable({ rows }: { rows: DiffRow[] }) {
       <table className="mini-table diff-table">
         <thead><tr><th>What</th><th>Before</th><th>After</th></tr></thead>
         <tbody>
-          {rows.map((r) => (
-            <tr key={r.key}>
-              <td><code>{keyLabel(r.key)}</code></td>
-              <td className="diff-before">{show(r.before)}</td>
-              <td className="diff-after">{show(r.after)}</td>
-            </tr>
-          ))}
+          {rows.map((r) => {
+            // A list (capabilities, imported roles, indexes): what it lost and gained.
+            const items = listChange(r);
+            return (
+              <tr key={r.key}>
+                <td><code>{keyLabel(r.key)}</code></td>
+                {items ? (
+                  <>
+                    <td className="diff-before">{items.removed.length ? <ListItems sign="−" items={items.removed} label="Removed" /> : <span className="muted">nothing removed</span>}</td>
+                    <td className="diff-after">{items.added.length ? <ListItems sign="+" items={items.added} label="Added" /> : <span className="muted">nothing added</span>}</td>
+                  </>
+                ) : (
+                  <>
+                    <td className="diff-before">{show(r.before)}</td>
+                    <td className="diff-after">{show(r.after)}</td>
+                  </>
+                )}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
+  );
+}
+
+function ListItems({ sign, items, label }: { sign: string; items: unknown[]; label: string }) {
+  return (
+    <ul className="diff-items" aria-label={label}>
+      {items.map((x) => <li key={String(x)}><span aria-hidden="true">{sign} </span><code>{String(x)}</code></li>)}
+    </ul>
   );
 }
 
@@ -103,6 +124,13 @@ export function ChangesPage() {
   // In a summary that opens and closes: the name as text (a link there would sit inside the
   // summary's own control), with the link inside.
   const label = (r: ChangedRow) => <><span className="muted rel-type">{typeLabel((r.entity?.type ?? r.type) as Entity["type"])}</span> {r.entity ? r.entity.displayName ?? r.entity.name : r.name}{!r.entity && <span className="muted small"> (removed since)</span>}</>;
+  const caps = capabilityChanges(changes, (id) => {
+    const e = catalog.byId.get(id);
+    if (e) return { type: e.type, name: e.name };
+    const [, type = "", ...rest] = id.split(":");
+    return { type, name: rest.join(":") };
+  });
+  const capEntity = (name: string) => catalog.ofType("capability").find((e) => e.name === name);
   const when = (i: number) => new Date(points[i]).toLocaleString();
 
   return (
@@ -138,6 +166,36 @@ export function ChangesPage() {
         <div className="tile static"><span className="tile-num">{modified.length}</span><span className="tile-label">modified</span></div>
         <div className="tile static"><span className="tile-num">{removed.length}</span><span className="tile-label">removed</span></div>
       </div>
+      {caps.length > 0 && (
+        <section aria-labelledby="caps-h">
+          <h2 id="caps-h">Capabilities <span className="muted">({caps.length})</span></h2>
+          <p className="muted small">Granted to or taken from roles (their own, or inherited from a role they import), and capabilities defined or removed.</p>
+          <div className="table-wrap">
+            <table className="data-table changes-caps">
+              <thead><tr><th scope="col">Capability</th><th scope="col">Granted to</th><th scope="col">Taken from</th></tr></thead>
+              <tbody>
+                {caps.map((c) => {
+                  const cap = capEntity(c.capability);
+                  const roles = (xs: { role: string; id: string; inherited: boolean }[]) => xs.length
+                    ? xs.map((x, i) => <span key={x.id + x.inherited}>{i > 0 && ", "}{catalog.byId.has(x.id) ? <Link to={entityPath(x.id)}>{x.role}</Link> : x.role}{x.inherited && <span className="muted small"> (inherited)</span>}</span>)
+                    : <span className="muted">—</span>;
+                  return (
+                    <tr key={c.capability}>
+                      <th scope="row">
+                        {cap ? <Link to={entityPath(cap.id)}>{c.capability}</Link> : c.capability}
+                        {(cap?.properties as Record<string, unknown> | undefined)?.risk === "high" && <> <span className="badge badge-warn">high risk</span></>}
+                        {c.defined && <span className="muted small"> {c.defined === "added" ? "(newly defined)" : "(no longer defined)"}</span>}
+                      </th>
+                      <td>{roles(c.granted)}</td>
+                      <td>{roles(c.revoked)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       {byType.length > 1 && (
         <section aria-labelledby="by-type-h">
           <h2 id="by-type-h">By type</h2>
