@@ -64,3 +64,31 @@ def test_unreadable_exports_are_reported():
 def test_a_file_that_is_no_export_is_refused():
     with pytest.raises(ValueError):
         soar.playbook_uses(b"\x00garbage")
+
+
+def test_assets_keep_where_they_connect_and_as_whom_never_secrets():
+    out, by_id, _ = _extract()
+    es = by_id["soar:soarAsset:es_search_head"]["properties"]
+    assert (es["host"], es["account"]) == ("es.example.com", "soar_svc")
+    assert by_id["soar:soarAsset:edge_firewall"]["properties"]["host"] == "fw.example.com"
+    assert "account" not in by_id["soar:soarAsset:edge_firewall"]["properties"]
+    assert "SHOULD-NEVER-APPEAR" not in json.dumps(out.entities)
+
+
+def test_asset_endpoint():
+    a = soar.asset_endpoint
+    assert a({"server": "fw01", "username": "svc", "password": "p"}) == {
+        "host": "fw01",
+        "account": "svc",
+    }
+    # A URL loses its credentials and query; an email address is not kept as the account.
+    assert a({"base_url": "https://u:pw@api.example/v3?apikey=K", "Username": "jo@corp.com"}) == {
+        "url": "https://api.example/v3",
+        "host": "api.example",
+    }
+    assert (
+        a({"server": "https://splunk.corp:8089", "user": "admin"})["url"]
+        == "https://splunk.corp:8089"
+    )
+    assert a({"host": "u:p@10.0.0.5", "user": "********"}) == {"host": "10.0.0.5"}  # masked value
+    assert a(None) == {} and a({"password": "x", "api_key": "y"}) == {}

@@ -149,7 +149,8 @@ def test_soar_assets_and_playbooks_through_mission_control():
     assert by_id["acme:soarAsset:exchange-old"]["disabled"] is True
     assert not by_id["acme:soarAsset:exchange-old"]["properties"].get("app")  # app not shown
     text = json.dumps(bundle)
-    assert "never-store-asset-key" not in text and "vt.internal.example" not in text
+    assert "never-store-asset-key" not in text  # the key never; where it connects, yes
+    assert vt["properties"]["host"] == "vt.internal.example"
     pb = by_id["acme:soarPlaybook:block_email_sender"]
     assert pb["properties"]["labels"] == ["phishing"] and pb["updatedAt"].startswith("2026-")
     assert by_id["acme:soarPlaybook:suspicious_email_domain_enrichment"]["disabled"] is True

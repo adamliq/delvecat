@@ -340,3 +340,22 @@ def test_pseudonyms_never_collide_and_stay_short_when_they_can(monkeypatch):
     r = _Pseudonyms(b"salt")
     r.prepare("host", ["a", "b"])
     assert len(r("host", "a")) == len("host-") + 8
+
+
+def test_soar_asset_hosts_urls_and_accounts_are_redacted():
+    asset = {
+        "id": "soar:soarAsset:vt",
+        "type": "soarAsset",
+        "name": "vt",
+        "instance": "soar",
+        "properties": {"host": "10.1.2.3", "url": "https://vt.corp/v3", "account": "svc_vt"},
+    }
+    b = {
+        "entities": [dict(asset, properties=dict(asset["properties"]))],
+        "edges": [],
+        "instances": [],
+    }
+    redact_bundle(b, load_profile("public"), salt="s")
+    props = b["entities"][0]["properties"]
+    assert "host" not in props and "url" not in props  # where it connects identifies the customer
+    assert props["account"] != "svc_vt"

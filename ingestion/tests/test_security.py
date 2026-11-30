@@ -118,7 +118,10 @@ def test_soar_objects_without_secrets(bundle, by_id):
     assert by_id["soar:soarAsset:es_search_head"]["properties"]["configured"] is True
     assert not any(e["to"].startswith("soar:soarPlaybook:enrich") for e in bundle["edges"])
     text = json.dumps(bundle)
-    assert "SHOULD-NEVER-APPEAR" not in text and "soar_svc" not in text
+    assert "SHOULD-NEVER-APPEAR" not in text  # passwords and keys never
+    # Where an asset connects and as whom are kept (host, account); nothing else.
+    es = by_id["soar:soarAsset:es_search_head"]["properties"]
+    assert (es["host"], es["account"]) == ("es.example.com", "soar_svc")
 
 
 def test_ueba_chain_from_index_to_es(bundle, by_id):

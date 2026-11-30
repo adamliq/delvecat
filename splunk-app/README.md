@@ -117,7 +117,8 @@ one. The same from a search:
   the detections they mute; ended ones and ones hiding a whole detection are
   flagged), and on ES 8 finding aggregation and suppression rules, automation
   rules, the SOAR apps, assets and playbooks Mission Control shows (an asset's
-  name, product, app and whether it is configured, never its configuration; with
+  name, product, app, whether it is configured, and its host, URL and account,
+  never passwords, keys or other settings; with
   them, automation rules and response plans link to the playbooks they run without
   reading SOAR itself), queues (with the roles that may read or change them, whether active, their
   priority and auto-assignment rules), response

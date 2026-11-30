@@ -17,6 +17,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from ..model import ExtractResult, edge
 from ..splunk_rest import as_bool, iter_entries
 from ..transport import EndpointForbidden, EndpointNotFound
+from .soar import asset_endpoint
 from .splunk import run_extractors
 from .splunk.common import NS, Ctx, acl, add_global, content, epoch_to_iso, ref, split_list
 
@@ -445,8 +446,9 @@ def _soar_labels(value: Any) -> list[str]:
 
 def extract_soar_assets(ctx: Ctx, out: ExtractResult) -> int:
     """SOAR assets as Mission Control shows them (the connection SOAR actions run through):
-    name, product, the SOAR app they belong to and whether they are configured. Their
-    configuration (hosts, accounts, keys) is never read into the catalog."""
+    name, product, the SOAR app they belong to, whether they are configured, and where
+    they connect and as whom (host, URL, account: soar.asset_endpoint). Passwords, keys
+    and the rest of their configuration are never read into the catalog."""
     apps = {
         str((e.get("properties") or {}).get("id")): e
         for e in out.entities
@@ -470,6 +472,7 @@ def extract_soar_assets(ctx: Ctx, out: ExtractResult) -> int:
                 "type": a.get("type") or None,
                 "tags": _soar_labels(a.get("tags")) or None,
                 "configured": bool(a.get("configuration")) if "configuration" in a else None,
+                **asset_endpoint(a.get("configuration")),
                 "viaMissionControl": True,
             },
         )

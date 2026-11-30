@@ -2,8 +2,9 @@
 
 Endpoints: ``/rest/version``, ``/rest/playbook``, ``/rest/asset``, ``/rest/app``,
 ``/rest/custom_function`` (paged with ``page`` / ``page_size``; responses are
-``{"count", "num_pages", "data": [...]}``). Asset configuration is never read
-into the catalog: it holds credentials.
+``{"count", "num_pages", "data": [...]}``). Of an asset's configuration only where it
+connects and as whom are read (:func:`asset_endpoint`: host, URL without credentials or
+query, account name); passwords, keys, tokens and every other setting never are.
 
 Lineage: ES detection --triggers--> SOAR label --triggers--> playbook; asset uses app;
 playbook uses the assets (and so apps) its action blocks run on. Those come from the
@@ -19,8 +20,10 @@ from __future__ import annotations
 import ast
 import io
 import json
+import re
 import tarfile
 from typing import Any
+from urllib.parse import urlsplit
 
 from ..model import ExtractResult, edge, fqn
 from ..splunk_rest import as_bool
@@ -30,6 +33,51 @@ from .splunk.common import Ctx, add_global
 
 PRODUCT = "soar"
 PAGE_SIZE = 200
+
+
+# Where an asset connects and as whom: the first of these configuration keys that is set.
+_HOST_KEYS = ("server", "host", "hostname", "device", "address", "ip_address", "ip")
+_URL_KEYS = ("base_url", "url", "endpoint", "server_url", "api_url", "instance_url", "uri")
+_ACCOUNT_KEYS = ("username", "user", "user_name", "login", "account", "account_name")
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def asset_endpoint(config: Any) -> dict[str, str]:
+    """An asset's host, URL and account, from its configuration. The URL keeps its scheme,
+    host, port and path, without credentials, query or fragment, and with key-like path
+    segments masked. An account that is an email address is left out (people's addresses
+    are not collected). Nothing else of the configuration is read."""
+    from .enterprise_security import source_url
+
+    if not isinstance(config, dict):
+        return {}
+    by_key = {str(k).lower(): v for k, v in config.items()}
+
+    def first(keys: tuple[str, ...]) -> str | None:
+        for k in keys:
+            v = by_key.get(k)
+            if isinstance(v, (str, int)) and str(v).strip() and "*" * 3 not in str(v):
+                return str(v).strip()
+        return None
+
+    out: dict[str, str] = {}
+    raw_url = first(_URL_KEYS)
+    host = first(_HOST_KEYS)
+    if host and "://" in host:  # a "server" given as a URL
+        raw_url = raw_url or host
+        host = None
+    url = source_url(raw_url) if raw_url and "://" in raw_url else None
+    if url:
+        out["url"] = url
+    if host:
+        host = host.rpartition("@")[2]  # never a user:password@ before it
+        out["host"] = host
+    elif url:
+        out["host"] = urlsplit(url).hostname or ""
+    account = first(_ACCOUNT_KEYS)
+    if account and not _EMAIL.match(account):
+        out["account"] = account
+    return {k: v for k, v in out.items() if v}
 
 
 def _paged(ctx: Ctx, path: str) -> list[dict[str, Any]]:
@@ -105,6 +153,7 @@ def extract_assets(ctx: Ctx, out: ExtractResult) -> int:
                 "type": a.get("type"),
                 "tags": a.get("tags") or [],
                 "configured": bool(a.get("configuration")),
+                **asset_endpoint(a.get("configuration")),
             },
         )
         if app_name:

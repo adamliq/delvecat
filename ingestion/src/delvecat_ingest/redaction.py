@@ -406,6 +406,19 @@ def redact_bundle(
             for k in ("servers", "uri", "clusterManager", "path", "bucket", "storageAccount"):
                 if props.pop(k, None):
                     counts["urls"] += 1
+        if e["type"] == "soarAsset":
+            # Where a SOAR asset connects (host, URL) and the account it connects as.
+            if profile.urls == "drop":
+                for k in ("host", "url"):
+                    if props.pop(k, None):
+                        counts["urls"] += 1
+            elif profile.hosts == "pseudonymize" and props.get("host"):
+                props["host"] = rename("host", str(props["host"]))
+                props.pop("url", None)  # it names the host too
+            if profile.users == "pseudonymize" and props.get("account"):
+                props["account"] = rename("user", str(props["account"]))
+            if profile.ips == "mask" and IPV4.fullmatch(str(props.get("host") or "")):
+                props.pop("host", None)
         if profile.urls == "drop" and e["type"] == "addOnAccount":
             for k in ("tenantId", "clientId", "tenantSubdomain"):
                 if props.pop(k, None):
