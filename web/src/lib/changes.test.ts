@@ -117,4 +117,15 @@ describe("capability changes", () => {
     expect(c.details["s:role:r"]).toEqual([{ key: "properties.capabilities", before: undefined, after: undefined, added: ["list_users"], removed: [] }]);
     expect(combineChanges([builds[0], step("2", "1", { modified: ["s:role:r"], details: { "s:role:r": [{ key: "properties.capabilities", added: ["edit_user"], removed: [] }] } })], 0, 2)?.modified).toEqual([]);
   });
+
+  it("a capability moved from a role's own list to inherited is one entry, last", () => {
+    const c = capabilityChanges({ added: [], removed: [], modified: ["s:role:r"], details: { "s:role:r": [
+      { key: "properties.capabilities", added: ["edit_roles"], removed: ["search"] },
+      { key: "properties.importedCapabilities", added: ["search"], removed: [] },
+    ] } }, (id) => ({ type: id.split(":")[1], name: id.split(":")[2] }));
+    expect(c.map((x) => [x.capability, x.granted.map((g) => `${g.role}${g.moved ? " moved" : ""}`), x.revoked.length])).toEqual([
+      ["edit_roles", ["r"], 0],
+      ["search", ["r moved"], 0],
+    ]);
+  });
 });

@@ -176,8 +176,8 @@ export function ChangesPage() {
               <tbody>
                 {caps.map((c) => {
                   const cap = capEntity(c.capability);
-                  const roles = (xs: { role: string; id: string; inherited: boolean }[]) => xs.length
-                    ? xs.map((x, i) => <span key={x.id + x.inherited}>{i > 0 && ", "}{catalog.byId.has(x.id) ? <Link to={entityPath(x.id)}>{x.role}</Link> : x.role}{x.inherited && <span className="muted small"> (inherited)</span>}</span>)
+                  const roles = (xs: { role: string; id: string; inherited: boolean; moved?: boolean }[]) => xs.length
+                    ? xs.map((x, i) => <span key={x.id + x.inherited}>{i > 0 && ", "}{catalog.byId.has(x.id) ? <Link to={entityPath(x.id)}>{x.role}</Link> : x.role}{x.moved ? <span className="muted small"> (now {x.inherited ? "inherited, was its own" : "its own, was inherited"}: no change in what it can do)</span> : x.inherited && <span className="muted small"> (inherited)</span>}</span>)
                     : <span className="muted">—</span>;
                   return (
                     <tr key={c.capability}>

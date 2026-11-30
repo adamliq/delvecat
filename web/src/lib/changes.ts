@@ -158,7 +158,7 @@ export function changesByType(c: { added: string[]; modified: string[]; removed:
 export interface CapabilityChange {
   capability: string;
   /** Roles given it, and roles it was taken from (directly, or inherited from a role). */
-  granted: { role: string; id: string; inherited: boolean }[];
+  granted: { role: string; id: string; inherited: boolean; moved?: boolean }[];
   revoked: { role: string; id: string; inherited: boolean }[];
   /** The capability itself was defined (authorize.conf) or removed. */
   defined?: "added" | "removed";
@@ -180,7 +180,19 @@ export function capabilityChanges(c: { added: string[]; modified: string[]; remo
       for (const x of items?.removed ?? []) of(String(x)).revoked.push({ role: who.name, id, inherited });
     }
   }
+  // Taken from a role's own list and inherited instead (or the other way): it can still do
+  // it. One entry, marked as moved, not a grant and a removal.
+  for (const x of m.values()) {
+    x.revoked = x.revoked.filter((r) => {
+      const g = x.granted.find((g) => g.id === r.id && g.inherited !== r.inherited);
+      if (g) g.moved = true;
+      return !g;
+    });
+  }
   for (const id of c.added) { const x = nameOf(id); if (x.type === "capability") of(x.name).defined = "added"; }
   for (const r of c.removed) if (r.type === "capability") of(r.name).defined = "removed";
-  return [...m.values()].sort((a, b) => a.capability.localeCompare(b.capability));
+  // Real changes first: a capability only moved between own and inherited is no change in
+  // what the role can do.
+  const real = (x: CapabilityChange) => x.defined || x.revoked.length || x.granted.some((g) => !g.moved);
+  return [...m.values()].sort((a, b) => Number(!real(a)) - Number(!real(b)) || a.capability.localeCompare(b.capability));
 }
