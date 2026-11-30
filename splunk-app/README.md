@@ -405,6 +405,68 @@ keep mistakes apart, they do not stop a forwarder set up to pretend, so let only
 stacks meant to send forward to the main stack's indexers (forwarder certificates or
 tokens on the receiving port).
 
+## Without the web interface (heavy forwarders)
+
+Every build is a search command, so an instance whose web interface is off or out
+of reach (a heavy forwarder, say) is built from its command line; its catalog is then
+seen on a main stack, sent there through an index (above) or as a file.
+
+1. **Install** the app and restart:
+
+   ```
+   /opt/splunk/bin/splunk install app /tmp/delvecat-<version>.tgz -auth admin:<password>
+   /opt/splunk/bin/splunk restart
+   ```
+
+2. **Build** once, to check (the one-row result says how many objects, which parts
+   ran and any problems):
+
+   ```
+   /opt/splunk/bin/splunk search '| delvecatbuild instance=hf01 instancename="Heavy Forwarder 01"' -app delvecat -auth admin:<password>
+   ```
+
+   `instance` is the short id in every object's id (letters, digits, `-`, `_`; this
+   Splunk's server name when left out): keep it the same on every build, or the next
+   one lists everything as removed and added again. `instancename` is the name shown
+   (the id when left out) and can change at any time. Without `parts=` every part
+   runs, the inputs among them (`inputs`, `otherInputs`, `modularInputs`, `outputs`),
+   as on the Build page; field discovery only with `fields=true`. A heavy forwarder
+   usually forwards its own logs rather than keeping them, so the searched parts find
+   little there: `usage=false` skips the usage searches.
+
+3. **Send** the catalog to the main stack through the exchange index (create it on
+   the main stack's indexers, and on this instance so `collect` knows it; its events
+   are forwarded like any other data, so the forwarder's outputs must carry that
+   index):
+
+   ```
+   /opt/splunk/bin/splunk search '| delvecatbuild instance=hf01 instancename="Heavy Forwarder 01" send=true | collect index=delvecat_exchange' -app delvecat -auth admin:<password>
+   ```
+
+   On the main stack: Build, *Export and import*, *Import*, *From an index*; with
+   *Refresh stacks imported from index* its builds then take newer copies of hf01.
+
+4. **Schedule** it: turn on the app's scheduled build in
+   `$SPLUNK_HOME/etc/apps/delvecat/local/savedsearches.conf`, then restart:
+
+   ```
+   [Licoryx Delvecat - scheduled build]
+   search = | delvecatbuild instance=hf01 instancename="Heavy Forwarder 01" send=true | collect index=delvecat_exchange
+   enableSched = 1
+   disabled = 0
+   cron_schedule = 17 2 * * *
+   ```
+
+Without installing the app on it, the instance can also be read from any machine
+that reaches its management port, with the command line of `ingestion/` and a token
+of an account there; the file is then imported on the main stack (Build, *Export
+and import*, *Import*, from a file):
+
+```
+export DELVECAT_SPLUNK_TOKEN=<token>
+uv run delvecat-ingest build --url https://hf01:8089 --instance hf01 --instance-name "Heavy Forwarder 01" --out hf01.json
+```
+
 ## Publish a catalog
 
 ```sh
