@@ -1261,3 +1261,5 @@ a mark { color: var(--text); }
 .size-panel-trend { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
 .size-find { position: relative; }
 .size-found { min-width: 300px; max-height: 320px; overflow-y: auto; }
+/* Inside a tile, a "smaller" group: many parts too small to draw, in a light neutral. */
+.size-rect.size-other-inner { fill: var(--size-none); stroke: var(--surface); stroke-width: 2; }

@@ -333,7 +333,10 @@ const TileView = memo(function TileView({ t, measure, total, selected, by, dim, 
       onMouseMove={move} onMouseLeave={() => onHover(undefined, 0, 0)}>
       <rect x={x + 1} y={y + 1} width={Math.max(0, w - 2)} height={Math.max(0, h - 2)} rx={4} className={`size-rect ${nested ? "size-none" : tone(n, by)}`} />
       {inner.map((c) => (
-        <rect key={c.node.id} x={c.x + 1} y={c.y + 1} width={Math.max(0, c.w - 2)} height={Math.max(0, c.h - 2)} rx={3} className={`size-rect size-inner ${tone(c.node, by)} ${q && !dim && !lowerName(n).includes(q) && !lowerName(c.node).includes(q) ? "dim" : ""}`} />
+        <rect key={c.node.id} x={c.x + 1} y={c.y + 1} width={Math.max(0, c.w - 2)} height={Math.max(0, c.h - 2)} rx={3} className={`size-rect size-inner ${c.node.kind === "other" ? "size-other-inner" : tone(c.node, by)} ${q && !dim && !lowerName(n).includes(q) && !lowerName(c.node).includes(q) ? "dim" : ""}`} />
+      ))}
+      {inner.filter((c) => c.node.kind === "other" && c.w > 90 && c.h > 34).map((c) => (
+        <text key={`${c.node.id}-t`} x={c.x + 7} y={c.y + 16} className="size-value size-ink-none">{c.node.name}</text>
       ))}
       {label && <text x={x + 7} y={y + 14} className={`size-label ${nested ? "size-ink-none" : ink(tone(n, by))}`}>{name}</text>}
       {label && value && !nested && <text x={x + 7} y={y + 29} className={`size-value ${ink(tone(n, by))}`}>{n.estimated ? "≈ " : ""}{valueText(n.value, measure)}</text>}
