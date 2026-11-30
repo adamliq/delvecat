@@ -216,7 +216,7 @@ def test_the_repository_location_is_kept(tmp_path):
     facts = out.instance_facts["properties"]["deploymentServer"]
     assert facts == {
         "repositoryLocation": "$SPLUNK_HOME/etc/deployment-apps",
-        "repositoryLocationDefault": True,
+        "repositoryLocationChanged": False,
         "appsFolderRead": str(tmp_path),
     }
 
@@ -235,10 +235,20 @@ def test_the_repository_location_is_kept(tmp_path):
             return super().get(path, params)
 
     facts = ds.extract(Global(), "ds", tmp_path).instance_facts["properties"]["deploymentServer"]
-    assert (facts["repositoryLocation"], facts["repositoryLocationDefault"]) == (
-        "/data/apps",
-        False,
-    )
+    assert (facts["repositoryLocation"], facts["repositoryLocationChanged"]) == ("/data/apps", True)
+    # Splunk's own default, as its serverclass.conf sets it: not a change.
+
+    class Default(NoRest):
+        def get(self, path, params=None):
+            if path.endswith("/configs/conf-serverclass"):
+                loc = "$SPLUNK_HOME/etc/deployment-apps"
+                return {
+                    "entry": [{"name": "global", "content": {"repositoryLocation": loc}, "acl": {}}]
+                }
+            return super().get(path, params)
+
+    facts = ds.extract(Default(), "ds", tmp_path).instance_facts["properties"]["deploymentServer"]
+    assert facts["repositoryLocationChanged"] is False
     # Not a Deployment Server: nothing recorded.
     assert "deploymentServer" not in (
         ds.extract(NoRest(), "sh").instance_facts.get("properties") or {}

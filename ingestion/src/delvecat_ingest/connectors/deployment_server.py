@@ -255,6 +255,9 @@ def _stanza_kind(stanza: str) -> tuple[str, bool] | None:
     return None
 
 
+DEFAULT_REPOSITORY = "$SPLUNK_HOME/etc/deployment-apps"
+
+
 def repository_location(transport: Any) -> str | None:
     """Where this Deployment Server keeps its deployment apps, as serverclass.conf's
     ``[global] repositoryLocation`` says (None when not set: the default folder)."""
@@ -273,12 +276,13 @@ def extract_repository(ctx: Ctx, out: ExtractResult, apps_dir: Path | None = Non
     instance (``deploymentServer``)."""
     if not any(e["type"] in ("serverClass", "deploymentApp") for e in out.entities):
         return 0  # not a Deployment Server
-    configured = repository_location(ctx.transport)
+    location = repository_location(ctx.transport) or DEFAULT_REPOSITORY
     out.instance_facts.setdefault("properties", {})["deploymentServer"] = {
         k: v
         for k, v in {
-            "repositoryLocation": configured or "$SPLUNK_HOME/etc/deployment-apps",
-            "repositoryLocationDefault": configured is None,
+            "repositoryLocation": location,
+            # Splunk's own serverclass.conf sets the default: changed only when it differs.
+            "repositoryLocationChanged": location.rstrip("/\\") != DEFAULT_REPOSITORY,
             "appsFolderRead": str(apps_dir) if apps_dir is not None else None,
         }.items()
         if v is not None
@@ -294,7 +298,7 @@ def local_apps_dir(transport: Any) -> Path | None:
     if not home:
         return None
     repo = repository_location(transport)
-    path = Path(str(repo or "$SPLUNK_HOME/etc/deployment-apps").replace("$SPLUNK_HOME", home))
+    path = Path(str(repo or DEFAULT_REPOSITORY).replace("$SPLUNK_HOME", home))
     return path if path.is_dir() else None
 
 
