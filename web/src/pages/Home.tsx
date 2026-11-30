@@ -164,7 +164,7 @@ export function Home() {
               {i.roles?.length ? <p className="small">Roles: {i.roles.join(", ")}</p> : null}
               <HecSummary hec={(i.properties as Record<string, unknown> | undefined)?.httpEventCollector} />
               {i.properties && Object.keys(i.properties).length > 0 && (
-                <details>
+                <details className="card-details">
                   <summary>Details</summary>
                   <PropValue value={i.properties} />
                 </details>

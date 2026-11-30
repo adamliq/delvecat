@@ -159,6 +159,12 @@ summary { cursor: pointer; color: var(--accent); }
 .mini-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .facts.nested { grid-template-columns: max-content 1fr; gap: 2px 12px; }
 .facts dd, .facts dt { min-width: 0; }
+/* In a narrow card (an instance's details): each label above its value, nested ones
+   indented, so long values (paths, GUIDs) get the card's whole width. */
+.card-details .facts, .card-details .facts.nested { grid-template-columns: 1fr; gap: 0; }
+.card-details .facts dt { font-size: 0.85em; }
+.card-details .facts dd { margin: 0 0 6px; }
+.card-details .facts.nested { margin-top: 2px; padding-left: 10px; border-left: 2px solid var(--border); }
 
 /* Phase 2: navigation, facets, tabs, annotations */
 .nav { display: flex; gap: 14px; }
