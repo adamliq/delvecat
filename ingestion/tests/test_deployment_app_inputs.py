@@ -209,3 +209,37 @@ def test_repository_location_is_followed(tmp_path, monkeypatch):
 
     monkeypatch.setenv("SPLUNK_HOME", str(tmp_path))
     assert ds.local_apps_dir(Conf()) == repo
+
+
+def test_the_repository_location_is_kept(tmp_path):
+    _, _, b, out = build(tmp_path)
+    facts = out.instance_facts["properties"]["deploymentServer"]
+    assert facts == {
+        "repositoryLocation": "$SPLUNK_HOME/etc/deployment-apps",
+        "repositoryLocationDefault": True,
+        "appsFolderRead": str(tmp_path),
+    }
+
+    class Global(NoRest):
+        def get(self, path, params=None):
+            if path.endswith("/configs/conf-serverclass"):
+                return {
+                    "entry": [
+                        {
+                            "name": "global",
+                            "content": {"repositoryLocation": "/data/apps"},
+                            "acl": {},
+                        }
+                    ]
+                }
+            return super().get(path, params)
+
+    facts = ds.extract(Global(), "ds", tmp_path).instance_facts["properties"]["deploymentServer"]
+    assert (facts["repositoryLocation"], facts["repositoryLocationDefault"]) == (
+        "/data/apps",
+        False,
+    )
+    # Not a Deployment Server: nothing recorded.
+    assert "deploymentServer" not in (
+        ds.extract(NoRest(), "sh").instance_facts.get("properties") or {}
+    )

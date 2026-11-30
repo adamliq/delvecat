@@ -255,6 +255,37 @@ def _stanza_kind(stanza: str) -> tuple[str, bool] | None:
     return None
 
 
+def repository_location(transport: Any) -> str | None:
+    """Where this Deployment Server keeps its deployment apps, as serverclass.conf's
+    ``[global] repositoryLocation`` says (None when not set: the default folder)."""
+    try:
+        for e in iter_entries(transport, f"{NS_SYSTEM}/configs/conf-serverclass"):
+            if e["name"] == "global":
+                return content(e).get("repositoryLocation") or None
+    except (EndpointNotFound, EndpointForbidden):
+        pass
+    return None
+
+
+def extract_repository(ctx: Ctx, out: ExtractResult, apps_dir: Path | None = None) -> int:
+    """The Deployment Server's repository location (serverclass.conf ``[global]``, else
+    Splunk's default) and the folder this build read its deployment apps from, on the
+    instance (``deploymentServer``)."""
+    if not any(e["type"] in ("serverClass", "deploymentApp") for e in out.entities):
+        return 0  # not a Deployment Server
+    configured = repository_location(ctx.transport)
+    out.instance_facts.setdefault("properties", {})["deploymentServer"] = {
+        k: v
+        for k, v in {
+            "repositoryLocation": configured or "$SPLUNK_HOME/etc/deployment-apps",
+            "repositoryLocationDefault": configured is None,
+            "appsFolderRead": str(apps_dir) if apps_dir is not None else None,
+        }.items()
+        if v is not None
+    }
+    return 1
+
+
 def local_apps_dir(transport: Any) -> Path | None:
     """The deployment apps folder of the Splunk this build runs in: serverclass.conf's
     ``repositoryLocation``, else ``$SPLUNK_HOME/etc/deployment-apps``. None when there is
@@ -262,13 +293,7 @@ def local_apps_dir(transport: Any) -> Path | None:
     home = os.environ.get("SPLUNK_HOME")
     if not home:
         return None
-    repo = None
-    try:
-        for e in iter_entries(transport, f"{NS_SYSTEM}/configs/conf-serverclass"):
-            if e["name"] == "global":
-                repo = content(e).get("repositoryLocation") or None
-    except (EndpointNotFound, EndpointForbidden):
-        pass
+    repo = repository_location(transport)
     path = Path(str(repo or "$SPLUNK_HOME/etc/deployment-apps").replace("$SPLUNK_HOME", home))
     return path if path.is_dir() else None
 
@@ -491,6 +516,7 @@ def extract(
             return extract_app_inputs(c, o, apps_dir)
 
         extractors["appInputs"] = app_inputs
+    extractors["repository"] = lambda c, o: extract_repository(c, o, apps_dir)
     extractors["clientConfig"] = extract_client_config  # last: it marks the apps' origin
     run_extractors(ctx, extractors, "deploymentServer", out)
     _mark_use(ctx, out)
