@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
@@ -36,7 +37,8 @@ export function DeploymentPage() {
       <h1>Deployment topology</h1>
       <p className="muted small">Proof of concept. Each deployment server, top tier first: its server classes, the apps they deploy, the clients that get them and where those apps send data. Select a box for details.</p>
       <div className="chips topo-summary">
-        <span className="chip">{plural(servers.length, "deployment server")}</span>
+        <span className="chip">{plural(all((s) => s.nodes.length), "deployment server")}</span>
+        {servers.some((s) => s.nodes.length > 1) && <span className="chip">{plural(servers.filter((s) => s.nodes.length > 1).length, "cluster")}</span>}
         <span className="chip">{plural(all((s) => s.classes.length), "server class", "server classes")}</span>
         <span className="chip">{plural(apps, "app")}</span>
         <span className="chip">{plural(all((s) => s.clients.length), "client")}</span>
@@ -46,33 +48,52 @@ export function DeploymentPage() {
       </div>
       <div className={selected ? "topo-layout with-panel" : "topo-layout"}>
         <div className="topo-servers">
-          {servers.map((s) => <ServerBand key={s.id} s={s} selected={selected?.id} select={select} />)}
+          {servers.map((s) => (
+            <ServerBand key={s.id} s={s} selected={selected?.id} select={select}
+              open={servers.length === 1 || params.get("open") === s.id || (!!selected && s.nodes.some((n) => n.id === selected.instance))}
+              toggle={(on) => { const next = new URLSearchParams(params); if (on) next.set("open", s.id); else if (next.get("open") === s.id) next.delete("open"); setParams(next, { replace: true }); }} />
+          ))}
         </div>
-        {selected && <SidePanel catalog={catalog} e={selected} close={() => select(null)} />}
+        {selected && (
+          <SidePanel catalog={catalog} e={selected} close={() => select(null)}
+            cluster={servers.find((s) => s.nodes.length > 1 && s.nodes.some((n) => n.id === selected.instance))} />
+        )}
       </div>
     </div>
   );
 }
 
-function ServerBand({ s, selected, select }: { s: TopoServer; selected?: string; select: (id: string) => void }) {
+/** Server classes shown before "Show all". */
+const CLASS_ROWS = 12;
+
+function ServerBand({ s, selected, select, open, toggle }: { s: TopoServer; selected?: string; select: (id: string) => void; open: boolean; toggle: (on: boolean) => void }) {
+  const [all, setAll] = useState(false);
+  const failed = s.failedInstalls;
+  const shown = all ? s.classes : s.classes.slice(0, CLASS_ROWS);
   return (
-    <section className="topo-band">
-      <header className="topo-band-head">
+    <details className="topo-band" open={open} onToggle={(ev) => { const on = (ev.currentTarget as HTMLDetailsElement).open; if (on !== open) toggle(on); }}>
+      <summary className="topo-band-head">
         <h2>{s.name}</h2>
         <span className="muted">
           {s.tier !== undefined ? `Tier ${s.tier}` : "Deployment server"}
+          {s.nodes.length > 1 && <> · {s.nodes.length} nodes</>}
+          {" · "}{plural(s.classes.length, "server class", "server classes")}
           {s.upstream && <> · takes apps from {s.upstream.id ? <Link to={searchPath({ instance: s.upstream.id })}>{s.upstream.name}</Link> : s.upstream.name}{s.relaysApps === false ? " (installs them, passes none on)" : ""}</>}
           {s.downstream.length > 0 && <> · passes apps to {s.downstream.map((d, i) => <span key={d.name}>{i ? ", " : ""}{d.id ? <Link to={searchPath({ instance: d.id })}>{d.name}</Link> : d.name}</span>)}</>}
           {" · "}{plural(s.clients.length, "client")}
           {s.silent.length > 0 && <span className="status-label status-warning"> · {s.silent.length} not phoning home</span>}
+          {failed > 0 && <span className="status-label status-critical"> · {plural(failed, "failed install")}</span>}
         </span>
-      </header>
+      </summary>
+      {s.nodes.length > 1 && (
+        <p className="small muted">Nodes serving the same server classes and apps: {s.nodes.map((n, i) => <span key={n.id}>{i ? ", " : ""}<Link to={searchPath({ instance: n.id })}>{n.name}</Link></span>)}. Their clients are counted together.</p>
+      )}
       <div className="topo-grid">
         <div className="topo-col-head">Server classes</div>
         <div className="topo-col-head">Deployment apps</div>
         <div className="topo-col-head">Clients</div>
         <div className="topo-col-head">Sends to</div>
-        {s.classes.map((c) => {
+        {shown.map((c) => {
           const outputs = [...new Map(c.apps.flatMap((a) => a.outputs).map((o) => [o.id, o])).values()];
           return (
             <div key={c.cls.id} className="topo-row">
@@ -108,12 +129,17 @@ function ServerBand({ s, selected, select }: { s: TopoServer; selected?: string;
           );
         })}
       </div>
+      {s.classes.length > CLASS_ROWS && (
+        <button type="button" className="link-btn topo-more" onClick={() => setAll(!all)}>
+          {all ? `Show the first ${CLASS_ROWS}` : `Show all ${s.classes.length} server classes`}
+        </button>
+      )}
       {s.unserved.length > 0 && (
         <p className="small muted topo-unserved">
           Apps no server class deploys: {s.unserved.map((a, i) => <span key={a.id}>{i ? ", " : ""}<button type="button" className="link-btn" onClick={() => select(a.id)}>{a.displayName ?? a.name}</button></span>)}
         </p>
       )}
-    </section>
+    </details>
   );
 }
 
@@ -146,10 +172,14 @@ function filterSummary(cls: Entity): string {
   return parts.filter(Boolean).join(" · ") || "no filter";
 }
 
-function SidePanel({ catalog, e, close }: { catalog: Catalog; e: Entity; close: () => void }) {
-  const related = (edge: string, dir: "from" | "to", type?: string) =>
-    (dir === "from" ? catalog.edgesFrom(e.id).map((x) => x.type === edge && catalog.byId.get(x.to)) : catalog.edgesTo(e.id).map((x) => x.type === edge && catalog.byId.get(x.from)))
-      .filter((x): x is Entity => !!x && (!type || x.type === type));
+function SidePanel({ catalog, e, close, cluster }: { catalog: Catalog; e: Entity; close: () => void; cluster?: TopoServer }) {
+  const related = (edge: string, dir: "from" | "to", type?: string) => [
+    ...new Map(
+      (dir === "from" ? catalog.edgesFrom(e.id).map((x) => x.type === edge && catalog.byId.get(x.to)) : catalog.edgesTo(e.id).map((x) => x.type === edge && catalog.byId.get(x.from)))
+        .filter((x): x is Entity => !!x && (!type || x.type === type))
+        .map((x) => [x.id, x]),
+    ).values(),
+  ];
   const list = (title: string, items: Entity[], detail?: (x: Entity) => string | undefined) =>
     items.length ? (
       <div className="topo-panel-list">
@@ -167,6 +197,9 @@ function SidePanel({ catalog, e, close }: { catalog: Catalog; e: Entity; close: 
       </div>
       <h2>{e.displayName ?? e.name}</h2>
       <p><Link to={entityPath(e.id)}>Open its page</Link></p>
+      {cluster && (
+        <p className="small muted">The copy on {cluster.nodes.find((n) => n.id === e.instance)?.name ?? e.instance}, one of the {cluster.nodes.length} cluster nodes; the topology counts all of them.</p>
+      )}
       {e.health?.checks?.length ? <ul className="small">{e.health.checks.map((c, i) => <li key={i} className={`status-label status-${c.status}`}>{c.message}</li>)}</ul> : null}
       {e.type === "serverClass" && <>{list("Apps", related("deploys", "from", "deploymentApp"))}{list("Clients", related("memberOf", "to", "deploymentClient"))}</>}
       {e.type === "deploymentApp" && <>

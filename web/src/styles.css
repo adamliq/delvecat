@@ -915,7 +915,12 @@ main.content:focus { outline: none; }
 .topo-layout { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
 .topo-layout.with-panel { grid-template-columns: minmax(0, 1fr) 340px; }
 .topo-band { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; background: var(--surface, transparent); }
-.topo-band-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 10px; }
+.topo-band-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; cursor: pointer; list-style: none; }
+.topo-band-head::-webkit-details-marker { display: none; }
+.topo-band-head::before { content: "▸"; color: var(--muted); }
+.topo-band[open] > .topo-band-head { margin-bottom: 10px; }
+.topo-band[open] > .topo-band-head::before { content: "▾"; }
+.topo-more { margin-top: 8px; }
 .topo-band-head h2 { margin: 0; font-size: 1.15em; }
 .topo-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 14px; }
 .topo-row { display: contents; }
