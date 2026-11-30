@@ -3,30 +3,42 @@ import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
 import type { FlowIndex } from "../lib/dataFlow";
 import {
-  FULL_STEPS, MEASURES, findNode, fullStep, partsOf, mbText, sizeTree, squarify, topWithOther, valueText,
+  FULL_STEPS, MEASURES, findNode, fullStep, partsOf, mbText, sizeTree, squarify, stackedSeries, summarize, topWithOther, valueText,
   type Measure, type SizeNode, type Tile,
 } from "../lib/dataSize";
 import { entityPath } from "../lib/routes";
+import { Sparkline } from "./Sparkline";
+import { CapBars, StackedTrend } from "./SizeCharts";
 
 const HEAD = 18; // the header strip of a tile holding smaller tiles
 
 const pct = (v: number) => (v > 0 && v < 0.001 ? "under 0.1%" : `${v >= 0.995 ? Math.round(v * 100).toLocaleString() : (v * 100).toFixed(v < 0.1 ? 1 : 0)}%`);
 const days = (d: number) => (d >= 730 ? `${(d / 365).toFixed(1)} years` : d >= 1.5 ? `${Math.round(d).toLocaleString()} days` : `${Math.max(1, Math.round(d * 24))} hours`);
+const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 
-/** Tile fill and ink by how full its index is; a stack or "other" is neutral. */
-const tone = (n: SizeNode) => {
+export type ColourBy = "cap" | "read";
+
+/** Tile fill and ink: by how full its index is, or by whether anyone reads it; a stack or
+ * "other" is neutral. */
+const tone = (n: SizeNode, by: ColourBy) => {
   if (n.kind === "other") return "size-other";
-  const s = n.kind === "index" || n.kind === "sourcetype" ? fullStep(n.index) : undefined;
+  if (n.kind !== "index" && n.kind !== "sourcetype") return "size-none";
+  if (by === "read") return n.index?.internal ? "size-none" : n.unread ? "size-unread" : "size-read";
+  const s = fullStep(n.index);
   return s === undefined ? "size-none" : `size-${s}`;
 };
+const ink = (cls: string) => cls.replace("size-", "size-ink-");
 
-/** How big the data is: a treemap of stacks, indexes and sourcetypes, by one measure. */
-export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeasure }: {
+/** How big the data is: a treemap of stacks, indexes and sourcetypes, by one measure, with
+ * totals, the trend of events a day, the indexes nearest their cap and those the cap cuts short. */
+export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeasure, internal, setInternal }: {
   catalog: Catalog; flows: FlowIndex[];
   focus?: string; setFocus: (id: string | undefined) => void;
   measure: Measure; setMeasure: (m: Measure) => void;
+  internal: boolean; setInternal: (on: boolean) => void;
 }) {
-  const [internal, setInternal] = useState(false);
+  const [colourBy, setColourBy] = useState<ColourBy>("cap");
+  const [mark, setMark] = useState("");
   const [selected, setSelected] = useState<string | undefined>();
   const [hover, setHover] = useState<{ n: SizeNode; x: number; y: number } | undefined>();
   const wrap = useRef<HTMLDivElement>(null);
@@ -38,9 +50,20 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const H = W < 600 ? 380 : 540;
+  const view = useRef<HTMLDivElement>(null);
+  const [VW, setVW] = useState(1200);
+  useEffect(() => {
+    const el = view.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setVW(Math.floor(e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const H = W < 600 ? 380 : 500;
 
   const root = useMemo(() => sizeTree(catalog, measure, { internal, flows }), [catalog, measure, internal, flows]);
+  // Totals count every index, also those with nothing by this measure.
+  const whole = useMemo(() => sizeTree(catalog, "disk", { internal, flows, keepEmpty: true }), [catalog, internal, flows]);
   const path = (focus && findNode(root, focus)) || [root];
   const here = path[path.length - 1];
   const kids = partsOf(here);
@@ -48,25 +71,67 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
   const sel = (selected && findNode(root, selected)?.at(-1)) || here;
   const about = MEASURES.find((m) => m.id === measure)!;
   const anyEstimate = kids.some((k) => k.kind === "sourcetype");
+  const scope = (here.kind === "root" ? whole : findNode(whole, here.id)?.at(-1)) ?? here;
+  const sum = useMemo(() => summarize(scope), [scope]);
+  const trend = useMemo(() => stackedSeries(kids, 5), [kids]);
+  const capRank = useMemo(() => {
+    const ix: SizeNode[] = [];
+    const walk = (n: SizeNode) => { if (n.kind === "index") ix.push(n); else n.children?.forEach(walk); };
+    walk(scope);
+    return ix.filter((n) => n.index?.full !== undefined && n.index.full > 0).sort((a, b) => b.index!.full! - a.index!.full!).slice(0, 10);
+  }, [scope]);
+  const q = mark.trim().toLowerCase();
+  const matches = (n: SizeNode): boolean => !q || n.name.toLowerCase().includes(q) || (n.children ?? []).some(matches);
   const zoom = (n: SizeNode) => {
     setSelected(n.id);
     if (n.children?.length) { setFocus(n.id); setHover(undefined); }
   };
+  const goTo = (id: string) => {
+    const p = findNode(root, id);
+    if (!p) return;
+    const n = p[p.length - 1];
+    if (n.children?.length) zoom(n);
+    else { const parent = p[p.length - 2]; if (parent && parent.id !== here.id) setFocus(parent.id === "root" ? undefined : parent.id); setSelected(n.id); }
+  };
 
   return (
-    <div className="size-view">
+    <div className="size-view" ref={view}>
+      <div className="size-stats" role="list" aria-label="Totals">
+        <Stat label="On disk" value={mbText(sum.diskMB)} note={`${sum.indexes.toLocaleString()} ${sum.indexes === 1 ? "index" : "indexes"}`} />
+        <Stat label="Licence a day" value={sum.licenceMBPerDay ? mbText(sum.licenceMBPerDay) : "not counted"} />
+        <Stat label="Events a day" value={compact.format(sum.perDay)} />
+        <Stat label="Nearly full" value={sum.nearlyFull.length.toLocaleString()} note="90% or more of the size cap" warn={sum.nearlyFull.length > 0}
+          action={sum.nearlyFull.length ? () => { setColourBy("cap"); goTo(sum.nearlyFull[0].id); } : undefined} />
+        <Stat label="Held, nobody reads" value={mbText(sum.unreadMB)} note={`${sum.unread.length.toLocaleString()} ${sum.unread.length === 1 ? "index" : "indexes"}`} warn={sum.unreadMB > 0}
+          action={sum.unread.length ? () => setColourBy("read") : undefined} />
+      </div>
+
       <div className="topo-toolbar size-toolbar">
-        <div className="seg" role="group" aria-label="Measure">
+        <div className="seg" role="group" aria-label="Size by">
           {MEASURES.map((m) => (
             <button key={m.id} type="button" aria-pressed={measure === m.id} className={measure === m.id ? "active" : ""} onClick={() => setMeasure(m.id)} title={m.about}>{m.label}</button>
           ))}
         </div>
+        <div className="seg" role="group" aria-label="Colour by">
+          <button type="button" aria-pressed={colourBy === "cap"} className={colourBy === "cap" ? "active" : ""} onClick={() => setColourBy("cap")}>Cap used</button>
+          <button type="button" aria-pressed={colourBy === "read"} className={colourBy === "read" ? "active" : ""} onClick={() => setColourBy("read")}>Read or not</button>
+        </div>
+        <input type="search" className="size-mark" placeholder="Highlight…" value={mark} onChange={(e) => setMark(e.target.value)} aria-label="Highlight parts whose name contains" />
         <label className="small"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Include internal indexes</label>
-        <span className="size-legend small" aria-label="Colour: how full the index is against its size cap">
-          <span className="muted">Share of size cap used:</span>
-          {FULL_STEPS.map((s, i) => <span key={s} className="bloom-legend-item"><span className={`size-swatch size-${i}`} aria-hidden="true" />{s}</span>)}
-          <span className="bloom-legend-item"><span className="size-swatch size-none" aria-hidden="true" />no cap or not an index</span>
-        </span>
+      </div>
+      <div className="size-legend small" aria-label={colourBy === "cap" ? "Colour: share of the size cap used" : "Colour: whether anyone reads the index"}>
+        {colourBy === "cap" ? (
+          <>
+            <span className="muted">Share of size cap used:</span>
+            {FULL_STEPS.map((s, i) => <span key={s} className="bloom-legend-item"><span className={`size-swatch size-${i}`} aria-hidden="true" />{s}</span>)}
+          </>
+        ) : (
+          <>
+            <span className="bloom-legend-item"><span className="size-swatch size-read" aria-hidden="true" />read by a search, dashboard or other</span>
+            <span className="bloom-legend-item"><span className="size-swatch size-unread" aria-hidden="true" />nobody reads it</span>
+          </>
+        )}
+        <span className="bloom-legend-item"><span className="size-swatch size-none" aria-hidden="true" />{colourBy === "cap" ? "no cap, or a stack" : "internal, or a stack"}</span>
       </div>
       <p className="muted small">{about.about} {anyEstimate && measure !== "daily" ? "A sourcetype's part of an index is estimated from its share of the index's events." : ""}</p>
       <nav aria-label="Where you are" className="size-crumbs">
@@ -88,13 +153,15 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
           <div ref={wrap} className="size-map" onMouseLeave={() => setHover(undefined)}>
             <svg className="size-svg" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${here.name}: ${kids.length} parts by ${about.label.toLowerCase()}`}>
               {tiles.map((t) => <TileView key={t.node.id} t={t} measure={measure} total={here.value} selected={sel.id === t.node.id}
+                by={colourBy} dim={!!q && !matches(t.node)} q={q}
                 onPick={zoom} onHover={(n, x, y) => setHover(n ? { n, x, y } : undefined)} />)}
             </svg>
             {hover && (
-              <div className="size-tip" role="presentation" style={{ left: Math.min(hover.x + 12, W - 230), top: Math.min(hover.y + 12, H - 70) }}>
+              <div className="size-tip" role="presentation" style={{ left: Math.min(hover.x + 12, W - 230), top: Math.min(hover.y + 12, H - 80) }}>
                 <strong>{hover.n.name}</strong>
                 <div>{hover.n.estimated ? "about " : ""}{valueText(hover.n.value, measure)} · {pct(hover.n.value / (here.value || 1))}</div>
                 {hover.n.index?.full !== undefined && hover.n.kind === "index" && <div className="muted">{pct(hover.n.index.full)} of its size cap</div>}
+                {hover.n.kind === "index" && hover.n.unread && <div className="muted">nobody reads it</div>}
               </div>
             )}
           </div>
@@ -102,10 +169,54 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
         </div>
       )}
 
+      <div className="size-charts">
+        {trend && (
+          <section className="size-card size-card-wide" aria-labelledby="size-trend-h">
+            <h2 id="size-trend-h">Events a day: {here.name}</h2>
+            <p className="muted small">The largest parts here by their events, stacked. Hover a day for its numbers; the last day is still filling.</p>
+            <StackedTrend data={trend} width={VW - 32} onPick={goTo} />
+          </section>
+        )}
+        {capRank.length > 0 && (
+          <section className="size-card" aria-labelledby="size-cap-h">
+            <h2 id="size-cap-h">Closest to their size cap</h2>
+            <p className="muted small">When an index reaches its cap (maxTotalDataSizeMB), its oldest data is frozen, whatever its retention. The line marks 90%.</p>
+            <CapBars nodes={capRank} onPick={(n) => goTo(n.id)} selected={sel.id} />
+          </section>
+        )}
+        <section className="size-card" aria-labelledby="size-short-h">
+          <h2 id="size-short-h">Retention cut short by the cap</h2>
+          {sum.cutShort.length ? (
+            <>
+              <p className="muted small">Nearly full, and holding less than their retention: data is frozen by size before its time.</p>
+              <ul className="size-short">
+                {sum.cutShort.slice(0, 10).map((c) => (
+                  <li key={c.node.id}>
+                    <button type="button" className="link-btn" onClick={() => goTo(c.node.id)}>{c.node.name}</button>
+                    <span className="small"> holds {days(c.heldDays)} of {days(c.retentionDays)}</span>
+                    <span className="size-short-bar" aria-hidden="true"><span style={{ width: `${Math.min(100, (c.heldDays / c.retentionDays) * 100)}%` }} /></span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : <p className="muted small">None here: no nearly full index holds less than its retention.</p>}
+          {sum.unread.length > 0 && (
+            <>
+              <h3 className="small">Held, nobody reads</h3>
+              <ul className="size-short">
+                {[...sum.unread].sort((a, b) => (b.index!.diskMB ?? 0) - (a.index!.diskMB ?? 0)).slice(0, 5).map((n) => (
+                  <li key={n.id}><button type="button" className="link-btn" onClick={() => { setColourBy("read"); goTo(n.id); }}>{n.name}</button> <span className="small muted">{mbText(n.index!.diskMB ?? 0)}</span></li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      </div>
+
       {kids.length > 0 && (
         <table className="data-table size-table">
           <caption className="small muted">{here.name}, largest first</caption>
-          <thead><tr><th scope="col">Name</th><th scope="col">{about.label}</th><th scope="col">Share</th><th scope="col">Size cap used</th></tr></thead>
+          <thead><tr><th scope="col">Name</th><th scope="col">{about.label}</th><th scope="col">Share</th><th scope="col">Size cap used</th><th scope="col">Read</th><th scope="col">Events a day, by day</th></tr></thead>
           <tbody>
             {kids.map((k) => (
               <tr key={k.id}>
@@ -113,6 +224,8 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
                 <td className="num">{k.estimated ? "≈ " : ""}{valueText(k.value, measure)}</td>
                 <td className="num">{pct(k.value / (here.value || 1))}</td>
                 <td>{k.kind === "index" && k.index?.full !== undefined ? <span className="size-full"><span className="meter"><span className="meter-fill" style={{ width: `${Math.min(100, k.index.full * 100)}%` }} /></span>{pct(k.index.full)}</span> : <span className="muted">—</span>}</td>
+                <td>{k.kind === "index" ? (k.index?.internal ? <span className="muted">internal</span> : k.unread ? "nobody" : "yes") : <span className="muted">—</span>}</td>
+                <td>{k.series ? <Sparkline series={k.series} width={120} height={26} label={`${k.name}, events a day`} /> : <span className="muted">—</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -122,8 +235,17 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
   );
 }
 
-function TileView({ t, measure, total, selected, onPick, onHover }: {
-  t: Tile; measure: Measure; total: number; selected: boolean;
+function Stat({ label, value, note, warn, action }: { label: string; value: string; note?: string; warn?: boolean; action?: () => void }) {
+  const body = (<><span className="size-stat-label">{label}</span><span className="size-stat-value">{value}</span>{note && <span className="size-stat-note">{note}</span>}</>);
+  return (
+    <div role="listitem" className={`size-stat ${warn ? "warn" : ""}`}>
+      {action ? <button type="button" className="size-stat-btn" onClick={action}>{body}</button> : body}
+    </div>
+  );
+}
+
+function TileView({ t, measure, total, selected, by, dim, q, onPick, onHover }: {
+  t: Tile; measure: Measure; total: number; selected: boolean; by: ColourBy; dim: boolean; q: string;
   onPick: (n: SizeNode) => void; onHover: (n: SizeNode | undefined, x: number, y: number) => void;
 }) {
   const { node: n, x, y, w, h } = t;
@@ -132,21 +254,21 @@ function TileView({ t, measure, total, selected, onPick, onHover }: {
   const label = w > 46 && h > 16;
   const value = w > 70 && h > (nested ? 0 : 34);
   const name = n.name.length * 6.6 > w - 10 ? `${n.name.slice(0, Math.max(1, Math.floor((w - 16) / 6.6)))}…` : n.name;
-  const desc = `${n.name}: ${n.estimated ? "about " : ""}${valueText(n.value, measure)}, ${pct(n.value / (total || 1))}${n.kind === "index" && n.index?.full !== undefined ? `, ${pct(n.index.full)} of its size cap` : ""}${n.children?.length ? ". Open to see its parts" : ""}`;
+  const desc = `${n.name}: ${n.estimated ? "about " : ""}${valueText(n.value, measure)}, ${pct(n.value / (total || 1))}${n.kind === "index" && n.index?.full !== undefined ? `, ${pct(n.index.full)} of its size cap` : ""}${n.kind === "index" && n.unread ? ", nobody reads it" : ""}${n.children?.length ? ". Open to see its parts" : ""}`;
   const move = (e: React.MouseEvent) => {
     const r = (e.currentTarget as SVGGElement).ownerSVGElement!.getBoundingClientRect();
     onHover(n, e.clientX - r.left, e.clientY - r.top);
   };
   return (
-    <g className={`size-tile ${selected ? "selected" : ""}`} role="button" tabIndex={0} aria-label={desc}
+    <g className={`size-tile ${selected ? "selected" : ""} ${dim ? "dim" : ""}`} role="button" tabIndex={0} aria-label={desc}
       onClick={() => onPick(n)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(n); } }}
       onMouseMove={move} onMouseLeave={() => onHover(undefined, 0, 0)}>
-      <rect x={x + 1} y={y + 1} width={Math.max(0, w - 2)} height={Math.max(0, h - 2)} rx={4} className={`size-rect ${nested ? "size-none" : tone(n)}`} />
+      <rect x={x + 1} y={y + 1} width={Math.max(0, w - 2)} height={Math.max(0, h - 2)} rx={4} className={`size-rect ${nested ? "size-none" : tone(n, by)}`} />
       {inner.map((c) => (
-        <rect key={c.node.id} x={c.x + 1} y={c.y + 1} width={Math.max(0, c.w - 2)} height={Math.max(0, c.h - 2)} rx={3} className={`size-rect size-inner ${tone(c.node)}`} />
+        <rect key={c.node.id} x={c.x + 1} y={c.y + 1} width={Math.max(0, c.w - 2)} height={Math.max(0, c.h - 2)} rx={3} className={`size-rect size-inner ${tone(c.node, by)} ${q && !dim && !n.name.toLowerCase().includes(q) && !c.node.name.toLowerCase().includes(q) ? "dim" : ""}`} />
       ))}
-      {label && <text x={x + 7} y={y + 14} className={`size-label ${nested ? "size-ink-none" : tone(n).replace("size-", "size-ink-")}`}>{name}</text>}
-      {label && value && !nested && <text x={x + 7} y={y + 29} className={`size-value ${tone(n).replace("size-", "size-ink-")}`}>{n.estimated ? "≈ " : ""}{valueText(n.value, measure)}</text>}
+      {label && <text x={x + 7} y={y + 14} className={`size-label ${nested ? "size-ink-none" : ink(tone(n, by))}`}>{name}</text>}
+      {label && value && !nested && <text x={x + 7} y={y + 29} className={`size-value ${ink(tone(n, by))}`}>{n.estimated ? "≈ " : ""}{valueText(n.value, measure)}</text>}
       {selected && <rect x={x + 2.5} y={y + 2.5} width={Math.max(0, w - 5)} height={Math.max(0, h - 5)} rx={3} className="size-focus" />}
     </g>
   );
@@ -179,6 +301,10 @@ function Panel({ n, measure, total, zoom }: { n: SizeNode; measure: Measure; tot
           {f.stored !== undefined && <div><dt>Events stored</dt><dd>{f.stored.toLocaleString()}</dd></div>}
         </dl>
       )}
+      {n.series && (
+        <div className="size-panel-trend"><span className="small muted">Events a day</span> <Sparkline series={n.series} width={150} height={32} label={`${n.name}, events a day`} /></div>
+      )}
+      {n.kind === "index" && n.unread && <p className="small"><span className="badge badge-warn">nobody reads it</span> no search, dashboard, data model or other reader was found.</p>}
       {n.children?.length ? (
         <>
           <p className="small muted">Largest parts</p>
