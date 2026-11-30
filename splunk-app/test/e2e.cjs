@@ -316,8 +316,10 @@ const sections = {
     await sleep(1500);
     const trend = await pub.page.locator('.health-trend svg').count();
     check('Health page draws the trend over builds', trend === 1, `catalog ${p?.generation}`);
+    // The thresholds are folded under "Thresholds".
+    await pub.page.click('details.health-thresholds > summary').catch(() => {});
     const t = await mainText(pub.page);
-    check('Health page lists every area with findings and the thresholds used', /Thresholds: stale after/.test(t) && /Findings by check/.test(t), t.slice(0, 120));
+    check('Health page lists every area with findings and the thresholds used', /Thresholds stale after/.test(t) && /Findings by check/.test(t), t.slice(0, 120));
     await pub.page.locator('.remedy summary').first().click(); // its contents are built when opened
     await sleep(300);
     const link = await pub.page.locator('.remedy a:has-text("Open in Splunk search")').first().getAttribute('href').catch(() => null);
@@ -736,7 +738,7 @@ const sections = {
   async cancel() {
     const a = await session('admin');
     await a.page.goto(app('#/build'));
-    await a.page.waitForSelector('fieldset.parts');
+    await a.page.waitForSelector('fieldset.parts', { state: 'attached' });
     await sleep(1500);
     await a.page.fill('input.input-seconds', '300');
     await a.page.click('button:has-text("Build now")');
