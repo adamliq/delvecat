@@ -120,10 +120,48 @@ def extract_auth_tokens(ctx: Ctx, out: ExtractResult) -> int:
 _AUTH_SPECIAL = {"authentication", "auth-tokens", "cacheTiming", "splunk_auth", "secrets"}
 
 
+def _is_saml(name: str, c: dict[str, Any]) -> bool:
+    return (
+        name not in _AUTH_SPECIAL
+        and not name.startswith(_MAP_PREFIXES)
+        and ("idpSSOUrl" in c or ("entityId" in c and "host" not in c))
+    )
+
+
+# Stanzas mapping groups, users or attributes: not strategies.
+_MAP_PREFIXES = ("roleMap_", "userToRoleMap_", "authenticationResponseAttrMap_")
+
+# Identity providers told by their sign-in address (the address itself is not kept).
+_IDP_VENDORS = (
+    ("okta.com", "Okta"),
+    ("oktapreview.com", "Okta"),
+    ("microsoftonline.com", "Microsoft Entra ID"),
+    ("windows.net", "Microsoft Entra ID"),
+    ("/adfs/", "AD FS"),
+    ("pingidentity.com", "Ping Identity"),
+    ("pingone.", "Ping Identity"),
+    ("onelogin.com", "OneLogin"),
+    ("duosecurity.com", "Duo"),
+    ("auth0.com", "Auth0"),
+    ("google.com", "Google"),
+    ("jumpcloud.com", "JumpCloud"),
+    ("cyberark", "CyberArk"),
+)
+
+
+def _idp_vendor(*urls: Any) -> str | None:
+    for url in urls:
+        u = str(url or "").lower()
+        for needle, vendor in _IDP_VENDORS:
+            if needle in u:
+                return vendor
+    return None
+
+
 def _is_ldap(name: str, c: dict[str, Any]) -> bool:
     return (
         name not in _AUTH_SPECIAL
-        and not name.startswith("roleMap_")
+        and not name.startswith(_MAP_PREFIXES)
         and "host" in c
         and any(k in c for k in ("userBaseDN", "groupBaseDN", "userNameAttribute"))
     )
@@ -164,9 +202,12 @@ def _auth_conf(ctx: Ctx) -> dict[str, dict[str, Any]]:
 
 
 def _strategies(ctx: Ctx, out: ExtractResult, conf: dict[str, dict[str, Any]]) -> list[str]:
-    """How people log in, and each LDAP strategy as an object. Read from authentication.conf,
-    so the LDAP server need not answer. Kept: port, TLS, how users and groups are looked
-    up, limits. Never kept: the server's name, bind DN, bind password, base DNs, filters."""
+    """How people log in, and each LDAP strategy and SAML configuration as an object. Read
+    from authentication.conf, so the LDAP server need not answer. LDAP: kept are port, TLS,
+    how users and groups are looked up, limits; never the server's name, bind DN, bind
+    password, base DNs, filters. SAML: kept are the bindings, signing, name ID format,
+    which attributes give roles and names, the identity provider's vendor; never its
+    addresses, certificates, key passwords or script arguments."""
     main = conf.get("authentication") or {}
     active = split_list(main.get("authSettings"))
     info: dict[str, Any] = {}
@@ -211,6 +252,52 @@ def _strategies(ctx: Ctx, out: ExtractResult, conf: dict[str, dict[str, Any]]) -
                 "rangeRetrieval": as_bool(c.get("enableRangeRetrieval", False)),
             },
         )
+    for name, c in conf.items():
+        if not _is_saml(name, c):
+            continue
+        names.append(name)
+        attrs = (
+            conf.get(f"authenticationResponseAttrMap_{name}")
+            or conf.get("authenticationResponseAttrMap_SAML")
+            or {}
+        )
+        add_global(
+            ctx,
+            out,
+            "authStrategy",
+            name,
+            disabled=as_bool(c.get("disabled", False)),
+            properties={
+                "provider": "SAML",
+                "active": name in active and str(info.get("type", "")).upper() == "SAML",
+                "order": active.index(name) + 1 if name in active else None,
+                # Who signs people in, told by its address; the address is not kept.
+                "identityProvider": _idp_vendor(c.get("idpSSOUrl"), c.get("issuerId")),
+                "ssoBinding": c.get("ssoBinding") or None,
+                "sloBinding": c.get("sloBinding") or None,
+                "singleLogout": bool(c.get("idpSLOUrl")) or None,
+                "signAuthnRequest": as_bool(c["signAuthnRequest"])
+                if "signAuthnRequest" in c
+                else None,
+                "signedAssertion": as_bool(c["signedAssertion"])
+                if "signedAssertion" in c
+                else None,
+                "signatureAlgorithm": c.get("signatureAlgorithm") or None,
+                "nameIdFormat": c.get("nameIdFormat") or None,
+                "attributeQuery": bool(c.get("idpAttributeQueryUrl")) or None,
+                "scriptedLookup": bool(c.get("scriptPath")) or None,
+                "defaultRoleIfMissing": c.get("defaultRoleIfMissing") or None,
+                "excludedAutoMappedRoles": split_list(c.get("excludedAutoMappedRoles")) or None,
+                "lockRoleToFullDN": as_bool(c["lockRoleToFullDN"])
+                if "lockRoleToFullDN" in c
+                else None,
+                "assertionTimeSkewSecs": _int(c.get("assertionTimeSkew")),
+                # Which assertion attributes give the roles, real name and address.
+                "roleAttribute": _attribute(attrs.get("role")),
+                "realNameAttribute": _attribute(attrs.get("realName")),
+                "mailAttribute": _attribute(attrs.get("mail")),
+            },
+        )
     if names:  # kept on the instance too, for older readers of the catalog
         info["ldapStrategies"] = [
             {
@@ -219,6 +306,7 @@ def _strategies(ctx: Ctx, out: ExtractResult, conf: dict[str, dict[str, Any]]) -
                 "disabled": as_bool(conf[n].get("disabled", False)),
             }
             for n in names
+            if _is_ldap(n, conf[n])
         ]
     if info:
         out.instance_facts.setdefault("properties", {})["authentication"] = {
@@ -245,13 +333,21 @@ def _role_maps(conf: dict[str, dict[str, Any]]) -> dict[tuple[str, str | None, s
 
 
 def extract_auth_groups(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
-    """LDAP strategies, and identity-provider groups mapped to Splunk roles (SAML and LDAP):
+    """LDAP strategies and SAML configuration, and identity-provider groups mapped to Splunk
+    roles (SAML and LDAP), each linked to the strategy or SAML configuration it comes from:
     whoever is in the group gets the roles. The mapping comes from authentication.conf
     (``roleMap_<strategy>``), so it is complete even when the LDAP server does not answer;
     Splunk's group lists add each group's type and how many members it has (counted, never
     listed: they are people's DNs) and show mapped groups the directory does not have."""
     conf = _auth_conf(ctx)
     strategies = set(_strategies(ctx, out, conf))
+    # The SAML configuration its groups belong to: the active one, else the only one.
+    saml_names = [n for n in strategies if _is_saml(n, conf.get(n) or {})]
+    active = split_list((conf.get("authentication") or {}).get("authSettings"))
+    saml = next(
+        (n for n in active if n in saml_names), saml_names[0] if len(saml_names) == 1 else None
+    )
+    strategies -= set(saml_names)
     mapped = _role_maps(conf)
     seen: dict[tuple[str, str | None, str], dict[str, Any]] = {}
     unreachable: list[str] = []
@@ -304,6 +400,8 @@ def extract_auth_groups(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
             out.edges.append(
                 edge(fqn(ctx.instance, "authStrategy", strategy), ent["id"], "contains")
             )
+        elif provider == "SAML" and saml:
+            out.edges.append(edge(fqn(ctx.instance, "authStrategy", saml), ent["id"], "contains"))
         n += 1
     if unreachable:
         return n, (

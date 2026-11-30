@@ -13,7 +13,7 @@ export const PRODUCT_LABELS: Record<Product, string> = {
 
 const SPECIAL: Partial<Record<EntityType, string>> = {
   authGroup: "Identity Group",
-  authStrategy: "LDAP Strategy",
+  authStrategy: "Authentication Strategy",
   authToken: "Authentication Token",
   scheduledView: "Scheduled View",
   federatedProvider: "Federated Provider",

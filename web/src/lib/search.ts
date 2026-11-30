@@ -8,6 +8,19 @@ import { lookupColumns } from "./lookups";
 /** Field names an object holds: a lookup's or collection's, or a data model's. */
 const columnsOf = (e: Entity): string[] => (e.type === "dataModel" ? dataModelColumns(e) : lookupColumns(e));
 
+/** How an LDAP strategy, SAML configuration, identity group or user signs people in:
+ * "LDAP", "SAML", "Splunk" (local accounts) or "Scripted". */
+export function authMethodOf(e: Entity): string | undefined {
+  const p = (e.properties ?? {}) as { provider?: string; authType?: string };
+  const raw = e.type === "authStrategy" || e.type === "authGroup" ? p.provider ?? (e.type === "authStrategy" ? "LDAP" : undefined) : e.type === "user" ? p.authType : undefined;
+  if (!raw) return undefined;
+  const v = String(raw).toLowerCase();
+  if (v === "ldap") return "LDAP";
+  if (v === "saml") return "SAML";
+  if (v === "scripted") return "Scripted";
+  return v === "splunk" ? "Splunk" : String(raw);
+}
+
 /** Facets offered on the search page; each maps an entity to zero or more values. */
 export const FACETS = {
   type: (e: Entity) => [e.type],
@@ -42,6 +55,10 @@ export const FACETS = {
   microsoftAddOn: (e: Entity) => {
     const a = (e.properties as { microsoft?: { addOn?: string | null } } | undefined)?.microsoft?.addOn;
     return a ? [a] : [];
+  },
+  authMethod: (e: Entity) => {
+    const m = authMethodOf(e);
+    return m ? [m] : [];
   },
   usage: (e: Entity) => (e.usage?.unused ? [e.usage.builtin ? "unused (built-in)" : "unused"] : []),
   missing: (e: Entity) => e.annotations?.missingProperties ?? [],

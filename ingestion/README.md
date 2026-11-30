@@ -104,10 +104,19 @@ Each LDAP strategy is an `authStrategy` object, read from `authentication.conf`
 port, SSL and certificate checking, nested and dynamic groups, the attributes
 used for users and groups, whether filters are set, and limits. Never kept: the
 server's name, bind DN, bind password, base DNs and the filters themselves.
+The SAML configuration is an `authStrategy` too (`provider: SAML`): whether it
+is in use, SSO and SLO bindings, request and assertion signing, the signature
+algorithm, name ID format, attribute query and scripted lookups (whether set),
+the default role, which assertion attributes give roles, real names and
+addresses, and the identity provider's vendor (Okta, Microsoft Entra ID, AD
+FS...), told by its sign-in address. Never kept: the identity provider's
+addresses, certificates, key passwords and script arguments.
 
 SAML and LDAP groups mapped to Splunk roles are `authGroup` objects with
 `memberOf` edges to those roles, so a group reaches what its roles reach, and a
-`contains` edge from their LDAP strategy. The mapping comes from the
+`contains` edge from their LDAP strategy or SAML configuration. The search page's
+*Authentication method* filter (LDAP, SAML, Splunk, Scripted) covers strategies,
+groups and users. The mapping comes from the
 `roleMap_<strategy>` stanzas, so it is complete even when the LDAP server is
 down (the part is then marked partial). When the server answers, Splunk's group
 list adds each group's type, how many members it has (never who they are) and

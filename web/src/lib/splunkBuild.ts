@@ -34,7 +34,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "apps", label: "Apps" },
       { id: "users", label: "Users" },
       { id: "roles", label: "Roles" },
-      { id: "authGroups", label: "LDAP strategies, and SAML and LDAP group mappings" },
+      { id: "authGroups", label: "LDAP strategies, SAML configuration, and their group mappings to roles" },
       { id: "capabilities", label: "Capabilities (what roles may do)", needs: "roles" },
       { id: "authTokens", label: "Authentication tokens (never their values)" },
     ],

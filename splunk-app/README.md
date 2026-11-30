@@ -103,9 +103,11 @@ one. The same from a search:
   address is searchable, and the SQL console has "Who alert emails go to".
   `redact=internal` keeps only the domains (`*@corp.example`).
 - **Modular inputs and identity groups**: *Modular inputs (add-ons)* lists the
-  inputs add-ons define, feeding their indexes; *SAML and LDAP group mappings*
-  lists the identity groups that grant roles (member counts only), and the
-  instance card's details say how people log in.
+  inputs add-ons define, feeding their indexes; *LDAP strategies, SAML configuration, and their group mappings to roles*
+  lists the LDAP strategies and SAML configuration (never server or identity
+  provider addresses, bind credentials or certificates) and the identity groups
+  that grant roles (member counts only), linked strategy → group → role; Search
+  filters them by *Authentication method*.
 - **Forwarding outputs**: where this Splunk sends data (indexer groups, indexer
   discovery, syslog, HTTP, Ingest Actions destinations), linked to the transforms
   and HEC tokens that use them; never passwords, keys or tokens. SQL: "Where data
