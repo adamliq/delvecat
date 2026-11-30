@@ -4,14 +4,17 @@
  * neighbours, open a bundle ("+214 hosts") for its members, drag to arrange (and pin),
  * pan and zoom. Large fan-outs arrive as bundles so the graph stays readable.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationLinkDatum, type SimulationNodeDatum } from "d3-force";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
-import { bloom, flowNeighbours, stageOf, startable, startObject, weightOf, type Stage } from "../lib/flowGraph";
+import { bloom, flowNeighbours, stageOf, startable, startObject, weightOf, weightText, type Stage } from "../lib/flowGraph";
 import { typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
+import { propLabel } from "../lib/propertyFormat";
+import { PropContext, PropValue } from "./PropValue";
+import { Sparkline } from "./Sparkline";
 
 interface Node extends SimulationNodeDatum {
   id: string;
@@ -31,7 +34,6 @@ const STAGE_LABEL: Record<Stage, string> = { collect: "Collected", route: "Route
 const OPEN_AT_ONCE = 25;
 const STAGE_X: Record<Stage, number> = { collect: 0.15, route: 0.38, store: 0.58, use: 0.85 };
 const MAX_NODES = 400;
-const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 function radius(n: Node, maxW: number): number {
@@ -334,7 +336,7 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
                   onPointerDown={(e) => onDown(e, n.id)} onDoubleClick={(e) => { e.stopPropagation(); expand(n.id); }}
                   onPointerEnter={() => setHover(n.id)} onPointerLeave={() => setHover(undefined)}
                   onFocus={() => setHover(n.id)} onBlur={() => setHover(undefined)} onKeyDown={(e) => onKey(e, n)}>
-                  <title>{`${name}${n.weight ? ` · ${compact.format(n.weight)} a day` : ""}`}</title>
+                  <title>{`${name}${n.entity && weightText(n.entity) ? ` · ${weightText(n.entity)}` : ""}`}</title>
                   <Shape n={n} r={r} />
                   {n.bundle && <text className="bloom-bundle-count" textAnchor="middle" dy="4">{n.bundle.members.length > 99 ? "99+" : n.bundle.members.length}</text>}
                   {!n.bundle && !n.expanded && <circle className="bloom-more" cx={r * 0.8} cy={-r * 0.8} r={3} />}
@@ -349,7 +351,7 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
             <>
               <span className="type-badge">{sel.bundle ? "Bundle" : typeLabel(sel.entity!.type)}</span>
               <h3>{sel.bundle ? sel.label : sel.entity!.displayName ?? sel.entity!.name}</h3>
-              <p className="small muted">{STAGE_LABEL[sel.stage]}{sel.weight ? ` · ${compact.format(sel.weight)} events a day` : ""}{sel.entity?.instance ? ` · ${sel.entity.instance}` : ""}</p>
+              <p className="small muted">{STAGE_LABEL[sel.stage]}{sel.entity && weightText(sel.entity) ? ` · ${weightText(sel.entity)}` : ""}{sel.entity?.instance ? ` · ${sel.entity.instance}` : ""}</p>
               <div className="bloom-actions">
                 <button type="button" className="btn btn-small btn-primary" onClick={() => expand(sel.id)} disabled={!!sel.expanded && !sel.bundle}>
                   {sel.bundle ? `Open ${Math.min(OPEN_AT_ONCE, sel.bundle.members.length)}` : sel.expanded ? "Expanded" : "Expand"}
@@ -360,6 +362,7 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
               </div>
               {sel.entity && <p className="small"><Link to={entityPath(sel.entity.id)}>Open its page</Link></p>}
               {sel.entity && <Neighbours catalog={catalog} id={sel.entity.id} />}
+              {sel.entity && <NodeProperties key={sel.entity.id} catalog={catalog} entity={sel.entity} />}
               {sel.bundle && <p className="small muted">The largest first: {sel.bundle.members.slice(0, 5).map((m) => m.displayName ?? m.name).join(", ")}{sel.bundle.members.length > 5 ? "…" : ""}</p>}
             </>
           ) : <p className="muted small">Select an object in the graph.</p>}
@@ -367,6 +370,54 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
         </aside>
       </div>
     </div>
+  );
+}
+
+/** An object or a list of objects: shown under its name, the panel's whole width. */
+const nested = (v: unknown) => typeof v === "object" && v !== null && (!Array.isArray(v) || v.some((x) => typeof x === "object" && x !== null));
+
+/** The selected object's properties, formatted as on its own page (units, dates, links to
+ * objects it names), with what was measured about it. Long lists stay folded. */
+function NodeProperties({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
+  const props = { ...((entity.properties ?? {}) as Record<string, unknown>) };
+  const observed = props.observed as Record<string, unknown> | undefined;
+  delete props.observed;
+  const series = observed?.dailyEvents as { start: string; counts: number[] } | undefined;
+  const facts: [string, ReactNode][] = [
+    ["Instance", catalog.bundle.instances.find((i) => i.id === entity.instance)?.name ?? entity.instance],
+    ...(entity.app ? [["App", entity.app] as [string, ReactNode]] : []),
+    ...(entity.owner ? [["Owner", entity.owner] as [string, ReactNode]] : []),
+    ...(entity.disabled ? [["Enabled", "No"] as [string, ReactNode]] : []),
+    ...(entity.health?.status && entity.health.status !== "ok"
+      ? [["Health", <span key="h" className={`status-label status-${entity.health.status}`}>{entity.health.checks?.map((c) => c.message).join("; ") || entity.health.status}</span>] as [string, ReactNode]]
+      : []),
+    ...(entity.description ? [["Description", entity.description] as [string, ReactNode]] : []),
+  ];
+  const entries = Object.entries(props).filter(([, v]) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length));
+  const measured = Object.entries(observed ?? {}).filter(([k]) => k !== "dailyEvents");
+  return (
+    <PropContext.Provider value={{ catalog, entity }}>
+      <dl className="bloom-facts">
+        {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+      </dl>
+      {series && <Sparkline series={series} width={240} height={34} label={`Daily events for ${entity.name}`} />}
+      {entries.length > 0 && (
+        <details className="bloom-props" open={entries.length <= 12}>
+          <summary className="small">Properties <span className="muted">({entries.length})</span></summary>
+          <dl className="bloom-facts">
+            {entries.map(([k, v]) => <div key={k} className={nested(v) ? "wide" : undefined}><dt title={k}>{propLabel(k)}</dt><dd><PropValue value={v} name={k} /></dd></div>)}
+          </dl>
+        </details>
+      )}
+      {measured.length > 0 && (
+        <details className="bloom-props" open={measured.length <= 6}>
+          <summary className="small">Observed <span className="muted">({measured.length})</span></summary>
+          <dl className="bloom-facts">
+            {measured.map(([k, v]) => <div key={k} className={nested(v) ? "wide" : undefined}><dt title={k}>{propLabel(k)}</dt><dd><PropValue value={v} name={k} /></dd></div>)}
+          </dl>
+        </details>
+      )}
+    </PropContext.Provider>
   );
 }
 

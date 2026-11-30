@@ -1103,7 +1103,7 @@ a mark { color: var(--text); }
 .health-top-main .tiles { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
 
 /* Data flow: the bloom graph. */
-.bloom-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
+.bloom-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
 @media (max-width: 900px) { .bloom-body { grid-template-columns: 1fr; } }
 .bloom-svg { width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); touch-action: none; cursor: grab; user-select: none; }
 .bloom-svg:active { cursor: grabbing; }
@@ -1136,3 +1136,20 @@ a mark { color: var(--text); }
 .bloom-matches button:hover, .bloom-matches button:focus-visible { background: var(--accent-soft); }
 .bloom-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .bloom-legend-item { display: inline-flex; gap: 4px; align-items: center; font-size: 0.85rem; }
+.bloom-panel { max-height: 78vh; overflow-y: auto; }
+.bloom-facts { margin: 6px 0; display: grid; gap: 4px; font-size: 0.85rem; }
+.bloom-facts > div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 8px; }
+.bloom-facts dt { color: var(--muted); overflow-wrap: anywhere; }
+.bloom-facts dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
+.bloom-facts dd pre, .bloom-facts dd code { white-space: pre-wrap; word-break: break-word; }
+.bloom-props { margin: 8px 0; border-top: 1px solid var(--border); padding-top: 6px; }
+.bloom-props > summary { cursor: pointer; font-weight: 600; }
+.bloom-facts > div.wide { grid-template-columns: 1fr; gap: 2px; }
+.bloom-facts > div.wide > dd { padding-left: 8px; border-left: 2px solid var(--border); }
+/* Values nested inside a value: name above, value below, in the narrow panel. */
+.bloom-facts dd dl, .bloom-facts dd .facts { display: grid; grid-template-columns: minmax(6em, auto) minmax(0, 1fr); gap: 2px 8px; margin: 2px 0; }
+.bloom-facts dd .fact-pair { display: contents; }
+.bloom-facts dd table { width: 100%; font-size: 0.78rem; table-layout: auto; }
+.bloom-facts dd table th, .bloom-facts dd table td { padding: 2px 4px; overflow-wrap: anywhere; }
+/* A table inside a nested value takes the whole width, on the line under its name. */
+.bloom-facts dd dl > dd:has(table), .bloom-facts dd dl > .fact-pair > dd:has(table) { grid-column: 1 / -1; }

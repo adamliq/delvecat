@@ -92,6 +92,19 @@ export function bloom(catalog: Catalog, id: string, max = 12) {
   return { single, bundles };
 }
 
+/** How much passes through it a day, in words: events for indexes and sourcetypes, data
+ * received for a forwarder. */
+export function weightText(e: Entity): string | undefined {
+  const w = weightOf(e);
+  if (!w) return undefined;
+  const o = ((e.properties as Record<string, unknown> | undefined)?.observed ?? {}) as Record<string, unknown>;
+  if (typeof o.kbReceived24h === "number" && !o.dailyEvents && typeof o.eventCount !== "number") {
+    const kb = o.kbReceived24h;
+    return `${kb >= 1048576 ? `${(kb / 1048576).toFixed(1)} GB` : kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB`} received a day`;
+  }
+  return `${new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(w)} events a day`;
+}
+
 /** A good first object: the index with the most events a day (else any data flow object). */
 export function startObject(catalog: Catalog): Entity | undefined {
   const ix = catalog.ofType("index").filter((e) => !e.name.startsWith("_"));
