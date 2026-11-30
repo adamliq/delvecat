@@ -1,3 +1,4 @@
+import { onTabKeys } from "../lib/tabKeys";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
@@ -64,9 +65,9 @@ export function DeploymentPage() {
         {all((s) => s.unserved.length) > 0 && <span className="chip">{plural(all((s) => s.unserved.length), "app")} no class deploys</span>}
       </div>
       <TierDiagram servers={servers} open={(s) => { const next = new URLSearchParams(params); next.set("view", "bands"); next.set("open", s.id); setParams(next, { replace: true }); }} />
-      <div className="tabs topo-tabs" role="tablist">
+      <div className="tabs topo-tabs" role="tablist" aria-label="Views" onKeyDown={onTabKeys}>
         {VIEWS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? "tab active" : "tab"}
+          <button key={id} type="button" role="tab" aria-selected={view === id} tabIndex={view === id ? 0 : -1} className={view === id ? "tab active" : "tab"}
             onClick={() => { const next = new URLSearchParams(params); next.set("view", id); setParams(next, { replace: true }); }}>{label}</button>
         ))}
       </div>

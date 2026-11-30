@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { Entity, EntityType, Product } from "../generated/catalog";
 import { Link } from "react-router-dom";
@@ -154,6 +154,7 @@ export function SearchPage() {
   const FACET_NAMES = search.facetNames;
   const [params, setParams] = useSearchParams();
   const [limit, setLimit] = useState(PAGE);
+  const mobileFilters = useRef<HTMLDetailsElement>(null);
   const q = params.get("q") ?? "";
   const sort = (params.get("sort") as Sort) || "relevance";
   const filters: Filters = useMemo(() => {
@@ -206,9 +207,21 @@ export function SearchPage() {
   return (
     <div className="search-layout">
       <aside className="search-sidebar">
-        <details className="facets-mobile">
+        <details className="facets-mobile" ref={mobileFilters}>
           <summary>Filters{activeCount ? ` (${activeCount})` : ""}</summary>
           {facetPanel}
+          {/* The results are under this tall panel: close it and go to them. */}
+          <div className="facets-mobile-done">
+            <button type="button" className="btn btn-primary" onClick={() => {
+              if (mobileFilters.current) mobileFilters.current.open = false;
+              const h1 = document.querySelector<HTMLElement>("main h1");
+              h1?.setAttribute("tabindex", "-1");
+              h1?.scrollIntoView({ block: "start" });
+              h1?.focus({ preventScroll: true });
+            }}>
+              Show {results.length.toLocaleString()} result{results.length === 1 ? "" : "s"}
+            </button>
+          </div>
         </details>
         <div className="facets-desktop">{facetPanel}</div>
       </aside>

@@ -175,7 +175,11 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
       // Still waiting for typing to pause: suggest for what is typed now, from the top.
       if (typed !== q.trim()) { flush(); setSel(e.key === "ArrowDown" ? 0 : -1); return; }
       setSel((s) => (e.key === "ArrowDown" ? Math.min(s + 1, all) : Math.max(s - 1, -1)));
-    } else if (e.key === "Escape") { setFocus(false); input.current?.blur(); }
+    } else if (e.key === "Escape") {
+      // First Escape closes the suggestions, a second clears the box: focus stays here.
+      e.preventDefault();
+      if (open) { setFocus(false); setSel(-1); } else setQ("");
+    }
   };
   return (
     <form className="search-box" role="search" onSubmit={(e) => {
@@ -187,7 +191,7 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
         type="search"
         placeholder="Search the catalog  ( / )"
         value={q}
-        onChange={(e) => { setQ(e.target.value); setSel(-1); }}
+        onChange={(e) => { setQ(e.target.value); setSel(-1); setFocus(true); }}
         onFocus={() => { clearTimeout(blurTimer.current); setFocus(true); }}
         onBlur={() => { blurTimer.current = setTimeout(() => setFocus(false), 150); }}
         onKeyDown={onKey}

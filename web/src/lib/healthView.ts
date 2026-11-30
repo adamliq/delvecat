@@ -306,6 +306,7 @@ export interface Filters {
   text?: string;
   onlyNew?: boolean;
   showHandled?: boolean;
+
 }
 
 /** Whether the bundle can tell new findings from old: it has an earlier build to compare with
@@ -350,11 +351,13 @@ export const ownerOf = (e: Entity): string => {
   return e.owner ?? (typeof p.user === "string" ? p.user : "") ?? "";
 };
 
-export function filterItems(all: Item[], f: Filters): Item[] {
+/** `keep`: findings acknowledged during this visit ("entity\u0000check"), which stay in the
+ * list showing what was done, with an Undo, until the filters change. */
+export function filterItems(all: Item[], f: Filters, keep?: Set<string>): Item[] {
   const text = f.text?.trim().toLowerCase();
   return all.filter(
     (x) =>
-      (f.showHandled || !x.handled) &&
+      (f.showHandled || !x.handled || !!keep?.has(`${x.entity.id}\u0000${x.check}`)) &&
       (!f.status || x.status === f.status) &&
       (!f.section || x.section === f.section) &&
       (!f.check || x.check === f.check) &&
@@ -404,7 +407,8 @@ export function checkCounts(list: Item[]): CheckCount[] {
     c[x.status] += 1;
     by.set(x.check, c);
   }
-  return [...by.values()].sort((a, b) => b.critical + b.warning - (a.critical + a.warning) || b.critical - a.critical || checkTitle(a.check).localeCompare(checkTitle(b.check)));
+  // Checks with critical findings first, then by how many findings.
+  return [...by.values()].sort((a, b) => b.critical - a.critical || b.critical + b.warning - (a.critical + a.warning) || checkTitle(a.check).localeCompare(checkTitle(b.check)));
 }
 
 export interface GroupRow {

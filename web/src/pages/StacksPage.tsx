@@ -116,6 +116,7 @@ export function StacksPage() {
 
       <section>
         <h2>By type</h2>
+        <div className="table-wrap">
         <table className="mini-table">
           <thead>
             <tr><th>Type</th>{STATES.map((s) => <th key={s} className="num">{label[s]}</th>)}</tr>
@@ -129,6 +130,7 @@ export function StacksPage() {
             ))}
           </tbody>
         </table>
+        </div>
         <p className="muted small">
           Not compared: built by a version without fingerprints (before 0.51.0), or by one whose fingerprints follow
           other rules (build both stacks with the same version). Lookup files&apos; rows and KV Store

@@ -209,7 +209,7 @@ a.chip:hover { text-decoration: none; border-color: var(--accent); }
 .glossary-item dd { margin: 2px 0 0; }
 
 @media (max-width: 800px) {
-  .search-layout { grid-template-columns: 1fr; gap: 12px; }
+  .search-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .search-sidebar { position: static; max-height: none; overflow: visible; }
   .facets-desktop { display: none; }
   .facets-mobile { display: block; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
@@ -1056,3 +1056,48 @@ main.content:focus { outline: none; }
   .health-findings td { border: 0; padding: 3px 0; overflow-wrap: anywhere; }
   .health-findings td[data-label="Owner"]::before, .health-findings td[data-label="Daily events"]::before, .health-findings td[data-label="Per day"]::before { content: attr(data-label) ": "; color: var(--muted); font-size: 0.85rem; }
 }
+
+/* A page heading takes focus on arriving (for keyboards and screen readers): no ring then. */
+main h1[tabindex="-1"]:focus { outline: none; }
+main h1[tabindex="-1"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+/* Object page tabs on phones: on two lines rather than scrolled out of sight. */
+@media (max-width: 600px) { .tabs { flex-wrap: wrap; overflow-x: visible; } }
+.facets-mobile-done { position: sticky; bottom: 0; padding: 10px 0; background: var(--bg); border-top: 1px solid var(--border); }
+.facets-mobile-done .btn { width: 100%; }
+
+/* Links inside text and table cells are underlined: colour alone does not set them apart
+   (in dark mode their blue is close to the text). Buttons, chips, tabs and nodes styled as
+   controls keep their own look. */
+main :is(p, dt, dd, td, li, .tile-label, .muted, .small) a:not(.btn):not(.chip):not(.tile):not(.tab):not(.lineage-node):not(.entity-name) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+}
+main :is(p, dt, dd, td, li, .tile-label, .muted, .small) a:not(.btn):hover { text-decoration-color: currentColor; }
+.results-count:focus { outline: none; }
+.results-count:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+
+/* Blue text on the light blue of badges, active toggles and tabs: a darker blue reaches
+   4.5:1 (the accent alone was 4.48:1). Dark mode's lighter accent already passes. */
+:root { --accent-strong: #1d4ed8; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --accent-strong: var(--accent); } }
+:root[data-theme="dark"] { --accent-strong: var(--accent); }
+.badge, .badge-new, .seg button.active { color: var(--accent-strong); }
+/* A highlighted word inside a link keeps the text colour on its yellow. */
+a mark { color: var(--text); }
+/* "Only in A" on Compare's bar: a deeper blue, so its white figures read (4.4:1 before). */
+.seg-onlyA, .seg-chip-onlyA > span[aria-hidden] { background: #1f66c2; }
+
+/* Health findings: set column widths, so opening "How to fix" does not move the columns. */
+@media (min-width: 701px) {
+  .health-findings { table-layout: fixed; width: 100%; }
+  .health-findings th:nth-child(1) { width: 20%; }
+  .health-findings th:nth-child(2) { width: 9%; }
+  .health-findings th:nth-child(4) { width: 9%; }
+  .health-findings th:nth-child(5) { width: 15%; }
+  .health-findings td { overflow-wrap: anywhere; }
+}
+/* Five tiles fit beside the chart on wide windows. */
+.health-top-main .tiles { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }

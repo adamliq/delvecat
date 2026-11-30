@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LazyDetails } from "./LazyDetails";
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { ackLabel, type Ack, type AckState } from "../lib/acks";
@@ -164,46 +164,64 @@ export function AckControl({ item, canWrite, onSave, onRemove, compact }: {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const act = async (fn: () => Promise<void>) => {
+  // What was just done here, for the announcement and to put focus on what comes next.
+  const [done, setDone] = useState<"saved" | "undone" | null>(null);
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const acceptRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (done === "saved") undoRef.current?.focus();
+    if (done === "undone") acceptRef.current?.focus();
+  }, [done, item.ack]);
+  const act = async (fn: () => Promise<void>, after: "saved" | "undone") => {
     setBusy(true);
     setError(null);
     try {
       await fn();
+      setDone(after);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   };
+  const what = `${checkTitle(item.check)} on ${item.entity.displayName ?? item.entity.name}`;
+  const announce = done && (
+    <span role="status" className="visually-hidden">
+      {done === "saved" && item.ack ? `${ackLabel(item.ack)}: ${what}` : done === "undone" ? `Open again: ${what}` : ""}
+    </span>
+  );
   if (item.ack) {
     return (
-      <div className={`ack-state${item.handled ? "" : " ack-lapsed"}`}>
-        <span className="muted small">{ackLabel(item.ack)}{item.ack.note ? `: ${item.ack.note}` : ""}{!item.handled && item.ack.state === "accepted" ? " (it has got worse since)" : ""}</span>
-        {canWrite && <button type="button" className="link-btn small" disabled={busy} onClick={() => void act(() => onRemove(item.ack!))}>Undo</button>}
+      <div className={`ack-state${item.handled ? "" : " ack-lapsed"}${done === "saved" ? " ack-just" : ""}`}>
+        <span className={done === "saved" ? "small" : "muted small"}>{ackLabel(item.ack)}{item.ack.note ? `: ${item.ack.note}` : ""}{!item.handled && item.ack.state === "accepted" ? " (it has got worse since)" : ""}</span>
+        {canWrite && <button ref={undoRef} type="button" className="link-btn small" disabled={busy} onClick={() => void act(() => onRemove(item.ack!), "undone")}>Undo</button>}
         {error && <div className="error small">{error}</div>}
+        {announce}
       </div>
     );
   }
   if (!canWrite) return null;
-  const save = (days?: number) => void act(() => onSave(days ? "snoozed" : "accepted", days, note.trim()));
+  const save = (days?: number) => void act(() => onSave(days ? "snoozed" : "accepted", days, note.trim()), "saved");
   const buttons = (
     <div className="ack-form" role="group" aria-label="Acknowledge this finding">
-      <button type="button" className="btn btn-small" disabled={busy} onClick={() => save()}
+      {/* The note first: written, then saved with the choice that follows it. */}
+      {noting ? (
+        <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note, saved with the choice below"
+          aria-label="Note" maxLength={300} autoFocus />
+      ) : (
+        <button type="button" className="link-btn small" onClick={() => setNoting(true)}>Add note…</button>
+      )}
+      <button ref={acceptRef} type="button" className="btn btn-small" disabled={busy} onClick={() => save()}
         title="Known and not being fixed: hidden until it gets worse">Accept finding</button>
       <button type="button" className="btn btn-small" disabled={busy} onClick={() => save(7)}
         title="Hidden for 7 days, or until it gets worse">Snooze 7 days</button>
       <button type="button" className="btn btn-small" disabled={busy} onClick={() => save(30)}
         title="Hidden for 30 days, or until it gets worse">Snooze 30 days</button>
-      {noting ? (
-        <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note, saved with your choice"
-          aria-label="Note" maxLength={300} autoFocus />
-      ) : (
-        <button type="button" className="link-btn small" onClick={() => setNoting(true)}>Add note…</button>
-      )}
       {error && <div className="error small">{error}</div>}
+      {announce}
     </div>
   );
-  return compact ? <details className="ack-compact"><summary>Acknowledge</summary>{buttons}</details> : buttons;
+  return compact ? <details className="ack-compact" open={done === "undone" || undefined}><summary>Acknowledge</summary>{buttons}</details> : buttons;
 }
 
 export function NewBadge() {

@@ -1,3 +1,4 @@
+import { onTabKeys } from "../lib/tabKeys";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
@@ -68,9 +69,9 @@ export function DataFlowPage() {
         {empty.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: "1" })}>{plural(empty.length, "index", "indexes")} read but empty</button>}
       </div>
       <Pipeline model={model} tiers={fwd.hops.length ? fwd.tiers : undefined} intermediates={fwd.intermediates.length} go={(v) => set({ view: v })} />
-      <div className="tabs topo-tabs" role="tablist">
+      <div className="tabs topo-tabs" role="tablist" aria-label="Views" onKeyDown={onTabKeys}>
         {VIEWS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? "tab active" : "tab"} onClick={() => set({ view: id })}>{label}</button>
+          <button key={id} type="button" role="tab" aria-selected={view === id} tabIndex={view === id ? 0 : -1} className={view === id ? "tab active" : "tab"} onClick={() => set({ view: id })}>{label}</button>
         ))}
       </div>
       {view === "indexes" && <IndexTable model={model} onlyProblems={params.get("problems") === "1"} setOnlyProblems={(on) => set({ problems: on ? "1" : undefined })} open={(id) => set({ view: "trace", sel: id })} />}
@@ -118,7 +119,7 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
   ];
   const mid = (i: number) => 30 + i * (rowH + gap) + rowH / 2;
   return (
-    <svg className="topo-diagram dataflow-pipeline" viewBox={`0 0 1100 ${H}`} role="img" aria-label="Data flow: collected, routed, stored, used">
+    <svg className="topo-diagram dataflow-pipeline" viewBox={`0 0 1100 ${H}`} role="group" aria-label="Data flow: collected, routed, stored, used">
       <desc>{`Collected by ${collectRows.map(([k]) => COLLECT_LABEL[k]).join(", ")}; stored in ${model.indexes.length} indexes; read by ${useRows.map(([k]) => USE_LABEL[k]).join(", ") || "nothing"}.`}</desc>
       {["Collected", "Forwarded and routed", "Stored", "Used"].map((t, i) => <text key={t} x={colX[i]} y={18} className="topo-diagram-tier">{t}</text>)}
       <defs><marker id="df-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" className="topo-diagram-arrowhead" /></marker></defs>

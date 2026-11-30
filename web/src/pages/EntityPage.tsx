@@ -1,3 +1,4 @@
+import { onTabKeys } from "../lib/tabKeys";
 import { useEffect, useState } from "react";
 import { TierPanel } from "../components/TierPanel";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
@@ -217,15 +218,17 @@ export function EntityPage() {
       <RiskBanner catalog={catalog} entity={entity} />
       <TierPanel catalog={catalog} entity={entity} />
 
-      <div className="tabs" role="tablist">
+      <div className="tabs" role="tablist" aria-label="Object details" onKeyDown={onTabKeys}>
         {tabs.map(([t, label]) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t}
+          <button key={t} type="button" role="tab" aria-selected={tab === t} id={`tab-${t}`} aria-controls="entity-tabpanel"
+            tabIndex={tab === t ? 0 : -1}
             className={`tab${tab === t ? " tab-active" : ""}`} onClick={() => selectTab(t)}>
             {label}
           </button>
         ))}
       </div>
 
+      <div role="tabpanel" id="entity-tabpanel" aria-labelledby={`tab-${tab}`}>
       {tab === "overview" && (
         <PropContext.Provider value={{ catalog, entity }}>
         <SectionNav deps={entity.id} />
@@ -419,6 +422,7 @@ export function EntityPage() {
       {tab === "annotations" && <AnnotationsTab entity={entity} source={catalog.bundle.annotationSource} />}
 
       {tab === "raw" && <pre className="code raw">{JSON.stringify(entity, null, 2)}</pre>}
+      </div>
     </div>
   );
 }

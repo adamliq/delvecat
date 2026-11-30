@@ -215,6 +215,9 @@ export function HealthPage() {
     onlyNew: flag(params, "new"),
     showHandled: flag(params, "acked"),
   }), [params]);
+  // Findings acknowledged during this visit stay in view (with Undo) until the filters change.
+  const [kept, setKept] = useState<Set<string>>(() => new Set());
+  useEffect(() => setKept(new Set()), [params]);
   const view: View = (["owners", "apps"] as View[]).includes(params.get("view") as View) ? (params.get("view") as View) : "objects";
   const KEYS: Record<keyof Filters, string> = { status: "status", section: "area", check: "check", owner: "owner", app: "app", instance: "instance", text: "q", onlyNew: "new", showHandled: "acked" };
   const toParams = (f: Partial<Filters>) => Object.fromEntries(Object.entries(f).map(([k, v]) => [KEYS[k as keyof Filters], v]));
@@ -223,6 +226,7 @@ export function HealthPage() {
     update({ ...Object.fromEntries(Object.values(KEYS).map((k) => [k, undefined])), ...toParams(f), view: v === "objects" ? undefined : v });
   const setView = (v: View) => update({ view: v === "objects" ? undefined : v });
   const listTop = useRef<HTMLDivElement>(null);
+  const countRef = useRef<HTMLSpanElement>(null);
   const prefix = useMemo(() => splunkHomeUrl().replace(/\/app\/launcher\/home$/, ""), []);
 
   useEffect(() => {
@@ -252,7 +256,7 @@ export function HealthPage() {
     [catalog, bundle, ackMap, stack],
   );
   const open = useMemo(() => all.filter((x) => !x.handled), [all]);
-  const list = useMemo(() => filterItems(all, filters), [all, filters]);
+  const list = useMemo(() => filterItems(all, filters, kept), [all, filters, kept]);
   const counts = useMemo(() => checkCounts(filterItems(all, { ...filters, check: undefined })), [all, filters]);
   const compare = hasPrevious(bundle);
   const resolved = useMemo(() => resolvedOn(catalog, stack), [catalog, stack]);
@@ -275,9 +279,15 @@ export function HealthPage() {
   }
 
   const set = (patch: Partial<Filters>) => update(toParams(patch));
+  // After a control above the list filters it: go to the list, and put focus on how many
+  // findings match, so keyboard and screen reader users carry on from there.
+  const showList = () => requestAnimationFrame(() => {
+    listTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    countRef.current?.focus({ preventScroll: true });
+  });
   const focus = (patch: Partial<Filters>, v: View = "objects") => {
     setFilters(focusFilters(filters, patch), v); // on the stack chosen, as the tiles count
-    requestAnimationFrame(() => listTop.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    showList();
   };
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   const active = Object.entries(filters).some(([k, v]) => k !== "showHandled" && !!v);
@@ -285,6 +295,7 @@ export function HealthPage() {
   const save = async (x: Item, state: AckState, days: number | undefined, note: string) => {
     const until = days ? new Date(Date.now() + days * 86400000).toISOString() : undefined;
     const ack = await store.save({ entity: x.entity.id, check: x.check, state, until, status: x.status, note: note || undefined });
+    setKept((k) => new Set(k).add(`${x.entity.id}\u0000${x.check}`));
     setAcks((a) => [...a.filter((y) => y._key !== ack._key), ack]);
   };
   const remove = async (ack: Ack) => {
@@ -353,7 +364,7 @@ export function HealthPage() {
       {counts.length > 0 && (
         <section className="health-top-checks">
           <h2>Findings by check</h2>
-          <CheckBars counts={counts} selected={filters.check} onSelect={(check) => set({ check })} />
+          <CheckBars counts={counts} selected={filters.check} onSelect={(check) => { set({ check }); showList(); }} />
         </section>
       )}
       </div>
@@ -395,7 +406,7 @@ export function HealthPage() {
             <button key={v} type="button" aria-pressed={view === v} className={view === v ? "active" : undefined} onClick={() => setView(v)}>{label}</button>
           ))}
         </div>
-        <span className="muted small" role="status">{list.length.toLocaleString()} finding{list.length === 1 ? "" : "s"}{active ? " match" : ""} on {new Set(list.map((x) => x.entity.id)).size.toLocaleString()} object{new Set(list.map((x) => x.entity.id)).size === 1 ? "" : "s"}</span>
+        <span className="muted small results-count" role="status" tabIndex={-1} ref={countRef}>{list.length.toLocaleString()} finding{list.length === 1 ? "" : "s"}{active ? " match" : ""} on {new Set(list.map((x) => x.entity.id)).size.toLocaleString()} object{new Set(list.map((x) => x.entity.id)).size === 1 ? "" : "s"}</span>
         <button type="button" className="btn btn-small" disabled={!list.length}
           onClick={() => downloadText("delvecat-health-findings.csv", toCsv([HEALTH_CSV, ...csvRows(list)]))}>Download CSV</button>
       </div>
@@ -425,7 +436,7 @@ export function HealthPage() {
                   </div>
                   <div>{x.message}</div>
                   <RemedyBox item={x} webUrl={webUrl(x.entity)} inSplunk={IN_SPLUNK} prefix={prefix} />
-                  <AckControl item={x} canWrite={canWrite} onSave={(st, d, n) => save(x, st, d, n)} onRemove={remove} />
+                  <AckControl compact item={x} canWrite={canWrite} onSave={(st, d, n) => save(x, st, d, n)} onRemove={remove} />
                 </div>
               )) },
               { label: "Owner", value: (r) => ownerOf(r.entity), render: (r) => ownerOf(r.entity) || <span className="muted">—</span> },

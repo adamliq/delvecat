@@ -135,7 +135,7 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
         </p>
       )}
       <div className="network-box">
-        <svg viewBox={`0 0 ${W} ${H}`} className="network-svg" role="img" aria-label={mode === "fields" ? "Network of sourcetypes and the field names they share" : "Network of sourcetypes linked by shared fields"}>
+        <svg viewBox={`0 0 ${W} ${H}`} className="network-svg" role="group" aria-label={mode === "fields" ? "Network of sourcetypes and the field names they share" : "Network of sourcetypes linked by shared fields"}>
           {edges.map((e, i) => {
             const a = node(e, "source"), b = node(e, "target");
             const lit = focus && (a.id === focus || b.id === focus);

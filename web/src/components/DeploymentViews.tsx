@@ -45,7 +45,7 @@ export function TierDiagram({ servers, open }: { servers: TopoServer[]; open: (s
     }
   }
   return (
-    <svg className="topo-diagram" viewBox={`0 0 ${20 + tiers.length * colW} ${height}`} role="img" aria-label="Deployment servers by tier">
+    <svg className="topo-diagram" viewBox={`0 0 ${20 + tiers.length * colW} ${height}`} role="group" aria-label="Deployment servers by tier">
       <desc>{servers.map((s) => `${serverLabel(s)}${s.downstream.length ? ` passes apps to ${s.downstream.map((d) => d.name).join(", ")}` : ""}`).join(". ")}</desc>
       {tiers.map((t, i) => <text key={t} x={20 + i * colW} y={18} className="topo-diagram-tier">Tier {t}</text>)}
       {arrows.map((a, i) => {

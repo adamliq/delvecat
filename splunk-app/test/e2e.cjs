@@ -325,6 +325,8 @@ const sections = {
     const link = await pub.page.locator('.remedy a:has-text("Open in Splunk search")').first().getAttribute('href').catch(() => null);
     check('How to fix links to a Splunk search', !!link && /\/app\/search\/search\?q=/.test(link), link || 'no link');
     const before = await pub.page.locator('.finding').count();
+    // The controls are folded under "Acknowledge" on each finding.
+    await pub.page.locator('.ack-compact summary').first().click();
     await pub.page.locator('.ack-form button:has-text("Add note")').first().click();
     await pub.page.locator('.ack-form input[aria-label=Note]').first().fill('e2e: known');
     await pub.page.locator('.ack-form button:has-text("Accept finding")').first().click();
@@ -334,7 +336,9 @@ const sections = {
       JSON.stringify(stored[0] || {}).slice(0, 120));
     // Each area shows a page of findings that refills from the next, so count the tile.
     const ackTile = await pub.page.locator('.tile-btn:has-text("acknowledged") .tile-num').innerText().catch(() => '');
-    check('accepted finding is hidden from the list', ackTile.trim() === '1' && (await pub.page.locator('.finding').count()) <= before, `acknowledged tile: ${ackTile}`);
+    // It stays in view, saying so with an Undo, until the filters change.
+    check('accepted finding is counted and shown as accepted', ackTile.trim() === '1' && (await pub.page.locator('.finding').count()) <= before
+      && (await pub.page.locator('.ack-state button:has-text("Undo")').count()) >= 1, `acknowledged tile: ${ackTile}`);
     check('publisher pages without script errors', pub.errors.length === 0, pub.errors.join('; '));
     await pub.close();
 

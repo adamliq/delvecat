@@ -1,3 +1,4 @@
+import { onTabKeys } from "../lib/tabKeys";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { SqlEditor, type SqlEditorHandle } from "../components/SqlEditor";
@@ -280,9 +281,9 @@ export default function SqlPage() {
         </div>
 
         <aside className="sql-schema" aria-label="Examples, tables, history and saved queries">
-          <div className="seg sql-side-tabs" role="tablist">
+          <div className="seg sql-side-tabs" role="tablist" aria-label="Side panel" onKeyDown={onTabKeys}>
             {(["examples", "tables", "history", "saved"] as Side[]).map((s) => (
-              <button key={s} type="button" role="tab" aria-selected={side === s} className={side === s ? "active" : undefined} onClick={() => setSide(s)}>
+              <button key={s} type="button" role="tab" aria-selected={side === s} tabIndex={side === s ? 0 : -1} className={side === s ? "active" : undefined} onClick={() => setSide(s)}>
                 {s === "examples" ? "Examples" : s === "tables" ? "Tables" : s === "history" ? "History" : `Saved${savedQueries.length ? ` (${savedQueries.length})` : ""}`}
               </button>
             ))}

@@ -60,10 +60,10 @@ export function ComparePage() {
     setParams(next, { replace: true });
   };
   const modeSwitch = (
-    <div className="seg" role="tablist" aria-label="Compare">
-      <button type="button" role="tab" aria-selected={!many} className={!many ? "active" : undefined}
+    <div className="seg" role="group" aria-label="Compare">
+      <button type="button" aria-pressed={!many} className={!many ? "active" : undefined}
         onClick={() => { const next = new URLSearchParams(params); next.delete("mode"); setParams(next, { replace: true }); }}>Two schemas</button>
-      <button type="button" role="tab" aria-selected={many} className={many ? "active" : undefined}
+      <button type="button" aria-pressed={many} className={many ? "active" : undefined}
         onClick={() => setMany(manyIds.length ? manyIds : [a.id, b.id])}>Several, or against a data model</button>
     </div>
   );

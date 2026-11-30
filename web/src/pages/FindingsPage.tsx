@@ -19,6 +19,9 @@ export function FindingsPage() {
   const store = useMemo(() => ackStore(), []);
   const [acks, setAcks] = useState<Ack[]>([]);
   const [canWrite, setCanWrite] = useState(false);
+  // Findings acknowledged during this visit stay in view (with Undo) until the filters change.
+  const [kept, setKept] = useState<Set<string>>(() => new Set());
+  useEffect(() => setKept(new Set()), [params]);
   useEffect(() => {
     let live = true;
     store.list().then((a) => live && setAcks(a)).catch(() => undefined);
@@ -28,6 +31,7 @@ export function FindingsPage() {
   const save = async (x: Item, state: AckState, days: number | undefined, note: string) => {
     const until = days ? new Date(Date.now() + days * 86400000).toISOString() : undefined;
     const ack = await store.save({ entity: x.entity.id, check: x.check, state, until, status: x.status, note: note || undefined });
+    setKept((k) => new Set(k).add(`${x.entity.id}|${x.check}`));
     setAcks((a) => [...a.filter((y) => y._key !== ack._key), ack]);
   };
   const remove = async (ack: Ack) => {
@@ -42,7 +46,7 @@ export function FindingsPage() {
     () => healthItems(catalog.entities, catalog.bundle, ackMap).sort((a, b) => (order.get(`${a.entity.id}|${a.check}`) ?? 0) - (order.get(`${b.entity.id}|${b.check}`) ?? 0)),
     [catalog, ackMap, order],
   );
-  const all = useMemo(() => everything.filter((x) => showHandled || !x.handled), [everything, showHandled]);
+  const all = useMemo(() => everything.filter((x) => showHandled || !x.handled || kept.has(`${x.entity.id}|${x.check}`)), [everything, showHandled, kept]);
   const handled = everything.filter((x) => x.handled).length;
   const instanceName = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
   const prefix = useMemo(() => splunkHomeUrl().replace(/\/app\/launcher\/home$/, ""), []);

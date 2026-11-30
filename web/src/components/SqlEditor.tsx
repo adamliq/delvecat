@@ -65,6 +65,7 @@ export const SqlEditor = forwardRef<SqlEditorHandle, {
           ref={area}
           className={`sql-editor${errorLine ? " has-error" : ""}`}
           aria-label="SQL query"
+          role="combobox"
           aria-autocomplete="list"
           aria-expanded={list.length > 0}
           spellCheck={false}

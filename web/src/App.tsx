@@ -16,6 +16,7 @@ import { CommandPage } from "./pages/CommandPage";
 import { ChangesPage } from "./pages/ChangesPage";
 import { TestingPage } from "./pages/TestingPage";
 import { HelpPage } from "./pages/HelpPage";
+import { NotFoundPage } from "./pages/NotFoundPage";
 import { FindingsPage } from "./pages/FindingsPage";
 import { ComparePage } from "./pages/ComparePage";
 import { StacksPage } from "./pages/StacksPage";
@@ -81,7 +82,7 @@ function Body() {
       <Route path="/commands/:name" element={<CommandPage />} />
       <Route path="/changes" element={<ChangesPage />} />
       <Route path="/glossary/:term" element={<GlossaryPage />} />
-      <Route path="*" element={<Home />} />
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
 }

@@ -59,6 +59,38 @@ export function Layout({ children }: { children: ReactNode }) {
   }, [sheet, paletteOpen]);
   const main = useRef<HTMLElement>(null);
 
+  // The tab title follows the page's heading: browser tabs, history and bookmarks name the
+  // page, and screen readers announce it.
+  useEffect(() => {
+    const el = main.current;
+    if (!el) return;
+    const sync = () => {
+      const h1 = el.querySelector("h1")?.textContent?.trim();
+      const title = h1 ? `${h1} · Licoryx Delvecat` : "Licoryx Delvecat";
+      if (document.title !== title) document.title = title;
+    };
+    sync();
+    const watch = new MutationObserver(sync);
+    watch.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => watch.disconnect();
+  }, []);
+  // On going to another page (not on a filter change, which keeps the query's path), focus
+  // its heading, so keyboard and screen reader users start there instead of at the top.
+  const firstPath = useRef(true);
+  useEffect(() => {
+    if (firstPath.current) { firstPath.current = false; return; }
+    let tries = 0;
+    const go = () => {
+      const h1 = main.current?.querySelector<HTMLElement>("h1");
+      if (!h1) { if (++tries < 40) setTimeout(go, 50); return; }
+      // Something on the new page already took focus (a search box with autofocus): keep it.
+      if (document.activeElement && document.activeElement !== document.body && main.current?.contains(document.activeElement)) return;
+      if (!h1.hasAttribute("tabindex")) h1.setAttribute("tabindex", "-1");
+      h1.focus({ preventScroll: true });
+    };
+    go();
+  }, [location.pathname]);
+
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const onPick = (e: ChangeEvent<HTMLInputElement>) => {
