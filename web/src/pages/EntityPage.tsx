@@ -1,4 +1,5 @@
 import { onTabKeys } from "../lib/tabKeys";
+import { stageOf } from "../lib/flowGraph";
 import { useEffect, useState } from "react";
 import { TierPanel } from "../components/TierPanel";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
@@ -198,6 +199,10 @@ export function EntityPage() {
           <code>{entity.id}</code>{" "}
           <CopyButton text={entity.id} label="Copy id" className="link-btn small" />{" "}
           <CopyButton text={window.location.href} label="Copy link" className="link-btn small" />
+          {/* Part of the data flow: open the graph blooming from it. */}
+          {stageOf(entity) && (
+            <>{" "}<Link className="link-btn small" to={`/dataflow?view=graph&start=${encodeURIComponent(entity.id)}`}>Show in graph</Link></>
+          )}
         </p>
         {a?.description ? (
           <p className="lede">{a.description}</p>

@@ -1069,7 +1069,7 @@ main h1[tabindex="-1"]:focus-visible { outline: 2px solid var(--accent); outline
 /* Links inside text and table cells are underlined: colour alone does not set them apart
    (in dark mode their blue is close to the text). Buttons, chips, tabs and nodes styled as
    controls keep their own look. */
-main :is(p, dt, dd, td, li, .tile-label, .muted, .small) a:not(.btn):not(.chip):not(.tile):not(.tab):not(.lineage-node):not(.entity-name) {
+main :is(p, dt, dd, td, li, .tile-label, .muted, .small) a:not(.btn):not(.chip):not(.tile):not(.tab):not(.lineage-node):not(.entity-name):not(.link-btn) {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
