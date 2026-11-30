@@ -425,6 +425,13 @@ seen on a main stack, sent there through an index (above) or as a file.
    /opt/splunk/bin/splunk search '| delvecatbuild instance=hf01 instancename="Heavy Forwarder 01"' -app delvecat -auth admin:<password>
    ```
 
+   On a Deployment Server this also reads its deployment apps folder
+   (`repositoryLocation` in serverclass.conf, else `$SPLUNK_HOME/etc/deployment-apps`;
+   only read): each app's inputs (every kind; add-on inputs by setting name only, with
+   the account they name; never a HEC token) and output groups (never passwords or
+   certificates), linked app → input → index and sourcetype, and input → the output
+   group its `_TCP_ROUTING` names (else its app's default group).
+
    `instance` is the short id in every object's id (letters, digits, `-`, `_`; this
    Splunk's server name when left out): keep it the same on every build, or the next
    one lists everything as removed and added again. `instancename` is the name shown
