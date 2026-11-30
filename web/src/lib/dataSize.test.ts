@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog } from "./catalog";
-import { findNode, fullStep, mbText, partsOf, sizeTree, squarify } from "./dataSize";
+import { findNode, fullStep, mbText, partsOf, sizeTree, squarify, stackedSeries, sumSeries, summarize } from "./dataSize";
 
 const ent = (id: string, properties: Record<string, unknown> = {}): Entity => {
   const [instance, type, name] = id.split(":");
@@ -59,5 +59,22 @@ describe("data size", () => {
     expect(tiles[0].w * tiles[0].h).toBeCloseTo(10000);
     expect(mbText(0.465)).toBe("476 KB");
     expect(mbText(2048)).toBe("2.0 GB");
+  });
+
+  it("adds daily series on their days, and stacks the largest parts with the rest", () => {
+    expect(sumSeries([{ start: "2026-11-01", counts: [1, 2] }, { start: "2026-11-02", counts: [10, 20] }])).toEqual({ start: "2026-11-01", counts: [1, 12, 20] });
+    const a = sizeTree(catalog, "disk").children![0];
+    const st = stackedSeries(a.children!, 1)!;
+    expect(st.series.map((x) => x.name)).toEqual(["web", "Everything else"]);
+    expect(st.series[0].counts[0]).toBe(300);
+  });
+
+  it("totals, nearly full, unread and retention cut short", () => {
+    const sum = summarize(sizeTree(catalog, "disk", { keepEmpty: true }));
+    expect(sum.diskMB).toBe(1300);
+    expect(sum.nearlyFull.map((n) => n.name)).toEqual(["web"]);
+    // web: 90% full, holds 10 days of 90: the cap cuts it short.
+    expect(sum.cutShort.map((c) => [c.node.name, Math.round(c.heldDays), c.retentionDays])).toEqual([["web", 10, 90]]);
+    expect(sum.unread.map((n) => n.name).sort()).toEqual(["fw", "os", "web"]);
   });
 });

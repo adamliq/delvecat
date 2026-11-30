@@ -84,7 +84,8 @@ export function DataFlowPage() {
       {view === "flow" && <FlowTab model={model} />}
       {view === "graph" && <BloomGraph model={FLOW_MODEL} catalog={catalog} start={params.get("start") ?? undefined} setStart={(id) => set({ start: id })} />}
       {view === "size" && <DataSizeView catalog={catalog} flows={model.indexes} focus={params.get("in") ?? undefined} setFocus={(id) => set({ in: id })}
-        measure={(params.get("by") as Measure | null) ?? "disk"} setMeasure={(m) => set({ by: m === "disk" ? undefined : m })} />}
+        measure={(params.get("by") as Measure | null) ?? "disk"} setMeasure={(m) => set({ by: m === "disk" ? undefined : m })}
+        internal={params.get("internal") === "1"} setInternal={(on) => set({ internal: on ? "1" : undefined, in: undefined })} />}
       {view === "forwarding" && <ForwardingView f={fwd} />}
       {view === "routing" && <RoutingTab model={model} />}
       {view === "trace" && <TraceTab model={model} sel={params.get("sel") ?? undefined} setSel={(id) => set({ sel: id })} />}

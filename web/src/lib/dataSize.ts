@@ -9,6 +9,7 @@
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import { dataFlow, type FlowIndex } from "./dataFlow";
+import type { DailySeries } from "./health";
 
 export type Measure = "disk" | "licence" | "daily" | "stored";
 
@@ -32,6 +33,10 @@ export interface SizeNode {
   estimated?: boolean;
   /** For "other": how many smaller items it holds. */
   count?: number;
+  /** Events a day, by day (an index's own; a sourcetype's part of its index's; summed above). */
+  series?: DailySeries;
+  /** Nobody reads the index (no search, dashboard, data model or other reader found). */
+  unread?: boolean;
 }
 
 export interface IndexFacts {
@@ -80,33 +85,38 @@ function measureOf(f: IndexFacts, m: Measure): number {
 }
 
 /** The size tree: stacks (when more than one), their indexes, and each index's sourcetypes. */
-export function sizeTree(catalog: Catalog, m: Measure, opts: { internal?: boolean; flows?: FlowIndex[] } = {}): SizeNode {
+export function sizeTree(catalog: Catalog, m: Measure, opts: { internal?: boolean; flows?: FlowIndex[]; keepEmpty?: boolean } = {}): SizeNode {
   const flows = opts.flows ?? dataFlow(catalog).indexes;
   const byStack = new Map<string, SizeNode[]>();
   for (const fi of flows) {
     const f = indexFacts(fi);
     if (f.internal && !opts.internal) continue;
     const value = measureOf(f, m);
-    if (!value) continue;
+    if (!value && !opts.keepEmpty) continue;
     // Sourcetypes by their share of the index's events.
     const total = fi.sourcetypes.reduce((t, s) => t + s.perDay, 0);
     const children: SizeNode[] = total > 0
       ? fi.sourcetypes.filter((s) => s.perDay > 0).map((s) => ({
         id: `${fi.index.id}>${s.st.id}`, name: s.st.name, kind: "sourcetype", value: (value * s.perDay) / total,
-        entity: s.st, index: f, estimated: m !== "daily",
+        entity: s.st, index: f, estimated: m !== "daily", unread: fi.problems.includes("unread"),
+        series: fi.series ? { start: fi.series.start, counts: fi.series.counts.map((c) => Math.round((c * s.perDay) / total)) } : undefined,
       }))
       : [];
-    const node: SizeNode = { id: fi.index.id, name: fi.index.name, kind: "index", value, entity: fi.index, index: f };
+    const node: SizeNode = {
+      id: fi.index.id, name: fi.index.name, kind: "index", value, entity: fi.index, index: f,
+      unread: fi.problems.includes("unread"), series: fi.series ?? undefined,
+    };
     if (children.length > 1 || (children.length === 1 && children[0].name !== fi.index.name)) node.children = children.sort((a, b) => b.value - a.value);
     byStack.set(fi.index.instance, [...(byStack.get(fi.index.instance) ?? []), node]);
   }
   const name = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
   const stacks: SizeNode[] = [...byStack].map(([id, kids]) => ({
     id: `stack:${id}`, name: name(id), kind: "stack", value: kids.reduce((t, k) => t + k.value, 0), children: kids.sort((a, b) => b.value - a.value),
+    series: sumSeries(kids.map((k) => k.series)),
   }));
   stacks.sort((a, b) => b.value - a.value);
   const top = stacks.length === 1 ? stacks[0].children! : stacks;
-  return { id: "root", name: "Everything", kind: "root", value: top.reduce((t, k) => t + k.value, 0), children: top };
+  return { id: "root", name: "Everything", kind: "root", value: top.reduce((t, k) => t + k.value, 0), children: top, series: sumSeries(top.map((k) => k.series)) };
 }
 
 /** The largest `max` children, the rest as one "other" node. */
@@ -116,7 +126,7 @@ export function topWithOther(nodes: SizeNode[], max: number, parentId: string): 
   const rest = nodes.slice(max - 1);
   return [...nodes.slice(0, max - 1), {
     id: `${parentId}>other`, name: `${rest.length.toLocaleString()} smaller`, kind: "other", count: rest.length,
-    value: rest.reduce((t, n) => t + n.value, 0), children: rest,
+    value: rest.reduce((t, n) => t + n.value, 0), children: rest, series: sumSeries(rest.map((n) => n.series)),
   }];
 }
 
@@ -195,4 +205,68 @@ export function valueText(v: number, m: Measure): string {
   if (m === "licence") return `${mbText(v)} a day`;
   if (m === "daily") return `${compact.format(v)} a day`;
   return `${compact.format(v)} events`;
+}
+
+const DAY = 86400000;
+const dayOf = (start: string, i: number) => new Date(Date.parse(`${start}T00:00:00Z`) + i * DAY).toISOString().slice(0, 10);
+
+/** Daily series added up, day by day (they may start on different days). */
+export function sumSeries(list: (DailySeries | undefined)[]): DailySeries | undefined {
+  const by = new Map<string, number>();
+  for (const s of list) if (s) s.counts.forEach((c, i) => { const d = dayOf(s.start, i); by.set(d, (by.get(d) ?? 0) + c); });
+  if (!by.size) return undefined;
+  const days = [...by.keys()].sort();
+  const n = Math.round((Date.parse(days[days.length - 1]) - Date.parse(days[0])) / DAY) + 1;
+  return { start: days[0], counts: Array.from({ length: n }, (_, i) => by.get(dayOf(days[0], i)) ?? 0) };
+}
+
+/** The parts' daily events, the largest `top` each as a series and the rest as one, on the
+ * same days. */
+export function stackedSeries(parts: SizeNode[], top = 5): { start: string; days: number; series: { id: string; name: string; counts: number[] }[] } | undefined {
+  const withSeries = parts.filter((p) => p.series && p.kind !== "other");
+  const others = parts.filter((p) => p.kind === "other" || !p.series);
+  const all = sumSeries(parts.map((p) => p.series));
+  if (!all || !withSeries.length) return undefined;
+  const align = (s: DailySeries | undefined) => {
+    const out = Array(all.counts.length).fill(0) as number[];
+    if (s) { const off = Math.round((Date.parse(s.start) - Date.parse(all.start)) / DAY); s.counts.forEach((c, i) => { if (off + i >= 0 && off + i < out.length) out[off + i] += c; }); }
+    return out;
+  };
+  const ranked = [...withSeries].sort((a, b) => b.series!.counts.reduce((t, c) => t + c, 0) - a.series!.counts.reduce((t, c) => t + c, 0));
+  const shown = ranked.slice(0, top);
+  const rest = [...ranked.slice(top), ...others];
+  const series = shown.map((p) => ({ id: p.id, name: p.name, counts: align(p.series) }));
+  const restSum = sumSeries(rest.map((p) => p.series));
+  if (restSum && restSum.counts.some((c) => c > 0)) series.push({ id: "other", name: "Everything else", counts: align(restSum) });
+  return { start: all.start, days: all.counts.length, series };
+}
+
+/** Every index under a node (an index node itself, or a stack's, or all). */
+export function indexesUnder(n: SizeNode): SizeNode[] {
+  if (n.kind === "index") return [n];
+  if (n.kind === "sourcetype") return [];
+  return (n.children ?? []).flatMap(indexesUnder);
+}
+
+export interface SizeSummary {
+  diskMB: number; licenceMBPerDay: number; perDay: number; indexes: number;
+  nearlyFull: SizeNode[]; unreadMB: number; unread: SizeNode[];
+  /** Indexes whose size cap removes data before their retention would. */
+  cutShort: { node: SizeNode; heldDays: number; retentionDays: number }[];
+}
+
+export function summarize(n: SizeNode): SizeSummary {
+  const ix = indexesUnder(n);
+  const sum = (f: (x: IndexFacts) => number | undefined) => ix.reduce((t, i) => t + (f(i.index!) ?? 0), 0);
+  const unread = ix.filter((i) => i.unread && (i.index!.diskMB ?? 0) > 0);
+  const cutShort = ix.filter((i) => {
+    const f = i.index!;
+    return (f.full ?? 0) >= 0.9 && f.retentionDays && f.spanDays !== undefined && f.spanDays < f.retentionDays * 0.9;
+  }).map((i) => ({ node: i, heldDays: i.index!.spanDays!, retentionDays: i.index!.retentionDays! }))
+    .sort((a, b) => a.heldDays / a.retentionDays - b.heldDays / b.retentionDays);
+  return {
+    diskMB: sum((f) => f.diskMB), licenceMBPerDay: sum((f) => f.licenceMBPerDay), perDay: sum((f) => f.perDay), indexes: ix.length,
+    nearlyFull: ix.filter((i) => (i.index!.full ?? 0) >= 0.9).sort((a, b) => b.index!.full! - a.index!.full!),
+    unreadMB: unread.reduce((t, i) => t + (i.index!.diskMB ?? 0), 0), unread, cutShort,
+  };
 }
