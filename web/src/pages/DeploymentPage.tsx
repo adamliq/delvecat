@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
@@ -6,6 +6,16 @@ import type { Catalog } from "../lib/catalog";
 import { failedApps, isSilent, topology, type TopoApp, type TopoServer } from "../lib/deploymentTopology";
 import { entityPath, searchPath } from "../lib/routes";
 import { typeLabel } from "../lib/labels";
+import { AppMatrix, FlowView, HostPath, TierDiagram, TopoTree } from "../components/DeploymentViews";
+
+/** The views below the tier diagram (prototypes). */
+const VIEWS: [string, string][] = [
+  ["matrix", "Apps by server"],
+  ["bands", "Server classes"],
+  ["flow", "Flows"],
+  ["tree", "Tree"],
+  ["host", "Host"],
+];
 
 const prop = <T,>(e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -14,7 +24,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 export function DeploymentPage() {
   const { catalog } = useCatalog();
   const [params, setParams] = useSearchParams();
-  const servers = topology(catalog);
+  const servers = useMemo(() => topology(catalog), [catalog]);
+  const view = params.get("view") ?? "matrix";
   const selected = params.get("sel") ? catalog.byId.get(params.get("sel")!) : undefined;
   const select = (id: string | null) => {
     const next = new URLSearchParams(params);
@@ -35,7 +46,7 @@ export function DeploymentPage() {
   return (
     <div className="deployment-page">
       <h1>Deployment topology</h1>
-      <p className="muted small">Proof of concept. Each deployment server, top tier first: its server classes, the apps they deploy, the clients that get them and where those apps send data. Select a box for details.</p>
+      <p className="muted small">Prototype. The deployment servers by tier (select one for its server classes), then other views: apps by server (versions and drift), server classes, flows from server to index, a tree to browse, and one host's path.</p>
       <div className="chips topo-summary">
         <span className="chip">{plural(all((s) => s.nodes.length), "deployment server")}</span>
         {servers.some((s) => s.nodes.length > 1) && <span className="chip">{plural(servers.filter((s) => s.nodes.length > 1).length, "cluster")}</span>}
@@ -46,7 +57,18 @@ export function DeploymentPage() {
         {all((s) => s.failedInstalls) > 0 && <span className="chip chip-warn">{plural(all((s) => s.failedInstalls), "failed install")}</span>}
         {all((s) => s.unserved.length) > 0 && <span className="chip">{plural(all((s) => s.unserved.length), "app")} no class deploys</span>}
       </div>
-      <div className={selected ? "topo-layout with-panel" : "topo-layout"}>
+      <TierDiagram servers={servers} open={(s) => { const next = new URLSearchParams(params); next.set("view", "bands"); next.set("open", s.id); setParams(next, { replace: true }); }} />
+      <div className="tabs topo-tabs" role="tablist">
+        {VIEWS.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? "tab active" : "tab"}
+            onClick={() => { const next = new URLSearchParams(params); next.set("view", id); setParams(next, { replace: true }); }}>{label}</button>
+        ))}
+      </div>
+      {view === "matrix" && <AppMatrix servers={servers} />}
+      {view === "flow" && <FlowView servers={servers} />}
+      {view === "tree" && <TopoTree servers={servers} />}
+      {view === "host" && <HostPath catalog={catalog} servers={servers} />}
+      {view === "bands" && <div className={selected ? "topo-layout with-panel" : "topo-layout"}>
         <div className="topo-servers">
           {servers.map((s) => (
             <ServerBand key={s.id} s={s} selected={selected?.id} select={select}
@@ -58,7 +80,7 @@ export function DeploymentPage() {
           <SidePanel catalog={catalog} e={selected} close={() => select(null)}
             cluster={servers.find((s) => s.nodes.length > 1 && s.nodes.some((n) => n.id === selected.instance))} />
         )}
-      </div>
+      </div>}
     </div>
   );
 }

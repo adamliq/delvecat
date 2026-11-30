@@ -944,3 +944,42 @@ main.content:focus { outline: none; }
   .topo-col-head { display: none; }
   .topo-row { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 }
+
+/* Deployment views (prototypes) */
+.topo-diagram { width: 100%; max-width: 980px; height: auto; display: block; margin: 4px 0 16px; }
+.topo-diagram-tier { font-size: 12px; fill: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.topo-diagram-node { cursor: pointer; }
+.topo-diagram-node rect { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
+.topo-diagram-node rect.warn { stroke: #c98a00; }
+.topo-diagram-node rect.critical { stroke: #d14343; }
+.topo-diagram-node:hover rect, .topo-diagram-node:focus rect { stroke-width: 3; }
+.topo-diagram-name { font-weight: 600; font-size: 14px; fill: var(--text, currentColor); }
+.topo-diagram-sub { font-size: 12px; fill: var(--muted); }
+.topo-diagram-arrow { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.topo-diagram-arrowhead { fill: var(--muted); }
+.warn-text { fill: #b07800; color: #b07800; }
+.critical-text { fill: #c23a3a; color: #c23a3a; }
+.topo-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 8px 0 12px; flex-wrap: wrap; }
+.topo-tabs .tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 6px 12px; font: inherit; color: var(--muted); cursor: pointer; }
+.topo-tabs .tab.active { color: var(--text, inherit); border-bottom-color: var(--accent); font-weight: 600; }
+.topo-toolbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 10px; }
+.topo-matrix-wrap { max-height: 70vh; overflow: auto; }
+.topo-matrix th[scope=row] { text-align: left; white-space: nowrap; font-weight: 500; }
+.topo-matrix thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.topo-cell { text-align: center; }
+.topo-cell.warn { background: rgba(201, 138, 0, 0.14); }
+.topo-cell.critical { background: rgba(209, 67, 67, 0.14); }
+.topo-cell.idle { background: rgba(127, 127, 127, 0.1); }
+.topo-flow { width: 100%; height: auto; display: block; }
+.topo-flow-link { fill: none; stroke: var(--accent); stroke-opacity: 0.25; }
+.topo-flow-link:hover { stroke-opacity: 0.55; }
+.topo-flow-node { fill: var(--accent); }
+.topo-flow-label { font-size: 11px; fill: var(--text, currentColor); }
+.topo-tree, .topo-tree ul { list-style: none; padding-left: 18px; margin: 2px 0; }
+.topo-tree { padding-left: 0; }
+.topo-tree summary { cursor: pointer; padding: 2px 0; }
+.topo-hostpath { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.topo-hostpath > div { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--surface); }
+.topo-hostpath h3 { font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 6px; }
+.topo-hostpath ul { margin: 0; padding-left: 16px; }
+@media (max-width: 900px) { .topo-hostpath { grid-template-columns: 1fr; } }
