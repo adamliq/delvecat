@@ -64,6 +64,13 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
   const [hover, setHover] = useState<string | undefined>();
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const [hidden, setHidden] = useState<Set<Stage>>(new Set());
+  // Filters: what the graph shows of what it holds (the starting object always stays).
+  const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(new Set());
+  const [stack, setStack] = useState("");
+  const [app, setApp] = useState("");
+  const [problems, setProblems] = useState(false);
+  const [minDaily, setMinDaily] = useState(0);
+  const [mark, setMark] = useState("");
   const [q, setQ] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -111,6 +118,23 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
     if (!edges.current.has(key) && nodes.current.has(source) && nodes.current.has(target)) edges.current.set(key, { key, source, target, kind });
   };
 
+  const startId = first?.id;
+  /** An object the filters let through. */
+  const passesEntity = (e: Entity) =>
+    !hiddenTypes.has(e.type)
+    && (!stack || e.instance === stack)
+    && (!app || (e.app ?? "") === app)
+    && (!problems || (!!e.health?.status && e.health.status !== "ok"))
+    && (!minDaily || stageOf(e) !== "store" || weightOf(e) >= minDaily);
+  const passes = (n: Node) => {
+    if (n.id === startId) return true;
+    if (hidden.has(n.stage)) return false;
+    if (n.bundle) return !hiddenTypes.has(n.bundle.type) && n.bundle.members.some(passesEntity);
+    return !!n.entity && passesEntity(n.entity);
+  };
+  const filtersOn = hidden.size > 0 || hiddenTypes.size > 0 || !!stack || !!app || problems || minDaily > 0;
+  const clearFilters = () => { setHidden(new Set()); setHiddenTypes(new Set()); setStack(""); setApp(""); setProblems(false); setMinDaily(0); setMark(""); };
+
   const expand = useCallback((id: string) => {
     const n = nodes.current.get(id);
     if (!n) return;
@@ -118,6 +142,8 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
     setNote(null);
     if (n.bundle) {
       // Open a bundle: its first members join, the rest stay bundled.
+      // Members that pass the filters first.
+      n.bundle.members = [...n.bundle.members.filter((m) => passesEntity(m)), ...n.bundle.members.filter((m) => !passesEntity(m))];
       const take = n.bundle.members.slice(0, OPEN_AT_ONCE);
       for (const m of take) node(m, n, n.bundle.anchor);
       for (const l of n.bundle.links) if (take.some((m) => m.id === l.source || m.id === l.target)) link(l.source, l.target, l.kind);
@@ -151,7 +177,8 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
     }
     n.expanded = true;
     restart();
-  }, [catalog, restart]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, restart, hiddenTypes, stack, app, problems, minDaily]);
 
   /** Fold: take away what this node brought in that nothing else holds. */
   const fold = useCallback((id: string) => {
@@ -190,9 +217,12 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
     n.fx = W / 2; n.fy = H / 2;
     setSelected(e.id);
     setView({ x: 0, y: 0, k: 1 });
-    expand(e.id);
+    expandRef.current(e.id);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expand]);
+  }, []);
+  // Only a new starting object starts again: changing a filter keeps what was explored.
+  const expandRef = useRef(expand);
+  expandRef.current = expand;
   useEffect(() => { if (first) begin(first); }, [first, begin]);
 
   // --- pan, zoom and drag ------------------------------------------------------------------
@@ -239,7 +269,7 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
   });
   const fitRef = useRef<() => void>(() => undefined);
   const fit = () => {
-    const list = [...nodes.current.values()].filter((n) => !hidden.has(n.stage));
+    const list = [...nodes.current.values()].filter(passes);
     if (!list.length) return;
     const xs = list.map((n) => n.x ?? 0), ys = list.map((n) => n.y ?? 0);
     const [x0, x1, y0, y1] = [Math.min(...xs) - 60, Math.max(...xs) + 60, Math.min(...ys) - 40, Math.max(...ys) + 40];
@@ -250,7 +280,8 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
   fitRef.current = fit;
 
   // --- drawing ------------------------------------------------------------------------------
-  const list = [...nodes.current.values()].filter((n) => !hidden.has(n.stage));
+  const all = [...nodes.current.values()];
+  const list = all.filter(passes);
   const shown = new Set(list.map((n) => n.id));
   const links = [...edges.current.values()].filter((e) => shown.has((e.source as Node).id) && shown.has((e.target as Node).id));
   const maxW = Math.max(1, ...list.map((n) => n.weight));
@@ -259,6 +290,14 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
   if (focus) for (const e of links) { const s = (e.source as Node).id, t = (e.target as Node).id; if (s === focus) near.add(t); if (t === focus) near.add(s); }
   const sel = selected ? nodes.current.get(selected) : undefined;
   const matches = useMemo(() => startable(catalog, q), [catalog, q]);
+  const typeCounts = [...all.reduce((m, n) => {
+    const t = n.bundle ? n.bundle.type : n.entity!.type;
+    return m.set(t, (m.get(t) ?? 0) + (n.bundle ? n.bundle.members.length : 1));
+  }, new Map<string, number>())].sort((a, b) => typeLabel(a[0] as Entity["type"]).localeCompare(typeLabel(b[0] as Entity["type"])));
+  const ents = all.flatMap((n) => (n.entity ? [n.entity] : n.bundle?.members ?? []));
+  const stacks = [...new Set(ents.map((e) => e.instance))].sort();
+  const apps = [...new Set(ents.map((e) => e.app ?? "").filter(Boolean))].sort();
+  const marked = (n: Node) => !!mark.trim() && n.label.toLowerCase().includes(mark.trim().toLowerCase());
   const counts = (["collect", "route", "store", "use"] as Stage[]).map((s) => [s, [...nodes.current.values()].filter((n) => n.stage === s).length] as const);
 
   const onKey = (e: React.KeyboardEvent, n: Node) => {
@@ -298,6 +337,39 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
           ))}
         </span>
       </div>
+      <div className="topo-toolbar bloom-filters" role="group" aria-label="Filters">
+        <details className="bloom-types">
+          <summary className="btn btn-small">Types{hiddenTypes.size ? ` (${hiddenTypes.size} hidden)` : ""}</summary>
+          <div className="bloom-types-list">
+            {typeCounts.map(([t, n]) => (
+              <label key={t}><input type="checkbox" checked={!hiddenTypes.has(t)}
+                onChange={(e) => setHiddenTypes((h) => { const x = new Set(h); if (e.target.checked) x.delete(t); else x.add(t); return x; })} />
+                {" "}{typeLabel(t as Entity["type"])} <span className="muted">{n.toLocaleString()}</span></label>
+            ))}
+            {!typeCounts.length && <span className="muted small">Nothing yet</span>}
+          </div>
+        </details>
+        {stacks.length > 1 && (
+          <select aria-label="Stack" value={stack} onChange={(e) => setStack(e.target.value)}>
+            <option value="">Every stack</option>
+            {stacks.map((x) => <option key={x} value={x}>{catalog.bundle.instances.find((i) => i.id === x)?.name ?? x}</option>)}
+          </select>
+        )}
+        {apps.length > 1 && (
+          <select aria-label="App" value={app} onChange={(e) => setApp(e.target.value)}>
+            <option value="">Any app</option>
+            {apps.map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+        )}
+        <select aria-label="Smallest indexes and sourcetypes shown" value={minDaily} onChange={(e) => setMinDaily(Number(e.target.value))}>
+          <option value={0}>Any volume</option>
+          {[1e3, 1e5, 1e6, 1e7].map((v) => <option key={v} value={v}>Stores with {new Intl.NumberFormat(undefined, { notation: "compact" }).format(v)}+ a day</option>)}
+        </select>
+        <label className="sort"><input type="checkbox" checked={problems} onChange={(e) => setProblems(e.target.checked)} /> Only with health problems</label>
+        <input type="search" className="bloom-mark" placeholder="Highlight…" value={mark} onChange={(e) => setMark(e.target.value)} aria-label="Highlight objects whose name contains" />
+        <span className="muted small" role="status">{list.length.toLocaleString()} of {all.length.toLocaleString()} shown</span>
+        {(filtersOn || mark) && <button type="button" className="link-btn small" onClick={clearFilters}>Clear filters</button>}
+      </div>
       {note && <p className="notice small">{note}</p>}
       <div className="bloom-body">
         <svg ref={svg} className="bloom-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Data flow graph: select an object, expand it to see what it connects to"
@@ -322,10 +394,10 @@ export function BloomGraph({ catalog, start, setStart }: { catalog: Catalog; sta
             })}
             {list.map((n) => {
               const r = radius(n, maxW);
-              const dim = !!focus && !near.has(n.id);
+              const dim = mark.trim() ? !marked(n) && n.id !== selected : !!focus && !near.has(n.id);
               // Busy graphs: name the object in focus, its neighbours when few, bundles and the
               // largest stores; the rest on hover or focus.
-              const label = n.id === selected || n.id === hover || list.length <= 30 || !!n.bundle
+              const label = n.id === selected || n.id === hover || list.length <= 30 || !!n.bundle || marked(n)
                 || (near.has(n.id) && near.size <= 16) || (n.stage === "store" && n.weight >= maxW * 0.3);
               const name = n.bundle ? n.label : `${typeLabel(n.entity!.type)}: ${n.label}`;
               return (
