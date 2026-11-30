@@ -178,7 +178,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
       ) : !canImport ? (
         <p className="notice">Importing needs the <code>delvecat_publisher</code> role (or admin).</p>
       ) : (
-        <form className="testing-form" onSubmit={(e) => void doImport(e)}>
+        <form className={from === "index" ? "testing-form wide" : "testing-form"} onSubmit={(e) => void doImport(e)}>
           <div className="seg" role="tablist" aria-label="Import from">
             <button type="button" role="tab" aria-selected={from === "stack"} className={from === "stack" ? "active" : undefined} onClick={() => setFrom("stack")}>From another stack</button>
             <button type="button" role="tab" aria-selected={from === "file"} className={from === "file" ? "active" : undefined} onClick={() => setFrom("file")}>From a file</button>

@@ -78,8 +78,8 @@ h2 { font-size: 1.1rem; margin: 0 0 0.6rem; }
 }
 .btn:hover { border-color: var(--accent); }
 
-/* Uses wide windows (graphs, tables and the matrix get the room), up to 1680px. */
-.content { flex: 1; width: 100%; max-width: 1680px; margin: 0 auto; padding: 24px 16px; }
+/* Uses the whole window (graphs, tables and the matrix get the room); text blocks keep their own widths. */
+.content { flex: 1; width: 100%; max-width: none; margin: 0; padding: 24px clamp(16px, 2vw, 40px); }
 @media (min-width: 1200px) { .content { padding: 24px 32px; } }
 /* Introductions stay readable however wide the window is. */
 .content .lede { max-width: 100ch; }
@@ -907,6 +907,13 @@ main.content:focus { outline: none; }
 .index-look { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .index-look input { flex: 1 1 220px; min-width: 0; width: auto; }
 .transfer .offers th, .transfer .offers td { font-size: 0.9rem; vertical-align: top; text-align: left; }
+/* The import form keeps its fields narrow, but the table of stacks to import from an index
+   needs the page's width. */
+.testing-form.wide { max-width: none; }
+.testing-form.wide > label, .testing-form.wide > p, .testing-form.wide > .seg { max-width: 640px; }
+.testing-form > .table-wrap { width: 100%; }
+.offers { width: 100%; min-width: 760px; }
+.offers td:nth-child(n+2):nth-child(-n+6), .offers th { white-space: nowrap; }
 .schedule-send { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .schedule-send input[type="text"] { width: 16em; max-width: 100%; }
 
@@ -994,6 +1001,7 @@ main.content:focus { outline: none; }
 
 /* Data flow (proof of concept) */
 .dataflow-pipeline .topo-diagram-node.static { cursor: default; }
+.topo-diagram.dataflow-pipeline { max-width: 1500px; }
 .topo-diagram-name.small { font-size: 13px; }
 .topo-diagram-arrow.dataflow-thin { stroke-width: 1; opacity: 0.7; }
 .dataflow-table th[scope=row] { text-align: left; font-weight: 500; white-space: nowrap; }
