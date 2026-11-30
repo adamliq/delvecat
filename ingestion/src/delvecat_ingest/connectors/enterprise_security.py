@@ -17,7 +17,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from ..model import ExtractResult, edge
 from ..splunk_rest import as_bool, iter_entries
 from ..transport import EndpointForbidden, EndpointNotFound
-from .soar import asset_endpoint
+from .soar import asset_endpoint, link_playbook, playbook_metadata
 from .splunk import run_extractors
 from .splunk.common import NS, Ctx, acl, add_global, content, epoch_to_iso, ref, split_list
 
@@ -484,11 +484,13 @@ def extract_soar_assets(ctx: Ctx, out: ExtractResult) -> int:
 
 def extract_soar_playbooks(ctx: Ctx, out: ExtractResult) -> int:
     """SOAR playbooks as Mission Control shows them: what automation rules and response
-    plans name, so those link to them without reading SOAR itself."""
+    plans name, so those link to them without reading SOAR itself; each linked to the
+    assets, apps and playbooks its metadata says it uses. Never who edited it."""
     n = 0
+    links = []
     for p in _mc_get(ctx, "v1/soar/playbook", {"sort": "name", "order": "asc"}):
         active = p.get("active")
-        add_global(
+        ent = add_global(
             ctx,
             out,
             "soarPlaybook",
@@ -506,10 +508,16 @@ def extract_soar_playbooks(ctx: Ctx, out: ExtractResult) -> int:
                 "playbookType": p.get("playbook_type") or None,
                 "pythonVersion": p.get("python_version") or None,
                 "version": p.get("version"),
+                "trigger": p.get("playbook_trigger") or None,
+                "modern": as_bool(p["is_modern"]) if "is_modern" in p else None,
                 "viaMissionControl": True,
             },
         )
+        if (uses := playbook_metadata(p)) is not None:
+            links.append((ent, uses))
         n += 1
+    for ent, uses in links:  # once every playbook is known (playbooks call playbooks)
+        link_playbook(out, ent, uses)
     return n
 
 

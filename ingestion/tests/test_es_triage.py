@@ -162,3 +162,23 @@ def test_soar_assets_and_playbooks_through_mission_control():
     ) in edges
     plan = "acme:responseTemplate:Phishing response"
     assert (plan, "acme:soarPlaybook:block_email_sender", "uses") in edges
+
+
+def test_mission_control_playbooks_use_what_their_metadata_names():
+    bundle, by_id, edges = _build()
+    pb = by_id["acme:soarPlaybook:playbook test"]
+    p = pb["properties"]
+    assert p["actions"] == ["get email", "move email", "run query", "send email"]
+    assert (p["apps"], p["assets"], p["calls"]) == (
+        ["VirusTotal v3"],
+        ["vt-prod"],
+        ["local/block_email_sender"],
+    )
+    assert (p["trigger"], p["modern"]) == ("artifact_created", True)
+    for to in (
+        "acme:soarAsset:vt-prod",
+        "acme:soarApp:VirusTotal v3",
+        "acme:soarPlaybook:block_email_sender",
+    ):
+        assert (pb["id"], to, "uses") in edges
+    assert "joe.bloggs" not in json.dumps(bundle)

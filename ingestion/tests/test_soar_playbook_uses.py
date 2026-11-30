@@ -41,7 +41,7 @@ def test_playbooks_use_the_assets_and_apps_of_their_action_blocks():
 
 
 class Unreadable(FixtureTransport):
-    """One export missing (404), one that is no tar file."""
+    """One export missing (204, which needs none: its metadata says it all), one no tar file."""
 
     def get_bytes(self, path, params=None):
         if "/203/" in path:
@@ -54,7 +54,9 @@ class Unreadable(FixtureTransport):
 def test_unreadable_exports_are_reported():
     out = soar.extract(Unreadable(FIXTURE), "soar")
     report = {r["connector"]: r for r in out.reports}["soar.playbooks"]
-    assert report["status"] == "partial" and "2 playbook export(s)" in report["message"]
+    assert (
+        report["status"] == "partial" and "1 playbook export(s)" in report["message"]
+    )  # 204 has metadata
     by_id = {e["id"]: e for e in out.entities}
     assert "actions" not in by_id["soar:soarPlaybook:enrich_everything"]["properties"]
     # The fixture's own exports all read: nothing partial.
@@ -92,3 +94,34 @@ def test_asset_endpoint():
     )
     assert a({"host": "u:p@10.0.0.5", "user": "********"}) == {"host": "10.0.0.5"}  # masked value
     assert a(None) == {} and a({"password": "x", "api_key": "y"}) == {}
+
+
+class NoExports(FixtureTransport):
+    def __init__(self, root):
+        super().__init__(root)
+        self.exports = []
+
+    def get_bytes(self, path, params=None):
+        self.exports.append(path)
+        return super().get_bytes(path, params)
+
+
+def test_playbook_metadata_is_used_before_the_export():
+    t = NoExports(FIXTURE)
+    out = soar.extract(t, "soar")
+    by_id = {e["id"]: e for e in out.entities}
+    edges = {(x["from"], x["to"], x["type"]) for x in out.edges}
+    notify = by_id["soar:soarPlaybook:notify_owner"]
+    assert not any("/204/" in x for x in t.exports)  # its metadata says it all
+    assert notify["properties"]["actions"] == ["send email"]
+    assert (notify["properties"]["trigger"], notify["properties"]["modern"]) == (
+        "artifact_created",
+        True,
+    )
+    for to in (
+        "soar:soarAsset:corp_ad",
+        "soar:soarApp:Active Directory LDAP",
+        "soar:soarPlaybook:malware_triage",
+    ):
+        assert (notify["id"], to, "uses") in edges  # "local/malware_triage": a playbook it calls
+    assert "joe.bloggs" not in json.dumps(out.entities)  # never who edited it

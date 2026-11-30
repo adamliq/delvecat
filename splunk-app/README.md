@@ -122,7 +122,8 @@ one. The same from a search:
   name, product, app, whether it is configured, and its host, URL and account,
   never passwords, keys or other settings; with
   them, automation rules and response plans link to the playbooks they run without
-  reading SOAR itself), queues (with the roles that may read or change them, whether active, their
+  reading SOAR itself, and each playbook to the assets, apps and playbooks its
+  metadata says it uses), queues (with the roles that may read or change them, whether active, their
   priority and auto-assignment rules), response
   plans (version, phases, whether active or used, the plan each was made from, and
   the SOAR playbooks, saved searches and SOAR actions their tasks suggest, linked to

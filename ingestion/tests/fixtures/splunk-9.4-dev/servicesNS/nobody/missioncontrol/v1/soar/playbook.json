@@ -27,6 +27,41 @@
    "name": "enrich_identity",
    "active": true,
    "scm_name": "local"
+  },
+  {
+   "id": 3292,
+   "name": "playbook test",
+   "active": true,
+   "category": "Automation",
+   "is_modern": true,
+   "playbook_trigger": "artifact_created",
+   "playbook_type": "automation",
+   "python_version": "3.13",
+   "version": 10,
+   "labels": [
+    "email_stuff"
+   ],
+   "_pretty_latest_editor": "joe.bloggs@domain.example",
+   "scm_user_name": "joe.bloggs@domain.example <joe.bloggs@domain.example>",
+   "metadata": {
+    "actions": [
+     "run query",
+     "get email",
+     "send email",
+     "move email"
+    ],
+    "agent_names": [],
+    "apps": [
+     "VirusTotal v3"
+    ],
+    "assets": [
+     "vt-prod"
+    ],
+    "has_agentic_block": false,
+    "playbooks": [
+     "local/block_email_sender"
+    ]
+   }
   }
  ]
 }

@@ -268,6 +268,8 @@ def extract_playbooks(ctx: Ctx, out: ExtractResult) -> int:
                 "playbookType": p.get("playbook_type") or None,
                 "pythonVersion": p.get("python_version") or None,
                 "version": p.get("version"),
+                "trigger": p.get("playbook_trigger") or None,
+                "modern": as_bool(p["is_modern"]) if "is_modern" in p else None,
             },
         )
         _link_uses(ctx, out, ent, p, budget)
@@ -278,6 +280,8 @@ def extract_playbooks(ctx: Ctx, out: ExtractResult) -> int:
                 add_global(ctx, out, "soarLabel", label, product=PRODUCT)
                 labels_seen.add(label)
             out.edges.append(edge(fqn(ctx.instance, "soarLabel", label), ent["id"], "triggers"))
+    for ent, uses in budget.get("links", []):
+        link_playbook(out, ent, uses)
     if budget["unread"]:
         return len(playbooks), (
             f"{budget['unread']} playbook export(s) could not be read: "
@@ -286,46 +290,60 @@ def extract_playbooks(ctx: Ctx, out: ExtractResult) -> int:
     return len(playbooks)
 
 
-def _link_uses(
-    ctx: Ctx, out: ExtractResult, ent: dict[str, Any], p: dict[str, Any], budget
-) -> None:
-    """Link a playbook to the assets and apps its action blocks run on."""
-    get_bytes = getattr(ctx.transport, "get_bytes", None)
-    if get_bytes is None or p.get("id") is None or budget["left"] <= 0:
-        return
-    budget["left"] -= 1
-    try:
-        uses = playbook_uses(get_bytes(f"/rest/playbook/{p['id']}/export"))
-    except (EndpointNotFound, EndpointForbidden, ValueError):
-        budget["unread"] += 1
-        return
+def playbook_metadata(p: dict[str, Any]) -> dict[str, list[str]] | None:
+    """What a playbook says it uses (SOAR's ``metadata``: actions, apps, assets and the
+    playbooks it calls), or None when the playbook does not carry it."""
+    meta = p.get("metadata")
+    if not isinstance(meta, dict) or not any(k in meta for k in ("actions", "apps", "assets")):
+        return None
+    return {
+        k: sorted(set(_strings(meta.get(k)))) for k in ("actions", "apps", "assets", "playbooks")
+    }
+
+
+def link_playbook(out: ExtractResult, ent: dict[str, Any], uses: dict[str, list[str]]) -> None:
+    """Link a playbook to the assets, apps and playbooks it uses (those of its own stack)."""
     props = ent.setdefault("properties", {})
-    if uses["actions"]:
-        props["actions"] = uses["actions"]
-    if uses["assets"]:
-        props["assets"] = uses["assets"]
-    assets = {
-        e["name"]: e
-        for e in out.entities
-        if e["type"] == "soarAsset" and e["instance"] == ent["instance"]
-    }
-    apps = {
-        e["name"]
-        for e in out.entities
-        if e["type"] == "soarApp" and e["instance"] == ent["instance"]
-    }
-    app_names = set(uses["apps"])
-    for name in uses["assets"]:
+    for key in ("actions", "assets", "apps", "playbooks"):
+        if uses.get(key):
+            props["calls" if key == "playbooks" else key] = uses[key]
+    here = [e for e in out.entities if e["instance"] == ent["instance"]]
+    assets = {e["name"]: e for e in here if e["type"] == "soarAsset"}
+    apps = {e["name"]: e for e in here if e["type"] == "soarApp"}
+    playbooks = {e["name"]: e for e in here if e["type"] == "soarPlaybook"}
+    app_names = set(uses.get("apps") or [])
+    for name in uses.get("assets") or []:
         asset = assets.get(name)
         if asset is None:
             continue
         out.edges.append(edge(ent["id"], asset["id"], "uses"))
-        app = (asset.get("properties") or {}).get("app")
-        if app:
-            app_names.add(app)
+        if (asset.get("properties") or {}).get("app"):
+            app_names.add(asset["properties"]["app"])
     for name in sorted(app_names):
         if name in apps:
-            out.edges.append(edge(ent["id"], fqn(ctx.instance, "soarApp", name), "uses"))
+            out.edges.append(edge(ent["id"], apps[name]["id"], "uses"))
+    for name in uses.get("playbooks") or []:
+        called = playbooks.get(name) or playbooks.get(name.rpartition("/")[2])
+        if called is not None and called["id"] != ent["id"]:
+            out.edges.append(edge(ent["id"], called["id"], "uses"))
+
+
+def _link_uses(
+    ctx: Ctx, out: ExtractResult, ent: dict[str, Any], p: dict[str, Any], budget
+) -> None:
+    """Link a playbook to what it uses: from its metadata, else from its export."""
+    uses = playbook_metadata(p)
+    if uses is None:
+        get_bytes = getattr(ctx.transport, "get_bytes", None)
+        if get_bytes is None or p.get("id") is None or budget["left"] <= 0:
+            return
+        budget["left"] -= 1
+        try:
+            uses = playbook_uses(get_bytes(f"/rest/playbook/{p['id']}/export"))
+        except (EndpointNotFound, EndpointForbidden, ValueError):
+            budget["unread"] += 1
+            return
+    budget.setdefault("links", []).append((ent, uses))
 
 
 def extract_custom_functions(ctx: Ctx, out: ExtractResult) -> int:
