@@ -6,6 +6,7 @@
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import type { TopoServer } from "./deploymentTopology";
+import { SankeyBuilder, type Sankey } from "./sankey";
 
 const prop = <T,>(e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
 
@@ -64,13 +65,12 @@ export function appMatrix(servers: TopoServer[]): MatrixRow[] {
 
 // --- Flows ---------------------------------------------------------------------------------
 
-export interface FlowNode { key: string; label: string; col: number; value: number }
-export interface FlowLink { from: string; to: string; value: number }
+export { OTHER } from "./sankey";
+export type { SankeyNode as FlowNode, SankeyLink as FlowLink } from "./sankey";
 
 /** Columns kept before the rest is grouped as Other, by column. */
 const TOP_WITH_CLASSES = [Infinity, 14, 18, 14];
 const TOP_WITHOUT = [Infinity, 18, 14];
-export const OTHER = "Other";
 
 /**
  * Hosts flowing server → server class → app → index (or server → app → index without
@@ -78,64 +78,29 @@ export const OTHER = "Other";
  * largest of each column are kept, the rest grouped as Other. An app's hosts are split
  * evenly between the indexes its inputs write to.
  */
-export function buildFlow(servers: TopoServer[], withClasses = true): { columns: string[]; nodes: FlowNode[]; links: FlowLink[] } {
+export function buildFlow(servers: TopoServer[], withClasses = true): Sankey {
   const columns = withClasses ? ["Deployment server", "Server class", "App", "Index"] : ["Deployment server", "App", "Index"];
-  const top = withClasses ? TOP_WITH_CLASSES : TOP_WITHOUT;
-  const raw = new Map<string, number>(); // "col\u0000from\u0000to" -> hosts
-  const add = (col: number, from: string, to: string, v: number) => {
-    if (!v) return;
-    const k = `${col}\u0000${from}\u0000${to}`;
-    raw.set(k, (raw.get(k) ?? 0) + v);
-  };
+  const flow = new SankeyBuilder(columns, withClasses ? TOP_WITH_CLASSES : TOP_WITHOUT);
   const indexes = (inputs: Entity[]) => [...new Set(inputs.map((i) => prop<string>(i, "index") ?? "main"))];
   for (const s of servers) {
     const server = serverLabel(s);
     const seen = new Set<string>();
     for (const c of s.classes) {
-      if (withClasses) add(0, server, c.cls.name, c.clients.length);
+      if (withClasses) flow.add(0, server, c.cls.name, c.clients.length);
       for (const a of c.apps) {
         const ix = indexes(a.inputs);
         if (withClasses) {
-          add(1, c.cls.name, a.app.name, c.clients.length);
-          for (const i of ix) add(2, a.app.name, i, c.clients.length / ix.length);
+          flow.add(1, c.cls.name, a.app.name, c.clients.length);
+          for (const i of ix) flow.add(2, a.app.name, i, c.clients.length / ix.length);
         } else if (!seen.has(a.app.name)) {
           seen.add(a.app.name);
-          add(0, server, a.app.name, a.clients.length);
-          for (const i of ix) add(1, a.app.name, i, a.clients.length / ix.length);
+          flow.add(0, server, a.app.name, a.clients.length);
+          for (const i of ix) flow.add(1, a.app.name, i, a.clients.length / ix.length);
         }
       }
     }
   }
-  const totals = columns.map(() => new Map<string, number>());
-  for (const [k, v] of raw) {
-    const [c, from, to] = k.split("\u0000");
-    const col = Number(c);
-    totals[col].set(from, (totals[col].get(from) ?? 0) + v);
-    totals[col + 1].set(to, (totals[col + 1].get(to) ?? 0) + v);
-  }
-  const keep = totals.map((t, col) => new Set([...t.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, top[col]).map(([n]) => n)));
-  const key = (col: number, n: string) => `${col}:${keep[col].has(n) ? n : OTHER}`;
-  const links = new Map<string, FlowLink>();
-  for (const [k, v] of raw) {
-    const [c, from, to] = k.split("\u0000");
-    const col = Number(c);
-    const f = key(col, from), t = key(col + 1, to);
-    const l = links.get(`${f}>${t}`) ?? { from: f, to: t, value: 0 };
-    l.value += v;
-    links.set(`${f}>${t}`, l);
-  }
-  const out = new Map<string, number>(), inn = new Map<string, number>();
-  for (const l of links.values()) {
-    out.set(l.from, (out.get(l.from) ?? 0) + l.value);
-    inn.set(l.to, (inn.get(l.to) ?? 0) + l.value);
-  }
-  const nodes: FlowNode[] = [...new Set([...out.keys(), ...inn.keys()])].map((k) => ({
-    key: k, label: k.slice(k.indexOf(":") + 1), col: Number(k.slice(0, k.indexOf(":"))), value: Math.max(out.get(k) ?? 0, inn.get(k) ?? 0),
-  }));
-  nodes.sort((a, b) => a.col - b.col || (a.label === OTHER ? 1 : b.label === OTHER ? -1 : b.value - a.value || a.label.localeCompare(b.label)));
-  const order = new Map(nodes.map((n, i) => [n.key, i]));
-  const sorted = [...links.values()].sort((a, b) => order.get(a.from)! - order.get(b.from)! || order.get(a.to)! - order.get(b.to)!);
-  return { columns, nodes, links: sorted };
+  return flow.build();
 }
 
 // --- One host's path -------------------------------------------------------------------------

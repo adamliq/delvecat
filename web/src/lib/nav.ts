@@ -23,6 +23,7 @@ export const MENUS: NavMenu[] = [
       { to: "/schemas", label: "Schemas", hint: "Fields of sourcetypes, lookups and collections" },
       { to: "/compare", label: "Compare", hint: "Two or more schemas side by side" },
       { to: "/stacks", label: "Stacks", hint: "Knowledge objects the same, different or on one stack only" },
+      { to: "/dataflow", label: "Data flow", hint: "How data is collected, routed, stored and read" },
       { to: "/deployment", label: "Deployment", hint: "Deployment servers: tiers, server classes, apps, clients and where data goes" },
       { to: "/glossary", label: "Glossary", hint: "Business terms and the fields they name" },
     ],

@@ -9,6 +9,7 @@ import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { failedApps, isSilent, type TopoServer } from "../lib/deploymentTopology";
 import { entityPath } from "../lib/routes";
+import { SankeyChart } from "./SankeyChart";
 import { appMatrix, buildFlow, cellState, hostPath, serverLabel, type CellState } from "../lib/deploymentViews";
 
 const prop = <T,>(e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
@@ -134,19 +135,6 @@ export function FlowView({ servers }: { servers: TopoServer[] }) {
   const [only, setOnly] = useState(servers[0]?.id ?? "");
   const shown = useMemo(() => servers.filter((s) => !only || s.id === only), [servers, only]);
   const flow = useMemo(() => buildFlow(shown, !!only), [shown, only]);
-  const cols = flow.columns.length;
-  const W = 1100, H = 620, nodeW = 14, gap = 6, labelW = 200;
-  const colX = flow.columns.map((_, i) => 10 + (i * (W - labelW - 10)) / (cols - 1));
-  const layout = new Map<string, { y: number; h: number; scale: number }>();
-  for (let col = 0; col < cols; col++) {
-    const ns = flow.nodes.filter((n) => n.col === col);
-    const total = ns.reduce((t, n) => t + n.value, 0) || 1;
-    const scale = (H - gap * (ns.length - 1)) / total;
-    let y = 0;
-    for (const n of ns) { const h = Math.max(2, n.value * scale); layout.set(n.key, { y, h, scale }); y += h + gap; }
-  }
-  const outOff = new Map<string, number>(), inOff = new Map<string, number>();
-  const label = (k: string) => k.slice(k.indexOf(":") + 1);
   return (
     <div>
       <div className="topo-toolbar">
@@ -156,33 +144,7 @@ export function FlowView({ servers }: { servers: TopoServer[] }) {
         </select></label>
         <span className="muted small">Widths: hosts. The smallest of each column are grouped as Other. An app's hosts are split between the indexes its inputs write to.</span>
       </div>
-      <svg className="topo-flow" viewBox={`0 0 ${W} ${H + 24}`} role="img" aria-label={`Flows: ${flow.columns.join(" to ")}`}>
-        {flow.columns.map((c, i) => <text key={c} x={colX[i]} y={H + 20} className="topo-diagram-tier">{c}</text>)}
-        {flow.links.map((l, i) => {
-          const a = layout.get(l.from)!, b = layout.get(l.to)!;
-          const wa = l.value * a.scale, wb = l.value * b.scale;
-          const ya = a.y + (outOff.get(l.from) ?? 0) + wa / 2, yb = b.y + (inOff.get(l.to) ?? 0) + wb / 2;
-          outOff.set(l.from, (outOff.get(l.from) ?? 0) + wa); inOff.set(l.to, (inOff.get(l.to) ?? 0) + wb);
-          const x1 = colX[Number(l.from.split(":")[0])] + nodeW, x2 = colX[Number(l.to.split(":")[0])], mid = (x1 + x2) / 2;
-          return <path key={i} d={`M${x1},${ya} C${mid},${ya} ${mid},${yb} ${x2},${yb}`} className="topo-flow-link" strokeWidth={Math.max(1, Math.min(wa, wb))}><title>{`${label(l.from)} → ${label(l.to)}: ${Math.round(l.value).toLocaleString()} hosts`}</title></path>;
-        })}
-        {flow.nodes.map((n) => {
-          const p = layout.get(n.key)!;
-          return (
-            <g key={n.key}>
-              <rect x={colX[n.col]} y={p.y} width={nodeW} height={p.h} className="topo-flow-node"><title>{`${n.label}: ${Math.round(n.value).toLocaleString()} hosts`}</title></rect>
-              {p.h >= 9 && <text x={colX[n.col] + nodeW + 4} y={p.y + p.h / 2 + 4} className="topo-flow-label">{short(n.label, 30)}</text>}
-            </g>
-          );
-        })}
-      </svg>
-      <details className="topo-flow-table">
-        <summary className="small">As a table</summary>
-        <table className="mini-table">
-          <thead><tr><th>From</th><th>To</th><th className="num">Hosts</th></tr></thead>
-          <tbody>{flow.links.map((l) => <tr key={`${l.from}>${l.to}`}><td>{label(l.from)}</td><td>{label(l.to)}</td><td className="num">{Math.round(l.value).toLocaleString()}</td></tr>)}</tbody>
-        </table>
-      </details>
+      <SankeyChart flow={flow} unit="hosts" />
     </div>
   );
 }

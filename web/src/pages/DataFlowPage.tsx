@@ -1,0 +1,307 @@
+import { useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import type { Entity } from "../generated/catalog";
+import { useCatalog } from "../lib/CatalogContext";
+import {
+  COLLECT_LABEL, COLLECT_NOUN, USE_LABEL, dataFlow, flowSankey, trace,
+  type CollectKind, type DataFlowModel, type FlowIndex, type UseKind,
+} from "../lib/dataFlow";
+import { entityPath } from "../lib/routes";
+import { Sparkline } from "../components/Sparkline";
+import { SankeyChart } from "../components/SankeyChart";
+
+const VIEWS: [string, string][] = [
+  ["indexes", "Indexes"],
+  ["flow", "Flows"],
+  ["routing", "Routing"],
+  ["trace", "Trace"],
+];
+
+const prop = <T,>(e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+const perDay = (n: number) => (n > 0 ? `${compact.format(n)}/day` : "none");
+const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+const PROBLEM_LABEL = { unread: "nobody reads it", empty: "read, no data", unhealthy: "health check" } as const;
+
+/** Data flow: collected, routed, stored, used. */
+export function DataFlowPage() {
+  const { catalog } = useCatalog();
+  const [params, setParams] = useSearchParams();
+  const model = useMemo(() => dataFlow(catalog), [catalog]);
+  const view = params.get("view") ?? "indexes";
+  const set = (changes: Record<string, string | undefined>) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k);
+    setParams(next, { replace: true });
+  };
+  if (!model.indexes.length) {
+    return (
+      <div className="dataflow-page">
+        <h1>Data flow</h1>
+        <p className="muted">No indexes in this catalog.</p>
+      </div>
+    );
+  }
+  const ix = model.indexes;
+  const total = ix.reduce((t, i) => t + i.perDay, 0);
+  const unread = ix.filter((i) => i.problems.includes("unread"));
+  const empty = ix.filter((i) => i.problems.includes("empty"));
+  return (
+    <div className="dataflow-page">
+      <h1>Data flow</h1>
+      <p className="muted small">Proof of concept. How data comes in (inputs, HTTP Event Collector, DB Connect, Stream, searches writing results), where it is routed, the indexes it lands in, and what reads it. Volumes are the last week&apos;s average events a day the build counted; a sourcetype&apos;s share of an index is from its own count there.</p>
+      <div className="chips topo-summary">
+        <span className="chip">{plural(ix.length, "index", "indexes")}</span>
+        <span className="chip">{compact.format(total)} events a day</span>
+        <span className="chip">{plural(model.hosts, "host")}</span>
+        {model.forwarders.length > 0 && <span className="chip">{plural(model.forwarders.length, "forwarder")}</span>}
+        <span className="chip">{plural(model.outputs.length, "output group")}</span>
+        {model.routing.length > 0 && <span className="chip">{plural(model.routing.length, "routing transform")}</span>}
+        {unread.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: "1" })}>{plural(unread.length, "index", "indexes")} nobody reads</button>}
+        {empty.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: "1" })}>{plural(empty.length, "index", "indexes")} read but empty</button>}
+      </div>
+      <Pipeline model={model} />
+      <div className="tabs topo-tabs" role="tablist">
+        {VIEWS.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? "tab active" : "tab"} onClick={() => set({ view: id })}>{label}</button>
+        ))}
+      </div>
+      {view === "indexes" && <IndexTable model={model} onlyProblems={params.get("problems") === "1"} setOnlyProblems={(on) => set({ problems: on ? "1" : undefined })} open={(id) => set({ view: "trace", sel: id })} />}
+      {view === "flow" && <FlowTab model={model} />}
+      {view === "routing" && <RoutingTab model={model} />}
+      {view === "trace" && <TraceTab model={model} sel={params.get("sel") ?? undefined} setSel={(id) => set({ sel: id })} />}
+    </div>
+  );
+}
+
+// --- Overview ---------------------------------------------------------------------------------
+
+/** Four stages left to right: collected, routed, stored, used; widths of nothing, counts and
+ * volumes in the boxes. */
+function Pipeline({ model }: { model: DataFlowModel }) {
+  const collect = new Map<CollectKind, { n: Set<string>; perDay: number }>();
+  const use = new Map<UseKind, { n: Set<string>; indexes: number }>();
+  const own = model.indexes.filter((i) => !i.internal);
+  for (const i of own) {
+    for (const [k, es] of i.collectors) { const c = collect.get(k) ?? { n: new Set(), perDay: 0 }; es.forEach((e) => c.n.add(e.id)); collect.set(k, c); }
+    for (const s of i.sourcetypes) { const c = collect.get(s.collect) ?? { n: new Set(), perDay: 0 }; c.perDay += s.perDay; collect.set(s.collect, c); }
+    for (const [k, es] of i.readers) { const u = use.get(k) ?? { n: new Set(), indexes: 0 }; es.forEach((e) => u.n.add(e.id)); u.indexes++; use.set(k, u); }
+  }
+  const collectRows = [...collect.entries()].sort((a, b) => b[1].perDay - a[1].perDay || b[1].n.size - a[1].n.size);
+  const useRows = [...use.entries()].sort((a, b) => b[1].n.size - a[1].n.size);
+  const unread = model.indexes.filter((i) => i.problems.includes("unread"));
+  const drops = model.routing.filter((r) => r.drops).length;
+  const toIdx = model.routing.filter((r) => r.toIndexes.length).length;
+  const toOut = model.routing.filter((r) => r.toOutputs.length).length;
+  const servers = new Set(model.outputs.flatMap((o) => prop<string[]>(o, "servers") ?? []));
+  const top = own.slice(0, 6);
+  const colX = [10, 290, 570, 850], boxW = 240, rowH = 46, gap = 8;
+  const rows = Math.max(collectRows.length, useRows.length, 3 + top.length / 2);
+  const H = 30 + rows * (rowH + gap);
+  const storeH = H - 30 - gap;
+  const routeBoxes = [
+    { title: `${plural(model.hosts, "host")}${model.forwarders.length ? ` · ${plural(model.forwarders.length, "forwarder")}` : ""}`, sub: "send data in" },
+    { title: `${plural(model.outputs.length, "output group")}`, sub: servers.size ? `to ${plural(servers.size, "receiver")}` : "no receivers known" },
+    { title: `${plural(model.routing.length, "routing transform")}`, sub: [toIdx && `${toIdx} to an index`, toOut && `${toOut} to output groups`, drops && `${drops} drop events`].filter(Boolean).join(" · ") || "none" },
+  ];
+  const mid = (i: number) => 30 + i * (rowH + gap) + rowH / 2;
+  return (
+    <svg className="topo-diagram dataflow-pipeline" viewBox={`0 0 1100 ${H}`} role="img" aria-label="Data flow: collected, routed, stored, used">
+      <desc>{`Collected by ${collectRows.map(([k]) => COLLECT_LABEL[k]).join(", ")}; stored in ${model.indexes.length} indexes; read by ${useRows.map(([k]) => USE_LABEL[k]).join(", ") || "nothing"}.`}</desc>
+      {["Collected", "Forwarded and routed", "Stored", "Used"].map((t, i) => <text key={t} x={colX[i]} y={18} className="topo-diagram-tier">{t}</text>)}
+      <defs><marker id="df-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" className="topo-diagram-arrowhead" /></marker></defs>
+      {collectRows.map((_, i) => <path key={`c${i}`} d={`M${colX[0] + boxW},${mid(i)} C${colX[0] + boxW + 20},${mid(i)} ${colX[1] - 20},${H / 2} ${colX[1] - 6},${H / 2}`} className="topo-diagram-arrow dataflow-thin" markerEnd="url(#df-arrow)" />)}
+      <path d={`M${colX[1] + boxW},${H / 2} L${colX[2] - 6},${H / 2}`} className="topo-diagram-arrow" markerEnd="url(#df-arrow)" />
+      {useRows.map((_, i) => <path key={`u${i}`} d={`M${colX[2] + boxW},${H / 2} C${colX[2] + boxW + 20},${H / 2} ${colX[3] - 20},${mid(i)} ${colX[3] - 6},${mid(i)}`} className="topo-diagram-arrow dataflow-thin" markerEnd="url(#df-arrow)" />)}
+      {collectRows.map(([k, c], i) => (
+        <g key={k} className="topo-diagram-node static" transform={`translate(${colX[0]},${30 + i * (rowH + gap)})`}>
+          <rect width={boxW} height={rowH} rx={6} className={k === "unknown" ? "warn" : ""} />
+          <text x={10} y={19} className="topo-diagram-name small">{COLLECT_LABEL[k]}</text>
+          <text x={10} y={37} className="topo-diagram-sub">{c.n.size ? plural(c.n.size, ...COLLECT_NOUN[k]) + " · " : ""}{perDay(c.perDay)}</text>
+        </g>
+      ))}
+      {routeBoxes.map((b, i) => (
+        <g key={i} className="topo-diagram-node static" transform={`translate(${colX[1]},${H / 2 - (routeBoxes.length * (rowH + gap)) / 2 + i * (rowH + gap)})`}>
+          <rect width={boxW} height={rowH} rx={6} />
+          <text x={10} y={19} className="topo-diagram-name small">{b.title}</text>
+          <text x={10} y={37} className="topo-diagram-sub">{short(b.sub, 40)}</text>
+        </g>
+      ))}
+      <g className="topo-diagram-node static" transform={`translate(${colX[2]},30)`}>
+        <rect width={boxW} height={storeH} rx={8} className={unread.length ? "warn" : ""} />
+        <text x={10} y={22} className="topo-diagram-name">{plural(own.length, "index", "indexes")}</text>
+        <text x={10} y={42} className="topo-diagram-sub">{perDay(own.reduce((t, i) => t + i.perDay, 0))} · internal ones left out</text>
+        {unread.length > 0 && <text x={10} y={60} className="topo-diagram-sub"><tspan className="warn-text">{unread.length} nobody reads</tspan></text>}
+        {top.map((i, n) => (
+          <text key={i.index.id} x={10} y={84 + n * 18} className="topo-diagram-sub">{short(i.index.name, 22)} · {perDay(i.perDay)}</text>
+        ))}
+      </g>
+      {useRows.map(([k, u], i) => (
+        <g key={k} className="topo-diagram-node static" transform={`translate(${colX[3]},${30 + i * (rowH + gap)})`}>
+          <rect width={boxW} height={rowH} rx={6} />
+          <text x={10} y={19} className="topo-diagram-name small">{USE_LABEL[k]}</text>
+          <text x={10} y={37} className="topo-diagram-sub">{u.n.size.toLocaleString()} · read {plural(u.indexes, "index", "indexes")}</text>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+// --- Indexes ------------------------------------------------------------------------------------
+
+const ROWS = 300;
+
+function IndexTable({ model, onlyProblems, setOnlyProblems, open }: { model: DataFlowModel; onlyProblems: boolean; setOnlyProblems: (on: boolean) => void; open: (id: string) => void }) {
+  const [q, setQ] = useState("");
+  const [internal, setInternal] = useState(false);
+  const rows = model.indexes.filter((i) =>
+    (internal || !i.internal) && (!onlyProblems || i.problems.length) &&
+    (!q || i.index.name.toLowerCase().includes(q.toLowerCase()) || i.sourcetypes.some((s) => s.st.name.toLowerCase().includes(q.toLowerCase()))));
+  return (
+    <div>
+      <div className="topo-toolbar">
+        <input type="search" placeholder="Filter indexes or sourcetypes" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter indexes or sourcetypes" />
+        <label><input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Only problems</label>
+        <label><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Internal indexes</label>
+        <span className="muted small">{plural(rows.length, "index", "indexes")}</span>
+      </div>
+      <div className="table-wrap topo-matrix-wrap">
+        <table className="mini-table dataflow-table">
+          <thead><tr><th>Index</th><th>Events a day</th><th>Sourcetypes</th><th className="num">Hosts</th><th>Collected by</th><th>Read by</th><th>Retention</th></tr></thead>
+          <tbody>
+            {rows.slice(0, ROWS).map((i) => <IndexRow key={i.index.id} i={i} open={open} />)}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > ROWS && <p className="small muted">The first {ROWS} shown, by volume; filter to narrow.</p>}
+    </div>
+  );
+}
+
+function IndexRow({ i, open }: { i: FlowIndex; open: (id: string) => void }) {
+  const ret = prop<number>(i.index, "retentionDays");
+  return (
+    <tr className={i.problems.length ? "dataflow-problem" : ""}>
+      <th scope="row">
+        <button type="button" className="link-btn" onClick={() => open(i.index.id)} title="Trace what feeds it and what reads it">{i.index.name}</button>
+        {i.problems.map((p) => <div key={p} className="small status-label status-warning">{PROBLEM_LABEL[p]}</div>)}
+      </th>
+      <td>{i.series ? <Sparkline series={i.series} width={110} height={24} label={`Daily events for ${i.index.name}`} /> : null}<div className="small">{perDay(i.perDay)}</div></td>
+      <td className="small">{i.sourcetypes.slice(0, 3).map((s) => <div key={s.st.id}><Link to={entityPath(s.st.id)}>{short(s.st.name, 28)}</Link> <span className="muted">{compact.format(s.perDay)}</span></div>)}{i.sourcetypes.length > 3 && <span className="muted">and {i.sourcetypes.length - 3} more</span>}</td>
+      <td className="num">{i.hosts ? i.hosts.toLocaleString() : ""}</td>
+      <td className="small">{[...i.collectors.entries()].map(([k, es]) => <div key={k}>{COLLECT_LABEL[k]} <span className="muted">{es.length}</span></div>)}{i.routedBy.length > 0 && <div>Routed here by {plural(i.routedBy.length, "transform")}</div>}</td>
+      <td className="small">{[...i.readers.entries()].map(([k, es]) => <div key={k}>{USE_LABEL[k]} <span className="muted">{es.length}</span></div>)}{!i.readers.size && <span className="muted">Nothing</span>}</td>
+      <td className="small">{ret ? `${Math.round(ret)} days` : ""}</td>
+    </tr>
+  );
+}
+
+// --- Flows --------------------------------------------------------------------------------------
+
+function FlowTab({ model }: { model: DataFlowModel }) {
+  const [sts, setSts] = useState(true);
+  const [internal, setInternal] = useState(false);
+  const flow = useMemo(() => flowSankey(model.indexes.filter((i) => internal || !i.internal), sts), [model, sts, internal]);
+  return (
+    <div>
+      <div className="topo-toolbar">
+        <label><input type="checkbox" checked={sts} onChange={(e) => setSts(e.target.checked)} /> Sourcetypes</label>
+        <label><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Internal indexes</label>
+        <span className="muted small">Widths: events a day. An index&apos;s volume is split evenly between the kinds of thing that read it; what nobody reads ends in Not read. The smallest are grouped as Other.</span>
+      </div>
+      <SankeyChart flow={flow} unit="events a day" format={(n) => compact.format(n)} />
+    </div>
+  );
+}
+
+// --- Routing ------------------------------------------------------------------------------------
+
+function RoutingTab({ model }: { model: DataFlowModel }) {
+  const { catalog } = useCatalog();
+  return (
+    <div className="dataflow-routing">
+      <h2>Routing transforms</h2>
+      {model.routing.length ? (
+        <table className="mini-table">
+          <thead><tr><th>Transform</th><th>Applies to</th><th>Sends events to</th></tr></thead>
+          <tbody>{model.routing.map((r) => (
+            <tr key={r.transform.id}>
+              <td><Link to={entityPath(r.transform.id)}>{r.transform.name}</Link></td>
+              <td className="small">{r.sourcetypes.map((s) => <div key={s.id}><Link to={entityPath(s.id)}>{s.name}</Link></div>)}{!r.sourcetypes.length && <span className="muted">Not known</span>}</td>
+              <td className="small">
+                {r.drops && <span className="status-label status-warning">dropped (null queue)</span>}
+                {r.toIndexes.map((x) => <div key={x.id}>index <Link to={entityPath(x.id)}>{x.name}</Link></div>)}
+                {r.toOutputs.map((x) => <div key={x.id}>output group <Link to={entityPath(x.id)}>{x.displayName ?? x.name}</Link></div>)}
+              </td>
+            </tr>
+          ))}</tbody>
+        </table>
+      ) : <p className="muted small">No transform changes the index, the output group or drops events.</p>}
+      <h2>Output groups</h2>
+      {model.outputs.length ? (
+        <table className="mini-table">
+          <thead><tr><th>Output group</th><th>Receivers</th><th>Settings</th><th className="num">Inputs sending here</th></tr></thead>
+          <tbody>{model.outputs.map((o) => {
+            const fed = catalog.edgesTo(o.id).filter((x) => x.type === "feeds").length;
+            return (
+              <tr key={o.id}>
+                <td><Link to={entityPath(o.id)}>{o.displayName ?? o.name}</Link><div className="muted small">{o.instance}</div></td>
+                <td className="small">{(prop<string[]>(o, "servers") ?? []).join(", ") || prop<string>(o, "uri") || (prop<string>(o, "indexerDiscovery") ? `indexer discovery ${prop<string>(o, "indexerDiscovery")}` : "—")}</td>
+                <td className="small">{[prop<boolean>(o, "default") && "default", prop<boolean>(o, "ssl") && "TLS", prop<boolean>(o, "useAck") && "acknowledged", prop<string>(o, "kind")].filter(Boolean).join(" · ")}</td>
+                <td className="num">{fed || ""}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      ) : <p className="muted small">No output groups read (outputs.conf of this instance or of deployment apps).</p>}
+    </div>
+  );
+}
+
+// --- Trace --------------------------------------------------------------------------------------
+
+function TraceTab({ model, sel, setSel }: { model: DataFlowModel; sel?: string; setSel: (id: string | undefined) => void }) {
+  const { catalog } = useCatalog();
+  const chosen = sel ? catalog.byId.get(sel) : undefined;
+  const [q, setQ] = useState(chosen?.name ?? "");
+  const pool = useMemo(() => [...catalog.ofType("index"), ...catalog.ofType("sourcetype"), ...catalog.ofType("host")], [catalog]);
+  const matches = q.length >= 2 && !chosen ? pool.filter((e) => e.name.toLowerCase().includes(q.toLowerCase())).slice(0, 12) : [];
+  const t = chosen ? trace(catalog, model, chosen) : undefined;
+  const col = (title: string, groups: { label: string; items: Entity[] }[]) => (
+    <div>
+      <h3>{title}</h3>
+      {groups.map((g) => (
+        <div key={g.label} className="dataflow-trace-group">
+          <strong className="small">{g.label} <span className="muted">({g.items.length})</span></strong>
+          <ul>{g.items.slice(0, 15).map((x) => <li key={x.id}><Link to={entityPath(x.id)}>{short(x.displayName ?? x.name, 44)}</Link></li>)}</ul>
+          {g.items.length > 15 && <p className="small muted">and {g.items.length - 15} more</p>}
+        </div>
+      ))}
+      {!groups.length && <p className="muted small">Nothing known</p>}
+    </div>
+  );
+  const ix = chosen?.type === "index" ? model.indexes.find((i) => i.index.id === chosen.id) : undefined;
+  return (
+    <div>
+      <div className="topo-toolbar">
+        <input type="search" placeholder="Find an index, sourcetype or host" value={q} onChange={(e) => { setQ(e.target.value); if (chosen) setSel(undefined); }} aria-label="Find an index, sourcetype or host" />
+        {matches.length > 0 && <span className="chips">{matches.map((e) => <button key={e.id} type="button" className="chip" onClick={() => { setSel(e.id); setQ(e.name); }}>{e.name} <span className="muted small">{e.type}</span></button>)}</span>}
+      </div>
+      {chosen && t && (
+        <div className="dataflow-trace">
+          {col("Comes from", t.upstream)}
+          <div className="dataflow-trace-center">
+            <span className="type-badge">{chosen.type}</span>
+            <h3><Link to={entityPath(chosen.id)}>{chosen.name}</Link></h3>
+            {ix && <p className="small">{perDay(ix.perDay)}{ix.problems.map((p) => <span key={p} className="status-label status-warning"> {PROBLEM_LABEL[p]}</span>)}</p>}
+            {ix?.series && <Sparkline series={ix.series} width={180} label={`Daily events for ${chosen.name}`} />}
+          </div>
+          {col("Goes to and is read by", t.downstream)}
+        </div>
+      )}
+      {!chosen && <p className="muted small">Type at least two letters of an index, sourcetype or host.</p>}
+    </div>
+  );
+}

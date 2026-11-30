@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import type { CatalogBundle, Entity } from "../generated/catalog";
+import { Catalog } from "./catalog";
+import { collectKind, dataFlow, flowSankey, trace } from "./dataFlow";
+
+const ent = (id: string, properties: Record<string, unknown> = {}): Entity => {
+  const [instance, type, name] = id.split(":");
+  return { id, instance, type, name, product: "splunk", properties } as unknown as Entity;
+};
+const week = (n: number) => ({ start: "2026-11-01", counts: Array(14).fill(n) });
+
+const bundle = {
+  schemaVersion: "0.2.0", generatedAt: "2026-11-30T00:00:00Z", generator: { name: "t", version: "0" },
+  instances: [{ id: "s", name: "s", kind: "splunkEnterprise" }],
+  entities: [
+    ent("s:index:os", { observed: { dailyEvents: week(1000) } }),
+    ent("s:index:unread", { observed: { dailyEvents: week(50) } }),
+    ent("s:index:empty"),
+    ent("s:sourcetype:linux_secure", { observed: { eventsByIndex: { os: 300 } } }),
+    ent("s:sourcetype:syslog", { observed: { eventsByIndex: { os: 700 } } }),
+    ent("s:input:monitor", { kind: "monitor" }),
+    ent("s:input:hec", { kind: "http" }),
+    ent("s:host:web01"),
+    ent("s:savedSearch:failed_logins"),
+    ent("s:dashboard:ops"),
+    ent("s:transform:drop_debug", { DEST_KEY: "queue", FORMAT: "nullQueue" }),
+  ],
+  edges: [
+    { from: "s:sourcetype:linux_secure", to: "s:index:os", type: "feeds" },
+    { from: "s:sourcetype:syslog", to: "s:index:os", type: "feeds" },
+    { from: "s:input:monitor", to: "s:index:os", type: "feeds" },
+    { from: "s:input:monitor", to: "s:sourcetype:linux_secure", type: "feeds" },
+    { from: "s:input:hec", to: "s:sourcetype:syslog", type: "feeds" },
+    { from: "s:host:web01", to: "s:index:os", type: "feeds" },
+    { from: "s:savedSearch:failed_logins", to: "s:sourcetype:linux_secure", type: "reads" },
+    { from: "s:dashboard:ops", to: "s:index:os", type: "reads" },
+    { from: "s:dashboard:ops", to: "s:index:empty", type: "reads" },
+    { from: "s:sourcetype:syslog", to: "s:transform:drop_debug", type: "uses" },
+  ],
+} as unknown as CatalogBundle;
+
+const catalog = new Catalog(bundle);
+const model = dataFlow(catalog);
+
+describe("data flow", () => {
+  it("kinds of collection", () => {
+    expect(collectKind(ent("s:input:x", { kind: "WinEventLog" }))).toBe("windows");
+    expect(collectKind(ent("s:input:x", { kind: "aws_cloudtrail", modular: true }))).toBe("addons");
+    expect(collectKind(ent("s:dbInput:x"))).toBe("dbconnect");
+    expect(collectKind(ent("s:dashboard:x"))).toBe("summary");
+  });
+
+  it("indexes by volume, with sourcetype shares, collectors, readers and problems", () => {
+    const [os, unread, empty] = model.indexes;
+    expect([os.index.name, os.perDay, unread.index.name, empty.index.name]).toEqual(["os", 1000, "unread", "empty"]);
+    expect(os.sourcetypes.map((s) => [s.st.name, s.perDay, s.collect])).toEqual([["syslog", 700, "hec"], ["linux_secure", 300, "files"]]);
+    expect([os.hosts, [...os.collectors.keys()]]).toEqual([1, ["files"]]);
+    // A search reading a sourcetype reads the indexes it is in.
+    expect([...os.readers.keys()].sort()).toEqual(["dashboards", "savedSearches"]);
+    expect([os.problems, unread.problems, empty.problems]).toEqual([[], ["unread"], ["empty"]]);
+    expect(model.routing.map((r) => [r.transform.name, r.drops, r.sourcetypes.map((s) => s.name)])).toEqual([["drop_debug", true, ["syslog"]]]);
+  });
+
+  it("flows from collection to readers, with unread data ending in Not read", () => {
+    const f = flowSankey(model.indexes);
+    const v = (a: string, b: string) => f.links.find((l) => l.from === a && l.to === b)?.value;
+    expect(v("0:HTTP Event Collector", "1:syslog")).toBe(700);
+    expect(v("2:os", "3:Dashboards")).toBe(500);
+    expect(v("2:unread", "3:Not read")).toBe(50);
+  });
+
+  it("traces an index both ways", () => {
+    const t = trace(catalog, model, catalog.byId.get("s:index:os")!);
+    expect(t.upstream.map((g) => g.label).sort()).toEqual(["Files (monitor)", "Hosts", "Sourcetypes"]);
+    expect(t.downstream.map((g) => g.label).sort()).toEqual(["Dashboards", "Saved searches and reports"]);
+  });
+});

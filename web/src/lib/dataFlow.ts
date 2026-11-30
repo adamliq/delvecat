@@ -1,0 +1,266 @@
+/**
+ * Data flow: how data is collected (inputs, HEC, DB Connect, Stream, searches writing
+ * summaries), routed (transforms, output groups), stored (indexes, with their sourcetypes
+ * and volumes) and used (searches, detections, dashboards, data models, UBA, DB outputs).
+ * Read from the catalog's links and observed volumes; nothing new is collected.
+ */
+import type { Entity } from "../generated/catalog";
+import type { Catalog } from "./catalog";
+import { dailySeries, type DailySeries } from "./health";
+import { SankeyBuilder, type Sankey } from "./sankey";
+
+const prop = <T,>(e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
+const observed = (e: Entity) => (prop<Record<string, unknown>>(e, "observed") ?? {}) as Record<string, unknown>;
+
+export type CollectKind = "files" | "windows" | "hec" | "network" | "scripts" | "addons" | "dbconnect" | "stream" | "summary" | "unknown";
+export type UseKind = "detections" | "savedSearches" | "dashboards" | "dataModels" | "adhoc" | "ueba" | "dbOutputs" | "other";
+
+export const COLLECT_LABEL: Record<CollectKind, string> = {
+  files: "Files (monitor)",
+  windows: "Windows logs and metrics",
+  hec: "HTTP Event Collector",
+  network: "Network ports (TCP/UDP)",
+  scripts: "Scripts",
+  addons: "Add-on inputs (APIs, cloud)",
+  dbconnect: "DB Connect",
+  stream: "Stream",
+  summary: "Searches writing results",
+  unknown: "Input not known",
+};
+
+export const USE_LABEL: Record<UseKind, string> = {
+  detections: "Detections",
+  savedSearches: "Saved searches and reports",
+  dashboards: "Dashboards",
+  dataModels: "Data models",
+  adhoc: "Ad-hoc searches",
+  ueba: "UBA",
+  dbOutputs: "DB Connect outputs",
+  other: "Other",
+};
+
+/** Things that write results to an index (collect, summary indexing, outputs). */
+const SEARCHES = new Set(["savedSearch", "correlationSearch", "uebaOutputConnector", "dashboard", "panel", "adhocSearch", "macro", "scheduledView"]);
+
+/** What the collectors of a kind are called. */
+export const COLLECT_NOUN: Record<CollectKind, [string, string]> = {
+  files: ["input", "inputs"], windows: ["input", "inputs"], hec: ["token", "tokens"], network: ["input", "inputs"],
+  scripts: ["input", "inputs"], addons: ["input", "inputs"], dbconnect: ["input", "inputs"], stream: ["stream", "streams"],
+  summary: ["search", "searches"], unknown: ["input", "inputs"],
+};
+
+const WINDOWS = /^(WinEventLog|XmlWinEventLog|perfmon|WinRegMon|WinHostMon|WinNetMon|WinPrintMon|admon|MonitorNoHandle)$/i;
+
+/** What kind of collection an input is. */
+export function collectKind(e: Entity): CollectKind {
+  if (e.type === "dbInput") return "dbconnect";
+  if (e.type === "streamDefinition") return "stream";
+  if (e.type !== "input") return SEARCHES.has(e.type) ? "summary" : "unknown";
+  const kind = prop<string>(e, "kind") ?? e.name.split("://")[0].split(":").pop() ?? "";
+  if (/^(monitor|batch|fschange|tail)$/i.test(kind)) return "files";
+  if (WINDOWS.test(kind)) return "windows";
+  if (/^http$/i.test(kind)) return "hec";
+  if (/^(tcp|udp|splunktcp|tcp-ssl|splunktcp-ssl)$/i.test(kind)) return "network";
+  if (/^(script|powershell|powershell2)$/i.test(kind)) return "scripts";
+  if (prop<boolean>(e, "modular")) return "addons";
+  return "unknown";
+}
+
+const USE_OF: Record<string, UseKind> = {
+  correlationSearch: "detections",
+  savedSearch: "savedSearches",
+  dashboard: "dashboards",
+  panel: "dashboards",
+  dataModel: "dataModels",
+  adhocSearch: "adhoc",
+  uebaDataSource: "ueba",
+  dbOutput: "dbOutputs",
+  spl2Module: "other",
+  scheduledView: "dashboards",
+};
+
+export interface FlowIndex {
+  index: Entity;
+  /** Average events a day over the last week seen (0 when none were counted). */
+  perDay: number;
+  series: DailySeries | null;
+  sourcetypes: { st: Entity; perDay: number; collect: CollectKind }[];
+  hosts: number;
+  /** Inputs, DB Connect inputs, Stream definitions and searches that write to it. */
+  collectors: Map<CollectKind, Entity[]>;
+  /** Transforms that send events here (index routing). */
+  routedBy: Entity[];
+  readers: Map<UseKind, Entity[]>;
+  internal: boolean;
+  /** Has data nobody reads; read but holds no data; a health check fails. */
+  problems: ("unread" | "empty" | "unhealthy")[];
+}
+
+export interface Routing {
+  transform: Entity;
+  sourcetypes: Entity[];
+  /** Where it sends events: indexes, output groups, or the null queue (dropped). */
+  toIndexes: Entity[];
+  toOutputs: Entity[];
+  drops: boolean;
+}
+
+export interface DataFlowModel {
+  indexes: FlowIndex[];
+  forwarders: Entity[];
+  hosts: number;
+  outputs: Entity[];
+  routing: Routing[];
+}
+
+/** Average of the last seven days of a daily series. */
+export function perDayOf(series: DailySeries | null, total?: number): number {
+  if (series) {
+    const last = series.counts.slice(-7);
+    return last.reduce((a, b) => a + b, 0) / (last.length || 1);
+  }
+  return total ? total / 7 : 0;
+}
+
+export function dataFlow(catalog: Catalog): DataFlowModel {
+  const from = (id: string, type: string) => catalog.edgesFrom(id).filter((x) => x.type === type).map((x) => catalog.byId.get(x.to)).filter((e): e is Entity => !!e);
+  const into = (id: string, type: string) => catalog.edgesTo(id).filter((x) => x.type === type).map((x) => catalog.byId.get(x.from)).filter((e): e is Entity => !!e);
+  const uniq = (es: Entity[]) => [...new Map(es.map((e) => [e.id, e])).values()];
+
+  // Readers of a sourcetype count for every index it is in.
+  const stReaders = new Map<string, Entity[]>();
+  const stCollect = new Map<string, CollectKind>();
+  for (const st of catalog.ofType("sourcetype")) {
+    stReaders.set(st.id, into(st.id, "reads"));
+    const fed = into(st.id, "feeds").filter((e) => e.type !== "host" && e.type !== "source");
+    if (fed.length) stCollect.set(st.id, collectKind(fed[0]));
+  }
+
+  const indexes: FlowIndex[] = [];
+  for (const index of catalog.ofType("index")) {
+    const feeders = into(index.id, "feeds");
+    const writers = into(index.id, "writes");
+    const series = dailySeries(index);
+    const perDay = perDayOf(series, observed(index).totalEventCount as number | undefined);
+    const collectors = new Map<CollectKind, Entity[]>();
+    const routedBy: Entity[] = [];
+    let hosts = 0;
+    const sts: Entity[] = [];
+    for (const f of [...feeders, ...writers]) {
+      if (f.type === "host") hosts++;
+      else if (f.type === "sourcetype") sts.push(f);
+      else if (f.type === "transform") routedBy.push(f);
+      else if (f.type !== "source" && f.type !== "deploymentApp") {
+        const k = collectKind(f);
+        collectors.set(k, uniq([...(collectors.get(k) ?? []), f]));
+      }
+    }
+    // Each sourcetype's share of the index's volume: by its events counted there, else even.
+    const weight = (st: Entity) => {
+      const o = observed(st);
+      const byIndex = o.eventsByIndex as Record<string, number> | undefined;
+      if (byIndex && index.name in byIndex) return byIndex[index.name];
+      const n = from(st.id, "feeds").filter((e) => e.type === "index").length || 1;
+      return ((o.eventCount as number | undefined) ?? 1) / n;
+    };
+    const total = sts.reduce((t, s) => t + weight(s), 0) || 1;
+    const only = collectors.size === 1 ? [...collectors.keys()][0] : undefined;
+    const sourcetypes = uniq(sts).map((st) => ({ st, perDay: (perDay * weight(st)) / total, collect: stCollect.get(st.id) ?? only ?? "unknown" }));
+    sourcetypes.sort((a, b) => b.perDay - a.perDay);
+
+    const readers = new Map<UseKind, Entity[]>();
+    for (const r of [...into(index.id, "reads"), ...sts.flatMap((s) => stReaders.get(s.id) ?? [])]) {
+      const k = USE_OF[r.type];
+      if (k) readers.set(k, uniq([...(readers.get(k) ?? []), r]));
+    }
+    const internal = !!prop<boolean>(index, "internal") || index.name.startsWith("_");
+    const problems: FlowIndex["problems"] = [];
+    if (perDay > 0 && !readers.size && !internal) problems.push("unread");
+    if (perDay === 0 && readers.size) problems.push("empty");
+    if (index.health?.status && index.health.status !== "ok") problems.push("unhealthy");
+    indexes.push({ index, perDay, series, sourcetypes, hosts, collectors, routedBy, readers, internal, problems });
+  }
+  indexes.sort((a, b) => b.perDay - a.perDay || a.index.name.localeCompare(b.index.name));
+
+  const routing: Routing[] = catalog.ofType("transform")
+    .map((t): Routing => {
+      const dest = (prop<string>(t, "DEST_KEY") ?? "").toLowerCase();
+      const format = (prop<string>(t, "FORMAT") ?? "").toLowerCase();
+      return {
+        transform: t,
+        sourcetypes: into(t.id, "uses").filter((e) => e.type === "sourcetype"),
+        toIndexes: from(t.id, "writes").filter((e) => e.type === "index"),
+        toOutputs: from(t.id, "writes").filter((e) => e.type === "outputGroup"),
+        drops: dest === "queue" && format === "nullqueue",
+      };
+    })
+    .filter((r) => r.toIndexes.length || r.toOutputs.length || r.drops);
+
+  return {
+    indexes,
+    forwarders: [...catalog.ofType("forwarder"), ...catalog.ofType("streamForwarder")],
+    hosts: catalog.ofType("host").length,
+    outputs: catalog.ofType("outputGroup"),
+    routing,
+  };
+}
+
+/** Events a day from how they are collected, through sourcetypes, to indexes and who reads
+ * them. An index's volume is split evenly between the kinds of reader it has; data nobody
+ * reads ends in "Not read". */
+export function flowSankey(indexes: FlowIndex[], withSourcetypes = true): Sankey {
+  const columns = withSourcetypes ? ["Collected by", "Sourcetype", "Index", "Read by"] : ["Collected by", "Index", "Read by"];
+  const f = new SankeyBuilder(columns, withSourcetypes ? [Infinity, 16, 16, Infinity] : [Infinity, 20, Infinity]);
+  for (const ix of indexes) {
+    const name = ix.index.name;
+    const parts = ix.sourcetypes.length ? ix.sourcetypes : [{ st: undefined, perDay: ix.perDay, collect: (ix.collectors.size === 1 ? [...ix.collectors.keys()][0] : "unknown") as CollectKind }];
+    for (const p of parts) {
+      if (withSourcetypes) {
+        const st = p.st?.name ?? "(sourcetype not known)";
+        f.add(0, COLLECT_LABEL[p.collect], st, p.perDay);
+        f.add(1, st, name, p.perDay);
+      } else f.add(0, COLLECT_LABEL[p.collect], name, p.perDay);
+    }
+    const kinds = [...ix.readers.keys()];
+    const col = withSourcetypes ? 2 : 1;
+    if (!kinds.length) f.add(col, name, "Not read", ix.perDay);
+    for (const k of kinds) f.add(col, name, USE_LABEL[k], ix.perDay / kinds.length);
+  }
+  return f.build();
+}
+
+export interface Trace {
+  upstream: { label: string; items: Entity[] }[];
+  downstream: { label: string; items: Entity[] }[];
+}
+
+/** What feeds an index, sourcetype or host, and what uses it. */
+export function trace(catalog: Catalog, model: DataFlowModel, e: Entity): Trace {
+  const into = (id: string, type?: string) => catalog.edgesTo(id).filter((x) => !type || x.type === type).map((x) => catalog.byId.get(x.from)).filter((x): x is Entity => !!x);
+  const from = (id: string, type?: string) => catalog.edgesFrom(id).filter((x) => !type || x.type === type).map((x) => catalog.byId.get(x.to)).filter((x): x is Entity => !!x);
+  const uniq = (es: Entity[]) => [...new Map(es.map((x) => [x.id, x])).values()];
+  const group = (es: Entity[], label: (x: Entity) => string) => {
+    const m = new Map<string, Entity[]>();
+    for (const x of uniq(es)) m.set(label(x), [...(m.get(label(x)) ?? []), x]);
+    return [...m.entries()].map(([l, items]) => ({ label: l, items })).sort((a, b) => b.items.length - a.items.length);
+  };
+  const typeName = (x: Entity) => (x.type in USE_OF ? USE_LABEL[USE_OF[x.type]] : x.type === "host" ? "Hosts" : x.type === "sourcetype" ? "Sourcetypes" : x.type === "index" ? "Indexes" : x.type === "forwarder" ? "Forwarders" : x.type === "transform" ? "Routing transforms" : x.type === "outputGroup" ? "Output groups" : COLLECT_LABEL[collectKind(x)]);
+  if (e.type === "index") {
+    const ix = model.indexes.find((i) => i.index.id === e.id);
+    const up = [...into(e.id, "feeds"), ...into(e.id, "writes")].filter((x) => x.type !== "source");
+    const down = ix ? [...ix.readers.values()].flat() : [];
+    return { upstream: group(up, typeName), downstream: group(down, typeName) };
+  }
+  if (e.type === "sourcetype") {
+    const up = [...into(e.id, "feeds"), ...into(e.id, "uses").filter((x) => x.type === "transform")].filter((x) => x.type !== "source");
+    const down = [...from(e.id, "feeds").filter((x) => x.type === "index"), ...into(e.id, "reads")];
+    return { upstream: group(up, typeName), downstream: group(down, typeName) };
+  }
+  if (e.type === "host") {
+    const up = into(e.id, "feeds");
+    const idx = from(e.id, "feeds").filter((x) => x.type === "index");
+    const down = [...idx, ...idx.flatMap((i) => [...(model.indexes.find((m) => m.index.id === i.id)?.readers.values() ?? [])].flat())];
+    return { upstream: group(up, typeName), downstream: group(down, typeName) };
+  }
+  return { upstream: group(into(e.id), typeName), downstream: group(from(e.id), typeName) };
+}

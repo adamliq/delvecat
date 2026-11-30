@@ -991,3 +991,19 @@ main.content:focus { outline: none; }
 .topo-hostpath h3 { font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 6px; }
 .topo-hostpath ul { margin: 0; padding-left: 16px; }
 @media (max-width: 900px) { .topo-hostpath { grid-template-columns: 1fr; } }
+
+/* Data flow (proof of concept) */
+.dataflow-pipeline .topo-diagram-node.static { cursor: default; }
+.topo-diagram-name.small { font-size: 13px; }
+.topo-diagram-arrow.dataflow-thin { stroke-width: 1; opacity: 0.7; }
+.dataflow-table th[scope=row] { text-align: left; font-weight: 500; white-space: nowrap; }
+.dataflow-table td { vertical-align: top; }
+.dataflow-table tr.dataflow-problem th[scope=row] { border-left: 3px solid var(--warn); }
+.dataflow-routing h2 { font-size: 1.05em; margin: 16px 0 6px; }
+.dataflow-trace { display: grid; grid-template-columns: minmax(0, 1fr) 240px minmax(0, 1fr); gap: 16px; align-items: start; }
+.dataflow-trace > div { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; background: var(--surface); }
+.dataflow-trace h3 { font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 6px; }
+.dataflow-trace-center { text-align: center; }
+.dataflow-trace-center h3 { text-transform: none; font-size: 1.1em; color: inherit; letter-spacing: 0; margin-top: 6px; overflow-wrap: anywhere; }
+.dataflow-trace-group ul { margin: 2px 0 8px; padding-left: 18px; }
+@media (max-width: 900px) { .dataflow-trace { grid-template-columns: 1fr; } }
