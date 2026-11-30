@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
-import { tierLabel } from "../lib/tiers";
-import type { EntityType } from "../generated/catalog";
+import { deploymentNeighbours, tierLabel } from "../lib/tiers";
+import type { CatalogBundle, EntityType } from "../generated/catalog";
 import { CoverageReport } from "../components/CoverageReport";
 import { PropValue } from "../components/PropValue";
 import { effectiveDescription } from "../lib/annotate";
@@ -148,6 +148,7 @@ export function Home() {
                 {i.version && <> · {i.version}</>}
               </div>
               {tierLabel(catalog, i) && <div className="small">{tierLabel(catalog, i)}</div>}
+              <DeploymentTiers bundle={bundle} id={i.id} />
               <p className="small stack-counts">
                 <Link to={searchPath({ instance: i.id })}>{(perInstance.get(i.id)?.objects ?? 0).toLocaleString()} objects</Link>
                 {healthReport && (perInstance.get(i.id)?.critical || perInstance.get(i.id)?.warning) ? (
@@ -299,6 +300,22 @@ function HecSummary({ hec }: { hec: unknown }) {
           {" "}
           · <span className="status-label status-warning">! {invalid.toLocaleString()} requests with an invalid token</span>
         </>
+      )}
+    </p>
+  );
+}
+
+/** On a deployment server's card: the server it takes apps from and those that take apps from it. */
+function DeploymentTiers({ bundle, id }: { bundle: CatalogBundle; id: string }) {
+  const { upstream, downstream } = deploymentNeighbours(wholeCatalog(bundle), id);
+  if (!upstream && !downstream.length) return null;
+  const link = (n: { id?: string; name: string }) =>
+    n.id ? <Link key={n.id} to={searchPath({ instance: n.id })}>{n.name}</Link> : <span key={n.name}>{n.name}</span>;
+  return (
+    <p className="small deployment-tiers">
+      {upstream && <>Upstream deployment server: {link(upstream)}<br /></>}
+      {downstream.length > 0 && (
+        <>Downstream deployment server{downstream.length > 1 ? "s" : ""}: {downstream.map((d, n) => <span key={d.id}>{n ? ", " : ""}{link(d)}</span>)}</>
       )}
     </p>
   );

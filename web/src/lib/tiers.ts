@@ -34,6 +34,35 @@ export function tierLabel(catalog: Catalog, inst: Instance): string | undefined 
   return `Deployment server, tier ${t.tier}${t.tier > 1 && up ? ` (from ${up})` : ""}`;
 }
 
+export interface DeploymentNeighbour {
+  /** The instance in the catalog, when it is there. */
+  id?: string;
+  name: string;
+}
+
+/** A deployment server's upstream server (the one it takes apps from) and its downstream
+ * ones (servers that take apps from it), from the whole catalog: tiers are joined when
+ * builds are merged; without that, the upstream is known by the address it phones home to. */
+export function deploymentNeighbours(
+  b: Pick<CatalogBundle, "instances" | "entities">,
+  id: string,
+): { upstream?: DeploymentNeighbour; downstream: DeploymentNeighbour[] } {
+  const name = (i: string) => b.instances.find((x) => x.id === i)?.name ?? i;
+  const t = tierFacts(b.instances.find((i) => i.id === id));
+  const upstream = t?.upstreamInstance
+    ? { id: t.upstreamInstance, name: name(t.upstreamInstance) }
+    : t?.upstream
+      ? { name: t.upstream }
+      : undefined;
+  const down = new Set<string>();
+  for (const i of b.instances) if (i.id !== id && tierFacts(i)?.upstreamInstance === id) down.add(i.id);
+  for (const e of b.entities) {
+    const ds = (e.properties as { deploymentServerInstance?: unknown } | undefined)?.deploymentServerInstance;
+    if (e.type === "deploymentClient" && e.instance === id && typeof ds === "string" && ds !== id) down.add(ds);
+  }
+  return { upstream, downstream: [...down].sort().map((d) => ({ id: d, name: name(d) })) };
+}
+
 export const instName = (catalog: Catalog, id: string) =>
   catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
 

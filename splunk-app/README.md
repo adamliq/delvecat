@@ -431,7 +431,11 @@ seen on a main stack, sent there through an index (above) or as a file.
    the account they name; never a HEC token) and output groups (never passwords or
    certificates), linked app → input → index and sourcetype, and input → the output
    group its `_TCP_ROUTING` names (else its app's default group). The instance card
-   shows the repository location and the folder read (*Deployment server*).
+   shows the repository location and the folder read (*Deployment server*), and
+   for deployment servers in tiers the upstream server it takes apps from and the
+   downstream ones that take apps from it (joined when their catalogs are combined;
+   otherwise the upstream by the address it phones home to). Search filters objects
+   by the *Server role* of their instance (deployment_server, indexer, search_head...).
 
    `instance` is the short id in every object's id (letters, digits, `-`, `_`; this
    Splunk's server name when left out): keep it the same on every build, or the next

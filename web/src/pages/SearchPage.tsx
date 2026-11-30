@@ -45,6 +45,7 @@ const FACET_TITLES: Record<string, string> = {
   runFrom: "Ad-hoc search run from",
   inputType: "Input type",
   authMethod: "Authentication method",
+  serverRole: "Server role",
   microsoftService: "Microsoft service",
   microsoftAddOn: "Microsoft add-on",
   capability: "Has capability",

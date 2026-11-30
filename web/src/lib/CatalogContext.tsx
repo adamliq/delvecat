@@ -42,6 +42,7 @@ function ready(bundle: CatalogBundle, origin: string): State {
   // catalogs); the "at risk" filter computes it at once if used before that.
   void riskLater(catalog);
   const stFields = new Map<string, string[]>();
+  const serverRoles = new Map(bundle.instances.map((i) => [i.id, i.roles ?? []]));
   const search = new EntitySearch(bundle.entities, {
     ...propertyFacets(propertyDefs(bundle)),
     // Roles and users by what they may do (their own and inherited capabilities).
@@ -61,6 +62,8 @@ function ready(bundle: CatalogBundle, origin: string): State {
       const r = riskMap(catalog).get(e.id);
       return r ? [r.severity] : [];
     },
+    // Objects by the roles of the server they are on (deployment_server, indexer...).
+    serverRole: (e) => serverRoles.get(e.instance) ?? [],
   });
   // The word index is built after the page appears (seconds on large catalogs).
   void search.indexInBackground();
