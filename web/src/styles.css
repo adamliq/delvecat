@@ -1007,3 +1007,5 @@ main.content:focus { outline: none; }
 .dataflow-trace-center h3 { text-transform: none; font-size: 1.1em; color: inherit; letter-spacing: 0; margin-top: 6px; overflow-wrap: anywhere; }
 .dataflow-trace-group ul { margin: 2px 0 8px; padding-left: 18px; }
 @media (max-width: 900px) { .dataflow-trace { grid-template-columns: 1fr; } }
+.topo-diagram-arrow.configured { stroke-dasharray: 5 4; }
+.dataflow-forwarding h2 { font-size: 1.05em; margin: 16px 0 6px; }

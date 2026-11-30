@@ -661,7 +661,12 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
 
 
 def extract_forwarders(ctx: Ctx, out: ExtractResult) -> int:
-    """Forwarders seen connecting to this instance's indexers (from _internal metrics)."""
+    """Forwarders seen connecting to this instance's indexers (from _internal metrics), and
+    the hops data takes: who each forwarder sent to (the receiver's ``tcpin_connections``,
+    whose ``host`` is the receiver) and where it says it sent (its own
+    ``tcpout_connections``). Forwarders send their ``_internal`` on, so one search from
+    the top tier sees every hop: a universal forwarder to heavy forwarders to indexers or
+    Splunk Cloud."""
     rows = ctx.transport.search(
         "forwarders",
         "index=_internal sourcetype=splunkd group=tcpin_connections "
@@ -670,11 +675,12 @@ def extract_forwarders(ctx: Ctx, out: ExtractResult) -> int:
         f"| sort 0 - kb | head {ctx.options.max_forwarders}",
         earliest="-24h",
     )
+    found: dict[str, dict[str, Any]] = {}
     n = 0
     for r in rows:
         if not r.get("hostname"):
             continue
-        add_global(
+        found[r["hostname"].lower()] = add_global(
             ctx,
             out,
             "forwarder",
@@ -691,7 +697,83 @@ def extract_forwarders(ctx: Ctx, out: ExtractResult) -> int:
             },
         )
         n += 1
+    _forwarding_hops(ctx, out, found)
     return n
+
+
+MAX_HOPS = 50  # receivers or destinations kept per forwarder
+
+
+def _forwarding_hops(ctx: Ctx, out: ExtractResult, found: dict[str, dict[str, Any]]) -> None:
+    """Each forwarder's receivers (seen by them) and destinations (reported by it)."""
+    try:
+        received = ctx.transport.search(
+            "forwarderReceivers",
+            "index=_internal sourcetype=splunkd group=tcpin_connections "
+            "| stats latest(_time) as lastSeen sum(kb) as kb latest(sourceIp) as sourceIp "
+            "latest(destPort) as destPort latest(ssl) as ssl latest(ack) as ack by hostname host "
+            f"| sort 0 - kb | head {ctx.options.max_forwarders * 20}",
+            earliest="-24h",
+        )
+        sent = ctx.transport.search(
+            "forwarderDestinations",
+            "index=_internal sourcetype=splunkd group=tcpout_connections "
+            "| stats latest(_time) as lastSeen sum(kb) as kb latest(name) as name "
+            "by host destIp destPort "
+            f"| head {ctx.options.max_forwarders * 20}",
+            earliest="-24h",
+        )
+    except (EndpointNotFound, EndpointForbidden, SearchError):
+        return
+
+    def forwarder(name: str) -> dict[str, Any]:
+        """The forwarder of that name, added when only seen sending (the build's own
+        instance, or one whose receivers are not searchable from here)."""
+        key = name.lower()
+        if key not in found:
+            found[key] = add_global(ctx, out, "forwarder", name, properties={"seenSending": True})
+        return found[key]
+
+    def flag(v: Any) -> bool | None:
+        return None if v in (None, "") else str(v).lower() in ("1", "true")
+
+    for r in received:
+        if not r.get("hostname") or not r.get("host"):
+            continue
+        f = found.get(r["hostname"].lower())
+        if f is None:
+            continue  # beyond the forwarders kept
+        props = f.setdefault("properties", {})
+        if r.get("sourceIp"):
+            props["sourceIp"] = r["sourceIp"]
+        hops = props.setdefault("receivers", [])
+        if len(hops) < MAX_HOPS:
+            hops.append(
+                {
+                    "host": r["host"],
+                    "port": to_int(r.get("destPort")),
+                    "ssl": flag(r.get("ssl")),
+                    "ack": flag(r.get("ack")),
+                    "kb24h": to_int(r.get("kb")),
+                    "lastSeen": epoch_to_iso(r.get("lastSeen")),
+                }
+            )
+    for r in sent:
+        if not r.get("host") or not (r.get("destIp") or r.get("name")):
+            continue
+        props = forwarder(r["host"]).setdefault("properties", {})
+        hops = props.setdefault("destinations", [])
+        group = (r.get("name") or "").split(":")[0] or None
+        if len(hops) < MAX_HOPS:
+            hops.append(
+                {
+                    "group": group,
+                    "ip": r.get("destIp"),
+                    "port": to_int(r.get("destPort")),
+                    "kb24h": to_int(r.get("kb")),
+                    "lastSeen": epoch_to_iso(r.get("lastSeen")),
+                }
+            )
 
 
 _SKIP_FIELDS = frozenset(

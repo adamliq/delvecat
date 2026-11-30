@@ -406,6 +406,11 @@ def redact_bundle(
             for k in ("servers", "uri", "clusterManager", "path", "bucket", "storageAccount"):
                 if props.pop(k, None):
                     counts["urls"] += 1
+        if e["type"] == "forwarder" and profile.hosts == "pseudonymize":
+            # The machines a forwarder sent to are hosts too.
+            for hop in props.get("receivers") or []:
+                if hop.get("host"):
+                    hop["host"] = rename("host", str(hop["host"]))
         if e["type"] == "soarAsset":
             # Where a SOAR asset connects (host, URL) and the account it connects as.
             if profile.urls == "drop":

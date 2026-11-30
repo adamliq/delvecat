@@ -9,10 +9,13 @@ import {
 import { entityPath } from "../lib/routes";
 import { Sparkline } from "../components/Sparkline";
 import { SankeyChart } from "../components/SankeyChart";
+import { ForwardingView } from "../components/ForwardingView";
+import { forwarding } from "../lib/forwarding";
 
 const VIEWS: [string, string][] = [
   ["indexes", "Indexes"],
   ["flow", "Flows"],
+  ["forwarding", "Forwarding tiers"],
   ["routing", "Routing"],
   ["trace", "Trace"],
 ];
@@ -30,13 +33,14 @@ export function DataFlowPage() {
   const { catalog } = useCatalog();
   const [params, setParams] = useSearchParams();
   const model = useMemo(() => dataFlow(catalog), [catalog]);
+  const fwd = useMemo(() => forwarding(catalog), [catalog]);
   const view = params.get("view") ?? "indexes";
   const set = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k);
     setParams(next, { replace: true });
   };
-  if (!model.indexes.length) {
+  if (!model.indexes.length && !fwd.hops.length) {
     return (
       <div className="dataflow-page">
         <h1>Data flow</h1>
@@ -59,10 +63,11 @@ export function DataFlowPage() {
         {model.forwarders.length > 0 && <span className="chip">{plural(model.forwarders.length, "forwarder")}</span>}
         <span className="chip">{plural(model.outputs.length, "output group")}</span>
         {model.routing.length > 0 && <span className="chip">{plural(model.routing.length, "routing transform")}</span>}
+        {fwd.hops.length > 0 && <button type="button" className="chip" onClick={() => set({ view: "forwarding" })}>{fwd.tiers ? plural(fwd.tiers, "forwarding tier") : "no intermediate forwarders"}</button>}
         {unread.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: "1" })}>{plural(unread.length, "index", "indexes")} nobody reads</button>}
         {empty.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: "1" })}>{plural(empty.length, "index", "indexes")} read but empty</button>}
       </div>
-      <Pipeline model={model} />
+      <Pipeline model={model} tiers={fwd.hops.length ? fwd.tiers : undefined} intermediates={fwd.intermediates.length} />
       <div className="tabs topo-tabs" role="tablist">
         {VIEWS.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? "tab active" : "tab"} onClick={() => set({ view: id })}>{label}</button>
@@ -70,6 +75,7 @@ export function DataFlowPage() {
       </div>
       {view === "indexes" && <IndexTable model={model} onlyProblems={params.get("problems") === "1"} setOnlyProblems={(on) => set({ problems: on ? "1" : undefined })} open={(id) => set({ view: "trace", sel: id })} />}
       {view === "flow" && <FlowTab model={model} />}
+      {view === "forwarding" && <ForwardingView f={fwd} />}
       {view === "routing" && <RoutingTab model={model} />}
       {view === "trace" && <TraceTab model={model} sel={params.get("sel") ?? undefined} setSel={(id) => set({ sel: id })} />}
     </div>
@@ -80,7 +86,7 @@ export function DataFlowPage() {
 
 /** Four stages left to right: collected, routed, stored, used; widths of nothing, counts and
  * volumes in the boxes. */
-function Pipeline({ model }: { model: DataFlowModel }) {
+function Pipeline({ model, tiers, intermediates }: { model: DataFlowModel; tiers?: number; intermediates: number }) {
   const collect = new Map<CollectKind, { n: Set<string>; perDay: number }>();
   const use = new Map<UseKind, { n: Set<string>; indexes: number }>();
   const own = model.indexes.filter((i) => !i.internal);
@@ -102,7 +108,7 @@ function Pipeline({ model }: { model: DataFlowModel }) {
   const H = 30 + rows * (rowH + gap);
   const storeH = H - 30 - gap;
   const routeBoxes = [
-    { title: `${plural(model.hosts, "host")}${model.forwarders.length ? ` · ${plural(model.forwarders.length, "forwarder")}` : ""}`, sub: "send data in" },
+    { title: `${plural(model.hosts, "host")}${model.forwarders.length ? ` · ${plural(model.forwarders.length, "forwarder")}` : ""}`, sub: tiers === undefined ? "send data in" : tiers ? `through ${plural(tiers, "forwarding tier")} (${plural(intermediates, "intermediate")})` : "straight to the indexers" },
     { title: `${plural(model.outputs.length, "output group")}`, sub: servers.size ? `to ${plural(servers.size, "receiver")}` : "no receivers known" },
     { title: `${plural(model.routing.length, "routing transform")}`, sub: [toIdx && `${toIdx} to an index`, toOut && `${toOut} to output groups`, drops && `${drops} drop events`].filter(Boolean).join(" · ") || "none" },
   ];
