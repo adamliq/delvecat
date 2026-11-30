@@ -160,7 +160,10 @@ function buildDataFlow(catalog: Catalog): DataFlowModel {
       else if (f.type === "transform") routedBy.push(f);
       else if (f.type !== "source" && f.type !== "deploymentApp") {
         const k = collectKind(f);
-        collectors.set(k, uniq([...(collectors.get(k) ?? []), f]));
+        // Kept once each, without copying the list for every one (busy indexes have thousands).
+        const list = collectors.get(k);
+        if (!list) collectors.set(k, [f]);
+        else if (!list.includes(f)) list.push(f);
       }
     }
     // Each sourcetype's share of the index's volume: by its events counted there, else even.
@@ -176,11 +179,17 @@ function buildDataFlow(catalog: Catalog): DataFlowModel {
     const sourcetypes = uniq(sts).map((st) => ({ st, perDay: (perDay * weight(st)) / total, collect: stCollect.get(st.id) ?? only ?? "unknown" }));
     sourcetypes.sort((a, b) => b.perDay - a.perDay);
 
-    const readers = new Map<UseKind, Entity[]>();
-    for (const r of [...into(index.id, "reads"), ...sts.flatMap((s) => stReaders.get(s.id) ?? [])]) {
+    const readerSets = new Map<UseKind, Map<string, Entity>>();
+    const addReader = (r: Entity) => {
       const k = USE_OF[r.type];
-      if (k) readers.set(k, uniq([...(readers.get(k) ?? []), r]));
-    }
+      if (!k) return;
+      let m = readerSets.get(k);
+      if (!m) readerSets.set(k, (m = new Map()));
+      m.set(r.id, r);
+    };
+    for (const r of into(index.id, "reads")) addReader(r);
+    for (const st of sts) for (const r of stReaders.get(st.id) ?? []) addReader(r);
+    const readers = new Map<UseKind, Entity[]>([...readerSets].map(([k, m]) => [k, [...m.values()]]));
     const internal = !!prop<boolean>(index, "internal") || index.name.startsWith("_");
     const problems: FlowIndex["problems"] = [];
     if (perDay > 0 && !readers.size && !internal) problems.push("unread");

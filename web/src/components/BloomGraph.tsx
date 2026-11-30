@@ -65,7 +65,26 @@ export function BloomGraph({ model, catalog, start, setStart }: { model: GraphMo
   const [, setFrame] = useState(0);
   const [selected, setSelected] = useState<string | undefined>(first?.id);
   const [hover, setHover] = useState<string | undefined>();
-  const [view, setView] = useState({ x: 0, y: 0, k: 1 });
+  // The view (pan and zoom) is applied to the drawing directly while it moves, and kept in
+  // state only when a gesture ends: a large graph is not redrawn for every pointer move.
+  const [, setViewState] = useState({ x: 0, y: 0, k: 1 });
+  const viewRef = useRef({ x: 0, y: 0, k: 1 });
+  const stage = useRef<SVGGElement>(null);
+  const viewTransform = (v: { x: number; y: number; k: number }) => `translate(${v.x},${v.y}) scale(${v.k})`;
+  const applyView = (v: { x: number; y: number; k: number }) => {
+    viewRef.current = v;
+    stage.current?.setAttribute("transform", viewTransform(v));
+  };
+  const setView = (f: { x: number; y: number; k: number } | ((v: { x: number; y: number; k: number }) => { x: number; y: number; k: number })) => {
+    const v = typeof f === "function" ? f(viewRef.current) : f;
+    applyView(v);
+    setViewState(v);
+  };
+  const commitView = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const settleView = () => {
+    clearTimeout(commitView.current);
+    commitView.current = setTimeout(() => setViewState(viewRef.current), 150);
+  };
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   // Filters: what the graph shows of what it holds (the starting object always stays).
   const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(new Set());
@@ -82,6 +101,21 @@ export function BloomGraph({ model, catalog, start, setStart }: { model: GraphMo
   const W = 1100, H = 640;
 
   const redraw = useCallback(() => setFrame((f) => f + 1), []);
+  // Each tick of the layout moves what is drawn directly (positions only); React draws again
+  // only when what is shown changes.
+  const nodeEls = useRef(new Map<string, SVGGElement>());
+  const linkEls = useRef(new Map<string, { el: SVGLineElement; s: Node; t: Node; rt: number }>());
+  const paint = useCallback(() => {
+    for (const [id, el] of nodeEls.current) {
+      const n = nodes.current.get(id);
+      if (n) el.setAttribute("transform", `translate(${n.x ?? 0},${n.y ?? 0})`);
+    }
+    for (const { el, s, t, rt } of linkEls.current.values()) {
+      const dx = (t.x ?? 0) - (s.x ?? 0), dy = (t.y ?? 0) - (s.y ?? 0), d = Math.hypot(dx, dy) || 1;
+      el.setAttribute("x1", String(s.x ?? 0)); el.setAttribute("y1", String(s.y ?? 0));
+      el.setAttribute("x2", String((t.x ?? 0) - (dx / d) * rt)); el.setAttribute("y2", String((t.y ?? 0) - (dy / d) * rt));
+    }
+  }, []);
 
   const restart = useCallback(() => {
     const list = [...nodes.current.values()];
@@ -95,7 +129,7 @@ export function BloomGraph({ model, catalog, start, setStart }: { model: GraphMo
         .force("y", forceY<Node>(H / 2).strength(0.05))
         .on("tick", () => {
           if (fitWhenSettled.current && (sim.current?.alpha() ?? 1) < 0.08) { fitWhenSettled.current = false; fitRef.current(); }
-          redraw();
+          paint();
         });
     }
     sim.current.nodes(list);
@@ -103,6 +137,8 @@ export function BloomGraph({ model, catalog, start, setStart }: { model: GraphMo
     sim.current.force("collide", forceCollide<Node>((n) => radius(n, maxW, model.sizedStage) + 8));
     sim.current.alpha(0.8).restart();
     fitWhenSettled.current = true;
+    // What is shown changed: draw it (the ticks then only move it).
+    redraw();
   }, [redraw]);
 
   useEffect(() => () => { sim.current?.stop(); }, []);
@@ -233,14 +269,15 @@ export function BloomGraph({ model, catalog, start, setStart }: { model: GraphMo
   const toGraph = (clientX: number, clientY: number) => {
     const r = svg.current!.getBoundingClientRect();
     const sx = ((clientX - r.left) / r.width) * W, sy = ((clientY - r.top) / r.height) * H;
-    return { x: (sx - view.x) / view.k, y: (sy - view.y) / view.k, sx, sy };
+    const v = viewRef.current;
+    return { x: (sx - v.x) / v.k, y: (sy - v.y) / v.k, sx, sy };
   };
   const drag = useRef<{ id?: string; x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
   const onDown = (e: React.PointerEvent, id?: string) => {
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     const p = toGraph(e.clientX, e.clientY);
-    drag.current = { id, x: p.sx, y: p.sy, vx: view.x, vy: view.y, moved: false };
+    drag.current = { id, x: p.sx, y: p.sy, vx: viewRef.current.x, vy: viewRef.current.y, moved: false };
   };
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current;
@@ -250,22 +287,25 @@ export function BloomGraph({ model, catalog, start, setStart }: { model: GraphMo
     if (d.id) {
       const n = nodes.current.get(d.id);
       if (n) { n.fx = p.x; n.fy = p.y; sim.current?.alphaTarget(0.2).restart(); }
-    } else { fitWhenSettled.current = false; setView((v) => ({ ...v, x: d.vx + (p.sx - d.x), y: d.vy + (p.sy - d.y) })); }
+    } else { fitWhenSettled.current = false; applyView({ ...viewRef.current, x: d.vx + (p.sx - d.x), y: d.vy + (p.sy - d.y) }); }
   };
   const onUp = () => {
     const d = drag.current;
     drag.current = null;
     sim.current?.alphaTarget(0);
+    if (d && !d.id && d.moved) setViewState(viewRef.current);
+    // A node dragged is pinned where it was left: draw it so.
+    if (d?.id && d.moved) redraw();
     if (d?.id && !d.moved) setSelected(d.id);
   };
   const onWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     fitWhenSettled.current = false;
     const p = toGraph(e.clientX, e.clientY);
-    setView((v) => {
-      const k = Math.min(3, Math.max(0.25, v.k * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
-      return { k, x: p.sx - p.x * k, y: p.sy - p.y * k };
-    });
+    const v = viewRef.current;
+    const k = Math.min(3, Math.max(0.25, v.k * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+    applyView({ k, x: p.sx - p.x * k, y: p.sy - p.y * k });
+    settleView();
   };
   const zoom = (f: number) => setView((v) => {
     const k = Math.min(3, Math.max(0.25, v.k * f));
@@ -289,7 +329,8 @@ export function BloomGraph({ model, catalog, start, setStart }: { model: GraphMo
   const shown = new Set(list.map((n) => n.id));
   const links = [...edges.current.values()].filter((e) => shown.has((e.source as Node).id) && shown.has((e.target as Node).id));
   const maxW = Math.max(1, ...list.map((n) => n.weight));
-  const focus = hover ?? selected;
+  // A bundle opened (or a node hidden) while hovered or focused is gone: not the focus.
+  const focus = (hover && nodes.current.has(hover) ? hover : undefined) ?? selected;
   const near = new Set<string>(focus ? [focus] : []);
   if (focus) for (const e of links) { const s = (e.source as Node).id, t = (e.target as Node).id; if (s === focus) near.add(t); if (t === focus) near.add(s); }
   const sel = selected ? nodes.current.get(selected) : undefined;
@@ -378,12 +419,12 @@ export function BloomGraph({ model, catalog, start, setStart }: { model: GraphMo
       </div>
       {note && <p className="notice small">{note}</p>}
       <div className="bloom-body">
-        <svg ref={svg} className="bloom-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Data flow graph: select an object, expand it to see what it connects to"
+        <svg ref={svg} className="bloom-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${model.name} graph: select an object, expand it to see what it connects to`}
           onPointerDown={(e) => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp} onWheel={onWheel}>
           <defs>
             <marker id="bloom-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" className="bloom-arrowhead" /></marker>
           </defs>
-          <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
+          <g ref={stage} transform={viewTransform(viewRef.current)}>
             {links.map((e) => {
               let s = e.source as Node, t = e.target as Node;
               // Arrows go the way data goes: a search reads an index, so the index → the search.
@@ -392,7 +433,7 @@ export function BloomGraph({ model, catalog, start, setStart }: { model: GraphMo
               const dx = (t.x ?? 0) - (s.x ?? 0), dy = (t.y ?? 0) - (s.y ?? 0), d = Math.hypot(dx, dy) || 1;
               const on = focus && (near.has(s.id) && near.has(t.id)) && (s.id === focus || t.id === focus);
               return (
-                <line key={e.key} x1={s.x} y1={s.y} x2={(t.x ?? 0) - (dx / d) * rt} y2={(t.y ?? 0) - (dy / d) * rt}
+                <line key={e.key} ref={(el) => { if (el) linkEls.current.set(e.key, { el, s, t, rt }); else linkEls.current.delete(e.key); }} x1={s.x} y1={s.y} x2={(t.x ?? 0) - (dx / d) * rt} y2={(t.y ?? 0) - (dy / d) * rt}
                   className={`bloom-link${on ? " on" : ""}${focus && !on ? " dim" : ""}`} markerEnd="url(#bloom-arrow)">
                   <title>{`${s.label} → ${t.label} (${e.kind})`}</title>
                 </line>
@@ -407,7 +448,7 @@ export function BloomGraph({ model, catalog, start, setStart }: { model: GraphMo
                 || (near.has(n.id) && near.size <= 16) || (n.stage === model.sizedStage && n.weight >= maxW * 0.3);
               const name = n.bundle ? n.label : `${typeName(n.entity!)}: ${n.label}`;
               return (
-                <g key={n.id} transform={`translate(${n.x ?? 0},${n.y ?? 0})`} tabIndex={0} role="button"
+                <g key={n.id} ref={(el) => { if (el) nodeEls.current.set(n.id, el); else nodeEls.current.delete(n.id); }} transform={`translate(${n.x ?? 0},${n.y ?? 0})`} tabIndex={0} role="button"
                   aria-label={`${name}${n.bundle ? ". Press plus to open" : n.expanded ? ", expanded" : ". Press plus to expand"}`}
                   aria-pressed={n.id === selected}
                   className={`bloom-node${n.id === selected ? " selected" : ""}${dim ? " dim" : ""}${n.fx != null ? " pinned" : ""}`}

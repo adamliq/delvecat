@@ -81,21 +81,29 @@ export function topology(catalog: Catalog): TopoServer[] {
   const targets = (from: string, edge: string, type: string) =>
     unique(catalog.edgesFrom(from).filter((x) => x.type === edge).map((x) => catalog.byId.get(x.to)), type);
 
+  // An app's clients, inputs and outputs, worked out once however many classes deploy it.
+  const appParts = new Map<string, Omit<TopoApp, "app" | "fromUpstream">>();
+  const partsOf = (app: Entity) => {
+    let p = appParts.get(app.id);
+    if (!p) {
+      const appClients = targets(app.id, "deploys", "deploymentClient");
+      p = {
+        clients: appClients,
+        failed: appClients.filter((c) => failedApps(c).includes(app.name)),
+        inputs: targets(app.id, "deploys", "input"),
+        outputs: targets(app.id, "deploys", "outputGroup"),
+      };
+      appParts.set(app.id, p);
+    }
+    return p;
+  };
   const served = new Set<string>();
   for (const cls of catalog.ofType("serverClass")) {
     const s = server(cls.instance);
     const clients = unique(catalog.edgesTo(cls.id).filter((x) => x.type === "memberOf").map((x) => catalog.byId.get(x.from)), "deploymentClient");
     const apps = targets(cls.id, "deploys", "deploymentApp").map((app): TopoApp => {
       served.add(app.id);
-      const appClients = targets(app.id, "deploys", "deploymentClient");
-      return {
-        app,
-        clients: appClients,
-        failed: appClients.filter((c) => failedApps(c).includes(app.name)),
-        inputs: targets(app.id, "deploys", "input"),
-        outputs: targets(app.id, "deploys", "outputGroup"),
-        fromUpstream: !!prop<string>(app, "receivedFrom"),
-      };
+      return { app, ...partsOf(app), fromUpstream: !!prop<string>(app, "receivedFrom") };
     });
     apps.sort((a, b) => a.app.name.localeCompare(b.app.name));
     s.classes.push({ cls, apps, clients, silent: clients.filter(isSilent) });
@@ -103,7 +111,7 @@ export function topology(catalog: Catalog): TopoServer[] {
   for (const app of catalog.ofType("deploymentApp")) {
     const s = server(app.instance);
     if (!served.has(app.id)) s.unserved.push(app);
-    for (const o of targets(app.id, "deploys", "outputGroup")) if (!s.outputs.includes(o)) s.outputs.push(o);
+    for (const o of appParts.get(app.id)?.outputs ?? targets(app.id, "deploys", "outputGroup")) if (!s.outputs.includes(o)) s.outputs.push(o);
   }
   for (const c of catalog.ofType("deploymentClient")) {
     const s = server(c.instance);
