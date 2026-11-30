@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import type { CatalogBundle, Entity } from "../generated/catalog";
+import { Catalog } from "./catalog";
+import { findNode, fullStep, mbText, partsOf, sizeTree, squarify } from "./dataSize";
+
+const ent = (id: string, properties: Record<string, unknown> = {}): Entity => {
+  const [instance, type, name] = id.split(":");
+  return { id, instance, type, name, product: "splunk", properties } as unknown as Entity;
+};
+const ix = (stack: string, name: string, disk: number, cap: number, daily: number) => ent(`${stack}:index:${name}`, {
+  maxTotalDataSizeMB: cap, frozenTimePeriodInSecs: 86400 * 90,
+  observed: { currentDBSizeMB: disk, totalEventCount: daily * 10, licenseMBPerDay: disk / 10, dailyEvents: { start: "2026-11-24", counts: Array(7).fill(daily) },
+    earliestEvent: "2026-11-20T00:00:00+0000", latestEvent: "2026-11-30T00:00:00+0000" },
+});
+const st = (stack: string, name: string, byIndex: Record<string, number>) => ent(`${stack}:sourcetype:${name}`, { observed: { eventsByIndex: byIndex } });
+const bundle = {
+  schemaVersion: "0.2.0", generatedAt: "2026-11-30T00:00:00Z", generator: { name: "t", version: "0" },
+  instances: [{ id: "a", name: "Stack A", kind: "splunkEnterprise" }, { id: "b", name: "Stack B", kind: "splunkEnterprise" }],
+  entities: [
+    ix("a", "web", 900, 1000, 300), ix("a", "os", 100, 500000, 100), ix("a", "_internal", 50, 500000, 1000), ix("b", "fw", 300, 400, 50),
+    st("a", "access", { web: 200 }), st("a", "error", { web: 100 }),
+  ],
+  edges: [
+    { from: "a:sourcetype:access", to: "a:index:web", type: "feeds" },
+    { from: "a:sourcetype:error", to: "a:index:web", type: "feeds" },
+  ],
+} as unknown as CatalogBundle;
+const catalog = new Catalog(bundle);
+
+describe("data size", () => {
+  it("stacks, then indexes, then sourcetypes split by their share of events", () => {
+    const root = sizeTree(catalog, "disk");
+    expect(root.children!.map((c) => [c.name, c.value])).toEqual([["Stack A", 1000], ["Stack B", 300]]);
+    const web = findNode(root, "a:index:web")!.at(-1)!;
+    expect(web.children!.map((c) => [c.name, Math.round(c.value), c.estimated])).toEqual([["access", 600, true], ["error", 300, true]]);
+    expect(web.index!.full).toBe(0.9);
+    expect(fullStep(web.index)).toBe(4);
+    // 900 MB over 10 days, 100 MB left of the cap: about 1.1 days.
+    expect(web.index!.fullInDays).toBeCloseTo(1.11, 1);
+  });
+
+  it("leaves internal indexes out unless asked, and measures by events", () => {
+    const names = (r: ReturnType<typeof sizeTree>) => r.children!.flatMap((s) => s.children!.map((c) => c.name));
+    expect(names(sizeTree(catalog, "disk"))).not.toContain("_internal");
+    expect(names(sizeTree(catalog, "daily", { internal: true }))[0]).toBe("_internal");
+  });
+
+  it("folds the smallest into one node that can be opened", () => {
+    const root = sizeTree(catalog, "disk", { internal: true });
+    const a = root.children![0];
+    const parts = partsOf(a, 2);
+    expect(parts.map((p) => p.kind)).toEqual(["index", "other"]);
+    expect(findNode(root, parts[1].id, 2)?.map((n) => n.name)).toEqual(["Everything", "Stack A", "2 smaller"]);
+  });
+
+  it("tiles fill the area in proportion", () => {
+    const tiles = squarify(sizeTree(catalog, "disk").children!, 0, 0, 130, 100);
+    expect(tiles.reduce((t, x) => t + x.w * x.h, 0)).toBeCloseTo(13000);
+    expect(tiles[0].w * tiles[0].h).toBeCloseTo(10000);
+    expect(mbText(0.465)).toBe("476 KB");
+    expect(mbText(2048)).toBe("2.0 GB");
+  });
+});

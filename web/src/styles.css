@@ -1160,3 +1160,49 @@ a mark { color: var(--text); }
 .bloom-types > summary::-webkit-details-marker { display: none; }
 .bloom-types-list { position: absolute; z-index: 6; top: 100%; left: 0; margin-top: 4px; min-width: 220px; max-height: 320px; overflow-y: auto; display: grid; gap: 4px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); font-size: 0.88rem; }
 .bloom-mark { width: 12em; }
+
+/* Data size explorer: a treemap coloured by how full each index is (one hue, light to dark). */
+:root {
+  --size-0: #dbeafd; --size-1: #a9cdf6; --size-2: #6fa8ec; --size-3: #2a78d6; --size-4: #174f9c; --size-none: #e6e8ec;
+  --size-ink-dark: #1a1d23; --size-ink-light: #ffffff;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --size-0: #1c3557; --size-1: #1f4f8a; --size-2: #2f6fc0; --size-3: #4f93e8; --size-4: #a5cbf7; --size-none: #2a2f38;
+  --size-ink-dark: #0f1115; --size-ink-light: #eef1f5;
+} }
+:root[data-theme="dark"] {
+  --size-0: #1c3557; --size-1: #1f4f8a; --size-2: #2f6fc0; --size-3: #4f93e8; --size-4: #a5cbf7; --size-none: #2a2f38;
+  --size-ink-dark: #0f1115; --size-ink-light: #eef1f5;
+}
+.size-rect.size-0, .size-swatch.size-0 { fill: var(--size-0); background: var(--size-0); }
+.size-rect.size-1, .size-swatch.size-1 { fill: var(--size-1); background: var(--size-1); }
+.size-rect.size-2, .size-swatch.size-2 { fill: var(--size-2); background: var(--size-2); }
+.size-rect.size-3, .size-swatch.size-3 { fill: var(--size-3); background: var(--size-3); }
+.size-rect.size-4, .size-swatch.size-4 { fill: var(--size-4); background: var(--size-4); }
+.size-rect.size-none, .size-swatch.size-none { fill: var(--size-none); background: var(--size-none); }
+.size-ink-0, .size-ink-1, .size-ink-2, .size-ink-none { fill: var(--size-ink-dark); }
+.size-ink-3, .size-ink-4 { fill: var(--size-ink-light); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .size-ink-0, :root:not([data-theme="light"]) .size-ink-1, :root:not([data-theme="light"]) .size-ink-2, :root:not([data-theme="light"]) .size-ink-none { fill: var(--size-ink-light); }
+  :root:not([data-theme="light"]) .size-ink-3, :root:not([data-theme="light"]) .size-ink-4 { fill: var(--size-ink-dark); } }
+:root[data-theme="dark"] .size-ink-0, :root[data-theme="dark"] .size-ink-1, :root[data-theme="dark"] .size-ink-2, :root[data-theme="dark"] .size-ink-none { fill: var(--size-ink-light); }
+:root[data-theme="dark"] .size-ink-3, :root[data-theme="dark"] .size-ink-4 { fill: var(--size-ink-dark); }
+.size-map { position: relative; min-width: 0; }
+.size-svg { display: block; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.size-rect { stroke: var(--surface); stroke-width: 2; }
+.size-inner { pointer-events: none; }
+.size-tile { cursor: pointer; outline: none; }
+.size-tile:hover > .size-rect:first-child { filter: brightness(0.96); }
+.size-tile:focus-visible .size-rect:first-child, .size-focus { stroke: var(--text); stroke-width: 2; fill: none; }
+.size-focus { pointer-events: none; }
+.size-label { font-size: 11.5px; font-weight: 600; pointer-events: none; }
+.size-value { font-size: 11px; pointer-events: none; }
+.size-tip { position: absolute; z-index: 4; pointer-events: none; max-width: 220px; padding: 6px 8px; font-size: 0.8rem; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14); }
+.size-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.size-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--border); }
+.size-crumbs { margin: 6px 0 8px; }
+.size-full { display: inline-flex; gap: 6px; align-items: center; }
+.size-table { margin-top: 14px; }
+@media (max-width: 900px) { .size-view .bloom-body { grid-template-columns: minmax(0, 1fr); } }
+.size-rect.size-other { fill: var(--surface); stroke: var(--muted); stroke-dasharray: 4 3; stroke-width: 1; }
+.size-ink-other { fill: var(--text); }
+.bloom-panel h2.size-panel-title { margin: 6px 0 2px; font-size: 1.05rem; overflow-wrap: anywhere; }
