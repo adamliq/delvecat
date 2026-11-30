@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { dayLabel } from "../lib/health";
 import type { SizeNode } from "../lib/dataSize";
 
@@ -9,7 +9,7 @@ const colourOf = (id: string, i: number) => (id === "other" ? "var(--viz-neutral
 
 /** Events a day, stacked: the largest parts and everything else, with a crosshair and the
  * day's values on hover. */
-export function StackedTrend({ data: given, width, height = 220, onPick }: {
+export const StackedTrend = memo(function StackedTrend({ data: given, width, height = 220, onPick }: {
   data: { start: string; days: number; series: { id: string; name: string; counts: number[] }[] };
   width: number; height?: number; onPick?: (id: string) => void;
 }) {
@@ -98,7 +98,7 @@ export function StackedTrend({ data: given, width, height = 220, onPick }: {
       </div>
     </div>
   );
-}
+});
 
 function niceMax(v: number): number {
   const p = 10 ** Math.floor(Math.log10(v));
@@ -107,7 +107,7 @@ function niceMax(v: number): number {
 }
 
 /** Indexes closest to their size cap: one bar each, the cap at 100% and a mark at 90%. */
-export function CapBars({ nodes, onPick, selected }: { nodes: SizeNode[]; onPick: (n: SizeNode) => void; selected?: string }) {
+export const CapBars = memo(function CapBars({ nodes, onPick, selected }: { nodes: SizeNode[]; onPick: (n: SizeNode) => void; selected?: string }) {
   const max = Math.max(1, ...nodes.map((n) => n.index!.full!));
   const scale = (v: number) => `${(Math.min(v, max) / max) * 100}%`;
   return (
@@ -128,4 +128,4 @@ export function CapBars({ nodes, onPick, selected }: { nodes: SizeNode[]; onPick
       })}
     </ol>
   );
-}
+});

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog } from "./catalog";
-import { findNode, fullStep, mbText, partsOf, sizeTree, squarify, stackedSeries, sumSeries, summarize } from "./dataSize";
+import { findInTree, findNode, isoTime, matchesIn, fullStep, mbText, partsOf, sizeTree, squarify, stackedSeries, sumSeries, summarize } from "./dataSize";
 
 const ent = (id: string, properties: Record<string, unknown> = {}): Entity => {
   const [instance, type, name] = id.split(":");
@@ -76,5 +76,31 @@ describe("data size", () => {
     // web: 90% full, holds 10 days of 90: the cap cuts it short.
     expect(sum.cutShort.map((c) => [c.node.name, Math.round(c.heldDays), c.retentionDays])).toEqual([["web", 10, 90]]);
     expect(sum.unread.map((n) => n.name).sort()).toEqual(["fw", "os", "web"]);
+  });
+});
+
+describe("data size at scale", () => {
+  const many = Array.from({ length: 3000 }, (_, i) => ix("a", `ix${String(i).padStart(4, "0")}`, 1 + (i % 97), 500000, 10 + i));
+  const big = new Catalog({ ...bundle, entities: [...many] } as unknown as CatalogBundle);
+  it("finds the best few matches, and paths through many smaller groups", () => {
+    const root = sizeTree(big, "disk");
+    expect(findInTree(root, "ix0042", 8).map((n) => n.name)).toEqual(["ix0042"]);
+    expect(findInTree(root, "ix", 5)).toHaveLength(5);
+    // The smallest index sits under a chain of "smaller" nodes.
+    const last = root.children![root.children!.length - 1];
+    const path = findNode(root, last.id)!;
+    expect(path.at(-1)).toBe(last);
+    expect(path.filter((n) => n.kind === "other").length).toBeGreaterThan(50);
+    // Parts are the same objects each time.
+    expect(partsOf(root)).toBe(partsOf(root));
+  });
+
+  it("reads Splunk's times by hand, and finds sourcetypes through their index", () => {
+    for (const t of ["2026-11-06T01:50:20+0000", "2026-11-06T01:50:20Z", "2026-11-06T03:50:20+02:00", "2026-11-05T20:50:20-0500"]) {
+      expect(isoTime(t)).toBe(Date.parse("2026-11-06T01:50:20Z"));
+    }
+    const root = sizeTree(catalog, "disk");
+    expect(findNode(root, "a:index:web>a:sourcetype:access")?.map((n) => n.name)).toEqual(["Everything", "Stack A", "web", "access"]);
+    expect([...matchesIn(root, "acc")].sort()).toEqual(["a:index:web", "a:index:web>a:sourcetype:access", "root", "stack:a"]);
   });
 });

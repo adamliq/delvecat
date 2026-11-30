@@ -1259,3 +1259,5 @@ a mark { color: var(--text); }
 .size-short-bar { grid-column: 1 / -1; height: 6px; background: var(--viz-track); border-radius: 3px; overflow: hidden; }
 .size-short-bar > span { display: block; height: 100%; background: var(--viz-series-1); }
 .size-panel-trend { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.size-find { position: relative; }
+.size-found { min-width: 300px; max-height: 320px; overflow-y: auto; }

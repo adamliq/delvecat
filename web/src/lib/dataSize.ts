@@ -63,8 +63,8 @@ export function indexFacts(fi: FlowIndex): IndexFacts {
   const o = observed(fi.index);
   const diskMB = num(o.currentDBSizeMB);
   const capMB = num(p.maxTotalDataSizeMB) || undefined;
-  const t0 = Date.parse(String(o.earliestEvent ?? "").replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
-  const t1 = Date.parse(String(o.latestEvent ?? "").replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
+  const t0 = isoTime(o.earliestEvent);
+  const t1 = isoTime(o.latestEvent);
   const spanDays = Number.isFinite(t0) && Number.isFinite(t1) && t1 > t0 ? (t1 - t0) / 86400000 : undefined;
   const retentionDays = num(p.frozenTimePeriodInSecs) !== undefined ? num(p.frozenTimePeriodInSecs)! / 86400 : undefined;
   let fullInDays: number | undefined;
@@ -79,44 +79,110 @@ export function indexFacts(fi: FlowIndex): IndexFacts {
   };
 }
 
+/** Milliseconds of an ISO time as Splunk writes it ("2026-11-06T01:50:20+0000", or with "Z"
+ * or "+00:00"), read by hand: tens of thousands of indexes are read at once. */
+export function isoTime(v: unknown): number {
+  if (typeof v !== "string" || v.length < 19 || v[10] !== "T") return typeof v === "string" ? Date.parse(v) : NaN;
+  const n = (a: number, b: number) => +v.slice(a, b);
+  let t = Date.UTC(n(0, 4), n(5, 7) - 1, n(8, 10), n(11, 13), n(14, 16), n(17, 19));
+  const z = v.search(/[Z+-]\d?\d?:?\d?\d?$/);
+  if (z > 18 && v[z] !== "Z") {
+    const off = v.slice(z + 1).replace(":", "");
+    const mins = +off.slice(0, 2) * 60 + +off.slice(2, 4);
+    t -= (v[z] === "-" ? -1 : 1) * mins * 60000;
+  }
+  return t;
+}
+
 function measureOf(f: IndexFacts, m: Measure): number {
   const v = m === "disk" ? f.diskMB : m === "licence" ? f.licenceMBPerDay : m === "daily" ? f.perDay : f.stored;
   return v && v > 0 ? v : 0;
 }
 
+/** A node whose daily series and parts are worked out when first asked for: most are never
+ * drawn, and a tree of tens of thousands of indexes is built at once. */
+class Node implements SizeNode {
+  id: string; name: string; kind: SizeNode["kind"]; value: number;
+  entity?: Entity; index?: IndexFacts; estimated?: boolean; count?: number; unread?: boolean;
+  private s?: DailySeries | null;
+  private c?: SizeNode[] | null;
+  constructor(init: Omit<SizeNode, "series" | "children">, private makeSeries?: () => DailySeries | undefined, private makeChildren?: () => SizeNode[] | undefined) {
+    this.id = init.id; this.name = init.name; this.kind = init.kind; this.value = init.value;
+    this.entity = init.entity; this.index = init.index; this.estimated = init.estimated; this.count = init.count; this.unread = init.unread;
+  }
+  get series(): DailySeries | undefined {
+    if (this.s === undefined) this.s = this.makeSeries?.() ?? null;
+    return this.s ?? undefined;
+  }
+  set series(v: DailySeries | undefined) { this.s = v ?? null; }
+  get children(): SizeNode[] | undefined {
+    if (this.c === undefined) this.c = this.makeChildren?.() ?? null;
+    return this.c ?? undefined;
+  }
+  set children(v: SizeNode[] | undefined) { this.c = v ?? null; }
+}
+
 /** The size tree: stacks (when more than one), their indexes, and each index's sourcetypes. */
+const trees = new WeakMap<object, Map<string, SizeNode>>();
 export function sizeTree(catalog: Catalog, m: Measure, opts: { internal?: boolean; flows?: FlowIndex[]; keepEmpty?: boolean } = {}): SizeNode {
   const flows = opts.flows ?? dataFlow(catalog).indexes;
+  // The same tree for the same question: a render done twice, or a measure picked again.
+  let cache = trees.get(flows);
+  if (!cache) trees.set(flows, (cache = new Map()));
+  const key = `${m}|${opts.internal ? 1 : 0}|${opts.keepEmpty ? 1 : 0}`;
+  let tree = cache.get(key);
+  if (!tree) cache.set(key, (tree = buildTree(catalog, flows, m, opts)));
+  return tree;
+}
+
+function buildTree(catalog: Catalog, flows: FlowIndex[], m: Measure, opts: { internal?: boolean; keepEmpty?: boolean }): SizeNode {
   const byStack = new Map<string, SizeNode[]>();
   for (const fi of flows) {
-    const f = indexFacts(fi);
+    const f = factsOf(fi);
     if (f.internal && !opts.internal) continue;
     const value = measureOf(f, m);
     if (!value && !opts.keepEmpty) continue;
-    // Sourcetypes by their share of the index's events.
-    const total = fi.sourcetypes.reduce((t, s) => t + s.perDay, 0);
-    const children: SizeNode[] = total > 0
-      ? fi.sourcetypes.filter((s) => s.perDay > 0).map((s) => ({
-        id: `${fi.index.id}>${s.st.id}`, name: s.st.name, kind: "sourcetype", value: (value * s.perDay) / total,
-        entity: s.st, index: f, estimated: m !== "daily", unread: fi.problems.includes("unread"),
-        series: fi.series ? { start: fi.series.start, counts: fi.series.counts.map((c) => Math.round((c * s.perDay) / total)) } : undefined,
-      }))
-      : [];
-    const node: SizeNode = {
-      id: fi.index.id, name: fi.index.name, kind: "index", value, entity: fi.index, index: f,
-      unread: fi.problems.includes("unread"), series: fi.series ?? undefined,
+    const unread = fi.problems.includes("unread");
+    // Sourcetypes by their share of the index's events, when first opened or drawn.
+    const parts = (): SizeNode[] | undefined => {
+      let total = 0;
+      for (const s of fi.sourcetypes) total += s.perDay;
+      if (!(total > 0)) return undefined;
+      const children: SizeNode[] = [];
+      for (const s of fi.sourcetypes) {
+        if (!(s.perDay > 0)) continue;
+        const share = s.perDay / total;
+        children.push(new Node({
+          id: `${fi.index.id}>${s.st.id}`, name: s.st.name, kind: "sourcetype", value: value * share,
+          entity: s.st, index: f, estimated: m !== "daily", unread,
+        }, () => (fi.series ? { start: fi.series.start, counts: fi.series.counts.map((c) => Math.round(c * share)) } : undefined)));
+      }
+      if (children.length > 1 || (children.length === 1 && children[0].name !== fi.index.name)) return children.sort((a, b) => b.value - a.value);
+      return undefined;
     };
-    if (children.length > 1 || (children.length === 1 && children[0].name !== fi.index.name)) node.children = children.sort((a, b) => b.value - a.value);
-    byStack.set(fi.index.instance, [...(byStack.get(fi.index.instance) ?? []), node]);
+    const node = new Node({ id: fi.index.id, name: fi.index.name, kind: "index", value, entity: fi.index, index: f, unread }, () => fi.series ?? undefined, parts);
+    let list = byStack.get(fi.index.instance);
+    if (!list) byStack.set(fi.index.instance, (list = []));
+    list.push(node);
   }
-  const name = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
-  const stacks: SizeNode[] = [...byStack].map(([id, kids]) => ({
-    id: `stack:${id}`, name: name(id), kind: "stack", value: kids.reduce((t, k) => t + k.value, 0), children: kids.sort((a, b) => b.value - a.value),
-    series: sumSeries(kids.map((k) => k.series)),
-  }));
+  const names = new Map(catalog.bundle.instances.map((i) => [i.id, i.name]));
+  const stacks: SizeNode[] = [...byStack].map(([id, kids]) => {
+    kids.sort((a, b) => b.value - a.value);
+    let value = 0;
+    for (const k of kids) value += k.value;
+    return new Node({ id: `stack:${id}`, name: names.get(id) ?? id, kind: "stack", value }, () => sumSeries(kids.map((k) => k.series)), () => kids);
+  });
   stacks.sort((a, b) => b.value - a.value);
   const top = stacks.length === 1 ? stacks[0].children! : stacks;
-  return { id: "root", name: "Everything", kind: "root", value: top.reduce((t, k) => t + k.value, 0), children: top, series: sumSeries(top.map((k) => k.series)) };
+  return new Node({ id: "root", name: "Everything", kind: "root", value: top.reduce((t, k) => t + k.value, 0) }, () => sumSeries(top.map((k) => k.series)), () => top);
+}
+
+/** Index facts, worked out once per index. */
+const facts = new WeakMap<FlowIndex, IndexFacts>();
+function factsOf(fi: FlowIndex): IndexFacts {
+  let f = facts.get(fi);
+  if (!f) facts.set(fi, (f = indexFacts(fi)));
+  return f;
 }
 
 /** The largest `max` children, the rest as one "other" node. */
@@ -124,24 +190,137 @@ export function topWithOther(nodes: SizeNode[], max: number, parentId: string): 
   max = Math.max(2, max); // so the "smaller" node always holds fewer than its parent
   if (nodes.length <= max) return nodes;
   const rest = nodes.slice(max - 1);
-  return [...nodes.slice(0, max - 1), {
-    id: `${parentId}>other`, name: `${rest.length.toLocaleString()} smaller`, kind: "other", count: rest.length,
-    value: rest.reduce((t, n) => t + n.value, 0), children: rest, series: sumSeries(rest.map((n) => n.series)),
-  }];
+  let value = 0;
+  for (const n of rest) value += n.value;
+  return [...nodes.slice(0, max - 1), new Node({
+    id: `${parentId}>other`, name: `${rest.length.toLocaleString()} smaller`, kind: "other", count: rest.length, value,
+  }, () => sumSeries(rest.map((n) => n.series)), () => rest)];
 }
 
-/** The children as drawn: the largest, the rest as one "smaller" node. */
+/** The children as drawn: the largest, the rest as one "smaller" node. The same objects each
+ * time, so drawing and finding a node do not redo the work. */
 export const TILE_MAX = 40;
-export const partsOf = (n: SizeNode, max = TILE_MAX) => topWithOther(n.children ?? [], max, n.id);
+const partsCache = new WeakMap<SizeNode, Map<number, SizeNode[]>>();
+export function partsOf(n: SizeNode, max = TILE_MAX): SizeNode[] {
+  let m = partsCache.get(n);
+  if (!m) partsCache.set(n, (m = new Map()));
+  let parts = m.get(max);
+  if (!parts) m.set(max, (parts = topWithOther(n.children ?? [], max, n.id)));
+  return parts;
+}
+
+/** Each stack and index of a tree by id, and its parent (sourcetypes are found through their
+ * index, so the index does not make every sourcetype). */
+const treeIndexes = new WeakMap<SizeNode, { byId: Map<string, SizeNode>; up: Map<SizeNode, SizeNode> }>();
+function treeIndex(root: SizeNode) {
+  let t = treeIndexes.get(root);
+  if (!t) {
+    t = { byId: new Map(), up: new Map() };
+    const stack = [root];
+    while (stack.length) {
+      const n = stack.pop()!;
+      t.byId.set(n.id, n);
+      if (n.kind === "index") continue;
+      for (const c of n.children ?? []) { t.up.set(c, n); stack.push(c); }
+    }
+    treeIndexes.set(root, t);
+  }
+  return t;
+}
+
+/** Every stack, index and sourcetype of a tree with its name in lower case and what holds
+ * it, for finding by name (made on the first search). */
+const nameLists = new WeakMap<SizeNode, { l: string; n: SizeNode; parent?: SizeNode }[]>();
+function nameList(root: SizeNode) {
+  let list = nameLists.get(root);
+  if (!list) {
+    list = [];
+    for (const n of treeIndex(root).byId.values()) {
+      if (n.kind === "root") continue;
+      list.push({ l: lowerName(n), n });
+      if (n.kind === "index") for (const c of n.children ?? []) list.push({ l: lowerName(c), n: c, parent: n });
+    }
+    nameLists.set(root, list);
+  }
+  return list;
+}
+
+/** A node's name in lower case, for matching (worked out once). */
+const lowers = new WeakMap<SizeNode, string>();
+export function lowerName(n: SizeNode): string {
+  let l = lowers.get(n);
+  if (l === undefined) lowers.set(n, (l = n.name.toLowerCase()));
+  return l;
+}
+
+/** Makes the list of names ahead of the first search (in idle time). */
+export const warmNames = (root: SizeNode) => { nameList(root); };
+
+/** Ids of the nodes whose name contains `q` (lower case) and of every node above them: one
+ * pass over the names, then up from each match. */
+export function matchesIn(root: SizeNode, q: string): Set<string> {
+  const { up } = treeIndex(root);
+  const out = new Set<string>();
+  for (const { l, n, parent } of nameList(root)) {
+    if (!l.includes(q)) continue;
+    out.add(n.id);
+    let cur: SizeNode | undefined = parent ?? up.get(n);
+    while (cur && !out.has(cur.id)) { out.add(cur.id); cur = up.get(cur); }
+  }
+  return out;
+}
+
+/** Nodes whose name contains `q` (lower case): exact names first, then stacks, indexes and
+ * sourcetypes, the largest first. Keeps only the best `limit`, without sorting every match. */
+export function findInTree(root: SizeNode, q: string, limit = 8): SizeNode[] {
+  const rank = (n: SizeNode, l: string) => (l === q ? 0 : n.kind === "stack" ? 1 : n.kind === "index" ? 2 : 3);
+  const best: { n: SizeNode; r: number }[] = [];
+  const worse = (a: { n: SizeNode; r: number }, b: { n: SizeNode; r: number }) => a.r > b.r || (a.r === b.r && a.n.value < b.n.value);
+  for (const { l, n } of nameList(root)) {
+    if (!l.includes(q)) continue;
+    const item = { n, r: rank(n, l) };
+    if (best.length === limit && !worse(best[best.length - 1], item)) continue;
+    let i = best.length;
+    while (i > 0 && worse(best[i - 1], item)) i--;
+    best.splice(i, 0, item);
+    if (best.length > limit) best.pop();
+  }
+  return best.map((b) => b.n);
+}
 
 /** The path from the root to a node, through the parts as drawn (so "smaller" can be opened). */
 export function findNode(root: SizeNode, id: string, max = TILE_MAX): SizeNode[] | undefined {
-  if (root.id === id) return [root];
-  for (const c of partsOf(root, max)) {
-    const p = findNode(c, id, max);
-    if (p) return [root, ...p];
+  if (id.endsWith(">other")) {
+    const holder = findNode(root, id.slice(0, -">other".length), max);
+    const o = holder && partsOf(holder[holder.length - 1], max).at(-1);
+    return o && o.id === id ? [...holder, o] : undefined;
   }
-  return undefined;
+  const { byId, up } = treeIndex(root);
+  let cur = byId.get(id);
+  let holder: SizeNode | undefined;
+  if (!cur && id.includes(">")) {
+    // A sourcetype: through its index.
+    holder = byId.get(id.slice(0, id.indexOf(">")));
+    cur = holder?.children?.find((c) => c.id === id);
+  }
+  if (!cur) return undefined;
+  const path = [cur];
+  while (cur !== root) {
+    const parent: SizeNode | undefined = cur.kind === "sourcetype" ? holder : up.get(cur);
+    if (!parent) return undefined;
+    // Through the "smaller" nodes between the parent and this one, as drawn.
+    const chain: SizeNode[] = [];
+    let parts = partsOf(parent, max);
+    while (!parts.includes(cur)) {
+      const o = parts[parts.length - 1];
+      if (o?.kind !== "other") return undefined;
+      chain.push(o);
+      parts = partsOf(o, max);
+    }
+    path.unshift(parent, ...chain);
+    cur = parent;
+  }
+  return path;
 }
 
 export interface Tile { node: SizeNode; x: number; y: number; w: number; h: number }
@@ -208,16 +387,22 @@ export function valueText(v: number, m: Measure): string {
 }
 
 const DAY = 86400000;
-const dayOf = (start: string, i: number) => new Date(Date.parse(`${start}T00:00:00Z`) + i * DAY).toISOString().slice(0, 10);
 
 /** Daily series added up, day by day (they may start on different days). */
 export function sumSeries(list: (DailySeries | undefined)[]): DailySeries | undefined {
-  const by = new Map<string, number>();
-  for (const s of list) if (s) s.counts.forEach((c, i) => { const d = dayOf(s.start, i); by.set(d, (by.get(d) ?? 0) + c); });
-  if (!by.size) return undefined;
-  const days = [...by.keys()].sort();
-  const n = Math.round((Date.parse(days[days.length - 1]) - Date.parse(days[0])) / DAY) + 1;
-  return { start: days[0], counts: Array.from({ length: n }, (_, i) => by.get(dayOf(days[0], i)) ?? 0) };
+  let lo = Infinity, hi = -Infinity;
+  const items: { at: number; counts: number[] }[] = [];
+  for (const x of list) {
+    if (!x || !x.counts.length) continue;
+    const at = Math.round(Date.parse(`${x.start}T00:00:00Z`) / DAY);
+    if (!Number.isFinite(at)) continue;
+    items.push({ at, counts: x.counts });
+    lo = Math.min(lo, at); hi = Math.max(hi, at + x.counts.length - 1);
+  }
+  if (!items.length) return undefined;
+  const out = new Array<number>(hi - lo + 1).fill(0);
+  for (const { at, counts } of items) for (let i = 0; i < counts.length; i++) out[at - lo + i] += counts[i];
+  return { start: new Date(lo * DAY).toISOString().slice(0, 10), counts: out };
 }
 
 /** The parts' daily events, the largest `top` each as a series and the rest as one, on the

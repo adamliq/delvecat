@@ -122,7 +122,15 @@ export function perDayOf(series: DailySeries | null, total?: number): number {
   return total ? total / 7 : 0;
 }
 
+const models = new WeakMap<Catalog, DataFlowModel>();
+/** The data flow of a catalog, worked out once (the Data flow and Data size pages share it). */
 export function dataFlow(catalog: Catalog): DataFlowModel {
+  let m = models.get(catalog);
+  if (!m) models.set(catalog, (m = buildDataFlow(catalog)));
+  return m;
+}
+
+function buildDataFlow(catalog: Catalog): DataFlowModel {
   const from = (id: string, type: string) => catalog.edgesFrom(id).filter((x) => x.type === type).map((x) => catalog.byId.get(x.to)).filter((e): e is Entity => !!e);
   const into = (id: string, type: string) => catalog.edgesTo(id).filter((x) => x.type === type).map((x) => catalog.byId.get(x.from)).filter((e): e is Entity => !!e);
   const uniq = (es: Entity[]) => [...new Map(es.map((e) => [e.id, e])).values()];

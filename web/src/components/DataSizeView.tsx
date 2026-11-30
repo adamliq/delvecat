@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
 import type { FlowIndex } from "../lib/dataFlow";
 import {
-  FULL_STEPS, MEASURES, findNode, fullStep, partsOf, mbText, sizeTree, squarify, stackedSeries, summarize, topWithOther, valueText,
+  FULL_STEPS, MEASURES, findNode, findInTree, fullStep, lowerName, matchesIn, warmNames, partsOf, mbText, sizeTree, squarify, stackedSeries, summarize, topWithOther, valueText,
   type Measure, type SizeNode, type Tile,
 } from "../lib/dataSize";
 import { entityPath } from "../lib/routes";
@@ -40,7 +40,9 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
   const [colourBy, setColourBy] = useState<ColourBy>("cap");
   const [mark, setMark] = useState("");
   const [selected, setSelected] = useState<string | undefined>();
-  const [hover, setHover] = useState<{ n: SizeNode; x: number; y: number } | undefined>();
+  // The tooltip keeps its own state: hovering redraws it alone, not the page.
+  const tip = useRef<(h: Hover | undefined) => void>(() => {});
+  const setHover = (h: Hover | undefined) => tip.current(h);
   const wrap = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(900);
   useEffect(() => {
@@ -80,12 +82,34 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
     walk(scope);
     return ix.filter((n) => n.index?.full !== undefined && n.index.full > 0).sort((a, b) => b.index!.full! - a.index!.full!).slice(0, 10);
   }, [scope]);
-  const q = mark.trim().toLowerCase();
-  const matches = (n: SizeNode): boolean => !q || n.name.toLowerCase().includes(q) || (n.children ?? []).some(matches);
-  const zoom = (n: SizeNode) => {
+  // Typing stays quick: the map catches up with the box.
+  const q = useDeferredValue(mark.trim().toLowerCase());
+  // Tiles holding a match (by its own name or anything under it), worked out once per search.
+  const lit = useMemo(() => {
+    if (!q) return undefined;
+    const hit = matchesIn(root, q);
+    // A "smaller" tile holds a match when any of its parts does.
+    const has = new Set<string>();
+    for (const k of kids) if (hit.has(k.id) || (k.kind === "other" && k.children!.some((c) => hit.has(c.id)))) has.add(k.id);
+    return has;
+  }, [q, kids, root]);
+  // The names for finding, made while nothing else is happening.
+  useEffect(() => {
+    const w = window as Window & { requestIdleCallback?: (f: () => void) => number; cancelIdleCallback?: (h: number) => void };
+    if (w.requestIdleCallback) { const h = w.requestIdleCallback(() => warmNames(root)); return () => w.cancelIdleCallback?.(h); }
+    const t = setTimeout(() => warmNames(root), 500);
+    return () => clearTimeout(t);
+  }, [root]);
+  const stackName = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
+  const found = useMemo(() => (q.length >= 2 ? findInTree(root, q, 8) : []), [q, root]);
+  // Handlers kept the same between renders, so hovering redraws only the tooltip.
+  const latest = useRef({ setFocus, here });
+  latest.current = { setFocus, here };
+  const zoom = useCallback((n: SizeNode) => {
     setSelected(n.id);
-    if (n.children?.length) { setFocus(n.id); setHover(undefined); }
-  };
+    if (n.children?.length) { latest.current.setFocus(n.id); setHover(undefined); }
+  }, []);
+  const onHover = useCallback((n: SizeNode | undefined, x: number, y: number) => tip.current(n ? { n, x, y } : undefined), []);
   const goTo = (id: string) => {
     const p = findNode(root, id);
     if (!p) return;
@@ -93,6 +117,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
     if (n.children?.length) zoom(n);
     else { const parent = p[p.length - 2]; if (parent && parent.id !== here.id) setFocus(parent.id === "root" ? undefined : parent.id); setSelected(n.id); }
   };
+  const listed = here.children ?? [];
 
   return (
     <div className="size-view" ref={view}>
@@ -116,7 +141,16 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
           <button type="button" aria-pressed={colourBy === "cap"} className={colourBy === "cap" ? "active" : ""} onClick={() => setColourBy("cap")}>Cap used</button>
           <button type="button" aria-pressed={colourBy === "read"} className={colourBy === "read" ? "active" : ""} onClick={() => setColourBy("read")}>Read or not</button>
         </div>
-        <input type="search" className="size-mark" placeholder="Highlight…" value={mark} onChange={(e) => setMark(e.target.value)} aria-label="Highlight parts whose name contains" />
+        <span className="size-find">
+          <input type="search" className="size-mark" placeholder="Find or highlight…" value={mark} onChange={(e) => setMark(e.target.value)} aria-label="Find an index or sourcetype, and highlight the tiles holding it" />
+          {found.length > 0 && (
+            <ul className="bloom-matches size-found" aria-label="Go to">
+              {found.map((n) => (
+                <li key={n.id}><button type="button" onClick={() => { goTo(n.id); setMark(""); }}>{n.name} <span className="muted small">{n.kind === "sourcetype" ? `sourcetype in ${n.index && n.id.split(">")[0].split(":").slice(2).join(":")}` : n.kind}{n.kind !== "stack" && n.entity ? ` · ${stackName(n.entity.instance)}` : ""}</span></button></li>
+              ))}
+            </ul>
+          )}
+        </span>
         <label className="small"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Include internal indexes</label>
       </div>
       <div className="size-legend small" aria-label={colourBy === "cap" ? "Colour: share of the size cap used" : "Colour: whether anyone reads the index"}>
@@ -135,14 +169,24 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
       </div>
       <p className="muted small">{about.about} {anyEstimate && measure !== "daily" ? "A sourcetype's part of an index is estimated from its share of the index's events." : ""}</p>
       <nav aria-label="Where you are" className="size-crumbs">
-        {path.map((n, i) => (
+        {path.map((n, i) => {
+          // A long run of "smaller" groups: its first and last, and how many between.
+          const run = n.kind === "other" && path[i - 1]?.kind === "other" && path[i + 1]?.kind === "other";
+          if (run) {
+            const prevRun = path[i - 2]?.kind === "other";
+            if (prevRun) return null;
+            let k = i; while (path[k + 1]?.kind === "other") k++;
+            return <span key={n.id} className="muted small"> › … {(k - i).toLocaleString()} more smaller groups …</span>;
+          }
+          return (
           <span key={n.id}>
             {i > 0 && <span aria-hidden="true"> › </span>}
             {i < path.length - 1
               ? <button type="button" className="link-btn" onClick={() => { setFocus(n.id === "root" ? undefined : n.id); setSelected(undefined); }}>{n.name}</button>
               : <strong aria-current="location">{n.name}</strong>}
           </span>
-        ))}
+          );
+        })}
         <span className="muted small"> · {valueText(here.value, measure)}</span>
       </nav>
 
@@ -153,17 +197,10 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
           <div ref={wrap} className="size-map" onMouseLeave={() => setHover(undefined)}>
             <svg className="size-svg" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${here.name}: ${kids.length} parts by ${about.label.toLowerCase()}`}>
               {tiles.map((t) => <TileView key={t.node.id} t={t} measure={measure} total={here.value} selected={sel.id === t.node.id}
-                by={colourBy} dim={!!q && !matches(t.node)} q={q}
-                onPick={zoom} onHover={(n, x, y) => setHover(n ? { n, x, y } : undefined)} />)}
+                by={colourBy} dim={!!lit && !lit.has(t.node.id)} q={q}
+                onPick={zoom} onHover={onHover} />)}
             </svg>
-            {hover && (
-              <div className="size-tip" role="presentation" style={{ left: Math.min(hover.x + 12, W - 230), top: Math.min(hover.y + 12, H - 80) }}>
-                <strong>{hover.n.name}</strong>
-                <div>{hover.n.estimated ? "about " : ""}{valueText(hover.n.value, measure)} · {pct(hover.n.value / (here.value || 1))}</div>
-                {hover.n.index?.full !== undefined && hover.n.kind === "index" && <div className="muted">{pct(hover.n.index.full)} of its size cap</div>}
-                {hover.n.kind === "index" && hover.n.unread && <div className="muted">nobody reads it</div>}
-              </div>
-            )}
+            <Tip bind={tip} W={W} H={H} measure={measure} total={here.value} />
           </div>
           <Panel n={sel} measure={measure} total={sel.id === here.id ? 0 : here.value} zoom={zoom} />
         </div>
@@ -213,12 +250,23 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
         </section>
       </div>
 
-      {kids.length > 0 && (
+      {listed.length > 0 && <SizeTable listed={listed} here={here} measure={measure} label={about.label} zoom={zoom} />}
+    </div>
+  );
+}
+
+/** Every part here, largest first, fifty at a time. */
+const SizeTable = memo(function SizeTable({ listed, here, measure, label, zoom }: { listed: SizeNode[]; here: SizeNode; measure: Measure; label: string; zoom: (n: SizeNode) => void }) {
+  const [rows, setRows] = useState(50);
+  useEffect(() => setRows(50), [here]);
+  const about = { label };
+  return (
+        <>
         <table className="data-table size-table">
-          <caption className="small muted">{here.name}, largest first</caption>
+          <caption className="small muted">{here.name}: {listed.length > rows ? `the largest ${rows.toLocaleString()} of ${listed.length.toLocaleString()}` : `all ${listed.length.toLocaleString()}`}, largest first</caption>
           <thead><tr><th scope="col">Name</th><th scope="col">{about.label}</th><th scope="col">Share</th><th scope="col">Size cap used</th><th scope="col">Read</th><th scope="col">Events a day, by day</th></tr></thead>
           <tbody>
-            {kids.map((k) => (
+            {listed.slice(0, rows).map((k) => (
               <tr key={k.id}>
                 <th scope="row">{k.children?.length ? <button type="button" className="link-btn" onClick={() => zoom(k)}>{k.name}</button> : k.entity ? <Link to={entityPath(k.entity.id)}>{k.name}</Link> : k.name}</th>
                 <td className="num">{k.estimated ? "≈ " : ""}{valueText(k.value, measure)}</td>
@@ -230,7 +278,27 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
             ))}
           </tbody>
         </table>
-      )}
+        {listed.length > rows && (
+          <p><button type="button" onClick={() => setRows(rows + 50)}>Show 50 more</button> {listed.length - rows <= 500
+            ? <button type="button" className="link-btn" onClick={() => setRows(listed.length)}>Show all {listed.length.toLocaleString()}</button>
+            : <button type="button" className="link-btn" onClick={() => setRows(rows + 500)}>Show 500 more</button>}</p>
+        )}
+        </>
+  );
+});
+
+type Hover = { n: SizeNode; x: number; y: number };
+
+function Tip({ bind, W, H, measure, total }: { bind: { current: (h: Hover | undefined) => void }; W: number; H: number; measure: Measure; total: number }) {
+  const [hover, setHover] = useState<Hover | undefined>();
+  bind.current = setHover;
+  if (!hover) return null;
+  return (
+    <div className="size-tip" role="presentation" style={{ left: Math.min(hover.x + 12, W - 230), top: Math.min(hover.y + 12, H - 80) }}>
+      <strong>{hover.n.name}</strong>
+      <div>{hover.n.estimated ? "about " : ""}{valueText(hover.n.value, measure)} · {pct(hover.n.value / (total || 1))}</div>
+      {hover.n.index?.full !== undefined && hover.n.kind === "index" && <div className="muted">{pct(hover.n.index.full)} of its size cap</div>}
+      {hover.n.kind === "index" && hover.n.unread && <div className="muted">nobody reads it</div>}
     </div>
   );
 }
@@ -244,7 +312,7 @@ function Stat({ label, value, note, warn, action }: { label: string; value: stri
   );
 }
 
-function TileView({ t, measure, total, selected, by, dim, q, onPick, onHover }: {
+const TileView = memo(function TileView({ t, measure, total, selected, by, dim, q, onPick, onHover }: {
   t: Tile; measure: Measure; total: number; selected: boolean; by: ColourBy; dim: boolean; q: string;
   onPick: (n: SizeNode) => void; onHover: (n: SizeNode | undefined, x: number, y: number) => void;
 }) {
@@ -265,14 +333,14 @@ function TileView({ t, measure, total, selected, by, dim, q, onPick, onHover }: 
       onMouseMove={move} onMouseLeave={() => onHover(undefined, 0, 0)}>
       <rect x={x + 1} y={y + 1} width={Math.max(0, w - 2)} height={Math.max(0, h - 2)} rx={4} className={`size-rect ${nested ? "size-none" : tone(n, by)}`} />
       {inner.map((c) => (
-        <rect key={c.node.id} x={c.x + 1} y={c.y + 1} width={Math.max(0, c.w - 2)} height={Math.max(0, c.h - 2)} rx={3} className={`size-rect size-inner ${tone(c.node, by)} ${q && !dim && !n.name.toLowerCase().includes(q) && !c.node.name.toLowerCase().includes(q) ? "dim" : ""}`} />
+        <rect key={c.node.id} x={c.x + 1} y={c.y + 1} width={Math.max(0, c.w - 2)} height={Math.max(0, c.h - 2)} rx={3} className={`size-rect size-inner ${tone(c.node, by)} ${q && !dim && !lowerName(n).includes(q) && !lowerName(c.node).includes(q) ? "dim" : ""}`} />
       ))}
       {label && <text x={x + 7} y={y + 14} className={`size-label ${nested ? "size-ink-none" : ink(tone(n, by))}`}>{name}</text>}
       {label && value && !nested && <text x={x + 7} y={y + 29} className={`size-value ${ink(tone(n, by))}`}>{n.estimated ? "≈ " : ""}{valueText(n.value, measure)}</text>}
       {selected && <rect x={x + 2.5} y={y + 2.5} width={Math.max(0, w - 5)} height={Math.max(0, h - 5)} rx={3} className="size-focus" />}
     </g>
   );
-}
+});
 
 function Panel({ n, measure, total, zoom }: { n: SizeNode; measure: Measure; total: number; zoom: (n: SizeNode) => void }) {
   const f = n.index;
