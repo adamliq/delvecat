@@ -12,6 +12,7 @@ from typing import Any
 from . import SCHEMA_VERSION, __version__
 from .attribute import attribute_products
 from .compat import UTC
+from .connectors.splunk.access import drop_disallowed
 from .fields import define_fields, fill_lookup_fields, link_fields
 from .health import (
     apply_health_history,
@@ -289,6 +290,54 @@ def apply_versions(
     }
 
 
+# Field-level links change with every field seen; they would drown the rest.
+_QUIET_EDGES = frozenset({"readsField", "definesField"})
+MAX_EDGE_CHANGES = 500
+
+
+def relationship_changes(
+    changes: dict[str, Any] | None,
+    entities: list[dict[str, Any]],
+    edges: list[dict[str, Any]],
+    previous: dict[str, Any] | None,
+) -> None:
+    """Add to a build's changes the relationships it gained and lost since ``previous``
+    (counted by type; up to MAX_EDGE_CHANGES of each listed), e.g. a role that can now
+    search an index. Not ad-hoc searches' (they come and go with what people type), nor
+    field-level links, nor those of a type the previous catalog did not collect."""
+    if changes is None or previous is None:
+        return
+    types = {e["id"]: e["type"] for e in entities}
+    for e in previous.get("entities", []):
+        types.setdefault(e["id"], e["type"])
+    known = {e["type"] for e in previous.get("entities", [])}
+
+    def keys(es: list[dict[str, Any]]) -> set[tuple[str, str, str]]:
+        out = set()
+        for x in es:
+            if x["type"] in _QUIET_EDGES:
+                continue
+            a, b = types.get(x["from"]), types.get(x["to"])
+            if a in CHURN_TYPES or b in CHURN_TYPES or a not in known or b not in known:
+                continue
+            out.add((x["from"], x["type"], x["to"]))
+        return out
+
+    now, before = keys(edges), keys(previous.get("edges", []))
+    added, removed = sorted(now - before), sorted(before - now)
+    if not added and not removed:
+        return
+    counts: dict[str, dict[str, int]] = {}
+    for kind, items in (("added", added), ("removed", removed)):
+        for _f, t, _to in items:
+            counts.setdefault(t, {"added": 0, "removed": 0})[kind] += 1
+    changes["relationships"] = {
+        "counts": counts,
+        "added": [{"from": f, "type": t, "to": to} for f, t, to in added[:MAX_EDGE_CHANGES]],
+        "removed": [{"from": f, "type": t, "to": to} for f, t, to in removed[:MAX_EDGE_CHANGES]],
+    }
+
+
 # --- assembly -------------------------------------------------------------------------
 
 
@@ -412,6 +461,8 @@ def assemble(
             }
         )
 
+    # A role's grants to indexes it may not search (srchIndexesDisallowed) go.
+    edges = drop_disallowed(entities, edges)
     entities.sort(key=lambda e: e["id"])
     changes = apply_versions(entities, generated, previous)
     bundle: dict[str, Any] = {
@@ -425,6 +476,7 @@ def assemble(
         **({"references": open_refs} if open_refs else {}),
     }
     if changes is not None:
+        relationship_changes(changes, entities, bundle["edges"], previous)
         bundle["changes"] = changes
         if history := change_history(previous):
             bundle["changeHistory"] = history

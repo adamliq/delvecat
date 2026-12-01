@@ -291,7 +291,9 @@ def extract_inventory(ctx: Ctx, out: ExtractResult) -> int:
     return len(per_st)
 
 
-def _observed_dimension(ctx: Ctx, out: ExtractResult, dim: str, limit: int) -> int:
+def _observed_dimension(
+    ctx: Ctx, out: ExtractResult, dim: str, limit: int
+) -> int | tuple[int, str]:
     rows = ctx.transport.search(
         f"inventory_{dim}s",
         f"| tstats count max(_time) as lastSeen where {ALL_INDEXES} by {dim}, index "
@@ -319,14 +321,21 @@ def _observed_dimension(ctx: Ctx, out: ExtractResult, dim: str, limit: int) -> i
         )
         out.refs.extend(ref(ent["id"], "index", i, "feeds") for i in indexes)
         n += 1
+    if n >= limit:
+        # The search stops at the limit: there are probably more, left out without a trace
+        # unless the report says so (Coverage and the Build page show it).
+        return n, (
+            f"only the {limit:,} {dim}s with the most events in the window were kept; there may "
+            f"be more (raise the {dim} limit, --max-{dim}s, to keep them)"
+        )
     return n
 
 
-def extract_hosts(ctx: Ctx, out: ExtractResult) -> int:
+def extract_hosts(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     return _observed_dimension(ctx, out, "host", ctx.options.max_hosts)
 
 
-def extract_sources(ctx: Ctx, out: ExtractResult) -> int:
+def extract_sources(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     return _observed_dimension(ctx, out, "source", ctx.options.max_sources)
 
 

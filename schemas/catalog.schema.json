@@ -930,14 +930,15 @@
           "$ref": "#/$defs/EdgeType"
         },
         "origin": {
-          "description": "How the edge was derived. inferred: matched by name, not reported by Splunk (the roles of one machine, a machine to its host).",
+          "description": "How the edge was derived. inferred: matched by name, not reported by Splunk (the roles of one machine, a machine to its host). inherited: a role's access to an index only through a role it imports.",
           "type": "string",
           "enum": [
             "config",
             "spl",
             "connector",
             "annotation",
-            "inferred"
+            "inferred",
+            "inherited"
           ]
         }
       }
@@ -988,6 +989,26 @@
         }
       }
     },
+    "ChangedEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "type",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/EdgeType"
+        },
+        "to": {
+          "type": "string"
+        }
+      }
+    },
     "ChangeSummary": {
       "type": "object",
       "additionalProperties": false,
@@ -1001,6 +1022,45 @@
         "previousGeneratedAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "relationships": {
+          "description": "Relationships gained and lost since the previous build (not ad-hoc searches', nor field-level links): counted by type, up to 500 of each listed.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "counts",
+            "added",
+            "removed"
+          ],
+          "properties": {
+            "counts": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "added": {
+                    "type": "integer"
+                  },
+                  "removed": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "added": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ChangedEdge"
+              }
+            },
+            "removed": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ChangedEdge"
+              }
+            }
+          }
         },
         "generatedAt": {
           "description": "In changeHistory: when the build these changes led to was made.",
@@ -1352,7 +1412,8 @@
             "config",
             "spl",
             "connector",
-            "annotation"
+            "annotation",
+            "inherited"
           ]
         }
       }

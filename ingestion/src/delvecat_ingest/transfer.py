@@ -20,7 +20,13 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from .bundle import apply_versions, change_history, expand_bundle, supported_version
+from .bundle import (
+    apply_versions,
+    change_history,
+    expand_bundle,
+    relationship_changes,
+    supported_version,
+)
 from .compat import UTC
 from .governance import apply_governance
 from .integrity import integrity_problems
@@ -426,6 +432,7 @@ def after_removal(
     out = {**rest, "entities": [dict(e) for e in rest["entities"]], "generatedAt": generated}
     out.pop("changeHistory", None)
     out["changes"] = apply_versions(out["entities"], generated, current)
+    relationship_changes(out["changes"], out["entities"], out["edges"], current)
     if history := change_history(current):
         out["changeHistory"] = history
     apply_governance(out)

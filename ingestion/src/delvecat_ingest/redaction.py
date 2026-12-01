@@ -280,14 +280,21 @@ def match_previous(
             now[new] = e
     matched: list[dict[str, Any]] = []
     kept: set[str] = set()
+    real: dict[str, str] = {}
     for e in previous.get("entities", []):
         if (same := now.get(e["id"])) is not None:
             matched.append({**e, "id": same["id"], "name": same["name"]})
+            real[e["id"]] = same["id"]
         else:
             matched.append(e)
             if _pseudonymous(e["id"], profile):
                 kept.add(e["id"])
-    return {**previous, "entities": matched}, kept
+    # Its relationships under the real ids too (the relationships a build gained and lost).
+    edges = [
+        {**x, "from": real.get(x["from"], x["from"]), "to": real.get(x["to"], x["to"])}
+        for x in previous.get("edges", [])
+    ]
+    return {**previous, "entities": matched, "edges": edges}, kept
 
 
 def redact_bundle(
@@ -502,6 +509,13 @@ def redact_bundle(
         for k in ("added", "modified"):
             ch[k] = [new_id(i) for i in ch[k]]
         rename_listed(ch["removed"])
+        # Relationships gained and lost name objects by id, as the relationships do.
+        if rel := ch.get("relationships"):
+            for k in ("added", "removed"):
+                for x in rel.get(k, []):
+                    for end in ("from", "to"):
+                        if x[end] not in redacted_ids:
+                            x[end] = new_id(x[end])
     # Earlier builds' changes hold ids and values from before redaction: left out.
     bundle.pop("changeHistory", None)
     rename_listed(bundle.get("resolvedFindings", []))

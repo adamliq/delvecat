@@ -359,3 +359,43 @@ def test_soar_asset_hosts_urls_and_accounts_are_redacted():
     props = b["entities"][0]["properties"]
     assert "host" not in props and "url" not in props  # where it connects identifies the customer
     assert props["account"] != "svc_vt"
+
+
+def test_relationship_changes_are_redacted_like_relationships(monkeypatch):
+    """A public catalog's list of relationships gained and lost names no real host or user."""
+    from delvecat_ingest.redaction import load_profile, redact_bundle
+
+    monkeypatch.setenv("DELVECAT_REDACT_SALT", "pepper")
+    b = {
+        "schemaVersion": "0.2.0",
+        "generatedAt": "2026-12-01T00:00:00Z",
+        "generator": {"name": "t", "version": "0"},
+        "instances": [{"id": "i", "name": "i", "kind": "splunkEnterprise"}],
+        "entities": [
+            {
+                "id": "i:host:web01.corp.example",
+                "type": "host",
+                "name": "web01.corp.example",
+                "instance": "i",
+            },
+            {"id": "i:index:web", "type": "index", "name": "web", "instance": "i"},
+        ],
+        "edges": [{"from": "i:host:web01.corp.example", "to": "i:index:web", "type": "feeds"}],
+        "changes": {
+            "previousGeneratedAt": "2026-11-30T00:00:00Z",
+            "added": [],
+            "modified": [],
+            "removed": [],
+            "relationships": {
+                "counts": {"feeds": {"added": 1, "removed": 0}},
+                "added": [
+                    {"from": "i:host:web01.corp.example", "type": "feeds", "to": "i:index:web"}
+                ],
+                "removed": [],
+            },
+        },
+    }
+    redact_bundle(b, load_profile("public"))
+    assert "web01" not in json.dumps(b["changes"])
+    host = next(e["id"] for e in b["entities"] if e["type"] == "host")
+    assert b["changes"]["relationships"]["added"][0]["from"] == host

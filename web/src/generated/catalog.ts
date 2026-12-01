@@ -584,9 +584,9 @@ export interface Edge {
   to: string;
   type: EdgeType;
   /**
-   * How the edge was derived. inferred: matched by name, not reported by Splunk (the roles of one machine, a machine to its host).
+   * How the edge was derived. inferred: matched by name, not reported by Splunk (the roles of one machine, a machine to its host). inherited: a role's access to an index only through a role it imports.
    */
-  origin?: "config" | "spl" | "connector" | "annotation" | "inferred";
+  origin?: "config" | "spl" | "connector" | "annotation" | "inferred" | "inherited";
 }
 export interface ConnectorReport {
   connector: string;
@@ -613,6 +613,19 @@ export interface ConnectorReport {
 export interface ChangeSummary {
   previousGeneratedAt: string;
   /**
+   * Relationships gained and lost since the previous build (not ad-hoc searches', nor field-level links): counted by type, up to 500 of each listed.
+   */
+  relationships?: {
+    counts: {
+      [k: string]: {
+        added?: number;
+        removed?: number;
+      };
+    };
+    added: ChangedEdge[];
+    removed: ChangedEdge[];
+  };
+  /**
    * In changeHistory: when the build these changes led to was made.
    */
   generatedAt?: string;
@@ -637,6 +650,11 @@ export interface ChangeSummary {
   added: string[];
   removed: RemovedEntity[];
   modified: string[];
+}
+export interface ChangedEdge {
+  from: string;
+  type: EdgeType;
+  to: string;
 }
 export interface RemovedEntity {
   id: string;
@@ -690,7 +708,7 @@ export interface OpenReference {
     pattern?: boolean;
   };
   knownIsFrom?: boolean;
-  origin?: "config" | "spl" | "connector" | "annotation";
+  origin?: "config" | "spl" | "connector" | "annotation" | "inherited";
 }
 export interface Domain {
   name: string;

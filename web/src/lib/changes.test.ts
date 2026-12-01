@@ -129,3 +129,20 @@ describe("capability changes", () => {
     ]);
   });
 });
+
+describe("relationship changes over builds", () => {
+  it("adds counts up and drops a link gained then lost", async () => {
+    const { combineRelationships } = await import("./changes");
+    const b = (rels: unknown) => ({ generatedAt: "", previousGeneratedAt: "", added: [], modified: [], removed: [], details: {}, relationships: rels } as never);
+    const link = { from: "r", type: "grantsAccess", to: "pci" };
+    // newest first
+    const builds = [
+      b({ counts: { grantsAccess: { removed: 1 } }, added: [], removed: [link] }),
+      b({ counts: { grantsAccess: { added: 2 } }, added: [link, { from: "r", type: "grantsAccess", to: "web" }], removed: [] }),
+    ];
+    const r = combineRelationships(builds, 0, 2)!;
+    expect(r.counts.grantsAccess).toEqual({ added: 2, removed: 1 });
+    expect(r.added).toEqual([{ from: "r", type: "grantsAccess", to: "web" }]);
+    expect(r.removed).toEqual([]);
+  });
+});

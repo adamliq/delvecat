@@ -26,6 +26,43 @@ export interface BuildChanges {
   modified: string[];
   removed: { id: string; type: string; name: string }[];
   details: Record<string, DiffRow[]>;
+  /** Relationships gained and lost (counted by type, some listed). */
+  relationships?: Relationships;
+}
+
+export interface ChangedLink { from: string; type: string; to: string }
+export interface Relationships {
+  counts: Record<string, { added?: number; removed?: number }>;
+  added: ChangedLink[];
+  removed: ChangedLink[];
+}
+
+/** Relationship changes over a range of builds (as combineChanges): counts add up; a link
+ * gained then lost again (or lost then gained) drops out of the lists. */
+export function combineRelationships(builds: BuildChanges[], to: number, from: number): Relationships | undefined {
+  if (!(from > to) || to < 0 || from > builds.length) return undefined;
+  const counts: Relationships["counts"] = {};
+  const net = new Map<string, { link: ChangedLink; state: "added" | "removed" }>();
+  let any = false;
+  for (const step of builds.slice(to, from).reverse()) {
+    const r = step.relationships;
+    if (!r) continue;
+    any = true;
+    for (const [t, c] of Object.entries(r.counts)) {
+      const x = (counts[t] ??= { added: 0, removed: 0 });
+      x.added = (x.added ?? 0) + (c.added ?? 0); x.removed = (x.removed ?? 0) + (c.removed ?? 0);
+    }
+    for (const [state, list] of [["added", r.added], ["removed", r.removed]] as const) {
+      for (const link of list) {
+        const k = `${link.from}|${link.type}|${link.to}`;
+        const had = net.get(k);
+        if (had && had.state !== state) net.delete(k); else net.set(k, { link, state });
+      }
+    }
+  }
+  if (!any) return undefined;
+  const pick = (state: "added" | "removed") => [...net.values()].filter((x) => x.state === state).map((x) => x.link);
+  return { counts, added: pick("added"), removed: pick("removed") };
 }
 
 /** The changes of this build and the earlier ones kept with it, newest first. */
@@ -38,6 +75,7 @@ export function buildChanges(catalog: Catalog): BuildChanges[] {
     modified: c.modified,
     removed: c.removed as BuildChanges["removed"],
     details: (c.details ?? {}) as Record<string, DiffRow[]>,
+    ...(c.relationships ? { relationships: c.relationships as Relationships } : {}),
   });
   if (!b.changes) return [];
   return [

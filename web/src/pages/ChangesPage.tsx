@@ -8,7 +8,7 @@ import { entityPath } from "../lib/routes";
 import { useUrlState } from "../lib/urlState";
 
 import type { Catalog } from "../lib/catalog";
-import { buildChanges, buildPoints, capabilityChanges, changesByType, combineChanges, listChange, type BuildChanges, type DiffRow } from "../lib/changes";
+import { buildChanges, buildPoints, capabilityChanges, changesByType, combineChanges, combineRelationships, listChange, type BuildChanges, type ChangedLink, type DiffRow } from "../lib/changes";
 export type { DiffRow };
 
 const show = (v: unknown) => (v === null || v === undefined ? <span className="muted">—</span> : typeof v === "string" ? v : JSON.stringify(v));
@@ -104,6 +104,7 @@ export function ChangesPage() {
     );
   }
   const details = changes.details;
+  const rels = combineRelationships(builds, to, from);
   const added = changes.added.map((id) => changedRow(catalog, builds, to, id));
   const modified = changes.modified.map((id) => changedRow(catalog, builds, to, id));
   const removed = [...changes.removed];
@@ -216,6 +217,33 @@ export function ChangesPage() {
           </div>
         </section>
       )}
+      {rels && Object.keys(rels.counts).length > 0 && (
+        <section aria-labelledby="rels-h">
+          <h2 id="rels-h">Relationships</h2>
+          <p className="muted small">Relationships gained and lost, e.g. a role that can now search an index. Not ad-hoc searches&apos; or field-level ones. Each build lists up to 500 of each.</p>
+          <div className="table-wrap">
+            <table className="data-table changes-by-type">
+              <thead><tr><th scope="col">Relationship</th><th scope="col" className="num">Gained</th><th scope="col" className="num">Lost</th></tr></thead>
+              <tbody>
+                {Object.entries(rels.counts).sort((a, b) => ((b[1].added ?? 0) + (b[1].removed ?? 0)) - ((a[1].added ?? 0) + (a[1].removed ?? 0))).map(([t, c]) => (
+                  <tr key={t}><th scope="row"><code>{t}</code></th>
+                    <td className="num">{c.added ? `+${c.added.toLocaleString()}` : <span className="muted">0</span>}</td>
+                    <td className="num">{c.removed ? `−${c.removed.toLocaleString()}` : <span className="muted">0</span>}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {([["Gained", rels.added], ["Lost", rels.removed]] as const).map(([title, list]) => list.length > 0 && (
+            <details key={title} className="rel-changes">
+              <summary>{title} <span className="muted">({list.length.toLocaleString()})</span></summary>
+              <ul className="plain-list small">
+                {list.slice(0, 200).map((l: ChangedLink) => <li key={`${l.from}|${l.type}|${l.to}`}><LinkEnd catalog={catalog} id={l.from} /> <code>{l.type}</code> <LinkEnd catalog={catalog} id={l.to} /></li>)}
+              </ul>
+              {list.length > 200 && <p className="muted small">The first 200 are shown.</p>}
+            </details>
+          ))}
+        </section>
+      )}
       {types.length > 1 && (
         <label className="sort">Type
           <select value={shownType} onChange={(e) => setType(e.target.value)}>
@@ -266,4 +294,10 @@ export function ChangesPage() {
       </section>
     </div>
   );
+}
+
+/** One end of a changed relationship: a link to the object, or its id when it is gone. */
+function LinkEnd({ catalog, id }: { catalog: Catalog; id: string }) {
+  const e = catalog.byId.get(id);
+  return e ? <Link to={entityPath(id)}>{e.displayName ?? e.name}</Link> : <span className="muted">{id}</span>;
 }

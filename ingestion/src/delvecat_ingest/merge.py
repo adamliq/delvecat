@@ -42,9 +42,11 @@ from .bundle import (
     expand_bundle,
     ref_from_json,
     ref_to_json,
+    relationship_changes,
     supported_version,
 )
 from .compat import UTC
+from .connectors.splunk.access import drop_disallowed
 from .fields import link_fields
 from .governance import apply_governance
 from .health import CONSUMER_EDGES, SEVERITY, apply_health_history
@@ -398,6 +400,8 @@ def merge_bundles(
         add(edge)
 
     edges.extend(new_edges)
+    # Grants re-resolved across instances: still not to indexes a role may not search.
+    edges = drop_disallowed(entities, edges)
 
     # 4. objects that gained consumers or producers elsewhere are no longer unused
     gained = {e["to"] for e in new_edges if e["type"] in (*CONSUMER_EDGES, "writes", "feeds")}
@@ -449,6 +453,7 @@ def merge_bundles(
         merged["folded"] = folded
     if previous is not None:
         merged["changes"] = apply_versions(entities, generated, previous)
+        relationship_changes(merged["changes"], entities, merged["edges"], previous)
         if history := change_history(previous):
             merged["changeHistory"] = history
     if any(r["connector"] == "health" for r in merged["ingestionReport"]):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import re
 from typing import Any
 
@@ -431,6 +432,12 @@ def extract_roles(ctx: Ctx, out: ExtractResult) -> int:
                 "srchIndexesAllowed": allowed,
                 "srchIndexesDefault": split_list(c.get("srchIndexesDefault")),
                 "importedSrchIndexesAllowed": split_list(c.get("imported_srchIndexesAllowed")),
+                # Indexes the role may not search, its own and inherited (Splunk 9.3+):
+                # they win over allowed ones (access.drop_disallowed).
+                "srchIndexesDisallowed": split_list(c.get("srchIndexesDisallowed")),
+                "importedSrchIndexesDisallowed": split_list(
+                    c.get("imported_srchIndexesDisallowed")
+                ),
                 "srchFilter": c.get("srchFilter") or None,
                 "srchTimeWin": c.get("srchTimeWin"),
                 "srchJobsQuota": c.get("srchJobsQuota"),
@@ -438,19 +445,58 @@ def extract_roles(ctx: Ctx, out: ExtractResult) -> int:
                 "defaultApp": c.get("defaultApp") or None,
             },
         )
-        # Effective access: the role's own patterns plus those inherited from imported roles.
-        effective = sorted(set(allowed) | set(split_list(c.get("imported_srchIndexesAllowed"))))
-        # "federated:..." patterns grant federated indexes (federated search), not indexes.
-        out.refs.extend(
-            ref(
-                ent["id"],
-                "federatedIndex" if p.startswith("federated:") else "index",
-                p,
-                "grantsAccess",
-                pattern=True,
-            )
-            for p in effective
-        )
+        # Effective access: the role's own patterns, then those only inherited from imported
+        # roles (marked "inherited"; an index both reach keeps the role's own grant, which
+        # comes first). "federated:..." patterns grant federated indexes, not indexes.
+        own = sorted(set(allowed))
+        inherited = sorted(set(split_list(c.get("imported_srchIndexesAllowed"))) - set(own))
+        for patterns, origin in ((own, "config"), (inherited, "inherited")):
+            for p in patterns:
+                r = ref(
+                    ent["id"],
+                    "federatedIndex" if p.startswith("federated:") else "index",
+                    p,
+                    "grantsAccess",
+                    pattern=True,
+                )
+                out.refs.append(dataclasses.replace(r, origin=origin))
         out.refs.extend(ref(ent["id"], "role", r, "inherits") for r in imported)
         n += 1
     return n
+
+
+def _denied(role: dict[str, Any]) -> list[str]:
+    p = role.get("properties") or {}
+    return [
+        x.lower()
+        for x in [
+            *(p.get("srchIndexesDisallowed") or []),
+            *(p.get("importedSrchIndexesDisallowed") or []),
+        ]
+        if isinstance(x, str) and x
+    ]
+
+
+def drop_disallowed(
+    entities: list[dict[str, Any]], edges: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The relationships without a role's grants to indexes it may not search
+    (srchIndexesDisallowed, its own or inherited: they win over allowed patterns)."""
+    import fnmatch
+
+    denied = {e["id"]: d for e in entities if e["type"] == "role" and (d := _denied(e))}
+    if not denied:
+        return edges
+    names = {
+        e["id"]: e["name"].lower() for e in entities if e["type"] in ("index", "federatedIndex")
+    }
+    return [
+        x
+        for x in edges
+        if not (
+            x["type"] == "grantsAccess"
+            and x["from"] in denied
+            and x["to"] in names
+            and any(fnmatch.fnmatchcase(names[x["to"]], p) for p in denied[x["from"]])
+        )
+    ]
