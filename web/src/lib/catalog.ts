@@ -1,5 +1,5 @@
 import type { CatalogBundle, Edge, Entity, EntityType, Product } from "../generated/catalog";
-import { parseJsonBytes, TooLargeJson } from "./bigJson";
+import { parseJsonBytes, parseJsonBytesAsync, TooLargeJson } from "./bigJson";
 
 export class BundleError extends Error {}
 
@@ -150,13 +150,73 @@ function normalise(b: CatalogBundle): CatalogBundle {
   return { ...b, entities };
 }
 
+interface Prepared {
+  byId: Map<string, Entity>;
+  num: Map<string, number>;
+  outStart: Int32Array;
+  outPos: Int32Array;
+  inStart: Int32Array;
+  inPos: Int32Array;
+}
+
+/** Work done between pauses by Catalog.load (objects or relationships). */
+const PREPARE_STEP = 200_000;
+const runToEnd = <T,>(g: Generator<void, T>): T => { for (;;) { const r = g.next(); if (r.done) return r.value; } };
+
+/** Builds the lookups of a catalog, yielding every PREPARE_STEP items (Catalog.load pauses there). */
+function* prepare(bundle: CatalogBundle): Generator<void, Prepared> {
+  const byId = new Map<string, Entity>();
+  const ents = bundle.entities;
+  for (let i = 0; i < ents.length; i++) {
+    byId.set(ents[i].id, ents[i]);
+    if (i % PREPARE_STEP === PREPARE_STEP - 1) yield;
+  }
+  const edges = bundle.edges;
+  const num = new Map<string, number>();
+  const at = (id: string) => {
+    let i = num.get(id);
+    if (i === undefined) num.set(id, (i = num.size));
+    return i;
+  };
+  const from = new Int32Array(edges.length);
+  const to = new Int32Array(edges.length);
+  for (let i = 0; i < edges.length; i++) {
+    from[i] = at(edges[i].from);
+    to[i] = at(edges[i].to);
+    if (i % PREPARE_STEP === PREPARE_STEP - 1) yield;
+  }
+  const n = num.size;
+  const outStart = new Int32Array(n + 1);
+  const inStart = new Int32Array(n + 1);
+  for (let i = 0; i < edges.length; i++) {
+    outStart[from[i] + 1]++;
+    inStart[to[i] + 1]++;
+    if (i % (PREPARE_STEP * 5) === PREPARE_STEP * 5 - 1) yield;
+  }
+  for (let i = 0; i < n; i++) {
+    outStart[i + 1] += outStart[i];
+    inStart[i + 1] += inStart[i];
+  }
+  yield;
+  const outPos = new Int32Array(edges.length);
+  const inPos = new Int32Array(edges.length);
+  const o = outStart.slice(0, n);
+  const k = inStart.slice(0, n);
+  for (let i = 0; i < edges.length; i++) {
+    outPos[o[from[i]]++] = i; // in relationship order, as before
+    inPos[k[to[i]]++] = i;
+    if (i % (PREPARE_STEP * 5) === PREPARE_STEP * 5 - 1) yield;
+  }
+  return { byId, num, outStart, outPos, inStart, inPos };
+}
+
 export class Catalog {
-  readonly byId = new Map<string, Entity>();
+  readonly byId: Map<string, Entity>;
   // Relationships by object, compactly: each id numbered once, and for each number the
   // positions of its outgoing and incoming relationships in bundle.edges (two passes over
   // the relationships, no list per object: 2.5x faster to build for millions of them).
   // An object's list of Edge objects is made the first time it is asked for.
-  private readonly num = new Map<string, number>();
+  private readonly num: Map<string, number>;
   private readonly outStart: Int32Array;
   private readonly outPos: Int32Array;
   private readonly inStart: Int32Array;
@@ -164,39 +224,24 @@ export class Catalog {
   private readonly outCache = new Map<number, Edge[]>();
   private readonly inCache = new Map<number, Edge[]>();
 
-  constructor(readonly bundle: CatalogBundle) {
-    for (const e of bundle.entities) this.byId.set(e.id, e);
-    const edges = bundle.edges;
-    const num = this.num;
-    const at = (id: string) => {
-      let i = num.get(id);
-      if (i === undefined) num.set(id, (i = num.size));
-      return i;
-    };
-    const from = new Int32Array(edges.length);
-    const to = new Int32Array(edges.length);
-    for (let i = 0; i < edges.length; i++) {
-      from[i] = at(edges[i].from);
-      to[i] = at(edges[i].to);
-    }
-    const n = num.size;
-    this.outStart = new Int32Array(n + 1);
-    this.inStart = new Int32Array(n + 1);
-    for (let i = 0; i < edges.length; i++) {
-      this.outStart[from[i] + 1]++;
-      this.inStart[to[i] + 1]++;
-    }
-    for (let i = 0; i < n; i++) {
-      this.outStart[i + 1] += this.outStart[i];
-      this.inStart[i + 1] += this.inStart[i];
-    }
-    this.outPos = new Int32Array(edges.length);
-    this.inPos = new Int32Array(edges.length);
-    const o = this.outStart.slice(0, n);
-    const k = this.inStart.slice(0, n);
-    for (let i = 0; i < edges.length; i++) {
-      this.outPos[o[from[i]]++] = i; // in relationship order, as before
-      this.inPos[k[to[i]]++] = i;
+  constructor(readonly bundle: CatalogBundle, prepared?: Prepared) {
+    const p = prepared ?? runToEnd(prepare(bundle));
+    this.byId = p.byId;
+    this.num = p.num;
+    this.outStart = p.outStart;
+    this.outPos = p.outPos;
+    this.inStart = p.inStart;
+    this.inPos = p.inPos;
+  }
+
+  /** The same catalog, built a part at a time with pauses between, so a large one does not
+   * freeze the page while it is made ready (hundreds of milliseconds at 2 million links). */
+  static async load(bundle: CatalogBundle): Promise<Catalog> {
+    const run = prepare(bundle);
+    for (;;) {
+      const r = run.next();
+      if (r.done) return new Catalog(bundle, r.value);
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
   }
 
@@ -307,7 +352,7 @@ export async function inlineShards(
       const data = await read(shard);
       const hash = await sha256Hex(data);
       if (hash && hash !== shard.sha256) throw new BundleError(`Shard ${shard.path} is corrupt (sha256 mismatch).`);
-      return { shard, body: parseJsonBytes(new Uint8Array(data)) as Record<string, unknown> };
+      return { shard, body: (await parseJsonBytesAsync(new Uint8Array(data))) as Record<string, unknown> };
     }),
   );
   for (const { shard, body } of parts) {

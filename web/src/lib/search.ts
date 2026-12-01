@@ -198,8 +198,18 @@ const INDEX_STEP = 1000;
 /** The objects a text query matches, in order, and why each matched. */
 type Matched = { list: Entity[]; matches: Map<string, Match>; partial?: boolean };
 
+const byDisplayName = (a: Entity, b: Entity) => (a.displayName ?? a.name).localeCompare(b.displayName ?? b.name);
+function sortedFacets(names: Facet[], counts: Map<Facet, Map<string, number>>): Record<Facet, Map<string, number>> {
+  const facets = {} as Record<Facet, Map<string, number>>;
+  for (const f of names) facets[f] = new Map([...counts.get(f)!.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
+  return facets;
+}
+
 export class EntitySearch {
-  private readonly index: MiniSearch<Doc>;
+  private readonly index?: MiniSearch<Doc>;
+  /** A search over part of another's objects (one stack): it uses that one's word index,
+   * so choosing a stack does not build (and hold) a second one. */
+  private readonly within?: { parent: EntitySearch; ids: Set<string> };
   /** How many objects are in the word index (and the value map) so far. */
   private indexed = 0;
   private background: Promise<void> | null = null;
@@ -208,15 +218,24 @@ export class EntitySearch {
   private readonly exact = new Map<string, string[]>();
   /** The last text match: changing filters or the sort keeps the query, and matching it again
    * is most of the work on large catalogs. */
-  private lastMatch: { q: string; indexed: number; result: Matched } | null = null;
+  private lastMatch: { q: string; indexed: number; result: Matched; from?: Matched } | null = null;
+
+  /** Browsing everything (no text, no filter), by what is hidden: counted ahead of time
+   * (browseInBackground), as counting every facet of every object takes the most time. */
+  private readonly browse = new Map<((e: Entity) => boolean) | undefined, { results: Entity[]; facets: Record<Facet, Map<string, number>>; hidden: number }>();
+  private browsing = new Map<((e: Entity) => boolean) | undefined, Promise<void>>();
 
   readonly facets: Record<Facet, FacetFn>;
   readonly facetNames: Facet[];
 
-  constructor(private readonly entities: Entity[], extraFacets: Record<Facet, FacetFn> = {}) {
+  constructor(private readonly entities: Entity[], extraFacets: Record<Facet, FacetFn> = {}, parent?: EntitySearch) {
     this.facets = { ...FACETS, ...extraFacets };
     this.facetNames = Object.keys(this.facets);
     this.byId = new Map(entities.map((e) => [e.id, e]));
+    if (parent) {
+      this.within = { parent, ids: new Set(entities.map((e) => e.id)) };
+      return;
+    }
     this.index = new MiniSearch<Doc>({
       fields: ["name", "displayName", "description", "app", "owner", "tags", "body", "values", "columns"],
       storeFields: ["id"],
@@ -234,7 +253,7 @@ export class EntitySearch {
   /** Index objects up to ``end`` (word index and whole values). */
   private indexTo(end: number) {
     const slice = this.entities.slice(this.indexed, end);
-    this.index.addAll(slice.map(toDoc));
+    this.index!.addAll(slice.map(toDoc));
     for (const e of slice) {
       for (const v of new Set(propertyValues(e.properties ?? {}).flatMap(valueKeys))) {
         const ids = this.exact.get(v);
@@ -247,6 +266,7 @@ export class EntitySearch {
 
   /** True once every object is in the word index. */
   get ready(): boolean {
+    if (this.within) return this.within.parent.ready;
     return this.indexed >= this.entities.length;
   }
 
@@ -257,6 +277,7 @@ export class EntitySearch {
    * the first text search.
    */
   indexInBackground(): Promise<void> {
+    if (this.within) return this.within.parent.indexInBackground();
     if (this.ready) return Promise.resolve();
     if (this.background) return this.background;
     return (this.background = new Promise((resolve) => {
@@ -303,6 +324,16 @@ export class EntitySearch {
 
   private matching(query: string): Matched {
     const q = query.trim();
+    if (this.within) {
+      if (!q) return { list: this.entities, matches: new Map() };
+      const { parent, ids } = this.within;
+      const last = this.lastMatch;
+      const r = parent.matching(q);
+      if (last && last.q === q && last.indexed === parent.indexed && last.from === r) return last.result;
+      const result: Matched = { list: r.list.filter((e) => ids.has(e.id)), matches: r.matches, ...(r.partial ? { partial: true } : {}) };
+      this.lastMatch = { q, indexed: parent.indexed, result, from: r };
+      return result;
+    }
     const last = this.lastMatch;
     if (last && last.q === q && last.indexed === this.indexed) return last.result;
     const result = this.matchingUncached(q);
@@ -320,7 +351,7 @@ export class EntitySearch {
     // those objects first: word search splits such values into pieces.
     const exact = (this.exact.get(q.toLowerCase()) ?? []).map((id) => this.byId.get(id)!).filter(Boolean);
     for (const e of exact) matches.set(e.id, { terms: [q], fields: ["values"] });
-    const hits = this.index.search(q);
+    const hits = this.index!.search(q);
     for (const r of hits) {
       if (matches.has(r.id as string)) continue;
       const fields = [...new Set(Object.values(r.match).flat())];
@@ -339,9 +370,53 @@ export class EntitySearch {
     return query.trim() ? this.matching(query).list.slice(0, limit) : [];
   }
 
+  /** Count browsing everything ahead of time, a slice at a time while the browser is idle,
+   * so opening Search with no query is quick on large catalogs. */
+  browseInBackground(hide?: (e: Entity) => boolean): Promise<void> {
+    if (this.browse.has(hide)) return Promise.resolve();
+    let running = this.browsing.get(hide);
+    if (running) return running;
+    const counts = new Map<Facet, Map<string, number>>(this.facetNames.map((f) => [f, new Map()]));
+    const results: Entity[] = [];
+    let hidden = 0;
+    let i = 0;
+    const idle = (globalThis as { requestIdleCallback?: (cb: (d: { timeRemaining(): number }) => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    running = new Promise<void>((resolve) => {
+      const step = (deadline?: { timeRemaining(): number }) => {
+        if (this.browse.has(hide)) return resolve(); // counted meanwhile by a query
+        do {
+          const end = Math.min(this.entities.length, i + INDEX_BATCH * 4);
+          for (; i < end; i++) {
+            const e = this.entities[i];
+            if (hide?.(e)) { hidden++; continue; }
+            results.push(e);
+            for (const f of this.facetNames) this.addCount(counts, f, e);
+          }
+        } while (deadline && deadline.timeRemaining() > 8 && i < this.entities.length);
+        if (i < this.entities.length) { if (idle) idle(step, { timeout: 2000 }); else setTimeout(step, 10); return; }
+        results.sort(byDisplayName);
+        this.browse.set(hide, { results, facets: sortedFacets(this.facetNames, counts), hidden });
+        resolve();
+      };
+      if (idle) idle(step, { timeout: 2000 }); else setTimeout(step, 10);
+    });
+    this.browsing.set(hide, running);
+    return running;
+  }
+
+  private addCount(counts: Map<Facet, Map<string, number>>, f: Facet, e: Entity) {
+    const c = counts.get(f)!;
+    const vs = this.facets[f](e);
+    if (vs.length === 1) c.set(vs[0], (c.get(vs[0]) ?? 0) + 1);
+    else if (vs.length > 1) for (const v of new Set(vs)) c.set(v, (c.get(v) ?? 0) + 1);
+  }
+
   /** ``hide`` leaves objects out entirely (counts included), e.g. built-in settings; how
    * many matched but were left out is ``hidden``. */
   query(query: string, filters: Filters = {}, sort: Sort = "relevance", hide?: (e: Entity) => boolean): SearchResult {
+    const everything = !query.trim() && !this.facetNames.some((f) => filters[f]?.length) && (sort === "relevance" || sort === "name");
+    const ahead = everything ? this.browse.get(hide) : undefined;
+    if (ahead) return { results: ahead.results.slice(), facets: ahead.facets, matches: new Map(), hidden: ahead.hidden };
     const matched = this.matching(query);
     const { matches } = matched;
     const active = this.facetNames.filter((f) => filters[f]?.length);
@@ -355,12 +430,7 @@ export class EntitySearch {
     // is checked against each active filter once: passing all, it counts for every facet;
     // failing exactly one, only for that facet; failing more, for none.
     const counts = new Map<Facet, Map<string, number>>(this.facetNames.map((f) => [f, new Map()]));
-    const add = (f: Facet, e: Entity) => {
-      const c = counts.get(f)!;
-      const vs = this.facets[f](e);
-      if (vs.length === 1) c.set(vs[0], (c.get(vs[0]) ?? 0) + 1);
-      else if (vs.length > 1) for (const v of new Set(vs)) c.set(v, (c.get(v) ?? 0) + 1);
-    };
+    const add = (f: Facet, e: Entity) => this.addCount(counts, f, e);
     const results: Entity[] = [];
     let hidden = 0;
     for (const e of matched.list) {
@@ -382,13 +452,12 @@ export class EntitySearch {
         add(failed!, e);
       }
     }
-    const facets = {} as Record<Facet, Map<string, number>>;
-    for (const f of this.facetNames) {
-      facets[f] = new Map([...counts.get(f)!.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
-    }
+    const facets = sortedFacets(this.facetNames, counts);
 
     const effective = sort === "relevance" && !query.trim() ? "name" : sort;
-    if (effective === "name") results.sort((a, b) => (a.displayName ?? a.name).localeCompare(b.displayName ?? b.name));
+    if (effective === "name") results.sort(byDisplayName);
+    // Browsing everything: kept, so the next visit (or another sort back) is quick.
+    if (everything && !matched.partial) this.browse.set(hide, { results: results.slice(), facets, hidden });
     if (effective === "type") results.sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
     if (effective === "updated") results.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
     return { results, facets, matches, hidden, ...(matched.partial ? { partial: true } : {}) };

@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { deploymentNeighbours, tierLabel } from "../lib/tiers";
 import type { CatalogBundle, EntityType } from "../generated/catalog";
@@ -5,6 +6,8 @@ import { CoverageReport } from "../components/CoverageReport";
 import { PropValue } from "../components/PropValue";
 import { effectiveDescription } from "../lib/annotate";
 import { detectionStatus, isDetection } from "../lib/coverage";
+import { useCountedInSlices } from "../lib/useAfterPaint";
+import { flowLater } from "../lib/lineage";
 import { daysAgo } from "../lib/healthView";
 import { useRiskMap } from "../lib/risk";
 import { useCatalog } from "../lib/CatalogContext";
@@ -66,35 +69,52 @@ function ChangeList({ ids, label }: { ids: string[]; label: string }) {
 export function Home() {
   const { catalog } = useCatalog();
   const { bundle } = catalog;
-  const byType = [...catalog.countBy("type").entries()].sort((a, b) => b[1] - a[1]);
-  const byProduct = [...catalog.countBy("product").entries()];
+  const byType = useMemo(() => [...catalog.countBy("type").entries()].sort((a, b) => b[1] - a[1]), [catalog]);
+  const byProduct = useMemo(() => [...catalog.countBy("product").entries()], [catalog]);
   const report = bundle.ingestionReport ?? [];
   const changes = bundle.changes;
   const total = bundle.entities.length || 1;
-  const described = bundle.entities.filter((e) => effectiveDescription(e)).length;
-  const owned = bundle.entities.filter((e) => e.annotations?.owners?.length).length;
-  const classified = bundle.entities.filter((e) => e.annotations?.classifications?.length).length;
-  const detections = bundle.entities.filter(isDetection).map((e) => detectionStatus(catalog, e));
-  const firing = detections.filter((d) => d.state === "ready").length;
+  // One pass over the objects for every count here, once per catalog.
+  const counts = useMemo(() => {
+    const c = { described: 0, owned: 0, classified: 0, missingRequired: 0, broken: 0, unusedCustom: 0, noIndex: 0, critical: 0, unhealthy: 0 };
+    for (const e of bundle.entities) {
+      if (effectiveDescription(e)) c.described++;
+      if (e.annotations?.owners?.length) c.owned++;
+      if (e.annotations?.classifications?.length) c.classified++;
+      if (e.annotations?.missingProperties?.length) c.missingRequired++;
+      if (e.lineage?.unresolved?.length) c.broken++;
+      if (e.usage?.unused && !e.usage.builtin) c.unusedCustom++;
+      if (e.lineage?.implicitIndex) c.noIndex++;
+      if (e.health) { c.unhealthy++; if (e.health.status === "critical") c.critical++; }
+    }
+    return c;
+  }, [bundle]);
+  const { described, owned, classified, missingRequired, broken, unusedCustom, noIndex, critical } = counts;
+  // Which detections can fire: worked out just after the page appears (tenths of a second on
+  // large catalogs).
+  const detections = useCountedInSlices(
+    () => bundle.entities.filter(isDetection),
+    () => ({ n: 0, firing: 0 }),
+    (acc, e) => { acc.n++; if (detectionStatus(catalog, e).state === "ready") acc.firing++; },
+    (acc) => acc,
+    [catalog, bundle],
+    25,
+    () => flowLater(catalog), // the lineage index each detection's check walks
+  );
   const risk = useRiskMap(catalog); // worked out after the page appears
   const atRisk = risk?.size;
-  const missingRequired = bundle.entities.filter((e) => e.annotations?.missingProperties?.length).length;
-  const broken = bundle.entities.filter((e) => e.lineage?.unresolved?.length).length;
   // Whether health was measured (by any stack: one chosen may have no report of its own).
   const healthReport = wholeCatalog(bundle).ingestionReport?.find((r) => r.connector === "health");
   // The governance report counts every stack: with one chosen, its counts are that stack's.
   const govReport = bundle.ingestionReport?.find((r) => r.connector === "governance")?.counts;
-  const gov = govReport && wholeCatalog(bundle) !== bundle ? governanceCounts(bundle.entities) : govReport;
-  const unhealthy = bundle.entities.filter((e) => e.health);
-  const unusedCustom = bundle.entities.filter((e) => e.usage?.unused && !e.usage.builtin).length;
-  const noIndex = bundle.entities.filter((e) => e.lineage?.implicitIndex).length;
+  const gov = useMemo(() => (govReport && wholeCatalog(bundle) !== bundle ? governanceCounts(bundle.entities) : govReport), [bundle, govReport]);
+  const unhealthy = { length: counts.unhealthy };
   const coverage: [string, number, string][] = [
     ["have a description", described, searchPath({ documented: "no" })],
     ["have an owner", owned, "/insights"],
     ["are classified", classified, "/governance"],
   ];
   const history = bundle.healthHistory ?? [];
-  const critical = unhealthy.filter((e) => e.health!.status === "critical").length;
   const glance: { num: string; label: string; to: string; title?: string; tone?: "critical" | "warning"; trend?: number[] }[] = [
     ...(healthReport ? [
       { num: `${critical} / ${unhealthy.length - critical}`, label: "objects critical / with warnings", to: "/health", tone: critical ? "critical" as const : unhealthy.length ? "warning" as const : undefined,
@@ -104,7 +124,8 @@ export function Home() {
     ...(atRisk === undefined
       ? [{ num: "…", label: "at risk from upstream problems (working it out)", to: searchPath({ risk: ["critical", "warning"] }) }]
       : atRisk ? [{ num: atRisk.toLocaleString(), label: "at risk from upstream problems", to: searchPath({ risk: ["critical", "warning"] }), tone: "warning" as const }] : []),
-    ...(detections.length ? [{ num: `${firing} / ${detections.length}`, label: "detections can fire", to: "/coverage", tone: firing < detections.length ? "warning" as const : undefined, title: "ATT&CK and CIM coverage" }] : []),
+    ...(!detections ? [{ num: "…", label: "detections that can fire (working it out)", to: "/coverage" }]
+      : detections.n ? [{ num: `${detections.firing} / ${detections.n}`, label: "detections can fire", to: "/coverage", tone: detections.firing < detections.n ? "warning" as const : undefined, title: "ATT&CK and CIM coverage" }] : []),
     ...(gov && gov.sensitiveStores > 0 ? [{ num: gov.sensitiveStores.toLocaleString(), label: `sensitive data stores${gov.exposedToEveryone ? `, ${gov.exposedToEveryone} readable by every role` : ""}`, to: "/governance", tone: gov.exposedToEveryone ? "warning" as const : undefined }] : []),
     ...(broken ? [{ num: broken.toLocaleString(), label: "objects with broken references", to: searchPath({ issue: "broken reference" }), tone: "warning" as const, title: "Macros, lookups, indexes or saved searches that are missing or not shared" }] : []),
     ...(noIndex ? [{ num: noIndex.toLocaleString(), label: "searches without an index", to: searchPath({ issue: "no index specified" }), title: "Results depend on the user's default indexes" }] : []),
@@ -113,14 +134,17 @@ export function Home() {
   ];
   const recent = recentIds().map((id) => catalog.byId.get(id)).filter((e): e is NonNullable<typeof e> => !!e).slice(0, 10);
   // Objects and findings per instance (stack), for the instance cards.
-  const perInstance = new Map<string, { objects: number; critical: number; warning: number }>();
-  for (const e of bundle.entities) {
-    const c = perInstance.get(e.instance) ?? { objects: 0, critical: 0, warning: 0 };
-    c.objects++;
-    if (e.health?.status === "critical") c.critical++;
-    else if (e.health?.status === "warning") c.warning++;
-    perInstance.set(e.instance, c);
-  }
+  const perInstance = useMemo(() => {
+    const m = new Map<string, { objects: number; critical: number; warning: number }>();
+    for (const e of bundle.entities) {
+      let c = m.get(e.instance);
+      if (!c) m.set(e.instance, (c = { objects: 0, critical: 0, warning: 0 }));
+      c.objects++;
+      if (e.health?.status === "critical") c.critical++;
+      else if (e.health?.status === "warning") c.warning++;
+    }
+    return m;
+  }, [bundle]);
   const typeGroups = (() => {
     const by = new Map<string, [string, number][]>();
     for (const [t, n] of byType) by.set(typeGroup(t), [...(by.get(typeGroup(t)) ?? []), [t, n]]);

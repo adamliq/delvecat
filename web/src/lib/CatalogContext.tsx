@@ -9,7 +9,7 @@ import { lookupColumns } from "./lookups";
 import { dataModelColumns } from "./dataModels";
 import { schemaFields } from "./schema";
 import { fieldName } from "./fieldLineage";
-import { EntitySearch } from "./search";
+import { EntitySearch, isBuiltinSetting } from "./search";
 import { isVendor } from "./insights";
 import { roleCapabilities, userCapabilities } from "./capabilities";
 import { propertyDefs, propertyFacets } from "./structured";
@@ -36,8 +36,8 @@ export const CatalogCtx = createContext<Ctx | null>(null);
 
 const sourcetypeFieldNames = (catalog: Catalog, st: Entity) => schemaFields(catalog, st).map(fieldName);
 
-function ready(bundle: CatalogBundle, origin: string): State {
-  const catalog = new Catalog(bundle);
+function ready(bundle: CatalogBundle, origin: string, built?: Catalog, parentSearch?: EntitySearch): State {
+  const catalog = built ?? new Catalog(bundle);
   // Worked out when the browser is idle after the page appears (seconds on large
   // catalogs); the "at risk" filter computes it at once if used before that.
   void riskLater(catalog);
@@ -64,9 +64,10 @@ function ready(bundle: CatalogBundle, origin: string): State {
     },
     // Objects by the roles of the server they are on (deployment_server, indexer...).
     serverRole: (e) => serverRoles.get(e.instance) ?? [],
-  });
-  // The word index is built after the page appears (seconds on large catalogs).
-  void search.indexInBackground();
+  }, parentSearch);
+  // The word index is built after the page appears (seconds on large catalogs); one stack's
+  // search uses the whole catalog's.
+  void search.indexInBackground().then(() => search.browseInBackground(isBuiltinSetting));
   return { status: "ready", catalog, search, origin };
 }
 
@@ -110,7 +111,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     const prepare = (b: CatalogBundle, origin: string) => {
       stage(`Preparing ${b.entities.length.toLocaleString()} objects and ${b.edges.length.toLocaleString()} relationships…`);
       return new Promise<void>((r) => setTimeout(r, 30)).then(() => {
-        if (current()) setState(ready(b, origin));
+        // Built a part at a time, so the page stays responsive on large catalogs.
+        if (current()) return Catalog.load(b).then((c) => { if (current()) setState(ready(b, origin, c)); });
       });
     };
     const override = bundleOverride().url;
@@ -143,7 +145,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     const current = startLoad();
     try {
       const { bundle, label } = await openLocalFiles(files);
-      if (current()) setState(ready(bundle, label));
+      const built = current() ? await Catalog.load(bundle) : undefined;
+      if (built && current()) setState(ready(bundle, label, built));
     } catch (err) {
       if (current()) setState({ status: "error", message: (err as Error).message });
     }
@@ -161,7 +164,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     if (state.status !== "ready" || !scope) return state;
     const b = state.catalog.bundle;
     if (b.instances.length < 2 || !b.instances.some((i) => i.id === scope)) return state;
-    return ready(scopedBundle(b, scope), state.origin);
+    return ready(scopedBundle(b, scope), state.origin, undefined, state.search);
   }, [state, scope]);
   const effectiveScope = scoped === state ? "" : scope;
 

@@ -65,7 +65,9 @@ function expect(b: Uint8Array, i: number, c: number) {
   if (b[i] !== c) throw new SyntaxError(`Expected '${String.fromCharCode(c)}' at byte ${i} in JSON`);
 }
 
-function parseRange(b: Uint8Array, start: number, end: number, limit: number): unknown {
+/** Parses a value, yielding after each group of list items so a caller can let the browser
+ * breathe between groups (parseJsonBytesAsync); run to the end it is a plain parse. */
+function* parseRange(b: Uint8Array, start: number, end: number, limit: number): Generator<void, unknown> {
   if (end - start <= limit) return parseSlice(b, start, end);
   if (b[start] === OPEN_OBJ) {
     const out: Record<string, unknown> = {};
@@ -79,7 +81,7 @@ function parseRange(b: Uint8Array, start: number, end: number, limit: number): u
       expect(b, i, COLON);
       i = skipSpace(b, i + 1, end);
       const vEnd = valueEnd(b, i, end);
-      out[key] = parseRange(b, i, vEnd, limit);
+      out[key] = yield* parseRange(b, i, vEnd, limit);
       i = skipSpace(b, vEnd, end);
       if (b[i] === CLOSE_OBJ) return out;
       expect(b, i, COMMA);
@@ -92,22 +94,23 @@ function parseRange(b: Uint8Array, start: number, end: number, limit: number): u
     let from = -1; // the group of small items not parsed yet: bytes [from, last)
     let last = -1;
     const flush = () => {
-      if (from < 0) return;
+      if (from < 0) return false;
       // a loop, not push(...items): hundreds of thousands of items overflow the stack
       for (const item of JSON.parse("[" + decoder.decode(b.subarray(from, last)) + "]") as unknown[]) out.push(item);
       from = last = -1;
+      return true;
     };
     let i = skipSpace(b, start + 1, end);
     if (b[i] === CLOSE_ARR) return out;
     for (;;) {
       const vEnd = valueEnd(b, i, end);
       if (vEnd - i > batch) {
-        flush();
-        out.push(parseRange(b, i, vEnd, limit));
+        if (flush()) yield;
+        out.push(yield* parseRange(b, i, vEnd, limit));
       } else {
         if (from < 0) from = i;
         last = vEnd;
-        if (last - from >= batch) flush();
+        if (last - from >= batch && flush()) yield;
       }
       i = skipSpace(b, vEnd, end);
       if (b[i] === CLOSE_ARR) {
@@ -121,8 +124,7 @@ function parseRange(b: Uint8Array, start: number, end: number, limit: number): u
   throw new TooLargeJson("A single value in the JSON is too large to read.");
 }
 
-/** Parse JSON given as UTF-8 bytes, however large. */
-export function parseJsonBytes(bytes: Uint8Array, limit = WHOLE_LIMIT): unknown {
+function* parseAll(bytes: Uint8Array, limit: number): Generator<void, unknown> {
   let start = 0;
   let end = bytes.length;
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) start = 3; // BOM
@@ -131,5 +133,22 @@ export function parseJsonBytes(bytes: Uint8Array, limit = WHOLE_LIMIT): unknown 
   if (end - start <= limit) return parseSlice(bytes, start, end);
   const vEnd = valueEnd(bytes, start, end);
   if (vEnd !== end) throw new SyntaxError("Unexpected data after JSON");
-  return parseRange(bytes, start, end, limit);
+  return yield* parseRange(bytes, start, end, limit);
+}
+
+/** Parse JSON given as UTF-8 bytes, however large. */
+export function parseJsonBytes(bytes: Uint8Array, limit = WHOLE_LIMIT): unknown {
+  const run = parseAll(bytes, limit);
+  for (;;) { const r = run.next(); if (r.done) return r.value; }
+}
+
+/** Groups parsed between pauses by parseJsonBytesAsync (bytes): tens of milliseconds each. */
+export const ASYNC_LIMIT = 2 * 1048576;
+const pause = () => new Promise<void>((r) => setTimeout(r, 0));
+
+/** Like parseJsonBytes, a few MB at a time with a pause between, so a large catalog file
+ * is read without freezing the page (no single task of more than tens of milliseconds). */
+export async function parseJsonBytesAsync(bytes: Uint8Array, limit = ASYNC_LIMIT): Promise<unknown> {
+  const run = parseAll(bytes, limit);
+  for (;;) { const r = run.next(); if (r.done) return r.value; await pause(); }
 }

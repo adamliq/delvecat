@@ -166,3 +166,32 @@ describe("suggestions and one-pass queries (large catalogs)", () => {
     expect(full.results.map((e) => e.id)).toEqual(new EntitySearch(entities).query("web").results.map((e) => e.id));
   });
 });
+
+describe("one stack's search (R-37)", () => {
+  const mk = (instance: string, name: string) => ({ id: `${instance}:index:${name}`, type: "index", name, instance, product: "splunk" }) as Entity;
+  const all = [mk("a", "web"), mk("b", "web"), mk("a", "fw"), mk("b", "web_errors")];
+  it("finds only its stack's objects, using the whole catalog's word index", () => {
+    const full = new EntitySearch(all);
+    const one = new EntitySearch(all.filter((e) => e.instance === "b"), {}, full);
+    expect(one.query("web").results.map((e) => e.id).sort()).toEqual(["b:index:web", "b:index:web_errors"]);
+    expect(one.query("").results).toHaveLength(2);
+    expect(one.query("", { instance: ["a"] }).results).toHaveLength(0);
+    expect(one.ready).toBe(full.ready);
+    expect((one as unknown as { index?: unknown }).index).toBeUndefined();
+  });
+});
+
+describe("browsing everything counted ahead of time (R-20)", () => {
+  it("gives the same results and counts as counting on the spot", async () => {
+    const bundle = demoBundle();
+    const fresh = new EntitySearch(bundle.entities).query("", {}, "relevance", isBuiltinSetting);
+    const ahead = new EntitySearch(bundle.entities);
+    await ahead.browseInBackground(isBuiltinSetting);
+    const got = ahead.query("", {}, "relevance", isBuiltinSetting);
+    expect(got.results.map((e) => e.id)).toEqual(fresh.results.map((e) => e.id));
+    expect(got.hidden).toBe(fresh.hidden);
+    for (const f of Object.keys(fresh.facets)) expect([...got.facets[f]]).toEqual([...fresh.facets[f]]);
+    // A filter or a text query is still worked out on the spot.
+    expect(ahead.query("", { type: ["index"] }).results.every((e) => e.type === "index")).toBe(true);
+  });
+});

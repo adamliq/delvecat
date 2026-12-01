@@ -36,6 +36,12 @@ const ids = {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
+  // Every task that held the page more than 50 ms, as [start, duration].
+  await page.addInitScript(() => {
+    window.__longTasks = [];
+    try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__longTasks.push([e.startTime, e.duration]); }).observe({ type: "longtask", buffered: true }); } catch { /* not supported */ }
+  });
+  const longest = async (since) => Math.round(Math.max(0, ...(await page.evaluate(() => window.__longTasks ?? [])).filter(([s]) => s >= since).map(([, d]) => d)));
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -77,15 +83,23 @@ const ids = {
     }],
     ["sql console (Run usable)", () => nav("/sql", 'button.btn-primary:has-text("Run"):not([disabled])')],
   ];
+  // The longest a single task may hold the page in a step (a frozen page), when budgeted.
+  const taskLimit = budget?._longestTask;
   for (const [name, run] of steps) {
     const t = Date.now();
+    const since = await page.evaluate(() => performance.now()).catch(() => 0);
     try {
       await run();
       const ms = Date.now() - t;
       const limit = budget?.[name];
       const over = limit !== undefined && ms > limit;
+      // Loading starts a new document: its tasks count from 0.
+      const task = await longest(name === "load + home" ? 0 : since);
+      const frozen = taskLimit !== undefined && task > taskLimit && name !== "sql console (Run usable)";
       if (over) failed++;
-      console.log(name.padEnd(22), `${String(ms).padStart(7)} ms`, `${String(await heap()).padStart(5)} MB heap`, limit !== undefined ? (over ? `OVER BUDGET (${limit} ms)` : `budget ${limit} ms`) : "");
+      if (frozen) failed++;
+      console.log(name.padEnd(22), `${String(ms).padStart(7)} ms`, `${String(await heap()).padStart(5)} MB heap`, `longest task ${String(task).padStart(4)} ms`,
+        limit !== undefined ? (over ? `OVER BUDGET (${limit} ms)` : `budget ${limit} ms`) : "", frozen ? `TASK OVER ${taskLimit} ms` : "");
     } catch (e) {
       failed++;
       console.log(name.padEnd(22), "FAIL", e.message.split("\n")[0].slice(0, 100));

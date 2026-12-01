@@ -31,11 +31,13 @@ interface Flow {
 
 const cache = new WeakMap<Catalog, Flow>();
 
-export function flow(catalog: Catalog): Flow {
-  let f = cache.get(catalog);
-  if (f) return f;
-  f = { down: new Map(), up: new Map() };
-  for (const e of catalog.bundle.edges) {
+/** Builds the flow index, yielding every 100,000 relationships (flowLater pauses there). */
+function* buildFlow(catalog: Catalog): Generator<void, Flow> {
+  const f: Flow = { down: new Map(), up: new Map() };
+  const edges = catalog.bundle.edges;
+  for (let i = 0; i < edges.length; i++) {
+    if (i % 100_000 === 99_999) yield;
+    const e = edges[i];
     const dir = FLOW[e.type];
     if (!dir) continue;
     const fe: FlowEdge = dir === "forward" ? { from: e.from, to: e.to, type: e.type } : { from: e.to, to: e.from, type: e.type };
@@ -43,8 +45,29 @@ export function flow(catalog: Catalog): Flow {
     (f.down.get(fe.from) ?? f.down.set(fe.from, []).get(fe.from)!).push(fe);
     (f.up.get(fe.to) ?? f.up.set(fe.to, []).get(fe.to)!).push(fe);
   }
+  return f;
+}
+
+export function flow(catalog: Catalog): Flow {
+  let f = cache.get(catalog);
+  if (f) return f;
+  const run = buildFlow(catalog);
+  for (;;) { const r = run.next(); if (r.done) { f = r.value; break; } }
   cache.set(catalog, f);
   return f;
+}
+
+/** The flow index, built a part at a time with pauses between (hundreds of milliseconds at
+ * 2 million relationships), for work done after the page appears. */
+export async function flowLater(catalog: Catalog): Promise<Flow> {
+  const run = buildFlow(catalog);
+  for (;;) {
+    const have = cache.get(catalog);
+    if (have) return have; // built meanwhile by flow()
+    const r = run.next();
+    if (r.done) { cache.set(catalog, r.value); return r.value; }
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
 }
 
 function walk(map: Map<string, FlowEdge[]>, start: string, depth: number, next: (e: FlowEdge) => string) {

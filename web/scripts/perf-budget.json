@@ -1,5 +1,7 @@
 {
   "_comment": "CI check (scale 1.0, about 89,000 objects and 600,000 relationships): the most each step may take, in ms. About five times what it takes on a 4-core machine (at least 1,500 ms), so only real slowdowns fail, e.g. work that grows faster than the catalog.",
+  "_longestTask": 1500,
+  "_longestTaskComment": "No single task may hold the page longer than this in any step (about five times the 300 ms seen at scale 1.0); the SQL console's build runs in a worker and is not counted.",
   "load + home": 9000,
   "search": 5000,
   "browse with facets": 1500,
