@@ -133,7 +133,7 @@ const sections = {
     await a.page.click('text=Build the catalog of this Splunk');
     await a.page.waitForSelector('fieldset.parts', { timeout: 20000 });
     const all = await a.page.locator('.parts-all').innerText();
-    check('Build page opens from the empty state, default 66 of 67 parts', /66 of 67/.test(all), all.trim());
+    check('Build page opens from the empty state, default 67 of 68 parts', /67 of 68/.test(all), all.trim());
     await a.close();
   },
 
@@ -141,7 +141,7 @@ const sections = {
     const a = await session('admin');
     // The page starts from the previous build's parts (by design); with none, the default.
     const prevParts = (await buildDoc())?.options?.parts;
-    const expected = prevParts ? prevParts.length : 66;
+    const expected = prevParts ? prevParts.length : 67;
     const t0 = Date.now();
     const doc = await uiBuild(a.page);
     check('default build from the page finishes and publishes', doc?.state === 'done' && !doc.dryRun,

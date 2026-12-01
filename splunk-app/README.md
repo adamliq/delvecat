@@ -134,6 +134,12 @@ one. The same from a search:
 - **Data Management catalog (Splunk Cloud)**: the objects the Data Management
   metadata catalog lists (datasets, pipelines, destinations...) with kind, type,
   namespace and creator. Skipped on Splunk Enterprise, which lacks the service.
+- **Edge and Ingest Processor (Splunk Cloud)**: destinations (kind, runtimes, whether
+  data leaves Splunk), Edge Processors (default destination, HEC on, S2S TLS mode) and
+  pipelines (runtime, source filter, SPL2 body, destination, status on each processor),
+  linked to the sourcetypes they read; a pipeline not applied, or not running on a
+  processor, is a finding. Names, kinds and status only: no certificate, key or token.
+  Skipped on Splunk Enterprise. Not yet tried against a live Splunk Cloud stack.
 - **Azure**: SmartStore volumes and Self Storage on Azure Blob Storage (also S3
   and Google Cloud Storage) are named on an index's storage tiers (provider,
   container, storage account); inputs of the Microsoft Azure and Microsoft Cloud

@@ -1,0 +1,11 @@
+{
+ "pipelineId": "pipe-ingest-001",
+ "status": "APPLIED",
+ "processors": [
+  {
+   "processorId": "ep-789xyz",
+   "status": "FAILED",
+   "lastUpdated": "2026-12-01T12:00:00Z"
+  }
+ ]
+}

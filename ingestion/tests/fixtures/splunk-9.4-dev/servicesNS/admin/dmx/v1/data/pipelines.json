@@ -1,0 +1,16 @@
+{
+ "items": [
+  {
+   "id": "pipe-edge-001",
+   "name": "edge-pipeline-filter",
+   "runtime": "EDGE",
+   "description": "Filter and enrich on Edge"
+  },
+  {
+   "id": "pipe-ingest-001",
+   "name": "ingest-pipeline-normalize",
+   "runtime": "INGEST",
+   "description": "Normalize on Ingest Processor"
+  }
+ ]
+}

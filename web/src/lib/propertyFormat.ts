@@ -178,6 +178,8 @@ export const REFERENCE_KEYS: Record<string, string> = {
   dashboard: "dashboard",
   dataModel: "dataModel",
   connection: "spl2Connection",
+  defaultDestination: "dmDestination",
+  destination: "dmDestination",
   provider: "federatedProvider",
   user: "user",
   issuedBy: "user",

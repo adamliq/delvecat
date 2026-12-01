@@ -1,0 +1,15 @@
+{
+ "items": [
+  {
+   "id": "dest-abc123",
+   "name": "main_indexer",
+   "kind": "INDEXER",
+   "description": "Primary Splunk indexer"
+  },
+  {
+   "id": "dest-s3-456",
+   "name": "s3_archive",
+   "kind": "AWS_S3"
+  }
+ ]
+}

@@ -1,0 +1,10 @@
+{
+ "items": [
+  {
+   "id": "ep-789xyz",
+   "name": "edge-processor-prod",
+   "description": "Production Edge Processor",
+   "defaultDestinationId": "dest-abc123"
+  }
+ ]
+}

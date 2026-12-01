@@ -1067,6 +1067,9 @@ def extract_federated(ctx: Ctx, out: ExtractResult) -> int:
                 # datamodel, metricindex, or aws_glue_table
                 "datasetType": kind if name else None,
                 "dataset": name or dataset or None,
+                # Amazon S3 (Glue table): the column that holds the event time, and its format
+                "timeField": c.get("federated.timefield") or None,
+                "timeFormat": c.get("federated.timeformat") or None,
             },
         )
         if provider:

@@ -22,7 +22,7 @@ export const TYPE_CODES: Record<EntityType, string> = {
   externalTable: "XT", federatedProvider: "FP", federatedIndex: "FI",
   spl2Connection: "2C", spl2Module: "2M", spl2Dataset: "2D",
   esReviewStatus: "ES", esSuppression: "EP", esAggregationRule: "EA", esAutomationRule: "EU", esQueue: "EQ",
-  dmCatalogObject: "DK", addOnAccount: "AC", outputGroup: "OG", accelerationSummary: "AX",
+  dmCatalogObject: "DK", dmEdgeProcessor: "EX", dmPipeline: "PI", dmDestination: "DS", addOnAccount: "AC", outputGroup: "OG", accelerationSummary: "AX",
   fieldFilter: "FF", fieldDefinition: "FD", navMenu: "NV", timeRange: "TM", panel: "P", visualization: "V",
   multikvTable: "MK", segmenter: "SE", capability: "CA",
 };

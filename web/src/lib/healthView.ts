@@ -25,6 +25,7 @@ export const SECTIONS: Section[] = [
   { id: "searches", title: "Scheduled searches and alerts", checks: ["skipped", "failed", "runtime", "notRunning", "alertNoisy"], empty: "No skipped, failing, missing or noisy scheduled searches." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "relay", "deploymentAppUnused"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
+  { id: "pipelines", title: "Edge and Ingest Processor", checks: ["pipelineNotApplied", "pipelineNotRunning"], empty: "Every pipeline is applied and running." },
   { id: "stream", title: "Stream", checks: ["streamMissing", "streamExpired", "streamNoData", "streamsNotArriving"], empty: "Every Stream group, stream and sensor looks right." },
   { id: "hec", title: "HTTP Event Collector", checks: ["hecOff", "hecRejected", "hecErrors", "hecDisabledInUse"], empty: "No HEC problems." },
   { id: "storage", title: "Storage, routing and acceleration", checks: ["retentionBySize", "routeToMissingIndex", "summaryError", "summaryUnused"], empty: "No storage, routing or acceleration problems." },
@@ -149,6 +150,14 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "The stream is on and sends to Splunk, but no forwarder sent any of its data: it may be in no group, its groups may match no sensor, or the traffic is not seen.",
     fix: "Check which groups deploy it and that their rules match running sensors; then that the sensors see that traffic.",
     spl: (e) => `| tstats count max(_time) as last where index=* sourcetype=${q(`stream:${e.name}`)} by host | eval last=strftime(last, "%F %T")`,
+  },
+  pipelineNotApplied: {
+    why: "The pipeline is not applied (Splunk Cloud reports its status), so the data it should filter, mask or route passes as it is, or not at all.",
+    fix: "Open the pipeline in Splunk Cloud's Data Management (Edge Processor or Ingest Processor) and apply it, or delete it if it is no longer wanted.",
+  },
+  pipelineNotRunning: {
+    why: "The pipeline is applied, but on these processors it is not running: data through them is not shaped or routed by it.",
+    fix: "Check the processor's instances in Data Management (Edge Processor), their health and logs, and apply the pipeline again.",
   },
   streamsNotArriving: {
     why: "Its groups deploy these streams to it, but none of their data came from it: the sensor may not see that traffic, or a capture setting on it is wrong.",

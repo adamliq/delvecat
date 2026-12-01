@@ -649,6 +649,28 @@ def _stream_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
         )
 
 
+def _pipeline_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """Edge and Ingest Processor pipelines: not applied, or not running where applied."""
+    p = e.get("properties") or {}
+    state = p.get("status")
+    if state and state not in ("APPLIED", "DEPLOYED", "ACTIVE") and not e.get("disabled"):
+        _check(
+            checks,
+            "pipelineNotApplied",
+            "warning",
+            f"Pipeline status is {state}: the data it should shape passes unchanged or not at all",
+        )
+    if p.get("notRunningOn"):
+        _check(
+            checks,
+            "pipelineNotRunning",
+            "critical",
+            "Not running on "
+            + ", ".join(p["notRunningOn"])
+            + ": data through that processor is not processed",
+        )
+
+
 def _splunkbase_checks(e: dict[str, Any], as_of: datetime, checks: list[dict[str, str]]) -> None:
     """Splunkbase (from the Splunkbase Version Catalog app): a newer version, an app archived
     upstream, and a catalogue that stopped refreshing."""
@@ -854,6 +876,8 @@ def evaluate_health(
             _stream_checks(e, checks)
         if e["type"] in ("dbConnection", "dbInput", "dbOutput", "dbLookup"):
             _db_checks(e, db_names, checks)
+        if e["type"] == "dmPipeline":
+            _pipeline_checks(e, checks)
         if e["type"] == "app":
             _splunkbase_checks(e, as_of, checks)
         _command_checks(e, risky_custom, checks)

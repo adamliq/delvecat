@@ -27,6 +27,9 @@ const SPECIAL: Partial<Record<EntityType, string>> = {
   esAutomationRule: "Automation Rule",
   esQueue: "Queue",
   dmCatalogObject: "Data Management Catalog Object",
+  dmEdgeProcessor: "Edge Processor",
+  dmPipeline: "Pipeline",
+  dmDestination: "Data Destination",
   addOnAccount: "Add-on Account",
   outputGroup: "Output Group",
   accelerationSummary: "Acceleration Summary",
@@ -82,7 +85,7 @@ export function pluralTypeLabel(type: EntityType): string {
 /** Areas object types fall into (the Browse page groups its type filter by them). */
 export const TYPE_GROUPS: [string, string[]][] = [
   ["Data", ["index", "sourcetype", "source", "host", "field", "dataModel", "lookup", "automaticLookup", "kvCollection", "federatedIndex", "federatedProvider", "accelerationSummary"]],
-  ["Inputs and forwarding", ["input", "forwarder", "outputGroup", "addOnAccount", "serverClass", "deploymentApp", "deploymentClient", "streamForwarder", "streamGroup", "streamDefinition"]],
+  ["Inputs and forwarding", ["input", "forwarder", "outputGroup", "addOnAccount", "serverClass", "deploymentApp", "deploymentClient", "streamForwarder", "streamGroup", "streamDefinition", "dmEdgeProcessor", "dmPipeline", "dmDestination"]],
   ["Searches, alerts and dashboards", ["savedSearch", "adhocSearch", "dashboard", "panel", "visualization", "navMenu", "timeRange", "scheduledView", "adaptiveResponseAction"]],
   ["Knowledge objects", ["macro", "eventtype", "tag", "fieldAlias", "calculatedField", "fieldExtraction", "transform", "workflowAction", "searchCommand", "fieldDefinition", "multikvTable", "segmenter"]],
   ["Platform and access", ["instance", "app", "user", "role", "authGroup", "authStrategy", "authToken", "capability", "fieldFilter"]],

@@ -34,6 +34,8 @@ export const CHECK_TITLES: Record<string, string> = {
   streamExpired: "Expired Stream capture",
   streamNoData: "Stream with no data",
   streamsNotArriving: "Stream sensor not sending its streams",
+  pipelineNotApplied: "Pipeline not applied",
+  pipelineNotRunning: "Pipeline not running on a processor",
   dbMissing: "DB Connect identity or connection missing",
   dbFailed: "DB Connect runs failed",
   dbNotRunning: "DB Connect job not running",
