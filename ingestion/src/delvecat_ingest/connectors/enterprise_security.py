@@ -16,10 +16,10 @@ from urllib.parse import quote, urlsplit, urlunsplit
 
 from ..model import ExtractResult, edge
 from ..splunk_rest import as_bool, iter_entries
-from ..transport import EndpointForbidden, EndpointNotFound
+from ..transport import EndpointForbidden, EndpointNotFound, SearchError
 from .soar import asset_endpoint, link_playbook, playbook_metadata
 from .splunk import run_extractors
-from .splunk.common import NS, Ctx, acl, add_global, content, epoch_to_iso, ref, split_list
+from .splunk.common import NS, Ctx, acl, add_global, content, epoch_to_iso, ref, split_list, to_int
 
 PRODUCT = "enterpriseSecurity"
 
@@ -94,6 +94,51 @@ def extract_threat_intel(ctx: Ctx, out: ExtractResult) -> int:
         )
         n += 1
     return n
+
+
+# TIM Cloud (Threat Intelligence Management in ES 8.5 and later): indicators reach ES in the
+# tim_iocs lookup. Only counts are read, by feed and indicator type: never an indicator.
+TIM_LOOKUP = "tim_iocs"
+TIM_SEARCH = (
+    f"| inputlookup {TIM_LOOKUP} "
+    '| eval threat_key=coalesce(threat_key, source, "(no feed)"), '
+    'indicator_type=coalesce(indicator_type, type, "unknown") '
+    "| stats count as indicators, dc(indicator) as unique by threat_key, indicator_type"
+)
+
+
+def extract_tim_cloud(ctx: Ctx, out: ExtractResult) -> int:
+    """TIM Cloud feeds as threat intelligence sources, with how many indicators of each
+    type each holds (observed). Skipped where ES has no tim_iocs lookup."""
+    try:
+        rows = ctx.transport.search("tim_iocs_summary", TIM_SEARCH, earliest="0")
+    except (SearchError, EndpointNotFound, EndpointForbidden) as err:
+        raise EndpointNotFound(f"{TIM_LOOKUP} (TIM Cloud not enabled?): {err}") from err
+    feeds: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        key = str(r.get("threat_key") or "(no feed)")
+        f = feeds.setdefault(key, {"indicators": 0, "unique": 0, "byType": {}})
+        n = to_int(r.get("indicators")) or 0
+        f["indicators"] += n
+        f["unique"] += to_int(r.get("unique")) or 0
+        kind = str(r.get("indicator_type") or "unknown")
+        f["byType"][kind] = f["byType"].get(kind, 0) + n
+    for key, f in feeds.items():
+        eid = add_global(
+            ctx,
+            out,
+            "threatIntelSource",
+            key,
+            product=PRODUCT,
+            properties={"source": "TIM Cloud", "lookup": TIM_LOOKUP},
+            observed={
+                "indicators": f["indicators"],
+                "uniqueIndicators": f["unique"],
+                "indicatorTypes": dict(sorted(f["byType"].items())),
+            },
+        )["id"]
+        out.refs.append(ref(eid, "lookup", TIM_LOOKUP, "feeds"))
+    return len(feeds)
 
 
 def extract_asset_identity(ctx: Ctx, out: ExtractResult) -> int:
@@ -690,6 +735,7 @@ def _iso(value: Any) -> str | None:
 
 EXTRACTORS = {
     "threatIntel": extract_threat_intel,
+    "timCloud": extract_tim_cloud,
     "assetIdentity": extract_asset_identity,
     "analyticStories": extract_analytic_stories,
     "reviewStatuses": extract_review_statuses,

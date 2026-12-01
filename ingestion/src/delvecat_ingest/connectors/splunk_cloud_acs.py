@@ -129,11 +129,54 @@ def extract_ip_allowlists(ctx: Ctx, out: ExtractResult) -> int:
     return len(counts)
 
 
+def extract_outbound_ports(ctx: Ctx, out: ExtractResult) -> int:
+    """Ports the stack may connect out on (port and description; no destination)."""
+    body = ctx.transport.get("/access/outbound-ports")
+    rows = body if isinstance(body, list) else (body or {}).get("outbound-ports") or []
+    ports = sorted(
+        (
+            {"port": to_int(r.get("port")), "description": r.get("description") or None}
+            for r in rows
+            if isinstance(r, dict) and r.get("port") is not None
+        ),
+        key=lambda x: x["port"] or 0,
+    )
+    out.instance_facts.setdefault("properties", {})["outboundPorts"] = ports
+    out.instance_facts["kind"] = "splunkCloud"
+    return len(ports)
+
+
+def extract_maintenance_windows(ctx: Ctx, out: ExtractResult) -> int:
+    """Maintenance schedules (when Splunk may restart or upgrade the stack) and the
+    preferences set for them, as Splunk Cloud reports them."""
+    facts = out.instance_facts.setdefault("properties", {})
+    n = 0
+    for kind, key in (
+        ("schedules", "maintenanceSchedules"),
+        ("preferences", "maintenancePreferences"),
+    ):
+        try:
+            body = ctx.transport.get(f"/maintenance-windows/{kind}")
+        except (EndpointNotFound, EndpointForbidden):
+            continue
+        items = (
+            body
+            if isinstance(body, list)
+            else (body or {}).get(kind) or ([body] if isinstance(body, dict) and body else [])
+        )
+        facts[key] = [x for x in items if isinstance(x, dict)]
+        n += len(facts[key])
+    out.instance_facts["kind"] = "splunkCloud"
+    return n
+
+
 EXTRACTORS = {
     "indexes": extract_indexes,
     "hecTokens": extract_hec_tokens,
     "apps": extract_apps,
     "ipAllowlists": extract_ip_allowlists,
+    "outboundPorts": extract_outbound_ports,
+    "maintenanceWindows": extract_maintenance_windows,
 }
 
 

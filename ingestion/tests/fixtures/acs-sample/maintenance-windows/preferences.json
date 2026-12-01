@@ -1,0 +1,9 @@
+{
+ "preferences": [
+  {
+   "dayOfWeek": "Saturday",
+   "startHour": 2,
+   "timeZone": "UTC"
+  }
+ ]
+}

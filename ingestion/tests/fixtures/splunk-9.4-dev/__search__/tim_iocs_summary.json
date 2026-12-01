@@ -1,0 +1,22 @@
+{
+ "results": [
+  {
+   "threat_key": "tim_cloud_premium",
+   "indicator_type": "ip",
+   "indicators": "1200",
+   "unique": "1180"
+  },
+  {
+   "threat_key": "tim_cloud_premium",
+   "indicator_type": "domain",
+   "indicators": "640",
+   "unique": "640"
+  },
+  {
+   "threat_key": "tim_osint",
+   "indicator_type": "file_hash",
+   "indicators": "75",
+   "unique": "75"
+  }
+ ]
+}

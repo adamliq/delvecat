@@ -1,0 +1,12 @@
+{
+ "__list__": [
+  {
+   "port": 443,
+   "description": "HTTPS outbound"
+  },
+  {
+   "port": 8089,
+   "description": "Splunk management"
+  }
+ ]
+}

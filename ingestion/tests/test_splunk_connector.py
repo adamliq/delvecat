@@ -229,6 +229,8 @@ def test_acs_enriches_cloud_instance():
         "acs.hecTokens": "ok",
         "acs.apps": "ok",
         "acs.ipAllowlists": "ok",
+        "acs.outboundPorts": "ok",
+        "acs.maintenanceWindows": "ok",
     }
 
 
