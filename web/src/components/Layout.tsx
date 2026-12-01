@@ -7,6 +7,7 @@ import { findings } from "../lib/findings";
 import { canBuild } from "../lib/splunkBuild";
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { bundleOverride } from "../lib/catalog";
+import { delvecatIdentity } from "../lib/splunkBuild";
 import { applyTheme, chooseTheme, savedTheme, type ThemeChoice } from "../lib/theme";
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -165,6 +166,16 @@ export function Layout({ children }: { children: ReactNode }) {
             </select>
           </label>
         )}
+        {(() => {
+          // This Delvecat's role and host name, as the last build here set them.
+          const me = delvecatIdentity(allInstances);
+          return me && (
+            <span className="delvecat-identity" title={`This Delvecat${me.role ? ` is the ${me.role}` : ""}${me.hostName ? ` on ${me.hostName}` : ""} (set on the Build page)`}>
+              {me.role && <span className={`role ${me.role}`}>{me.role === "master" ? "Master" : "Slave"}</span>}
+              {me.hostName && <span className="host">{me.hostName}</span>}
+            </span>
+          );
+        })()}
         {bundle && (
           <Link to="/changes" className={`freshness${newBuild ? " is-new" : ""}`} title={`Built ${new Date(bundle.generatedAt).toLocaleString()}${newBuild ? ": new since you last looked at Changes" : ""}`}>
             {newBuild && <span className="dot" aria-hidden />}Built {ago(bundle.generatedAt)}

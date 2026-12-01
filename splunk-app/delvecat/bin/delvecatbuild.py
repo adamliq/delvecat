@@ -89,6 +89,11 @@ class DelveCatBuild(GeneratingCommand):
     redact = Option(require=False, validate=validators.Set("none", "internal"), default="none")
     instance = Option(require=False, validate=validators.Match("instance", r"^[A-Za-z0-9_-]+$"))
     instancename = Option(require=False)
+    # This Delvecat's role and the host name shown with it in the top bar (Build page).
+    role = Option(require=False, validate=validators.Set("master", "slave"))
+    hostname = Option(
+        require=False, validate=validators.Match("hostname", r"^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$")
+    )
     weburl = Option(require=False, validate=validators.Match("weburl", r"^https?://\S+$"))
     dryrun = Option(require=False, validate=validators.Boolean(), default=False)
     # Publish even if the new catalog is much smaller than the current one.
@@ -162,6 +167,8 @@ class DelveCatBuild(GeneratingCommand):
                 "usage": bool(self.usage),
                 "redact": self.redact,
                 "instance": self.instance,
+                "role": self.role or None,
+                "hostName": self.hostname or None,
                 "parts": sorted(parts) if parts is not None else None,
                 "searchTimeout": self.searchtimeout,
                 "fieldIndexes": self.fieldindexes or None,
@@ -243,6 +250,8 @@ class DelveCatBuild(GeneratingCommand):
                 parts=parts,
                 field_indexes=self.fieldindexes,
                 addon_settings=self.addonsettings,
+                delvecat_role=self.role,
+                host_name=self.hostname,
             )
             # Instances imported from other stacks (Export and import) stay: this build
             # replaces only this stack's own part of the catalog.

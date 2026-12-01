@@ -154,6 +154,10 @@ export const isImportIndex = (name: string) => IMPORT_INDEX.test(name);
 /** Redaction as the build takes it: none or internal, nothing else. */
 export const redactOption = (value: unknown): BuildOptions["redact"] => (value === "internal" ? "internal" : "none");
 
+export type DelvecatRole = "master" | "slave";
+/** A host name the build takes: letters, digits, . - and _. */
+export const isHostName = (v: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/.test(v);
+
 export interface BuildOptions {
   /** Part ids to run (see PART_GROUPS). */
   parts: string[];
@@ -164,6 +168,11 @@ export interface BuildOptions {
   redact: "none" | "internal";
   instance: string;
   instanceName: string;
+  /** This Delvecat's role: master (other stacks send their catalogs to it) or slave (it
+   * sends its catalog to a master); empty for neither. Shown in the top bar. */
+  delvecatRole?: DelvecatRole | "";
+  /** The host name shown with the role in the top bar. */
+  hostName?: string;
   webUrl?: string;
   /** Publish even if much smaller than the current catalog. */
   replaceSmaller?: boolean;
@@ -243,6 +252,10 @@ export function buildSearch(o: BuildOptions): string {
   if (o.parts.includes("fields") && indexes.length) args.push(`fieldindexes=${splQuote(indexes.join(","))}`);
   if (o.instance.trim()) args.push(`instance=${splQuote(o.instance.trim())}`);
   if (o.instanceName.trim()) args.push(`instancename=${splQuote(o.instanceName.trim())}`);
+  if (o.delvecatRole === "master" || o.delvecatRole === "slave") args.push(`role=${o.delvecatRole}`);
+  // The Build page does not start a build while the host name is not valid.
+  const host = o.hostName?.trim();
+  if (host && isHostName(host)) args.push(`hostname=${splQuote(host)}`);
   if (o.webUrl) args.push(`weburl=${splQuote(o.webUrl)}`);
   if (o.replaceSmaller) args.push("replacesmaller=true");
   // The Build page does not start a build while the name is not valid.
@@ -270,6 +283,8 @@ export function lastBuildOptions(status: BuildStatus | null | undefined): Partia
   if (typeof o.fieldIndexes === "string") out.fieldIndexes = o.fieldIndexes;
   if (o.redact !== undefined && o.redact !== null) out.redact = redactOption(o.redact);
   if (typeof o.importIndex === "string" && isImportIndex(o.importIndex)) out.importIndex = o.importIndex;
+  if (o.role === "master" || o.role === "slave") out.delvecatRole = o.role;
+  if (typeof o.hostName === "string" && isHostName(o.hostName)) out.hostName = o.hostName;
   return out;
 }
 
@@ -299,7 +314,23 @@ export function startingOptions(
   status: BuildStatus | null | undefined,
 ): Partial<BuildOptions> & Pick<BuildOptions, "instance" | "instanceName"> {
   const last = lastBuild(status ?? null);
-  return { ...lastBuildOptions(last), ...buildInstance(instances, last) };
+  const inst = buildInstance(instances, last);
+  // The role and host name the catalog's own instance carries, when the status has none.
+  const own = delvecatIdentity(instances.filter((i) => i.id === inst.instance));
+  return { ...(own ? { delvecatRole: own.role ?? "", hostName: own.hostName ?? "" } : {}), ...lastBuildOptions(last), ...inst };
+}
+
+/** This Delvecat's role and host name, from the catalog's own (not imported) instance
+ * that carries them: shown in the top bar. */
+export function delvecatIdentity(instances: Instance[]): { role?: DelvecatRole; hostName?: string } | undefined {
+  for (const i of instances) {
+    if (i.imported) continue;
+    const p = (i.properties ?? {}) as Record<string, unknown>;
+    const role = p.delvecatRole === "master" || p.delvecatRole === "slave" ? (p.delvecatRole as DelvecatRole) : undefined;
+    const hostName = typeof p.delvecatHostName === "string" && isHostName(p.delvecatHostName) ? p.delvecatHostName : undefined;
+    if (role || hostName) return { role, hostName };
+  }
+  return undefined;
 }
 
 async function getJson<T>(path: string, fetchFn: Fetch): Promise<T | null> {

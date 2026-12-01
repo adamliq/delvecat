@@ -181,3 +181,21 @@ def test_build_stops_with_a_clear_message_when_memory_is_short():
     check_memory(1_000, available=1)  # small builds are never stopped
     with pytest.raises(NotEnoughMemory, match=r"needs about 1\.5 GB, and 0\.5 GB is available"):
         check_memory(301_405, available=512 * 1024**2)
+
+
+def test_delvecat_role_and_host_name_on_the_instance():
+    from delvecat_ingest.inapp import build_here
+
+    b = build_here(
+        FixtureTransport(FIXTURE), "acme", delvecat_role="master", host_name="sh01.example.com"
+    )
+    props = b["instances"][0]["properties"]
+    assert (props["delvecatRole"], props["delvecatHostName"]) == ("master", "sh01.example.com")
+    plain = build_here(FixtureTransport(FIXTURE), "acme", delvecat_role="boss")
+    assert "delvecatRole" not in (plain["instances"][0].get("properties") or {})
+    try:
+        build_here(FixtureTransport(FIXTURE), "acme", host_name="bad host")
+    except ValueError as e:
+        assert "host name" in str(e)
+    else:
+        raise AssertionError("a host name with a space is refused")

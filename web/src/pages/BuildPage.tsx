@@ -11,6 +11,7 @@ import {
   buildSearch,
   type BuildOptions,
   invalidIndexes,
+  isHostName,
   isImportIndex,
   ALL_PARTS,
   DEFAULT_PARTS,
@@ -171,7 +172,8 @@ export function BuildPage() {
   const badIndexes = opts.parts.includes("fields") ? invalidIndexes(opts.fieldIndexes ?? "") : [];
   // A build would leave the refresh out rather than run it with a name Splunk refuses.
   const badImportIndex = !!opts.importIndex && !isImportIndex(opts.importIndex);
-  const invalid = badIndexes.length > 0 || badImportIndex;
+  const badHostName = !!opts.hostName?.trim() && !isHostName(opts.hostName.trim());
+  const invalid = badIndexes.length > 0 || badImportIndex || badHostName;
   // A build of no part would publish (or schedule) a catalog of next to nothing.
   const cannotBuild = opts.parts.length === 0 || invalid;
   const indexNames = [
@@ -380,6 +382,39 @@ export function BuildPage() {
               onChange={(e) => edit({ instanceName: e.target.value })}
               disabled={running}
             />
+          </div>
+          <fieldset className="field delvecat-role">
+            <legend>This Delvecat</legend>
+            <div className="role-ticks">
+              {(["master", "slave"] as const).map((r) => (
+                <label key={r} className="tick">
+                  <input
+                    type="checkbox"
+                    checked={opts.delvecatRole === r}
+                    // One or the other (or neither): ticking one unticks the other.
+                    onChange={(e) => edit({ delvecatRole: e.target.checked ? r : "" })}
+                    disabled={running}
+                  />{" "}
+                  {r === "master" ? "Master" : "Slave"}
+                  <span className="muted small"> {r === "master" ? "other stacks send their catalogs here" : "sends its catalog to a master"}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="field">
+            <label htmlFor="build-host">Host name</label>
+            <input
+              id="build-host"
+              value={opts.hostName ?? ""}
+              placeholder="e.g. splunk-sh01.example.com"
+              onChange={(e) => edit({ hostName: e.target.value })}
+              disabled={running}
+              aria-invalid={badHostName}
+              aria-describedby="build-host-hint"
+            />
+            <span className={badHostName ? "error small" : "muted small"} id="build-host-hint">
+              {badHostName ? "Letters, digits, dots, - and _ only." : "Shown with the role in the top bar after the next build."}
+            </span>
           </div>
           <details className="parts-details">
             <summary>

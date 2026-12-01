@@ -10,6 +10,8 @@ import {
   buildSearch,
   DEFAULT_PARTS,
   formKey,
+  delvecatIdentity,
+  isHostName,
   isImportIndex,
   lastBuildOptions,
   settleRunning,
@@ -160,5 +162,28 @@ describe("an import or a publish holding the build status", () => {
   it("takes one with no news for 15 minutes for dead, as builds do", () => {
     expect(heldBy(importing, Date.parse("2026-11-29T11:17:00Z"))).toBeNull();
     expect(heldBy({ ...importing, state: "publishing" }, Date.parse("2026-11-29T11:10:00Z"))?.state).toBe("publishing");
+  });
+});
+
+describe("this Delvecat's role and host name", () => {
+  const base = { parts: ["apps"], searchTimeout: 120, redact: "none" as const, instance: "sh", instanceName: "" };
+  it("passes them to the build, and leaves out a host name that is not valid", () => {
+    expect(buildSearch({ ...base, delvecatRole: "master", hostName: "splunk-sh01.example.com" })).toContain('role=master hostname="splunk-sh01.example.com"');
+    expect(buildSearch({ ...base, delvecatRole: "slave" })).toContain("role=slave");
+    const none = buildSearch({ ...base, delvecatRole: "", hostName: "bad host; | delete" });
+    expect(none).not.toContain("role=");
+    expect(none).not.toContain("hostname=");
+    expect(isHostName("sh01")).toBe(true);
+    expect(isHostName("-x")).toBe(false);
+  });
+  it("starts the form from the last build, then from the catalog", () => {
+    expect(lastBuildOptions({ state: "done", options: { role: "slave", hostName: "h1" } } as never)).toMatchObject({ delvecatRole: "slave", hostName: "h1" });
+    expect(lastBuildOptions({ state: "done", options: { role: "boss", hostName: "a b" } } as never)).not.toHaveProperty("delvecatRole");
+  });
+  it("shows the catalog's own instance, never an imported one", () => {
+    const own = { id: "sh", name: "sh", kind: "splunkEnterprise", properties: { delvecatRole: "master", delvecatHostName: "sh01" } };
+    const imported = { id: "emea", name: "EMEA", kind: "splunkEnterprise", imported: { from: "x" }, properties: { delvecatRole: "slave", delvecatHostName: "emea01" } };
+    expect(delvecatIdentity([imported, own] as never)).toEqual({ role: "master", hostName: "sh01" });
+    expect(delvecatIdentity([imported] as never)).toBeUndefined();
   });
 });

@@ -1408,3 +1408,16 @@ a mark { color: var(--text); }
 }
 .bloom-sel { min-width: 0; flex: 0 0 auto; }
 .bloom-sel select { width: auto; max-width: 14em; height: 30px; }
+
+/* Build page: this Delvecat's role (tick boxes) and the top bar's identity. */
+.delvecat-role { border: 0; padding: 0; margin: 0; }
+.delvecat-role legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.role-ticks { display: flex; flex-direction: column; gap: 6px; }
+.build-form .role-ticks .tick { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 500; white-space: nowrap; }
+.build-form .role-ticks .tick input { width: auto; max-width: none; margin: 0; flex: none; }
+.build-form .role-ticks .tick .muted { white-space: normal; font-weight: 400; }
+.delvecat-identity { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; white-space: nowrap; color: var(--muted); }
+.delvecat-identity .role { font-weight: 700; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--text); border: 1px solid var(--border); }
+.delvecat-identity .role.master { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.delvecat-identity .host { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); }
+@media (max-width: 1250px) { .delvecat-identity .host { display: none; } }
