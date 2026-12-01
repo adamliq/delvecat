@@ -1305,3 +1305,8 @@ a mark { color: var(--text); }
 .bloom-key li { display: inline-flex; align-items: center; gap: 6px; }
 .bloom-key-dot { fill: var(--muted); }
 .bloom-key-mark { display: inline-block; min-width: 1.9em; padding: 0 3px; border-radius: 3px; background: var(--muted); color: var(--surface); font-size: 0.72rem; font-weight: 700; text-align: center; }
+.bloom-link.path { stroke: var(--accent); stroke-opacity: 1; stroke-width: 2.6; }
+.bloom-node.on-path .bloom-shape { stroke: var(--accent); stroke-width: 3; }
+.bloom-path { margin: 6px 0 8px; }
+.bloom-path .bloom-find input { min-width: 0; width: 100%; }
+.bloom-path .bloom-matches { min-width: 100%; }

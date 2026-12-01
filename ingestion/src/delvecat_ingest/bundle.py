@@ -309,7 +309,7 @@ def assemble(
     entities = merge_entities(result.entities)
     attribute_products(entities)
     spl_refs = derive(entities)
-    result.edges.extend(link_hosts(entities))
+    result.edges.extend(link_hosts(entities, instances))
     result.edges.extend(link_same_machine(entities, instances))
     fill_lookup_fields(entities)
     result.edges.extend(define_fields(entities))

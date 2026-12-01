@@ -10,7 +10,7 @@ module joins them and recomputes what crosses instances:
   Only global object types (indexes, sourcetypes, hosts, SOAR labels, ...) match
   across instances, by name; ``web`` on two indexer clusters is linked to both.
 - **Hosts**: deployment clients, forwarders and Stream forwarders are linked again
-  to the ``host`` values seen on any instance.
+  to the ``host`` values seen on any instance of their stack.
 - **Same machine**: the roles of one machine (host, forwarder, deployment client,
   Stream forwarder) are linked to each other by name within each stack
   (``machines.link_same_machine``).
@@ -49,7 +49,7 @@ from .fields import link_fields
 from .governance import apply_governance
 from .health import CONSUMER_EDGES, SEVERITY, apply_health_history
 from .health import _merge_usage as merge_usage
-from .link import link_hosts
+from .link import crosses_stacks, link_hosts, stacks_of
 from .machines import link_same_machine
 from .quality import apply_quality
 from .resolve import Resolver
@@ -317,6 +317,11 @@ def merge_bundles(
         edge_keys = {_key(edge) for edge in edges}
 
     by_id = {e["id"]: e for e in entities}
+    # Machine-to-host links an earlier merge made between stacks: matched within a stack now.
+    stack = stacks_of(instances)
+    if any(crosses_stacks(edge, by_id, stack) for edge in edges):
+        edges = [edge for edge in edges if not crosses_stacks(edge, by_id, stack)]
+        edge_keys = {_key(edge) for edge in edges}
     new_edges: list[dict[str, Any]] = []
 
     def add(edge: dict[str, Any]) -> None:
@@ -359,9 +364,9 @@ def merge_bundles(
         if not matches or ref.target.pattern:
             still_open += 1  # patterns stay open for further merges
 
-    # 2. machines to hosts on any instance, and to each other within a stack; deployment
+    # 2. machines to hosts, and to each other, within a stack; deployment
     # servers in tiers
-    for edge in link_hosts(entities):
+    for edge in link_hosts(entities, instances):
         add(edge)
     # the roles of one machine, matched by name within each stack
     for edge in link_same_machine(entities, instances):

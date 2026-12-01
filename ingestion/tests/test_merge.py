@@ -174,6 +174,9 @@ def test_same_machine_within_a_stack(parts, merged):
     assert not any(
         e["type"] == "sameMachine" and client in (e["from"], e["to"]) for e in again["edges"]
     )
+    # Nor does it feed this stack's host of that name.
+    assert (client, "feeds", "acme:host:uf-linux-01") in edges(merged)
+    assert (client, "feeds", "acme:host:uf-linux-01") not in edges(again)
 
 
 def test_merge_then_redact(parts, tmp_path, monkeypatch):
@@ -410,3 +413,18 @@ def test_cli_merge_with_previous_keeps_the_history(parts, tmp_path):
     assert last["folded"] and validate(last) == []  # what undoes the folds, as the schema says
     assert last["changes"]["added"] == [] and last["changes"]["removed"] == []
     assert [h["generatedAt"] for h in last["changeHistory"]] == ["2026-02-01T00:00:00Z"]
+
+
+def test_links_between_stacks_of_an_earlier_merge_are_dropped():
+    """A catalog merged before matching stayed within a stack: once one side is imported,
+    its machine-to-host links to the other stack go."""
+    old = unit("sh", [ent("sh:host:web01")])
+    old["instances"].append(
+        {"id": "x", "name": "x", "kind": "splunkEnterprise", "imported": {"from": "x.json"}}
+    )
+    old["entities"].append({**ent("x:forwarder:web01"), "instance": "x"})
+    old["edges"] = [
+        {"from": "x:forwarder:web01", "to": "sh:host:web01", "type": "feeds", "origin": "connector"}
+    ]
+    m = merge_bundles([("old", old), ("other", unit("o", [ent("o:index:q")]))])
+    assert ("x:forwarder:web01", "feeds", "sh:host:web01") not in edges(m)

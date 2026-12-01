@@ -516,7 +516,7 @@ function SameMachineLine({ entity }: { entity: Entity }) {
   if (!same.objects.length && !same.servers.length) return null;
   const MAX = 10;
   const items = [
-    ...same.objects.slice(0, MAX).map((o) => <Link key={o.id} to={entityPath(o.id)}><span className="muted">{typeLabel(o.type)}</span> {o.name}</Link>),
+    ...same.objects.slice(0, MAX).map((o) => <Link key={o.id} to={entityPath(o.id)}><span className="muted">{typeLabel(o.type)}</span> {o.displayName ?? o.name}</Link>),
     ...same.servers.map((i) => <Link key={`i:${i.id}`} to={searchPath({ instance: i.id })}><span className="muted">Splunk server</span> {i.name ?? i.id}</Link>),
   ];
   return (
