@@ -277,6 +277,7 @@
       ]
     },
     "EntityType": {
+      "description": "Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariSource, ariAssetType, ariMetric, ariExposure.",
       "type": "string",
       "enum": [
         "instance",

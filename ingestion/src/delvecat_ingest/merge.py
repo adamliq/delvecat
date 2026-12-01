@@ -236,6 +236,45 @@ def unfold(bundle: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _recount_unresolved(
+    reports: list[dict[str, Any]],
+    entities: list[dict[str, Any]],
+    open_by_inst: dict[str, list[Any]],
+    found_elsewhere: dict[str, int],
+) -> None:
+    """Each instance's resolver and lineage counts as they are in the merged catalog
+    (R-32): a reference another stack resolves is no longer counted missing."""
+    broken: dict[str, int] = {}
+    with_issues: dict[str, int] = {}
+    issue_keys = ("unresolved", "warnings", "implicitIndex", "dynamic")
+    for e in entities:
+        lin = e.get("lineage") or {}
+        if lin.get("unresolved"):
+            broken[e["instance"]] = broken.get(e["instance"], 0) + len(lin["unresolved"])
+        if any(k in lin for k in issue_keys):
+            with_issues[e["instance"]] = with_issues.get(e["instance"], 0) + 1
+    for r in reports:
+        inst = r.get("instance")
+        counts = r.get("counts")
+        if not inst or not isinstance(counts, dict):
+            continue
+        counts = r["counts"] = dict(counts)  # not the input bundle's own
+        if r["connector"] == "resolver" and "unresolved" in counts:
+            still = open_by_inst.get(inst, [])
+            counts["unresolved"] = len(still)
+            if found_elsewhere.get(inst):
+                counts["resolvedOnOtherStacks"] = found_elsewhere[inst]
+            examples = sorted(
+                {f"{x.target.type}:{x.target.name}" for x in still if x.origin != "spl"}
+            )[:10]
+            r.pop("message", None)
+            if examples:
+                r["message"] = "unresolved targets include " + ", ".join(examples)
+        elif r["connector"] == "lineage" and "brokenReferences" in counts:
+            counts["brokenReferences"] = broken.get(inst, 0)
+            counts["objectsWithIssues"] = with_issues.get(inst, 0)
+
+
 def merge_bundles(
     bundles: list[tuple[str, dict[str, Any]]],
     generated_at: datetime | None = None,
@@ -361,6 +400,9 @@ def merge_bundles(
     resolver = Resolver(entities)
     kept_refs: list[dict[str, Any]] = []
     still_open = 0
+    # Per instance: references still without a target, and those another stack resolved.
+    open_by_inst: dict[str, list[Any]] = {}
+    found_elsewhere: dict[str, int] = {}
     seen_refs: set[str] = set()
     for j in open_refs:
         ref = ref_from_json(j)
@@ -394,6 +436,13 @@ def merge_bundles(
                     known.pop("lineage", None)
         if not matches or ref.target.pattern:
             still_open += 1  # patterns stay open for further merges
+        inst = (by_id.get(known_id) or {}).get("instance")
+        if inst:
+            if not matches:
+                open_by_inst.setdefault(inst, []).append(ref)
+            elif any(m.get("instance") != inst for m in matches):
+                found_elsewhere[inst] = found_elsewhere.get(inst, 0) + 1
+    _recount_unresolved(reports, entities, open_by_inst, found_elsewhere)
 
     # 2. machines to hosts, and to each other; deployment
     # servers in tiers

@@ -12,7 +12,7 @@ import { flowLater } from "../lib/lineage";
 import { daysAgo } from "../lib/healthView";
 import { useRiskMap } from "../lib/risk";
 import { useCatalog } from "../lib/CatalogContext";
-import { PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, typeGroup, typeLabel } from "../lib/labels";
+import { OBSERVED_TYPES, PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, typeGroup, typeLabel } from "../lib/labels";
 import { entityPath, searchPath } from "../lib/routes";
 import { recentIds } from "../lib/recent";
 import { wholeCatalog } from "../lib/stacks";
@@ -64,14 +64,18 @@ export function Home() {
   const byProduct = useMemo(() => [...catalog.countBy("product").entries()], [catalog]);
   const report = bundle.ingestionReport ?? [];
   const changes = bundle.changes;
-  const total = bundle.entities.length || 1;
   // One pass over the objects for every count here, once per catalog.
   const counts = useMemo(() => {
-    const c = { described: 0, owned: 0, classified: 0, missingRequired: 0, broken: 0, unusedCustom: 0, noIndex: 0, critical: 0, unhealthy: 0 };
+    const c = { configured: 0, observed: 0, described: 0, owned: 0, classified: 0, missingRequired: 0, broken: 0, unusedCustom: 0, noIndex: 0, critical: 0, unhealthy: 0 };
     for (const e of bundle.entities) {
-      if (effectiveDescription(e)) c.described++;
-      if (e.annotations?.owners?.length) c.owned++;
-      if (e.annotations?.classifications?.length) c.classified++;
+      // Hosts and sources seen in the data are counted apart, and not in the documentation shares.
+      if (OBSERVED_TYPES.has(e.type)) c.observed++;
+      else {
+        c.configured++;
+        if (effectiveDescription(e)) c.described++;
+        if (e.annotations?.owners?.length) c.owned++;
+        if (e.annotations?.classifications?.length) c.classified++;
+      }
       if (e.annotations?.missingProperties?.length) c.missingRequired++;
       if (e.lineage?.unresolved?.length) c.broken++;
       if (e.usage?.unused && !e.usage.builtin) c.unusedCustom++;
@@ -81,6 +85,7 @@ export function Home() {
     return c;
   }, [bundle]);
   const { described, owned, classified, missingRequired, broken, unusedCustom, noIndex, critical } = counts;
+  const total = counts.configured || 1;
   // Which detections can fire: worked out just after the page appears (tenths of a second on
   // large catalogs).
   const detections = useCountedInSlices(
@@ -147,7 +152,9 @@ export function Home() {
       <section>
         <h1>Catalog overview</h1>
         <p className="lede">
-          {bundle.entities.length.toLocaleString()} objects and {bundle.edges.length.toLocaleString()} relationships
+          {counts.configured.toLocaleString()} configured objects
+          {counts.observed > 0 && <>, {counts.observed.toLocaleString()} hosts and sources seen in the data,</>}
+          {" "}and {bundle.edges.length.toLocaleString()} relationships
           across {bundle.instances.length} instance{bundle.instances.length === 1 ? "" : "s"}.
         </p>
       </section>
@@ -219,7 +226,7 @@ export function Home() {
         <h2>Documentation</h2>
         <StatTiles label="Documentation">
           {coverage.map(([label, n, to]) => (
-            <StatTile key={label} value={`${Math.round((n / total) * 100)}%`} label={label} note={`${n.toLocaleString()} of ${total.toLocaleString()} objects`} to={to} title="Show the objects that lack it" />
+            <StatTile key={label} value={`${Math.round((n / total) * 100)}%`} label={label} note={`${n.toLocaleString()} of ${total.toLocaleString()} configured objects`} to={to} title="Show the objects that lack it" />
           ))}
         </StatTiles>
         <p className="small">
@@ -235,7 +242,7 @@ export function Home() {
             <h3>{group} <span className="muted small">{types.reduce((n, [, c]) => n + c, 0).toLocaleString()}</span></h3>
             <StatTiles compact>
               {types.map(([type, n]) => (
-                <StatTile key={type} value={n.toLocaleString()} label={pluralTypeLabel(type as EntityType)} to={searchPath({ type })} />
+                <StatTile key={type} value={n.toLocaleString()} label={pluralTypeLabel(type as EntityType)} note={OBSERVED_TYPES.has(type) ? "seen in the data" : undefined} to={searchPath({ type })} />
               ))}
             </StatTiles>
           </div>

@@ -146,7 +146,7 @@ export function EntityPage() {
   const code = Object.entries(props).filter(([k, v]) => k in CODE && typeof v === "string" && v);
   const DETECTION_KEYS = new Set(["mitreAttack", "killChainPhases", "analyticStories", "securityDomain", "severity", "dataModels"]);
   // Shown in their own section (EmailRecipients).
-  const OWN_SECTION = new Set(["alertRecipients", "defaultRecipients", "sender", "pivot", "storage", "indexTime", "appliesTo", "createdBy", "capabilities", "importedCapabilities", "deploymentServerInstance", "receivedFrom", "movedTo", "splunkServerOf", "ambiguousMachineName", "splunkbase", "splunkbaseCatalog"]);
+  const OWN_SECTION = new Set(["alertRecipients", "defaultRecipients", "sender", "pivot", "storage", "indexTime", "appliesTo", "createdBy", "capabilities", "importedCapabilities", "deploymentServerInstance", "receivedFrom", "movedTo", "splunkServerOf", "ambiguousMachineName", "machineGroupTooLarge", "splunkbase", "splunkbaseCatalog"]);
   const shownInStorage = entity.type === "index" && !!props.storage;
   const rest = Object.entries(props).filter(
     ([k]) => !(k in CODE) && !OWN_SECTION.has(k) && !(isDetection(entity) && DETECTION_KEYS.has(k)) && !(shownInStorage && STORAGE_KEYS.has(k)),
@@ -512,6 +512,13 @@ function SameMachineLine({ entity }: { entity: Entity }) {
     return (
       <p className="same-machine small">
         <strong>Same machine:</strong> <span className="muted">not linked: {same.ambiguous.names.toLocaleString()} machines in different domains are called {same.ambiguous.short}, and this name could be any of them.</span>
+      </p>
+    );
+  }
+  if (same.tooMany) {
+    return (
+      <p className="same-machine small">
+        <strong>Same machine:</strong> <span className="muted">not linked: {same.tooMany.toLocaleString()} objects in this catalog have this name, more than one machine's roles, so none of them is linked by name.</span>
       </p>
     );
   }

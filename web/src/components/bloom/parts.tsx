@@ -69,6 +69,7 @@ export function NodeProperties({ catalog, entity }: { catalog: Catalog; entity: 
   // Matching machines by name: said in the panel's note.
   delete props.splunkServerOf;
   delete props.ambiguousMachineName;
+  delete props.machineGroupTooLarge;
   const series = observed?.dailyEvents as { start: string; counts: number[] } | undefined;
   const facts: [string, ReactNode][] = [
     ["Instance", catalog.bundle.instances.find((i) => i.id === entity.instance)?.name ?? entity.instance],

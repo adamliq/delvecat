@@ -2,6 +2,20 @@
 (copied here so the app's build, which does not ship the schema, can check imports;
 tests/test_integrity.py keeps the two in step)."""
 
+# In the schema for connectors still to come: nothing produces these yet (R-33), so the
+# web app leaves them out of its type areas rather than imply coverage there is not.
+RESERVED_TYPES = frozenset(
+    {
+        "findingType",
+        "riskRule",
+        "soarWorkbook",
+        "ariSource",
+        "ariAssetType",
+        "ariMetric",
+        "ariExposure",
+    }
+)
+
 ENTITY_TYPES = frozenset(
     {
         "instance",

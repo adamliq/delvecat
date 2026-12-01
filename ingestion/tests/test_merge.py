@@ -445,3 +445,32 @@ def test_machine_links_an_older_build_made_are_matched_again():
     m = merge_bundles([("a", part), ("b", unit("b", [ent("b:index:q")]))])
     feeds = {(e["from"], e["to"], e["origin"]) for e in m["edges"] if e["type"] == "feeds"}
     assert feeds == {("a:forwarder:db01", "a:host:db01", "inferred")}
+
+
+def test_resolver_counts_recounted_after_merge():
+    """R-32: a stack's missing-reference count drops when another stack has the target."""
+    idx = unit("idx", [ent("idx:index:os", properties={"datatype": "event"})])
+    ds = unit(
+        "ds",
+        [ent("ds:savedSearch:a/s", app="a", lineage={"unresolved": ["index:os", "index:gone"]})],
+        refs=[ref("ds:savedSearch:a/s", "index", "os"), ref("ds:savedSearch:a/s", "index", "gone")],
+    )
+    ds["ingestionReport"] = [
+        {"connector": "resolver", "status": "ok", "counts": {"references": 4, "unresolved": 2}},
+        {
+            "connector": "lineage",
+            "status": "ok",
+            "counts": {"brokenReferences": 2, "objectsWithIssues": 1},
+        },
+    ]
+    original = copy.deepcopy(ds)
+    m = merge_bundles([("idx", idx), ("ds", ds)])
+    by = {r["connector"]: r for r in m["ingestionReport"] if r.get("instance") == "ds"}
+    assert by["resolver"]["counts"] == {
+        "references": 4,
+        "unresolved": 1,
+        "resolvedOnOtherStacks": 1,
+    }
+    assert by["lineage"]["counts"]["brokenReferences"] == 1
+    assert ds == original  # the input bundle is not changed
+    validate(m)

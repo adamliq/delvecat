@@ -15,6 +15,8 @@ links to this stack's indexes are). Names match regardless of case:
 - a short name is the machine of the one full name that has it, else of itself; when
   several full names have it, it could be any of them and is linked to none: the object
   gets ``ambiguousMachineName`` (how many full names have it);
+- more than 12 objects under one name are not one machine's roles: none are linked, and
+  each gets ``machineGroupTooLarge`` (how many have the name);
 - IP addresses and loopback names are left out: an address is not a name, and many
   machines can report the same one.
 """
@@ -26,8 +28,11 @@ from typing import Any
 
 MACHINE_TYPES = ("host", "forwarder", "deploymentClient", "streamForwarder")
 # What this step writes on objects' properties: worked out again by every build and merge.
-SAME_MACHINE_PROPERTIES = frozenset({"splunkServerOf", "ambiguousMachineName"})
-# More objects than this under one name are not one machine's roles: none are linked.
+SAME_MACHINE_PROPERTIES = frozenset(
+    {"splunkServerOf", "ambiguousMachineName", "machineGroupTooLarge"}
+)
+# More objects than this under one name are not one machine's roles: none are linked, and
+# each gets ``machineGroupTooLarge`` (how many objects have the name).
 MAX_GROUP = 12
 
 _IP = re.compile(r"^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f:]*:[0-9a-f:]+)$", re.I)
@@ -138,7 +143,14 @@ def link_same_machine(
                     p = e.setdefault("properties", {})
                     if inst_id not in p.setdefault("splunkServerOf", []):
                         p["splunkServerOf"].append(inst_id)
-        if not 1 < len(group) <= MAX_GROUP:
+        if len(group) > MAX_GROUP:
+            for e in group:
+                e["properties"] = {
+                    **(e.get("properties") or {}),
+                    "machineGroupTooLarge": len(group),
+                }
+            continue
+        if len(group) < 2:
             continue
         group = sorted(group, key=lambda e: (_ORDER[e["type"]], e["id"]))
         for j, a in enumerate(group):

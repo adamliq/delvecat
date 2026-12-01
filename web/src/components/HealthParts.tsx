@@ -4,6 +4,7 @@ import type { CatalogBundle, Entity } from "../generated/catalog";
 import { ackLabel, type Ack, type AckState } from "../lib/acks";
 import { checkTitle } from "../lib/findings";
 import { remedy, searchLink, type CheckCount, type Item } from "../lib/healthView";
+import { trendPositions } from "../lib/trend";
 
 type Point = NonNullable<CatalogBundle["healthHistory"]>[number];
 
@@ -23,7 +24,9 @@ export function HealthTrend({ history }: { history: Point[] }) {
   const n = history.length;
   const top = Math.max(1, ...history.map((h) => Math.max(h.critical, h.warning)));
   const nice = [1, 2, 5, 10].map((m) => m * 10 ** Math.floor(Math.log10(top))).find((m) => m >= top) ?? top;
-  const x = (i: number) => pad.l + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+  // By time, not per build (R-49): builds that ran close together sit close together.
+  const at = trendPositions(history);
+  const x = (i: number) => pad.l + at[i] * plotW;
   const y = (v: number) => pad.t + plotH - (v / nice) * plotH;
   const line = (k: "critical" | "warning") => history.map((h, i) => `${i ? "L" : "M"}${x(i)},${y(h[k])}`).join(" ");
   const last = history[n - 1];
@@ -31,12 +34,15 @@ export function HealthTrend({ history }: { history: Point[] }) {
   const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     const px = ((e.clientX - box.left) / box.width) * width;
-    setHover(Math.max(0, Math.min(n - 1, Math.round(((px - pad.l) / plotW) * (n - 1)))));
+    const f = (px - pad.l) / plotW;
+    let best = 0;
+    for (let i = 1; i < n; i++) if (Math.abs(at[i] - f) < Math.abs(at[best] - f)) best = i;
+    setHover(best);
   };
   return (
     <figure className="health-trend">
       <figcaption>
-        <strong>Objects with findings, per build</strong>{" "}
+        <strong>Objects with findings, at each build</strong>{" "}
         <span className="legend-item"><span className="legend-swatch sw-critical" aria-hidden="true" /> critical</span>{" "}
         <span className="legend-item"><span className="legend-swatch sw-warning" aria-hidden="true" /> warning</span>
       </figcaption>
@@ -53,6 +59,12 @@ export function HealthTrend({ history }: { history: Point[] }) {
           <text x={pad.l + plotW} y={height - 6} className="chart-axis" textAnchor="end">{axisLabel(last.at, sameDay)}</text>
           <path d={line("warning")} className="trend-line trend-warning" />
           <path d={line("critical")} className="trend-line trend-critical" />
+          {n <= 60 && history.map((h, i) => (
+            <g key={i} aria-hidden="true">
+              <circle cx={x(i)} cy={y(h.warning)} r={2.5} className="trend-dot small trend-warning" />
+              <circle cx={x(i)} cy={y(h.critical)} r={2.5} className="trend-dot small trend-critical" />
+            </g>
+          ))}
           <text x={x(n - 1) + 8} y={y(last.critical)} className="chart-label" dominantBaseline="middle">{last.critical} critical</text>
           <text x={x(n - 1) + 8} y={y(last.warning) + (Math.abs(y(last.warning) - y(last.critical)) < 12 ? 12 : 0)} className="chart-label" dominantBaseline="middle">{last.warning} warning</text>
           {hover !== null && (

@@ -14,6 +14,7 @@ const c = new Catalog({
   entities: [
     ent("sh:host:web01.corp.example"), ent("sh:forwarder:WEB01"), ent("ds:deploymentClient:guid-1", { hostname: "web01" }),
     ent("sh:host:splk-sh01", { splunkServerOf: ["sh", "gone"] }), ent("sh:forwarder:srv", { ambiguousMachineName: 2 }), ent("sh:host:db01"),
+    ent("sh:host:big", { machineGroupTooLarge: 13 }),
   ],
   edges: [
     { from: "sh:forwarder:WEB01", to: "sh:host:web01.corp.example", type: "feeds" },
@@ -33,5 +34,9 @@ describe("same machine", () => {
     expect(sameMachine(c, c.byId.get("sh:host:splk-sh01")!).servers.map((i) => i.id)).toEqual(["sh"]);
     expect(sameMachine(c, c.byId.get("sh:forwarder:srv")!)).toEqual({ objects: [], servers: [], ambiguous: { short: "srv", names: 2 } });
     expect(sameMachine(c, c.byId.get("sh:host:db01")!)).toEqual({ objects: [], servers: [] });
+  });
+
+  it("says when too many objects share a name to be one machine (R-34)", () => {
+    expect(sameMachine(c, c.byId.get("sh:host:big")!)).toEqual({ objects: [], servers: [], tooMany: 13 });
   });
 });

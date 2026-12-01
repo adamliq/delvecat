@@ -32,7 +32,7 @@ const AREA_STAGE: Record<string, string> = {
   "Searches, alerts and dashboards": "use",
   "Enterprise Security": "security",
   SOAR: "security",
-  "UEBA and Asset & Risk Intelligence": "security",
+  "UEBA": "security",
 };
 
 export const objectStage = (e: Entity): string => (isServer(e) ? "inputs" : AREA_STAGE[typeGroup(e.type)] ?? "other");
@@ -92,6 +92,8 @@ const prop = (e: Entity, k: string) => (e.properties as Record<string, unknown> 
 
 /** A name the build could not tell apart: several machines of the stack have it. */
 function ambiguity(e: Entity): string | undefined {
+  const many = prop(e, "machineGroupTooLarge");
+  if (typeof many === "number") return `Not linked as the same machine: ${many.toLocaleString()} objects in this catalog have this name, more than one machine's roles.`;
   const n = prop(e, "ambiguousMachineName");
   if (typeof n !== "number") return undefined;
   const h = prop(e, "hostname");

@@ -126,6 +126,10 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
     { view: "routing", title: `${plural(model.routing.length, "routing transform")}`, sub: [toIdx && `${toIdx} to an index`, toOut && `${toOut} to output groups`, drops && `${drops} drop events`].filter(Boolean).join(" · ") || "none" },
   ];
   const mid = (i: number) => 30 + i * (rowH + gap) + rowH / 2;
+  // Connector width carries the amount (R-58): daily volume in, objects using out.
+  const maxIn = Math.max(0, ...collectRows.map(([, c]) => c.perDay));
+  const maxUse = Math.max(0, ...useRows.map(([, u]) => u.n.size));
+  const width = (v: number, max: number) => (max > 0 ? 1 + 9 * (v / max) : 1.5);
   const item = (view: string, what: string, title: string, sub: string) => (
     <li key={`${view}:${title}`}><button type="button" className="btn btn-small" aria-label={what} onClick={() => go(view)}><strong>{title}</strong> <span className="muted">{sub}</span></button></li>
   );
@@ -138,14 +142,15 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
     </ol>
   );
   return (
+    <>
     <ResponsiveDiagram width={1100} fallback={list} maxScale={1.35}>
     <svg className="topo-diagram dataflow-pipeline" viewBox={`0 0 1100 ${H}`} role="group" aria-label="Data flow: collected, routed, stored, used">
       <desc>{`Collected by ${collectRows.map(([k]) => COLLECT_LABEL[k]).join(", ")}; stored in ${model.indexes.length} indexes; read by ${useRows.map(([k]) => USE_LABEL[k]).join(", ") || "nothing"}.`}</desc>
       {["Collected", "Forwarded and routed", "Stored", "Used"].map((t, i) => <text key={t} x={colX[i]} y={18} className="topo-diagram-tier">{t}</text>)}
       <defs><marker id="df-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" className="topo-diagram-arrowhead" /></marker></defs>
-      {collectRows.map((_, i) => <path key={`c${i}`} d={`M${colX[0] + boxW},${mid(i)} C${colX[0] + boxW + 20},${mid(i)} ${colX[1] - 20},${H / 2} ${colX[1] - 6},${H / 2}`} className="topo-diagram-arrow dataflow-thin" markerEnd="url(#df-arrow)" />)}
+      {collectRows.map(([, c], i) => <path key={`c${i}`} d={`M${colX[0] + boxW},${mid(i)} C${colX[0] + boxW + 20},${mid(i)} ${colX[1] - 20},${H / 2} ${colX[1] - 6},${H / 2}`} className="topo-diagram-arrow dataflow-thin" style={{ strokeWidth: width(c.perDay, maxIn) }} />)}
       <path d={`M${colX[1] + boxW},${H / 2} L${colX[2] - 6},${H / 2}`} className="topo-diagram-arrow" markerEnd="url(#df-arrow)" />
-      {useRows.map((_, i) => <path key={`u${i}`} d={`M${colX[2] + boxW},${H / 2} C${colX[2] + boxW + 20},${H / 2} ${colX[3] - 20},${mid(i)} ${colX[3] - 6},${mid(i)}`} className="topo-diagram-arrow dataflow-thin" markerEnd="url(#df-arrow)" />)}
+      {useRows.map(([, u], i) => <path key={`u${i}`} d={`M${colX[2] + boxW},${H / 2} C${colX[2] + boxW + 20},${H / 2} ${colX[3] - 20},${mid(i)} ${colX[3] - 6},${mid(i)}`} className="topo-diagram-arrow dataflow-thin" style={{ strokeWidth: width(u.n.size, maxUse) }} />)}
       {collectRows.map(([k, c], i) => (
         <g key={k} {...act("flow", `${COLLECT_LABEL[k]}: show the flows`)} transform={`translate(${colX[0]},${30 + i * (rowH + gap)})`}>
           <rect width={boxW} height={rowH} rx={6} className={k === "unknown" ? "warn" : ""} />
@@ -178,6 +183,8 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
       ))}
     </svg>
     </ResponsiveDiagram>
+    <p className="small muted dataflow-key">Line width: the daily volume each way of collecting sends in, and how many objects of each kind read the data.</p>
+    </>
   );
 }
 

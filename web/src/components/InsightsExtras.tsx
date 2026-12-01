@@ -10,22 +10,24 @@ import { healthStatus } from "../lib/health";
 import { DOCUMENTED_TYPES, isVendor, kpis } from "../lib/insights";
 import { entityPath, searchPath } from "../lib/routes";
 import { cimCoverage, schemaSourcetypes, schemaFields } from "../lib/schema";
+import { trendPositions } from "../lib/trend";
 import { label, propertyDefs, propertyValues, valueStrings } from "../lib/structured";
 
 type Point = NonNullable<Catalog["bundle"]["healthHistory"]>[number];
 
 /** Percent per build for a target the build records (descriptions, ownership). */
-function kpiTrend(history: Point[], key: string): number[] | undefined {
+function kpiTrend(history: Point[], key: string): { values: number[]; at: number[] } | undefined {
   const field = key === "owned" ? "owned" : key === "described" ? "described" : undefined;
   if (!field) return undefined;
   const pts = history.filter((h) => h.documented);
   if (pts.length < 2) return undefined;
-  return pts.map((h) => Math.round((100 * (h[field] ?? 0)) / (h.documented ?? 1)));
+  return { values: pts.map((h) => Math.round((100 * (h[field] ?? 0)) / (h.documented ?? 1))), at: trendPositions(pts) };
 }
 
-function Trend({ values, label }: { values: number[]; label: string }) {
-  const w = 120, h = 26, step = (w - 4) / (values.length - 1);
-  const pts = values.map((v, i) => `${2 + i * step},${h - 2 - (v / 100) * (h - 4)}`).join(" ");
+function Trend({ values, at, label }: { values: number[]; at: number[]; label: string }) {
+  const w = 120, h = 26;
+  // Spaced by time, as the Health trend is (R-49).
+  const pts = values.map((v, i) => `${2 + at[i] * (w - 4)},${h - 2 - (v / 100) * (h - 4)}`).join(" ");
   const change = values[values.length - 1] - values[values.length - 2];
   return (
     <span className="kpi-trend">
@@ -80,7 +82,7 @@ export function KpiTiles({ catalog, includeVendor, open, onOpen }: { catalog: Ca
                 {k.value !== undefined && <span className={`status-label ${met ? "status-good" : "status-warning"}`}>{met ? "✓ Target met" : "! Below target"}</span>}{" "}
                 {k.sub} ({k.ok.toLocaleString()} of {k.of.toLocaleString()}). Target {k.target}%.
               </span>
-              {trend && <Trend values={trend} label={k.label} />}
+              {trend && <Trend values={trend.values} at={trend.at} label={k.label} />}
             </button>
           );
         })}

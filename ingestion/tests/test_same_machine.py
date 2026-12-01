@@ -126,3 +126,10 @@ def test_a_large_group_is_not_linked():
         "sh:forwarder:web01.d0.example": {"sh:host:web01.d0.example"},
         "sh:host:web01.d0.example": {"sh:forwarder:web01.d0.example"},
     }
+    # R-34: each object of the large group says why it is not linked.
+    big = [e for e in es if e["name"] == "big.example"]
+    assert {e["properties"].get("machineGroupTooLarge") for e in big} == {13}
+    assert "machineGroupTooLarge" not in es[0]["properties"]
+    # and the mark goes when the group is small again
+    link_same_machine(es[:3] + big[:2], [{"id": "sh"}])
+    assert "machineGroupTooLarge" not in big[0]["properties"]

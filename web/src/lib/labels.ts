@@ -82,8 +82,17 @@ export function pluralTypeLabel(type: EntityType): string {
   return `${label}s`;
 }
 
-/** Areas object types fall into (the Browse page groups its type filter by them). */
-export const TYPE_GROUPS: [string, string[]][] = [
+/** Values seen in the data rather than configured (hosts and sources): there can be
+ * hundreds of thousands, so headline counts and documentation shares leave them out (R-58). */
+export const OBSERVED_TYPES: ReadonlySet<string> = new Set(["host", "source"]);
+
+/** Types the schema keeps for connectors still to come: nothing produces them (R-33). */
+export const RESERVED_TYPES: ReadonlySet<string> = new Set([
+  "findingType", "riskRule", "soarWorkbook", "ariSource", "ariAssetType", "ariMetric", "ariExposure",
+]);
+
+/** Areas object types fall into (the Browse page groups its type filter by them); reserved types are left out. */
+export const TYPE_GROUPS: [string, string[]][] = ([
   ["Data", ["index", "sourcetype", "source", "host", "field", "dataModel", "lookup", "automaticLookup", "kvCollection", "federatedIndex", "federatedProvider", "accelerationSummary"]],
   ["Inputs and forwarding", ["input", "forwarder", "outputGroup", "addOnAccount", "serverClass", "deploymentApp", "deploymentClient", "streamForwarder", "streamGroup", "streamDefinition", "dmEdgeProcessor", "dmPipeline", "dmDestination"]],
   ["Searches, alerts and dashboards", ["savedSearch", "adhocSearch", "dashboard", "panel", "visualization", "navMenu", "timeRange", "scheduledView", "adaptiveResponseAction"]],
@@ -91,10 +100,10 @@ export const TYPE_GROUPS: [string, string[]][] = [
   ["Platform and access", ["instance", "app", "user", "role", "authGroup", "authStrategy", "authToken", "capability", "fieldFilter"]],
   ["Enterprise Security", ["correlationSearch", "findingType", "riskRule", "threatIntelSource", "assetIdentitySource", "analyticStory", "responseTemplate", "esReviewStatus", "esSuppression", "esAggregationRule", "esAutomationRule", "esQueue"]],
   ["SOAR", ["soarPlaybook", "soarCustomFunction", "soarApp", "soarAsset", "soarLabel", "soarWorkbook"]],
-  ["UEBA and Asset & Risk Intelligence", ["uebaDataSource", "uebaModel", "uebaAnomalyType", "uebaThreatRule", "uebaOutputConnector", "ariSource", "ariAssetType", "ariMetric", "ariExposure"]],
+  ["UEBA", ["uebaDataSource", "uebaModel", "uebaAnomalyType", "uebaThreatRule", "uebaOutputConnector", "ariSource", "ariAssetType", "ariMetric", "ariExposure"]],
   ["DB Connect", ["dbConnection", "dbIdentity", "dbInput", "dbOutput", "dbLookup", "externalTable"]],
   ["SPL2 and Data Management", ["spl2Module", "spl2Dataset", "spl2Connection", "dmCatalogObject"]],
-];
+] as [string, string[]][]).map(([g, types]) => [g, types.filter((t) => !RESERVED_TYPES.has(t))]);
 
 const GROUP_OF = new Map(TYPE_GROUPS.flatMap(([g, types]) => types.map((t) => [t, g] as const)));
 

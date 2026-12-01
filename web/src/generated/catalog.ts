@@ -19,6 +19,9 @@ export type EdgeType =
   | "readsField"
   | "definesField"
   | "sameMachine";
+/**
+ * Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariSource, ariAssetType, ariMetric, ariExposure.
+ */
 export type EntityType =
   | "instance"
   | "app"

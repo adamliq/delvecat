@@ -693,6 +693,7 @@ button.tile { font: inherit; color: inherit; text-align: left; cursor: pointer; 
 .trend-dot { stroke: var(--surface); stroke-width: 2; }
 .trend-dot.trend-critical { fill: var(--status-critical); }
 .trend-dot.trend-warning { fill: var(--status-warning); }
+.trend-dot.small { stroke-width: 1; }
 .check-bars { display: grid; gap: 2px; max-width: 760px; }
 .check-bar { display: grid; grid-template-columns: minmax(140px, 240px) 1fr; align-items: center; gap: 10px;
   font: inherit; color: var(--text); background: transparent; border: 0; border-radius: 4px; padding: 3px 6px; cursor: pointer; text-align: left; }

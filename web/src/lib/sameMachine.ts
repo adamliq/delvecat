@@ -5,7 +5,8 @@
  * matches them within each stack (ingestion ``machines.py``): ``sameMachine`` links between
  * the objects, ``splunkServerOf`` on one that is a Splunk server of its stack, and
  * ``ambiguousMachineName`` on a short name several full names of its stack have (linked to
- * none of them).
+ * none of them), and ``machineGroupTooLarge`` on each of more than 12 objects with one name
+ * (not one machine's roles: none linked).
  */
 import type { Entity, Instance } from "../generated/catalog";
 import type { Catalog } from "./catalog";
@@ -17,6 +18,8 @@ export interface SameMachine {
   servers: Instance[];
   /** A short name that several full names of the stack have: not linked. */
   ambiguous?: { short: string; names: number };
+  /** More objects have this name than one machine has roles (over 12): not linked. */
+  tooMany?: number;
 }
 
 const props = (e: Entity) => (e.properties ?? {}) as Record<string, unknown>;
@@ -31,5 +34,6 @@ export function sameMachine(catalog: Catalog, e: Entity): SameMachine {
   const servers = ids.map((id) => catalog.bundle.instances.find((i) => i.id === id)).filter((i): i is Instance => !!i);
   const names = typeof p.ambiguousMachineName === "number" ? p.ambiguousMachineName : 0;
   const short = (typeof p.hostname === "string" && p.hostname ? p.hostname : e.name).toLowerCase();
-  return { objects, servers, ...(names ? { ambiguous: { short, names } } : {}) };
+  const tooMany = typeof p.machineGroupTooLarge === "number" ? p.machineGroupTooLarge : 0;
+  return { objects, servers, ...(names ? { ambiguous: { short, names } } : {}), ...(tooMany ? { tooMany } : {}) };
 }

@@ -64,3 +64,17 @@ def test_broken_catalogs_are_refused_with_what_is_wrong():
         assert kind in problems
     with pytest.raises(TransferError, match="does not hold together"):
         check_catalog(bad)
+
+
+def test_reserved_types_are_produced_by_nothing():
+    """R-33: a reserved type that a connector starts producing comes off the list (here and
+    in web/src/lib/labels.ts), so the web app shows it in its type areas."""
+    from delvecat_ingest.schema_types import RESERVED_TYPES
+
+    src = Path(__file__).parents[1] / "src" / "delvecat_ingest"
+    text = "\n".join(p.read_text() for p in src.rglob("*.py") if p.name not in ("schema_types.py",))
+    assert RESERVED_TYPES <= ENTITY_TYPES
+    assert not [t for t in RESERVED_TYPES if f'"{t}"' in text]
+    labels = (Path(__file__).parents[2] / "web" / "src" / "lib" / "labels.ts").read_text()
+    reserved_ts = labels.split("RESERVED_TYPES", 1)[1].split("]);", 1)[0]
+    assert {t for t in RESERVED_TYPES if f'"{t}"' in reserved_ts} == RESERVED_TYPES
