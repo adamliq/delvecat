@@ -1,43 +1,47 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type ComponentType } from "react";
 import { HashRouter, Link, Route, Routes, useLocation } from "react-router-dom";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { useCatalogState } from "./lib/CatalogContext";
 import { IN_SPLUNK } from "./lib/splunkSource";
-import { BuildPage } from "./pages/BuildPage";
-import { CoveragePage } from "./pages/CoveragePage";
-import { DataProductPage } from "./pages/DataProductPage";
-import { DomainsPage } from "./pages/DomainsPage";
 import { EntityPage } from "./pages/EntityPage";
-import { GlossaryPage } from "./pages/GlossaryPage";
-import { GovernancePage } from "./pages/GovernancePage";
-import { HealthPage } from "./pages/HealthPage";
-import { CommandPage } from "./pages/CommandPage";
-import { ChangesPage } from "./pages/ChangesPage";
-import { TestingPage } from "./pages/TestingPage";
-import { HelpPage } from "./pages/HelpPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
-import { FindingsPage } from "./pages/FindingsPage";
-import { ComparePage } from "./pages/ComparePage";
-import { StacksPage } from "./pages/StacksPage";
-import { DeploymentPage } from "./pages/DeploymentPage";
-import { DataFlowPage } from "./pages/DataFlowPage";
-import { DataSizePage } from "./pages/DataSizePage";
-import { ObjectGraphPage } from "./pages/ObjectGraphPage";
-import { InsightsPage } from "./pages/InsightsPage";
-import { PropertiesPage } from "./pages/PropertiesPage";
 import { Home } from "./pages/Home";
-import { SchemasPage } from "./pages/SchemasPage";
 import { SearchPage } from "./pages/SearchPage";
 
 // SQLite (about 1 MB) loads only when the console is opened.
 const SqlPage = lazy(() => import("./pages/SqlPage"));
+/** A page loaded when first opened, so the first screen loads only what it needs. */
+function page<K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) {
+  return lazy(() => load().then((m) => ({ default: m[name] })));
+}
+const BuildPage = page(() => import("./pages/BuildPage"), "BuildPage");
+const CoveragePage = page(() => import("./pages/CoveragePage"), "CoveragePage");
+const DataProductPage = page(() => import("./pages/DataProductPage"), "DataProductPage");
+const DomainsPage = page(() => import("./pages/DomainsPage"), "DomainsPage");
+const GlossaryPage = page(() => import("./pages/GlossaryPage"), "GlossaryPage");
+const GovernancePage = page(() => import("./pages/GovernancePage"), "GovernancePage");
+const HealthPage = page(() => import("./pages/HealthPage"), "HealthPage");
+const CommandPage = page(() => import("./pages/CommandPage"), "CommandPage");
+const ChangesPage = page(() => import("./pages/ChangesPage"), "ChangesPage");
+const TestingPage = page(() => import("./pages/TestingPage"), "TestingPage");
+const HelpPage = page(() => import("./pages/HelpPage"), "HelpPage");
+const FindingsPage = page(() => import("./pages/FindingsPage"), "FindingsPage");
+const ComparePage = page(() => import("./pages/ComparePage"), "ComparePage");
+const StacksPage = page(() => import("./pages/StacksPage"), "StacksPage");
+const DeploymentPage = page(() => import("./pages/DeploymentPage"), "DeploymentPage");
+const DataFlowPage = page(() => import("./pages/DataFlowPage"), "DataFlowPage");
+const DataSizePage = page(() => import("./pages/DataSizePage"), "DataSizePage");
+const ObjectGraphPage = page(() => import("./pages/ObjectGraphPage"), "ObjectGraphPage");
+const InsightsPage = page(() => import("./pages/InsightsPage"), "InsightsPage");
+const PropertiesPage = page(() => import("./pages/PropertiesPage"), "PropertiesPage");
+const SchemasPage = page(() => import("./pages/SchemasPage"), "SchemasPage");
 
 function Body() {
   const { state } = useCatalogState();
   const { pathname } = useLocation();
   // In the Splunk app the Build page works with or without a catalog.
-  if (IN_SPLUNK && pathname === "/build") return <BuildPage />;
+  if (IN_SPLUNK && pathname === "/build") return <Suspense fallback={<p className="muted" role="status">Loading the page…</p>}><BuildPage /></Suspense>;
   if (state.status === "loading") return <p className="muted" role="status">{state.stage ?? "Loading catalog…"}</p>;
   if (state.status === "error") {
     return (
@@ -59,6 +63,7 @@ function Body() {
     );
   }
   return (
+    <Suspense fallback={<p className="muted" role="status">Loading the page…</p>}>
     <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/search" element={<SearchPage />} />
@@ -88,6 +93,7 @@ function Body() {
       <Route path="/glossary/:term" element={<GlossaryPage />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
+    </Suspense>
   );
 }
 

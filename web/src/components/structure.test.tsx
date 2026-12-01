@@ -12,6 +12,8 @@ vi.mock("react", async (importOriginal) => {
     useState: (init: unknown) => [typeof init === "function" ? (init as () => unknown)() : init, () => undefined],
     useEffect: () => undefined,
     useMemo: (f: () => unknown) => f(),
+    useRef: (current: unknown) => ({ current }),
+    useCallback: (f: unknown) => f,
   };
 });
 
@@ -89,6 +91,7 @@ describe("an object's page", () => {
     (relationships.props as { onClick: () => void }).onClick();
     expect(calls).toHaveLength(1);
     expect(String(calls[0][0])).toBe("tab=relationships");
-    expect(calls[0][1]).toEqual({ replace: true, state: { from: "/search?q=fw" } });
+    // A new history entry (back returns to the overview), still carrying the way back.
+    expect(calls[0][1]).toEqual({ replace: false, state: { from: "/search?q=fw" } });
   });
 });

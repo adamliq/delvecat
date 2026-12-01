@@ -112,6 +112,20 @@ function hostileCatalog() {
     clean(`graph ${r}`);
   }
 
+  // 3b. Back undoes a tab change on a page (R-38); a link to another site's catalog is ignored (R-19).
+  await go("/deployment");
+  await page.locator('[role="tab"]:has-text("Server classes")').click();
+  await page.waitForTimeout(400);
+  check(/view=/.test(page.url()), "history: a tab change is in the address");
+  await page.goBack();
+  await page.waitForTimeout(600);
+  check(/#\/deployment$/.test(page.url()) && (await page.locator("main h1").count()) === 1, "history: back undoes the tab change and stays on the page");
+  clean("history");
+  await page.goto(`${BASE}/?bundle=${encodeURIComponent("https://evil.example/catalog.json")}#/`);
+  await page.waitForSelector("main h1", { timeout: 60000 });
+  check(/was ignored/.test(await page.locator("main").innerText()), "bundle: another site's catalog is refused, with a notice");
+  errors = [];
+
   // 4. SQL console.
   await go("/sql?q=" + encodeURIComponent("SELECT type, count(*) AS n FROM entities GROUP BY type ORDER BY n DESC"));
   await page.waitForFunction(() => /\d+ rows?/.test(document.querySelector("main")?.innerText ?? ""), null, { timeout: 60000 });

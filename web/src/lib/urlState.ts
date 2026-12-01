@@ -29,6 +29,9 @@ export function historyMode(prev: URLSearchParams, next: URLSearchParams, path =
 /** For tests. */
 export function resetHistoryMode() { lastChange = undefined; }
 
+/** The page the address is on (the router lives in the hash). */
+const pagePath = () => (globalThis.location ? `${location.pathname}${(location.hash ?? "").split("?")[0]}` : "");
+
 type Next = URLSearchParams | ((prev: URLSearchParams) => URLSearchParams);
 
 /**
@@ -43,7 +46,7 @@ export function useHistoryParams(): [URLSearchParams, (next: Next, options?: Nav
   const set = useCallback((next: Next, options?: NavigateOptions) => {
     const prev = current.current;
     const value = typeof next === "function" ? next(new URLSearchParams(prev)) : next;
-    const mode = options?.replace ? "replace" : historyMode(prev, value, window.location.hash.split("?")[0] + window.location.pathname);
+    const mode = options?.replace ? "replace" : historyMode(prev, value, pagePath());
     if (mode === "none" && !options?.state) return;
     current.current = value; // two changes in one event build on each other
     setParams(value, { ...options, replace: mode !== "push" });
