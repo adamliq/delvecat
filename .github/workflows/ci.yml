@@ -107,7 +107,8 @@ jobs:
           for i in $(seq 30); do curl -sf http://localhost:4173/ > /dev/null && break; sleep 1; done
           node scripts/smoke.cjs http://localhost:4173 dist
 
-  # A synthetic catalog of about 89,000 objects and 600,000 relationships: the build and
+  # A synthetic catalog of about 117,000 objects and 680,000 relationships, with a
+  # deployment server, forwarders and an imported part (--topology): the build and
   # every page must stay within budget, so work that grows faster than the catalog (as
   # once on the Governance page) fails here rather than on a large estate.
   scale:
@@ -125,7 +126,7 @@ jobs:
         run: |
           uv sync --locked
           start=$(date +%s)
-          uv run delvecat-ingest synth --scale 1.0 --host-indexes 16 --out ../web/.ci --shard
+          uv run delvecat-ingest synth --scale 1.0 --host-indexes 16 --topology --out ../web/.ci --shard
           took=$(( $(date +%s) - start ))
           echo "build took ${took} s"
           test "$took" -le 120 || { echo "over the 120 s budget"; exit 1; }

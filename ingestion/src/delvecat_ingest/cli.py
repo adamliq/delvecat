@@ -457,7 +457,7 @@ def _synth(args: argparse.Namespace) -> int:
     from .synth import build
 
     print(f"synthetic catalog, scale {args.scale}, seed {args.seed}")
-    bundle = build(args.scale, args.seed, host_indexes=args.host_indexes)
+    bundle = build(args.scale, args.seed, host_indexes=args.host_indexes, topology=args.topology)
     if args.validate:
         t = time.perf_counter()
         problems = validate(bundle)
@@ -703,6 +703,11 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         default=1,
         help="indexes each host sends to, on average (more relationships per object)",
+    )
+    sy.add_argument(
+        "--topology",
+        action="store_true",
+        help="add a deployment server, forwarders and an imported part (machine matching at scale)",
     )
     sy.add_argument("--out", required=True)
     sy.add_argument("--shard", action="store_true", help="write a manifest plus per-type shards")

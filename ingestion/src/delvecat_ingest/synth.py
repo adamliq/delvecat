@@ -11,6 +11,13 @@ sourcetypes with about 25 fields each, 20,000 hosts, 12,000 saved searches,
 eventtypes, tags, data models and props.conf objects that connect them.
 Output is deterministic for a given seed and scale.
 
+``topology`` adds what a deployment looks like around the hosts: a deployment server
+(its own instance) with server classes, apps and clients for most hosts (reporting short
+names, as forwarders often do), forwarders and Stream forwarders seen by the indexers, and
+an imported regional part whose hosts share short names with some local ones (so some
+names are ambiguous). That exercises machine matching, deployment topology and imports at
+scale.
+
 ``host_indexes`` sets how many indexes a host sends to on average (1 by default; servers
 in large estates often send OS, security, performance and application data to a dozen
 or more), which raises the relationships per object without adding objects.
@@ -63,7 +70,7 @@ INST = "big"
 
 
 def generate(
-    scale: float = 1.0, seed: int = 7, host_indexes: int = 1
+    scale: float = 1.0, seed: int = 7, host_indexes: int = 1, topology: bool = False
 ) -> tuple[list[dict[str, Any]], ExtractResult]:
     rnd = random.Random(seed)
     n = lambda base: max(1, int(base * scale))  # noqa: E731
@@ -357,13 +364,80 @@ def generate(
                 ann["description"] = f"Synthetic {e['type']} {e['name']}"
 
     instances = [{"id": INST, "name": "Synthetic large instance", "kind": "splunkEnterprise"}]
+    if topology:
+        instances += _topology(ents, edges, rnd, n, iso(now))
     out.as_of = iso(now)
     return instances, out
 
 
-def build(scale: float = 1.0, seed: int = 7, log=print, host_indexes: int = 1) -> dict[str, Any]:
+DS, EMEA = "big-ds", "big-emea"
+
+
+def _topology(ents, edges, rnd, n, at: str) -> list[dict[str, Any]]:
+    """A deployment server, forwarders and an imported regional part around the hosts."""
+    hosts = [e["name"] for e in ents if e["type"] == "host"]
+    classes = [f"class_{i:03d}" for i in range(n(120))]
+    dapps = [f"dapp_{i:03d}" for i in range(n(300))]
+    for c in classes:
+        ents.append(entity(id=fqn(DS, "serverClass", c), type="serverClass", name=c, instance=DS))
+    for a in dapps:
+        aid = fqn(DS, "deploymentApp", a)
+        ents.append(entity(id=aid, type="deploymentApp", name=a, instance=DS))
+        for c in rnd.sample(classes, min(len(classes), rnd.randint(1, 3))):
+            edges.append(edge(fqn(DS, "serverClass", c), aid, "deploys"))
+    for i, h in enumerate(hosts):
+        short = h.split(".")[0]
+        r = rnd.random()
+        if r < 0.6:  # managed by the deployment server, reporting its short name
+            guid = f"{i:08X}-0000-4000-8000-{rnd.randrange(16**12):012X}"
+            cid = fqn(DS, "deploymentClient", guid)
+            ents.append(
+                entity(
+                    id=cid,
+                    type="deploymentClient",
+                    name=guid,
+                    instance=DS,
+                    displayName=short,
+                    properties={"hostname": short, "guid": guid},
+                )
+            )
+            for c in rnd.sample(classes, min(len(classes), rnd.randint(1, 2))):
+                edges.append(edge(cid, fqn(DS, "serverClass", c), "memberOf"))
+        if r < 0.7:  # seen by the indexers as a forwarder
+            ents.append(
+                entity(
+                    id=fqn(INST, "forwarder", short), type="forwarder", name=short, instance=INST
+                )
+            )
+        if r > 0.985:  # a Stream forwarder
+            ents.append(
+                entity(
+                    id=fqn(INST, "streamForwarder", h),
+                    type="streamForwarder",
+                    name=h,
+                    instance=INST,
+                )
+            )
+    # An imported regional part: some of its hosts have a local host's short name.
+    for h in rnd.sample(hosts, max(1, len(hosts) // 20)):
+        name = h.split(".")[0] + ".emea.example"
+        ents.append(entity(id=fqn(EMEA, "host", name), type="host", name=name, instance=EMEA))
+    return [
+        {"id": DS, "name": "Synthetic deployment server", "kind": "splunkEnterprise"},
+        {
+            "id": EMEA,
+            "name": "Synthetic EMEA part",
+            "kind": "splunkEnterprise",
+            "imported": {"from": "synthetic emea.json", "at": at, "by": "synth"},
+        },
+    ]
+
+
+def build(
+    scale: float = 1.0, seed: int = 7, log=print, host_indexes: int = 1, topology: bool = False
+) -> dict[str, Any]:
     t0 = time.perf_counter()
-    instances, result = generate(scale, seed, host_indexes)
+    instances, result = generate(scale, seed, host_indexes, topology)
     log(
         f"  generate      {time.perf_counter() - t0:6.1f}s  "
         f"{len(result.entities):,} entities, {len(result.edges):,} edges"
