@@ -335,7 +335,7 @@ const SECTIONS: Section[] = [
   {
     id: "troubleshooting",
     title: "Troubleshooting",
-    keywords: "error problem missing empty not found access denied stale",
+    keywords: "error problem missing empty not found access denied stale csp content security policy wasm webassembly",
     body: (
       <dl className="help-defs">
         <dt>"You do not have access to the catalog"</dt>
@@ -350,6 +350,16 @@ const SECTIONS: Section[] = [
         <dd>Reload the page; if it persists, an admin opens <code>/en-US/_bump</code> in Splunk Web once.</dd>
         <dt>The connection test endpoint is not available</dt>
         <dd>Restart Splunk after installing or upgrading the app.</dd>
+        <dt id="csp">Running under a Content-Security-Policy</dt>
+        <dd>
+          Splunk 10.4 sets no Content-Security-Policy on the app&apos;s page (only on Dashboard Studio), but a proxy or a hardened
+          setup may add one. The app itself needs only <code>script-src &apos;self&apos;</code> (its pages load as further scripts from the
+          app), <code>worker-src &apos;self&apos;</code>, <code>connect-src &apos;self&apos;</code> and <code>img-src &apos;self&apos; data:</code>; inline styles are
+          set from scripts. The <L to="/sql">SQL console</L> also needs <code>&apos;wasm-unsafe-eval&apos;</code> in <code>script-src</code> (SQLite is
+          WebAssembly); without it the console says so and the rest of the app works. Splunk&apos;s own page needs more than the app
+          (an inline script and <code>eval</code> in its theme loader), so start from what your Splunk serves and add these. Tested on
+          Splunk 10.4 with the policy enforced.
+        </dd>
       </dl>
     ),
   },

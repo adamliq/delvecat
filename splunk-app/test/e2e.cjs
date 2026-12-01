@@ -6,7 +6,7 @@
 // (user + delvecat_user), publisher (user + delvecat_publisher) and plain (user),
 // with the passwords below. Run from web/ (for Playwright):
 //   NODE_TLS_REJECT_UNAUTHORIZED=0 node ../splunk-app/test/e2e.cjs \
-//     http://localhost:8000 https://localhost:8089 [section,...]
+//     http://localhost:8000 https://localhost:8089 [section,...]   (e.g. csp)
 // The TLS override is for the test Splunk's self-signed certificate only.
 const { chromium } = require('playwright');
 const WEB = process.argv[2] || 'http://localhost:8000';
@@ -1030,6 +1030,43 @@ const sections = {
     check('Turn off disables it again', off && (off.disabled === true || off.disabled === '1'));
     check('schedule page errors', a.errors.length === 0, a.errors.join('; '));
     await a.close();
+  },
+
+  // Under a Content-Security-Policy (R-40), as a hardening proxy might add one: Splunk 10.4
+  // sets none on the app's page. The page gets what Splunk's own page needs (an inline
+  // script, eval in its theme loader); workers get only what the app asks for: lazy page
+  // chunks, the module worker and fetches work under 'self', and the SQL console needs
+  // 'wasm-unsafe-eval' (and says so when it is missing).
+  async csp() {
+    const PAGE = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'";
+    const run = async (workerPolicy) => {
+      const a = await session('viewer');
+      await a.page.context().route('**/*', async (route) => {
+        const r = await route.fetch().catch(() => null);
+        if (!r) return route.continue();
+        const headers = { ...r.headers() };
+        if ((headers['content-type'] || '').includes('text/html')) headers['content-security-policy'] = PAGE;
+        else if (/\.js(\?|$)/.test(route.request().url())) headers['content-security-policy'] = workerPolicy; // a worker's policy is its script's
+        await route.fulfill({ response: r, headers });
+      });
+      const out = {};
+      for (const [hash, sel] of [['#/', 'main h1'], ['#/graph', 'main h1'], ['#/datasize', 'main h1'], ['#/help', 'main h1']]) {
+        await a.page.goto(app(hash));
+        out[hash] = await a.page.waitForSelector(sel, { timeout: 60000 }).then(() => true, () => false);
+      }
+      await a.page.goto(app('#/sql?q=' + encodeURIComponent('SELECT type, count(*) AS n FROM entities GROUP BY type')));
+      out.sql = await a.page.waitForFunction(() => /\d+ rows?|Could not start SQLite/.test(document.querySelector('main')?.innerText ?? ''), null, { timeout: 90000 })
+        .then(() => mainText(a.page), () => 'timed out');
+      out.errors = a.errors;
+      await a.close();
+      return out;
+    };
+    const ok = await run("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'");
+    check('CSP: Home, object graph, data size and Help load as lazy chunks under script-src \'self\'', ok['#/'] && ok['#/graph'] && ok['#/datasize'] && ok['#/help']);
+    check('CSP: the SQL console runs with \'wasm-unsafe-eval\'', /\d+ rows?/.test(ok.sql), ok.sql.slice(0, 120));
+    const strict = await run("default-src 'self'; script-src 'self'; connect-src 'self'");
+    check('CSP: without it the SQL console says what the policy needs', /Could not start SQLite/.test(strict.sql) && /wasm-unsafe-eval/.test(strict.sql), strict.sql.slice(0, 160));
+    check('CSP: the rest still loads without it', strict['#/'] && strict['#/graph']);
   },
 
   async dryrun() {

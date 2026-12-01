@@ -242,7 +242,14 @@ export default function SqlPage() {
               Loading table <code>{background.table}</code> in the background: {Math.round(background.done * 100)}%
             </p>
           )}
-          {db.status === "error" && <p className="error">Could not start SQLite: {db.message}</p>}
+          {db.status === "error" && (
+            <p className="error">
+              Could not start SQLite: {db.message}
+              {/Content Security|unsafe-eval|wasm-unsafe-eval/i.test(db.message) && (
+                <><br />This site&apos;s Content-Security-Policy blocks WebAssembly. The SQL console needs <code>&apos;wasm-unsafe-eval&apos;</code> in <code>script-src</code> (the rest of the app does not); see Help, &quot;Running under a Content-Security-Policy&quot;.</>
+              )}
+            </p>
+          )}
           {db.status === "ready" && (() => {
             const st = db.storage();
             const mb = savedBytes ? ` (${savedBytes >= 1e9 ? `${(savedBytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(savedBytes / 1e6))} MB`} in this browser)` : "";

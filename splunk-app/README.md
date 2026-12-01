@@ -558,6 +558,14 @@ it publishes in about 6 seconds and opens in Splunk in about 4.
   Splunk Web puts in the files' URLs, so upgrades from 0.2.1 onwards show the new
   page without this. (0.1.0 and 0.2.0 had no build number.)
 - The SQL console (SQLite as WebAssembly) works inside Splunk Web.
+- **Content-Security-Policy.** Splunk 10.4 sets none on the app's page (only on
+  Dashboard Studio pages), but a proxy or a hardened setup may add one. The app
+  needs `script-src 'self'` (its pages load as further scripts), `worker-src 'self'`,
+  `connect-src 'self'` and `img-src 'self' data:`; the SQL console also needs
+  `'wasm-unsafe-eval'` in `script-src`, and without it says so while the rest of the
+  app works. Splunk's own page needs more than the app (an inline script, and `eval`
+  in its theme loader), so add these to what your Splunk already allows. Tested with
+  the policy enforced (`test/e2e.cjs`, section `csp`).
 
 ## Testing
 
@@ -576,7 +584,8 @@ importing a copy, and builds refreshing it from the same host only, with a secon
 stack simulated by copies sent under other host names. The header of the script
 lists the users it expects. Last run: Splunk 10.4, all passing (earlier versions on
 9.4 too). Two real stacks, one forwarding to the other, were also tried for the
-index exchange: import, refresh and the scheduled send.
+index exchange: import, refresh and the scheduled send. The `csp` section runs the
+app under an enforced Content-Security-Policy (see Notes).
 
 ## Layout
 
