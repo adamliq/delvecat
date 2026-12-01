@@ -18,6 +18,8 @@ import { riskMap } from "../lib/risk";
 import { entityPath } from "../lib/routes";
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { wholeCatalog } from "../lib/stacks";
+import { StatTile, StatTiles } from "../components/StatTile";
+import { FilterBar } from "../components/FilterBar";
 
 const ICON = { critical: "✕", warning: "!", ok: "✓" } as const;
 
@@ -338,13 +340,12 @@ export function HealthPage() {
 
       <div className="health-top">
       <div className="health-top-main">
-      <div className="tiles">
+      <StatTiles label="Health at a glance">
         {tiles.map((t) => (
-          <button key={t.label} type="button" className={`tile tile-btn${t.tone && t.num > 0 ? ` tile-${t.tone}` : ""}`} onClick={t.onClick} title={t.title}>
-            <span className="tile-num">{t.num.toLocaleString()}</span><span className="tile-label">{t.num === 1 ? t.one ?? t.label : t.label}</span>
-          </button>
+          <StatTile key={t.label} value={t.num.toLocaleString()} label={t.num === 1 ? t.one ?? t.label : t.label}
+            severity={t.tone && t.num > 0 ? t.tone : undefined} onClick={t.onClick} title={t.title} />
         ))}
-      </div>
+      </StatTiles>
 
       {trend.length > 1 ? (
         <>
@@ -370,34 +371,29 @@ export function HealthPage() {
       </div>
 
       <div ref={listTop} className="health-filters">
-        <input type="search" placeholder="Filter findings" aria-label="Filter findings" value={filters.text ?? ""} onChange={(e) => set({ text: e.target.value })} />
-        <select aria-label="Status" value={filters.status ?? ""} onChange={(e) => set({ status: e.target.value as Filters["status"] })}>
-          <option value="">Any status</option><option value="critical">Critical</option><option value="warning">Warning</option>
-        </select>
-        <select aria-label="Area" value={filters.section ?? ""} onChange={(e) => set({ section: e.target.value })}>
-          <option value="">Every area</option>
-          {SECTIONS.filter((s) => all.some((x) => x.section === s.id)).map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
-        </select>
-        {bundle.instances.length > 1 && (
-          <select aria-label="Stack" value={filters.instance ?? ""} onChange={(e) => set({ instance: e.target.value })}>
-            <option value="">Every stack</option>
-            {bundle.instances.map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
-          </select>
-        )}
-        <select aria-label="Owner" value={filters.owner ?? ""} onChange={(e) => set({ owner: e.target.value })}>
-          <option value="">Any owner</option>
-          {owners.map((o) => <option key={o} value={o}>{o}</option>)}
-          {all.some((x) => !ownerOf(x.entity)) && <option value={NONE}>No owner</option>}
-        </select>
-        <select aria-label="App" value={filters.app ?? ""} onChange={(e) => set({ app: e.target.value })}>
-          <option value="">Any app</option>
-          {apps.map((a) => <option key={a} value={a}>{a}</option>)}
-          {all.some((x) => !x.entity.app) && <option value={NONE}>No app</option>}
-        </select>
-        {compare && <label className="sort"><input type="checkbox" checked={!!filters.onlyNew} onChange={(e) => set({ onlyNew: e.target.checked })} /> New only</label>}
-        <label className="sort"><input type="checkbox" checked={!!filters.showHandled} onChange={(e) => set({ showHandled: e.target.checked })} /> Show acknowledged</label>
-        {filters.check && <span className="chip">{checkTitle(filters.check)} <button type="button" className="link-btn" aria-label="Clear check filter" onClick={() => set({ check: undefined })}>×</button></span>}
-        {active && <button type="button" className="link-btn small" onClick={() => setFilters({ showHandled: filters.showHandled })}>Clear filters</button>}
+        <FilterBar
+          label="Filter findings"
+          chips={filters.check ? [{ key: "check", label: "Check", value: checkTitle(filters.check), onRemove: () => set({ check: undefined }) }] : []}
+          onClearAll={active ? () => setFilters({ showHandled: filters.showHandled }) : undefined}
+          fields={[
+            { kind: "search", key: "q", label: "Contains", value: filters.text ?? "", placeholder: "text, object or owner", onChange: (v) => set({ text: v }) },
+            { kind: "select", key: "status", label: "Status", value: filters.status ?? "", options: [["critical", "Critical"], ["warning", "Warning"]], allLabel: "Any status", onChange: (v) => set({ status: v as Filters["status"] }) },
+            { kind: "select", key: "area", label: "Area", value: filters.section ?? "", allLabel: "Every area",
+              options: SECTIONS.filter((x) => all.some((i) => i.section === x.id)).map((x): [string, string] => [x.id, x.title]), onChange: (v) => set({ section: v }) },
+            ...(bundle.instances.length > 1
+              ? [{ kind: "select" as const, key: "instance", label: "Stack", value: filters.instance ?? "", allLabel: "Every stack",
+                  options: bundle.instances.map((i): [string, string] => [i.id, i.name ?? i.id]), onChange: (v: string) => set({ instance: v }) }]
+              : []),
+            { kind: "select", key: "owner", label: "Owner", value: filters.owner ?? "", allLabel: "Any owner",
+              options: [...owners.map((o): [string, string] => [o, o]), ...(all.some((x) => !ownerOf(x.entity)) ? [[NONE, "No owner"] as [string, string]] : [])], onChange: (v) => set({ owner: v }) },
+            { kind: "select", key: "app", label: "App", value: filters.app ?? "", allLabel: "Any app",
+              options: [...apps.map((x): [string, string] => [x, x]), ...(all.some((x) => !x.entity.app) ? [[NONE, "No app"] as [string, string]] : [])], onChange: (v) => set({ app: v }) },
+          ]}
+          extra={<>
+            {compare && <label className="sort fb-check"><input type="checkbox" checked={!!filters.onlyNew} onChange={(e) => set({ onlyNew: e.target.checked })} /> New only</label>}
+            <label className="sort fb-check"><input type="checkbox" checked={!!filters.showHandled} onChange={(e) => set({ showHandled: e.target.checked })} /> Show acknowledged</label>
+          </>}
+        />
       </div>
 
       <div className="results-bar">

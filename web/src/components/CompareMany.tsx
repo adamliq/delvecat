@@ -5,6 +5,7 @@ import { fieldName } from "../lib/fieldLineage";
 import { entityPath } from "../lib/routes";
 import { dataModelFields, fieldType, schemaFields } from "../lib/schema";
 import { DataTable } from "./DataTable";
+import { StatTile, StatTiles } from "./StatTile";
 
 export const MAX_SCHEMAS = 6;
 
@@ -51,23 +52,21 @@ export function CompareMany({ catalog, ids, onRemove }: { catalog: Catalog; ids:
   const named = (c: Column) => (twin(c) ? `${plain(c)} (${stackOf(c)})` : plain(c));
   return (
     <div className="stack">
-      <div className="tiles">
-        <div className="tile static"><span className="tile-num">{names.length}</span><span className="tile-label">field names in all</span></div>
-        <div className="tile static"><span className="tile-num">{common}</span><span className="tile-label">in every one</span></div>
-        <div className="tile static"><span className="tile-num">{rows.filter((r) => r.differs).length}</span><span className="tile-label">typed differently</span></div>
+      <StatTiles label="Comparison at a glance">
+        <StatTile value={names.length.toLocaleString()} label="field names in all" />
+        <StatTile value={common.toLocaleString()} label="in every one" />
+        <StatTile value={rows.filter((r) => r.differs).length.toLocaleString()} label="typed differently" severity={rows.some((r) => r.differs) ? "warning" : undefined} />
         {models.map((m) => {
           const need = [...m.fields.keys()];
           return sts.map((s) => {
             const have = need.filter((n) => s.fields.has(n)).length;
             return (
-              <div key={`${m.entity.id}|${s.entity.id}`} className="tile static">
-                <span className="tile-num">{need.length ? Math.round((100 * have) / need.length) : 0}%</span>
-                <span className="tile-label">of {named(m)} fields in {named(s)} ({have} of {need.length})</span>
-              </div>
+              <StatTile key={`${m.entity.id}|${s.entity.id}`} value={`${need.length ? Math.round((100 * have) / need.length) : 0}%`}
+                label={<>of {named(m)} fields in {named(s)}</>} note={`${have} of ${need.length}`} />
             );
           });
         })}
-      </div>
+      </StatTiles>
       <DataTable
         rows={rows}
         rowKey={(r) => r.name}

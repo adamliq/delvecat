@@ -716,22 +716,28 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
           </div>
         </details>
         {stacks.length > 1 && (
-          <select aria-label="Stack" value={stack} onChange={(e) => setStack(e.target.value)}>
-            <option value="">Every stack</option>
-            {stacks.map((x) => <option key={x} value={x}>{catalog.bundle.instances.find((i) => i.id === x)?.name ?? x}</option>)}
-          </select>
+          <label className={`fb-field bloom-sel${stack ? " on" : ""}`}><span className="fb-label">Stack</span>
+            <select value={stack} onChange={(e) => setStack(e.target.value)}>
+              <option value="">Every stack</option>
+              {stacks.map((x) => <option key={x} value={x}>{catalog.bundle.instances.find((i) => i.id === x)?.name ?? x}</option>)}
+            </select>
+          </label>
         )}
         {apps.length > 1 && (
-          <select aria-label="App" value={app} onChange={(e) => setApp(e.target.value)}>
-            <option value="">Any app</option>
-            {apps.map((x) => <option key={x} value={x}>{x}</option>)}
-          </select>
+          <label className={`fb-field bloom-sel${app ? " on" : ""}`}><span className="fb-label">App</span>
+            <select value={app} onChange={(e) => setApp(e.target.value)}>
+              <option value="">Any app</option>
+              {apps.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
+          </label>
         )}
         {model.sizeFilter && (
-          <select aria-label={model.sizeFilter.label} value={minDaily} onChange={(e) => setMinDaily(Number(e.target.value))}>
-            <option value={0}>{model.sizeFilter.any}</option>
-            {model.sizeFilter.values.map((v) => <option key={v} value={v}>{model.sizeFilter!.option(new Intl.NumberFormat(undefined, { notation: "compact" }).format(v))}</option>)}
-          </select>
+          <label className={`fb-field bloom-sel${minDaily ? " on" : ""}`}><span className="fb-label">{model.sizeFilter.label}</span>
+            <select value={minDaily} onChange={(e) => setMinDaily(Number(e.target.value))}>
+              <option value={0}>{model.sizeFilter.any}</option>
+              {model.sizeFilter.values.map((v) => <option key={v} value={v}>{model.sizeFilter!.option(new Intl.NumberFormat(undefined, { notation: "compact" }).format(v))}</option>)}
+            </select>
+          </label>
         )}
         {model.sameMachine && <label className="sort"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} /> Group machines</label>}
         <label className="sort"><input type="checkbox" checked={problems} onChange={(e) => setProblems(e.target.checked)} /> Only with health problems</label>

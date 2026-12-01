@@ -1,16 +1,17 @@
-import { Link } from "react-router-dom";
+import { StatTile, StatTiles } from "./StatTile";
 import type { Rollup } from "../lib/domains";
 
 /** Health, sensitivity and cleanup counts for a domain or data product. */
 export function RollupTiles({ r, browse }: { r: Rollup; browse?: string }) {
   return (
-    <div className="tiles">
-      <div className="tile static"><span className="tile-num">{r.total}</span><span className="tile-label">assets{browse && <> · <Link to={browse}>browse</Link></>}</span></div>
-      <div className="tile static"><span className="tile-num">{r.critical + r.warning}</span><span className="tile-label">with health findings{r.critical ? ` (${r.critical} critical)` : ""}</span></div>
-      <div className="tile static"><span className="tile-num">{r.atRisk}</span><span className="tile-label">at risk from upstream problems</span></div>
-      <div className="tile static"><span className="tile-num">{r.sensitive}</span><span className="tile-label">hold sensitive data</span></div>
-      <div className="tile static"><span className="tile-num">{r.undocumented}</span><span className="tile-label">without a description</span></div>
-      <div className="tile static"><span className="tile-num">{r.unused}</span><span className="tile-label">unused</span></div>
-    </div>
+    <StatTiles label="Assets">
+      <StatTile value={r.total.toLocaleString()} label="assets" to={browse} note={browse ? "browse them" : undefined} />
+      <StatTile value={(r.critical + r.warning).toLocaleString()} label="with health findings" note={r.critical ? `${r.critical} critical` : undefined}
+        severity={r.critical ? "critical" : r.warning ? "warning" : undefined} />
+      <StatTile value={r.atRisk.toLocaleString()} label="at risk from upstream problems" severity={r.atRisk ? "warning" : undefined} />
+      <StatTile value={r.sensitive.toLocaleString()} label="hold sensitive data" />
+      <StatTile value={r.undocumented.toLocaleString()} label="without a description" />
+      <StatTile value={r.unused.toLocaleString()} label="unused" />
+    </StatTiles>
   );
 }

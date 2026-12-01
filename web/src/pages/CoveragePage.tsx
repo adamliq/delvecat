@@ -10,6 +10,7 @@ import { entityPath } from "../lib/routes";
 import { howToFix } from "../lib/coverageAdvice";
 import { Meter } from "../components/Meter";
 import { useHistoryParams } from "../lib/urlState";
+import { StatTile, StatTiles } from "../components/StatTile";
 
 /** One row per tactic: how many techniques have a working detection, a broken one, or none,
  * and which techniques are covered. Compact: the full matrix is one choice away. */
@@ -117,16 +118,13 @@ export function CoveragePage() {
         </p>
       </div>
 
-      <div className="tiles">
-        <div className="tile static"><span className="tile-num">{cov.detections.length}</span><span className="tile-label">detections</span></div>
-        <div className="tile static"><span className="tile-num">{ready.length}</span><span className="tile-label">can fire</span></div>
-        <div className="tile static"><span className="tile-num">{blocked.length}</span><span className="tile-label">cannot fire</span></div>
-        <div className="tile static">
-          <span className="tile-num">{cov.topLevelCovered}<span className="tile-den"> / {cov.topLevelTotal}</span></span>
-          <span className="tile-label">techniques covered</span>
-        </div>
-        <div className="tile static"><span className="tile-num">{emptyTactics.length}<span className="tile-den"> / {cov.columns.length}</span></span><span className="tile-label">tactics with no working detection</span></div>
-      </div>
+      <StatTiles label="Coverage at a glance">
+        <StatTile value={cov.detections.length.toLocaleString()} label="detections" />
+        <StatTile value={ready.length.toLocaleString()} label="can fire" />
+        <StatTile value={blocked.length.toLocaleString()} label="cannot fire" severity={blocked.length ? "warning" : undefined} />
+        <StatTile value={cov.topLevelCovered.toLocaleString()} of={cov.topLevelTotal.toLocaleString()} label="techniques covered" />
+        <StatTile value={emptyTactics.length.toLocaleString()} of={cov.columns.length.toLocaleString()} label="tactics with no working detection" severity={emptyTactics.length ? "warning" : undefined} />
+      </StatTiles>
 
       {blocked.length > 0 && (
         <section>

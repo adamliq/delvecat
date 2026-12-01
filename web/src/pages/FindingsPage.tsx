@@ -10,6 +10,8 @@ import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { typeGroup, typeLabel } from "../lib/labels";
 import { StatusLabel } from "./HealthPage";
 import { useHistoryParams } from "../lib/urlState";
+import { StatTile, StatTiles } from "../components/StatTile";
+import { FilterBar } from "../components/FilterBar";
 
 const entityPath = (id: string) => `/entity/${encodeURIComponent(id)}`;
 
@@ -101,6 +103,7 @@ export function FindingsPage() {
     ...(catalog.bundle.instances.length > 1 ? [{ label: "Instance", value: (x: Item) => instanceName(x.entity.instance) }] : []),
   ];
 
+  const objectCount = new Set(all.map((x) => x.entity.id)).size;
   return (
     <div className="stack">
       <div>
@@ -115,56 +118,37 @@ export function FindingsPage() {
           {canWrite ? "." : " groups them by area, owner and app."}
         </p>
       </div>
-      <div className="tiles">
-        <button type="button" className={`tile${f.status === "critical" ? " active" : ""}`} onClick={() => set("status", f.status === "critical" ? "" : "critical")}>
-          <span className="tile-num">{critical}</span><span className="tile-label">critical finding{critical === 1 ? "" : "s"}</span>
-        </button>
-        <button type="button" className={`tile${f.status === "warning" ? " active" : ""}`} onClick={() => set("status", f.status === "warning" ? "" : "warning")}>
-          <span className="tile-num">{all.length - critical}</span><span className="tile-label">warning{all.length - critical === 1 ? "" : "s"}</span>
-        </button>
-        <div className="tile static" title="Findings shown on this page, and the objects they are on"><span className="tile-num">{all.length.toLocaleString()}</span><span className="tile-label">finding{all.length === 1 ? "" : "s"} on {new Set(all.map((x) => x.entity.id)).size.toLocaleString()} object{new Set(all.map((x) => x.entity.id)).size === 1 ? "" : "s"}</span></div>
+      <StatTiles label="Findings at a glance">
+        <StatTile value={critical.toLocaleString()} label={`critical finding${critical === 1 ? "" : "s"}`} severity={critical ? "critical" : undefined}
+          active={f.status === "critical"} onClick={() => set("status", f.status === "critical" ? "" : "critical")} title="Show only these (again to show all)" />
+        <StatTile value={(all.length - critical).toLocaleString()} label={`warning${all.length - critical === 1 ? "" : "s"}`} severity={all.length - critical ? "warning" : undefined}
+          active={f.status === "warning"} onClick={() => set("status", f.status === "warning" ? "" : "warning")} title="Show only these (again to show all)" />
+        <StatTile value={all.length.toLocaleString()} label={`finding${all.length === 1 ? "" : "s"}`} note={`on ${objectCount.toLocaleString()} object${objectCount === 1 ? "" : "s"}`} title="Findings shown on this page, and the objects they are on" />
         {hasPrevious(catalog.bundle) && (
-          <button type="button" className={`tile${params.get("new") === "1" ? " active" : ""}`} onClick={() => set("new", params.get("new") === "1" ? "" : "1")}>
-            <span className="tile-num">{all.filter((x) => x.isNew).length}</span><span className="tile-label">new since the last build</span>
-          </button>
+          <StatTile value={all.filter((x) => x.isNew).length.toLocaleString()} label="new since the last build" active={params.get("new") === "1"} onClick={() => set("new", params.get("new") === "1" ? "" : "1")} />
         )}
         {handled > 0 && (
-          <button type="button" className={`tile${showHandled ? " active" : ""}`} onClick={() => set("acked", showHandled ? "" : "1")} title="Accepted or snoozed">
-            <span className="tile-num">{handled}</span><span className="tile-label">acknowledged {showHandled ? "(shown)" : "(hidden)"}</span>
-          </button>
+          <StatTile value={handled.toLocaleString()} label="acknowledged" note={showHandled ? "shown" : "hidden"} active={showHandled} onClick={() => set("acked", showHandled ? "" : "1")} title="Accepted or snoozed" />
         )}
-      </div>
-      <div className="lineage-controls findings-filters">
-        <label className="sort">Finding
-          <select value={f.check} onChange={(e) => set("check", e.target.value)}>
-            <option value="">All</option>
-            {checks.map((c) => <option key={c} value={c}>{checkTitle(c)}</option>)}
-          </select>
-        </label>
-        <label className="sort">Area
-          <select value={f.area} onChange={(e) => set("area", e.target.value)}>
-            <option value="">All</option>
-            {areas.map((a) => <option key={a} value={a}>{a}</option>)}
-          </select>
-        </label>
-        <label className="sort">App
-          <select value={f.app} onChange={(e) => set("app", e.target.value)}>
-            <option value="">All</option>
-            {apps.map((a) => <option key={a} value={a}>{a}</option>)}
-          </select>
-        </label>
-        {catalog.bundle.instances.length > 1 && (
-          <label className="sort">Stack
-            <select value={f.instance} onChange={(e) => set("instance", e.target.value)}>
-              <option value="">All</option>
-              {catalog.bundle.instances.map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
-            </select>
-          </label>
-        )}
-        <label className="sort">Contains
-          <input type="search" value={f.text} placeholder="text, object or owner" onChange={(e) => set("q", e.target.value)} />
-        </label>
-      </div>
+      </StatTiles>
+      <FilterBar
+        label="Filter findings"
+        count={{ shown: shown.length, total: all.length, noun: "finding", nouns: "findings" }}
+        chips={[
+          ...(f.status ? [{ key: "status", label: "Status", value: f.status === "critical" ? "Critical" : "Warning", onRemove: () => set("status", "") }] : []),
+          ...(params.get("new") === "1" ? [{ key: "new", label: "Only", value: "new since the last build", onRemove: () => set("new", "") }] : []),
+        ]}
+        onClearAll={() => setParams((p) => { const n = new URLSearchParams(p); for (const k of ["status", "check", "area", "app", "instance", "q", "new"]) n.delete(k); return n; })}
+        fields={[
+          { kind: "search", key: "q", label: "Contains", value: f.text, placeholder: "text, object or owner", onChange: (v) => set("q", v) },
+          { kind: "select", key: "check", label: "Finding", value: f.check, options: checks.map((c) => [c, checkTitle(c)]), allLabel: "All findings", onChange: (v) => set("check", v) },
+          { kind: "select", key: "area", label: "Area", value: f.area, options: areas.map((x) => [x, x]), allLabel: "All areas", onChange: (v) => set("area", v) },
+          { kind: "select", key: "app", label: "App", value: f.app, options: apps.map((x) => [x, x]), allLabel: "All apps", onChange: (v) => set("app", v) },
+          ...(catalog.bundle.instances.length > 1
+            ? [{ kind: "select" as const, key: "instance", label: "Stack", value: f.instance, options: catalog.bundle.instances.map((i): [string, string] => [i.id, i.name ?? i.id]), allLabel: "All stacks", onChange: (v: string) => set("instance", v) }]
+            : []),
+        ]}
+      />
       <DataTable
         rows={shown}
         columns={columns}

@@ -126,6 +126,27 @@ function hostileCatalog() {
   check(/was ignored/.test(await page.locator("main").innerText()), "bundle: another site's catalog is refused, with a notice");
   errors = [];
 
+  // 3c. Tiles and the filter bar (R-41, R-43): a tile filters, a chip removes it, back restores it.
+  await go("/findings");
+  const tiles = page.locator(".tiles .stat-action");
+  check((await tiles.count()) >= 2 && (await page.locator(".tiles .static").count()) >= 1, "tiles: ones that lead somewhere are marked, plain figures are not");
+  await page.locator('.tiles button:has-text("warning")').first().click();
+  await page.waitForTimeout(500);
+  check(/status=warning/.test(page.url()) && (await page.locator('.fb-chip:has-text("Status")').count()) === 1, "filter bar: a tile's filter shows as a chip");
+  await page.locator('.filter-bar label:has-text("Area") select').selectOption({ index: 1 });
+  await page.waitForTimeout(400);
+  check((await page.locator(".fb-chip").count()) === 2 && /of \d+ findings/.test(await page.locator(".fb-count").innerText()), "filter bar: each filter is a chip, with how many are shown");
+  await page.locator('.fb-chip:has-text("Status") button').click();
+  await page.waitForTimeout(400);
+  check(!/status=/.test(page.url()) && (await page.locator(".fb-chip").count()) === 1, "filter bar: removing a chip removes its filter");
+  await page.goBack();
+  await page.waitForTimeout(600);
+  check(/status=warning/.test(page.url()), "filter bar: back brings the removed filter back");
+  await page.locator(".fb-clear").click();
+  await page.waitForTimeout(400);
+  check((await page.locator(".fb-chip").count()) === 0, "filter bar: Clear all clears every filter");
+  clean("tiles and filter bar");
+
   // 4. SQL console.
   await go("/sql?q=" + encodeURIComponent("SELECT type, count(*) AS n FROM entities GROUP BY type ORDER BY n DESC"));
   await page.waitForFunction(() => /\d+ rows?/.test(document.querySelector("main")?.innerText ?? ""), null, { timeout: 60000 });

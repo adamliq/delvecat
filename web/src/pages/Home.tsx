@@ -7,6 +7,7 @@ import { PropValue } from "../components/PropValue";
 import { effectiveDescription } from "../lib/annotate";
 import { detectionStatus, isDetection } from "../lib/coverage";
 import { useCountedInSlices } from "../lib/useAfterPaint";
+import { StatTile, StatTiles } from "../components/StatTile";
 import { flowLater } from "../lib/lineage";
 import { daysAgo } from "../lib/healthView";
 import { useRiskMap } from "../lib/risk";
@@ -34,16 +35,6 @@ function agoText(iso: string): string {
   return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
 }
 
-/** A tiny trend line over builds (no axes: the tile's number is the latest value). */
-function MiniTrend({ values, label }: { values: number[]; label: string }) {
-  const w = 96, h = 22, max = Math.max(1, ...values), step = (w - 4) / (values.length - 1);
-  const pts = values.map((v, i) => `${2 + i * step},${h - 2 - (v / max) * (h - 4)}`).join(" ");
-  return (
-    <svg className="mini-trend" width={w} height={h} role="img" aria-label={`${label}: ${values.join(", ")}`}>
-      <polyline points={pts} />
-    </svg>
-  );
-}
 
 function ChangeList({ ids, label }: { ids: string[]; label: string }) {
   const { catalog } = useCatalog();
@@ -115,17 +106,17 @@ export function Home() {
     ["are classified", classified, "/governance"],
   ];
   const history = bundle.healthHistory ?? [];
-  const glance: { num: string; label: string; to: string; title?: string; tone?: "critical" | "warning"; trend?: number[] }[] = [
+  const glance: { num: string | undefined; of?: string; label: string; to: string; title?: string; tone?: "critical" | "warning"; trend?: number[]; note?: string }[] = [
     ...(healthReport ? [
       { num: `${critical} / ${unhealthy.length - critical}`, label: "objects critical / with warnings", to: "/health", tone: critical ? "critical" as const : unhealthy.length ? "warning" as const : undefined,
-        trend: history.map((h) => h.critical + h.warning), title: "Open the health report" },
-      { num: unusedCustom.toLocaleString(), label: "unused objects in custom apps", to: "/health", title: "Cleanup report on the Health page", trend: history.some((h) => h.unused !== undefined) ? history.map((h) => h.unused ?? 0) : undefined },
+        trend: history.map((h) => h.critical + h.warning), note: history.length > 1 ? `last ${history.length} builds` : undefined, title: "Open the health report" },
+      { num: unusedCustom.toLocaleString(), label: "unused objects in custom apps", to: "/health", title: "Cleanup report on the Health page", note: "cleanup report", trend: history.some((h) => h.unused !== undefined) ? history.map((h) => h.unused ?? 0) : undefined },
     ] : []),
     ...(atRisk === undefined
-      ? [{ num: "…", label: "at risk from upstream problems (working it out)", to: searchPath({ risk: ["critical", "warning"] }) }]
+      ? [{ num: undefined, label: "at risk from upstream problems", note: "working it out", to: searchPath({ risk: ["critical", "warning"] }) }]
       : atRisk ? [{ num: atRisk.toLocaleString(), label: "at risk from upstream problems", to: searchPath({ risk: ["critical", "warning"] }), tone: "warning" as const }] : []),
-    ...(!detections ? [{ num: "…", label: "detections that can fire (working it out)", to: "/coverage" }]
-      : detections.n ? [{ num: `${detections.firing} / ${detections.n}`, label: "detections can fire", to: "/coverage", tone: detections.firing < detections.n ? "warning" as const : undefined, title: "ATT&CK and CIM coverage" }] : []),
+    ...(!detections ? [{ num: undefined, label: "detections can fire", note: "working it out", to: "/coverage" }]
+      : detections.n ? [{ num: detections.firing.toLocaleString(), of: detections.n.toLocaleString(), label: "detections can fire", note: "ATT&CK and CIM coverage", to: "/coverage", tone: detections.firing < detections.n ? "warning" as const : undefined, title: "ATT&CK and CIM coverage" }] : []),
     ...(gov && gov.sensitiveStores > 0 ? [{ num: gov.sensitiveStores.toLocaleString(), label: `sensitive data stores${gov.exposedToEveryone ? `, ${gov.exposedToEveryone} readable by every role` : ""}`, to: "/governance", tone: gov.exposedToEveryone ? "warning" as const : undefined }] : []),
     ...(broken ? [{ num: broken.toLocaleString(), label: "objects with broken references", to: searchPath({ issue: "broken reference" }), tone: "warning" as const, title: "Macros, lookups, indexes or saved searches that are missing or not shared" }] : []),
     ...(noIndex ? [{ num: noIndex.toLocaleString(), label: "searches without an index", to: searchPath({ issue: "no index specified" }), title: "Results depend on the user's default indexes" }] : []),
@@ -201,15 +192,11 @@ export function Home() {
 
       <section>
         <h2>At a glance</h2>
-        <div className="tiles glance">
+        <StatTiles className="glance" label="At a glance">
           {glance.map((t) => (
-            <Link key={t.label} to={t.to} className={`tile${t.tone ? ` tile-${t.tone}` : ""}`} title={t.title}>
-              <span className="tile-num">{t.num}</span>
-              <span className="tile-label">{t.label}</span>
-              {t.trend && t.trend.length > 1 && <MiniTrend values={t.trend} label={`${t.label} over the last ${t.trend.length} builds`} />}
-            </Link>
+            <StatTile key={t.label} value={t.num} of={t.of} label={t.label} note={t.note} trend={t.trend} severity={t.tone} severityWord to={t.to} title={t.title} />
           ))}
-        </div>
+        </StatTiles>
       </section>
 
       {recent.length > 0 && (
@@ -230,14 +217,11 @@ export function Home() {
 
       <section>
         <h2>Documentation</h2>
-        <div className="tiles">
+        <StatTiles label="Documentation">
           {coverage.map(([label, n, to]) => (
-            <Link key={label} to={to} className="tile" title="Show the objects that lack it">
-              <span className="tile-num">{Math.round((n / total) * 100)}%</span>
-              <span className="tile-label">{label} ({n.toLocaleString()})</span>
-            </Link>
+            <StatTile key={label} value={`${Math.round((n / total) * 100)}%`} label={label} note={`${n.toLocaleString()} of ${total.toLocaleString()} objects`} to={to} title="Show the objects that lack it" />
           ))}
-        </div>
+        </StatTiles>
         <p className="small">
           <Link to={searchPath({ documented: "no" })}>Find objects without a description</Link> ·{" "}
           <Link to="/glossary">Glossary ({(bundle.glossary ?? []).length} terms)</Link>
@@ -249,14 +233,11 @@ export function Home() {
         {typeGroups.map(([group, types]) => (
           <div key={group} className="type-group">
             <h3>{group} <span className="muted small">{types.reduce((n, [, c]) => n + c, 0).toLocaleString()}</span></h3>
-            <div className="tiles tiles-compact">
+            <StatTiles compact>
               {types.map(([type, n]) => (
-                <Link key={type} to={searchPath({ type })} className="tile">
-                  <span className="tile-num">{n.toLocaleString()}</span>
-                  <span className="tile-label">{pluralTypeLabel(type as EntityType)}</span>
-                </Link>
+                <StatTile key={type} value={n.toLocaleString()} label={pluralTypeLabel(type as EntityType)} to={searchPath({ type })} />
               ))}
-            </div>
+            </StatTiles>
           </div>
         ))}
       </section>

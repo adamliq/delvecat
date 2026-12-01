@@ -9,6 +9,7 @@ import {
 import { entityPath } from "../lib/routes";
 import { Sparkline } from "./Sparkline";
 import { CapBars, StackedTrend } from "./SizeCharts";
+import { StatTile, StatTiles } from "./StatTile";
 
 const HEAD = 18; // the header strip of a tile holding smaller tiles
 
@@ -126,7 +127,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
 
   return (
     <div className="size-view" ref={view}>
-      <div className="size-stats" role="list" aria-label="Totals">
+      <StatTiles className="size-stats" label="Totals">
         <Stat label="On disk" value={mbText(sum.diskMB)} note={`${sum.indexes.toLocaleString()} ${sum.indexes === 1 ? "index" : "indexes"}`} />
         <Stat label="Licence a day" value={sum.licenceMBPerDay ? mbText(sum.licenceMBPerDay) : "not counted"} />
         <Stat label="Events a day" value={compact.format(sum.perDay)} note="average of the last 7 days" />
@@ -134,7 +135,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
           action={sum.nearlyFull.length ? () => { setColourBy("cap"); goTo(sum.nearlyFull[0].id); } : undefined} />
         <Stat label="Held, nobody reads" value={mbText(sum.unreadMB)} note={`${sum.unread.length.toLocaleString()} ${sum.unread.length === 1 ? "index" : "indexes"}`} warn={sum.unreadMB > 0}
           action={sum.unread.length ? () => setColourBy("read") : undefined} />
-      </div>
+      </StatTiles>
 
       <div className="topo-toolbar size-toolbar">
         <div className="seg" role="group" aria-label="Size by">
@@ -318,12 +319,7 @@ function Tip({ bind, W, H, measure, total }: { bind: { current: (h: Hover | unde
 }
 
 function Stat({ label, value, note, warn, action }: { label: string; value: string; note?: string; warn?: boolean; action?: () => void }) {
-  const body = (<><span className="size-stat-label">{label}</span><span className="size-stat-value">{value}</span>{note && <span className="size-stat-note">{note}</span>}</>);
-  return (
-    <div role="listitem" className={`size-stat ${warn ? "warn" : ""}`}>
-      {action ? <button type="button" className="size-stat-btn" onClick={action}>{body}</button> : body}
-    </div>
-  );
+  return <StatTile value={value} label={label} note={note} severity={warn ? "warning" : undefined} onClick={action} />;
 }
 
 /** Above this share of the whole, one part leaves the map with little else to show. */

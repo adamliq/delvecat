@@ -7,6 +7,7 @@ import { compareSchemas, dataModelFields, fieldType, nullRate, schemaObjects, ty
 import { CompareMany, MAX_SCHEMAS } from "../components/CompareMany";
 import { typeLabel } from "../lib/labels";
 import { useHistoryParams } from "../lib/urlState";
+import { StatTile, StatTiles } from "../components/StatTile";
 
 const STATUS: Record<CompareStatus, { label: string; icon: string }> = {
   onlyA: { label: "Only in A", icon: "A" },
@@ -114,12 +115,12 @@ export function ComparePage() {
         <button type="button" className="btn btn-small" onClick={() => { const next = new URLSearchParams(params); next.set("a", b.id); next.set("b", a.id); setParams(next); }}>Swap</button>
         <label><span className="cmp-key cmp-b">B</span> {select("b", b)}</label>
       </div>
-      <div className="tiles">
-        <div className="tile static"><span className="tile-num">{sharedPct}%</span><span className="tile-label">of field names are shared</span></div>
-        <div className="tile static"><span className="tile-num">{counts.same}</span><span className="tile-label">shared, same type</span></div>
-        <div className="tile static"><span className="tile-num">{counts.differs}</span><span className="tile-label">shared, type differs</span></div>
-        <div className="tile static"><span className="tile-num">{counts.onlyA} / {counts.onlyB}</span><span className="tile-label">only in A / only in B</span></div>
-      </div>
+      <StatTiles label="Comparison at a glance">
+        <StatTile value={`${sharedPct}%`} label="of field names are shared" />
+        <StatTile value={counts.same.toLocaleString()} label="shared, same type" />
+        <StatTile value={counts.differs.toLocaleString()} label="shared, type differs" severity={counts.differs ? "warning" : undefined} />
+        <StatTile value={`${counts.onlyA} · ${counts.onlyB}`} label="only in A · only in B" />
+      </StatTiles>
 
       <figure className="segbar-figure">
         <div className="segbar" role="img" aria-label={ORDER.map((s) => `${STATUS[s].label}: ${counts[s]}`).join(", ")}>

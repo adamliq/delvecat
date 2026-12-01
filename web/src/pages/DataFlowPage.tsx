@@ -16,6 +16,7 @@ import { FLOW_MODEL } from "../lib/flowGraph";
 import { forwarding } from "../lib/forwarding";
 import { ResponsiveDiagram } from "../components/ResponsiveDiagram";
 import { useHistoryParams } from "../lib/urlState";
+import { FilterBar } from "../components/FilterBar";
 
 const VIEWS: [string, string][] = [
   ["indexes", "Indexes"],
@@ -192,12 +193,20 @@ function IndexTable({ model, onlyProblems, setOnlyProblems, open }: { model: Dat
     (!q || i.index.name.toLowerCase().includes(q.toLowerCase()) || i.sourcetypes.some((s) => s.st.name.toLowerCase().includes(q.toLowerCase()))));
   return (
     <div>
-      <div className="topo-toolbar">
-        <input type="search" placeholder="Filter indexes or sourcetypes" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter indexes or sourcetypes" />
-        <label><input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Only problems</label>
-        <label><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Internal indexes</label>
-        <span className="muted small">{plural(rows.length, "index", "indexes")}</span>
-      </div>
+      <FilterBar
+        label="Filter indexes"
+        count={{ shown: rows.length, total: model.indexes.filter((i) => internal || !i.internal).length, noun: "index", nouns: "indexes" }}
+        chips={[
+          ...(onlyProblems ? [{ key: "problems", label: "Only", value: "with problems", onRemove: () => setOnlyProblems(false) }] : []),
+          ...(internal ? [{ key: "internal", label: "Including", value: "internal indexes", onRemove: () => setInternal(false) }] : []),
+        ]}
+        onClearAll={() => { setQ(""); setOnlyProblems(false); setInternal(false); }}
+        fields={[{ kind: "search", key: "q", label: "Index or sourcetype", value: q, placeholder: "name contains…", onChange: setQ }]}
+        extra={<>
+          <label className="sort fb-check"><input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Only problems</label>
+          <label className="sort fb-check"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Internal indexes</label>
+        </>}
+      />
       <div className="table-wrap topo-matrix-wrap">
         <table className="mini-table dataflow-table">
           <thead><tr><th>Index</th><th>Events a day</th><th>Sourcetypes</th><th className="num">Hosts</th><th>Collected by</th><th>Read by</th><th>Retention</th></tr></thead>

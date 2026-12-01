@@ -9,6 +9,7 @@ import { typeLabel } from "../lib/labels";
 import { owners } from "../lib/annotate";
 import { entityPath } from "../lib/routes";
 import { useHistoryParams } from "../lib/urlState";
+import { StatTile, StatTiles } from "../components/StatTile";
 
 const STORE_ORDER = ["index", "lookup", "kvCollection", "externalTable", "dataModel", "sourcetype"];
 
@@ -158,18 +159,14 @@ export function GovernancePage() {
             <button type="button" className="link-btn" onClick={() => setFilter("")}>Show any sensitive data</button>
           </p>
         )}
-        <div className="tiles">
-          <div className="tile static"><span className="tile-num">{matching.length}</span><span className="tile-label">sensitive data stores</span></div>
-          <div className="tile static"><span className="tile-num">{roles.length}</span><span className="tile-label">roles can reach them</span></div>
-          <div className="tile static"><span className="tile-num">{users.length}</span><span className="tile-label">users can reach them</span></div>
-          {groups.length > 0 && (
-            <div className="tile static"><span className="tile-num">{groups.length}</span><span className="tile-label">identity groups (SAML, LDAP) can reach them</span></div>
-          )}
-          <div className="tile static"><span className="tile-num">{everyone.length}</span><span className="tile-label">readable by every role</span></div>
-          {masked.length > 0 && (
-            <div className="tile static"><span className="tile-num">{masked.length}</span><span className="tile-label">masked by field filters</span></div>
-          )}
-        </div>
+        <StatTiles label="Access to sensitive data">
+          <StatTile value={matching.length.toLocaleString()} label="sensitive data stores" />
+          <StatTile value={roles.length.toLocaleString()} label="roles can reach them" />
+          <StatTile value={users.length.toLocaleString()} label="users can reach them" />
+          {groups.length > 0 && <StatTile value={groups.length.toLocaleString()} label="identity groups (SAML, LDAP) can reach them" />}
+          <StatTile value={everyone.length.toLocaleString()} label="readable by every role" severity={everyone.length ? "warning" : undefined} />
+          {masked.length > 0 && <StatTile value={masked.length.toLocaleString()} label="masked by field filters" />}
+        </StatTiles>
       </section>
 
       {everyone.length > 0 && (

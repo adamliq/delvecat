@@ -399,7 +399,7 @@ const sections = {
       stored.length === 1 && stored[0].state === 'snoozed' && stored[0].by === 'publisher' && !!stored[0].until,
       JSON.stringify(stored[0] || {}).slice(0, 120));
     const tile = (await pub.page.locator('.tile:has-text("acknowledged")').innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
-    check('Findings: the snoozed finding is counted and hidden', /^1 acknowledged \(hidden\)/.test(tile), tile);
+    check('Findings: the snoozed finding is counted and hidden', /^1 acknowledged\s*hidden/.test(tile), tile);
     check('Findings page without script errors (publisher)', pub.errors.length === 0, pub.errors.join('; '));
     await pub.close();
     const v = await session('viewer');
@@ -459,7 +459,7 @@ const sections = {
     await sleep(300);
     check('help: page with searchable topics', (await v.page.locator('.help-section').count()) >= 10 && (await v.page.locator('.help-section:not([hidden])').count()) < 10);
     await go('#/health?status=warning', '.tile-btn');
-    check('health: filters read from the URL', (await v.page.locator('select[aria-label="Status"]').inputValue().catch(() => '')) === 'warning');
+    check('health: filters read from the URL', (await v.page.locator('.filter-bar label:has-text("Status") select').inputValue().catch(() => '')) === 'warning');
     check('viewer pages without script errors', v.errors.length === 0, v.errors.join('; '));
     await v.close();
   },
@@ -584,7 +584,7 @@ const sections = {
     await r.page.goto(app('#/health?instance=es-e2e'));
     await r.page.waitForSelector('.tile-btn', { timeout: 60000 }).catch(() => {});
     await sleep(800);
-    check('Health filters by stack', (await r.page.locator('select[aria-label="Stack"]').inputValue().catch(() => '')) === 'es-e2e');
+    check('Health filters by stack', (await r.page.locator('.filter-bar label:has-text("Stack") select').inputValue().catch(() => '')) === 'es-e2e');
     // Knowledge objects compared by fingerprint: this Splunk (10.4) and the recorded one (9.4).
     const ownId = ((await pointer()).instances || []).find((i) => i !== 'es-e2e');
     await r.page.goto(app(`#/stacks?a=${encodeURIComponent(ownId)}&b=es-e2e&show=same`));
