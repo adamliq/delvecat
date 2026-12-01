@@ -1,7 +1,7 @@
 /* Generated from schemas/catalog.schema.json by npm run gen:types. Do not edit. */
 
 /**
- * Direction conventions: app contains object; sourcetype/host/source/input feeds index; role grantsAccess index; user memberOf role; role inherits importedRole; object uses dependency (transform, lookup file, KV collection, field alias...); search (or field alias, calculated field, automatic lookup) readsField field; field extraction, alias, calculated field or automatic lookup definesField field.
+ * Direction conventions: app contains object; sourcetype/host/source/input feeds index; role grantsAccess index; user memberOf role; role inherits importedRole; object uses dependency (transform, lookup file, KV collection, field alias...); search (or field alias, calculated field, automatic lookup) readsField field; field extraction, alias, calculated field or automatic lookup definesField field; forwarder, deployment client or Stream forwarder sameMachine host (or each other): one machine by name within one stack.
  */
 export type EdgeType =
   | "reads"
@@ -17,7 +17,8 @@ export type EdgeType =
   | "memberOf"
   | "inherits"
   | "readsField"
-  | "definesField";
+  | "definesField"
+  | "sameMachine";
 export type EntityType =
   | "instance"
   | "app"

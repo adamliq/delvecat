@@ -23,6 +23,7 @@ from .health import (
 )
 from .lineage import derive, record_unresolved, runtime_lookups
 from .link import link_hosts
+from .machines import SAME_MACHINE_PROPERTIES, link_same_machine
 from .model import GLOBAL_TYPES, ExtractResult, Ref, Target
 from .resolve import Resolver
 from .risk import risk_table
@@ -49,8 +50,9 @@ _VERSION_FIELDS = (
 )
 
 
-# Measurements, and the tiers a merge links deployment servers in (``tiers``).
-_DERIVED_PROPERTIES = frozenset({"observed", *TIER_PROPERTIES})
+# Measurements, the tiers a merge links deployment servers in (``tiers``), and what
+# matching machines by name marks (``machines``).
+_DERIVED_PROPERTIES = frozenset({"observed", *TIER_PROPERTIES, *SAME_MACHINE_PROPERTIES})
 
 
 def find_schema(start: Path | None = None, name: str = "catalog.schema.json") -> Path:
@@ -308,6 +310,7 @@ def assemble(
     attribute_products(entities)
     spl_refs = derive(entities)
     result.edges.extend(link_hosts(entities))
+    result.edges.extend(link_same_machine(entities, instances))
     fill_lookup_fields(entities)
     result.edges.extend(define_fields(entities))
     all_refs = [*result.refs, *spl_refs]

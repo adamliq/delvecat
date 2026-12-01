@@ -11,6 +11,9 @@ module joins them and recomputes what crosses instances:
   across instances, by name; ``web`` on two indexer clusters is linked to both.
 - **Hosts**: deployment clients, forwarders and Stream forwarders are linked again
   to the ``host`` values seen on any instance.
+- **Same machine**: the roles of one machine (host, forwarder, deployment client,
+  Stream forwarder) are linked to each other by name within each stack
+  (``machines.link_same_machine``).
 - **Deployment tiers**: a deployment server that takes apps from another is joined to
   it, app by app (``tiers.link_deployment_tiers``).
 - Broken-reference diagnostics fixed by another instance are cleared, objects
@@ -47,6 +50,7 @@ from .governance import apply_governance
 from .health import CONSUMER_EDGES, SEVERITY, apply_health_history
 from .health import _merge_usage as merge_usage
 from .link import link_hosts
+from .machines import link_same_machine
 from .quality import apply_quality
 from .resolve import Resolver
 from .tiers import link_deployment_tiers
@@ -281,6 +285,8 @@ def merge_bundles(
             seen_ids.add(e["id"])
             entities.append(_own(e))
         for edge in b["edges"]:
+            if edge["type"] == "sameMachine":
+                continue  # matched again below, within each stack
             if _key(edge) not in edge_keys:
                 edge_keys.add(_key(edge))
                 edges.append(edge)
@@ -353,8 +359,12 @@ def merge_bundles(
         if not matches or ref.target.pattern:
             still_open += 1  # patterns stay open for further merges
 
-    # 2. machines to hosts on any instance; deployment servers in tiers
+    # 2. machines to hosts on any instance, and to each other within a stack; deployment
+    # servers in tiers
     for edge in link_hosts(entities):
+        add(edge)
+    # the roles of one machine, matched by name within each stack
+    for edge in link_same_machine(entities, instances):
         add(edge)
     tier_edges = link_deployment_tiers(entities, instances)
     for edge in tier_edges:

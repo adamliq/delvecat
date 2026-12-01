@@ -160,6 +160,22 @@ def test_deployment_and_soar_links(merged):
     assert (BRUTE, "triggers", "soar:soarLabel:brute_force") in edges(merged, frm=BRUTE)
 
 
+def test_same_machine_within_a_stack(parts, merged):
+    """A deployment server built on its own is the same stack as the search head: its
+    client is linked to the host and forwarder of that name. An imported catalog is
+    another stack."""
+    client = "acme-ds:deploymentClient:CD93342B-03EB-4531-8E8B-E9D3D89DD71F"
+    same = {(f, t) for f, ty, t in edges(merged) if ty == "sameMachine"}
+    assert (client, "acme:host:uf-linux-01") in same
+    assert ("acme:forwarder:uf-linux-01", client) in same
+    ds = load_bundle(parts["ds"])
+    ds["instances"] = [{**i, "imported": {"from": "ds.json"}} for i in ds["instances"]]
+    again = merge_bundles([("sh", load_bundle(parts["sh"])), ("ds", ds)])
+    assert not any(
+        e["type"] == "sameMachine" and client in (e["from"], e["to"]) for e in again["edges"]
+    )
+
+
 def test_merge_then_redact(parts, tmp_path, monkeypatch):
     monkeypatch.setenv("DELVECAT_REDACT_SALT", "t")
     out = tmp_path / "pub.json"

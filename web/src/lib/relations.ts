@@ -16,6 +16,7 @@ const OUTGOING: Record<EdgeType, string> = {
   inherits: "Inherits from",
   readsField: "Reads fields",
   definesField: "Defines fields",
+  sameMachine: "Same machine (by name)",
 };
 
 const INCOMING: Record<EdgeType, string> = {
@@ -33,6 +34,7 @@ const INCOMING: Record<EdgeType, string> = {
   inherits: "Inherited by",
   readsField: "Fields read by",
   definesField: "Defined by",
+  sameMachine: "Same machine (by name)",
 };
 
 export interface RelationGroup {

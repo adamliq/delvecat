@@ -86,7 +86,12 @@ describe("cypher: same machine", () => {
     schemaVersion: "0.2.0", generatedAt: "2026-12-01T00:00:00Z", generator: { name: "t", version: "0" },
     instances: [{ id: "s", name: "s", kind: "splunkEnterprise" }],
     entities: [e2("s:host:dmz01"), e2("s:streamForwarder:DMZ01.corp"), e2("s:forwarder:dmz01"), e2("s:host:web02")],
-    edges: [],
+    // As the build links them (ingestion machines.py).
+    edges: [
+      { from: "s:forwarder:dmz01", to: "s:streamForwarder:DMZ01.corp", type: "sameMachine" },
+      { from: "s:forwarder:dmz01", to: "s:host:dmz01", type: "sameMachine" },
+      { from: "s:streamForwarder:DMZ01.corp", to: "s:host:dmz01", type: "sameMachine" },
+    ],
   } as unknown as CatalogBundle);
   it("follows sameMachine from a host to its Stream forwarder and forwarder", () => {
     expect(runCypher(cat, "MATCH (h:host)-[:sameMachine]-(s:streamForwarder) RETURN h.name, s.name").rows).toEqual([["dmz01", "DMZ01.corp"]]);

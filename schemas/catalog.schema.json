@@ -818,9 +818,10 @@
         "memberOf",
         "inherits",
         "readsField",
-        "definesField"
+        "definesField",
+        "sameMachine"
       ],
-      "description": "Direction conventions: app contains object; sourcetype/host/source/input feeds index; role grantsAccess index; user memberOf role; role inherits importedRole; object uses dependency (transform, lookup file, KV collection, field alias...); search (or field alias, calculated field, automatic lookup) readsField field; field extraction, alias, calculated field or automatic lookup definesField field."
+      "description": "Direction conventions: app contains object; sourcetype/host/source/input feeds index; role grantsAccess index; user memberOf role; role inherits importedRole; object uses dependency (transform, lookup file, KV collection, field alias...); search (or field alias, calculated field, automatic lookup) readsField field; field extraction, alias, calculated field or automatic lookup definesField field; forwarder, deployment client or Stream forwarder sameMachine host (or each other): one machine by name within one stack."
     },
     "FieldLineage": {
       "description": "Field-level lineage from SPL: the fields a search reads from its data and how, and the source fields behind each output column (when the result shape is known).",

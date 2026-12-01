@@ -12,7 +12,6 @@ import type { GraphModel, Neighbour, StageDef } from "./graphModel";
 import { typeGroup } from "./labels";
 import { deploymentLinks, isServer, SERVER, server, serverInstances } from "./deploymentGraph";
 import { searchPath } from "./routes";
-import { sameMachine } from "./sameMachine";
 
 /** Areas, in the order they are laid out; colours are the categorical slots in fixed order. */
 const STAGES: StageDef[] = [
@@ -42,7 +41,7 @@ const DEPLOYMENT = new Set(["serverClass", "deploymentApp", "deploymentClient"])
 
 /** A link's kind, as words. */
 const KIND: Record<string, string> = {
-  mapsTo: "maps to", grantsAccess: "grants access to", memberOf: "member of", readsField: "reads field", definesField: "defines field",
+  mapsTo: "maps to", grantsAccess: "grants access to", memberOf: "member of", readsField: "reads field", definesField: "defines field", sameMachine: "same machine",
 };
 
 /** Every object linked to this one, either way, by any relationship. */
@@ -62,17 +61,14 @@ function neighbours(catalog: Catalog, id: string): Neighbour[] {
     for (const n of deploymentLinks(catalog, id)) add(n.entity, n.link.source, n.link.target, n.link.kind);
     return out;
   }
-  for (const x of catalog.edgesFrom(id)) add(catalog.byId.get(x.to), id, x.to, x.type);
-  for (const x of catalog.edgesTo(id)) add(catalog.byId.get(x.from), x.from, id, x.type);
-  // The same machine under other names of the catalog (a host, its forwarder, its client).
-  const me = catalog.byId.get(id);
-  // Not where the build already links them (a forwarder or client feeds its host).
-  if (me) {
-    for (const o of sameMachine(catalog, me).objects) {
-      const linked = catalog.edgesFrom(id).some((x) => x.to === o.id) || catalog.edgesTo(id).some((x) => x.from === o.id);
-      if (!linked) add(o, id, o.id, "same machine");
-    }
-  }
+  // The roles of one machine are linked by name (sameMachine), also where the build links
+  // them otherwise (a forwarder feeds its host): that other link is drawn.
+  const from = catalog.edgesFrom(id), to = catalog.edgesTo(id);
+  const joined = new Set<string>();
+  for (const x of from) if (x.type !== "sameMachine") joined.add(x.to);
+  for (const x of to) if (x.type !== "sameMachine") joined.add(x.from);
+  for (const x of from) if (x.type !== "sameMachine" || !joined.has(x.to)) add(catalog.byId.get(x.to), id, x.to, x.type);
+  for (const x of to) if (x.type !== "sameMachine" || !joined.has(x.from)) add(catalog.byId.get(x.from), x.from, id, x.type);
   // A server class, app or client links to the deployment server it is on.
   const self = catalog.byId.get(id);
   if (self && DEPLOYMENT.has(self.type)) {

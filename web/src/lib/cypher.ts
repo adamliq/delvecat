@@ -16,7 +16,6 @@
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import { deploymentLinks, isServer, SERVER, server, serverInstances } from "./deploymentGraph";
-import { machineGroups } from "./sameMachine";
 
 // --- tokens -------------------------------------------------------------------------------
 
@@ -248,7 +247,7 @@ const STANDARD = new Set(["id", "name", "type", "app", "owner", "instance", "dis
 interface Graph {
   node(id: string): Entity | undefined;
   /** A node's relationships each way: the catalog's own, then the added ones (deployment
-   * servers, same machine), without copying either list. */
+   * servers), without copying either list. */
   out(id: string): [Rel[], Rel[] | undefined];
   in(id: string): [Rel[], Rel[] | undefined];
   ofLabel(label: string): Entity[] | undefined;
@@ -282,13 +281,6 @@ function graphOf(catalog: Catalog): Graph {
     for (const n of deploymentLinks(catalog, c.id)) if (isServer(n.entity)) {
       const r = { type: "is", from: n.link.source, to: n.link.target };
       if (!seen.has(`${r.from}>${r.to}`)) { seen.add(`${r.from}>${r.to}`); push(extraOut, r.from, r); push(extraIn, r.to, r); }
-    }
-  }
-  // One machine under several names (host, forwarder, deployment client), matched by name.
-  for (const group of machineGroups(catalog)) {
-    for (let a = 0; a < group.length; a++) for (let b = a + 1; b < group.length; b++) {
-      const r = { type: "sameMachine", from: group[a].id, to: group[b].id };
-      push(extraOut, r.from, r); push(extraIn, r.to, r);
     }
   }
   const types = new Map<string, string>();
