@@ -27,7 +27,9 @@ export interface Placement { x: number; y: number; anchor: "start" | "middle" | 
 const CELL = 80;
 type Item = { box: Box; kind: "node" | "label" | "link"; id?: string; seg?: [number, number, number, number] };
 
-export function placeLabels(items: LabelItem[], links: [number, number, number, number][]): Map<string, Placement> {
+/** ``scale``: how much larger than usual the labels are drawn (zoomed out, they keep their
+ * size on screen, so they take more room and fewer fit). */
+export function placeLabels(items: LabelItem[], links: [number, number, number, number][], scale = 1): Map<string, Placement> {
   const grid = new Map<string, Item[]>();
   const add = (box: Box, item: Item) => {
     for (let gx = Math.floor(box[0] / CELL); gx <= Math.floor(box[2] / CELL); gx++)
@@ -53,17 +55,18 @@ export function placeLabels(items: LabelItem[], links: [number, number, number, 
   const order = items.filter((n) => n.labelled !== false)
     .sort((a, b) => Number(!!b.keep) - Number(!!a.keep) || Number(!!b.prio) - Number(!!a.prio) || b.weight - a.weight);
   for (const n of order) {
-    const { x, y, r: k, width: w } = n;
+    const { x, y, r: k } = n;
+    const w = n.width * scale, a = 9 * scale, d = 4 * scale, h = 12 * scale; // ascent, descent, line
     const sides: [number, number, Placement["anchor"], Box][] = [
-      [k + 4, 4, "start", [x + k + 4, y - 9, x + k + 4 + w, y + 4]],
-      [-k - 4, 4, "end", [x - k - 4 - w, y - 9, x - k - 4, y + 4]],
-      [0, k + 13, "middle", [x - w / 2, y + k + 3, x + w / 2, y + k + 15]],
-      [0, -k - 5, "middle", [x - w / 2, y - k - 15, x + w / 2, y - k - 3]],
-      [k + 4, -k - 2, "start", [x + k + 4, y - k - 15, x + k + 4 + w, y - k - 2]],
-      [k + 4, k + 11, "start", [x + k + 4, y + k - 2, x + k + 4 + w, y + k + 11]],
-      [-k - 4, -k - 2, "end", [x - k - 4 - w, y - k - 15, x - k - 4, y - k - 2]],
-      [-k - 4, k + 11, "end", [x - k - 4 - w, y + k - 2, x - k - 4, y + k + 11]],
-      [0, k + 27, "middle", [x - w / 2, y + k + 17, x + w / 2, y + k + 29]],
+      [k + 4, d, "start", [x + k + 4, y - a, x + k + 4 + w, y + d]],
+      [-k - 4, d, "end", [x - k - 4 - w, y - a, x - k - 4, y + d]],
+      [0, k + 3 + a + 1, "middle", [x - w / 2, y + k + 3, x + w / 2, y + k + 3 + h]],
+      [0, -k - 3 - d, "middle", [x - w / 2, y - k - 3 - h, x + w / 2, y - k - 3]],
+      [k + 4, -k - 2, "start", [x + k + 4, y - k - 2 - h, x + k + 4 + w, y - k - 2]],
+      [k + 4, k - 2 + h, "start", [x + k + 4, y + k - 2, x + k + 4 + w, y + k - 2 + h]],
+      [-k - 4, -k - 2, "end", [x - k - 4 - w, y - k - 2 - h, x - k - 4, y - k - 2]],
+      [-k - 4, k - 2 + h, "end", [x - k - 4 - w, y + k - 2, x - k - 4, y + k - 2 + h]],
+      [0, k + 3 + h + 2 + a + 1, "middle", [x - w / 2, y + k + 3 + h + 2, x + w / 2, y + k + 3 + 2 * h + 2]],
     ];
     let best = sides[0], score = Infinity;
     for (const [i, side] of sides.entries()) {

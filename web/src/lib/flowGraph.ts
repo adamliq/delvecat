@@ -136,6 +136,8 @@ export const FLOW_MODEL: GraphModel = {
     { id: "use", label: "Used", x: 0.85, shape: "hexagon", color: "var(--viz-slot-2, #eb6834)" },
   ],
   sizedStage: "store",
+  sizeText: "stores (indexes, sourcetypes): events a day (log scale, full size at 100 million)",
+  sizeRef: 1e8,
   stageOf,
   neighbours: flowNeighbours,
   startObject,

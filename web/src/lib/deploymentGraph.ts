@@ -119,6 +119,8 @@ export function deploymentModel(catalog: Catalog): GraphModel {
       { id: "content", label: "Inputs and outputs", x: 0.93, shape: "hexagon", color: "var(--viz-neutral, #9aa1ab)" },
     ],
     sizedStage: "app",
+    sizeText: "apps: how many clients get them (log scale, full size at 1,000)",
+    sizeRef: 1000,
     stageOf: (e) => STAGE[e.type],
     neighbours: deploymentLinks,
     resolve: (c, id) => (id.startsWith(`${SERVER}:`) ? server(c, id.slice(SERVER.length + 1)) : undefined),

@@ -22,6 +22,9 @@ export interface GraphLink {
   source: string; target: string; kind: string;
   /** Matched by name, not reported by Splunk (the build's "inferred" links). */
   inferred?: boolean;
+  /** Every kind of relationship this link stands for, when there are several (a search that
+   * reads and writes one lookup); ``kind`` is the first. */
+  kinds?: string[];
 }
 export interface Neighbour { entity: Entity; link: GraphLink }
 
@@ -50,6 +53,11 @@ export interface GraphModel {
   xOf?(e: Entity): number | undefined;
   /** The arrow goes against the link (a search reads an index: the data goes to the search). */
   reversed?: (kind: string) => boolean;
+  /** What an object's size means, for the key ("linked objects"). */
+  sizeText?: string;
+  /** The weight drawn at full size: sizes follow a log scale up to it, the same whatever
+   * else is in the graph. */
+  sizeRef?: number;
   /** What an arrow means, for the key and the help (default: the relationship's direction). */
   arrowText?: string;
   /** Mark each object with its type's initials: an area holds several types. */

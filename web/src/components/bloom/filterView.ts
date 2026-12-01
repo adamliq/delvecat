@@ -5,7 +5,8 @@
  * that pass are preferred (a 0-1 search: a hidden object on the way costs 1). Pure.
  */
 export interface FilterInput {
-  links: { a: string; b: string; kind: string }[];
+  /** Each link with every kind of relationship it stands for: hidden only when all are. */
+  links: { a: string; b: string; kinds: string[] }[];
   roots: Iterable<string>;
   /** Ids of every object held. */
   ids: Set<string>;
@@ -24,8 +25,8 @@ export interface FilterView {
 
 export function filterView({ links, roots, ids, passing, hiddenKinds }: FilterInput): FilterView {
   const adj = new Map<string, string[]>();
-  for (const { a, b, kind } of links) {
-    if (hiddenKinds.has(kind)) continue;
+  for (const { a, b, kinds } of links) {
+    if (kinds.every((k) => hiddenKinds.has(k))) continue;
     const la = adj.get(a); if (la) la.push(b); else adj.set(a, [b]);
     const lb = adj.get(b); if (lb) lb.push(a); else adj.set(b, [a]);
   }

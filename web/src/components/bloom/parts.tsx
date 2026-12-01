@@ -19,15 +19,27 @@ export interface Node extends SimulationNodeDatum {
   label: string;
   weight: number;
   expanded?: boolean;
+  /** A cluster: objects of one type in one area drawn as one (bloom/clusters.ts). */
+  cluster?: { key: string; type: string; members: Node[] };
   /** Who brought it in (to fold it away again). */
   by?: string;
 }
 
-export function radius(n: Node, maxW: number, sized?: string): number {
+/** An object's radius: its weight on a log scale up to ``ref`` (the same whatever else is
+ * drawn), for the stage the model sizes ("*": every object). */
+export function radius(n: Node, sized?: string, ref?: number): number {
+  if (n.cluster) return 17;
   if (n.bundle) return 14;
-  // "*": every object by its weight (the object graph sizes everything by its links).
-  if ((sized === "*" || n.stage === sized) && maxW > 0) return 9 + 17 * Math.sqrt(n.weight / maxW);
+  if ((sized === "*" || n.stage === sized) && ref && n.weight > 0) return 9 + 17 * Math.min(1, Math.log10(1 + n.weight) / Math.log10(1 + ref));
   return 9;
+}
+
+/** A fixed offset in [-0.5, 0.5) for an id: where a new object first appears near the one it
+ * came from, the same on every visit (so the layout is too). */
+export function jitter(id: string, axis: number): number {
+  let h = 2166136261 ^ axis;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 10007) / 10007 - 0.5;
 }
 
 /** The node's mark: a shape for each stage, so stages read without colour too. */

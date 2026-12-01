@@ -85,7 +85,8 @@ function hostileCatalog() {
   await page.waitForSelector(".bloom-node");
   await page.waitForTimeout(1000);
   check(/1 hidden/.test(await page.locator(".bloom-types > summary").first().innerText()), "graph: the filter survives a reload");
-  await page.locator(".bloom-node.selected").click();
+  await page.locator(".bloom-node.selected").focus();
+  await page.keyboard.press("Enter");
   await page.getByPlaceholder("How is it connected to…").fill("web_errors");
   await page.waitForTimeout(400);
   await page.locator(".bloom-path .bloom-matches button").first().click();

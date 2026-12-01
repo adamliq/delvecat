@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { clusterOf } from "./clusters";
 import { filterView } from "./filterView";
 import { crosses, nearestInDirection } from "./geometry";
 import { placeLabels } from "./placeLabels";
 
-const L = (a: string, b: string, kind = "reads") => ({ a, b, kind });
+const L = (a: string, b: string, kind = "reads") => ({ a, b, kinds: [kind] });
 
 describe("filterView", () => {
   // host → index → five searches; one search also → lookup
@@ -22,6 +23,11 @@ describe("filterView", () => {
     const v = filterView({ links, roots: ["host"], ids, passing: ids, hiddenKinds: new Set(["reads"]) });
     expect([...v.keep].sort()).toEqual(["host", "index"]);
     expect(v.unreachable).toBe(6);
+  });
+
+  it("keeps a link while any of its kinds is shown", () => {
+    const v = filterView({ links: [{ a: "s", b: "lookup", kinds: ["reads", "writes"] }], roots: ["s"], ids: new Set(["s", "lookup"]), passing: new Set(["s", "lookup"]), hiddenKinds: new Set(["reads"]) });
+    expect(v.keep.has("lookup")).toBe(true);
   });
 
   it("prefers a path through objects that pass", () => {
@@ -74,5 +80,26 @@ describe("geometry", () => {
     expect(nearestInDirection(from, others, "ArrowRight", new Set(["r2"]))).toBe("r2");
     expect(nearestInDirection(from, others, "ArrowUp", new Set())).toBe("up");
     expect(nearestInDirection(from, others, "ArrowLeft", new Set())).toBeUndefined();
+  });
+});
+
+describe("clusterOf", () => {
+  const items = [
+    ...Array.from({ length: 120 }, (_, i) => ({ id: `d${i}`, stage: "use", type: "dashboard" })),
+    ...Array.from({ length: 60 }, (_, i) => ({ id: `s${i}`, stage: "use", type: "savedSearch" })),
+    ...Array.from({ length: 3 }, (_, i) => ({ id: `r${i}`, stage: "access", type: "role" })),
+    { id: "start", stage: "data", type: "index", keep: true },
+  ];
+  it("clusters the largest groups until the graph is under the limit, keeping what matters", () => {
+    const c = clusterOf(items, new Set());
+    expect(new Set(c.values())).toEqual(new Set(["use|dashboard"]));
+    expect(c.has("start")).toBe(false);
+    expect(items.length - c.size + 1).toBeLessThanOrEqual(150);
+  });
+  it("leaves small graphs, small groups and open clusters alone", () => {
+    expect(clusterOf(items.slice(0, 100), new Set()).size).toBe(0);
+    const c = clusterOf(items, new Set(["use|dashboard"]));
+    expect([...new Set(c.values())]).toEqual(["use|savedSearch"]);
+    expect(c.has("r0")).toBe(false);
   });
 });

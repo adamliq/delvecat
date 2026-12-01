@@ -8,7 +8,7 @@
  */
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
-import type { GraphModel, Neighbour, StageDef } from "./graphModel";
+import type { GraphLink, GraphModel, Neighbour, StageDef } from "./graphModel";
 import { typeGroup } from "./labels";
 import { deploymentLinks, isServer, SERVER, server, serverInstances } from "./deploymentGraph";
 import { searchPath } from "./routes";
@@ -50,13 +50,17 @@ const KIND: Record<string, string> = {
 /** Every object linked to this one, either way, by any relationship. */
 function neighbours(catalog: Catalog, id: string): Neighbour[] {
   const out: Neighbour[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, GraphLink>();
   const add = (e: Entity | undefined, source: string, target: string, kind: string, inferred?: boolean) => {
     if (!e || e.id === id) return;
     const key = `${source}>${target}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push({ entity: e, link: { source, target, kind: KIND[kind] ?? kind, ...(inferred ? { inferred } : {}) } });
+    const words = KIND[kind] ?? kind;
+    const had = seen.get(key);
+    // Another kind of relationship between the same two objects: one link, both kinds.
+    if (had) { if (!(had.kinds ??= [had.kind]).includes(words)) had.kinds.push(words); return; }
+    const link = { source, target, kind: words, ...(inferred ? { inferred } : {}) } as GraphLink;
+    seen.set(key, link);
+    out.push({ entity: e, link });
   };
   // A deployment server is not an object of the catalog: its links come from the deployment
   // graph (its classes, apps it holds, the servers it passes apps to).
@@ -155,6 +159,8 @@ export function objectModel(catalog: Catalog): GraphModel {
     reversed: (kind) => REVERSED.has(kind),
     arrowText: "data links (reads, uses, writes, feeds) point the way the data goes; the others from the object that holds or grants",
     typeMarks: true,
+    sizeText: "how many objects it links to (log scale, full size at 200)",
+    sizeRef: 200,
     sameMachine: (c, id) => [
       ...c.edgesFrom(id).filter((x) => x.type === "sameMachine").map((x) => x.to),
       ...c.edgesTo(id).filter((x) => x.type === "sameMachine").map((x) => x.from),
