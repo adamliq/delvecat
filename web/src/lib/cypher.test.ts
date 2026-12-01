@@ -79,3 +79,18 @@ describe("cypher", () => {
     for (const ex of CYPHER_EXAMPLES) expect(() => run(ex.query), ex.title).not.toThrow();
   });
 });
+
+describe("cypher: same machine", () => {
+  const e2 = (id: string): Entity => { const [instance, type, name] = id.split(":"); return { id, instance, type, name, product: "splunk", properties: {} } as unknown as Entity; };
+  const cat = new Catalog({
+    schemaVersion: "0.2.0", generatedAt: "2026-12-01T00:00:00Z", generator: { name: "t", version: "0" },
+    instances: [{ id: "s", name: "s", kind: "splunkEnterprise" }],
+    entities: [e2("s:host:dmz01"), e2("s:streamForwarder:DMZ01.corp"), e2("s:forwarder:dmz01"), e2("s:host:web02")],
+    edges: [],
+  } as unknown as CatalogBundle);
+  it("follows sameMachine from a host to its Stream forwarder and forwarder", () => {
+    expect(runCypher(cat, "MATCH (h:host)-[:sameMachine]-(s:streamForwarder) RETURN h.name, s.name").rows).toEqual([["dmz01", "DMZ01.corp"]]);
+    expect(runCypher(cat, "MATCH (s:streamForwarder)-[:sameMachine]-(x) RETURN labels(x) AS kind ORDER BY kind").rows).toEqual([[["forwarder"]], [["host"]]]);
+    expect(runCypher(cat, "MATCH (h:host) WHERE NOT (h)-[:sameMachine]-(:streamForwarder) RETURN h.name").rows).toEqual([["web02"]]);
+  });
+});
