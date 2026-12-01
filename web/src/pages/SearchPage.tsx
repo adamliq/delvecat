@@ -164,7 +164,7 @@ export function SearchPage() {
       if (values.length) f[name] = values;
     }
     return f;
-  }, [params]);
+  }, [params, FACET_NAMES]);
 
   // Built-in time ranges, chart types and settings stay out unless asked for: a type or
   // origin filter, or "show built-in settings".
@@ -173,6 +173,8 @@ export function SearchPage() {
   // One pass: the results, their counts, and how many built-in settings were left out.
   const { results, facets, matches, partial, hidden: hiddenSettings } = useMemo(
     () => search.query(q, filters, sort, showSettings ? undefined : isBuiltinSetting),
+    // indexReady: search again once the full-text index has been built.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [search, q, filters, sort, showSettings, indexReady],
   );
   const view = params.get("view") === "table" ? "table" : "list";

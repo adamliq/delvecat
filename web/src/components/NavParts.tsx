@@ -164,6 +164,8 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
     const objects = search ? search.suggest(typed, 8 - pages.length)
       .map((e) => ({ key: e.id, to: entityPath(e.id), kind: typeLabel(e.type), label: name(e), spl: e.type === "adhocSearch" })) : [];
     return [...pages, ...objects];
+  // indexReady: suggest again once the full-text index has been built.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, typed, indexReady]);
   const open = focus && suggestions.length > 0;
   const all = suggestions.length; // the last option: "All results for …"

@@ -4,33 +4,23 @@
  * neighbours, open a bundle ("+214 hosts") for its members, drag to arrange (and pin),
  * pan and zoom. Large fan-outs arrive as bundles so the graph stays readable.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationLinkDatum, type SimulationNodeDatum } from "d3-force";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationLinkDatum } from "d3-force";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
-import { bloomWith, typeInitials, type GraphModel, type StageDef } from "../lib/graphModel";
+import { bloomWith, typeInitials, type GraphModel } from "../lib/graphModel";
 import { matchStack } from "../lib/stacks";
 import { shortestPath } from "../lib/graphPath";
 import { downloadPng, downloadSvg } from "../lib/svgExport";
 import { typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
-import { propLabel } from "../lib/propertyFormat";
-import { PropContext, PropValue } from "./PropValue";
-import { Sparkline } from "./Sparkline";
+import { filterView } from "./bloom/filterView";
+import { nearestInDirection } from "./bloom/geometry";
+import { Neighbours, NodeProperties, radius, Shape, type Node } from "./bloom/parts";
+import { placeLabels as layoutLabels } from "./bloom/placeLabels";
+import { useGraphUrlState } from "./bloom/useGraphUrlState";
 
-interface Node extends SimulationNodeDatum {
-  id: string;
-  entity?: Entity;
-  /** A bundle of an object's many neighbours of one type. */
-  bundle?: { type: string; members: Entity[]; links: { source: string; target: string; kind: string }[]; anchor: string };
-  stage: string;
-  label: string;
-  weight: number;
-  expanded?: boolean;
-  /** Who brought it in (to fold it away again). */
-  by?: string;
-}
 interface Edge extends SimulationLinkDatum<Node> { key: string; kind: string }
 
 const OPEN_AT_ONCE = 25;
@@ -40,42 +30,6 @@ const MAX_NODES = 400;
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** Rings around objects imported from elsewhere (those built here have none), one style per source. */
 const STACK_RINGS = ["5 3", "1.5 2.5", "8 3 2 3", "3 3"];
-type Box = [number, number, number, number];
-const overlaps = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
-/** Whether a line from (x1, y1) to (x2, y2) crosses a box (Liang-Barsky). */
-function crosses(b: Box, x1: number, y1: number, x2: number, y2: number): boolean {
-  let t0 = 0, t1 = 1;
-  const dx = x2 - x1, dy = y2 - y1;
-  for (const [p, q] of [[-dx, x1 - b[0]], [dx, b[2] - x1], [-dy, y1 - b[1]], [dy, b[3] - y1]]) {
-    if (p === 0) { if (q < 0) return false; continue; }
-    const r = q / p;
-    if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
-  }
-  return true;
-}
-
-function radius(n: Node, maxW: number, sized?: string): number {
-  if (n.bundle) return 14;
-  // "*": every object by its weight (the object graph sizes everything by its links).
-  if ((sized === "*" || n.stage === sized) && maxW > 0) return 9 + 17 * Math.sqrt(n.weight / maxW);
-  return 9;
-}
-
-/** The node's mark: a shape for each stage, so stages read without colour too. */
-function Shape({ def, r, bundle }: { def?: StageDef; r: number; bundle?: boolean }) {
-  const cls = `bloom-shape${bundle ? " bloom-bundle" : ""}`;
-  const style = { fill: def?.color };
-  const shape = def?.shape ?? "circle";
-  if (shape === "square") return <rect className={cls} style={style} x={-r} y={-r} width={2 * r} height={2 * r} rx={3} />;
-  if (shape === "diamond") return <rect className={cls} style={style} x={-r * 0.8} y={-r * 0.8} width={r * 1.6} height={r * 1.6} transform="rotate(45)" />;
-  if (shape === "hexagon" || shape === "triangle") {
-    const k = shape === "hexagon" ? 6 : 3;
-    const pts = Array.from({ length: k }, (_, i) => { const a = (2 * Math.PI * i) / k - (k === 3 ? Math.PI / 2 : 0); return `${r * 1.1 * Math.cos(a)},${r * 1.1 * Math.sin(a)}`; }).join(" ");
-    return <polygon className={cls} style={style} points={pts} />;
-  }
-  return <circle className={cls} style={style} r={r} />;
-}
-
 export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, seed }: {
   model: GraphModel; catalog: Catalog; start?: string; setStart: (id: string | undefined) => void;
   /** The selected object's heading, under the page's own. */ headingLevel?: 2 | 3;
@@ -112,34 +66,11 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     clearTimeout(commitView.current);
     commitView.current = setTimeout(() => setViewState(viewRef.current), 150);
   };
-  // The view's settings are kept in the page address (g…), so a link shares the same view.
-  const [params, setParams] = useSearchParams();
-  const listParam = (k: string) => new Set((params.get(k) ?? "").split(",").filter(Boolean));
-  const [hidden, setHidden] = useState<Set<string>>(() => listParam("gstages"));
-  // Filters: what the graph shows of what it holds (the starting object always stays).
-  const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(() => listParam("gtypes"));
-  // Link types hidden: their links, and what is reached only through them.
-  const [hiddenKinds, setHiddenKinds] = useState<Set<string>>(() => listParam("glinks"));
-  const [stack, setStack] = useState(() => params.get("gstack") ?? "");
-  const [app, setApp] = useState(() => params.get("gapp") ?? "");
-  const [problems, setProblems] = useState(() => params.get("gissues") === "1");
-  const [minDaily, setMinDaily] = useState(() => Number(params.get("gmin")) || 0);
-  const [mark, setMark] = useState(() => params.get("gmark") ?? "");
-  // A machine's roles (its host, forwarder, deployment client) drawn as one object.
-  const [grouped, setGrouped] = useState(() => params.get("ggroup") === "1");
-  useEffect(() => {
-    const want: Record<string, string> = {
-      gstages: [...hidden].join(","), gtypes: [...hiddenTypes].join(","), glinks: [...hiddenKinds].join(","),
-      gstack: stack, gapp: app, gissues: problems ? "1" : "", gmin: minDaily ? String(minDaily) : "", gmark: mark, ggroup: grouped ? "1" : "",
-    };
-    if (Object.entries(want).every(([k, v]) => (params.get(k) ?? "") === v)) return;
-    setParams((prev) => {
-      const next = new URLSearchParams(prev);
-      for (const [k, v] of Object.entries(want)) if (v) next.set(k, v); else next.delete(k);
-      return next;
-    }, { replace: true });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hidden, hiddenTypes, hiddenKinds, stack, app, problems, minDaily, mark, grouped]);
+  // The view's settings, kept in the page address (g…) so a link shares the same view.
+  const {
+    hidden, setHidden, hiddenTypes, setHiddenTypes, hiddenKinds, setHiddenKinds, stack, setStack, app, setApp,
+    problems, setProblems, minDaily, setMinDaily, mark, setMark, grouped, setGrouped, filtersOn, clearFilters,
+  } = useGraphUrlState();
   // How the selected object is connected to another: the path found, drawn and marked.
   const [pathQ, setPathQ] = useState("");
   const [path, setPath] = useState<{ ids: Set<string>; keys: Set<string>; names: string[] } | null>(null);
@@ -161,74 +92,25 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const drawn = useRef<{ list: Node[]; links: Edge[]; r: Map<string, number>; keep: Set<string>; prio: Set<string> }>({ list: [], links: [], r: new Map(), keep: new Set(), prio: new Set() });
   const widths = useRef(new Map<string, number>());
   const needPlace = useRef(true);
-  /** Each label to the side of its object with the most room (right, left, below, above):
-   * clear of other objects and labels, and of links where it can. A label with no room is
-   * shown on hover only. The object in focus keeps its label. */
+  /** Place every label (bloom/placeLabels.ts) and apply it to the drawing. */
   const placeLabels = useCallback(() => {
     const { list, links, r, keep, prio } = drawn.current;
-    // What a label could cover, in cells of a grid, so each looks only at what is near.
-    const CELL = 80;
-    const grid = new Map<string, { box: Box; kind: "node" | "label" | "link"; id?: string; seg?: [number, number, number, number] }[]>();
-    const add = (box: Box, item: { box: Box; kind: "node" | "label" | "link"; id?: string; seg?: [number, number, number, number] }) => {
-      for (let gx = Math.floor(box[0] / CELL); gx <= Math.floor(box[2] / CELL); gx++)
-        for (let gy = Math.floor(box[1] / CELL); gy <= Math.floor(box[3] / CELL); gy++) {
-          const k = `${gx},${gy}`; const l = grid.get(k); if (l) l.push(item); else grid.set(k, [item]);
-        }
-    };
-    for (const n of list) { const k = r.get(n.id) ?? 9, x = n.x ?? 0, y = n.y ?? 0; const box: Box = [x - k, y - k, x + k, y + k]; add(box, { box, kind: "node", id: n.id }); }
-    for (const e of links) {
-      const a = e.source as Node, b = e.target as Node;
-      const seg: [number, number, number, number] = [a.x ?? 0, a.y ?? 0, b.x ?? 0, b.y ?? 0];
-      const box: Box = [Math.min(seg[0], seg[2]), Math.min(seg[1], seg[3]), Math.max(seg[0], seg[2]), Math.max(seg[1], seg[3])];
-      // A long link spans many cells: only its own are filled.
-      if ((box[2] - box[0]) / CELL * ((box[3] - box[1]) / CELL) > 400) continue;
-      add(box, { box, kind: "link", seg });
-    }
-    const near = (box: Box) => {
-      const seen = new Set<object>(), out: { box: Box; kind: string; id?: string; seg?: [number, number, number, number] }[] = [];
-      for (let gx = Math.floor(box[0] / CELL); gx <= Math.floor(box[2] / CELL); gx++)
-        for (let gy = Math.floor(box[1] / CELL); gy <= Math.floor(box[3] / CELL); gy++)
-          for (const it of grid.get(`${gx},${gy}`) ?? []) if (!seen.has(it)) { seen.add(it); out.push(it); }
-      return out;
-    };
-    const order = list.filter((n) => labelEls.current.has(n.id)).sort((a, b) => Number(keep.has(b.id)) - Number(keep.has(a.id)) || Number(prio.has(b.id)) - Number(prio.has(a.id)) || b.weight - a.weight);
-    for (const n of order) {
-      const el = labelEls.current.get(n.id)!;
-      const text = el.textContent ?? "";
-      let w = widths.current.get(text);
-      if (w === undefined) { w = el.getComputedTextLength() || text.length * 6.2; widths.current.set(text, w); }
-      const k = r.get(n.id) ?? 9, x = n.x ?? 0, y = n.y ?? 0;
-      const sides: [number, number, string, Box][] = [
-        [k + 4, 4, "start", [x + k + 4, y - 9, x + k + 4 + w, y + 4]],
-        [-k - 4, 4, "end", [x - k - 4 - w, y - 9, x - k - 4, y + 4]],
-        [0, k + 13, "middle", [x - w / 2, y + k + 3, x + w / 2, y + k + 15]],
-        [0, -k - 5, "middle", [x - w / 2, y - k - 15, x + w / 2, y - k - 3]],
-        // Then a little higher or lower, to the side.
-        [k + 4, -k - 2, "start", [x + k + 4, y - k - 15, x + k + 4 + w, y - k - 2]],
-        [k + 4, k + 11, "start", [x + k + 4, y + k - 2, x + k + 4 + w, y + k + 11]],
-        [-k - 4, -k - 2, "end", [x - k - 4 - w, y - k - 15, x - k - 4, y - k - 2]],
-        [-k - 4, k + 11, "end", [x - k - 4 - w, y + k - 2, x - k - 4, y + k + 11]],
-        [0, k + 27, "middle", [x - w / 2, y + k + 17, x + w / 2, y + k + 29]],
-      ];
-      let best = sides[0], score = Infinity;
-      for (const [i, side] of sides.entries()) {
-        // The four sides first: a label off a corner is less clearly the object's.
-        let sc = i < 4 ? 0 : 2;
-        // With a little room between labels (the box is a shade smaller than the text).
-        const padded: Box = [side[3][0] - 2, side[3][1] - 2, side[3][2] + 2, side[3][3] + 2];
-        for (const it of near(padded)) {
-          if (it.kind === "node") { if (it.id !== n.id && overlaps(side[3], it.box)) sc += 10; }
-          else if (it.kind === "label") { if (overlaps(padded, it.box)) sc += 10; }
-          // A label across several links is hard to read: four or more and it waits for hover.
-          else if (overlaps(side[3], it.box) && crosses(side[3], ...it.seg!)) sc += 3;
-        }
-        if (sc < score) { score = sc; best = side; }
-        if (sc === 0) break;
+    const items = list.map((n) => {
+      const el = labelEls.current.get(n.id);
+      let width = 0;
+      if (el) {
+        const text = el.textContent ?? "";
+        width = widths.current.get(text) ?? (el.getComputedTextLength() || text.length * 6.2);
+        widths.current.set(text, width);
       }
-      const off = score >= 10 && !keep.has(n.id);
-      el.setAttribute("x", String(best[0])); el.setAttribute("y", String(best[1])); el.setAttribute("text-anchor", best[2]);
-      el.classList.toggle("bloom-label-off", off);
-      if (!off) add(best[3], { box: best[3], kind: "label" });
+      return { id: n.id, x: n.x ?? 0, y: n.y ?? 0, r: r.get(n.id) ?? 9, width, weight: n.weight, keep: keep.has(n.id), prio: prio.has(n.id), labelled: !!el };
+    });
+    const segs = links.map((e) => { const a = e.source as Node, b = e.target as Node; return [a.x ?? 0, a.y ?? 0, b.x ?? 0, b.y ?? 0] as [number, number, number, number]; });
+    for (const [id, p] of layoutLabels(items, segs)) {
+      const el = labelEls.current.get(id);
+      if (!el) continue;
+      el.setAttribute("x", String(p.x)); el.setAttribute("y", String(p.y)); el.setAttribute("text-anchor", p.anchor);
+      el.classList.toggle("bloom-label-off", p.off);
     }
   }, []);
   const paint = useCallback(() => {
@@ -244,15 +126,19 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     }
   }, []);
 
+  // The layout's forces read the model through this, so a new model (another scope) is used
+  // at once rather than the one the simulation was made with.
+  const modelRef = useRef(model);
+  modelRef.current = model;
   const restart = useCallback(() => {
+    const model = modelRef.current;
+    const stageDef = (id: string) => model.stages.find((x) => x.id === id);
     const list = [...nodes.current.values()];
     const links = [...edges.current.values()];
     const maxW = Math.max(1, ...list.map((n) => n.weight));
     if (!sim.current) {
       sim.current = forceSimulation<Node, Edge>()
         .force("charge", forceManyBody<Node>().strength(-260).distanceMax(420))
-        // Stages left to right, as the data goes: collected, routed, stored, used.
-        .force("x", forceX<Node>((n) => ((n.entity && model.xOf?.(n.entity)) ?? stageDef(n.stage)?.x ?? 0.5) * W).strength(0.12))
         .force("y", forceY<Node>(H / 2).strength(0.05))
         .on("tick", () => {
           const alpha = sim.current?.alpha() ?? 1;
@@ -262,6 +148,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         });
     }
     sim.current.nodes(list);
+    // Stages left to right, as the data goes: collected, routed, stored, used.
+    sim.current.force("x", forceX<Node>((n) => ((n.entity && model.xOf?.(n.entity)) ?? stageDef(n.stage)?.x ?? 0.5) * W).strength(0.12));
     sim.current.force("link", forceLink<Node, Edge>(links).id((n) => n.id).distance((l) => ((l.source as Node).bundle || (l.target as Node).bundle ? 60 : 85)).strength(0.6));
     sim.current.force("collide", forceCollide<Node>((n) => radius(n, maxW, model.sizedStage) + 8));
     sim.current.alpha(0.8).restart();
@@ -269,7 +157,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     needPlace.current = true;
     // What is shown changed: draw it (the ticks then only move it).
     redraw();
-  }, [redraw]);
+  }, [redraw, paint, placeLabels]);
 
   useEffect(() => () => { sim.current?.stop(); }, []);
 
@@ -301,8 +189,6 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     if (n.bundle) return !hiddenTypes.has(n.bundle.type) && n.bundle.members.some(passesEntity);
     return !!n.entity && passesEntity(n.entity);
   };
-  const filtersOn = hidden.size > 0 || hiddenTypes.size > 0 || hiddenKinds.size > 0 || !!stack || !!app || problems || minDaily > 0;
-  const clearFilters = () => { setHidden(new Set()); setHiddenTypes(new Set()); setHiddenKinds(new Set()); setStack(""); setApp(""); setProblems(false); setMinDaily(0); setMark(""); };
 
   const expand = useCallback((id: string) => {
     const n = nodes.current.get(id);
@@ -320,7 +206,10 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       n.bundle.links = n.bundle.links.filter((l) => !take.some((m) => m.id === l.source || m.id === l.target));
       if (!n.bundle.members.length) {
         nodes.current.delete(id);
-        for (const [k, e] of edges.current) if (e.key.includes(id)) edges.current.delete(k);
+        for (const [k, e] of edges.current) {
+          const a = (e.source as Node).id ?? (e.source as string), b = (e.target as Node).id ?? (e.target as string);
+          if (a === id || b === id) edges.current.delete(k);
+        }
       } else n.label = `+${n.bundle.members.length.toLocaleString()} ${typeLabel(n.bundle.type as Entity["type"]).toLowerCase()}`;
       restart();
       return;
@@ -500,43 +389,15 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const context = new Set<string>();
   let unreachable = 0;
   if (filtersOn) {
-    const passing = new Set(all.filter(passes).map((n) => n.id));
-    links = links.filter((e) => !hiddenKinds.has(e.kind));
-    const adj = new Map<string, string[]>();
-    for (const e of links) {
-      const a = (e.source as Node).id, b = (e.target as Node).id;
-      const la = adj.get(a); if (la) la.push(b); else adj.set(a, [b]);
-      const lb = adj.get(b); if (lb) lb.push(a); else adj.set(b, [a]);
-    }
-    // Fewest hidden objects on the way (0-1 search: a hidden object costs 1, a shown one 0).
-    const cost = new Map<string, number>(), parent = new Map<string, string>();
-    let now = [...roots.current].filter((id) => nodes.current.has(id));
-    for (const id of now) cost.set(id, 0);
-    for (let c = 0; now.length; c++) {
-      const next: string[] = [];
-      for (let i = 0; i < now.length; i++) {
-        const id = now[i];
-        if (cost.get(id) !== c) continue;
-        for (const nb of adj.get(id) ?? []) {
-          const nc = c + (passing.has(nb) ? 0 : 1);
-          if (cost.has(nb) && cost.get(nb)! <= nc) continue;
-          cost.set(nb, nc); parent.set(nb, id);
-          if (nc === c) now.push(nb); else next.push(nb);
-        }
-      }
-      now = next;
-    }
-    const keep = new Set<string>();
-    for (const id of passing) {
-      if (!cost.has(id)) { unreachable++; continue; }
-      keep.add(id);
-      for (let p = parent.get(id); p && !keep.has(p) && !context.has(p); p = parent.get(p)) {
-        if (passing.has(p)) keep.add(p); else context.add(p);
-      }
-    }
-    list = all.filter((n) => keep.has(n.id) || context.has(n.id));
+    const view = filterView({
+      links: links.map((e) => ({ a: (e.source as Node).id, b: (e.target as Node).id, kind: e.kind })),
+      roots: roots.current, ids: new Set(all.map((n) => n.id)), passing: new Set(all.filter(passes).map((n) => n.id)), hiddenKinds,
+    });
+    for (const id of view.context) context.add(id);
+    unreachable = view.unreachable;
+    list = all.filter((n) => view.keep.has(n.id) || view.context.has(n.id));
     const drawnIds = new Set(list.map((n) => n.id));
-    links = links.filter((e) => drawnIds.has((e.source as Node).id) && drawnIds.has((e.target as Node).id));
+    links = links.filter((e) => !hiddenKinds.has(e.kind) && drawnIds.has((e.source as Node).id) && drawnIds.has((e.target as Node).id));
   }
   // A machine's roles drawn as one (where the graph started, else its host): their links go
   // to it, and its panel lists them.
@@ -673,19 +534,11 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     else if (e.key.startsWith("Arrow")) {
       // To the nearest object that way: its linked objects first.
       e.preventDefault();
-      const [ux, uy] = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key] ?? [0, 0];
       const linked = new Set<string>();
       for (const l of drawn.current.links) { const a = (l.source as Node).id, b = (l.target as Node).id; if (a === n.id) linked.add(b); if (b === n.id) linked.add(a); }
-      let best: Node | undefined, score = Infinity;
-      for (const m of drawn.current.list) {
-        if (m.id === n.id) continue;
-        const dx = (m.x ?? 0) - (n.x ?? 0), dy = (m.y ?? 0) - (n.y ?? 0), d = Math.hypot(dx, dy) || 1;
-        const along = (dx * ux + dy * uy) / d;
-        if (along < 0.5) continue; // within 60 degrees of the arrow's way
-        const sc = d * (2 - along) * (linked.has(m.id) ? 0.6 : 1);
-        if (sc < score) { score = sc; best = m; }
-      }
-      if (best) nodeEls.current.get(best.id)?.focus();
+      const pt = (m: Node) => ({ id: m.id, x: m.x ?? 0, y: m.y ?? 0 });
+      const to = nearestInDirection(pt(n), drawn.current.list.map(pt), e.key, linked);
+      if (to) nodeEls.current.get(to)?.focus();
     }
   };
 
@@ -898,70 +751,5 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         </aside>
       </div>
     </div>
-  );
-}
-
-/** An object or a list of objects: shown under its name, the panel's whole width. */
-const nested = (v: unknown) => typeof v === "object" && v !== null && (!Array.isArray(v) || v.some((x) => typeof x === "object" && x !== null));
-
-/** The selected object's properties, formatted as on its own page (units, dates, links to
- * objects it names), with what was measured about it. Long lists stay folded. */
-function NodeProperties({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
-  const props = { ...((entity.properties ?? {}) as Record<string, unknown>) };
-  const observed = props.observed as Record<string, unknown> | undefined;
-  delete props.observed;
-  // Matching machines by name: said in the panel's note.
-  delete props.splunkServerOf;
-  delete props.ambiguousMachineName;
-  const series = observed?.dailyEvents as { start: string; counts: number[] } | undefined;
-  const facts: [string, ReactNode][] = [
-    ["Instance", catalog.bundle.instances.find((i) => i.id === entity.instance)?.name ?? entity.instance],
-    ...(entity.app ? [["App", entity.app] as [string, ReactNode]] : []),
-    ...(entity.owner ? [["Owner", entity.owner] as [string, ReactNode]] : []),
-    ...(entity.disabled ? [["Enabled", "No"] as [string, ReactNode]] : []),
-    ...(entity.health?.status && entity.health.status !== "ok"
-      ? [["Health", <span key="h" className={`status-label status-${entity.health.status}`}>{entity.health.checks?.map((c) => c.message).join("; ") || entity.health.status}</span>] as [string, ReactNode]]
-      : []),
-    ...(entity.description ? [["Description", entity.description] as [string, ReactNode]] : []),
-  ];
-  const entries = Object.entries(props).filter(([, v]) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length));
-  const measured = Object.entries(observed ?? {}).filter(([k]) => k !== "dailyEvents");
-  return (
-    <PropContext.Provider value={{ catalog, entity }}>
-      <dl className="bloom-facts">
-        {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-      </dl>
-      {series && <Sparkline series={series} width={240} height={34} label={`Daily events for ${entity.name}`} />}
-      {entries.length > 0 && (
-        <details className="bloom-props" open={entries.length <= 12}>
-          <summary className="small">Properties <span className="muted">({entries.length})</span></summary>
-          <dl className="bloom-facts">
-            {entries.map(([k, v]) => <div key={k} className={nested(v) ? "wide" : undefined}><dt title={k}>{propLabel(k)}</dt><dd><PropValue value={v} name={k} /></dd></div>)}
-          </dl>
-        </details>
-      )}
-      {measured.length > 0 && (
-        <details className="bloom-props" open={measured.length <= 6}>
-          <summary className="small">Observed <span className="muted">({measured.length})</span></summary>
-          <dl className="bloom-facts">
-            {measured.map(([k, v]) => <div key={k} className={nested(v) ? "wide" : undefined}><dt title={k}>{propLabel(k)}</dt><dd><PropValue value={v} name={k} /></dd></div>)}
-          </dl>
-        </details>
-      )}
-    </PropContext.Provider>
-  );
-}
-
-function Neighbours({ model, catalog, id }: { model: GraphModel; catalog: Catalog; id: string }) {
-  const by = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const n of model.neighbours(catalog, id)) m.set(n.entity.type, (m.get(n.entity.type) ?? 0) + 1);
-    return [...m.entries()].sort((a, b) => b[1] - a[1]);
-  }, [model, catalog, id]);
-  if (!by.length) return <p className="small muted">Nothing connects to it here.</p>;
-  return (
-    <ul className="small bloom-neighbours">
-      {by.map(([t, n]) => <li key={t}>{typeLabel(t as Entity["type"])} <span className="muted">{n.toLocaleString()}</span></li>)}
-    </ul>
   );
 }

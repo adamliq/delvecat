@@ -74,6 +74,8 @@ jobs:
       - name: Generated types are up to date
         run: npm run gen:types && git diff --exit-code src/generated
       - run: npm run typecheck
+      - name: Lint (React hook rules)
+        run: npm run lint
       - run: npm test
       - run: npm run build
 

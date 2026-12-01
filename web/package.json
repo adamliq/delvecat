@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "gen:types": "json2ts -i ../schemas/catalog.schema.json -o src/generated/catalog.ts --bannerComment \"/* Generated from schemas/catalog.schema.json by npm run gen:types. Do not edit. */\" --additionalProperties false"
+    "gen:types": "json2ts -i ../schemas/catalog.schema.json -o src/generated/catalog.ts --bannerComment \"/* Generated from schemas/catalog.schema.json by npm run gen:types. Do not edit. */\" --additionalProperties false",
+    "lint": "oxlint src"
   },
   "dependencies": {
     "@sqlite.org/sqlite-wasm": "3.54.1-build1",
@@ -26,6 +27,7 @@
     "@types/sql.js": "1.4.11",
     "@vitejs/plugin-react": "^6.2.1",
     "json-schema-to-typescript": "^16.0.0",
+    "oxlint": "^1.96.0",
     "sql.js": "1.15.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.6",
