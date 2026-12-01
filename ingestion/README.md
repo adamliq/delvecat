@@ -196,6 +196,10 @@ modules needs `list_spl2_modules`. The public profile drops connection hosts and
 pseudonymizes their accounts; it also drops storage accounts, containers,
 directories, buckets and the Azure tenant id.
 
+Orchestrator listings are read to the end whether they page with a `nextLink` or with
+`count`/`offset` and a `totalCount`. A dataset defined in an SPL2 module (a view)
+names its module: the module `contains` it.
+
 ### Forwarding outputs
 
 Part `outputs` reads `outputs.conf` (`configs/conf-outputs`): each group as
@@ -302,6 +306,15 @@ paths, Glue database and allowed tables, and pseudonymizes the service account.
   provider's host (two full names only when equal; a short name only when one instance
   has it); the index notes it in `remoteInstance`. Worked out again on every build and
   merge.
+
+### Metric indexes
+
+A metric index also lists what Splunk's metrics catalog
+(`catalog/metricstore/metrics` and `dimensions`, filtered to the index) saw in the
+last 24 hours: `observed.metricNames` (at most 1,000) and `observed.metricDimensions`
+(at most 200), with `metricNamesPartial` / `metricDimensionsPartial` when the cap was
+reached. Observed, so it never counts as a change to the index; nothing is added where
+the catalog is not available.
 
 ### Index storage and retention
 

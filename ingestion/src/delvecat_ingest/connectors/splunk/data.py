@@ -199,6 +199,49 @@ def frozen_action(c: dict[str, Any]) -> dict[str, Any]:
     return {"action": "delete"}
 
 
+# The metrics catalog: metric names and dimensions a metric index holds, as seen over this
+# window. Capped (a metric index can hold tens of thousands of names); a capped list says so.
+# Splunk lists dimensions per metric only, so they are gathered from the first metrics.
+METRIC_WINDOW = "-24h"
+MAX_METRICS = 1000
+MAX_DIMENSIONS = 200
+DIMENSION_METRICS = 25
+
+
+def _catalog_names(ctx: Ctx, kind: str, params: dict[str, Any]) -> list[str] | None:
+    """Names from catalog/metricstore/<kind>; None when Splunk does not answer. Any error
+    is taken as no answer: this is an optional extra, never a reason to fail the part."""
+    try:
+        body = ctx.transport.get(f"/services/catalog/metricstore/{kind}", params)
+    except Exception:  # noqa: BLE001 - optional enrichment (404, 403, 400 alike)
+        return None
+    return sorted({str(e["name"]) for e in (body or {}).get("entry") or [] if e.get("name")})
+
+
+def _metric_catalog(ctx: Ctx, index: str) -> dict[str, Any]:
+    """Metric names, and dimensions of the first of them, of one metric index."""
+    window = {"filter": f"index={index}", "earliest": METRIC_WINDOW}
+    names = _catalog_names(ctx, "metrics", {**window, "count": MAX_METRICS + 1})
+    if not names:
+        return {}
+    found: dict[str, Any] = {"metricNames": names[:MAX_METRICS]}
+    if len(names) > MAX_METRICS:
+        found["metricNamesPartial"] = True
+    dims: set[str] = set()
+    for name in names[:DIMENSION_METRICS]:
+        got = _catalog_names(
+            ctx, "dimensions", {**window, "metric_name": name, "count": MAX_DIMENSIONS + 1}
+        )
+        if got is None:
+            break  # not answering: do not ask for every metric
+        dims.update(got)
+    if dims:
+        found["metricDimensions"] = sorted(dims)[:MAX_DIMENSIONS]
+        if len(dims) > MAX_DIMENSIONS or len(names) > DIMENSION_METRICS:
+            found["metricDimensionsPartial"] = True
+    return found
+
+
 def extract_indexes(ctx: Ctx, out: ExtractResult) -> int:
     n = 0
     dirs = _bucket_dirs(ctx)
@@ -208,6 +251,7 @@ def extract_indexes(ctx: Ctx, out: ExtractResult) -> int:
             continue  # a federated index (federated search), catalogued by extract_federated
         c = content(e)
         frozen_secs = to_int(c.get("frozenTimePeriodInSecs"))
+        metrics = _metric_catalog(ctx, e["name"]) if c.get("datatype") == "metric" else {}
         storage = index_storage(c, dirs.get(e["name"]) or {}, volumes)
         add_global(
             ctx,
@@ -239,6 +283,8 @@ def extract_indexes(ctx: Ctx, out: ExtractResult) -> int:
                 "totalEventCount": to_int(c.get("totalEventCount")),
                 "earliestEvent": c.get("minTime") or None,
                 "latestEvent": c.get("maxTime") or None,
+                # Metric indexes: what the metrics catalog saw in the last 24 hours.
+                **metrics,
             },
         )
         n += 1

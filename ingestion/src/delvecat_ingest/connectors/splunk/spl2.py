@@ -40,19 +40,26 @@ def _results(body: Any) -> list[dict[str, Any]]:
 
 
 def _pages(ctx: Ctx, path: str, params: dict[str, Any]) -> list[dict[str, Any]]:
-    """All pages of a listing that pages with nextLink/paginationToken."""
+    """All pages of a listing: one that pages with nextLink/paginationToken, or with
+    count/offset and a totalCount."""
     out: list[dict[str, Any]] = []
     query = dict(params)
     for _ in range(MAX_PAGES):
         body = ctx.transport.get(path, query)
-        out.extend(_results(body))
+        page = _results(body)
+        out.extend(page)
         link = body.get("nextLink") if isinstance(body, dict) else None
         token = (
             (parse_qs(urlparse(link).query).get("paginationToken") or [None])[0] if link else None
         )
-        if not token:
-            break
-        query = {**params, "paginationToken": token}
+        if token:
+            query = {**params, "paginationToken": token}
+            continue
+        total = body.get("totalCount") if isinstance(body, dict) else None
+        if isinstance(total, int) and page and len(out) < total:
+            query = {**params, "offset": len(out)}
+            continue
+        break
     return out
 
 
@@ -250,6 +257,10 @@ def _extract_spl2(ctx: Ctx, out: ExtractResult) -> int:
             out.edges.append(e)
         if d.get("connection"):
             out.refs.append(ref(eid, "spl2Connection", str(d["connection"]), "uses"))
+        if d.get("module"):  # a view: defined in an SPL2 module, which contains it
+            out.refs.append(
+                ref(eid, "spl2Module", str(d["module"]), "contains", app=app, known_is_from=False)
+            )
         n += 1
 
     # Modules: SPL2 code saved in an app, with its own permissions.
