@@ -148,7 +148,9 @@ const sections = {
       `${doc?.entities} objects, ${doc?.edges} relationships in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
     check(`build ran the page's starting selection (${expected} parts)`,
       doc?.options?.parts?.length === expected && (!!prevParts || !doc.options.parts.includes('fields')));
-    const problems = (doc?.problems || []).filter((p) => p.status !== 'skipped');
+    // An inventory that reached its limit says so ("partial", only the N with the most events
+    // were kept): expected on a test Splunk with many sources, and not a failure.
+    const problems = (doc?.problems || []).filter((p) => p.status !== 'skipped' && !(p.status === 'partial' && /only the [\d,]+ .* were kept/.test(p.message || '')));
     check('no part failed', problems.length === 0, problems.map((p) => p.connector + ': ' + p.message).join('; '));
     const text = await mainText(a.page);
     check('page shows the result and reloads the catalog', text.includes('Last build') && text.includes(`${doc?.entities?.toLocaleString('en-US')} objects`));
@@ -551,7 +553,7 @@ const sections = {
     await p.page.reload();
     await p.page.waitForSelector('.transfer', { timeout: 60000 });
     await sleep(1500);
-    // Directly from a stack: this test Splunk itself, with a token (its own instance is replaced by itself).
+    // Directly from a stack, with a token: this test Splunk itself (refused, see below).
     const madeResp = await fetch(`${MGMT}/services/authorization/tokens?output_mode=json`, {
       method: 'POST',
       headers: { Authorization: 'Basic ' + Buffer.from(`admin:${USERS.admin}`).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -567,7 +569,9 @@ const sections = {
     await p.page.waitForSelector('.transfer [role=status], .transfer [role=alert]', { timeout: 300000 });
     t = await p.page.locator('.transfer').innerText();
     ptr = await pointer();
-    check('import from another stack: read it and combined', /Imported from stack 127\.0\.0\.1:8089/.test(t) && (ptr.instances || []).includes('es-e2e'), t.slice(-200).replace(/\s+/g, ' '));
+    // This test Splunk is the stack itself: an import that would replace this stack's own
+    // objects is refused (decision R-02), and the catalog is left as it was.
+    check('import from another stack: this stack itself is refused, nothing changed', /would replace this stack's own objects/.test(t) && (ptr.instances || []).includes('es-e2e'), t.slice(-200).replace(/\s+/g, ' '));
     check('publisher pages without script errors', p.errors.length === 0, p.errors.join('; '));
     await p.close();
     // The Build page lists imported stacks; Remove publishes the catalog without one.

@@ -26,7 +26,8 @@ export const APP = "delvecat";
 export function staticBase(): string {
   if (!IN_SPLUNK) return import.meta.env.BASE_URL;
   const here = import.meta.url; // not inlined: Vite rewrites new URL("...", import.meta.url)
-  return new URL("./", here).href;
+  // This module may be in the build's chunks/ folder (code split): the base is the build folder.
+  return new URL("./", here).href.replace(/chunks\/$/, "");
 }
 export const COLLECTION = "delvecat_catalog";
 
