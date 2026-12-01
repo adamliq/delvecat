@@ -284,8 +284,24 @@ table) with a `uses` edge to their provider. Searches on
 `index=federated:<name>` read the federated index; role patterns
 `federated:...` grant access to them. Splunk lists federated indexes among its
 indexes too; they are catalogued once. Splunk never lists a provider's
-password; the public profile also drops the remote host, AWS account and S3
-paths, and pseudonymizes the service account.
+password; the public profile also drops the remote host, AWS account, S3
+paths, Glue database and allowed tables, and pseudonymizes the service account.
+
+- **Transparent mode**: searches name remote indexes without the `federated:`
+  prefix. On an instance with an enabled transparent provider, an index a search
+  names that is not found is noted in `lineage.maybeFederated`, not counted as a
+  broken reference.
+- **Health**: `federatedUnreachable` (critical) for an enabled provider whose
+  `connectivityStatus` is not valid (unknown or untested is not a finding);
+  `federatedNoProvider` (warning) for a federated index whose provider is disabled or
+  missing.
+- **Across stacks**: when the remote deployment is in the catalog too (imported or
+  merged), a federated index on a Splunk provider `reads` the object it names there
+  (index or metric index, saved search or last job, data model), origin `inferred`.
+  The remote instance is the one whose server name, host or web address is the
+  provider's host (two full names only when equal; a short name only when one instance
+  has it); the index notes it in `remoteInstance`. Worked out again on every build and
+  merge.
 
 ### Index storage and retention
 

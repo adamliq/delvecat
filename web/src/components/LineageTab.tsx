@@ -161,6 +161,12 @@ export function LineageTab({ catalog, entity }: { catalog: Catalog; entity: Enti
           ) : null}
         </section>
       ) : null}
+      {l?.maybeFederated?.length ? (
+        <p className="muted small">
+          Index{l.maybeFederated.length === 1 ? "" : "es"} {l.maybeFederated.map((x, i) => <span key={x}>{i > 0 && ", "}<code>{x}</code></span>)} not
+          found here: this stack has a transparent federated search provider, so {l.maybeFederated.length === 1 ? "it" : "they"} may be on the remote deployment.
+        </p>
+      ) : null}
       {l?.noData?.length ? (
         <p className="muted small">
           No data seen for sourcetype{l.noData.length === 1 ? "" : "s"} {l.noData.map((st, i) => <span key={st}>{i > 0 && ", "}<code>{st}</code></span>)}: this search finds nothing there today.

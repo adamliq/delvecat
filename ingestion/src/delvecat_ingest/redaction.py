@@ -389,7 +389,13 @@ def redact_bundle(
         if e["type"] == "federatedProvider":
             # Where the remote data is and the account used to read it.
             if profile.urls == "drop":
-                for k in ("hostPort", "awsAccountId", "s3PathsAllowed"):
+                for k in (
+                    "hostPort",
+                    "awsAccountId",
+                    "s3PathsAllowed",
+                    "glueDatabase",
+                    "glueTablesAllowed",
+                ):
                     if props.pop(k, None):
                         counts["urls"] += 1
             if profile.users == "pseudonymize" and props.get("serviceAccount"):

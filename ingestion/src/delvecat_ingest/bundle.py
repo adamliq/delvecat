@@ -13,6 +13,7 @@ from . import SCHEMA_VERSION, __version__
 from .attribute import attribute_products
 from .compat import UTC
 from .connectors.splunk.access import drop_disallowed
+from .federated import link_federated
 from .fields import define_fields, fill_lookup_fields, link_fields
 from .health import (
     apply_health_history,
@@ -53,7 +54,9 @@ _VERSION_FIELDS = (
 
 # Measurements, the tiers a merge links deployment servers in (``tiers``), and what
 # matching machines by name marks (``machines``).
-_DERIVED_PROPERTIES = frozenset({"observed", *TIER_PROPERTIES, *SAME_MACHINE_PROPERTIES})
+_DERIVED_PROPERTIES = frozenset(
+    {"observed", "remoteInstance", *TIER_PROPERTIES, *SAME_MACHINE_PROPERTIES}
+)
 
 
 def find_schema(start: Path | None = None, name: str = "catalog.schema.json") -> Path:
@@ -360,6 +363,7 @@ def assemble(
     spl_refs = derive(entities)
     result.edges.extend(link_hosts(entities, instances))
     result.edges.extend(link_same_machine(entities, instances))
+    result.edges.extend(link_federated(entities, instances))
     fill_lookup_fields(entities)
     result.edges.extend(define_fields(entities))
     all_refs = [*result.refs, *spl_refs]

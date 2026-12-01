@@ -386,6 +386,10 @@ export interface Entity {
      */
     dataModelDatasets?: string[];
     /**
+     * Indexes the search names that are not here, on an instance with a transparent federated provider: they may be on the remote deployment. Noted, not counted as broken references.
+     */
+    maybeFederated?: string[];
+    /**
      * Sourcetypes the search names that have no data seen and no definition: noted, not counted as broken references.
      */
     noData?: string[];

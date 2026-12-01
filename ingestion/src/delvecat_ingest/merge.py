@@ -47,6 +47,7 @@ from .bundle import (
 )
 from .compat import UTC
 from .connectors.splunk.access import drop_disallowed
+from .federated import is_federated_link, link_federated
 from .fields import link_fields
 from .governance import apply_governance
 from .health import CONSUMER_EDGES, SEVERITY, apply_health_history
@@ -319,9 +320,13 @@ def merge_bundles(
     stale = [
         edge
         for edge in edges
-        if edge["type"] == "feeds"
-        and machine_type.get(edge["from"]) in MACHINE_TYPES
-        and machine_type.get(edge["to"]) == "host"
+        if (
+            edge["type"] == "feeds"
+            and machine_type.get(edge["from"]) in MACHINE_TYPES
+            and machine_type.get(edge["to"]) == "host"
+        )
+        # federated indexes to what they read on another stack: matched again below
+        or is_federated_link(edge, machine_type)
     ]
     if stale:
         gone = {id(edge) for edge in stale}
@@ -381,6 +386,12 @@ def merge_bundles(
                     lin.pop("unresolved")
                 if not lin:
                     known.pop("lineage", None)
+            if ref.target.type == "index" and ref.target.name in lin.get("maybeFederated", []):
+                lin["maybeFederated"].remove(ref.target.name)
+                if not lin["maybeFederated"]:
+                    lin.pop("maybeFederated")
+                if not lin:
+                    known.pop("lineage", None)
         if not matches or ref.target.pattern:
             still_open += 1  # patterns stay open for further merges
 
@@ -390,6 +401,9 @@ def merge_bundles(
         add(edge)
     # the roles of one machine, matched by name
     for edge in link_same_machine(entities, instances):
+        add(edge)
+    # federated indexes to what they read on another stack of the catalog
+    for edge in link_federated(entities, instances):
         add(edge)
     tier_edges = link_deployment_tiers(entities, instances)
     for edge in tier_edges:

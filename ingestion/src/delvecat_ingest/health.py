@@ -649,6 +649,47 @@ def _stream_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
         )
 
 
+# Provider connection states that are not a problem (unknown is "not tested yet").
+_FED_OK = {"valid", "ok", "connected", "unknown", "untested", ""}
+
+
+def _federated_checks(
+    e: dict[str, Any], providers: dict[tuple, dict[str, Any]], checks: list[dict[str, str]]
+) -> None:
+    """Federated search: a provider Splunk cannot reach, and federated indexes whose
+    provider is off or gone (searches of them return nothing)."""
+    p = e.get("properties") or {}
+    if e["type"] == "federatedProvider":
+        status = str(p.get("connectivityStatus") or "").lower()
+        if not e.get("disabled") and status not in _FED_OK:
+            _check(
+                checks,
+                "federatedUnreachable",
+                "critical",
+                f"Connection status is {p['connectivityStatus']}: federated searches through "
+                "it return nothing",
+            )
+        return
+    name = p.get("provider")
+    if e.get("disabled") or not name:
+        return
+    prov = providers.get((e.get("instance"), name))
+    if prov is None:
+        _check(
+            checks,
+            "federatedNoProvider",
+            "warning",
+            f"Its provider {name} does not exist: searches of it return nothing",
+        )
+    elif prov.get("disabled"):
+        _check(
+            checks,
+            "federatedNoProvider",
+            "warning",
+            f"Its provider {name} is disabled: searches of it return nothing",
+        )
+
+
 def _pipeline_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
     """Edge and Ingest Processor pipelines: not applied, or not running where applied."""
     p = e.get("properties") or {}
@@ -784,6 +825,9 @@ def evaluate_health(
         and ((p := e.get("properties") or {}).get("risky") or p.get("passAuth"))
     }
     # DB Connect: identities and connections per instance, and which connections are off.
+    providers = {
+        (e.get("instance"), e["name"]): e for e in entities if e["type"] == "federatedProvider"
+    }
     db_names = {
         (e.get("instance"), e["type"], e["name"]): e
         for e in entities
@@ -878,6 +922,8 @@ def evaluate_health(
             _db_checks(e, db_names, checks)
         if e["type"] == "dmPipeline":
             _pipeline_checks(e, checks)
+        if e["type"] in ("federatedProvider", "federatedIndex"):
+            _federated_checks(e, providers, checks)
         if e["type"] == "app":
             _splunkbase_checks(e, as_of, checks)
         _command_checks(e, risky_custom, checks)

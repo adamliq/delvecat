@@ -25,6 +25,7 @@ export const SECTIONS: Section[] = [
   { id: "searches", title: "Scheduled searches and alerts", checks: ["skipped", "failed", "runtime", "notRunning", "alertNoisy"], empty: "No skipped, failing, missing or noisy scheduled searches." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "relay", "deploymentAppUnused"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
+  { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider"], empty: "Every federated provider is reachable, and every federated index has one." },
   { id: "pipelines", title: "Edge and Ingest Processor", checks: ["pipelineNotApplied", "pipelineNotRunning"], empty: "Every pipeline is applied and running." },
   { id: "stream", title: "Stream", checks: ["streamMissing", "streamExpired", "streamNoData", "streamsNotArriving"], empty: "Every Stream group, stream and sensor looks right." },
   { id: "hec", title: "HTTP Event Collector", checks: ["hecOff", "hecRejected", "hecErrors", "hecDisabledInUse"], empty: "No HEC problems." },
@@ -150,6 +151,14 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "The stream is on and sends to Splunk, but no forwarder sent any of its data: it may be in no group, its groups may match no sensor, or the traffic is not seen.",
     fix: "Check which groups deploy it and that their rules match running sensors; then that the sensors see that traffic.",
     spl: (e) => `| tstats count max(_time) as last where index=* sourcetype=${q(`stream:${e.name}`)} by host | eval last=strftime(last, "%F %T")`,
+  },
+  federatedUnreachable: {
+    why: "Splunk reports it cannot connect to the remote deployment or AWS account: every federated index on this provider returns nothing, and searches and dashboards using them come back empty.",
+    fix: "Check the provider in Settings > Federated search: the remote host and port, the service account and its password, the certificates, and that the remote side allows this search head.",
+  },
+  federatedNoProvider: {
+    why: "The federated index names a provider that is disabled or no longer exists, so searches of it return nothing.",
+    fix: "Enable the provider, point the federated index at one that exists, or remove the index and the searches that use it.",
   },
   pipelineNotApplied: {
     why: "The pipeline is not applied (Splunk Cloud reports its status), so the data it should filter, mask or route passes as it is, or not at all.",

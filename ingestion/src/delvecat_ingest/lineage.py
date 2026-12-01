@@ -373,9 +373,27 @@ def runtime_lookups(
     return list(lookups.values()), edges, remaining
 
 
+def transparent_providers(entities: Any) -> dict[str, list[str]]:
+    """Federated providers in transparent mode, by instance: searches there name remote
+    indexes without the federated: prefix, so an index not found here may be remote."""
+    out: dict[str, list[str]] = {}
+    for e in entities:
+        p = e.get("properties") or {}
+        if (
+            e["type"] == "federatedProvider"
+            and p.get("mode") == "transparent"
+            and not e.get("disabled")
+        ):
+            out.setdefault(e["instance"], []).append(e["name"])
+    return out
+
+
 def record_unresolved(entities_by_id: dict[str, dict[str, Any]], unresolved: list[Ref]) -> int:
-    """Attach SPL references the resolver could not match to their entity."""
+    """Attach SPL references the resolver could not match to their entity. An index not
+    found on an instance with a transparent federated provider is noted as possibly
+    federated (``maybeFederated``), not as broken."""
     n = 0
+    transparent = transparent_providers(entities_by_id.values())
     for ref in unresolved:
         # Patterns may legitimately match nothing; written lookups appear on first run.
         if ref.origin != "spl" or ref.target.pattern or ref.edge_type == "writes":
@@ -392,6 +410,12 @@ def record_unresolved(entities_by_id: dict[str, dict[str, Any]], unresolved: lis
             lin.setdefault("noData", [])
             if ref.target.name not in lin["noData"]:
                 lin["noData"].append(ref.target.name)
+            continue
+        if ref.target.type == "index" and transparent.get(e.get("instance") or ""):
+            # Transparent federated search: the index may be on the remote deployment.
+            lin.setdefault("maybeFederated", [])
+            if ref.target.name not in lin["maybeFederated"]:
+                lin["maybeFederated"].append(ref.target.name)
             continue
         lin.setdefault("unresolved", [])
         if label not in lin["unresolved"]:

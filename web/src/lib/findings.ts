@@ -35,6 +35,8 @@ export const CHECK_TITLES: Record<string, string> = {
   streamNoData: "Stream with no data",
   streamsNotArriving: "Stream sensor not sending its streams",
   pipelineNotApplied: "Pipeline not applied",
+  federatedUnreachable: "Federated provider not reachable",
+  federatedNoProvider: "Federated index without a working provider",
   pipelineNotRunning: "Pipeline not running on a processor",
   dbMissing: "DB Connect identity or connection missing",
   dbFailed: "DB Connect runs failed",

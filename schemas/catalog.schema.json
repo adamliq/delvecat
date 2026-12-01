@@ -594,6 +594,11 @@
                 "type": "string"
               }
             },
+            "maybeFederated": {
+              "description": "Indexes the search names that are not here, on an instance with a transparent federated provider: they may be on the remote deployment. Noted, not counted as broken references.",
+              "type": "array",
+              "items": { "type": "string" }
+            },
             "noData": {
               "description": "Sourcetypes the search names that have no data seen and no definition: noted, not counted as broken references.",
               "type": "array",
