@@ -15,6 +15,7 @@ const c = new Catalog({
     ent("stream:streamForwarder:web01.corp.example"), ent("stream:streamForwarder:10.0.0.9"),
     ent("sh:host:splk-sh01"), ent("sh:host:10.0.0.5"), ent("sh:forwarder:10.0.0.5"), ent("sh:host:localhost"),
     ent("sh:soarApp:web01"), ent("sh:host:db01"),
+    ent("sh:host:srv.site1.example"), ent("sh:host:srv.site2.example"), ent("sh:forwarder:srv"), ent("sh:forwarder:SRV.site2.example"),
   ],
   edges: [],
 } as unknown as CatalogBundle);
@@ -38,12 +39,18 @@ describe("same machine", () => {
     expect(sameMachine(c, c.byId.get("sh:host:splk-sh01")!).servers.map((i) => i.id)).toEqual(["sh"]);
     expect(sameMachine(c, c.byId.get("sh:host:10.0.0.5")!).objects).toEqual([]);
     expect(sameMachine(c, c.byId.get("sh:host:db01")!)).toEqual({ objects: [], servers: [] });
-    expect(machineGroups(c).map((g) => g.length)).toEqual([4]);
+    expect(machineGroups(c).map((g) => g.length).sort()).toEqual([2, 4]);
   });
 
   it("a Stream forwarder is one of the machine's roles, not one named by its address", () => {
     const sf = sameMachine(c, c.byId.get("stream:streamForwarder:web01.corp.example")!);
     expect(sf.objects.map((o) => o.type).sort()).toEqual(["deploymentClient", "forwarder", "host"]);
     expect(sameMachine(c, c.byId.get("stream:streamForwarder:10.0.0.9")!).objects).toEqual([]);
+  });
+
+  it("machines in different domains are different; a short name several could have is linked to none", () => {
+    expect(sameMachine(c, c.byId.get("sh:host:srv.site2.example")!).objects.map((o) => o.id)).toEqual(["sh:forwarder:SRV.site2.example"]);
+    expect(sameMachine(c, c.byId.get("sh:host:srv.site1.example")!).objects).toEqual([]);
+    expect(sameMachine(c, c.byId.get("sh:forwarder:srv")!)).toEqual({ objects: [], servers: [], ambiguous: { short: "srv", names: 2 } });
   });
 });

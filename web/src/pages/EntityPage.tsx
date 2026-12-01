@@ -506,15 +506,24 @@ function EmailRecipients({ recipients, title = "Email recipients" }: { recipient
 function SameMachineLine({ entity }: { entity: Entity }) {
   const { catalog } = useCatalog();
   const same = sameMachine(catalog, entity);
+  if (same.ambiguous) {
+    return (
+      <p className="same-machine small">
+        <strong>Same machine:</strong> <span className="muted">not linked: {same.ambiguous.names.toLocaleString()} machines in different domains are called {same.ambiguous.short}, and this name could be any of them.</span>
+      </p>
+    );
+  }
   if (!same.objects.length && !same.servers.length) return null;
+  const MAX = 10;
   const items = [
-    ...same.objects.map((o) => <Link key={o.id} to={entityPath(o.id)}><span className="muted">{typeLabel(o.type)}</span> {o.name}</Link>),
+    ...same.objects.slice(0, MAX).map((o) => <Link key={o.id} to={entityPath(o.id)}><span className="muted">{typeLabel(o.type)}</span> {o.name}</Link>),
     ...same.servers.map((i) => <Link key={`i:${i.id}`} to={searchPath({ instance: i.id })}><span className="muted">Splunk server</span> {i.name ?? i.id}</Link>),
   ];
   return (
     <p className="same-machine small">
       <strong>Same machine:</strong>{" "}
       {items.map((x, k) => <span key={k}>{k > 0 && " · "}{x}</span>)}
+      {same.objects.length > MAX && <span className="muted"> · and {(same.objects.length - MAX).toLocaleString()} more</span>}
       {" "}<span className="muted" title="Splunk does not say these are one machine; their names match (regardless of case, full or short name).">(matched by name)</span>
     </p>
   );

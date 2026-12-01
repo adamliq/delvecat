@@ -247,8 +247,10 @@ const STANDARD = new Set(["id", "name", "type", "app", "owner", "instance", "dis
 
 interface Graph {
   node(id: string): Entity | undefined;
-  out(id: string): Rel[];
-  in(id: string): Rel[];
+  /** A node's relationships each way: the catalog's own, then the added ones (deployment
+   * servers, same machine), without copying either list. */
+  out(id: string): [Rel[], Rel[] | undefined];
+  in(id: string): [Rel[], Rel[] | undefined];
   ofLabel(label: string): Entity[] | undefined;
   all(): Entity[];
   byName(name: string): Entity[];
@@ -295,8 +297,8 @@ function graphOf(catalog: Catalog): Graph {
   g = {
     node: (id) => catalog.byId.get(id) ?? serverIds.get(id),
     // The catalog's own edges as they are (no copy per step), plus the deployment links.
-    out: (id) => { const x = extraOut.get(id); const e = catalog.edgesFrom(id) as Rel[]; return x ? [...e, ...x] : e; },
-    in: (id) => { const x = extraIn.get(id); const e = catalog.edgesTo(id) as Rel[]; return x ? [...e, ...x] : e; },
+    out: (id) => [catalog.edgesFrom(id) as Rel[], extraOut.get(id)],
+    in: (id) => [catalog.edgesTo(id) as Rel[], extraIn.get(id)],
     ofLabel: (label) => {
       const n = norm(label);
       if (n === norm(SERVER)) return servers;
@@ -374,7 +376,7 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
   const t0 = performance.now();
   const q = parse(src);
   const g = graphOf(catalog);
-  const maxSteps = opts.maxSteps ?? 1_000_000, maxRows = opts.maxRows ?? 5000;
+  const maxSteps = opts.maxSteps ?? 2_000_000, maxRows = opts.maxRows ?? 5000;
   let steps = 0;
   const tick = () => { if (++steps > maxSteps) throw new CypherError("The query looks at too much of the catalog: give a node a label or a name to start from, e.g. (i:index {name: \"main\"}), or ask for fewer hops"); };
 
@@ -445,8 +447,8 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
     const out: [Rel, string][] = [];
     // Walking the pattern backwards turns its direction round.
     const dir = forward ? pat.dir : pat.dir === "out" ? "in" : pat.dir === "in" ? "out" : "any";
-    if (dir !== "in") for (const r of g.out(id)) { tick(); if (relOk(r, pat)) out.push([r, r.to]); }
-    if (dir !== "out") for (const r of g.in(id)) { tick(); if (relOk(r, pat)) out.push([r, r.from]); }
+    if (dir !== "in") for (const list of g.out(id)) for (const r of list ?? []) { tick(); if (relOk(r, pat)) out.push([r, r.to]); }
+    if (dir !== "out") for (const list of g.in(id)) for (const r of list ?? []) { tick(); if (relOk(r, pat)) out.push([r, r.from]); }
     return out;
   };
 

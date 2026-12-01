@@ -23,18 +23,24 @@ const MACHINE = new Set<string>(MACHINE_TYPES);
 const IP = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f:]*:[0-9a-f:]+)$/i;
 const LOOPBACK = new Set(["localhost", "localhost.localdomain", "127.0.0.1", "::1"]);
 
-/** The name a machine is matched by, or undefined for one that is not a name. */
-export function machineKey(name: string | undefined | null): string | undefined {
-  const n = (name ?? "").trim().toLowerCase();
+/** A machine name to match, lower case, or undefined for one that is not a name (an IP
+ * address, loopback). */
+export function machineName(name: string | undefined | null): string | undefined {
+  const n = (name ?? "").trim().toLowerCase().replace(/\.$/, "");
   if (!n || LOOPBACK.has(n) || IP.test(n)) return undefined;
-  return n.split(".")[0] || undefined;
+  return n;
 }
+
+/** The short name of a machine name (before the first dot). */
+export const machineKey = (name: string | undefined | null): string | undefined => machineName(name)?.split(".")[0] || undefined;
 
 export interface SameMachine {
   /** Other objects with the machine's name. */
   objects: Entity[];
   /** Splunk servers whose own name it is (their stacks). */
   servers: Instance[];
+  /** A short name that several full names in different domains have: not linked. */
+  ambiguous?: { short: string; names: number };
 }
 
 const nameOf = (e: Entity) => {
@@ -42,30 +48,78 @@ const nameOf = (e: Entity) => {
   return typeof h === "string" && h ? h : e.name;
 };
 
-interface Index { byKey: Map<string, Entity[]>; servers: Map<string, Instance[]> }
+interface Index {
+  /** Objects by the machine they are (a full name, or a short name nothing longer has). */
+  byMachine: Map<string, Entity[]>;
+  machineOf: Map<string, string>;
+  /** Short names several full names share: the objects named only by them. */
+  ambiguous: Map<string, number>;
+  servers: Map<string, Instance[]>;
+}
 const indexes = new WeakMap<Catalog, Index>();
+
+/**
+ * Which machine each object is. Two full names (with a domain) are one machine only when they
+ * are the same name: srv.site1.example and srv.site2.example are two. A short name (no
+ * domain) is the machine of the one full name that has it, else of itself; when several full
+ * names have it, it could be any of them, and is linked to none.
+ */
 function indexOf(catalog: Catalog): Index {
   let ix = indexes.get(catalog);
   if (ix) return ix;
-  ix = { byKey: new Map(), servers: new Map() };
+  ix = { byMachine: new Map(), machineOf: new Map(), ambiguous: new Map(), servers: new Map() };
+  const objects: [Entity, string][] = [];
+  const fulls = new Map<string, Set<string>>(); // short name -> full names with it
   for (const t of MACHINE_TYPES) {
     for (const e of catalog.ofType(t)) {
       // The hostname the machine reports (a deployment client's), else its name, as the
       // build's host links do.
-      const k = machineKey(nameOf(e));
-      if (!k) continue;
-      const l = ix.byKey.get(k);
-      if (l) l.push(e); else ix.byKey.set(k, [e]);
+      const n = machineName(nameOf(e));
+      if (!n) continue;
+      objects.push([e, n]);
+      if (n.includes(".")) {
+        const k = n.split(".")[0];
+        let f = fulls.get(k);
+        if (!f) fulls.set(k, (f = new Set()));
+        f.add(n);
+      }
     }
   }
+  // Splunk servers' own names are full names too (a short host name resolves to one).
+  const serverNames: [Instance, string][] = [];
   for (const inst of catalog.bundle.instances) {
     const p = (inst.properties ?? {}) as Record<string, unknown>;
-    for (const n of new Set([p.serverName, p.host].filter((x): x is string => typeof x === "string"))) {
-      const k = machineKey(n);
-      if (!k) continue;
-      const l = ix.servers.get(k);
-      if (l) { if (!l.includes(inst)) l.push(inst); } else ix.servers.set(k, [inst]);
+    for (const name of new Set([p.serverName, p.host].filter((x): x is string => typeof x === "string"))) {
+      const n = machineName(name);
+      if (!n) continue;
+      serverNames.push([inst, n]);
+      if (n.includes(".")) {
+        const k = n.split(".")[0];
+        let f = fulls.get(k);
+        if (!f) fulls.set(k, (f = new Set()));
+        f.add(n);
+      }
     }
+  }
+  const resolve = (n: string): string | undefined => {
+    if (n.includes(".")) return n;
+    const f = fulls.get(n);
+    if (!f) return n; // only short names: they are one
+    if (f.size === 1) return [...f][0];
+    return undefined; // which one? none
+  };
+  for (const [e, n] of objects) {
+    const m = resolve(n);
+    if (!m) { ix.ambiguous.set(n, fulls.get(n)!.size); continue; }
+    ix.machineOf.set(e.id, m);
+    const l = ix.byMachine.get(m);
+    if (l) l.push(e); else ix.byMachine.set(m, [e]);
+  }
+  for (const [inst, n] of serverNames) {
+    const m = resolve(n);
+    if (!m) continue;
+    const l = ix.servers.get(m);
+    if (l) { if (!l.includes(inst)) l.push(inst); } else ix.servers.set(m, [inst]);
   }
   indexes.set(catalog, ix);
   return ix;
@@ -74,16 +128,20 @@ function indexOf(catalog: Catalog): Index {
 /** The other objects (and Splunk servers) that are the same machine as this one. */
 export function sameMachine(catalog: Catalog, e: Entity): SameMachine {
   if (!MACHINE.has(e.type)) return { objects: [], servers: [] };
-  const k = machineKey(nameOf(e));
-  if (!k) return { objects: [], servers: [] };
   const ix = indexOf(catalog);
+  const m = ix.machineOf.get(e.id);
+  if (!m) {
+    const n = machineName(nameOf(e));
+    const amb = n && ix.ambiguous.get(n);
+    return { objects: [], servers: [], ...(amb ? { ambiguous: { short: n, names: amb } } : {}) };
+  }
   return {
-    objects: (ix.byKey.get(k) ?? []).filter((x) => x.id !== e.id),
-    servers: ix.servers.get(k) ?? [],
+    objects: (ix.byMachine.get(m) ?? []).filter((x) => x.id !== e.id),
+    servers: ix.servers.get(m) ?? [],
   };
 }
 
 /** Every group of two or more objects that are one machine (for queries). */
 export function machineGroups(catalog: Catalog): Entity[][] {
-  return [...indexOf(catalog).byKey.values()].filter((g) => g.length > 1);
+  return [...indexOf(catalog).byMachine.values()].filter((g) => g.length > 1);
 }
