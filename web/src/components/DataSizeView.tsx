@@ -39,6 +39,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
 }) {
   const [colourBy, setColourBy] = useState<ColourBy>("cap");
   const [mark, setMark] = useState("");
+  const [ranked, setRanked] = useState(false);
   const [selected, setSelected] = useState<string | undefined>();
   // The tooltip keeps its own state: hovering redraws it alone, not the page.
   const tip = useRef<(h: Hover | undefined) => void>(() => {});
@@ -118,6 +119,10 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
     else { const parent = p[p.length - 2]; if (parent && parent.id !== here.id) setFocus(parent.id === "root" ? undefined : parent.id); setSelected(n.id); }
   };
   const listed = here.children ?? [];
+  // One part nearly the whole: the map shows little else, so say so and offer bars.
+  const biggest = kids.reduce<SizeNode | undefined>((b, k) => (!b || k.value > b.value ? k : b), undefined);
+  const skewed = !!biggest && here.value > 0 && biggest.value / here.value > SKEW;
+  const tiny = (here.children ?? []).filter((c) => c.value > 0 && c.value / (here.value || 1) < 0.001).length;
 
   return (
     <div className="size-view" ref={view}>
@@ -195,11 +200,20 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
       ) : (
         <div className="bloom-body">
           <div ref={wrap} className="size-map" onMouseLeave={() => setHover(undefined)}>
+            {(skewed || ranked) && (
+              <p className="size-skew small" role="note">
+                {skewed && <><strong>{biggest!.name}</strong> holds {pct(biggest!.value / here.value)} of this, so the other parts are hard to see. </>}
+                <button type="button" className="link-btn" aria-pressed={ranked} onClick={() => setRanked(!ranked)}>{ranked ? "Back to the map" : "Show ranked bars (log scale)"}</button>
+              </p>
+            )}
+            {ranked ? <RankedBars parts={here.children ?? []} total={here.value} measure={measure} onPick={zoom} selected={sel.id} /> : <>
             <svg className="size-svg" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${here.name}: ${kids.length} parts by ${about.label.toLowerCase()}`}>
               {tiles.map((t) => <TileView key={t.node.id} t={t} measure={measure} total={here.value} selected={sel.id === t.node.id}
                 by={colourBy} dim={!!lit && !lit.has(t.node.id)} q={q}
                 onPick={zoom} onHover={onHover} />)}
             </svg>
+            {tiny > 0 && <p className="muted small size-tiny">{tiny.toLocaleString()} more {tiny === 1 ? "part is" : "parts are"} under 0.1% each, too small to see here{skewed ? "" : <>: <button type="button" className="link-btn" onClick={() => setRanked(true)}>rank them</button></>}.</p>}
+            </>}
             <Tip bind={tip} W={W} H={H} measure={measure} total={here.value} />
           </div>
           <Panel n={sel} measure={measure} total={sel.id === here.id ? 0 : here.value} zoom={zoom} />
@@ -309,6 +323,34 @@ function Stat({ label, value, note, warn, action }: { label: string; value: stri
     <div role="listitem" className={`size-stat ${warn ? "warn" : ""}`}>
       {action ? <button type="button" className="size-stat-btn" onClick={action}>{body}</button> : body}
     </div>
+  );
+}
+
+/** Above this share of the whole, one part leaves the map with little else to show. */
+const SKEW = 0.8;
+const RANKED_MAX = 40;
+
+/** The parts ranked, as bars on a log scale (so a part a thousandth the size still shows),
+ * each labelled with its value and share. */
+function RankedBars({ parts, total, measure, onPick, selected }: { parts: SizeNode[]; total: number; measure: Measure; onPick: (n: SizeNode) => void; selected?: string }) {
+  const items = parts.filter((p) => p.value > 0).sort((a, b) => b.value - a.value);
+  const shown = items.slice(0, RANKED_MAX);
+  const max = Math.log10(Math.max(...shown.map((n) => n.value), 1) + 1), min = Math.log10((shown.at(-1)?.value ?? 0) + 1);
+  const width = (v: number) => `${Math.max(2, max > min ? 15 + (85 * (Math.log10(v + 1) - min)) / (max - min) : 100)}%`;
+  return (
+    <>
+      <ol className="size-bars size-ranked" aria-label={`Parts ranked by size, log scale`}>
+        {shown.map((n) => (
+          <li key={n.id} className={selected === n.id ? "selected" : ""}>
+            <button type="button" className="link-btn size-bar-name" onClick={() => onPick(n)} title={n.name}>{n.name}</button>
+            <span className="size-bar-track" aria-hidden="true"><span className="size-bar-fill" style={{ width: width(n.value) }} /></span>
+            <span className="num small">{n.estimated ? "≈" : ""}{valueText(n.value, measure)} · {pct(n.value / (total || 1))}</span>
+          </li>
+        ))}
+      </ol>
+      {items.length > shown.length && <p className="muted small">{(items.length - shown.length).toLocaleString()} smaller parts not listed: find one by name above.</p>}
+      <p className="muted small">Bar lengths are on a log scale: each step is ten times the one before. Read sizes from the numbers.</p>
+    </>
   );
 }
 

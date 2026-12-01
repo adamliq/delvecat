@@ -1,5 +1,5 @@
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationNodeDatum } from "d3-force";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
@@ -7,7 +7,9 @@ import { fieldName } from "../lib/fieldLineage";
 import { entityPath } from "../lib/routes";
 import { dataModelsOf, fieldType, schemaFields, similarity } from "../lib/schema";
 
-export type NetworkMode = "fields" | "overlap";
+export type NetworkMode = "fields" | "overlap" | "matrix";
+/** Above this many sourcetypes the matrix is the default: a network of them is a hairball. */
+export const NETWORK_DEFAULT_MAX = 25;
 
 interface Node extends SimulationNodeDatum {
   id: string;
@@ -19,7 +21,8 @@ interface Node extends SimulationNodeDatum {
   members?: { st: Entity; field: Entity }[];
   inconsistent?: boolean;
   labelled?: boolean;
-  /** Where the label goes, relative to the node: chosen so labels do not overlap. */
+  /** Where the label goes, relative to the node: chosen so labels do not overlap; none
+   * when there is no room (the name shows on hover and focus). */
   labelAt?: { dx: number; dy: number; anchor: "start" | "end" | "middle" };
 }
 interface Edge { source: string | Node; target: string | Node; weight: number; shared?: string[] }
@@ -34,6 +37,7 @@ const LABELLED_FIELDS = 20;
 /** In overlap mode keep each sourcetype's strongest links only. */
 const LINKS_PER_NODE = 3;
 const H = 560;
+const LAYOUT_TICKS = 320;
 const truncate = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** Data models ranked by how many of the given sourcetypes feed them; the top three get a color. */
@@ -96,6 +100,15 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
       for (const [id, ws] of byNode) best.set(id, ws.sort((a, b) => b - a)[Math.min(LINKS_PER_NODE, ws.length) - 1]);
       for (const e of candidates) if (e.weight >= best.get(e.source as string)! || e.weight >= best.get(e.target as string)!) edges.push(e);
     }
+    return { nodes, edges, hiddenFields };
+  }, [catalog, sourcetypes, mode, minShared, slots]);
+
+  // The layout runs a fixed number of steps a few at a time, one batch a frame, so the page
+  // never freezes and the result is the same each time.
+  const [laidOut, setLaidOut] = useState<object | null>(null);
+  useEffect(() => {
+    if (mode === "matrix" || !nodes.length) return;
+    for (const n of nodes) { n.x = n.y = n.vx = n.vy = undefined; n.labelAt = undefined; } // start afresh each run
     const sim = forceSimulation(nodes)
       .force("link", forceLink<Node, Edge>(edges).id((d) => d.id).distance((e) => (mode === "fields" ? 55 : 190 - Math.min(120, e.weight * 8))).strength(mode === "fields" ? 0.5 : 0.3))
       .force("charge", forceManyBody().strength(mode === "fields" ? -140 : -420))
@@ -103,21 +116,30 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
       .force("y", forceY(H / 2).strength(0.09))
       .force("collide", forceCollide<Node>((d) => d.r + 8))
       .stop();
-    for (let i = 0; i < 320; i++) sim.tick();
-    for (const n of nodes) {
-      n.x = Math.max(n.r + 4, Math.min(W - n.r - 4, n.x ?? W / 2));
-      n.y = Math.max(n.r + 4, Math.min(H - n.r - 4, n.y ?? H / 2));
-    }
-    placeLabels(nodes);
-    return { nodes, edges, hiddenFields };
-  }, [catalog, sourcetypes, mode, minShared, slots]);
+    let done = 0, frame = 0;
+    const step = () => {
+      for (let i = 0; i < 40 && done < LAYOUT_TICKS; i++, done++) sim.tick();
+      if (done < LAYOUT_TICKS) { frame = requestAnimationFrame(step); return; }
+      for (const n of nodes) {
+        n.x = Math.max(n.r + 4, Math.min(W - n.r - 4, n.x ?? W / 2));
+        n.y = Math.max(n.r + 4, Math.min(H - n.r - 4, n.y ?? H / 2));
+      }
+      placeLabels(nodes);
+      setLaidOut(nodes);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [nodes, edges, mode]);
+  const ready = laidOut === nodes;
 
   const node = (e: Edge, end: "source" | "target") => e[end] as Node;
   const neighbors = useMemo(() => {
     const m = new Map<string, Set<string>>(nodes.map((n) => [n.id, new Set([n.id])]));
-    for (const e of edges) { m.get(node(e, "source").id)!.add(node(e, "target").id); m.get(node(e, "target").id)!.add(node(e, "source").id); }
+    // Ids until the layout has run (it swaps them for the nodes).
+    const idOf = (x: string | Node) => (typeof x === "string" ? x : x.id);
+    for (const e of edges) { const a = idOf(e.source), b = idOf(e.target); m.get(a)?.add(b); m.get(b)?.add(a); }
     return m;
-  }, [nodes, edges]);
+  }, [nodes, edges, laidOut]); // eslint-disable-line react-hooks/exhaustive-deps
   const focus = hover ?? selected;
   const near = focus ? neighbors.get(focus) : undefined;
   const sel = nodes.find((n) => n.id === selected);
@@ -134,7 +156,8 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
           Filter by data model, owner or search, or raise "shared by at least", to see others.
         </p>
       )}
-      <div className="network-box">
+      {mode === "matrix" ? <SchemaMatrix catalog={catalog} sourcetypes={sourcetypes} minShared={minShared} /> : <>
+      {!ready ? <div className="network-box network-pending" role="status" style={{ aspectRatio: `${W} / ${H}` }}><p className="muted small">Laying out {nodes.length} objects…</p></div> : <div className="network-box">
         <svg viewBox={`0 0 ${W} ${H}`} className="network-svg" role="group" aria-label={mode === "fields" ? "Network of sourcetypes and the field names they share" : "Network of sourcetypes linked by shared fields"}>
           {edges.map((e, i) => {
             const a = node(e, "source"), b = node(e, "target");
@@ -159,11 +182,13 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
                 {(n.kind === "st" || n.labelled) && n.labelAt && (
                   <text x={n.labelAt.dx} y={n.labelAt.dy} textAnchor={n.labelAt.anchor} className={`net-label${n.kind === "field" ? " net-label-field" : ""}`}>{truncate(n.label, 24)}</text>
                 )}
+                {!n.labelAt && focus === n.id && <text x={n.r + 4} y={4} className="net-label net-label-hover">{truncate(n.label, 32)}</text>}
               </g>
             );
           })}
         </svg>
-      </div>
+      </div>}
+      {ready && nodes.some((n) => (n.kind === "st" || n.labelled) && !n.labelAt) && <p className="muted small">Names without room are left off; hover or focus a node to see it.</p>}
       <ul className="legend" aria-label="Legend">
         {legendSlots.map(([name, slot]) => <li key={name}><span className={`net-key net-slot-${slot}`} />{name}</li>)}
         <li><span className="net-key net-other" />Other or not mapped</li>
@@ -175,9 +200,41 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
           : sel.kind === "st" ? <SourcetypeDetail catalog={catalog} st={sel.st!} sourcetypes={sourcetypes} />
           : <FieldDetail node={sel} />}
       </div>
+      </>}
     </div>
   );
 }
+
+/** Sourcetypes (rows) by the most shared field names (columns): readable at any size. */
+function SchemaMatrix({ catalog, sourcetypes, minShared }: { catalog: Catalog; sourcetypes: Entity[]; minShared: number }) {
+  const { fields, has, mixed } = useMemo(() => {
+    const has = new Map(sourcetypes.map((s) => [s.id, new Map(schemaFields(catalog, s).map((f) => [fieldName(f), f]))]));
+    const count = new Map<string, number>();
+    for (const m of has.values()) for (const n of m.keys()) count.set(n, (count.get(n) ?? 0) + 1);
+    const fields = [...count].filter(([, c]) => c >= minShared).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, MATRIX_FIELDS);
+    const mixed = new Set(fields.map(([n]) => n).filter((n) => new Set([...has.values()].map((m) => m.get(n)).filter(Boolean).map((f) => fieldType(f!)).filter((t) => t !== "unknown")).size > 1));
+    return { fields, has, mixed };
+  }, [catalog, sourcetypes, minShared]);
+  if (!fields.length) return <p className="muted">No field is shared by {minShared} or more of these sourcetypes.</p>;
+  return (
+    <div className="table-wrap schema-matrix-wrap">
+      <table className="schema-matrix">
+        <caption className="muted small">{sourcetypes.length} sourcetypes by the {fields.length} most shared field names. ● has the field; ! the field is typed differently across sourcetypes.</caption>
+        <thead><tr><th scope="col">Sourcetype</th>{fields.map(([n, c]) => <th key={n} scope="col" title={`${n}: in ${c} sourcetypes${mixed.has(n) ? ", typed differently" : ""}`}><span>{mixed.has(n) && <span className="status-warning">! </span>}{truncate(n, 18)}</span></th>)}</tr></thead>
+        <tbody>{sourcetypes.map((s) => {
+          const mine = has.get(s.id)!;
+          return (
+            <tr key={s.id}>
+              <th scope="row"><Link to={`${entityPath(s.id)}?tab=fields`}>{truncate(s.displayName ?? s.name, 32)}</Link></th>
+              {fields.map(([n]) => { const f = mine.get(n); return <td key={n} className={f ? "on" : ""}>{f ? <span title={`${n} (${fieldType(f)})`}>●</span> : <span className="visually-hidden">no</span>}</td>; })}
+            </tr>
+          );
+        })}</tbody>
+      </table>
+    </div>
+  );
+}
+const MATRIX_FIELDS = 30;
 
 function SourcetypeDetail({ catalog, st, sourcetypes }: { catalog: Catalog; st: Entity; sourcetypes: Entity[] }) {
   const mine = new Set(schemaFields(catalog, st).map(fieldName));
@@ -251,6 +308,8 @@ export function placeLabels(nodes: { x?: number; y?: number; r: number; kind: st
     const area = (a: Box, b: Box) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
     const cost = (o: { box: Box }) => taken.reduce((c, t) => (self(t) ? c : c + area(o.box, t)), 0);
     const pick = options.reduce((best, o) => (cost(o) < cost(best) ? o : best), options[0]);
+    // No room: a quarter or more of the label would sit on others. Leave it to hover.
+    if (cost(pick) > 0.25 * w * h) { n.labelAt = undefined; continue; }
     n.labelAt = { dx: pick.dx, dy: pick.dy, anchor: pick.anchor };
     taken.push(pick.box);
   }

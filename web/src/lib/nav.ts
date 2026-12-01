@@ -86,6 +86,24 @@ export function ago(iso: string, now = Date.now()): string {
   return `${Math.round(s / 86400)} days ago`;
 }
 
+/** Days before the build that the oldest part of the catalog was measured, when it is a day
+ * or more: an imported stack's data is as old as the copy taken (sent, or failing that,
+ * imported). Undefined when every part is as fresh as the build. */
+export function oldestMeasured(bundle: { generatedAt: string; instances?: { name?: string; id: string; imported?: { at?: string; sentAt?: string } }[] }): { days: number; at: string; stack: string } | undefined {
+  const built = new Date(bundle.generatedAt).getTime();
+  let worst: { days: number; at: string; stack: string } | undefined;
+  for (const i of bundle.instances ?? []) {
+    const at = i.imported?.sentAt ?? i.imported?.at;
+    const t = at ? new Date(at).getTime() : NaN;
+    if (!Number.isFinite(t)) continue;
+    const days = Math.floor((built - t) / 86400000);
+    if (days >= 1 && (!worst || days > worst.days)) worst = { days, at: at!, stack: i.name ?? i.id };
+  }
+  return worst;
+}
+/** Past this many days stale data is called out. */
+export const STALE_DAYS = 7;
+
 const SEEN_KEY = "delvecat.changesSeen";
 
 /** When the viewer last opened the Changes page (to mark builds published since). */

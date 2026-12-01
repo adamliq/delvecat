@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { CommandPalette, Menu, SearchBox, useNarrow } from "./NavParts";
-import { ADMIN, ago, changesSeen, HELP, markChangesSeen, menuOf, MENUS } from "../lib/nav";
+import { ADMIN, ago, changesSeen, HELP, markChangesSeen, menuOf, MENUS, oldestMeasured, STALE_DAYS } from "../lib/nav";
 import { useCatalogState } from "../lib/CatalogContext";
 import { findings } from "../lib/findings";
 import { canBuild } from "../lib/splunkBuild";
@@ -169,6 +169,15 @@ export function Layout({ children }: { children: ReactNode }) {
             {newBuild && <span className="dot" aria-hidden />}Built {ago(bundle.generatedAt)}
           </Link>
         )}
+        {bundle && (() => {
+          const old = oldestMeasured(bundle);
+          return old && (
+            <span className={`freshness${old.days > STALE_DAYS ? " is-stale" : ""}`} title={`${old.stack} was measured on ${new Date(old.at).toLocaleString()}, ${old.days} days before this build: its figures are that old.`}>
+              {old.days > STALE_DAYS && <span aria-hidden>⚠ </span>}measured {ago(old.at)}
+            </span>
+          );
+        })()}
+
         {IN_SPLUNK ? (
           // In the Splunk app the catalog comes from Splunk; this is the way back.
           <div className="open-buttons">

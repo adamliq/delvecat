@@ -89,7 +89,7 @@ export function RelationGraph({ catalog, entity, groups, onShowList }: {
   };
 
   return (
-    <div className="lineage-scroll" role="img" aria-label={`Relationships of ${entity.displayName ?? entity.name}: incoming on the left, outgoing on the right`}>
+    <div className="lineage-scroll" role="group" aria-label={`Relationships of ${entity.displayName ?? entity.name}: incoming on the left, outgoing on the right, under a heading for each kind of link`}>
       <div className="lineage-canvas" style={{ width, height }}>
         <svg width={width} height={height} className="lineage-svg" aria-hidden>
           {left.nodes.map((n) => (

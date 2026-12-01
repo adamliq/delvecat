@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import { Meter } from "../components/Meter";
-import { SchemaNetwork, type NetworkMode } from "../components/SchemaNetwork";
+import { NETWORK_DEFAULT_MAX, SchemaNetwork, type NetworkMode } from "../components/SchemaNetwork";
 import type { Entity } from "../generated/catalog";
 import { owners } from "../lib/annotate";
 import { useCatalog } from "../lib/CatalogContext";
@@ -23,7 +23,6 @@ export function SchemasPage() {
   const models = params.getAll("dm");
   const owner = params.get("owner") ?? "";
   const minCim = Number(params.get("cim") ?? 0);
-  const mode = (params.get("mode") as NetworkMode) || "fields";
   const minShared = Number(params.get("shared") ?? 3);
   const [qInput, setQInput] = useState(params.get("q") ?? "");
   const set = (k: string, v: string | string[] | null) => {
@@ -50,6 +49,8 @@ export function SchemasPage() {
     (r.cim.pct ?? 0) >= minCim &&
     (!q || r.st.name.toLowerCase().includes(q) || r.fields.some((f) => fieldName(f).toLowerCase().includes(q)) || [...r.terms].some((t) => t.includes(q)));
   const rows = all.filter(matches);
+  const defaultMode: NetworkMode = rows.length > NETWORK_DEFAULT_MAX ? "matrix" : "fields";
+  const mode = (params.get("mode") as NetworkMode) || defaultMode;
   const lookups = useMemo(() => schemaLookups(catalog).map((e) => {
     const p = (e.properties ?? {}) as { kind?: string };
     return {
@@ -160,8 +161,8 @@ export function SchemasPage() {
           <h2>Shared fields</h2>
           <div className="lineage-controls">
             <div className="view-switch" role="group" aria-label="Graph mode">
-              {([["fields", "Shared fields"], ["overlap", "Sourcetype overlap"]] as [NetworkMode, string][]).map(([m, label]) => (
-                <button key={m} type="button" className={`btn btn-small${mode === m ? " btn-selected" : ""}`} aria-pressed={mode === m} onClick={() => set("mode", m === "fields" ? null : m)}>{label}</button>
+              {([["matrix", "Matrix"], ["fields", "Shared fields"], ["overlap", "Sourcetype overlap"]] as [NetworkMode, string][]).map(([m, label]) => (
+                <button key={m} type="button" className={`btn btn-small${mode === m ? " btn-selected" : ""}`} aria-pressed={mode === m} onClick={() => set("mode", m === defaultMode ? null : m)}>{label}</button>
               ))}
             </div>
             <label className="sort">Shared by at least

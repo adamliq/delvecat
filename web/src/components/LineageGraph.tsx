@@ -12,6 +12,9 @@ const COL_GAP = 80;
 const ROW_GAP = 12;
 const PAD = 12;
 const MAX_PER_COLUMN = 30;
+/** Room above and below the cards for links that skip a column, so they pass round cards
+ * instead of under them. */
+const LANE_STEP = 5;
 
 export function LineageGraph({ catalog, id, up, down }: { catalog: Catalog; id: string; up: number; down: number }) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -42,13 +45,48 @@ export function LineageGraph({ catalog, id, up, down }: { catalog: Catalog; id: 
     if (col.length > MAX_PER_COLUMN) hidden.set(ci, col.length - MAX_PER_COLUMN);
   });
   const width = PAD * 2 + columns.length * (NODE_W + COL_GAP) - COL_GAP;
+  const colX = (ci: number) => PAD + ci * (NODE_W + COL_GAP);
+  // A forward link that skips columns and would run under a card there goes by a lane.
+  const blocked = (x1: number, y1: number, x2: number, y2: number) => {
+    for (let ci = 0; ci < columns.length; ci++) {
+      const cx = colX(ci);
+      if (cx <= x1 || cx + NODE_W >= x2) continue;
+      for (const xx of [cx, cx + NODE_W]) {
+        const y = y1 + ((y2 - y1) * (xx - x1)) / (x2 - x1);
+        for (const n of columns[ci].slice(0, MAX_PER_COLUMN)) {
+          const p = pos.get(n.entity.id)!;
+          if (y >= p.y - 2 && y <= p.y + NODE_H + 2) return true;
+        }
+      }
+    }
+    return false;
+  };
+  const routed: { e: (typeof graph.edges)[number]; top: boolean }[] = [];
+  for (const e of graph.edges) {
+    const a = pos.get(e.from), b = pos.get(e.to);
+    if (!a || !b || b.x - a.x <= NODE_W + COL_GAP) continue;
+    if (blocked(a.x + NODE_W, a.y + NODE_H / 2, b.x, b.y + NODE_H / 2)) routed.push({ e, top: a.y + b.y < height - NODE_H });
+  }
+  const lanesTop = routed.filter((r) => r.top).length, lanesBottom = routed.length - lanesTop;
+  const topPad = lanesTop ? lanesTop * LANE_STEP + 8 : 0;
+  const fullHeight = height + topPad + (lanesBottom ? lanesBottom * LANE_STEP + 8 : 0);
+  for (const p of pos.values()) p.y += topPad;
+  const lane = new Map<string, number>();
+  let it = 0, ib = 0;
+  for (const r of routed) lane.set(`${r.e.from}|${r.e.to}|${r.e.type}`, r.top ? topPad - 6 - LANE_STEP * it++ : height + topPad + 6 + LANE_STEP * ib++);
 
   const paths = graph.edges.flatMap((e) => {
     const a = pos.get(e.from);
     const b = pos.get(e.to);
     if (!a || !b) return [];
     let d: string;
-    if (a.x === b.x) {
+    const ly = lane.get(`${e.from}|${e.to}|${e.type}`);
+    if (ly !== undefined) {
+      // Out into the gap after the first column, along the lane, and in from the gap before the last.
+      const x1 = a.x + NODE_W, y1 = a.y + NODE_H / 2, x2 = b.x, y2 = b.y + NODE_H / 2;
+      const g1 = x1 + COL_GAP / 2, g2 = x2 - COL_GAP / 2;
+      d = `M${x1},${y1} C${g1},${y1} ${g1},${ly} ${g1 + 12},${ly} L${g2 - 12},${ly} C${g2},${ly} ${g2},${y2} ${x2},${y2}`;
+    } else if (a.x === b.x) {
       // Same column (e.g. an input that feeds both an index and a sourcetype): arc on the right.
       const x = a.x + NODE_W, y1 = a.y + NODE_H / 2, y2 = b.y + NODE_H / 2;
       const bulge = Math.min(COL_GAP - 16, 24 + Math.abs(y2 - y1) / 6);
@@ -75,9 +113,9 @@ export function LineageGraph({ catalog, id, up, down }: { catalog: Catalog; id: 
 
   return (
     <>
-    <div ref={scroller} className="lineage-scroll" role="img" aria-label="Lineage graph: upstream sources on the left, downstream consumers on the right">
-      <div className="lineage-canvas" style={{ width, height }}>
-        <svg width={width} height={height} className="lineage-svg" aria-hidden>
+    <div ref={scroller} className="lineage-scroll" role="group" aria-label="Lineage graph: upstream sources on the left, downstream consumers on the right. Each object is a link; the links between them are listed after the graph.">
+      <div className="lineage-canvas" style={{ width, height: fullHeight }}>
+        <svg width={width} height={fullHeight} className="lineage-svg" aria-hidden>
           <defs>
             <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" className="lineage-arrow" />
@@ -114,6 +152,10 @@ export function LineageGraph({ catalog, id, up, down }: { catalog: Catalog; id: 
         ))}
       </div>
     </div>
+      <LinkKinds edges={graph.edges.filter((e) => pos.has(e.from) && pos.has(e.to))} name={(eid) => {
+        const n = graph.nodes.find((x) => x.entity.id === eid)?.entity;
+        return n ? `${typeLabel(n.type)} ${n.displayName ?? n.name}` : eid;
+      }} />
       <ul className="legend lineage-legend" aria-label="Badges">
         {BADGE_LEGEND.map((l) => (
           <li key={l.kind}><span className={`node-badge node-badge-${l.kind}`}>{l.text}</span>{l.label}</li>
@@ -128,6 +170,22 @@ export function LineageGraph({ catalog, id, up, down }: { catalog: Catalog; id: 
     </>
   );
 }
+
+/** The kinds of link drawn, with counts, and every link in a list a screen reader can read. */
+export function LinkKinds({ edges, name }: { edges: { from: string; to: string; type: string }[]; name: (id: string) => string }) {
+  if (!edges.length) return null;
+  const kinds = new Map<string, number>();
+  for (const e of edges) kinds.set(e.type, (kinds.get(e.type) ?? 0) + 1);
+  return (
+    <>
+      <p className="muted small lineage-kinds">Links: {[...kinds].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${linkLabel(k)} (${n})`).join(" · ")}. Hover a line for its kind.</p>
+      <ul className="visually-hidden" aria-label="Links in the graph">
+        {edges.map((e) => <li key={`${e.from}|${e.to}|${e.type}`}>{name(e.from)} {linkLabel(e.type)} {name(e.to)}</li>)}
+      </ul>
+    </>
+  );
+}
+const linkLabel = (t: string) => t.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
 
 function NodeBadge({ b }: { b: Badge }) {
   return <span className={`node-badge node-badge-${b.kind}`} title={b.title}>{b.text}</span>;

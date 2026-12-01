@@ -806,6 +806,7 @@ a.spl-link:hover { text-decoration-style: solid; }
 .palette-foot { margin: 8px 4px 0; }
 .freshness { font-size: 0.85rem; color: var(--muted); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .freshness.is-new { color: var(--text); font-weight: 600; }
+.freshness.is-stale { color: var(--warn-text, var(--warn)); font-weight: 600; }
 .freshness .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; }
 .stack-pick select { max-width: 180px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -1008,6 +1009,8 @@ main.content:focus { outline: none; }
 .topo-flow { width: 100%; height: auto; display: block; }
 .topo-flow-link { fill: none; stroke: var(--accent); stroke-opacity: 0.25; }
 .topo-flow-link:hover { stroke-opacity: 0.55; }
+.topo-flow-link.estimated { stroke: var(--muted); stroke-opacity: 0.18; }
+.topo-flow-link.estimated:hover { stroke-opacity: 0.4; }
 .topo-flow-node { fill: var(--accent); }
 .topo-flow-label { font-size: 11px; fill: var(--text, currentColor); }
 .topo-tree, .topo-tree ul { list-style: none; padding-left: 18px; margin: 2px 0; }
@@ -1334,3 +1337,27 @@ a mark { color: var(--text); }
 .bloom-key-context { fill: var(--muted); fill-opacity: 0.25; stroke: var(--muted); stroke-dasharray: 3 2; }
 .bloom-column { fill: var(--text); fill-opacity: 0.025; pointer-events: none; }
 .bloom-column.alt { fill-opacity: 0.045; }
+
+/* Schema matrix (R-23): sourcetypes by shared field names. */
+.network-pending { display: grid; place-items: center; }
+.net-label-hover { font-weight: 600; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.schema-matrix-wrap { max-height: 70vh; }
+.schema-matrix { border-collapse: collapse; font-size: 0.8rem; }
+.schema-matrix th, .schema-matrix td { border: 1px solid var(--border); padding: 2px 4px; }
+.schema-matrix thead th { position: sticky; top: 0; background: var(--bg); vertical-align: bottom; height: 8.5em; }
+.schema-matrix thead th > span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-weight: 500; }
+.schema-matrix tbody th { text-align: left; font-weight: 500; white-space: nowrap; position: sticky; left: 0; background: var(--bg); }
+.schema-matrix td { text-align: center; min-width: 1.6em; color: var(--accent); }
+.schema-matrix td.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+/* Diagrams at a readable size (R-25). */
+.responsive-diagram { width: 100%; }
+.responsive-diagram .topo-diagram { max-width: none; width: 100%; }
+.responsive-diagram-scroll { overflow-x: auto; }
+.dataflow-list { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 10px; }
+.dataflow-list h3 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 0 4px; }
+.dataflow-list ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+.dataflow-list button { text-align: left; width: 100%; }
+.size-skew { margin: 0 0 6px; }
+.size-tiny { margin: 4px 0 0; }
+.size-ranked { max-height: 520px; overflow-y: auto; }

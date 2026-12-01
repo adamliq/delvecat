@@ -14,6 +14,7 @@ import { ForwardingView } from "../components/ForwardingView";
 import { BloomGraph } from "../components/BloomGraph";
 import { FLOW_MODEL } from "../lib/flowGraph";
 import { forwarding } from "../lib/forwarding";
+import { ResponsiveDiagram } from "../components/ResponsiveDiagram";
 
 const VIEWS: [string, string][] = [
   ["indexes", "Indexes"],
@@ -123,7 +124,19 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
     { view: "routing", title: `${plural(model.routing.length, "routing transform")}`, sub: [toIdx && `${toIdx} to an index`, toOut && `${toOut} to output groups`, drops && `${drops} drop events`].filter(Boolean).join(" · ") || "none" },
   ];
   const mid = (i: number) => 30 + i * (rowH + gap) + rowH / 2;
+  const item = (view: string, what: string, title: string, sub: string) => (
+    <li key={`${view}:${title}`}><button type="button" className="btn btn-small" aria-label={what} onClick={() => go(view)}><strong>{title}</strong> <span className="muted">{sub}</span></button></li>
+  );
+  const list = (
+    <ol className="dataflow-list" aria-label="Data flow: collected, routed, stored, used">
+      <li><h3>Collected</h3><ul>{collectRows.map(([k, c]) => item("flow", `${COLLECT_LABEL[k]}: show the flows`, COLLECT_LABEL[k], `${c.n.size ? plural(c.n.size, ...COLLECT_NOUN[k]) + " · " : ""}${perDay(c.perDay)}`))}</ul></li>
+      <li><h3>Forwarded and routed</h3><ul>{routeBoxes.map((b) => item(b.view, `${b.title}: open ${b.view}`, b.title, b.sub))}</ul></li>
+      <li><h3>Stored</h3><ul>{item("indexes", "Indexes: open the list", plural(own.length, "index", "indexes"), `${perDay(own.reduce((t, i) => t + i.perDay, 0))}${unread.length ? ` · ${unread.length} nobody reads` : ""}`)}</ul></li>
+      <li><h3>Used</h3><ul>{useRows.map(([k, u]) => item("indexes", `${USE_LABEL[k]}: see the indexes read`, USE_LABEL[k], `${u.n.size.toLocaleString()} · read ${plural(u.indexes, "index", "indexes")}`))}</ul></li>
+    </ol>
+  );
   return (
+    <ResponsiveDiagram width={1100} fallback={list} maxScale={1.35}>
     <svg className="topo-diagram dataflow-pipeline" viewBox={`0 0 1100 ${H}`} role="group" aria-label="Data flow: collected, routed, stored, used">
       <desc>{`Collected by ${collectRows.map(([k]) => COLLECT_LABEL[k]).join(", ")}; stored in ${model.indexes.length} indexes; read by ${useRows.map(([k]) => USE_LABEL[k]).join(", ") || "nothing"}.`}</desc>
       {["Collected", "Forwarded and routed", "Stored", "Used"].map((t, i) => <text key={t} x={colX[i]} y={18} className="topo-diagram-tier">{t}</text>)}
@@ -162,6 +175,7 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
         </g>
       ))}
     </svg>
+    </ResponsiveDiagram>
   );
 }
 
@@ -226,9 +240,9 @@ function FlowTab({ model }: { model: DataFlowModel }) {
       <div className="topo-toolbar">
         <label><input type="checkbox" checked={sts} onChange={(e) => setSts(e.target.checked)} /> Sourcetypes</label>
         <label><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Internal indexes</label>
-        <span className="muted small">Widths: events a day. An index&apos;s volume is split evenly between the kinds of thing that read it; what nobody reads ends in Not read. The smallest are grouped as Other.</span>
+        <span className="muted small">Widths: events a day. One scale throughout, so widths compare across columns. The last column is an estimate (grey): an index&apos;s volume is split evenly between the kinds of thing that read it; what nobody reads ends in Not read. The smallest are grouped as Other.</span>
       </div>
-      <SankeyChart flow={flow} unit="events a day" format={(n) => compact.format(n)} />
+      <SankeyChart flow={flow} unit="events a day" format={(n) => compact.format(n)} estimatedFrom={flow.columns.length - 1} />
     </div>
   );
 }

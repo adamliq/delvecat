@@ -10,6 +10,7 @@ import type { Catalog } from "../lib/catalog";
 import { failedApps, isSilent, type TopoServer } from "../lib/deploymentTopology";
 import { entityPath } from "../lib/routes";
 import { SankeyChart } from "./SankeyChart";
+import { ResponsiveDiagram } from "./ResponsiveDiagram";
 import { appMatrix, buildFlow, cellState, hostPath, serverLabel, type CellState } from "../lib/deploymentViews";
 
 const prop = <T,>(e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
@@ -44,8 +45,10 @@ export function TierDiagram({ servers, open }: { servers: TopoServer[]; open: (s
       if (from && to) arrows.push({ from, to });
     }
   }
+  const W = 20 + tiers.length * colW;
   return (
-    <svg className="topo-diagram" viewBox={`0 0 ${20 + tiers.length * colW} ${height}`} role="group" aria-label="Deployment servers by tier">
+    <ResponsiveDiagram width={W}>
+    <svg className="topo-diagram" viewBox={`0 0 ${W} ${height}`} role="group" aria-label="Deployment servers by tier">
       <desc>{servers.map((s) => `${serverLabel(s)}${s.downstream.length ? ` passes apps to ${s.downstream.map((d) => d.name).join(", ")}` : ""}`).join(". ")}</desc>
       {tiers.map((t, i) => <text key={t} x={20 + i * colW} y={18} className="topo-diagram-tier">Tier {t}</text>)}
       {arrows.map((a, i) => {
@@ -74,6 +77,7 @@ export function TierDiagram({ servers, open }: { servers: TopoServer[]; open: (s
         );
       })}
     </svg>
+    </ResponsiveDiagram>
   );
 }
 
