@@ -143,6 +143,7 @@ export const FLOW_MODEL: GraphModel = {
   weightOf,
   weightText,
   reversed: (kind) => kind === "reads",
+  arrowText: "a link, the way the data goes",
   searchHint: "Start from an index, sourcetype, host, input, search…",
   sizeFilter: { label: "Smallest indexes and sourcetypes shown", any: "Any volume", values: [1e3, 1e5, 1e6, 1e7], option: (v) => `Stores with ${v}+ a day` },
 };

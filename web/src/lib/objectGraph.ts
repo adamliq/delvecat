@@ -39,6 +39,9 @@ export const objectStage = (e: Entity): string => (isServer(e) ? "inputs" : AREA
 
 const DEPLOYMENT = new Set(["serverClass", "deploymentApp", "deploymentClient"]);
 
+/** Kinds whose data goes against the relationship (the search reads the index). */
+const REVERSED = new Set(["reads", "uses", "reads field"]);
+
 /** A link's kind, as words. */
 const KIND: Record<string, string> = {
   mapsTo: "maps to", grantsAccess: "grants access to", memberOf: "member of", readsField: "reads field", definesField: "defines field", sameMachine: "same machine",
@@ -146,6 +149,11 @@ export function objectModel(catalog: Catalog): GraphModel {
       return n ? `${n.toLocaleString()} linked object${n === 1 ? "" : "s"}` : undefined;
     },
     searchHint: "Start from any object: an app, role, index, lookup, search…",
+    // Data relationships point the way the data goes, as the lineage tab draws them: an
+    // index → the search that reads it, a lookup → the search that uses it. The others
+    // point from the object that holds or grants (an app contains, a role grants access).
+    reversed: (kind) => REVERSED.has(kind),
+    arrowText: "data links (reads, uses, writes, feeds) point the way the data goes; the others from the object that holds or grants",
     typeMarks: true,
     sameMachine: (c, id) => [
       ...c.edgesFrom(id).filter((x) => x.type === "sameMachine").map((x) => x.to),

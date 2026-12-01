@@ -1310,3 +1310,6 @@ a mark { color: var(--text); }
 .bloom-path { margin: 6px 0 8px; }
 .bloom-path .bloom-find input { min-width: 0; width: 100%; }
 .bloom-path .bloom-matches { min-width: 100%; }
+.bloom-node.context { opacity: 0.4; }
+.bloom-node.context .bloom-shape { fill-opacity: 0.25; stroke: var(--muted); stroke-dasharray: 3 2; }
+.bloom-key-context { fill: var(--muted); fill-opacity: 0.25; stroke: var(--muted); stroke-dasharray: 3 2; }

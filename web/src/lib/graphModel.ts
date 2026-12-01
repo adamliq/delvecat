@@ -46,6 +46,8 @@ export interface GraphModel {
   xOf?(e: Entity): number | undefined;
   /** The arrow goes against the link (a search reads an index: the data goes to the search). */
   reversed?: (kind: string) => boolean;
+  /** What an arrow means, for the key and the help (default: the relationship's direction). */
+  arrowText?: string;
   /** Mark each object with its type's initials: an area holds several types. */
   typeMarks?: boolean;
   /** The other objects that are the same machine (to draw a machine's roles as one). */

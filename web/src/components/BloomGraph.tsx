@@ -491,11 +491,16 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
 
   // --- drawing ------------------------------------------------------------------------------
   const all = [...nodes.current.values()];
-  let list = all.filter(passes);
-  let shown = new Set(list.map((n) => n.id));
-  let links = [...edges.current.values()].filter((e) => shown.has((e.source as Node).id) && shown.has((e.target as Node).id));
-  if (hiddenKinds.size) {
-    // Only what can still be reached from where the graph started, over the links shown.
+  let list = all;
+  let links = [...edges.current.values()];
+  // Filters keep relationships whole: an object that passes is shown when it can still be
+  // reached from where the graph started (over link types not hidden); an object a filter
+  // hides but that joins a shown object to the start stays, greyed, so nothing floats
+  // unconnected. Paths through objects that pass are preferred.
+  const context = new Set<string>();
+  let unreachable = 0;
+  if (filtersOn) {
+    const passing = new Set(all.filter(passes).map((n) => n.id));
     links = links.filter((e) => !hiddenKinds.has(e.kind));
     const adj = new Map<string, string[]>();
     for (const e of links) {
@@ -503,13 +508,35 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       const la = adj.get(a); if (la) la.push(b); else adj.set(a, [b]);
       const lb = adj.get(b); if (lb) lb.push(a); else adj.set(b, [a]);
     }
-    const reach = new Set<string>();
-    const queue = [...roots.current].filter((id) => shown.has(id));
-    for (const id of queue) reach.add(id);
-    while (queue.length) for (const nb of adj.get(queue.pop()!) ?? []) if (!reach.has(nb)) { reach.add(nb); queue.push(nb); }
-    list = list.filter((n) => reach.has(n.id));
-    shown = reach;
-    links = links.filter((e) => reach.has((e.source as Node).id) && reach.has((e.target as Node).id));
+    // Fewest hidden objects on the way (0-1 search: a hidden object costs 1, a shown one 0).
+    const cost = new Map<string, number>(), parent = new Map<string, string>();
+    let now = [...roots.current].filter((id) => nodes.current.has(id));
+    for (const id of now) cost.set(id, 0);
+    for (let c = 0; now.length; c++) {
+      const next: string[] = [];
+      for (let i = 0; i < now.length; i++) {
+        const id = now[i];
+        if (cost.get(id) !== c) continue;
+        for (const nb of adj.get(id) ?? []) {
+          const nc = c + (passing.has(nb) ? 0 : 1);
+          if (cost.has(nb) && cost.get(nb)! <= nc) continue;
+          cost.set(nb, nc); parent.set(nb, id);
+          if (nc === c) now.push(nb); else next.push(nb);
+        }
+      }
+      now = next;
+    }
+    const keep = new Set<string>();
+    for (const id of passing) {
+      if (!cost.has(id)) { unreachable++; continue; }
+      keep.add(id);
+      for (let p = parent.get(id); p && !keep.has(p) && !context.has(p); p = parent.get(p)) {
+        if (passing.has(p)) keep.add(p); else context.add(p);
+      }
+    }
+    list = all.filter((n) => keep.has(n.id) || context.has(n.id));
+    const drawnIds = new Set(list.map((n) => n.id));
+    links = links.filter((e) => drawnIds.has((e.source as Node).id) && drawnIds.has((e.target as Node).id));
   }
   // A machine's roles drawn as one (where the graph started, else its host): their links go
   // to it, and its panel lists them.
@@ -580,11 +607,23 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const stacks = [...new Set(ents.map((e) => e.instance))].sort();
   const apps = [...new Set(ents.map((e) => e.app ?? "").filter(Boolean))].sort();
   const marked = (n: Node) => !!mark.trim() && n.label.toLowerCase().includes(mark.trim().toLowerCase());
-  const counts = model.stages.map((s) => [s.id, [...nodes.current.values()].filter((n) => n.stage === s.id).length] as const);
+  // Objects in a bundle count one by one; with filters on, a bundle counts the members
+  // that pass them.
+  const members = (n: Node) => (n.bundle ? (filtersOn ? n.bundle.members.filter(passesEntity).length : n.bundle.members.length) : 1);
+  const shownCount = (n: Node) => (context.has(n.id) ? 0 : members(n));
+  const counts = model.stages.map((s) => {
+    const held = all.filter((n) => n.stage === s.id).reduce((t, n) => t + (n.bundle ? n.bundle.members.length : 1), 0);
+    const shown = list.filter((n) => n.stage === s.id).reduce((t, n) => t + shownCount(n), 0);
+    return [s.id, held, shown] as const;
+  });
   // Objects of one name told apart by their type; a machine by its roles.
   const sameName = new Map<string, number>();
   for (const n of list) if (!n.bundle) sameName.set(n.label, (sameName.get(n.label) ?? 0) + 1);
   const labelOf = (n: Node) => {
+    if (n.bundle && filtersOn) {
+      const pass = members(n), total = n.bundle.members.length;
+      if (pass < total) return `+${pass.toLocaleString()} of ${total.toLocaleString()} ${typeLabel(n.bundle.type as Entity["type"]).toLowerCase()}`;
+    }
     const g = membersOf.get(n.id);
     if (g) return `${short(n.label, 24)} (${g.length} roles)`;
     return !n.bundle && (sameName.get(n.label) ?? 0) > 1 ? `${short(n.label, 24)} · ${typeName(n.entity!)}` : short(n.label, 28);
@@ -611,7 +650,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   // label with no room shows on hover; the selected object always keeps its own.
   const nearSel = new Set<string>(selShown ? [selShown] : []);
   if (selShown) for (const e of links) { const a = (e.source as Node).id, b = (e.target as Node).id; if (a === selShown) nearSel.add(b); if (b === selShown) nearSel.add(a); }
-  const prio = new Set(list.filter((n) => n.id === selShown || list.length <= 30 || !!n.bundle || marked(n)
+  const prio = new Set(list.filter((n) => !context.has(n.id)).filter((n) => n.id === selShown || list.length <= 30 || !!n.bundle || marked(n)
     || (nearSel.has(n.id) && nearSel.size <= 16) || ((model.sizedStage === "*" || n.stage === model.sizedStage) && n.weight >= maxW * 0.3)).map((n) => n.id));
   drawn.current = { list, links, r: outer, keep: new Set(selShown ? [selShown] : []), prio };
   // Labels follow what is drawn: placed again once the layout is still, when what is shown,
@@ -673,11 +712,11 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         <button type="button" className="btn btn-small" onClick={() => svg.current && downloadSvg(svg.current, `delvecat-${model.name.toLowerCase().replace(/\s+/g, "-")}-graph`)} aria-label="Download the graph as SVG">SVG</button>
         <button type="button" className="btn btn-small" onClick={() => { if (svg.current) downloadPng(svg.current, `delvecat-${model.name.toLowerCase().replace(/\s+/g, "-")}-graph`).catch((e) => setNote(String(e))); }} aria-label="Download the graph as PNG">PNG</button>
         <span className="bloom-legend" role="group" aria-label="Show stages">
-          {counts.map(([s, n]) => (
+          {counts.map(([s, n, shown]) => (
             <label key={s} className="bloom-legend-item">
               <input type="checkbox" checked={!hidden.has(s)} onChange={(e) => setHidden((h) => { const x = new Set(h); if (e.target.checked) x.delete(s); else x.add(s); return x; })} />
               <svg width="16" height="16" viewBox="-9 -9 18 18" aria-hidden="true"><Shape def={stageDef(s)} r={7} /></svg>
-              {stageDef(s)?.label} <span className="muted">{n}</span>
+              {stageDef(s)?.label} <span className="muted">{n === shown ? n.toLocaleString() : `${shown.toLocaleString()} of ${n.toLocaleString()}`}</span>
             </label>
           ))}
         </span>
@@ -727,7 +766,11 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         {model.sameMachine && <label className="sort"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} /> Group machines</label>}
         <label className="sort"><input type="checkbox" checked={problems} onChange={(e) => setProblems(e.target.checked)} /> Only with health problems</label>
         <input type="search" className="bloom-mark" placeholder="Highlight…" value={mark} onChange={(e) => setMark(e.target.value)} aria-label="Highlight objects whose name contains" />
-        <span className="muted small" role="status">{list.length.toLocaleString()} of {all.length.toLocaleString()} shown</span>
+        <span className="muted small" role="status">
+          {(list.length - context.size).toLocaleString()} of {all.length.toLocaleString()} shown
+          {context.size > 0 && ` · ${context.size.toLocaleString()} greyed: hidden by a filter, kept to show how the rest connects`}
+          {unreachable > 0 && ` · ${unreachable.toLocaleString()} left out: reached only through a hidden link type`}
+        </span>
         {(filtersOn || mark) && <button type="button" className="link-btn small" onClick={clearFilters}>Clear filters</button>}
       </div>
       {note && <p className="notice small">{note}</p>}
@@ -750,7 +793,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
               const ref = (el: SVGLineElement | SVGPolylineElement | null) => { if (el) linkEls.current.set(e.key, { el, s, t, rt }); else linkEls.current.delete(e.key); };
               const onPath = !!path?.keys.has(e.key);
               const cls = `bloom-link${on || onPath ? " on" : ""}${onPath ? " path" : ""}${focus && !on && !onPath ? " dim" : ""}${same ? " same" : ""}`;
-              const title = <title>{`${s.label} → ${t.label} (${e.kind})`}</title>;
+              // The relationship in its own direction, whichever way the arrow points.
+              const title = <title>{`${(e.source as Node).label} ${e.kind} ${(e.target as Node).label}`}</title>;
               const x1 = s.x ?? 0, y1 = s.y ?? 0, x2 = (t.x ?? 0) - (dx / d) * rt, y2 = (t.y ?? 0) - (dy / d) * rt;
               // Many arrows into one object would pile up at its edge: theirs go mid-link.
               if (!same && (arrowsInto.get(t.id) ?? 0) > BUSY_ARROWS) {
@@ -771,17 +815,17 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                 <g key={n.id} ref={(el) => { if (el) nodeEls.current.set(n.id, el); else nodeEls.current.delete(n.id); }} transform={`translate(${n.x ?? 0},${n.y ?? 0})`} tabIndex={0} role="button"
                   aria-label={`${name}${n.bundle ? ". Press plus to open" : n.expanded ? ", expanded" : ". Press plus to expand"}`}
                   aria-pressed={n.id === selShown}
-                  className={`bloom-node${n.id === selShown ? " selected" : ""}${path?.ids.has(n.id) ? " on-path" : ""}${dim ? " dim" : ""}${n.fx != null ? " pinned" : ""}`}
+                  className={`bloom-node${context.has(n.id) ? " context" : ""}${n.id === selShown ? " selected" : ""}${path?.ids.has(n.id) ? " on-path" : ""}${dim ? " dim" : ""}${n.fx != null ? " pinned" : ""}`}
                   onPointerDown={(e) => onDown(e, n.id)} onDoubleClick={(e) => { e.stopPropagation(); expandShown(n.id); }}
                   onPointerEnter={() => setHover(n.id)} onPointerLeave={() => setHover(undefined)}
                   onFocus={() => setHover(n.id)} onBlur={() => setHover(undefined)} onKeyDown={(e) => onKey(e, n)}>
-                  <title>{`${name}${n.entity && model.weightText(n.entity) ? ` · ${model.weightText(n.entity)}` : ""}${ring ? ` · ${stackOfNode(n)!.name}` : ""}${badge ? `. ${badge.title}` : ""}`}</title>
+                  <title>{`${name}${n.entity && model.weightText(n.entity) ? ` · ${model.weightText(n.entity)}` : ""}${ring ? ` · ${stackOfNode(n)!.name}` : ""}${badge ? `. ${badge.title}` : ""}${context.has(n.id) ? ". Hidden by a filter: shown greyed to keep its links" : ""}`}</title>
                   {ring && <circle className="bloom-stack-ring" r={r + 8} strokeDasharray={ring} />}
                   {group && <circle className="bloom-machine-ring" r={r + 4.5} style={{ stroke: stageDef(n.stage)?.color }} />}
                   <Shape def={stageDef(n.stage)} r={r} bundle={!!n.bundle} />
                   {model.typeMarks && n.entity && <text className="bloom-type-mark" textAnchor="middle" dy="3.5">{group ? "M" : typeInitials(typeName(n.entity))}</text>}
                   {badge && <g className="bloom-badge" transform={`translate(${-r * 0.85},${-r * 0.85})`}><circle r={6} /><text textAnchor="middle" dy="3.5">{badge.text}</text></g>}
-                  {n.bundle && <text className="bloom-bundle-count" textAnchor="middle" dy="4">{n.bundle.members.length > 99 ? "99+" : n.bundle.members.length}</text>}
+                  {n.bundle && <text className="bloom-bundle-count" textAnchor="middle" dy="4">{members(n) > 99 ? "99+" : members(n)}</text>}
                   {!n.bundle && !n.expanded && <circle className="bloom-more" cx={r * 0.8} cy={-r * 0.8} r={3} />}
                   <text ref={(el) => { if (el) labelEls.current.set(n.id, el); else labelEls.current.delete(n.id); }} className={`bloom-label${first ? "" : " bloom-label-off"}`} x={r + 4} y={4}>{labelOf(n)}</text>
                 </g>
@@ -790,8 +834,9 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
           </g>
         </svg>
         <ul className="bloom-key small muted" aria-label="Key">
-          <li><svg width="30" height="10" aria-hidden="true"><line x1="2" y1="5" x2="22" y2="5" className="bloom-link" markerEnd="url(#bloom-arrow)" /></svg> a link, the way the data goes</li>
+          <li><svg width="30" height="10" aria-hidden="true"><line x1="2" y1="5" x2="22" y2="5" className="bloom-link" markerEnd="url(#bloom-arrow)" /></svg> {model.arrowText ?? "a link (hover it for the relationship)"}</li>
           {(hasSame || grouped) && <li><svg width="30" height="10" aria-hidden="true"><line x1="2" y1="5" x2="28" y2="5" className="bloom-link same" /></svg> same machine: the names match (Splunk does not say so)</li>}
+          {context.size > 0 && <li><svg width="18" height="18" viewBox="-9 -9 18 18" aria-hidden="true"><circle r={6} className="bloom-key-context" /></svg> greyed: hidden by a filter, kept to show the link</li>}
           {membersOf.size > 0 && <li><svg width="18" height="18" viewBox="-9 -9 18 18" aria-hidden="true"><circle r={7.5} className="bloom-machine-ring" /><circle r={4} className="bloom-key-dot" /></svg> M: a machine, its roles drawn as one</li>}
           {model.typeMarks && <li><span className="bloom-key-mark">DC</span> the type's initials (Types lists them)</li>}
           {badges > 0 && <li><svg width="14" height="14" viewBox="-7 -7 14 14" aria-hidden="true" className="bloom-badge"><circle r={6} /><text textAnchor="middle" dy="3.5">?</text></svg> a name several machines have: not linked</li>}
@@ -849,7 +894,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
               {sel.bundle && <p className="small muted">The largest first: {sel.bundle.members.slice(0, 5).map((m) => m.displayName ?? m.name).join(", ")}{sel.bundle.members.length > 5 ? "…" : ""}</p>}
             </>
           ) : <p className="muted small">Select an object in the graph.</p>}
-          <p className="small muted bloom-help">Double-click or <kbd>+</kbd> to expand, <kbd>−</kbd> to fold, <kbd>Delete</kbd> to hide, arrow keys to move to the next object that way, <kbd>Enter</kbd> to select it. Drag a node to pin it, drag the background to pan, scroll to zoom. Arrows go the way the data goes.</p>
+          <p className="small muted bloom-help">Double-click or <kbd>+</kbd> to expand, <kbd>−</kbd> to fold, <kbd>Delete</kbd> to hide, arrow keys to move to the next object that way, <kbd>Enter</kbd> to select it. Drag a node to pin it, drag the background to pan, scroll to zoom. Arrows: {model.arrowText ?? "hover a link for the relationship"}.</p>
         </aside>
       </div>
     </div>
