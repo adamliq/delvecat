@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
 import { CYPHER_EXAMPLES, CypherError, isNodeValue, isRelValue, runCypher, type CypherResult } from "../lib/cypher";
@@ -46,15 +46,20 @@ export function CypherPanel({ catalog, query, setQuery, onShow }: {
     setRunning(true); setError(null);
     // Let "Running…" show before the work.
     setTimeout(() => {
+      lastRun.current = q;
       try { setResult(runCypher(catalog, q)); setQuery(q); } catch (e) {
         setResult(null);
         setError(e instanceof CypherError ? { message: e.message, at: e.at } : { message: String(e) });
       } finally { setRunning(false); }
     }, 10);
   };
-  // A link with a query in it runs it.
+  // A link with a query in it runs it, also one followed while the page is open (not the
+  // query this window just ran and put in the address).
+  const lastRun = useRef<string | null>(null);
+  useEffect(() => {
+    if (query && query !== lastRun.current) { setText(query); run(query); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (query) run(query); }, []);
+  }, [query]);
   const where = error?.at !== undefined ? (() => {
     const before = text.slice(0, error.at);
     const line = before.split("\n").length, col = error.at - before.lastIndexOf("\n");

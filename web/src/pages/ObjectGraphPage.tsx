@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BloomGraph } from "../components/BloomGraph";
 import { CypherPanel } from "../components/CypherPanel";
@@ -14,6 +14,9 @@ export function ObjectGraphPage() {
   // A query's results drawn instead of a starting object, until another start is picked.
   const [seed, setSeed] = useState<{ key: string; ids: string[] } | undefined>();
   const [queryOpen, setQueryOpen] = useState(!!params.get("q"));
+  // A query link followed while on the page opens the query window.
+  const q = params.get("q");
+  useEffect(() => { if (q) setQueryOpen(true); }, [q]);
   const set = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k);
