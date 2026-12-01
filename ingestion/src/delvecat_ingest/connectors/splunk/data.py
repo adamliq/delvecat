@@ -12,6 +12,8 @@ from ...model import ExtractResult
 from ...splunk_rest import as_bool, iter_entries
 from ...transport import EndpointForbidden, EndpointNotFound, SearchError
 from .common import NS, Ctx, add_global, add_ko, content, epoch_to_iso, ref, split_list, to_int
+from .meraki import APP as MERAKI_APP
+from .meraki import meraki_input
 from .microsoft import ADD_ONS as MICROSOFT_ADD_ONS
 from .microsoft import microsoft_input
 
@@ -695,6 +697,9 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
             c = content(e)
             acl_app = (e.get("acl") or {}).get("app")
             named = input_accounts(c)
+            # The Cisco Meraki add-on's inputs do not name their sourcetype: its reference does.
+            mk = meraki_input(scheme, title) if acl_app == MERAKI_APP else None
+            sourcetype = c.get("sourcetype") or (mk.sourcetype if mk else None) or None
             own = sorted(
                 k
                 for k, v in c.items()
@@ -713,7 +718,22 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                     "modular": True,
                     "modularInputTitle": title,
                     "index": c.get("index") or None,
-                    "sourcetype": c.get("sourcetype") or None,
+                    "sourcetype": sourcetype,
+                    "sourcetypeFrom": "add-on reference"
+                    if mk and not c.get("sourcetype") and sourcetype
+                    else None,
+                    # What the add-on's reference says of this input: its API call, the OAuth
+                    # scopes it needs, its group, default interval and the version it came in.
+                    "addOnInput": {
+                        "title": mk.title,
+                        "group": mk.group,
+                        "apiOperation": mk.operation,
+                        "oauthScopes": mk.scopes or None,
+                        "defaultInterval": mk.interval,
+                        "sinceVersion": mk.ta_version,
+                    }
+                    if mk
+                    else None,
                     "host": c.get("host") or None,
                     "source": c.get("source") or None,
                     "interval": c.get("interval") or None,
@@ -744,8 +764,8 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                 index = c.get("index")
                 target = index if index and index != "default" else "main"
                 out.refs.append(ref(ent["id"], "index", target, "feeds"))
-                if c.get("sourcetype"):
-                    out.refs.append(ref(ent["id"], "sourcetype", c["sourcetype"], "feeds"))
+                if sourcetype:
+                    out.refs.append(ref(ent["id"], "sourcetype", sourcetype, "feeds"))
             n += 1
     # The add-ons a build keeps settings of: their accounts and settings stanzas too.
     for app in ctx.options.addon_settings:

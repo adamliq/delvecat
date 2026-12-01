@@ -169,3 +169,40 @@ def test_public_profile_drops_where_and_who():
     text = json.dumps(b)
     for gone in ("ivanti.example.com", "test.example.com", "Acme Org", "svc_splunk"):
         assert gone not in text, gone
+
+
+def test_meraki_inputs_take_their_sourcetype_from_the_add_on_reference():
+    from delvecat_ingest.connectors.splunk.meraki import INPUTS, meraki_input
+
+    by_id, b = build()
+    inp = by_id[f"sh:input:{MERAKI}/cisco_meraki_devices://meraki"]
+    p = inp["properties"]
+    assert p["sourcetype"] == "meraki:devices" and p["sourcetypeFrom"] == "add-on reference"
+    assert p["addOnInput"] == {
+        "title": "Devices",
+        "group": "Platform / Devices",
+        "apiOperation": "getOrganizationDevices",
+        "oauthScopes": ["dashboard:general:config:read"],
+        "defaultInterval": "daily",
+        "sinceVersion": "3.2",
+    }
+    # It feeds that sourcetype (linked once the sourcetype is in the catalog).
+    out = ExtractResult()
+    data.extract_modular_inputs(Ctx(Mem(), "sh"), out)
+    feeds = [r for r in out.refs if r.edge_type == "feeds" and r.target.type == "sourcetype"]
+    assert [r.target.name for r in feeds] == ["meraki:devices"]
+    # The whole reference: 51 inputs, 43 writing data; found by kind or title.
+    assert len(INPUTS) == 51 and sum(1 for i in INPUTS if i.sourcetype) == 43
+    assert meraki_input("cisco_meraki_accesspoints").sourcetype == "meraki:accesspoints"
+    assert meraki_input("cisco_meraki_webhook_logs").sourcetype == "meraki:webhooklogs:api"
+    assert (
+        meraki_input("anything", "Appliance VPN Stats").operation
+        == "getOrganizationApplianceVpnStats"
+    )
+    assert meraki_input("cisco_meraki_webhook_testing").sourcetype is None  # configuration only
+    assert meraki_input("cisco_meraki_unknown") is None
+    # Other add-ons are not looked up.
+    assert (
+        "addOnInput"
+        not in by_id[f"sh:input:{IVANTI}/ivanti_neurons_mdm_devices://prod"]["properties"]
+    )
