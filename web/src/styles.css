@@ -18,6 +18,10 @@
   --critical: var(--sev-critical);
   --on-sev: #ffffff;
   --on-accent: #ffffff;
+  /* This Delvecat's role in the top bar: two hues, neither a status colour. */
+  --role-master: #1d4ed8;
+  --role-slave: #be185d;
+  --on-role: #ffffff;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -37,6 +41,9 @@
     --sev-ok: #56d364;
     --on-sev: #0f1115;
     --on-accent: #0f1115;
+    --role-master: #7aa2ff;
+    --role-slave: #f472b6;
+    --on-role: #0f1115;
     color-scheme: dark;
   }
 }
@@ -57,6 +64,9 @@
     --sev-ok: #56d364;
     --on-sev: #0f1115;
     --on-accent: #0f1115;
+    --role-master: #7aa2ff;
+    --role-slave: #f472b6;
+    --on-role: #0f1115;
     color-scheme: dark;
   }
 
@@ -1417,7 +1427,8 @@ a mark { color: var(--text); }
 .build-form .role-ticks .tick input { width: auto; max-width: none; margin: 0; flex: none; }
 .build-form .role-ticks .tick .muted { white-space: normal; font-weight: 400; }
 .delvecat-identity { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; white-space: nowrap; color: var(--muted); }
-.delvecat-identity .role { font-weight: 700; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--text); border: 1px solid var(--border); }
-.delvecat-identity .role.master { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.delvecat-identity .role { font-weight: 700; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; color: var(--on-role); }
+.delvecat-identity .role.master { background: var(--role-master); }
+.delvecat-identity .role.slave { background: var(--role-slave); }
 .delvecat-identity .host { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); }
 @media (max-width: 1250px) { .delvecat-identity .host { display: none; } }
