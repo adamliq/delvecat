@@ -493,8 +493,11 @@ def redact_bundle(
         if profile.urls == "drop":
             inst.pop("webUrl", None)
         props = inst.get("properties") or {}
-        if profile.hosts == "pseudonymize" and props.get("serverName"):
-            props["serverName"] = rename("host", str(props["serverName"]))
+        if profile.hosts == "pseudonymize":
+            # The server's names, and the host name entered for the top bar.
+            for k in ("serverName", "host", "delvecatHostName"):
+                if props.get(k):
+                    props[k] = rename("host", str(props[k]))
 
     for edge in bundle["edges"]:
         edge["from"] = id_map.get(edge["from"], edge["from"])

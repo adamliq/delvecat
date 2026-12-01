@@ -191,11 +191,58 @@ def test_delvecat_role_and_host_name_on_the_instance():
     )
     props = b["instances"][0]["properties"]
     assert (props["delvecatRole"], props["delvecatHostName"]) == ("master", "sh01.example.com")
-    plain = build_here(FixtureTransport(FIXTURE), "acme", delvecat_role="boss")
+    plain = build_here(FixtureTransport(FIXTURE), "acme")
     assert "delvecatRole" not in (plain["instances"][0].get("properties") or {})
+    try:
+        build_here(FixtureTransport(FIXTURE), "acme", delvecat_role="boss")
+    except ValueError as e:
+        assert "role" in str(e)
+    else:
+        raise AssertionError("a role other than master or slave is refused")
     try:
         build_here(FixtureTransport(FIXTURE), "acme", host_name="bad host")
     except ValueError as e:
         assert "host name" in str(e)
     else:
         raise AssertionError("a host name with a space is refused")
+
+
+def test_redaction_pseudonymises_the_host_name_shown_in_the_top_bar():
+    from delvecat_ingest.inapp import build_here
+    from delvecat_ingest.redaction import load_profile, redact_bundle
+
+    b = build_here(
+        FixtureTransport(FIXTURE), "acme", delvecat_role="slave", host_name="sh01.corp.example"
+    )
+    redact_bundle(b, load_profile("public"), salt="t")
+    props = b["instances"][0]["properties"]
+    assert props["delvecatRole"] == "slave"
+    assert props["delvecatHostName"] != "sh01.corp.example" and "sh01.corp.example" not in str(b)
+
+
+def test_the_command_line_build_sets_them_too(tmp_path):
+    import json
+
+    from delvecat_ingest.cli import main
+
+    out = tmp_path / "c.json"
+    rc = main(
+        [
+            "build",
+            "--fixtures",
+            str(FIXTURE),
+            "--instance",
+            "acme",
+            "--delvecat-role",
+            "master",
+            "--host-name",
+            "sh01",
+            "--only",
+            "apps",
+            "--out",
+            str(out),
+        ]
+    )
+    assert rc in (0, None)
+    props = json.loads(out.read_text())["instances"][0]["properties"]
+    assert (props["delvecatRole"], props["delvecatHostName"]) == ("master", "sh01")

@@ -7,7 +7,7 @@ import { findings } from "../lib/findings";
 import { canBuild } from "../lib/splunkBuild";
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { bundleOverride } from "../lib/catalog";
-import { delvecatIdentity } from "../lib/splunkBuild";
+import { delvecatIdentity } from "../lib/delvecatIdentity";
 import { applyTheme, chooseTheme, savedTheme, type ThemeChoice } from "../lib/theme";
 
 export function Layout({ children }: { children: ReactNode }) {

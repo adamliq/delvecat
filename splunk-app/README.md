@@ -71,7 +71,8 @@ one. The same from a search:
 
 ```
 | delvecatbuild [fields=<bool>] [usage=<bool>] [redact=none|internal]
-                [instance=<id>] [instancename=<name>] [dryrun=<bool>] [replacesmaller=<bool>]
+                [instance=<id>] [instancename=<name>] [role=master|slave] [hostname=<name>]
+                [dryrun=<bool>] [replacesmaller=<bool>]
                 [parts="<part>,<part>,..."] [searchtimeout=<seconds>]
                 [fieldindexes="<index>,<index>,..."]
 ```
@@ -446,7 +447,9 @@ seen on a main stack, sent there through an index (above) or as a file.
    `instance` is the short id in every object's id (letters, digits, `-`, `_`; this
    Splunk's server name when left out): keep it the same on every build, or the next
    one lists everything as removed and added again. `instancename` is the name shown
-   (the id when left out) and can change at any time. Without `parts=` every part
+   (the id when left out) and can change at any time. `role=master` or `role=slave`
+   and `hostname=` set what the top bar shows for this Delvecat (the Build page's
+   *This Delvecat* tick boxes and *Host name*). Without `parts=` every part
    runs, the inputs among them (`inputs`, `otherInputs`, `modularInputs`, `outputs`),
    as on the Build page; field discovery only with `fields=true`. A heavy forwarder
    usually forwards its own logs rather than keeping them, so the searched parts find

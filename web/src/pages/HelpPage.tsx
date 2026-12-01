@@ -125,6 +125,7 @@ const SECTIONS: Section[] = [
         <ul>
           <li><strong>In Splunk</strong>: the <em>Build</em> button (catalog publishers and admins) reads this Splunk with your permissions and publishes the result. Choose the parts to read, field discovery and a search time limit. A build that would replace the catalog with a much smaller one asks first. To refresh it regularly, turn on the <em>Schedule</em> on the Build page (daily, weekly or a cron expression); it builds with the parts and options chosen there.</li>
           <li><strong>Outside Splunk</strong>: <code>delvecat-ingest build</code> (or <code>scripts/Build-Catalog.ps1</code>) then <code>delvecat-ingest publish</code>. Use it to combine several instances (indexers, Deployment Servers, including two tiers of them, SOAR, UBA), apply annotations from a repository, or redact a catalog for public use.</li>
+          <li><strong>This Delvecat</strong> (Build page): tick <em>Master</em> for the Delvecat other stacks send their catalogs to, or <em>Slave</em> for one that sends its catalog to a master, and enter a host name. After the next build both show in the top bar for everyone; a public (redacted) catalog shows the host name as a pseudonym. Outside Splunk: <code>delvecat-ingest build --delvecat-role master --host-name &lt;name&gt;</code>.</li>
           <li>Outside Splunk you can also open a catalog with <em>Open file</em> or <em>Open folder</em>.</li>
         </ul>
       </>

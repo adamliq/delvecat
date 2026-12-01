@@ -24,7 +24,7 @@ from .connectors import (
 from .connectors.splunk import Options, data
 from .connectors.splunk.common import parse_addon_settings
 from .governance import apply_governance
-from .model import ExtractResult, merge_facts
+from .model import ExtractResult, merge_facts, set_identity
 from .parser_assist import parser_assist
 from .redaction import load_profile, redact_bundle
 
@@ -36,8 +36,6 @@ PRODUCTS: dict[str, Callable[[Any, str], Any]] = {
     "splunkbase": splunkbase.extract,
 }
 INSTANCE_ID = re.compile(r"^[A-Za-z0-9_-]+$")
-# A host name to show in the top bar: a DNS-style name (letters, digits, . - _).
-HOST_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$")
 # Every part a build can run: the Splunk platform extractors, then the products.
 PARTS = [*splunk.EXTRACTORS, *PRODUCTS]
 # Parts that need another one's results.
@@ -185,16 +183,7 @@ def build_here(
     merge_facts(instance, result.instance_facts)
     if web_url:
         instance["webUrl"] = web_url
-    # This Delvecat's role (master: the one other stacks send to; slave: one that sends)
-    # and the host name to show with it, as set on the Build page.
-    if delvecat_role in ("master", "slave") or host_name:
-        props = instance.setdefault("properties", {})
-        if delvecat_role in ("master", "slave"):
-            props["delvecatRole"] = delvecat_role
-        if host_name:
-            if not HOST_NAME.match(host_name):
-                raise ValueError(f"invalid host name {host_name!r} (letters, digits, . - and _)")
-            props["delvecatHostName"] = host_name
+    set_identity(instance, delvecat_role, host_name)
     if isinstance(instance.get("properties"), dict):
         instance["properties"] = {k: v for k, v in instance["properties"].items() if v is not None}
 

@@ -154,9 +154,8 @@ export const isImportIndex = (name: string) => IMPORT_INDEX.test(name);
 /** Redaction as the build takes it: none or internal, nothing else. */
 export const redactOption = (value: unknown): BuildOptions["redact"] => (value === "internal" ? "internal" : "none");
 
-export type DelvecatRole = "master" | "slave";
-/** A host name the build takes: letters, digits, . - and _. */
-export const isHostName = (v: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/.test(v);
+import { delvecatIdentity, isHostName, type DelvecatRole } from "./delvecatIdentity";
+export { delvecatIdentity, isHostName, type DelvecatRole };
 
 export interface BuildOptions {
   /** Part ids to run (see PART_GROUPS). */
@@ -318,19 +317,6 @@ export function startingOptions(
   // The role and host name the catalog's own instance carries, when the status has none.
   const own = delvecatIdentity(instances.filter((i) => i.id === inst.instance));
   return { ...(own ? { delvecatRole: own.role ?? "", hostName: own.hostName ?? "" } : {}), ...lastBuildOptions(last), ...inst };
-}
-
-/** This Delvecat's role and host name, from the catalog's own (not imported) instance
- * that carries them: shown in the top bar. */
-export function delvecatIdentity(instances: Instance[]): { role?: DelvecatRole; hostName?: string } | undefined {
-  for (const i of instances) {
-    if (i.imported) continue;
-    const p = (i.properties ?? {}) as Record<string, unknown>;
-    const role = p.delvecatRole === "master" || p.delvecatRole === "slave" ? (p.delvecatRole as DelvecatRole) : undefined;
-    const hostName = typeof p.delvecatHostName === "string" && isHostName(p.delvecatHostName) ? p.delvecatHostName : undefined;
-    if (role || hostName) return { role, hostName };
-  }
-  return undefined;
 }
 
 async function getJson<T>(path: string, fetchFn: Fetch): Promise<T | null> {

@@ -28,7 +28,7 @@ from .connectors.splunk import Options, data
 from .connectors.splunk.common import parse_addon_settings
 from .governance import apply_governance
 from .merge import MergeError, merge_bundles
-from .model import ExtractResult, merge_facts
+from .model import ExtractResult, merge_facts, set_identity
 from .parser_assist import parser_assist
 from .redact import clean_token
 from .redaction import Profile, load_profile, match_previous, redact_bundle
@@ -230,6 +230,7 @@ def _build(args: argparse.Namespace) -> int:
         instance["kind"] = args.kind
     if args.web_url:
         instance["webUrl"] = args.web_url
+    set_identity(instance, args.delvecat_role, args.host_name)
     if isinstance(instance.get("properties"), dict):
         instance["properties"] = {k: v for k, v in instance["properties"].items() if v is not None}
 
@@ -488,6 +489,12 @@ def main(argv: list[str] | None = None) -> int:
         help="override auto-detected instance kind",
     )
     b.add_argument("--web-url", help="Splunk Web URL for deep links")
+    b.add_argument(
+        "--delvecat-role",
+        choices=["master", "slave"],
+        help="this Delvecat's role, shown in the top bar (as the Build page's tick boxes)",
+    )
+    b.add_argument("--host-name", help="host name shown with the role in the top bar")
     b.add_argument("--token-env", default="DELVECAT_SPLUNK_TOKEN")
     b.add_argument("--ca-bundle", help="CA bundle for TLS verification")
     b.add_argument("--insecure", action="store_true", help="skip TLS verification (dev only)")

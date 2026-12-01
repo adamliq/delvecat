@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -183,3 +184,22 @@ def merge_facts(into: dict[str, Any], new: dict[str, Any]) -> None:
             into[k].update(v)
         elif v not in (None, "", []):
             into[k] = v
+
+
+# A host name to show in the top bar: a DNS-style name (letters, digits, . - _).
+HOST_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$")
+
+
+def set_identity(instance: dict[str, Any], role: str | None, host_name: str | None) -> None:
+    """This Delvecat's role (master: the one other stacks send to; slave: one that sends)
+    and the host name shown with it in the top bar, on its own instance."""
+    if role not in (None, "", "master", "slave"):
+        raise ValueError(f"invalid role {role!r} (master or slave)")
+    if host_name and not HOST_NAME.match(host_name):
+        raise ValueError(f"invalid host name {host_name!r} (letters, digits, . - and _)")
+    if role or host_name:
+        props = instance.setdefault("properties", {})
+        if role:
+            props["delvecatRole"] = role
+        if host_name:
+            props["delvecatHostName"] = host_name
