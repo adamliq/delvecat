@@ -273,15 +273,16 @@ def test_host_linking_is_case_insensitive_and_handles_fqdns():
     ]
 
 
-def test_host_linking_stays_within_a_stack():
+def test_host_linking_includes_imported_parts_of_the_deployment():
     ents = [
         {"id": "i:host:web01", "type": "host", "name": "web01", "instance": "i"},
         {"id": "ds:forwarder:web01", "type": "forwarder", "name": "web01", "instance": "ds"},
         {"id": "x:forwarder:web01", "type": "forwarder", "name": "web01", "instance": "x"},
     ]
     instances = [{"id": "i"}, {"id": "ds"}, {"id": "x", "imported": {"from": "x.json"}}]
-    assert [(e["from"], e["to"]) for e in link_hosts(ents, instances)] == [
-        ("ds:forwarder:web01", "i:host:web01")
+    assert sorted((e["from"], e["to"]) for e in link_hosts(ents, instances)) == [
+        ("ds:forwarder:web01", "i:host:web01"),
+        ("x:forwarder:web01", "i:host:web01"),
     ]
 
 

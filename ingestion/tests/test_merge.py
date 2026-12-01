@@ -160,10 +160,9 @@ def test_deployment_and_soar_links(merged):
     assert (BRUTE, "triggers", "soar:soarLabel:brute_force") in edges(merged, frm=BRUTE)
 
 
-def test_same_machine_within_a_stack(parts, merged):
-    """A deployment server built on its own is the same stack as the search head: its
-    client is linked to the host and forwarder of that name. An imported catalog is
-    another stack."""
+def test_same_machine_across_the_parts_of_a_deployment(parts, merged):
+    """A deployment server built on its own, merged or imported, is the same deployment as
+    the search head: its client is linked to the host and forwarder of that name."""
     client = "acme-ds:deploymentClient:CD93342B-03EB-4531-8E8B-E9D3D89DD71F"
     same = {(f, t) for f, ty, t in edges(merged) if ty == "sameMachine"}
     assert (client, "acme:host:uf-linux-01") in same
@@ -171,12 +170,8 @@ def test_same_machine_within_a_stack(parts, merged):
     ds = load_bundle(parts["ds"])
     ds["instances"] = [{**i, "imported": {"from": "ds.json"}} for i in ds["instances"]]
     again = merge_bundles([("sh", load_bundle(parts["sh"])), ("ds", ds)])
-    assert not any(
-        e["type"] == "sameMachine" and client in (e["from"], e["to"]) for e in again["edges"]
-    )
-    # Nor does it feed this stack's host of that name.
-    assert (client, "feeds", "acme:host:uf-linux-01") in edges(merged)
-    assert (client, "feeds", "acme:host:uf-linux-01") not in edges(again)
+    assert (client, "sameMachine", "acme:host:uf-linux-01") in edges(again)
+    assert (client, "feeds", "acme:host:uf-linux-01") in edges(again)
 
 
 def test_merge_then_redact(parts, tmp_path, monkeypatch):
@@ -413,21 +408,6 @@ def test_cli_merge_with_previous_keeps_the_history(parts, tmp_path):
     assert last["folded"] and validate(last) == []  # what undoes the folds, as the schema says
     assert last["changes"]["added"] == [] and last["changes"]["removed"] == []
     assert [h["generatedAt"] for h in last["changeHistory"]] == ["2026-02-01T00:00:00Z"]
-
-
-def test_links_between_stacks_of_an_earlier_merge_are_dropped():
-    """A catalog merged before matching stayed within a stack: once one side is imported,
-    its machine-to-host links to the other stack go."""
-    old = unit("sh", [ent("sh:host:web01")])
-    old["instances"].append(
-        {"id": "x", "name": "x", "kind": "splunkEnterprise", "imported": {"from": "x.json"}}
-    )
-    old["entities"].append({**ent("x:forwarder:web01"), "instance": "x"})
-    old["edges"] = [
-        {"from": "x:forwarder:web01", "to": "sh:host:web01", "type": "feeds", "origin": "connector"}
-    ]
-    m = merge_bundles([("old", old), ("other", unit("o", [ent("o:index:q")]))])
-    assert ("x:forwarder:web01", "feeds", "sh:host:web01") not in edges(m)
 
 
 def test_relationships_to_missing_objects_are_dropped_and_counted():

@@ -65,11 +65,11 @@ export function cutFrom(part: CatalogBundle, whole: CatalogBundle): CatalogBundl
  * What builds keep for the whole catalog only (the health trend) is read from it. */
 export const wholeCatalog = (b: CatalogBundle): CatalogBundle => wholes.get(b) ?? b;
 
-/** The stack objects are matched within as one machine (as the build does, machines.py):
- * the instances built and merged here are one ("", this stack); each imported catalog is
- * its own, named by where it came from. */
+/** Where an instance's objects came from, for the graph's rings: built here (""), or one
+ * imported catalog (all its instances share a source). Every part of a catalog is one
+ * deployment: this marks origin, not a boundary. */
 export function matchStack(instance: Instance | undefined): { key: string; name: string } {
   const i = instance?.imported;
-  if (!i) return { key: "", name: "This stack" };
+  if (!i) return { key: "", name: "Built here" };
   return { key: [i.from, i.index, i.host].map((x) => x ?? "").join("\u0000"), name: i.host || i.index || i.from || "Imported" };
 }

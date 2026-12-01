@@ -38,7 +38,7 @@ const OPEN_AT_ONCE = 25;
 const BUSY_ARROWS = 8;
 const MAX_NODES = 400;
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-/** Rings around the objects of imported stacks (this stack has none), one style each. */
+/** Rings around objects imported from elsewhere (those built here have none), one style per source. */
 const STACK_RINGS = ["5 3", "1.5 2.5", "8 3 2 3", "3 3"];
 type Box = [number, number, number, number];
 const overlaps = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
@@ -840,8 +840,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
           {membersOf.size > 0 && <li><svg width="18" height="18" viewBox="-9 -9 18 18" aria-hidden="true"><circle r={7.5} className="bloom-machine-ring" /><circle r={4} className="bloom-key-dot" /></svg> M: a machine, its roles drawn as one</li>}
           {model.typeMarks && <li><span className="bloom-key-mark">DC</span> the type's initials (Types lists them)</li>}
           {badges > 0 && <li><svg width="14" height="14" viewBox="-7 -7 14 14" aria-hidden="true" className="bloom-badge"><circle r={6} /><text textAnchor="middle" dy="3.5">?</text></svg> a name several machines have: not linked</li>}
-          {ringKeys.length > 0 && <li>No ring: this stack</li>}
-          {ringKeys.map(([k, name]) => <li key={k}><svg width="18" height="18" viewBox="-9 -9 18 18" aria-hidden="true"><circle r={7.5} className="bloom-stack-ring" strokeDasharray={ringOf.get(k)} /></svg> imported: {name}</li>)}
+          {ringKeys.length > 0 && <li>No ring: built here</li>}
+          {ringKeys.map(([k, name]) => <li key={k}><svg width="18" height="18" viewBox="-9 -9 18 18" aria-hidden="true"><circle r={7.5} className="bloom-stack-ring" strokeDasharray={ringOf.get(k)} /></svg> imported from {name}</li>)}
         </ul>
         </div>
         <aside className="bloom-panel" aria-label="Selected object">

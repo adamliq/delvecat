@@ -91,7 +91,7 @@ function ambiguity(e: Entity): string | undefined {
   const n = prop(e, "ambiguousMachineName");
   if (typeof n !== "number") return undefined;
   const h = prop(e, "hostname");
-  return `Not linked as the same machine: ${n.toLocaleString()} machines of this stack are called ${typeof h === "string" && h ? h : e.name} in different domains, and this name could be any of them.`;
+  return `Not linked as the same machine: ${n.toLocaleString()} machines in this catalog are called ${typeof h === "string" && h ? h : e.name} in different domains, and this name could be any of them.`;
 }
 
 /** The object graph of a catalog: sizes count links against it. */

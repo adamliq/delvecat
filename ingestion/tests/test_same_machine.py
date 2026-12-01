@@ -1,8 +1,8 @@
-"""The roles of one machine linked by name, within one stack (machines.py)."""
+"""The roles of one machine linked by name (machines.py)."""
 
 from __future__ import annotations
 
-from delvecat_ingest.machines import link_same_machine, machine_name, stack_of
+from delvecat_ingest.machines import link_same_machine, machine_name
 
 
 def ent(id_: str, **props) -> dict:
@@ -40,7 +40,7 @@ def entities() -> list[dict]:
         ent("sh:host:srv.site2.example"),
         ent("sh:forwarder:srv"),
         ent("sh:forwarder:SRV.site2.example"),
-        # Another stack (imported): its web01 is not this stack's web01.
+        # An imported part of the deployment: its web01 is the same machine.
         ent("emea:host:web01"),
         ent("emea-ds:deploymentClient:web01"),
     ]
@@ -67,25 +67,20 @@ def test_names():
         assert machine_name(n) is None
 
 
-def test_stacks():
-    assert stack_of({"id": "sh"}) == stack_of({"id": "ds"})
-    assert stack_of({"id": "x", "imported": IMPORTED}) != stack_of({"id": "sh"})
-
-
-def test_roles_of_one_machine_within_the_stack():
+def test_roles_of_one_machine_imports_included():
     by_id, links, edges = run()
     assert links["sh:host:web01.corp.example"] == {
         "sh:forwarder:WEB01",
         "ds:deploymentClient:dc-guid-1",  # by the hostname it reports
         "stream:streamForwarder:web01.corp.example",
+        "emea:host:web01",  # imported: part of the same deployment
+        "emea-ds:deploymentClient:web01",
     }
     # Every pair once, from the role towards the host.
     assert len(edges) == len({(e["from"], e["to"]) for e in edges})
     assert {"from": "sh:forwarder:WEB01", "to": "sh:host:web01.corp.example"} in [
         {k: e[k] for k in ("from", "to")} for e in edges
     ]
-    # The imported stack's web01 is linked only within that stack.
-    assert links["emea:host:web01"] == {"emea-ds:deploymentClient:web01"}
     assert "sh:soarApp:web01" not in links
 
 
@@ -99,8 +94,10 @@ def test_addresses_loopback_and_lone_names():
 def test_splunk_server_names():
     by_id, _, _ = run()
     assert by_id["sh:host:splk-sh01"]["properties"]["splunkServerOf"] == ["sh"]
+    # web01 is the imported instance's own server, and every host or forwarder of it says so.
     assert by_id["emea:host:web01"]["properties"]["splunkServerOf"] == ["emea"]
-    assert "splunkServerOf" not in by_id["sh:host:web01.corp.example"]["properties"]
+    assert by_id["sh:host:web01.corp.example"]["properties"]["splunkServerOf"] == ["emea"]
+    assert "splunkServerOf" not in by_id["ds:deploymentClient:dc-guid-1"]["properties"]
 
 
 def test_different_domains_and_ambiguous_short_names():
@@ -113,10 +110,11 @@ def test_different_domains_and_ambiguous_short_names():
 
 def test_marks_are_worked_out_again():
     es = entities()
-    es[0]["properties"]["splunkServerOf"] = ["old"]
-    es[0]["properties"]["ambiguousMachineName"] = 9
+    db01 = next(e for e in es if e["id"] == "sh:host:db01")
+    db01["properties"]["splunkServerOf"] = ["old"]
+    db01["properties"]["ambiguousMachineName"] = 9
     link_same_machine(es, instances())
-    assert es[0]["properties"] == {}
+    assert db01["properties"] == {}
 
 
 def test_a_large_group_is_not_linked():

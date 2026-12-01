@@ -1,14 +1,14 @@
-"""Link the objects of one stack that are the same machine, by name.
+"""Link the objects of a catalog that are the same machine, by name.
 
 A host seen in the data, the forwarder that sends it, the deployment client a deployment
 server manages and a Stream forwarder can all be one machine. Splunk does not say so; the
 names do. ``link.py`` already links a forwarder or client to the host it feeds; this step
 links every role of one machine to the others (``sameMachine``), and marks a host or
-forwarder that is a Splunk server of the stack itself (``splunkServerOf``).
+forwarder that is one of the catalog's own Splunk servers (``splunkServerOf``).
 
-Matching stays within one stack: the instances built here and merged together (a search
-head and its deployment server) are one stack; each imported catalog is a stack of its
-own. Within a stack, names match regardless of case:
+A catalog is one deployment: the instances built and merged together and those imported
+into it (an imported indexer tier or search head is part of the same deployment, as its
+links to this stack's indexes are). Names match regardless of case:
 
 - two full names (with a domain) are one machine only when they are the same name
   (``srv.site1.example`` and ``srv.site2.example`` are two);
@@ -46,15 +46,6 @@ def machine_name(name: Any) -> str | None:
     return n
 
 
-def stack_of(instance: dict[str, Any]) -> str:
-    """The stack an instance is part of: the local one, or the catalog it was imported
-    from (all the instances of one imported catalog are one stack)."""
-    imp = instance.get("imported")
-    if not imp:
-        return ""
-    return "\x00".join(str(imp.get(k) or "") for k in ("from", "index", "host"))
-
-
 def _clear(e: dict[str, Any]) -> None:
     p = e.get("properties")
     if p and not SAME_MACHINE_PROPERTIES.isdisjoint(p):
@@ -66,10 +57,12 @@ def machine_groups(
 ) -> tuple[list[list[dict[str, Any]]], list[tuple[dict[str, Any], int]], dict[int, list[str]]]:
     """The objects that are one machine, by the rules above (``link.py`` builds its
     machine-to-host links from these too). Returns the groups of one machine (one object
-    or more, within one stack), the objects whose short name several full names have (and
+    or more), the objects whose short name several full names have (and
     how many), and for each group (by its position) the Splunk servers whose own name it
     is."""
-    stack = {i["id"]: stack_of(i) for i in instances}
+    # One deployment: every instance is matched with every other (kept as a key so that a
+    # catalog could be split into separate deployments again).
+    stack = {i["id"]: "" for i in instances}
     objects: dict[str, list[tuple[dict[str, Any], str]]] = {}
     servers: dict[str, list[tuple[str, str]]] = {}
     fulls: dict[str, dict[str, set[str]]] = {}  # stack -> short name -> full names

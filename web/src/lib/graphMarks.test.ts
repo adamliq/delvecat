@@ -11,9 +11,9 @@ describe("graph marks", () => {
     expect(typeInitials("")).toBe("?");
   });
 
-  it("puts the instances built here in one stack, each imported catalog in its own", () => {
+  it("tells objects built here from those of each imported catalog", () => {
     const i = (id: string, imported?: Instance["imported"]) => ({ id, name: id, kind: "splunkEnterprise", imported }) as Instance;
-    expect(matchStack(i("sh"))).toEqual({ key: "", name: "This stack" });
+    expect(matchStack(i("sh"))).toEqual({ key: "", name: "Built here" });
     expect(matchStack(i("ds")).key).toBe(matchStack(i("sh")).key);
     const a = matchStack(i("emea", { from: "emea.json" })), b = matchStack(i("apac", { from: "index", index: "delvecat", host: "apac-sh" }));
     expect(a.name).toBe("emea.json");
