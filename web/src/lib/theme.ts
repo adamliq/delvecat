@@ -56,4 +56,13 @@ export function chooseTheme(choice: ThemeChoice): void {
     // storage blocked: applies to this page only
   }
   void applyTheme(choice);
+  // Every theme control on the page (the footer's, the palette's) shows the choice.
+  globalThis.dispatchEvent?.(new CustomEvent("delvecat:theme", { detail: choice }));
 }
+
+/** The theme commands of the Go to palette (R-57): typed "theme", "dark" or "light". */
+export const THEME_COMMANDS: { choice: ThemeChoice; label: string; words: string }[] = [
+  { choice: "light", label: "Theme: light", words: "theme light colours colors mode" },
+  { choice: "dark", label: "Theme: dark", words: "theme dark colours colors mode night" },
+  { choice: "auto", label: "Theme: automatic", words: "theme automatic auto system colours colors mode" },
+];

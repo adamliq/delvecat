@@ -1106,7 +1106,6 @@ main.content:focus { outline: none; }
 
 /* A page heading takes focus on arriving (for keyboards and screen readers): no ring then. */
 main h1[tabindex="-1"]:focus { outline: none; }
-main h1[tabindex="-1"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 
 /* Object page tabs on phones: on two lines rather than scrolled out of sight. */
 @media (max-width: 600px) { .tabs { flex-wrap: wrap; overflow-x: visible; } }
@@ -1433,3 +1432,31 @@ a mark { color: var(--text); }
 .delvecat-identity .role.slave { background: var(--role-slave); }
 .delvecat-identity .host { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); }
 @media (max-width: 1250px) { .delvecat-identity .host { display: none; } }
+
+/* Reduced motion (R-57): transitions and animations end at once, scrolling jumps. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Object page actions (R-46): Copy and Open in, each a labelled group. */
+.object-actions { display: flex; flex-wrap: wrap; gap: 0.4rem 1.25rem; margin: 0.35rem 0 0.5rem; }
+.action-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.action-group-label { font-size: 0.8rem; color: var(--muted); }
+
+/* Graph filters and tools (R-47): a disclosure on phones, always open with no summary above. */
+.bloom-more > summary { list-style: none; }
+.bloom-more > summary::-webkit-details-marker { display: none; }
+@media (min-width: 901px) { .bloom-more > summary { display: none; } }
+@media (max-width: 900px) { .bloom-more { margin: 4px 0 8px; } .bloom-more[open] > summary { margin-bottom: 6px; } }
+
+/* Touch screens (R-47, WCAG 2.5.8): tick boxes and their labels at least 24 px. */
+@media (pointer: coarse) {
+  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
+  label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { padding-block: 3px; }
+  .chip, .btn-small, .link-btn, .section-nav a { min-height: 24px; }
+}

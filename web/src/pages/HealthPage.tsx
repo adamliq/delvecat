@@ -20,6 +20,7 @@ import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { wholeCatalog } from "../lib/stacks";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { FilterBar } from "../components/FilterBar";
+import { scrollBehavior } from "../lib/motion";
 
 const ICON = { critical: "✕", warning: "!", ok: "✓" } as const;
 
@@ -284,14 +285,14 @@ export function HealthPage() {
   // After a control above the list filters it: go to the list, and put focus on how many
   // findings match, so keyboard and screen reader users carry on from there.
   const showList = () => requestAnimationFrame(() => {
-    listTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    listTop.current?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
     countRef.current?.focus({ preventScroll: true });
   });
   const focus = (patch: Partial<Filters>, v: View = "objects") => {
     setFilters(focusFilters(filters, patch), v); // on the stack chosen, as the tiles count
     showList();
   };
-  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
   const active = Object.entries(filters).some(([k, v]) => k !== "showHandled" && !!v);
 
   const save = async (x: Item, state: AckState, days: number | undefined, note: string) => {

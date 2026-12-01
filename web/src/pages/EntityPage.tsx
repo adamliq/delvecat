@@ -28,7 +28,7 @@ import { LookupFieldsTab } from "../components/LookupFieldsTab";
 import { DataModelTab } from "../components/DataModelTab";
 import { CommandList } from "../components/CommandList";
 import { CapabilityPanel } from "../components/CapabilityPanel";
-import { DiffTable } from "./ChangesPage";
+import { DiffTable } from "../components/DiffTable";
 import { LazyDetails } from "../components/LazyDetails";
 import { objectHistory } from "../lib/changes";
 import { lookupColumns } from "../lib/lookups";
@@ -200,21 +200,24 @@ export function EntityPage() {
           <div className="muted"><code>{entity.name}</code></div>
         )}
         <p className="fqn">
-          <code>{entity.id}</code>{" "}
-          <CopyButton text={entity.id} label="Copy id" className="link-btn small" />{" "}
-          <CopyButton text={window.location.href} label="Copy link" className="link-btn small" />
-          {/* Part of the data flow: open the graph blooming from it. */}
-          {stageOf(entity) && (
-            <>{" "}<Link className="link-btn small" to={`/dataflow?view=graph&start=${encodeURIComponent(entity.id)}`}>Show in graph</Link></>
-          )}
-          {" "}<Link className="link-btn small" to={`/graph?start=${encodeURIComponent(entity.id)}`}>Show in object graph</Link>
-          {entity.type === "index" && (
-            <>{" "}<Link className="link-btn small" to={`/datasize?in=${encodeURIComponent(entity.id)}${entity.name.startsWith("_") ? "&internal=1" : ""}`}>Show data size</Link></>
-          )}
-          {inDeployment(entity) && (
-            <>{" "}<Link className="link-btn small" to={`/deployment?view=graph&start=${encodeURIComponent(entity.id)}`}>Show in deployment graph</Link></>
-          )}
+          <code>{entity.id}</code>
         </p>
+        {/* Two groups (R-46): copying, and the views this object opens in, each named by the view. */}
+        <div className="object-actions">
+          <div className="action-group" role="group" aria-label="Copy">
+            <span className="action-group-label">Copy</span>
+            <CopyButton text={entity.id} label="Id" className="btn btn-small" />
+            <CopyButton text={window.location.href} label="Link" className="btn btn-small" />
+          </div>
+          <div className="action-group" role="group" aria-label="Open in">
+            <span className="action-group-label">Open in</span>
+            <Link className="btn btn-small" to={`/graph?start=${encodeURIComponent(entity.id)}`} title="Every link of this object, on the Object graph page">Object graph</Link>
+            {/* Part of the data flow: open the graph blooming from it. */}
+            {stageOf(entity) && <Link className="btn btn-small" to={`/dataflow?view=graph&start=${encodeURIComponent(entity.id)}`} title="Its place from collection to use, on the Data flow page">Data flow graph</Link>}
+            {inDeployment(entity) && <Link className="btn btn-small" to={`/deployment?view=graph&start=${encodeURIComponent(entity.id)}`} title="Deployment servers, classes, apps and clients">Deployment graph</Link>}
+            {entity.type === "index" && <Link className="btn btn-small" to={`/datasize?in=${encodeURIComponent(entity.id)}${entity.name.startsWith("_") ? "&internal=1" : ""}`}>Data size</Link>}
+          </div>
+        </div>
         <SameMachineLine entity={entity} />
         {a?.description ? (
           <p className="lede">{a.description}</p>

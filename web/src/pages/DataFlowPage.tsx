@@ -17,6 +17,7 @@ import { forwarding } from "../lib/forwarding";
 import { ResponsiveDiagram } from "../components/ResponsiveDiagram";
 import { useHistoryParams } from "../lib/urlState";
 import { FilterBar } from "../components/FilterBar";
+import { useNarrow } from "../components/NavParts";
 
 const VIEWS: [string, string][] = [
   ["indexes", "Indexes"],
@@ -42,6 +43,7 @@ export function DataFlowPage() {
   const model = useMemo(() => dataFlow(catalog), [catalog]);
   const fwd = useMemo(() => forwarding(catalog), [catalog]);
   const view = params.get("view") ?? "indexes";
+  const narrow = useNarrow();
   if (view === "size") return <Navigate to="/datasize" replace />;
   const set = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params);
@@ -75,7 +77,15 @@ export function DataFlowPage() {
         {unread.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: "1" })}>{plural(unread.length, "index", "indexes")} nobody reads</button>}
         {empty.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: "1" })}>{plural(empty.length, "index", "indexes")} read but empty</button>}
       </div>
-      <Pipeline model={model} tiers={fwd.hops.length ? fwd.tiers : undefined} intermediates={fwd.intermediates.length} go={(v) => set({ view: v })} />
+      {narrow ? (
+        // On phones the chosen view comes first (R-47): the overview folds away.
+        <details className="dataflow-overview">
+          <summary className="btn btn-small">Overview: collected, routed, stored, used</summary>
+          <Pipeline model={model} tiers={fwd.hops.length ? fwd.tiers : undefined} intermediates={fwd.intermediates.length} go={(v) => set({ view: v })} />
+        </details>
+      ) : (
+        <Pipeline model={model} tiers={fwd.hops.length ? fwd.tiers : undefined} intermediates={fwd.intermediates.length} go={(v) => set({ view: v })} />
+      )}
       <div className="tabs topo-tabs" role="tablist" aria-label="Views" onKeyDown={onTabKeys}>
         {VIEWS.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={view === id} tabIndex={view === id ? 0 : -1} className={view === id ? "tab active" : "tab"} onClick={() => set({ view: id })}>{label}</button>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { scrollBehavior } from "../lib/motion";
 
 /** "On this page": links to the sections (h2) of the overview that follows it, kept in
  * view while scrolling. Sections are found after rendering, so any panel can add one. */
@@ -24,7 +25,7 @@ export function SectionNav({ deps }: { deps: string }) {
       <span className="muted small">On this page:</span>
       {items.map((i) => (
         <button key={i.id} type="button" className="link-btn small"
-          onClick={() => document.getElementById(i.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+          onClick={() => document.getElementById(i.id)?.scrollIntoView({ behavior: scrollBehavior(), block: "start" })}>
           {i.title}
         </button>
       ))}

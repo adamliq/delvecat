@@ -22,6 +22,8 @@ import { clusterOf, CLUSTER_ABOVE } from "./bloom/clusters";
 import { jitter, Neighbours, NodeProperties, radius, Shape, type Node } from "./bloom/parts";
 import { placeLabels as layoutLabels } from "./bloom/placeLabels";
 import { useGraphUrlState } from "./bloom/useGraphUrlState";
+import { reducedMotion } from "../lib/motion";
+import { useNarrow } from "./NavParts";
 
 /** A link between two objects: every kind of relationship it stands for (``kind`` first). */
 interface Edge extends SimulationLinkDatum<Node> { key: string; kind: string; kinds: string[]; inferred?: boolean }
@@ -182,11 +184,12 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     sm.stop();
     sm.alpha(0.8).alphaDecay(0.05);
     const run = ++layoutRun.current;
+    const still = reducedMotion();
     let steps = 0;
     const step = () => {
       if (run !== layoutRun.current) return; // a newer change took over
       for (let i = 0; i < 25 && steps < 160 && sm.alpha() > sm.alphaMin(); i++, steps++) sm.tick();
-      paint();
+      if (!still) paint(); // reduced motion: no drawing on the way, only where it settles
       if (steps < 160 && sm.alpha() > sm.alphaMin()) { requestAnimationFrame(step); return; }
       sm.alphaDecay(0.0228);
       fitAfterDraw.current = true;
@@ -643,6 +646,10 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     for (const m of membersOf.get(id) ?? [nodes.current.get(id)!]) if (m) expand(m.id);
   };
 
+  const narrow = useNarrow();
+  const [moreOpen, setMoreOpen] = useState(() => !narrow);
+  useEffect(() => { if (!narrow) setMoreOpen(true); }, [narrow]);
+
   const onKey = (e: React.KeyboardEvent, n: Node) => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelected(n.id); }
     else if (e.key === "+" || e.key === "=") { e.preventDefault(); expandShown(n.id); }
@@ -658,6 +665,24 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       if (to) nodeEls.current.get(to)?.focus();
     }
   };
+
+  // Pins, downloads and the stages shown: in the toolbar, or folded with the filters on phones.
+  const toolsAndStages = (
+    <>
+        <button type="button" className="btn btn-small" onClick={() => { for (const n of nodes.current.values()) { n.fx = undefined; n.fy = undefined; } sim.current?.alpha(0.5).restart(); }}>Release pins</button>
+        <button type="button" className="btn btn-small" onClick={() => svg.current && downloadSvg(svg.current, `delvecat-${model.name.toLowerCase().replace(/\s+/g, "-")}-graph`)} aria-label="Download the graph as SVG">SVG</button>
+        <button type="button" className="btn btn-small" onClick={() => { if (svg.current) downloadPng(svg.current, `delvecat-${model.name.toLowerCase().replace(/\s+/g, "-")}-graph`).catch((e) => setNote(String(e))); }} aria-label="Download the graph as PNG">PNG</button>
+        <span className="bloom-legend" role="group" aria-label="Show stages">
+          {counts.map(([s, n, shown]) => (
+            <label key={s} className="bloom-legend-item">
+              <input type="checkbox" checked={!hidden.has(s)} onChange={(e) => setHidden((h) => { const x = new Set(h); if (e.target.checked) x.delete(s); else x.add(s); return x; })} />
+              <svg width="16" height="16" viewBox="-9 -9 18 18" aria-hidden="true"><Shape def={stageDef(s)} r={7} /></svg>
+              {stageDef(s)?.label} <span className="muted">{n === shown ? n.toLocaleString() : `${shown.toLocaleString()} of ${n.toLocaleString()}`}</span>
+            </label>
+          ))}
+        </span>
+    </>
+  );
 
   return (
     <div className="bloom">
@@ -678,20 +703,13 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         <button type="button" className="btn btn-small" onClick={fit}>Fit</button>
         <button type="button" className="btn btn-small" onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
         <button type="button" className="btn btn-small" onClick={() => zoom(0.8)} aria-label="Zoom out">−</button>
-        <button type="button" className="btn btn-small" onClick={() => { for (const n of nodes.current.values()) { n.fx = undefined; n.fy = undefined; } sim.current?.alpha(0.5).restart(); }}>Release pins</button>
-        <button type="button" className="btn btn-small" onClick={() => svg.current && downloadSvg(svg.current, `delvecat-${model.name.toLowerCase().replace(/\s+/g, "-")}-graph`)} aria-label="Download the graph as SVG">SVG</button>
-        <button type="button" className="btn btn-small" onClick={() => { if (svg.current) downloadPng(svg.current, `delvecat-${model.name.toLowerCase().replace(/\s+/g, "-")}-graph`).catch((e) => setNote(String(e))); }} aria-label="Download the graph as PNG">PNG</button>
-        <span className="bloom-legend" role="group" aria-label="Show stages">
-          {counts.map(([s, n, shown]) => (
-            <label key={s} className="bloom-legend-item">
-              <input type="checkbox" checked={!hidden.has(s)} onChange={(e) => setHidden((h) => { const x = new Set(h); if (e.target.checked) x.delete(s); else x.add(s); return x; })} />
-              <svg width="16" height="16" viewBox="-9 -9 18 18" aria-hidden="true"><Shape def={stageDef(s)} r={7} /></svg>
-              {stageDef(s)?.label} <span className="muted">{n === shown ? n.toLocaleString() : `${shown.toLocaleString()} of ${n.toLocaleString()}`}</span>
-            </label>
-          ))}
-        </span>
+        {!narrow && toolsAndStages}
       </div>
-      <div className="topo-toolbar bloom-filters" role="group" aria-label="Filters">
+      {/* On phones the graph comes first (R-47): its filters and tools fold away, open on request. */}
+      <details className="bloom-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary className="btn btn-small">Filters and tools{filtersOn || hidden.size ? " (some on)" : ""}</summary>
+        {narrow && <div className="topo-toolbar">{toolsAndStages}</div>}
+        <div className="topo-toolbar bloom-filters" role="group" aria-label="Filters">
         <details className="bloom-types">
           <summary className="btn btn-small">Types{hiddenTypes.size ? ` (${hiddenTypes.size} hidden)` : ""}</summary>
           <div className="bloom-types-list">
@@ -750,6 +768,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         </span>
         {(filtersOn || mark) && <button type="button" className="link-btn small" onClick={clearFilters}>Clear filters</button>}
       </div>
+      </details>
       {note && <p className="notice small">{note}</p>}
       <div className="bloom-body">
         <div className="bloom-canvas">

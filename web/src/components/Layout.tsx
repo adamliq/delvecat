@@ -14,6 +14,12 @@ export function Layout({ children }: { children: ReactNode }) {
   const header = useRef<HTMLElement>(null);
   const [theme, setTheme] = useState<ThemeChoice>(savedTheme);
   useEffect(() => { void applyTheme(); }, []);
+  // A theme chosen in the Go to palette shows in the footer's select too.
+  useEffect(() => {
+    const on = (e: Event) => setTheme((e as CustomEvent<ThemeChoice>).detail);
+    window.addEventListener("delvecat:theme", on);
+    return () => window.removeEventListener("delvecat:theme", on);
+  }, []);
   // The header's height, for what sticks below it ("On this page", table headers).
   useEffect(() => {
     const el = header.current;
@@ -43,8 +49,15 @@ export function Layout({ children }: { children: ReactNode }) {
   }, [location.pathname, bundle]);
   const newBuild = !!bundle && !!changes && seen !== bundle.generatedAt && changeCount > 0;
   const [menuOpen, setMenuOpen] = useState(false); // small screens
-  // Any navigation closes it, also to the page already open (same path: a new location key).
-  useEffect(() => setMenuOpen(false), [location.key]);
+  // Any navigation closes it, also to the page already open (same path: a new location key),
+  // and going back or forward (R-57), whatever the history entry holds.
+  useEffect(() => setMenuOpen(false), [location.key, location.pathname, location.search]);
+  useEffect(() => {
+    const close = () => setMenuOpen(false);
+    window.addEventListener("popstate", close);
+    window.addEventListener("hashchange", close);
+    return () => { window.removeEventListener("popstate", close); window.removeEventListener("hashchange", close); };
+  }, []);
   const narrow = useNarrow();
   const toggle = useRef<HTMLButtonElement>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -160,8 +173,8 @@ export function Layout({ children }: { children: ReactNode }) {
         {allInstances.length > 1 && (
           <label className="stack-pick">
             <span className="visually-hidden">Stack</span>
-            <select value={scope} aria-label="Show one stack" onChange={(e) => setScope(e.target.value)}>
-              <option value="">All stacks ({allInstances.length})</option>
+            <select value={scope} aria-label="Show one stack" title={`${allInstances.length} stacks in this catalog`} onChange={(e) => setScope(e.target.value)}>
+              <option value="">All stacks</option>
               {allInstances.map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
             </select>
           </label>
@@ -216,7 +229,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <CommandPalette open={paletteOpen} setOpen={setPaletteOpen} search={ready?.search} byId={ready?.catalog.byId} />
       <main className="content" id="main" ref={main} tabIndex={-1} inert={sheet || paletteOpen}><BundleBanner />{children}</main>
       <footer className="footer" inert={sheet || paletteOpen}>
-        <label className="theme-pick">
+        <label className="theme-pick" title="Also in Go to (Ctrl+K): type theme">
           Theme{" "}
           <select value={theme} aria-label="Theme" onChange={(e) => { const t = e.target.value as ThemeChoice; setTheme(t); chooseTheme(t); }}>
             <option value="auto">{IN_SPLUNK ? "Automatic (as Splunk)" : "Automatic (as the system)"}</option>

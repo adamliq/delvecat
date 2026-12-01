@@ -447,7 +447,7 @@ const sections = {
     await go('#/search?q=_internal', '.entity-row');
     await v.page.locator('.entity-row a.entity-name').first().click();
     await sleep(1500);
-    check('object opened from a search has Back to results and copy buttons', (await v.page.locator('.back-link a').count()) === 1 && (await v.page.locator('button:has-text("Copy id")').count()) === 1);
+    check('object opened from a search has Back to results and copy buttons', (await v.page.locator('.back-link a').count()) === 1 && (await v.page.locator('.object-actions [aria-label="Copy"] button').count()) === 2);
     await go('', '.recent-list');
     check('Home lists recently viewed objects', (await v.page.locator('.recent-list li').count()) >= 1);
     await v.page.selectOption('select[aria-label=Theme]', 'dark');

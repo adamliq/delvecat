@@ -6,6 +6,7 @@ import { typeLabel } from "../lib/labels";
 import { ALL_PAGES, type NavItem } from "../lib/nav";
 import { recentIds } from "../lib/recent";
 import { entityPath, searchPath } from "../lib/routes";
+import { chooseTheme, THEME_COMMANDS } from "../lib/theme";
 
 /** Whether the screen is narrow (the bar folds behind a Menu button). */
 export function useNarrow(query = "(max-width: 900px)"): boolean {
@@ -191,7 +192,7 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
       <input
         ref={input}
         type="search"
-        placeholder="Search the catalog  ( / )"
+        placeholder="Search  ( / )"
         value={q}
         onChange={(e) => { setQ(e.target.value); setSel(-1); setFocus(true); }}
         onFocus={() => { clearTimeout(blurTimer.current); setFocus(true); }}
@@ -223,6 +224,8 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
 /** Ctrl+K (or ⌘K): jump to any page or object by name; recently viewed objects first. A
  * dialog: Layout puts the page behind it out of reach while it is open, Escape closes it
  * wherever focus is, and focus goes back to where it was. */
+interface PaletteRow { key: string; label: string; kind: string; to?: string; run?: () => void }
+
 export function CommandPalette({ open, setOpen, search, byId }: {
   open: boolean; setOpen: (open: boolean) => void; search?: EntitySearch; byId?: Map<string, Entity>;
 }) {
@@ -259,18 +262,23 @@ export function CommandPalette({ open, setOpen, search, byId }: {
   }, [open]);
   const [typed, flush] = useSettled(q.trim().toLowerCase(), suggestDelay(search));
   const rowsFor = (t: string) => {
-    const pages = ALL_PAGES.filter((p) => !t || p.label.toLowerCase().includes(t) || p.hint.toLowerCase().includes(t))
+    const pages: PaletteRow[] = ALL_PAGES.filter((p) => !t || p.label.toLowerCase().includes(t) || p.hint.toLowerCase().includes(t))
       .map((p) => ({ key: `page:${p.to}`, to: p.to, label: p.label, kind: "Page" }));
+    // Settings as commands: only once something is typed, so pages stay first.
+    const commands: PaletteRow[] = t.length >= 2
+      ? THEME_COMMANDS.filter((c) => c.words.split(" ").some((w) => w.startsWith(t)) || c.label.toLowerCase().includes(t))
+        .map((c) => ({ key: `theme:${c.choice}`, label: c.label, kind: "Setting", run: () => chooseTheme(c.choice) }))
+      : [];
     const objects: Entity[] = t.length >= 2 && search
       ? search.suggest(t, 12)
       : recentIds().map((id) => byId?.get(id)).filter((e): e is Entity => !!e).slice(0, 8);
-    return [...pages.slice(0, t ? 6 : 4), ...objects.map((e) => ({ key: e.id, to: entityPath(e.id), label: name(e), kind: typeLabel(e.type) }))];
+    return [...commands, ...pages.slice(0, t ? 6 : 4), ...objects.map((e) => ({ key: e.id, to: entityPath(e.id), label: name(e), kind: typeLabel(e.type) }))];
   };
   // Worked out again each time it opens: the objects viewed since then come first.
   const rows = useMemo(() => rowsFor(typed), [typed, search, byId, indexReady, open]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!open) return null;
   const pending = typed !== q.trim().toLowerCase();
-  const go = (to: string) => { setOpen(false); navigate(to); };
+  const go = (r: PaletteRow) => { setOpen(false); if (r.run) r.run(); else if (r.to) navigate(r.to); };
   const optionId = (i: number) => `${listId}-${i}`;
   return (
     <div className="palette-backdrop" onMouseDown={() => setOpen(false)}>
@@ -295,7 +303,7 @@ export function CommandPalette({ open, setOpen, search, byId }: {
             } else if (e.key === "Enter") {
               // Typed faster than the pause: go where the text typed now leads.
               const now = pending ? rowsFor(q.trim().toLowerCase()) : rows;
-              if (now[pending ? 0 : sel]) go(now[pending ? 0 : sel].to);
+              if (now[pending ? 0 : sel]) go(now[pending ? 0 : sel]);
             }
           }}
         />
@@ -303,7 +311,7 @@ export function CommandPalette({ open, setOpen, search, byId }: {
           <ul className="palette-list" role="listbox" id={listId} aria-label="Pages and objects">
             {rows.map((r, i) => (
               <li key={r.key} id={optionId(i)} role="option" aria-selected={i === sel} className={i === sel ? "selected" : undefined}
-                onMouseEnter={() => setSel(i)} onMouseDown={(e) => { e.preventDefault(); go(r.to); }}>
+                onMouseEnter={() => setSel(i)} onMouseDown={(e) => { e.preventDefault(); go(r); }}>
                 <span className="type-tag">{r.kind}</span> {r.label}
               </li>
             ))}
