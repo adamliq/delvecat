@@ -46,6 +46,7 @@ import { measuredAt } from "../lib/health";
 import { PRODUCT_LABELS, typeLabel } from "../lib/labels";
 import { relationGroups, type RelationGroup } from "../lib/relations";
 import { entityPath, searchPath } from "../lib/routes";
+import { sameMachine } from "../lib/sameMachine";
 
 /** Properties shown as code blocks rather than in the property table. */
 const SPL_KEYS = new Set(["search", "definition", "srchFilter"]);
@@ -212,6 +213,7 @@ export function EntityPage() {
             <>{" "}<Link className="link-btn small" to={`/deployment?view=graph&start=${encodeURIComponent(entity.id)}`}>Show in deployment graph</Link></>
           )}
         </p>
+        <SameMachineLine entity={entity} />
         {a?.description ? (
           <p className="lede">{a.description}</p>
         ) : entity.description ? (
@@ -496,5 +498,24 @@ function EmailRecipients({ recipients, title = "Email recipients" }: { recipient
         ))}
       </dl>
     </section>
+  );
+}
+
+/** The other objects that are this machine (a host, its forwarder, its deployment client,
+ * a Splunk server's own name), matched by name. */
+function SameMachineLine({ entity }: { entity: Entity }) {
+  const { catalog } = useCatalog();
+  const same = sameMachine(catalog, entity);
+  if (!same.objects.length && !same.servers.length) return null;
+  const items = [
+    ...same.objects.map((o) => <Link key={o.id} to={entityPath(o.id)}><span className="muted">{typeLabel(o.type)}</span> {o.name}</Link>),
+    ...same.servers.map((i) => <Link key={`i:${i.id}`} to={searchPath({ instance: i.id })}><span className="muted">Splunk server</span> {i.name ?? i.id}</Link>),
+  ];
+  return (
+    <p className="same-machine small">
+      <strong>Same machine:</strong>{" "}
+      {items.map((x, k) => <span key={k}>{k > 0 && " · "}{x}</span>)}
+      {" "}<span className="muted" title="Splunk does not say these are one machine; their names match (regardless of case, full or short name).">(matched by name)</span>
+    </p>
   );
 }

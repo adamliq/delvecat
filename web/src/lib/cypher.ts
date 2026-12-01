@@ -16,6 +16,7 @@
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import { deploymentLinks, isServer, SERVER, server, serverInstances } from "./deploymentGraph";
+import { machineGroups } from "./sameMachine";
 
 // --- tokens -------------------------------------------------------------------------------
 
@@ -279,6 +280,13 @@ function graphOf(catalog: Catalog): Graph {
     for (const n of deploymentLinks(catalog, c.id)) if (isServer(n.entity)) {
       const r = { type: "is", from: n.link.source, to: n.link.target };
       if (!seen.has(`${r.from}>${r.to}`)) { seen.add(`${r.from}>${r.to}`); push(extraOut, r.from, r); push(extraIn, r.to, r); }
+    }
+  }
+  // One machine under several names (host, forwarder, deployment client), matched by name.
+  for (const group of machineGroups(catalog)) {
+    for (let a = 0; a < group.length; a++) for (let b = a + 1; b < group.length; b++) {
+      const r = { type: "sameMachine", from: group[a].id, to: group[b].id };
+      push(extraOut, r.from, r); push(extraIn, r.to, r);
     }
   }
   const types = new Map<string, string>();
@@ -701,6 +709,8 @@ export const CYPHER_EXAMPLES: { title: string; query: string }[] = [
   { title: "Indexes nobody reads", query: "MATCH (i:index)\nWHERE NOT (i)<-[:reads]-() AND NOT i.name STARTS WITH '_'\nRETURN i.name, i.app ORDER BY i.name" },
   { title: "Roles a role inherits, any depth", query: 'MATCH (r:role {name: "admin"})-[:inherits*1..5]->(p:role)\nRETURN DISTINCT p.name AS inherited' },
   { title: "Deployment servers, their classes and apps", query: "MATCH (ds:deploymentServer)-[:has]->(c:serverClass)-[:deploys]->(a:deploymentApp)\nRETURN ds.name AS server, count(DISTINCT c) AS classes, count(DISTINCT a) AS apps\nORDER BY apps DESC" },
+  { title: "Hosts, the deployment client of the same machine, and its classes", query: "MATCH (h:host)-[:sameMachine]-(c:deploymentClient)-[:memberOf]->(s:serverClass)\nRETURN h.name AS host, collect(s.name) AS classes" },
+  { title: "Hosts sending data that no deployment server manages", query: "MATCH (h:host)\nWHERE NOT (h)-[:sameMachine]-(:deploymentClient)\nRETURN h.name AS host ORDER BY host" },
   { title: "Apps by the objects they contain", query: "MATCH (a:app)-[:contains]->(o)\nRETURN a.name AS app, count(o) AS objects ORDER BY objects DESC LIMIT 20" },
   { title: "Lookups used by other lookups or searches", query: "MATCH (l:lookup)<-[:uses]-(x)\nRETURN l.name AS lookup, collect(x.name) AS usedBy" },
   { title: "Fields read by searches, the most read first", query: "MATCH (s)-[:readsField]->(f:field)\nRETURN f.name AS field, count(DISTINCT s) AS searches ORDER BY searches DESC LIMIT 20" },

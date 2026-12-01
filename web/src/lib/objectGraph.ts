@@ -12,6 +12,7 @@ import type { GraphModel, Neighbour, StageDef } from "./graphModel";
 import { typeGroup } from "./labels";
 import { deploymentLinks, isServer, SERVER, server, serverInstances } from "./deploymentGraph";
 import { searchPath } from "./routes";
+import { sameMachine } from "./sameMachine";
 
 /** Areas, in the order they are laid out; colours are the categorical slots in fixed order. */
 const STAGES: StageDef[] = [
@@ -63,6 +64,15 @@ function neighbours(catalog: Catalog, id: string): Neighbour[] {
   }
   for (const x of catalog.edgesFrom(id)) add(catalog.byId.get(x.to), id, x.to, x.type);
   for (const x of catalog.edgesTo(id)) add(catalog.byId.get(x.from), x.from, id, x.type);
+  // The same machine under other names of the catalog (a host, its forwarder, its client).
+  const me = catalog.byId.get(id);
+  // Not where the build already links them (a forwarder or client feeds its host).
+  if (me) {
+    for (const o of sameMachine(catalog, me).objects) {
+      const linked = catalog.edgesFrom(id).some((x) => x.to === o.id) || catalog.edgesTo(id).some((x) => x.from === o.id);
+      if (!linked) add(o, id, o.id, "same machine");
+    }
+  }
   // A server class, app or client links to the deployment server it is on.
   const self = catalog.byId.get(id);
   if (self && DEPLOYMENT.has(self.type)) {

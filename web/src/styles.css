@@ -1289,3 +1289,7 @@ a mark { color: var(--text); }
 .cypher-bar .sort { max-width: 100%; }
 .cypher-bar select { max-width: 100%; min-width: 0; }
 @media (max-width: 600px) { .cypher-bar .sort { display: flex; flex-direction: column; align-items: stretch; width: 100%; } }
+/* The same machine under another name: a dashed line, no arrow (not data moving). */
+.bloom-link.same { stroke-dasharray: 5 4; }
+.same-machine { margin: 2px 0 8px; }
+.same-machine a { white-space: nowrap; }

@@ -497,7 +497,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
               const on = focus && (near.has(s.id) && near.has(t.id)) && (s.id === focus || t.id === focus);
               return (
                 <line key={e.key} ref={(el) => { if (el) linkEls.current.set(e.key, { el, s, t, rt }); else linkEls.current.delete(e.key); }} x1={s.x} y1={s.y} x2={(t.x ?? 0) - (dx / d) * rt} y2={(t.y ?? 0) - (dy / d) * rt}
-                  className={`bloom-link${on ? " on" : ""}${focus && !on ? " dim" : ""}`} markerEnd="url(#bloom-arrow)">
+                  className={`bloom-link${on ? " on" : ""}${focus && !on ? " dim" : ""}${e.kind === "same machine" ? " same" : ""}`} markerEnd={e.kind === "same machine" ? undefined : "url(#bloom-arrow)"}>
                   <title>{`${s.label} → ${t.label} (${e.kind})`}</title>
                 </line>
               );
