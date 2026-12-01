@@ -36,8 +36,8 @@ export function flowNeighbours(catalog: Catalog, id: string): { entity: Entity; 
     seen.add(key);
     out.push({ entity: e, link });
   };
-  for (const x of catalog.edgesFrom(id)) if (FLOW_EDGES.has(x.type)) add(catalog.byId.get(x.to), { source: id, target: x.to, kind: x.type });
-  for (const x of catalog.edgesTo(id)) if (FLOW_EDGES.has(x.type)) add(catalog.byId.get(x.from), { source: x.from, target: id, kind: x.type });
+  for (const x of catalog.edgesFrom(id)) if (FLOW_EDGES.has(x.type)) add(catalog.byId.get(x.to), { source: id, target: x.to, kind: x.type, ...(x.origin === "inferred" ? { inferred: true } : {}) });
+  for (const x of catalog.edgesTo(id)) if (FLOW_EDGES.has(x.type)) add(catalog.byId.get(x.from), { source: x.from, target: id, kind: x.type, ...(x.origin === "inferred" ? { inferred: true } : {}) });
   // Forwarders: who sent to whom (the receivers' metrics), by name.
   const self = catalog.byId.get(id);
   if (self?.type === "forwarder") {

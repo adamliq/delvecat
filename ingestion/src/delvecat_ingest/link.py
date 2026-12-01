@@ -33,6 +33,6 @@ def link_hosts(
             if m["type"] in MACHINE_TYPES:
                 for h in hosts:
                     edges.append(
-                        {"from": m["id"], "to": h["id"], "type": "feeds", "origin": "connector"}
+                        {"from": m["id"], "to": h["id"], "type": "feeds", "origin": "inferred"}
                     )
     return edges

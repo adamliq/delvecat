@@ -51,12 +51,12 @@ const KIND: Record<string, string> = {
 function neighbours(catalog: Catalog, id: string): Neighbour[] {
   const out: Neighbour[] = [];
   const seen = new Set<string>();
-  const add = (e: Entity | undefined, source: string, target: string, kind: string) => {
+  const add = (e: Entity | undefined, source: string, target: string, kind: string, inferred?: boolean) => {
     if (!e || e.id === id) return;
     const key = `${source}>${target}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ entity: e, link: { source, target, kind: KIND[kind] ?? kind } });
+    out.push({ entity: e, link: { source, target, kind: KIND[kind] ?? kind, ...(inferred ? { inferred } : {}) } });
   };
   // A deployment server is not an object of the catalog: its links come from the deployment
   // graph (its classes, apps it holds, the servers it passes apps to).
@@ -70,8 +70,8 @@ function neighbours(catalog: Catalog, id: string): Neighbour[] {
   const joined = new Set<string>();
   for (const x of from) if (x.type !== "sameMachine") joined.add(x.to);
   for (const x of to) if (x.type !== "sameMachine") joined.add(x.from);
-  for (const x of from) if (x.type !== "sameMachine" || !joined.has(x.to)) add(catalog.byId.get(x.to), id, x.to, x.type);
-  for (const x of to) if (x.type !== "sameMachine" || !joined.has(x.from)) add(catalog.byId.get(x.from), x.from, id, x.type);
+  for (const x of from) if (x.type !== "sameMachine" || !joined.has(x.to)) add(catalog.byId.get(x.to), id, x.to, x.type, x.origin === "inferred");
+  for (const x of to) if (x.type !== "sameMachine" || !joined.has(x.from)) add(catalog.byId.get(x.from), x.from, id, x.type, x.origin === "inferred");
   // A server class, app or client links to the deployment server it is on.
   const self = catalog.byId.get(id);
   if (self && DEPLOYMENT.has(self.type)) {

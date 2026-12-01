@@ -18,7 +18,11 @@ export interface StageDef {
   color: string;
 }
 
-export interface GraphLink { source: string; target: string; kind: string }
+export interface GraphLink {
+  source: string; target: string; kind: string;
+  /** Matched by name, not reported by Splunk (the build's "inferred" links). */
+  inferred?: boolean;
+}
 export interface Neighbour { entity: Entity; link: GraphLink }
 
 export interface GraphModel {

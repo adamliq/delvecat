@@ -584,9 +584,9 @@ export interface Edge {
   to: string;
   type: EdgeType;
   /**
-   * How the edge was derived.
+   * How the edge was derived. inferred: matched by name, not reported by Splunk (the roles of one machine, a machine to its host).
    */
-  origin?: "config" | "spl" | "connector" | "annotation";
+  origin?: "config" | "spl" | "connector" | "annotation" | "inferred";
 }
 export interface ConnectorReport {
   connector: string;

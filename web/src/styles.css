@@ -9,6 +9,15 @@
   --code-bg: #f1f3f6;
   --danger: #b42318;
   --warn: #9a6700;
+  /* Severity: one set for badges, dots, borders and bars, with the text colour that reads
+     on each (--on-sev, --on-accent). --danger and --warn are the same colours, kept for the
+     rules that name them. The --status-* palette further down is the charts' one. */
+  --sev-critical: #b42318;
+  --sev-warning: #9a6700;
+  --sev-ok: #1a7f37;
+  --critical: var(--sev-critical);
+  --on-sev: #ffffff;
+  --on-accent: #ffffff;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -23,6 +32,11 @@
     --code-bg: #1d2129;
     --danger: #ff8a80;
     --warn: #e3b341;
+    --sev-critical: #ff8a80;
+    --sev-warning: #e3b341;
+    --sev-ok: #56d364;
+    --on-sev: #0f1115;
+    --on-accent: #0f1115;
     color-scheme: dark;
   }
 }
@@ -38,6 +52,11 @@
     --code-bg: #1d2129;
     --danger: #ff8a80;
     --warn: #e3b341;
+    --sev-critical: #ff8a80;
+    --sev-warning: #e3b341;
+    --sev-ok: #56d364;
+    --on-sev: #0f1115;
+    --on-accent: #0f1115;
     color-scheme: dark;
   }
 
@@ -560,7 +579,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .facet-group + .facet-group { margin-top: 6px; }
 .facet-group-title { font-size: 0.75rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; margin: 4px 0 2px; }
 
-.nav-badge { display: inline-block; min-width: 1.4em; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: var(--warn); color: #fff; font-size: 0.7rem; font-weight: 600; line-height: 1.5; text-align: center; vertical-align: middle; }
+.nav-badge { display: inline-block; min-width: 1.4em; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: var(--sev-warning); color: var(--on-sev); font-size: 0.7rem; font-weight: 600; line-height: 1.5; text-align: center; vertical-align: middle; }
 .th-sort { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; font-weight: 600; color: inherit; min-height: 24px; }
 .th-sort:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: 2px; border-radius: 3px; }
 .th-arrow { font-size: 0.7em; opacity: 0.45; }
@@ -767,8 +786,8 @@ a.spl-link:hover { text-decoration-style: solid; }
 .menu-item.active { background: var(--accent-soft); }
 .menu-item-label { font-weight: 600; }
 .menu-item-hint { font-size: 0.82rem; color: var(--muted); }
-.nav-badge-critical { background: var(--critical, #c62828); }
-.nav-badge-new { background: var(--accent); }
+.nav-badge-critical { background: var(--sev-critical); color: var(--on-sev); }
+.nav-badge-new { background: var(--accent); color: var(--on-accent); }
 .suggest {
   position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30; margin: 0; padding: 4px; list-style: none;
   background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);

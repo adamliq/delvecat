@@ -144,6 +144,6 @@ def link_same_machine(
         for j, a in enumerate(group):
             for b in group[j + 1 :]:
                 edges.append(
-                    {"from": a["id"], "to": b["id"], "type": "sameMachine", "origin": "connector"}
+                    {"from": a["id"], "to": b["id"], "type": "sameMachine", "origin": "inferred"}
                 )
     return edges

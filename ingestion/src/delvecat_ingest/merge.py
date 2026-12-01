@@ -49,7 +49,7 @@ from .fields import link_fields
 from .governance import apply_governance
 from .health import CONSUMER_EDGES, SEVERITY, apply_health_history
 from .health import _merge_usage as merge_usage
-from .link import link_hosts
+from .link import MACHINE_TYPES, link_hosts
 from .machines import link_same_machine
 from .quality import apply_quality
 from .resolve import Resolver
@@ -310,6 +310,21 @@ def merge_bundles(
             else:
                 products[prod["name"]] = {**prod, "assets": list(prod["assets"])}
         source = source or b.get("annotationSource")
+
+    # Machine-to-host links are matched again below, by today's rules: those a part brought
+    # (perhaps by an older, looser rule) go.
+    machine_type = {e["id"]: e["type"] for e in entities}
+    stale = [
+        edge
+        for edge in edges
+        if edge["type"] == "feeds"
+        and machine_type.get(edge["from"]) in MACHINE_TYPES
+        and machine_type.get(edge["to"]) == "host"
+    ]
+    if stale:
+        gone = {id(edge) for edge in stale}
+        edges = [edge for edge in edges if id(edge) not in gone]
+        edge_keys = {_key(edge) for edge in edges}
 
     # Relationships to an object no bundle has (a hand-edited or damaged part) go.
     dangling = sum(

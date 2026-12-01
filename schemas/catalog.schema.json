@@ -930,13 +930,14 @@
           "$ref": "#/$defs/EdgeType"
         },
         "origin": {
-          "description": "How the edge was derived.",
+          "description": "How the edge was derived. inferred: matched by name, not reported by Splunk (the roles of one machine, a machine to its host).",
           "type": "string",
           "enum": [
             "config",
             "spl",
             "connector",
-            "annotation"
+            "annotation",
+            "inferred"
           ]
         }
       }

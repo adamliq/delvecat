@@ -68,7 +68,7 @@ export const wholeCatalog = (b: CatalogBundle): CatalogBundle => wholes.get(b) ?
 /** Where an instance's objects came from, for the graph's rings: built here (""), or one
  * imported catalog (all its instances share a source). Every part of a catalog is one
  * deployment: this marks origin, not a boundary. */
-export function matchStack(instance: Instance | undefined): { key: string; name: string } {
+export function originOf(instance: Instance | undefined): { key: string; name: string } {
   const i = instance?.imported;
   if (!i) return { key: "", name: "Built here" };
   return { key: [i.from, i.index, i.host].map((x) => x ?? "").join("\u0000"), name: i.host || i.index || i.from || "Imported" };

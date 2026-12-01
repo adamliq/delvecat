@@ -420,3 +420,28 @@ def test_relationships_to_missing_objects_are_dropped_and_counted():
     assert edges(m) == {("a:role:r", "grantsAccess", "a:index:web")}
     counts = next(r for r in m["ingestionReport"] if r["connector"] == "merge")["counts"]
     assert counts["danglingDropped"] == 1
+
+
+def test_machine_links_an_older_build_made_are_matched_again():
+    """A part built before the same-machine rules linked web01.site3 to web01.site2; a merge
+    matches machines to hosts again, and marks the links it makes as inferred."""
+    part = unit(
+        "a",
+        [
+            ent("a:host:web01.site2.example"),
+            ent("a:forwarder:web01.site3.example"),
+            ent("a:host:db01"),
+        ],
+    )
+    part["entities"].append({**ent("a:forwarder:db01")})
+    part["edges"] = [
+        {
+            "from": "a:forwarder:web01.site3.example",
+            "to": "a:host:web01.site2.example",
+            "type": "feeds",
+            "origin": "connector",
+        },
+    ]
+    m = merge_bundles([("a", part), ("b", unit("b", [ent("b:index:q")]))])
+    feeds = {(e["from"], e["to"], e["origin"]) for e in m["edges"] if e["type"] == "feeds"}
+    assert feeds == {("a:forwarder:db01", "a:host:db01", "inferred")}

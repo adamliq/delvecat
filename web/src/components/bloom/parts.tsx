@@ -4,7 +4,7 @@ import { useMemo, type ReactNode } from "react";
 import type { SimulationNodeDatum } from "d3-force";
 import type { Entity } from "../../generated/catalog";
 import type { Catalog } from "../../lib/catalog";
-import type { GraphModel, StageDef } from "../../lib/graphModel";
+import type { GraphLink, GraphModel, StageDef } from "../../lib/graphModel";
 import { typeLabel } from "../../lib/labels";
 import { propLabel } from "../../lib/propertyFormat";
 import { PropContext, PropValue } from "../PropValue";
@@ -14,7 +14,7 @@ export interface Node extends SimulationNodeDatum {
   id: string;
   entity?: Entity;
   /** A bundle of an object's many neighbours of one type. */
-  bundle?: { type: string; members: Entity[]; links: { source: string; target: string; kind: string }[]; anchor: string };
+  bundle?: { type: string; members: Entity[]; links: GraphLink[]; anchor: string };
   stage: string;
   label: string;
   weight: number;

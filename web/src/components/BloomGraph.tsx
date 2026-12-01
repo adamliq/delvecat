@@ -10,7 +10,7 @@ import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { bloomWith, typeInitials, type GraphModel } from "../lib/graphModel";
-import { matchStack } from "../lib/stacks";
+import { originOf } from "../lib/stacks";
 import { shortestPath } from "../lib/graphPath";
 import { downloadPng, downloadSvg } from "../lib/svgExport";
 import { typeLabel } from "../lib/labels";
@@ -21,7 +21,7 @@ import { Neighbours, NodeProperties, radius, Shape, type Node } from "./bloom/pa
 import { placeLabels as layoutLabels } from "./bloom/placeLabels";
 import { useGraphUrlState } from "./bloom/useGraphUrlState";
 
-interface Edge extends SimulationLinkDatum<Node> { key: string; kind: string }
+interface Edge extends SimulationLinkDatum<Node> { key: string; kind: string; inferred?: boolean }
 
 const OPEN_AT_ONCE = 25;
 /** More arrows than this into one object go mid-link. */
@@ -170,9 +170,9 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     }
     return n;
   };
-  const link = (source: string, target: string, kind: string) => {
+  const link = (source: string, target: string, kind: string, inferred?: boolean) => {
     const key = `${source}>${target}`;
-    if (!edges.current.has(key) && nodes.current.has(source) && nodes.current.has(target)) edges.current.set(key, { key, source, target, kind });
+    if (!edges.current.has(key) && nodes.current.has(source) && nodes.current.has(target)) edges.current.set(key, { key, source, target, kind, inferred });
   };
 
   const startId = first?.id;
@@ -201,7 +201,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       n.bundle.members = [...n.bundle.members.filter((m) => passesEntity(m)), ...n.bundle.members.filter((m) => !passesEntity(m))];
       const take = n.bundle.members.slice(0, OPEN_AT_ONCE);
       for (const m of take) node(m, n, n.bundle.anchor);
-      for (const l of n.bundle.links) if (take.some((m) => m.id === l.source || m.id === l.target)) link(l.source, l.target, l.kind);
+      for (const l of n.bundle.links) if (take.some((m) => m.id === l.source || m.id === l.target)) link(l.source, l.target, l.kind, l.inferred);
       n.bundle.members = n.bundle.members.slice(OPEN_AT_ONCE);
       n.bundle.links = n.bundle.links.filter((l) => !take.some((m) => m.id === l.source || m.id === l.target));
       if (!n.bundle.members.length) {
@@ -216,11 +216,11 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     }
     if (!n.entity) return;
     const { single, bundles } = bloomWith(model, catalog, id);
-    for (const s of single) { node(s.entity, n, id); link(s.link.source, s.link.target, s.link.kind); }
+    for (const s of single) { node(s.entity, n, id); link(s.link.source, s.link.target, s.link.kind, s.link.inferred); }
     for (const b of bundles) {
       const shown = b.items.filter((i) => nodes.current.has(i.entity.id));
       const rest = b.items.filter((i) => !nodes.current.has(i.entity.id));
-      for (const s of shown) link(s.link.source, s.link.target, s.link.kind);
+      for (const s of shown) link(s.link.source, s.link.target, s.link.kind, s.link.inferred);
       if (!rest.length) continue;
       const bid = `bundle:${id}:${b.type}`;
       const sample = rest[0].entity;
@@ -297,7 +297,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       const ids = seed.ids.slice(0, MAX_NODES);
       const want = new Set(ids);
       for (const id of ids) { const e = model.resolve?.(catalog, id) ?? catalog.byId.get(id); if (e) node(e); }
-      for (const id of ids) for (const nb of model.neighbours(catalog, id)) if (want.has(nb.entity.id)) link(nb.link.source, nb.link.target, nb.link.kind);
+      for (const id of ids) for (const nb of model.neighbours(catalog, id)) if (want.has(nb.entity.id)) link(nb.link.source, nb.link.target, nb.link.kind, nb.link.inferred);
       roots.current = new Set(ids);
       setSelected(ids[0]);
       setView({ x: 0, y: 0, k: 1 });
@@ -454,7 +454,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       if (nodes.current.size + missing > MAX_NODES) { setPathNote(`The graph holds ${MAX_NODES} objects at most: hide or fold some first.`); return; }
       let prev = nodes.current.get(from.id);
       for (const o of r.objects) prev = node(o, prev, from.id);
-      for (const l of r.links) link(l.source, l.target, l.kind);
+      for (const l of r.links) link(l.source, l.target, l.kind, l.inferred);
       setPath({ ids: new Set(r.objects.map((o) => o.id)), keys: new Set(r.links.map((l) => `${l.source}>${l.target}`)), names: r.objects.map((o) => o.displayName ?? o.name) });
       setPathNote(null);
       restart();
@@ -491,7 +491,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   };
   // Stacks: rings only when objects of an imported stack are shown.
   const instanceById = useMemo(() => new Map(catalog.bundle.instances.map((i) => [i.id, i])), [catalog]);
-  const stackOfNode = (n: Node) => (n.entity ? matchStack(instanceById.get(n.entity.instance)) : undefined);
+  const stackOfNode = (n: Node) => (n.entity ? originOf(instanceById.get(n.entity.instance)) : undefined);
   const ringKeys = [...new Map(list.map(stackOfNode).filter((x): x is { key: string; name: string } => !!x && !!x.key).map((x) => [x.key, x.name]))].sort((a, b) => a[1].localeCompare(b[1]));
   const ringOf = new Map(ringKeys.map(([k], i) => [k, STACK_RINGS[i % STACK_RINGS.length]]));
   const hasSame = links.some((e) => e.kind === "same machine");
@@ -647,7 +647,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
               const onPath = !!path?.keys.has(e.key);
               const cls = `bloom-link${on || onPath ? " on" : ""}${onPath ? " path" : ""}${focus && !on && !onPath ? " dim" : ""}${same ? " same" : ""}`;
               // The relationship in its own direction, whichever way the arrow points.
-              const title = <title>{`${(e.source as Node).label} ${e.kind} ${(e.target as Node).label}`}</title>;
+              const title = <title>{`${(e.source as Node).label} ${e.kind} ${(e.target as Node).label}${e.inferred ? " (matched by name, not reported by Splunk)" : ""}`}</title>;
               const x1 = s.x ?? 0, y1 = s.y ?? 0, x2 = (t.x ?? 0) - (dx / d) * rt, y2 = (t.y ?? 0) - (dy / d) * rt;
               // Many arrows into one object would pile up at its edge: theirs go mid-link.
               if (!same && (arrowsInto.get(t.id) ?? 0) > BUSY_ARROWS) {
