@@ -1,6 +1,5 @@
 import { onTabKeys } from "../lib/tabKeys";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 import { SqlEditor, type SqlEditorHandle } from "../components/SqlEditor";
 import { SqlResults } from "../components/SqlResults";
 import { useCatalog } from "../lib/CatalogContext";
@@ -11,6 +10,7 @@ import { EXAMPLE_GROUPS, exampleInfo } from "../lib/sqlExamples";
 import { latest } from "../lib/latest";
 import * as store from "../lib/sqlStore";
 import { sharedQueries, type SharedQuery } from "../lib/sharedQueries";
+import { useHistoryParams } from "../lib/urlState";
 
 type DbState = { status: "loading" } | { status: "error"; message: string } | ({ status: "ready" } & CatalogDb);
 type Side = "examples" | "tables" | "history" | "saved";
@@ -19,7 +19,7 @@ const when = (iso: string) => new Date(iso).toLocaleString();
 
 export default function SqlPage() {
   const { catalog } = useCatalog();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useHistoryParams();
   const [sql, setSql] = useState(params.get("q") ?? EXAMPLES[0].sql);
   const [db, setDb] = useState<DbState>({ status: "loading" });
   const [result, setResult] = useState<QueryResult | null>(null);
@@ -122,6 +122,7 @@ export default function SqlPage() {
     if (db.status !== "ready") return;
     const current = startRun();
     lastRun.current = text;
+    // Replaced: the editor holds the query, so back would not bring an older one into it.
     setParams((p) => { const next = new URLSearchParams(p); next.set("q", text); return next; }, { replace: true });
     setRunning(true); // filling the tables is part of the run
     setFilling(null);

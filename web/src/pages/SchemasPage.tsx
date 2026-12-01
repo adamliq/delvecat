@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useMemo } from "react";
+import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import { Meter } from "../components/Meter";
 import { NETWORK_DEFAULT_MAX, SchemaNetwork, type NetworkMode } from "../components/SchemaNetwork";
@@ -15,21 +15,23 @@ import { cimCoverage, schemaFields, schemaSourcetypes } from "../lib/schema";
 import { columnsSource, lookupColumns, schemaLookups } from "../lib/lookups";
 import { typeLabel } from "../lib/labels";
 import { StatusLabel } from "./HealthPage";
+import { useHistoryParams } from "../lib/urlState";
 
 export function SchemasPage() {
   const { catalog } = useCatalog();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useHistoryParams();
   const q = (params.get("q") ?? "").trim().toLowerCase();
   const models = params.getAll("dm");
   const owner = params.get("owner") ?? "";
   const minCim = Number(params.get("cim") ?? 0);
   const minShared = Number(params.get("shared") ?? 3);
-  const [qInput, setQInput] = useState(params.get("q") ?? "");
+  // The box shows the address, so back and forward update it too.
+  const qInput = params.get("q") ?? "";
   const set = (k: string, v: string | string[] | null) => {
     const next = new URLSearchParams(params);
     next.delete(k);
     for (const x of v === null ? [] : Array.isArray(v) ? v : [v]) if (x !== "") next.append(k, x);
-    setParams(next, { replace: true });
+    setParams(next);
   };
 
   const all = useMemo(() => schemaSourcetypes(catalog).map((st) => {
@@ -78,7 +80,7 @@ export function SchemasPage() {
       <div className="insights-filters schema-filters">
         <form role="search" onSubmit={(e) => { e.preventDefault(); set("q", qInput); }}>
           <input type="search" value={qInput} placeholder="Sourcetype, lookup, field or glossary term" aria-label="Search sourcetypes, lookups, fields and glossary terms"
-            onChange={(e) => { setQInput(e.target.value); set("q", e.target.value); }} />
+            onChange={(e) => set("q", e.target.value)} />
         </form>
         {allModels.length > 0 && (
           <div className="view-switch" role="group" aria-label="Data model">
@@ -100,7 +102,7 @@ export function SchemasPage() {
           <input type="range" min={0} max={100} step={10} value={minCim} onChange={(e) => set("cim", e.target.value === "0" ? null : e.target.value)} />
           <output>{minCim}%</output>
         </label>
-        {(q || models.length || owner || minCim) ? <button type="button" className="link-btn" onClick={() => { setQInput(""); setParams(new URLSearchParams(), { replace: true }); }}>Clear filters</button> : null}
+        {(q || models.length || owner || minCim) ? <button type="button" className="link-btn" onClick={() => setParams(new URLSearchParams())}>Clear filters</button> : null}
       </div>
 
       <section>

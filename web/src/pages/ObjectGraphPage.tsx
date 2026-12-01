@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 import { BloomGraph } from "../components/BloomGraph";
 import { CypherPanel } from "../components/CypherPanel";
 import { useCatalog } from "../lib/CatalogContext";
 import { objectModel } from "../lib/objectGraph";
+import { useHistoryParams } from "../lib/urlState";
 
 /** Every object and relationship, explored one hop at a time from any starting object, or
  * found with a Cypher query and drawn. */
 export function ObjectGraphPage() {
   const { catalog } = useCatalog();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useHistoryParams();
   const model = useMemo(() => objectModel(catalog), [catalog]);
   // A query's results drawn instead of a starting object, until another start is picked.
   const [seed, setSeed] = useState<{ key: string; ids: string[] } | undefined>();
@@ -20,7 +20,7 @@ export function ObjectGraphPage() {
   const set = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k);
-    setParams(next, { replace: true });
+    setParams(next);
   };
   return (
     <div className="objectgraph-page">

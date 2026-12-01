@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
@@ -7,13 +7,14 @@ import { compareStacks, hasFingerprints, partLabel, splunkStacks, withChoice, ty
 import { typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 import { wholeCatalog } from "../lib/stacks";
+import { useHistoryParams } from "../lib/urlState";
 
 const STATES: RowState[] = ["different", "onlyA", "onlyB", "same", "unknown"];
 
 /** Knowledge objects of two stacks compared by the fingerprint of their settings. */
 export function StacksPage() {
   const { catalog } = useCatalog();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useHistoryParams();
   // Splunk stacks only: SOAR and UBA have no knowledge objects.
   const stacks = splunkStacks(catalog.bundle);
   const own = stacks.find((i) => !i.imported) ?? stacks[0];
@@ -23,7 +24,7 @@ export function StacksPage() {
   const rows = useMemo(() => (a && b ? compareStacks(catalog.bundle, a, b) : []), [catalog, a, b]);
   const show = (STATES as string[]).includes(params.get("show") ?? "") ? (params.get("show") as RowState) : "different";
   const type = params.get("type") ?? "";
-  const set = (k: string, v: string) => setParams(withChoice(params, a, b, k, v), { replace: true });
+  const set = (k: string, v: string) => setParams(withChoice(params, a, b, k, v));
 
   if (stacks.length < 2) {
     return (

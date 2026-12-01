@@ -1,15 +1,63 @@
-import { useCallback } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useCallback, useRef } from "react";
+import { useSearchParams, type NavigateOptions } from "react-router-dom";
 
 export type ParamValue = string | number | boolean | undefined | null;
 
+/** Keys whose values differ between two queries. */
+function changedKeys(a: URLSearchParams, b: URLSearchParams): string[] {
+  const keys = new Set([...a.keys(), ...b.keys()]);
+  return [...keys].filter((k) => a.getAll(k).join("\u0000") !== b.getAll(k).join("\u0000")).sort();
+}
+
+/** Within this many milliseconds, further changes to the same keys (typing, dragging a
+ * slider) replace the entry the first change made, so back skips the keystrokes. */
+export const COALESCE_MS = 1500;
+let lastChange: { keys: string; path: string; at: number } | undefined;
+
+/**
+ * How a change of the query goes into history: "none" when nothing changes; "replace" when
+ * it changes the same keys as the change just before (typing); otherwise "push", so back
+ * undoes a discrete change (a tab, a filter, a view).
+ */
+export function historyMode(prev: URLSearchParams, next: URLSearchParams, path = "", now = Date.now()): "none" | "replace" | "push" {
+  const keys = changedKeys(prev, next).join(",");
+  if (!keys) return "none";
+  const same = lastChange && lastChange.keys === keys && lastChange.path === path && now - lastChange.at < COALESCE_MS;
+  lastChange = { keys, path, at: now };
+  return same ? "replace" : "push";
+}
+/** For tests. */
+export function resetHistoryMode() { lastChange = undefined; }
+
+type Next = URLSearchParams | ((prev: URLSearchParams) => URLSearchParams);
+
+/**
+ * useSearchParams with back/forward that work: a discrete change is a new history entry,
+ * a run of changes to the same keys (typing) is one. Pass `{ replace: true }` for changes
+ * that are not the user's (defaults filled in, state written back from an effect).
+ */
+export function useHistoryParams(): [URLSearchParams, (next: Next, options?: NavigateOptions) => void] {
+  const [params, setParams] = useSearchParams();
+  const current = useRef(params);
+  current.current = params;
+  const set = useCallback((next: Next, options?: NavigateOptions) => {
+    const prev = current.current;
+    const value = typeof next === "function" ? next(new URLSearchParams(prev)) : next;
+    const mode = options?.replace ? "replace" : historyMode(prev, value, window.location.hash.split("?")[0] + window.location.pathname);
+    if (mode === "none" && !options?.state) return;
+    current.current = value; // two changes in one event build on each other
+    setParams(value, { ...options, replace: mode !== "push" });
+  }, [setParams]);
+  return [params, set];
+}
+
 /**
  * Page state kept in the URL, so a filtered view can be shared, bookmarked and restored
- * with back/forward. Empty, false and null values are removed; true is stored as "1".
- * `reset` clears every other key first.
+ * with back/forward (see useHistoryParams). Empty, false and null values are removed; true
+ * is stored as "1". `reset` clears every other key first.
  */
 export function useUrlState(): [URLSearchParams, (patch: Record<string, ParamValue>, reset?: boolean) => void] {
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useHistoryParams();
   const update = useCallback(
     (patch: Record<string, ParamValue>, reset = false) =>
       setParams((p) => {
@@ -19,7 +67,7 @@ export function useUrlState(): [URLSearchParams, (patch: Record<string, ParamVal
           else next.set(k, v === true ? "1" : String(v));
         }
         return next;
-      }, { replace: true }),
+      }),
     [setParams],
   );
   return [params, update];

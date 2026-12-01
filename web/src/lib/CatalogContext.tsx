@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CatalogBundle, Entity } from "../generated/catalog";
-import { Catalog, contentKey, defaultBundleUrl, fetchBundle, openLocalFiles, withContentKey } from "./catalog";
+import { bundleOverride, Catalog, contentKey, defaultBundleUrl, fetchBundle, openLocalFiles, withContentKey } from "./catalog";
 import { latest } from "./latest";
 import { riskLater, riskMap, type Risk } from "./risk";
 import { cutFrom, historyOn } from "./stacks";
@@ -113,7 +113,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         if (current()) setState(ready(b, origin));
       });
     };
-    const override = new URLSearchParams(window.location.search).get("bundle");
+    const override = bundleOverride().url;
     if (IN_SPLUNK && !override) {
       return fetchSplunkCatalog(undefined, stage)
         .then((r) =>

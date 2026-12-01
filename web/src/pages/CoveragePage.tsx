@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DataTable } from "../components/DataTable";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useCatalog } from "../lib/CatalogContext";
 import {
   coverage, dataModelCoverage, loadAttack, STATE_LABELS,
@@ -9,6 +9,7 @@ import {
 import { entityPath } from "../lib/routes";
 import { howToFix } from "../lib/coverageAdvice";
 import { Meter } from "../components/Meter";
+import { useHistoryParams } from "../lib/urlState";
 
 /** One row per tactic: how many techniques have a working detection, a broken one, or none,
  * and which techniques are covered. Compact: the full matrix is one choice away. */
@@ -63,7 +64,7 @@ export function CoveragePage() {
   const { catalog } = useCatalog();
   const [attack, setAttack] = useState<AttackData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useHistoryParams();
   const highlight = params.get("technique")?.toUpperCase().split(".")[0];
   // A technique asked for (a detection's chip links here) is shown in the matrix: the summary has no cells.
   const show = (params.get("show") as "summary" | "all" | "gaps" | "detected") || (highlight ? "all" : "summary");
@@ -90,7 +91,7 @@ export function CoveragePage() {
     const next = new URLSearchParams(params);
     if (v === "summary" && !highlight) next.delete("show");
     else next.set("show", v);
-    setParams(next, { replace: true });
+    setParams(next);
   };
   const visible = (c: TechniqueCell) =>
     show === "all" || show === "summary" || (show === "gaps" ? c.state !== "covered" : c.state !== "none") || c.id === highlight;

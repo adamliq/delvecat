@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 import type { Entity, EntityType, Product } from "../generated/catalog";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
@@ -14,6 +13,7 @@ import { exportFileName, resultRows } from "../lib/exportResults";
 import { downloadText, toCsv } from "../lib/health";
 import { riskMap } from "../lib/risk";
 import { label, propertyDefs } from "../lib/structured";
+import { useHistoryParams } from "../lib/urlState";
 
 const PAGE = 50;
 const FACET_PREVIEW = 8;
@@ -152,7 +152,7 @@ export function SearchPage() {
   propertyNames = Object.fromEntries(propertyDefs(catalog.bundle).map((d) => [d.id, label(d)]));
   inputTitles = inputTypeTitles(catalog.bundle.entities);
   const FACET_NAMES = search.facetNames;
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useHistoryParams();
   const [limit, setLimit] = useState(PAGE);
   const mobileFilters = useRef<HTMLDetailsElement>(null);
   const q = params.get("q") ?? "";
@@ -184,7 +184,7 @@ export function SearchPage() {
     const next = new URLSearchParams(params);
     fn(next);
     setLimit(PAGE);
-    setParams(next, { replace: true });
+    setParams(next);
   };
   const toggle = (facet: Facet, value: string) =>
     update((next) => {

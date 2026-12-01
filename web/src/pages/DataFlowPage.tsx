@@ -1,6 +1,6 @@
 import { onTabKeys } from "../lib/tabKeys";
 import { useMemo, useState } from "react";
-import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
 import {
@@ -15,6 +15,7 @@ import { BloomGraph } from "../components/BloomGraph";
 import { FLOW_MODEL } from "../lib/flowGraph";
 import { forwarding } from "../lib/forwarding";
 import { ResponsiveDiagram } from "../components/ResponsiveDiagram";
+import { useHistoryParams } from "../lib/urlState";
 
 const VIEWS: [string, string][] = [
   ["indexes", "Indexes"],
@@ -36,7 +37,7 @@ const PROBLEM_LABEL = { unread: "nobody reads it", empty: "read, no data", unhea
 /** Data flow: collected, routed, stored, used. */
 export function DataFlowPage() {
   const { catalog } = useCatalog();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useHistoryParams();
   const model = useMemo(() => dataFlow(catalog), [catalog]);
   const fwd = useMemo(() => forwarding(catalog), [catalog]);
   const view = params.get("view") ?? "indexes";
@@ -44,7 +45,7 @@ export function DataFlowPage() {
   const set = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k);
-    setParams(next, { replace: true });
+    setParams(next);
   };
   if (!model.indexes.length && !fwd.hops.length) {
     return (

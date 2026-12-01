@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { DataTable } from "../components/DataTable";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { holders, isHighRisk } from "../lib/capabilities";
 import { useCatalog } from "../lib/CatalogContext";
@@ -8,6 +8,7 @@ import { access, effectiveClassifications, HOW_LABEL, isSensitive, matchesClass,
 import { typeLabel } from "../lib/labels";
 import { owners } from "../lib/annotate";
 import { entityPath } from "../lib/routes";
+import { useHistoryParams } from "../lib/urlState";
 
 const STORE_ORDER = ["index", "lookup", "kvCollection", "externalTable", "dataModel", "sourcetype"];
 
@@ -72,7 +73,7 @@ function RiskyCapabilities() {
 
 export function GovernancePage() {
   const { catalog } = useCatalog();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useHistoryParams();
   const filter = params.get("classification") ?? "";
   const userFilter = params.get("user") ?? "";
   const byId = catalog.byId;
@@ -107,7 +108,7 @@ export function GovernancePage() {
     const next = new URLSearchParams(params);
     if (v) next.set("classification", v);
     else next.delete("classification");
-    setParams(next, { replace: true });
+    setParams(next);
   };
   // Large estates: hundreds of roles and stores. The matrix keeps the most-reached stores
   // and the widest-reaching roles; lists show the first few names.
@@ -217,7 +218,7 @@ export function GovernancePage() {
           )}
           <label className="sort">
             Roles of user
-            <select value={userFilter} onChange={(e) => { const next = new URLSearchParams(params); if (e.target.value) next.set("user", e.target.value); else next.delete("user"); setParams(next, { replace: true }); }}>
+            <select value={userFilter} onChange={(e) => { const next = new URLSearchParams(params); if (e.target.value) next.set("user", e.target.value); else next.delete("user"); setParams(next); }}>
               <option value="">Every role</option>
               {users.map((u) => <option key={u.id} value={u.id}>{u.displayName ?? u.name}</option>)}
               {userFilter && !users.some((u) => u.id === userFilter) && (

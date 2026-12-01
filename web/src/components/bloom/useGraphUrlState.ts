@@ -20,6 +20,8 @@ export function useGraphUrlState() {
       gstages: [...hidden].join(","), gtypes: [...hiddenTypes].join(","), glinks: [...hiddenKinds].join(","),
       gstack: stack, gapp: app, gissues: problems ? "1" : "", gmin: minDaily ? String(minDaily) : "", gmark: mark, ggroup: grouped ? "1" : "",
     };
+    // Replaced, not pushed: this state is read from the address once, when the graph opens,
+    // so a back within the page would show one view and say another.
     setParams((prev) => {
       if (Object.entries(want).every(([k, v]) => (prev.get(k) ?? "") === v)) return prev;
       const next = new URLSearchParams(prev);

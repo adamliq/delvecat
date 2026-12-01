@@ -17,7 +17,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the architecture and roadmap.
 2. The web app (`web/`) loads `catalog/catalog.json` (single file or sharded)
    and provides search, browsing, entity pages and relationships entirely in
    the browser. **Open file** / **Open folder** load a local bundle without
-   uploading it; `?bundle=<url>` loads a bundle from elsewhere.
+   uploading it; `?bundle=<path>` loads another bundle from the same site (links to other sites are ignored, and inside Splunk a banner says the catalog is not the published one).
 
 3. A **Coverage** page grades your detections against MITRE ATT&CK and the
    CIM data models, and lists detections that cannot fire.

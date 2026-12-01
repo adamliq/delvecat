@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { DataTable, type Column } from "../components/DataTable";
 import { useCatalog } from "../lib/CatalogContext";
 import { AckControl, NewBadge, RemedyBox, webUrlOf } from "../components/HealthParts";
@@ -9,13 +9,14 @@ import { hasPrevious, items as healthItems, type Item } from "../lib/healthView"
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { typeGroup, typeLabel } from "../lib/labels";
 import { StatusLabel } from "./HealthPage";
+import { useHistoryParams } from "../lib/urlState";
 
 const entityPath = (id: string) => `/entity/${encodeURIComponent(id)}`;
 
 /** Every warning and critical check in the catalog, in one list. */
 export function FindingsPage() {
   const { catalog } = useCatalog();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useHistoryParams();
   const store = useMemo(() => ackStore(), []);
   const [acks, setAcks] = useState<Ack[]>([]);
   const [canWrite, setCanWrite] = useState(false);

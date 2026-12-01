@@ -266,9 +266,24 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
   else map.set(key, [value]);
 }
 
-/** Where the default bundle lives: `?bundle=<url>` overrides `./catalog/catalog.json`. */
-export function defaultBundleUrl(location: Pick<Location, "search"> = window.location): string {
-  return new URLSearchParams(location.search).get("bundle") ?? `${import.meta.env.BASE_URL}catalog/catalog.json`;
+/**
+ * The `?bundle=` override, when it is safe to follow: a path on this same site (an absolute
+ * URL to the same origin is allowed too). Anything else (another site, a data: or
+ * javascript: URL) is ignored, so a crafted link cannot show someone else's catalog here.
+ */
+export function bundleOverride(location: Pick<Location, "search" | "href" | "origin"> = window.location): { url?: string; refused?: string } {
+  const raw = new URLSearchParams(location.search).get("bundle");
+  if (!raw) return {};
+  try {
+    const u = new URL(raw, location.href);
+    if ((u.protocol === "http:" || u.protocol === "https:") && u.origin === location.origin) return { url: raw };
+  } catch { /* not a URL */ }
+  return { refused: raw };
+}
+
+/** Where the default bundle lives: a same-site `?bundle=` overrides `./catalog/catalog.json`. */
+export function defaultBundleUrl(location: Pick<Location, "search" | "href" | "origin"> = window.location): string {
+  return bundleOverride(location).url ?? `${import.meta.env.BASE_URL}catalog/catalog.json`;
 }
 
 type Shard = NonNullable<CatalogBundle["shards"]>[number];

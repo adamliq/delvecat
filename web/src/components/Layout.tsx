@@ -6,6 +6,7 @@ import { useCatalogState } from "../lib/CatalogContext";
 import { findings } from "../lib/findings";
 import { canBuild } from "../lib/splunkBuild";
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
+import { bundleOverride } from "../lib/catalog";
 import { applyTheme, chooseTheme, savedTheme, type ThemeChoice } from "../lib/theme";
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -202,7 +203,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <input ref={folderInput} type="file" hidden onChange={onPick} />
       </header>
       <CommandPalette open={paletteOpen} setOpen={setPaletteOpen} search={ready?.search} byId={ready?.catalog.byId} />
-      <main className="content" id="main" ref={main} tabIndex={-1} inert={sheet || paletteOpen}>{children}</main>
+      <main className="content" id="main" ref={main} tabIndex={-1} inert={sheet || paletteOpen}><BundleBanner />{children}</main>
       <footer className="footer" inert={sheet || paletteOpen}>
         <label className="theme-pick">
           Theme{" "}
@@ -257,4 +258,13 @@ function LoadMenu({ onFile, onFolder }: { onFile: () => void; onFolder: () => vo
       )}
     </div>
   );
+}
+
+/** Says when the page shows a catalog named in its address (?bundle=) instead of the one
+ * published to this Splunk, and when an address named one from elsewhere (ignored). */
+function BundleBanner() {
+  const o = bundleOverride();
+  if (o.refused) return <p className="banner banner-warn" role="alert">This link named a catalog on another site (<code>{o.refused.slice(0, 120)}</code>). It was ignored: only catalogs on this site are opened from a link.</p>;
+  if (o.url && IN_SPLUNK) return <p className="banner banner-warn" role="alert"><strong>Not this Splunk&apos;s catalog.</strong> This page shows <code>{o.url.slice(0, 120)}</code>, named in its address, instead of the catalog published here. <a href={window.location.pathname + window.location.hash}>Show the published catalog</a>.</p>;
+  return null;
 }

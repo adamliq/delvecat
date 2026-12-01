@@ -1,14 +1,14 @@
 import { startTransition, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 import { useCatalog } from "../lib/CatalogContext";
 import { dataFlow } from "../lib/dataFlow";
 import type { Measure } from "../lib/dataSize";
 import { DataSizeView } from "../components/DataSizeView";
+import { useHistoryParams } from "../lib/urlState";
 
 /** Data size: how much data each stack, index and sourcetype holds and takes in. */
 export function DataSizePage() {
   const { catalog } = useCatalog();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useHistoryParams();
   // With many indexes the sizes take a moment: the page shows first, then works them out.
   const count = useMemo(() => catalog.ofType("index").length, [catalog]);
   const [ready, setReady] = useState(count < 3000);
@@ -21,7 +21,7 @@ export function DataSizePage() {
   const set = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k);
-    setParams(next, { replace: true });
+    setParams(next);
   };
   return (
     <div className="datasize-page">

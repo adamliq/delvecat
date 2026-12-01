@@ -3,7 +3,7 @@ import { stageOf } from "../lib/flowGraph";
 import { inDeployment } from "../lib/deploymentGraph";
 import { useEffect, useState } from "react";
 import { TierPanel } from "../components/TierPanel";
-import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { CopyButton } from "../components/CopyButton";
 import { rememberViewed } from "../lib/recent";
 import type { Entity } from "../generated/catalog";
@@ -48,6 +48,7 @@ import { relationGroups, type RelationGroup } from "../lib/relations";
 import { entityPath, searchPath } from "../lib/routes";
 import { sameMachine } from "../lib/sameMachine";
 import { safeHref } from "../lib/safeHref";
+import { useHistoryParams } from "../lib/urlState";
 
 /** Properties shown as code blocks rather than in the property table. */
 const SPL_KEYS = new Set(["search", "definition", "srchFilter"]);
@@ -128,7 +129,7 @@ type Tab = "overview" | "fields" | "fieldsUsed" | "quality" | "lineage" | "relat
 
 export function EntityPage() {
   const { id = "" } = useParams();
-  const [params, setSearchParams] = useSearchParams();
+  const [params, setSearchParams] = useHistoryParams();
   const { catalog } = useCatalog();
   const entity = catalog.byId.get(id);
 
@@ -181,7 +182,7 @@ export function EntityPage() {
     next.delete("focus");
     if (t === "overview") next.delete("tab");
     else next.set("tab", t);
-    setParams(next, { replace: true });
+    setParams(next);
   };
 
   return (
@@ -418,14 +419,14 @@ export function EntityPage() {
             <div className="view-switch" role="group" aria-label="Relationships view">
               {(["graph", "list"] as const).map((v) => (
                 <button key={v} type="button" className={`btn btn-small${relView === v ? " btn-selected" : ""}`} aria-pressed={relView === v}
-                  onClick={() => { const next = new URLSearchParams(params); next.set("view", v); setParams(next, { replace: true }); }}>
+                  onClick={() => { const next = new URLSearchParams(params); next.set("view", v); setParams(next); }}>
                   {v === "graph" ? "Graph" : "List"}
                 </button>
               ))}
             </div>
             {relView === "graph" ? (
               <RelationGraph catalog={catalog} entity={entity} groups={groups}
-                onShowList={() => { const next = new URLSearchParams(params); next.set("view", "list"); setParams(next, { replace: true }); }} />
+                onShowList={() => { const next = new URLSearchParams(params); next.set("view", "list"); setParams(next); }} />
             ) : (
               <div className="rel-grid">
                 {groups.map((g) => <Group key={`${g.direction}:${g.edgeType}`} group={g} />)}

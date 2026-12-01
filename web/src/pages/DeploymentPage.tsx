@@ -2,7 +2,7 @@ import { onTabKeys } from "../lib/tabKeys";
 import { BloomGraph } from "../components/BloomGraph";
 import { deploymentModel } from "../lib/deploymentGraph";
 import { useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
 import type { Catalog } from "../lib/catalog";
@@ -10,6 +10,7 @@ import { failedApps, isSilent, topology, type TopoApp, type TopoServer } from ".
 import { entityPath, searchPath } from "../lib/routes";
 import { typeLabel } from "../lib/labels";
 import { AppMatrix, FlowView, HostPath, TierDiagram, TopoTree } from "../components/DeploymentViews";
+import { useHistoryParams } from "../lib/urlState";
 
 /** The views below the tier diagram. */
 const VIEWS: [string, string][] = [
@@ -27,7 +28,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 /** Deployment servers, their tiers, server classes, apps, clients and where data goes. */
 export function DeploymentPage() {
   const { catalog } = useCatalog();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useHistoryParams();
   const servers = useMemo(() => topology(catalog), [catalog]);
   const graphModel = useMemo(() => deploymentModel(catalog), [catalog]);
   const view = params.get("view") ?? "matrix";
@@ -35,13 +36,13 @@ export function DeploymentPage() {
   const setParam = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k);
-    setParams(next, { replace: true });
+    setParams(next);
   };
   const select = (id: string | null) => {
     const next = new URLSearchParams(params);
     if (id) next.set("sel", id);
     else next.delete("sel");
-    setParams(next, { replace: true });
+    setParams(next);
   };
   if (!servers.length) {
     return (
@@ -68,25 +69,25 @@ export function DeploymentPage() {
         {all((s) => s.failedInstalls) > 0 && <span className="chip chip-warn">{plural(all((s) => s.failedInstalls), "failed install")}</span>}
         {all((s) => s.unserved.length) > 0 && <span className="chip">{plural(all((s) => s.unserved.length), "app")} no class deploys</span>}
       </div>
-      <TierDiagram servers={servers} open={(s) => { const next = new URLSearchParams(params); next.set("view", "bands"); next.set("open", s.id); setParams(next, { replace: true }); }} />
+      <TierDiagram servers={servers} open={(s) => { const next = new URLSearchParams(params); next.set("view", "bands"); next.set("open", s.id); setParams(next); }} />
       <div className="tabs topo-tabs" role="tablist" aria-label="Views" onKeyDown={onTabKeys}>
         {VIEWS.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={view === id} tabIndex={view === id ? 0 : -1} className={view === id ? "tab active" : "tab"}
-            onClick={() => { const next = new URLSearchParams(params); next.set("view", id); setParams(next, { replace: true }); }}>{label}</button>
+            onClick={() => { const next = new URLSearchParams(params); next.set("view", id); setParams(next); }}>{label}</button>
         ))}
       </div>
       {view === "matrix" && <AppMatrix servers={servers} />}
       {view === "flow" && <FlowView servers={servers} />}
       {view === "tree" && <TopoTree servers={servers} />}
       {view === "graph" && <BloomGraph model={graphModel} catalog={catalog} start={params.get("start") ?? undefined}
-        setStart={(id) => { const next = new URLSearchParams(params); if (id) next.set("start", id); else next.delete("start"); setParams(next, { replace: true }); }} />}
+        setStart={(id) => { const next = new URLSearchParams(params); if (id) next.set("start", id); else next.delete("start"); setParams(next); }} />}
       {view === "host" && <HostPath catalog={catalog} servers={servers} hostId={params.get("host") ?? undefined} setHostId={(id) => setParam({ host: id })} />}
       {view === "bands" && <div className={selected ? "topo-layout with-panel" : "topo-layout"}>
         <div className="topo-servers">
           {servers.map((s) => (
             <ServerBand key={s.id} s={s} selected={selected?.id} select={select}
               open={servers.length === 1 || params.get("open") === s.id || (!!selected && s.nodes.some((n) => n.id === selected.instance))}
-              toggle={(on) => { const next = new URLSearchParams(params); if (on) next.set("open", s.id); else if (next.get("open") === s.id) next.delete("open"); setParams(next, { replace: true }); }} />
+              toggle={(on) => { const next = new URLSearchParams(params); if (on) next.set("open", s.id); else if (next.get("open") === s.id) next.delete("open"); setParams(next); }} />
           ))}
         </div>
         {selected && (

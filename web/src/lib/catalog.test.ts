@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle } from "../generated/catalog";
-import { BundleError, Catalog, compactEdges, contentKey, defaultBundleUrl, fingerprint, openLocalFiles, parseBundle } from "./catalog";
+import { BundleError, bundleOverride, Catalog, compactEdges, contentKey, defaultBundleUrl, fingerprint, openLocalFiles, parseBundle } from "./catalog";
 import { pluralTypeLabel, typeLabel } from "./labels";
 import { EntitySearch } from "./search";
 
@@ -90,9 +90,16 @@ describe("helpers", () => {
     expect(pluralTypeLabel("savedSearch")).toBe("Saved Searches");
     expect(pluralTypeLabel("dashboard")).toBe("Dashboards");
   });
-  it("lets ?bundle= override the bundle url", () => {
-    expect(defaultBundleUrl({ search: "?bundle=https://x/y.json" })).toBe("https://x/y.json");
-    expect(defaultBundleUrl({ search: "" })).toMatch(/catalog\.json$/);
+  it("lets a same-site ?bundle= override the bundle url, and nothing else (R-19)", () => {
+    const at = (search: string) => ({ search, href: `https://app.example/delvecat/${search}`, origin: "https://app.example" });
+    expect(defaultBundleUrl(at("?bundle=other.json"))).toBe("other.json");
+    expect(defaultBundleUrl(at("?bundle=/x/y.json"))).toBe("/x/y.json");
+    expect(defaultBundleUrl(at("?bundle=https://app.example/z.json"))).toBe("https://app.example/z.json");
+    for (const bad of ["https://evil.example/y.json", "//evil.example/y.json", "data:application/json,{}", "javascript:alert(1)"]) {
+      expect(defaultBundleUrl(at(`?bundle=${encodeURIComponent(bad)}`))).toMatch(/catalog\/catalog\.json$/);
+      expect(bundleOverride(at(`?bundle=${encodeURIComponent(bad)}`)).refused).toBe(bad);
+    }
+    expect(defaultBundleUrl(at(""))).toMatch(/catalog\.json$/);
   });
 });
 

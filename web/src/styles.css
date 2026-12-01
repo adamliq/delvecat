@@ -1361,3 +1361,7 @@ a mark { color: var(--text); }
 .size-skew { margin: 0 0 6px; }
 .size-tiny { margin: 4px 0 0; }
 .size-ranked { max-height: 520px; overflow-y: auto; }
+
+/* Catalog-source banner (R-19). */
+.banner { margin: 0 0 16px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); }
+.banner-warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--bg)); }

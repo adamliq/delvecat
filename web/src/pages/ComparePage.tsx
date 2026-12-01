@@ -1,4 +1,4 @@
-import { useSearchParams, Link } from "react-router-dom";
+import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
 import { termsOfField } from "../lib/glossaryFields";
@@ -6,6 +6,7 @@ import { entityPath, glossaryPath } from "../lib/routes";
 import { compareSchemas, dataModelFields, fieldType, nullRate, schemaObjects, type CompareStatus } from "../lib/schema";
 import { CompareMany, MAX_SCHEMAS } from "../components/CompareMany";
 import { typeLabel } from "../lib/labels";
+import { useHistoryParams } from "../lib/urlState";
 
 const STATUS: Record<CompareStatus, { label: string; icon: string }> = {
   onlyA: { label: "Only in A", icon: "A" },
@@ -20,7 +21,7 @@ const typeOf = (f?: Entity) => (f ? (fieldType(f) === "unknown" ? ((f.properties
 
 export function ComparePage() {
   const { catalog } = useCatalog();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useHistoryParams();
   const options = schemaObjects(catalog);
   const optionLabel = (o: Entity) =>
     `${o.displayName ?? o.name}${o.type !== "sourcetype" ? ` (${typeLabel(o.type).toLowerCase()})` : ""}${catalog.bundle.instances.length > 1 ? ` (${o.instance})` : ""}`;
@@ -38,7 +39,7 @@ export function ComparePage() {
     else next.set(k, v);
     if (!next.get("a") && a) next.set("a", a.id);
     if (!next.get("b") && b) next.set("b", b.id);
-    setParams(next, { replace: true });
+    setParams(next);
   };
 
   if (!a || !b || options.length < 2) {
@@ -57,12 +58,12 @@ export function ComparePage() {
     next.set("mode", "many");
     next.delete("x");
     ids.slice(0, MAX_SCHEMAS).forEach((id) => next.append("x", id));
-    setParams(next, { replace: true });
+    setParams(next);
   };
   const modeSwitch = (
     <div className="seg" role="group" aria-label="Compare">
       <button type="button" aria-pressed={!many} className={!many ? "active" : undefined}
-        onClick={() => { const next = new URLSearchParams(params); next.delete("mode"); setParams(next, { replace: true }); }}>Two schemas</button>
+        onClick={() => { const next = new URLSearchParams(params); next.delete("mode"); setParams(next); }}>Two schemas</button>
       <button type="button" aria-pressed={many} className={many ? "active" : undefined}
         onClick={() => setMany(manyIds.length ? manyIds : [a.id, b.id])}>Several, or against a data model</button>
     </div>
@@ -110,7 +111,7 @@ export function ComparePage() {
       {modeSwitch}
       <div className="cmp-pick">
         <label><span className="cmp-key cmp-a">A</span> {select("a", a)}</label>
-        <button type="button" className="btn btn-small" onClick={() => { const next = new URLSearchParams(params); next.set("a", b.id); next.set("b", a.id); setParams(next, { replace: true }); }}>Swap</button>
+        <button type="button" className="btn btn-small" onClick={() => { const next = new URLSearchParams(params); next.set("a", b.id); next.set("b", a.id); setParams(next); }}>Swap</button>
         <label><span className="cmp-key cmp-b">B</span> {select("b", b)}</label>
       </div>
       <div className="tiles">
