@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import type { CatalogBundle, Entity } from "../generated/catalog";
+import { Catalog } from "./catalog";
+import { CYPHER_EXAMPLES, CypherError, runCypher } from "./cypher";
+
+const ent = (id: string, properties: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): Entity => {
+  const [instance, type, name] = id.split(":");
+  return { id, instance, type, name, product: "splunk", properties, ...extra } as unknown as Entity;
+};
+const bundle = {
+  schemaVersion: "0.2.0", generatedAt: "2026-12-01T00:00:00Z", generator: { name: "t", version: "0" },
+  instances: [{ id: "s", name: "s", kind: "splunkEnterprise" }, { id: "ds", name: "ds-1", kind: "splunkEnterprise", properties: { deploymentTier: 1 } }],
+  entities: [
+    ent("s:role:admin"), ent("s:role:power"), ent("s:role:user"), ent("s:user:alice"), ent("s:authGroup:ops"),
+    ent("s:capability:edit_roles", { risk: "high" }), ent("s:capability:search"),
+    ent("s:index:main"), ent("s:index:web"), ent("s:index:_internal"),
+    ent("s:savedSearch:errors", {}, { app: "search" }), ent("s:dashboard:ops"), ent("s:app:search"),
+    ent("ds:serverClass:linux"), ent("ds:deploymentApp:inputs"), ent("ds:deploymentClient:web01"),
+  ],
+  edges: [
+    { from: "s:role:admin", to: "s:role:power", type: "inherits" }, { from: "s:role:power", to: "s:role:user", type: "inherits" },
+    { from: "s:role:admin", to: "s:capability:edit_roles", type: "grantsAccess" }, { from: "s:role:user", to: "s:capability:search", type: "grantsAccess" },
+    { from: "s:role:power", to: "s:index:main", type: "grantsAccess" },
+    { from: "s:user:alice", to: "s:role:power", type: "memberOf" }, { from: "s:authGroup:ops", to: "s:role:power", type: "memberOf" },
+    { from: "s:savedSearch:errors", to: "s:index:main", type: "reads" }, { from: "s:dashboard:ops", to: "s:index:main", type: "reads" },
+    { from: "s:app:search", to: "s:savedSearch:errors", type: "contains" }, { from: "s:app:search", to: "s:dashboard:ops", type: "contains" },
+    { from: "ds:serverClass:linux", to: "ds:deploymentApp:inputs", type: "deploys" },
+    { from: "ds:deploymentClient:web01", to: "ds:serverClass:linux", type: "memberOf" },
+  ],
+} as unknown as CatalogBundle;
+const c = new Catalog(bundle);
+const run = (q: string) => runCypher(c, q);
+
+describe("cypher", () => {
+  it("matches labels, properties and directions", () => {
+    const r = run('MATCH (r:role)-[:grantsAccess]->(c:capability) WHERE c.risk = "high" RETURN r.name, c.name');
+    expect(r.columns).toEqual(["r.name", "c.name"]);
+    expect(r.rows).toEqual([["admin", "edit_roles"]]);
+    expect(run("MATCH (i:Index {name: 'MAIN'})<-[:READS]-(x) RETURN x.name ORDER BY x.name").rows).toEqual([["errors"], ["ops"]]);
+  });
+
+  it("walks several hops and variable length paths", () => {
+    expect(run('MATCH (i:index {name: "main"})<-[:grantsAccess]-(r:role)<-[:memberOf]-(m) RETURN m.name, labels(m) AS kind ORDER BY m.name').rows)
+      .toEqual([["alice", ["user"]], ["ops", ["authGroup"]]]);
+    expect(run('MATCH (r:role {name: "admin"})-[:inherits*1..5]->(p:role) RETURN p.name ORDER BY p.name').rows).toEqual([["power"], ["user"]]);
+    expect(run('MATCH (r:role {name: "admin"})-[:inherits*2]->(p) RETURN p.name').rows).toEqual([["user"]]);
+  });
+
+  it("aggregates, distinct, order, skip and limit", () => {
+    expect(run("MATCH (x)-[:reads]->(i:index) RETURN i.name AS index, count(*) AS readers").rows).toEqual([["main", 2]]);
+    expect(run("MATCH (a:app)-[:contains]->(o) RETURN a.name, collect(o.name) AS objects").rows).toEqual([["search", ["errors", "ops"]]]);
+    expect(run("MATCH (r:role) RETURN r.name ORDER BY r.name DESC SKIP 1 LIMIT 1").rows).toEqual([["power"]]);
+    expect(run("MATCH (r:role)-[:inherits*1..3]->(p) RETURN DISTINCT p.name ORDER BY p.name").rows).toEqual([["power"], ["user"]]);
+    expect(run("MATCH (n) RETURN count(*) AS all").rows[0][0]).toBeGreaterThan(15);
+  });
+
+  it("pattern tests and string operators in WHERE", () => {
+    expect(run("MATCH (i:index) WHERE NOT (i)<-[:reads]-() AND NOT i.name STARTS WITH '_' RETURN i.name").rows).toEqual([["web"]]);
+    expect(run("MATCH (n) WHERE n.name CONTAINS 'ROLE' OR n.name =~ 'we.*' RETURN n.name ORDER BY n.name").rows).toEqual([["edit_roles"], ["web"], ["web01"]]);
+    expect(run("MATCH (n:role) WHERE n.name IN ['admin', 'user'] RETURN n.name ORDER BY n.name").rows).toEqual([["admin"], ["user"]]);
+    expect(run("MATCH (s:savedSearch) WHERE s.owner IS NULL AND s.app = 'search' RETURN s.name").rows).toEqual([["errors"]]);
+  });
+
+  it("includes deployment servers and their links", () => {
+    const r = run("MATCH (ds:deploymentServer)-[:has]->(c:serverClass)-[:deploys]->(a:deploymentApp) RETURN ds.name, c.name, a.name");
+    expect(r.rows).toEqual([["ds-1", "linux", "inputs"]]);
+    expect(run("MATCH (cl:deploymentClient)-[:clientOf]->(ds:DeploymentServer) RETURN cl.name, ds.name").rows).toEqual([["web01", "ds-1"]]);
+    expect(r.nodeIds).toContain("deploymentServer:ds");
+  });
+
+  it("says what is wrong, and stops a query that looks at too much", () => {
+    expect(() => run("MATCH (n RETURN n")).toThrow(CypherError);
+    expect(() => run("RETURN 1")).toThrow(/starts with MATCH/);
+    expect(() => run("MATCH (n) RETURN m")).toThrow(/not defined/);
+    expect(() => runCypher(c, "MATCH (a)-[*1..6]-(b) RETURN count(*)", { maxSteps: 50 })).toThrow(/too much/);
+  });
+
+  it("every example parses and runs", () => {
+    for (const ex of CYPHER_EXAMPLES) expect(() => run(ex.query), ex.title).not.toThrow();
+  });
+});

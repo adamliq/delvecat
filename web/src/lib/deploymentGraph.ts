@@ -14,17 +14,17 @@ import { searchPath } from "./routes";
 import { wholeCatalog } from "./stacks";
 import { deploymentNeighbours, tierFacts } from "./tiers";
 
-const SERVER = "deploymentServer";
-const serverId = (instance: string) => `${SERVER}:${instance}`;
+export const SERVER = "deploymentServer";
+export const serverId = (instance: string) => `${SERVER}:${instance}`;
 const STAGE: Record<string, string> = {
   [SERVER]: "server", serverClass: "class", deploymentApp: "app", deploymentClient: "client",
   input: "content", outputGroup: "content",
 };
-const isServer = (e: Entity) => (e.type as string) === SERVER;
+export const isServer = (e: Entity) => (e.type as string) === SERVER;
 const prop = <T,>(e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
 
 /** The deployment servers: instances with server classes or deployment apps. */
-function serverInstances(catalog: Catalog): string[] {
+export function serverInstances(catalog: Catalog): string[] {
   const ids = new Set<string>();
   for (const e of catalog.ofType("serverClass")) ids.add(e.instance);
   for (const e of catalog.ofType("deploymentApp")) ids.add(e.instance);
@@ -32,7 +32,7 @@ function serverInstances(catalog: Catalog): string[] {
 }
 
 const servers = new WeakMap<Catalog, Map<string, Entity>>();
-function server(catalog: Catalog, instance: string): Entity | undefined {
+export function server(catalog: Catalog, instance: string): Entity | undefined {
   let m = servers.get(catalog);
   if (!m) { m = new Map(); servers.set(catalog, m); }
   if (!m.has(instance)) {
@@ -48,7 +48,9 @@ function server(catalog: Catalog, instance: string): Entity | undefined {
   return m.get(instance);
 }
 
-function neighbours(catalog: Catalog, id: string): Neighbour[] {
+/** A deployment object's links: a server's classes, apps and tiers; a class, app or client's
+ * server, and the deploys and memberOf links. */
+export function deploymentLinks(catalog: Catalog, id: string): Neighbour[] {
   const out: Neighbour[] = [];
   const seen = new Set<string>();
   const add = (e: Entity | undefined, source: string, target: string, kind: string) => {
@@ -118,7 +120,7 @@ export function deploymentModel(catalog: Catalog): GraphModel {
     ],
     sizedStage: "app",
     stageOf: (e) => STAGE[e.type],
-    neighbours,
+    neighbours: deploymentLinks,
     resolve: (c, id) => (id.startsWith(`${SERVER}:`) ? server(c, id.slice(SERVER.length + 1)) : undefined),
     startObject: (c) => {
       // The top tier's server (the one others take apps from), else the one with most clients.

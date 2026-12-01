@@ -190,6 +190,8 @@ const sections = {
     await visit('#/deployment', 'h1', 'Deployment page', (t) => /Deployment topology/.test(t));
     await visit('#/dataflow', 'h1', 'Data flow page', (t) => /Data flow/.test(t));
     await visit('#/datasize', 'h1', 'Data size page', (t) => /Data size/.test(t) && /On disk/.test(t));
+    await visit('#/graph', '.bloom-node', 'Object graph page', (t) => /Object graph/.test(t) && /shown/.test(t));
+    await visit('#/graph?q=' + encodeURIComponent('MATCH (r:role)-[:grantsAccess]->(c:capability) RETURN r.name AS role, count(c) AS capabilities ORDER BY capabilities DESC'), '.cypher-results tbody tr', 'Object graph: a Cypher query from a link', (t) => /\d+ rows? in \d+ ms/.test(t) && /admin/.test(t));
     await visit('#/changes?from=3', 'h1', 'Changes between builds', (t) => /Changes/.test(t) && (/over \d+ builds/.test(t) || /between the build of/.test(t) || /first build/.test(t)));
     await v.page.goto(app('#/sql'));
     await v.page.waitForSelector('button:has-text("Run")', { timeout: 30000 });

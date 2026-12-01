@@ -10,6 +10,8 @@ import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import type { GraphModel, Neighbour, StageDef } from "./graphModel";
 import { typeGroup } from "./labels";
+import { deploymentLinks, isServer, SERVER, server, serverInstances } from "./deploymentGraph";
+import { searchPath } from "./routes";
 
 /** Areas, in the order they are laid out; colours are the categorical slots in fixed order. */
 const STAGES: StageDef[] = [
@@ -33,7 +35,9 @@ const AREA_STAGE: Record<string, string> = {
   "UEBA and Asset & Risk Intelligence": "security",
 };
 
-export const objectStage = (e: Entity): string => AREA_STAGE[typeGroup(e.type)] ?? "other";
+export const objectStage = (e: Entity): string => (isServer(e) ? "inputs" : AREA_STAGE[typeGroup(e.type)] ?? "other");
+
+const DEPLOYMENT = new Set(["serverClass", "deploymentApp", "deploymentClient"]);
 
 /** A link's kind, as words. */
 const KIND: Record<string, string> = {
@@ -51,13 +55,24 @@ function neighbours(catalog: Catalog, id: string): Neighbour[] {
     seen.add(key);
     out.push({ entity: e, link: { source, target, kind: KIND[kind] ?? kind } });
   };
+  // A deployment server is not an object of the catalog: its links come from the deployment
+  // graph (its classes, apps it holds, the servers it passes apps to).
+  if (id.startsWith(`${SERVER}:`)) {
+    for (const n of deploymentLinks(catalog, id)) add(n.entity, n.link.source, n.link.target, n.link.kind);
+    return out;
+  }
   for (const x of catalog.edgesFrom(id)) add(catalog.byId.get(x.to), id, x.to, x.type);
   for (const x of catalog.edgesTo(id)) add(catalog.byId.get(x.from), x.from, id, x.type);
+  // A server class, app or client links to the deployment server it is on.
+  const self = catalog.byId.get(id);
+  if (self && DEPLOYMENT.has(self.type)) {
+    for (const n of deploymentLinks(catalog, id)) if (isServer(n.entity)) add(n.entity, n.link.source, n.link.target, n.link.kind);
+  }
   return out;
 }
 
 /** How connected an object is: its links, both ways. */
-const degree = (catalog: Catalog, e: Entity) => catalog.edgesFrom(e.id).length + catalog.edgesTo(e.id).length;
+const degree = (catalog: Catalog, e: Entity) => (isServer(e) ? deploymentLinks(catalog, e.id).length : catalog.edgesFrom(e.id).length + catalog.edgesTo(e.id).length);
 
 /** The object graph of a catalog: sizes count links against it. */
 export function objectModel(catalog: Catalog): GraphModel {
@@ -86,12 +101,15 @@ export function objectModel(catalog: Catalog): GraphModel {
         }
         if (best && most > 0) return best;
       }
-      return c.entities[0];
+      // A deployment-only catalog: the deployment server with the most links.
+      const ds = serverInstances(c).map((i) => server(c, i)!).filter(Boolean).sort((a, b) => weightOf(b) - weightOf(a))[0];
+      return ds ?? c.entities[0];
     },
     startable: (c, q) => {
       const t = q.trim().toLowerCase();
       if (t.length < 2) return [];
       const found: Entity[] = [];
+      for (const i of serverInstances(c)) { const s = server(c, i); if (s && s.name.toLowerCase().includes(t)) found.push(s); }
       for (const e of c.entities) {
         if ((e.displayName ?? e.name).toLowerCase().includes(t)) found.push(e);
         if (found.length >= 200) break;
@@ -102,6 +120,9 @@ export function objectModel(catalog: Catalog): GraphModel {
           || (a.displayName ?? a.name).length - (b.displayName ?? b.name).length || weightOf(b) - weightOf(a))
         .slice(0, 10);
     },
+    resolve: (c, id) => (id.startsWith(`${SERVER}:`) ? server(c, id.slice(SERVER.length + 1)) : undefined),
+    pageOf: (e) => (isServer(e) ? searchPath({ instance: e.instance }) : undefined),
+    typeName: (e) => (isServer(e) ? "Deployment server" : undefined),
     weightOf,
     weightText: (e) => {
       const n = weightOf(e);

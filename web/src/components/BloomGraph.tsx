@@ -56,7 +56,12 @@ function Shape({ def, r, bundle }: { def?: StageDef; r: number; bundle?: boolean
   return <circle className={cls} style={style} r={r} />;
 }
 
-export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3 }: { model: GraphModel; catalog: Catalog; start?: string; setStart: (id: string | undefined) => void; /** The selected object's heading, under the page's own. */ headingLevel?: 2 | 3 }) {
+export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, seed }: {
+  model: GraphModel; catalog: Catalog; start?: string; setStart: (id: string | undefined) => void;
+  /** The selected object's heading, under the page's own. */ headingLevel?: 2 | 3;
+  /** Objects to show instead of a starting object (a query's results), with the links between them. */
+  seed?: { key: string; ids: string[] };
+}) {
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const stageDef = (id: string) => model.stages.find((x) => x.id === id);
   const typeName = (e: Entity) => model.typeName?.(e) ?? typeLabel(e.type);
@@ -90,6 +95,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3 }
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   // Filters: what the graph shows of what it holds (the starting object always stays).
   const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(new Set());
+  // Link types hidden: their links, and what is reached only through them.
+  const [hiddenKinds, setHiddenKinds] = useState<Set<string>>(new Set());
   const [stack, setStack] = useState("");
   const [app, setApp] = useState("");
   const [problems, setProblems] = useState(false);
@@ -173,8 +180,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3 }
     if (n.bundle) return !hiddenTypes.has(n.bundle.type) && n.bundle.members.some(passesEntity);
     return !!n.entity && passesEntity(n.entity);
   };
-  const filtersOn = hidden.size > 0 || hiddenTypes.size > 0 || !!stack || !!app || problems || minDaily > 0;
-  const clearFilters = () => { setHidden(new Set()); setHiddenTypes(new Set()); setStack(""); setApp(""); setProblems(false); setMinDaily(0); setMark(""); };
+  const filtersOn = hidden.size > 0 || hiddenTypes.size > 0 || hiddenKinds.size > 0 || !!stack || !!app || problems || minDaily > 0;
+  const clearFilters = () => { setHidden(new Set()); setHiddenTypes(new Set()); setHiddenKinds(new Set()); setStack(""); setApp(""); setProblems(false); setMinDaily(0); setMark(""); };
 
   const expand = useCallback((id: string) => {
     const n = nodes.current.get(id);
@@ -251,7 +258,10 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3 }
   }, [restart]);
 
   // Start (again) from one object, bloomed one hop.
+  // Where the graph started (or a query's results): what the link filter reaches from.
+  const roots = useRef<Set<string>>(new Set());
   const begin = useCallback((e: Entity) => {
+    roots.current = new Set([e.id]);
     nodes.current.clear();
     edges.current.clear();
     const n = node(e);
@@ -265,7 +275,28 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3 }
   // Only a new starting object starts again: changing a filter keeps what was explored.
   const expandRef = useRef(expand);
   expandRef.current = expand;
-  useEffect(() => { if (first) begin(first); }, [first, begin]);
+  // A query's results: those objects, the links between them, nothing expanded yet.
+  const seeded = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (seed) {
+      if (seeded.current === seed.key) return;
+      seeded.current = seed.key;
+      nodes.current.clear();
+      edges.current.clear();
+      const ids = seed.ids.slice(0, MAX_NODES);
+      const want = new Set(ids);
+      for (const id of ids) { const e = model.resolve?.(catalog, id) ?? catalog.byId.get(id); if (e) node(e); }
+      for (const id of ids) for (const nb of model.neighbours(catalog, id)) if (want.has(nb.entity.id)) link(nb.link.source, nb.link.target, nb.link.kind);
+      roots.current = new Set(ids);
+      setSelected(ids[0]);
+      setView({ x: 0, y: 0, k: 1 });
+      restart();
+      return;
+    }
+    seeded.current = undefined;
+    if (first) begin(first);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [first, begin, seed]);
 
   // --- pan, zoom and drag ------------------------------------------------------------------
   const toGraph = (clientX: number, clientY: number) => {
@@ -327,9 +358,27 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3 }
 
   // --- drawing ------------------------------------------------------------------------------
   const all = [...nodes.current.values()];
-  const list = all.filter(passes);
-  const shown = new Set(list.map((n) => n.id));
-  const links = [...edges.current.values()].filter((e) => shown.has((e.source as Node).id) && shown.has((e.target as Node).id));
+  let list = all.filter(passes);
+  let shown = new Set(list.map((n) => n.id));
+  let links = [...edges.current.values()].filter((e) => shown.has((e.source as Node).id) && shown.has((e.target as Node).id));
+  if (hiddenKinds.size) {
+    // Only what can still be reached from where the graph started, over the links shown.
+    links = links.filter((e) => !hiddenKinds.has(e.kind));
+    const adj = new Map<string, string[]>();
+    for (const e of links) {
+      const a = (e.source as Node).id, b = (e.target as Node).id;
+      const la = adj.get(a); if (la) la.push(b); else adj.set(a, [b]);
+      const lb = adj.get(b); if (lb) lb.push(a); else adj.set(b, [a]);
+    }
+    const reach = new Set<string>();
+    const queue = [...roots.current].filter((id) => shown.has(id));
+    for (const id of queue) reach.add(id);
+    while (queue.length) for (const nb of adj.get(queue.pop()!) ?? []) if (!reach.has(nb)) { reach.add(nb); queue.push(nb); }
+    list = list.filter((n) => reach.has(n.id));
+    shown = reach;
+    links = links.filter((e) => reach.has((e.source as Node).id) && reach.has((e.target as Node).id));
+  }
+  const kindCounts = [...[...edges.current.values()].reduce((m, e) => m.set(e.kind, (m.get(e.kind) ?? 0) + 1), new Map<string, number>())].sort((a, b) => a[0].localeCompare(b[0]));
   const maxW = Math.max(1, ...list.map((n) => n.weight));
   // A bundle opened (or a node hidden) while hovered or focused is gone: not the focus.
   const focus = (hover && nodes.current.has(hover) ? hover : undefined) ?? selected;
@@ -394,6 +443,18 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3 }
                 {" "}{typeLabel(t as Entity["type"])} <span className="muted">{n.toLocaleString()}</span></label>
             ))}
             {!typeCounts.length && <span className="muted small">Nothing yet</span>}
+          </div>
+        </details>
+        <details className="bloom-types">
+          <summary className="btn btn-small">Links{hiddenKinds.size ? ` (${hiddenKinds.size} hidden)` : ""}</summary>
+          <div className="bloom-types-list" role="group" aria-label="Link types shown">
+            {kindCounts.map(([k, n]) => (
+              <label key={k}><input type="checkbox" checked={!hiddenKinds.has(k)}
+                onChange={(e) => setHiddenKinds((h) => { const x = new Set(h); if (e.target.checked) x.delete(k); else x.add(k); return x; })} />
+                {" "}{k} <span className="muted">{n.toLocaleString()}</span></label>
+            ))}
+            {!kindCounts.length && <span className="muted small">Nothing yet</span>}
+            {kindCounts.length > 1 && <p className="muted small">Objects reached only through a hidden link type are hidden too.</p>}
           </div>
         </details>
         {stacks.length > 1 && (

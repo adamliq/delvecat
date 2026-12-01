@@ -1,0 +1,113 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import type { Catalog } from "../lib/catalog";
+import { CYPHER_EXAMPLES, CypherError, isNodeValue, isRelValue, runCypher, type CypherResult } from "../lib/cypher";
+import { typeLabel } from "../lib/labels";
+import { entityPath, searchPath } from "../lib/routes";
+import type { Entity } from "../generated/catalog";
+
+const MAX_SHOWN = 500;
+
+/** A value in a result cell: objects link to their pages, lists are listed. */
+function Cell({ v }: { v: unknown }) {
+  if (v === null || v === undefined) return <span className="muted">null</span>;
+  if (isNodeValue(v)) {
+    const e = v as Entity;
+    const to = (e.type as string) === "deploymentServer" ? searchPath({ instance: e.instance }) : entityPath(e.id);
+    return <><span className="muted rel-type">{(e.type as string) === "deploymentServer" ? "Deployment server" : typeLabel(e.type)}</span> <Link to={to}>{e.displayName ?? e.name}</Link></>;
+  }
+  if (isRelValue(v)) return <code>{v.type}</code>;
+  if (Array.isArray(v)) {
+    if (!v.length) return <span className="muted">[]</span>;
+    return <span className="cypher-list">{v.slice(0, 50).map((x, i) => <span key={i}>{i > 0 && ", "}<Cell v={x} /></span>)}{v.length > 50 ? ` … ${v.length - 50} more` : ""}</span>;
+  }
+  if (typeof v === "number") return <span className="num">{v.toLocaleString()}</span>;
+  if (typeof v === "boolean") return <>{String(v)}</>;
+  return <>{String(v)}</>;
+}
+
+const csvText = (v: unknown): string => {
+  if (v === null || v === undefined) return "";
+  if (isNodeValue(v)) return (v as Entity).name;
+  if (isRelValue(v)) return v.type;
+  if (Array.isArray(v)) return v.map(csvText).join("; ");
+  return String(v);
+};
+
+/** A window to query the catalog's graph in Cypher, its results as a table or in the graph. */
+export function CypherPanel({ catalog, query, setQuery, onShow }: {
+  catalog: Catalog; query: string; setQuery: (q: string) => void; onShow: (ids: string[], key: string) => void;
+}) {
+  const [text, setText] = useState(query || CYPHER_EXAMPLES[0].query);
+  const [result, setResult] = useState<CypherResult | null>(null);
+  const [error, setError] = useState<{ message: string; at?: number } | null>(null);
+  const [running, setRunning] = useState(false);
+  const run = (q = text) => {
+    setRunning(true); setError(null);
+    // Let "Running…" show before the work.
+    setTimeout(() => {
+      try { setResult(runCypher(catalog, q)); setQuery(q); } catch (e) {
+        setResult(null);
+        setError(e instanceof CypherError ? { message: e.message, at: e.at } : { message: String(e) });
+      } finally { setRunning(false); }
+    }, 10);
+  };
+  // A link with a query in it runs it.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (query) run(query); }, []);
+  const where = error?.at !== undefined ? (() => {
+    const before = text.slice(0, error.at);
+    const line = before.split("\n").length, col = error.at - before.lastIndexOf("\n");
+    return ` (line ${line}, column ${col})`;
+  })() : "";
+  const download = () => {
+    if (!result) return;
+    const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+    const body = [result.columns.map(esc).join(","), ...result.rows.map((r) => r.map((v) => esc(csvText(v))).join(","))].join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([body], { type: "text/csv" }));
+    a.download = "delvecat-query.csv"; a.click(); URL.revokeObjectURL(a.href);
+  };
+
+  return (
+    <section className="cypher" aria-labelledby="cypher-h">
+      <h2 id="cypher-h">Query in Cypher</h2>
+      <p className="muted small">Objects are nodes labelled with their type (<code>:index</code>, <code>:savedSearch</code>, <code>:role</code>, <code>:deploymentServer</code>…), relationships are typed (<code>reads</code>, <code>uses</code>, <code>contains</code>, <code>grantsAccess</code>, <code>memberOf</code>, <code>inherits</code>, <code>has</code>, <code>clientOf</code>…). Read-only: MATCH, WHERE, RETURN, ORDER BY, SKIP, LIMIT; Ctrl+Enter runs it.</p>
+      <div className="cypher-bar">
+        <label className="sort">Examples
+          <select value="" onChange={(e) => { const ex = CYPHER_EXAMPLES[Number(e.target.value)]; if (ex) { setText(ex.query); run(ex.query); } }}>
+            <option value="">Pick one…</option>
+            {CYPHER_EXAMPLES.map((ex, i) => <option key={ex.title} value={i}>{ex.title}</option>)}
+          </select>
+        </label>
+      </div>
+      <textarea className="cypher-text" value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(10, Math.max(3, text.split("\n").length + 1))}
+        spellCheck={false} aria-label="Cypher query" aria-describedby={error ? "cypher-error" : undefined}
+        onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } }} />
+      <div className="cypher-actions">
+        <button type="button" className="btn btn-primary btn-small" onClick={() => run()} disabled={running}>{running ? "Running…" : "Run"}</button>
+        {result && result.nodeIds.length > 0 && (
+          <button type="button" className="btn btn-small" onClick={() => onShow(result.nodeIds, `${text}|${result.ms}|${Date.now()}`)}>
+            Show {Math.min(400, result.nodeIds.length).toLocaleString()} object{result.nodeIds.length === 1 ? "" : "s"} in the graph
+          </button>
+        )}
+        {result && result.rows.length > 0 && <button type="button" className="btn btn-small" onClick={download}>Download CSV</button>}
+        <span className="muted small" role="status" aria-live="polite">
+          {running ? "Running…" : result ? `${result.rows.length.toLocaleString()} row${result.rows.length === 1 ? "" : "s"}${result.truncated ? " (more not shown)" : ""} in ${result.ms.toLocaleString()} ms` : ""}
+        </span>
+      </div>
+      {error && <p id="cypher-error" className="cypher-error" role="alert">{error.message}{where}</p>}
+      {result && (result.rows.length ? (
+        <div className="table-wrap cypher-results">
+          <table className="data-table">
+            <thead><tr>{result.columns.map((c, i) => <th key={i} scope="col">{c}</th>)}</tr></thead>
+            <tbody>
+              {result.rows.slice(0, MAX_SHOWN).map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}><Cell v={v} /></td>)}</tr>)}
+            </tbody>
+          </table>
+          {result.rows.length > MAX_SHOWN && <p className="muted small">The first {MAX_SHOWN} rows are shown; the CSV has all {result.rows.length.toLocaleString()}.</p>}
+        </div>
+      ) : <p className="muted">No matches.</p>)}
+    </section>
+  );
+}
