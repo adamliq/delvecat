@@ -3,7 +3,7 @@
  * catalog's history limited to one stack. Ids have the form instance:type:name, so the
  * stack of an object that is gone shows in its id.
  */
-import type { CatalogBundle, ChangeSummary } from "../generated/catalog";
+import type { CatalogBundle, ChangeSummary, Instance } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 
 /** The stack an id is of, by its form: the longest of these stack ids it starts with. */
@@ -64,3 +64,12 @@ export function cutFrom(part: CatalogBundle, whole: CatalogBundle): CatalogBundl
 /** The catalog of every stack that a one-stack catalog was cut from, or the catalog itself.
  * What builds keep for the whole catalog only (the health trend) is read from it. */
 export const wholeCatalog = (b: CatalogBundle): CatalogBundle => wholes.get(b) ?? b;
+
+/** The stack objects are matched within as one machine (as the build does, machines.py):
+ * the instances built and merged here are one ("", this stack); each imported catalog is
+ * its own, named by where it came from. */
+export function matchStack(instance: Instance | undefined): { key: string; name: string } {
+  const i = instance?.imported;
+  if (!i) return { key: "", name: "This stack" };
+  return { key: [i.from, i.index, i.host].map((x) => x ?? "").join("\u0000"), name: i.host || i.index || i.from || "Imported" };
+}

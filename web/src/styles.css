@@ -1293,3 +1293,15 @@ a mark { color: var(--text); }
 .bloom-link.same { stroke-dasharray: 5 4; }
 .same-machine { margin: 2px 0 8px; }
 .same-machine a { white-space: nowrap; }
+.bloom-label-off { visibility: hidden; }
+.bloom-node:hover .bloom-label-off, .bloom-node:focus .bloom-label-off { visibility: visible; }
+.bloom-type-mark { font-size: 8px; font-weight: 700; fill: #fff; paint-order: stroke; stroke: rgba(0, 0, 0, 0.55); stroke-width: 2px; pointer-events: none; letter-spacing: 0.02em; }
+.bloom-machine-ring { fill: none; stroke: var(--muted); stroke-width: 2; }
+.bloom-stack-ring { fill: none; stroke: var(--text); stroke-opacity: 0.7; stroke-width: 1.5; }
+.bloom-badge circle { fill: var(--surface); stroke: var(--text); stroke-width: 1.2; }
+.bloom-badge text { font-size: 9px; font-weight: 700; fill: var(--text); pointer-events: none; }
+.bloom-key { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 6px 0 0; padding: 0; }
+.bloom-canvas { min-width: 0; }
+.bloom-key li { display: inline-flex; align-items: center; gap: 6px; }
+.bloom-key-dot { fill: var(--muted); }
+.bloom-key-mark { display: inline-block; min-width: 1.9em; padding: 0 3px; border-radius: 3px; background: var(--muted); color: var(--surface); font-size: 0.72rem; font-weight: 700; text-align: center; }

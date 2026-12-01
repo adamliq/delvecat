@@ -46,6 +46,20 @@ export interface GraphModel {
   xOf?(e: Entity): number | undefined;
   /** The arrow goes against the link (a search reads an index: the data goes to the search). */
   reversed?: (kind: string) => boolean;
+  /** Mark each object with its type's initials: an area holds several types. */
+  typeMarks?: boolean;
+  /** The other objects that are the same machine (to draw a machine's roles as one). */
+  sameMachine?(catalog: Catalog, id: string): string[];
+  /** A small mark on an object, and what it means. */
+  badgeOf?(e: Entity): { text: string; title: string } | undefined;
+  /** A note about an object, for the side panel. */
+  noteOf?(catalog: Catalog, e: Entity): string | undefined;
+}
+
+/** A type's initials, to mark it in the graph: Deployment Client is DC, Host is H. */
+export function typeInitials(label: string): string {
+  const words = label.split(/[\s-]+/).filter((w) => /^[A-Za-z]/.test(w));
+  return (words.length > 1 ? words.slice(0, 2).map((w) => w[0]) : [words[0]?.[0] ?? "?"]).join("").toUpperCase();
 }
 
 /** Neighbours in groups by type: a type with more than `max` of them is one bundle. */

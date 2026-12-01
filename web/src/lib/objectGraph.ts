@@ -77,8 +77,19 @@ function neighbours(catalog: Catalog, id: string): Neighbour[] {
   return out;
 }
 
-/** How connected an object is: its links, both ways. */
-const degree = (catalog: Catalog, e: Entity) => (isServer(e) ? deploymentLinks(catalog, e.id).length : catalog.edgesFrom(e.id).length + catalog.edgesTo(e.id).length);
+/** How connected an object is: the objects it links to, either way (as its neighbours list
+ * them: two links to one object count once). */
+const degree = (catalog: Catalog, e: Entity) => (isServer(e) ? deploymentLinks(catalog, e.id).length : neighbours(catalog, e.id).length);
+
+const prop = (e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k];
+
+/** A name the build could not tell apart: several machines of the stack have it. */
+function ambiguity(e: Entity): string | undefined {
+  const n = prop(e, "ambiguousMachineName");
+  if (typeof n !== "number") return undefined;
+  const h = prop(e, "hostname");
+  return `Not linked as the same machine: ${n.toLocaleString()} machines of this stack are called ${typeof h === "string" && h ? h : e.name} in different domains, and this name could be any of them.`;
+}
 
 /** The object graph of a catalog: sizes count links against it. */
 export function objectModel(catalog: Catalog): GraphModel {
@@ -132,8 +143,19 @@ export function objectModel(catalog: Catalog): GraphModel {
     weightOf,
     weightText: (e) => {
       const n = weightOf(e);
-      return n ? `${n.toLocaleString()} link${n === 1 ? "" : "s"}` : undefined;
+      return n ? `${n.toLocaleString()} linked object${n === 1 ? "" : "s"}` : undefined;
     },
     searchHint: "Start from any object: an app, role, index, lookup, search…",
+    typeMarks: true,
+    sameMachine: (c, id) => [
+      ...c.edgesFrom(id).filter((x) => x.type === "sameMachine").map((x) => x.to),
+      ...c.edgesTo(id).filter((x) => x.type === "sameMachine").map((x) => x.from),
+    ],
+    badgeOf: (e) => { const t = ambiguity(e); return t ? { text: "?", title: t } : undefined; },
+    noteOf: (c, e) => {
+      const servers = prop(e, "splunkServerOf");
+      const names = Array.isArray(servers) ? servers.map((id) => c.bundle.instances.find((i) => i.id === id)?.name ?? String(id)) : [];
+      return [ambiguity(e), names.length ? `The Splunk server ${names.join(" and ")} (its own name).` : undefined].filter(Boolean).join(" ") || undefined;
+    },
   };
 }
