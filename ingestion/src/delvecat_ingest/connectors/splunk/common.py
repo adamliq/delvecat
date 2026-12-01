@@ -19,6 +19,36 @@ NS = "/servicesNS/-/-"
 _NON_SOURCETYPE_STANZA = ("source::", "host::", "rule::", "delayedrule::")
 
 
+# The add-on settings kept unless a build says otherwise (see Options.addon_settings).
+ADDON_SETTINGS: dict[str, tuple[str, ...]] = {
+    "ivanti_neurons_mdm": (
+        "admin_url",
+        "app_inventory_index",
+        "audit_trails_index",
+        "devices_index",
+        "index_data",
+        "username",
+    ),
+    "Splunk_TA_cisco_meraki": ("organization_name",),
+}
+
+
+def parse_addon_settings(text: str | None) -> dict[str, tuple[str, ...]] | None:
+    """``app:setting,setting;app:setting`` as a mapping (None for none given; "" for none)."""
+    if text is None:
+        return None
+    out: dict[str, tuple[str, ...]] = {}
+    for part in (p.strip() for p in text.split(";")):
+        if not part:
+            continue
+        app, _, keys = part.partition(":")
+        names = tuple(k.strip() for k in keys.split(",") if k.strip())
+        if not app.strip() or not names:
+            raise ValueError(f"add-on settings: expected app:setting,setting, got {part!r}")
+        out[app.strip()] = names
+    return out
+
+
 @dataclass
 class Options:
     inventory_window: str = "-7d"
@@ -46,6 +76,10 @@ class Options:
     # Ad-hoc searches Splunk's own apps run (Monitoring Console, instrumentation...) are
     # counted for usage but not kept as objects unless this is set.
     adhoc_splunk_apps: bool = False
+    # Add-on settings whose values are kept, by app: from the app's modular inputs and its
+    # account and settings configuration (<app>_account.conf, <app>_settings.conf). Only
+    # these, and never anything named like a secret, an email address or a masked value.
+    addon_settings: dict[str, tuple[str, ...]] = field(default_factory=lambda: dict(ADDON_SETTINGS))
     # Called with each step's name before it runs (the Splunk app shows build progress).
     progress: Callable[[str], None] | None = None
 

@@ -99,6 +99,12 @@ class DelveCatBuild(GeneratingCommand):
     fieldindexes = Option(
         require=False, validate=validators.Match("fieldindexes", r"^[A-Za-z0-9_*, -]*$")
     )
+    # Add-on settings whose values are kept: "app:setting,setting;app:setting" (the built-in
+    # list when not given; "" for none). Never secrets, email addresses or masked values.
+    addonsettings = Option(
+        require=False,
+        validate=validators.Match("addonsettings", r"^[A-Za-z0-9_.:;, -]*$"),
+    )
     # Keep instances imported from other stacks (replace only this stack's own part).
     keepimported = Option(require=False, validate=validators.Boolean(), default=True)
     # Refresh the stacks imported from this index with their newest copy (same host only).
@@ -236,6 +242,7 @@ class DelveCatBuild(GeneratingCommand):
                 progress=progress,
                 parts=parts,
                 field_indexes=self.fieldindexes,
+                addon_settings=self.addonsettings,
             )
             # Instances imported from other stacks (Export and import) stay: this build
             # replaces only this stack's own part of the catalog.

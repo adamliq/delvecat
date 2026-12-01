@@ -1,0 +1,171 @@
+"""Add-on settings a build keeps the values of (Options.addon_settings): from the add-on's
+modular inputs, account stanzas and settings stanzas; never secrets, email addresses or
+masked values; URLs without credentials or query."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+from delvecat_ingest.bundle import assemble
+from delvecat_ingest.connectors.splunk import data
+from delvecat_ingest.connectors.splunk.common import Ctx, Options, parse_addon_settings
+from delvecat_ingest.model import ExtractResult
+from delvecat_ingest.transport import EndpointNotFound
+
+NOW = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
+IVANTI, MERAKI = "ivanti_neurons_mdm", "Splunk_TA_cisco_meraki"
+
+
+def _entry(name, content, app):
+    return {
+        "name": name,
+        "content": content,
+        "acl": {"app": app, "owner": "nobody", "sharing": "app"},
+    }
+
+
+ROUTES = {
+    "/services/data/modular-inputs": [
+        _entry("ivanti_neurons_mdm_devices", {"title": "Ivanti devices"}, IVANTI),
+        _entry("cisco_meraki_devices", {"title": "Meraki devices"}, MERAKI),
+    ],
+    "/servicesNS/-/-/data/inputs/ivanti_neurons_mdm_devices": [
+        _entry(
+            "prod",
+            {
+                "account": "ivanti_prod",
+                "devices_index": "mdm_devices",
+                "app_inventory_index": "mdm_apps",
+                "audit_trails_index": "mdm_audit",
+                "index_data": "1",
+                "index": "mdm",
+                "api_token": "never-store-me",
+            },
+            IVANTI,
+        ),
+    ],
+    "/servicesNS/-/-/data/inputs/cisco_meraki_devices": [
+        _entry(
+            "meraki",
+            {"organization_name": "Acme Org", "index": "meraki", "api_key": "nope"},
+            MERAKI,
+        ),
+    ],
+    f"/servicesNS/nobody/{IVANTI}/configs/conf-{IVANTI}_account": [
+        _entry(
+            "ivanti_prod",
+            {
+                "admin_url": "https://svc:hunter2@ivanti.example.com:8443/admin?token=abc#x",
+                "username": "svc_splunk",
+                "password": "********",
+            },
+            IVANTI,
+        ),
+        _entry(
+            "ivanti_test",
+            {"admin_url": "https://test.example.com", "username": "jane@corp.example"},
+            IVANTI,
+        ),
+    ],
+    f"/servicesNS/nobody/{IVANTI}/configs/conf-{IVANTI}_settings": [
+        _entry("additional_parameters", {"index_data": "true", "client_secret": "nope"}, IVANTI),
+        _entry("logging", {"loglevel": "INFO"}, IVANTI),
+    ],
+}
+
+
+class Mem:
+    def get(self, path, params=None):
+        if path not in ROUTES:
+            raise EndpointNotFound(path)
+        return {"entry": ROUTES[path]}
+
+
+def build(options=None):
+    out = ExtractResult()
+    data.extract_modular_inputs(Ctx(Mem(), "sh", options or Options()), out)
+    b = assemble([{"id": "sh", "name": "sh", "kind": "splunkEnterprise"}], out, NOW)
+    return {e["id"]: e for e in b["entities"]}, b
+
+
+def test_keeps_the_settings_asked_for_and_nothing_else():
+    by_id, b = build()
+    inp = by_id[f"sh:input:{IVANTI}/ivanti_neurons_mdm_devices://prod"]["properties"]
+    assert inp["addOnSettings"] == {
+        "app_inventory_index": "mdm_apps",
+        "audit_trails_index": "mdm_audit",
+        "devices_index": "mdm_devices",
+        "index_data": "1",
+    }
+    acct = by_id[f"sh:addOnAccount:{IVANTI}/ivanti_prod"]["properties"]
+    # The URL without its user, password, query or fragment.
+    assert acct["addOnSettings"] == {
+        "admin_url": "https://ivanti.example.com:8443/admin",
+        "username": "svc_splunk",
+    }
+    # An email address as a user name is not kept.
+    assert by_id[f"sh:addOnAccount:{IVANTI}/ivanti_test"]["properties"]["addOnSettings"] == {
+        "admin_url": "https://test.example.com"
+    }
+    st = by_id[f"sh:addOnAccount:{IVANTI}/settings: additional_parameters"]["properties"]
+    assert st == {
+        "addOn": IVANTI,
+        "accountKind": "settings",
+        "addOnSettings": {"index_data": "true"},
+    }
+    assert f"sh:addOnAccount:{IVANTI}/settings: logging" not in by_id  # nothing asked for there
+    meraki = by_id[f"sh:input:{MERAKI}/cisco_meraki_devices://meraki"]["properties"]
+    assert meraki["addOnSettings"] == {"organization_name": "Acme Org"}
+    text = json.dumps(b)
+    for secret in (
+        "hunter2",
+        "token=abc",
+        "never-store-me",
+        "jane@corp.example",
+        "client_secret",
+        "nope",
+        "********",
+    ):
+        assert secret not in text, secret
+
+
+def test_secrets_are_never_kept_even_when_asked_for():
+    opts = Options(
+        addon_settings={IVANTI: ("password", "api_token", "devices_index"), MERAKI: ("api_key",)}
+    )
+    by_id, b = build(opts)
+    assert by_id[f"sh:input:{IVANTI}/ivanti_neurons_mdm_devices://prod"]["properties"][
+        "addOnSettings"
+    ] == {"devices_index": "mdm_devices"}
+    assert "addOnSettings" not in by_id[f"sh:input:{MERAKI}/cisco_meraki_devices://meraki"][
+        "properties"
+    ] or not by_id[f"sh:input:{MERAKI}/cisco_meraki_devices://meraki"]["properties"].get(
+        "addOnSettings"
+    )
+    assert "never-store-me" not in json.dumps(b) and "nope" not in json.dumps(b)
+
+
+def test_other_add_ons_keep_no_values_and_the_list_can_be_given():
+    by_id, _ = build(Options(addon_settings={}))
+    assert not by_id[f"sh:input:{IVANTI}/ivanti_neurons_mdm_devices://prod"]["properties"].get(
+        "addOnSettings"
+    )
+    assert parse_addon_settings(
+        "ivanti_neurons_mdm:admin_url, username; Splunk_TA_cisco_meraki:organization_name"
+    ) == {
+        "ivanti_neurons_mdm": ("admin_url", "username"),
+        "Splunk_TA_cisco_meraki": ("organization_name",),
+    }
+    assert parse_addon_settings("") == {}
+    assert parse_addon_settings(None) is None
+
+
+def test_public_profile_drops_where_and_who():
+    from delvecat_ingest.redaction import PROFILES, redact_bundle
+
+    _, b = build()
+    redact_bundle(b, PROFILES["public"], salt="s")
+    text = json.dumps(b)
+    for gone in ("ivanti.example.com", "test.example.com", "Acme Org", "svc_splunk"):
+        assert gone not in text, gone

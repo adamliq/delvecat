@@ -5,6 +5,7 @@ from __future__ import annotations
 import fnmatch
 import re
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from ...fingerprint import fingerprint
 from ...model import ExtractResult
@@ -547,6 +548,86 @@ def input_accounts(c: dict[str, Any]) -> list[str]:
     return names
 
 
+# Never kept, whatever a build asks for: settings named like secrets.
+_SECRET_SETTING = re.compile(
+    r"(^|_)(pass|passwd|password|secret|token|key|apikey|credential|credentials|cert|certificate|"
+    r"private|pem|signature|cookie|session)($|_)",
+    re.I,
+)
+_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+_MASKED = re.compile(r"^(\*+|\$\d+\$.*|<encrypted>|encrypted)$", re.I)
+
+
+def _safe_setting(key: str, value: Any) -> Any:
+    """A setting's value fit to keep, else None: no secrets (by name), no email addresses
+    (users' emails are not collected), no masked or encrypted values; a URL without
+    credentials, query or fragment."""
+    if _SECRET_SETTING.search(key) or value is None:
+        return None
+    if isinstance(value, (bool, int, float)):
+        return value
+    if not isinstance(value, str):
+        return None
+    v = value.strip()
+    if not v or _MASKED.match(v):
+        return None
+    if "://" in v:
+        # A URL: without the user and password it may carry, its query or fragment.
+        try:
+            u = urlsplit(v)
+            host = u.hostname or ""
+            if u.port:
+                host = f"{host}:{u.port}"
+            v = urlunsplit((u.scheme, host, u.path, "", ""))
+        except ValueError:
+            return None
+    if _EMAIL.search(v):
+        return None
+    return v[:300]
+
+
+def addon_setting_values(ctx: Ctx, app: str | None, c: dict[str, Any]) -> dict[str, Any] | None:
+    """The values of the settings a build keeps for this app (Options.addon_settings)."""
+    keys = ctx.options.addon_settings.get(app or "") if app else None
+    if not keys:
+        return None
+    out = {k: v for k in keys if k in c and (v := _safe_setting(k, c[k])) not in (None, "")}
+    return out or None
+
+
+def _addon_settings_conf(ctx: Ctx, out: ExtractResult, app: str) -> int:
+    """The add-on's own settings stanzas (``<app>_settings.conf``: proxy, logging, additional
+    parameters), as objects of the add-on holding the values a build keeps."""
+    n = 0
+    for conf in dict.fromkeys((f"{app.lower()}_settings", f"{app}_settings")):
+        try:
+            entries = list(
+                iter_entries(ctx.transport, f"/servicesNS/nobody/{app}/configs/conf-{conf}")
+            )
+        except (EndpointNotFound, EndpointForbidden):
+            continue
+        for e in entries:
+            if e["name"] == "default":
+                continue
+            values = addon_setting_values(ctx, app, content(e))
+            if not values:
+                continue
+            add_ko(
+                ctx,
+                out,
+                "addOnAccount",
+                {
+                    "name": f"settings: {e['name']}",
+                    "acl": {"app": app, "owner": "nobody", "sharing": "app"},
+                },
+                properties={"addOn": app, "accountKind": "settings", "addOnSettings": values},
+                fingerprinted=False,
+            )
+            n += 1
+        break
+    return n
+
+
 def _addon_accounts(ctx: Ctx, out: ExtractResult, wanted: dict[str, set[str]]) -> None:
     """Accounts of the add-ons whose inputs name one, as objects (Microsoft add-ons are
     read on their own): the stanzas of ``<app>_account.conf`` (the convention of add-ons
@@ -555,10 +636,18 @@ def _addon_accounts(ctx: Ctx, out: ExtractResult, wanted: dict[str, set[str]]) -
         if app in MICROSOFT_ADD_ONS:
             continue
         stanzas: list[str] = []
+        values: dict[str, dict[str, Any]] = {}
         for conf in dict.fromkeys((f"{app.lower()}_account", f"{app}_account")):
             try:
                 path = f"/servicesNS/nobody/{app}/configs/conf-{conf}"
-                stanzas = [e["name"] for e in iter_entries(ctx.transport, path)]
+                entries = list(iter_entries(ctx.transport, path))
+                stanzas = [e["name"] for e in entries]
+                # The values a build keeps for this add-on (e.g. its admin URL, user name).
+                values = {
+                    e["name"]: v
+                    for e in entries
+                    if (v := addon_setting_values(ctx, app, content(e)))
+                }
                 break
             except (EndpointNotFound, EndpointForbidden):
                 continue
@@ -574,6 +663,7 @@ def _addon_accounts(ctx: Ctx, out: ExtractResult, wanted: dict[str, set[str]]) -
                     "accountKind": "account",
                     # Not among the add-on's configured accounts: named by an input only.
                     "configured": (name in stanzas) if listed else None,
+                    "addOnSettings": values.get(name),
                 },
                 fingerprinted=False,
             )
@@ -632,6 +722,8 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                     "account": named[0] if len(named) == 1 else None,
                     "accounts": named if len(named) > 1 else None,
                     "microsoft": (ms := microsoft_input(scheme, acl_app, c)),
+                    # Values of the settings a build keeps for this add-on.
+                    "addOnSettings": (kept := addon_setting_values(ctx, acl_app, c)),
                 },
                 fingerprinted=False,
             )
@@ -639,6 +731,7 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
             # the settings the catalog stores.
             stored = {"index", "sourcetype", "source", "interval", *(ms or {}).get("settings", {})}
             stored |= {k for k in c if _ACCOUNT_KEY.match(k) and "email" not in k.lower()}
+            stored |= set(kept or {})
             if fp := fingerprint("input", c, values=stored):
                 ent["fingerprint"] = fp
             for account in dict.fromkeys(
@@ -654,6 +747,10 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                 if c.get("sourcetype"):
                     out.refs.append(ref(ent["id"], "sourcetype", c["sourcetype"], "feeds"))
             n += 1
+    # The add-ons a build keeps settings of: their accounts and settings stanzas too.
+    for app in ctx.options.addon_settings:
+        accounts.setdefault(app, set())
+        _addon_settings_conf(ctx, out, app)
     _addon_accounts(ctx, out, accounts)
     if forbidden:
         return n, _not_read(forbidden, len(kinds), "modular input kinds")

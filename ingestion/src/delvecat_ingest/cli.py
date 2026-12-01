@@ -25,6 +25,7 @@ from .connectors import (
     ueba,
 )
 from .connectors.splunk import Options, data
+from .connectors.splunk.common import parse_addon_settings
 from .governance import apply_governance
 from .merge import MergeError, merge_bundles
 from .model import ExtractResult, merge_facts
@@ -108,6 +109,7 @@ def _build(args: argparse.Namespace) -> int:
 
     try:
         field_indexes = data.parse_index_list(args.field_indexes)
+        addon_settings = parse_addon_settings(args.addon_settings)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -126,6 +128,8 @@ def _build(args: argparse.Namespace) -> int:
         lookup_headers=args.lookup_headers,
         parser_assist=args.parser_assist,
     )
+    if addon_settings is not None:
+        options.addon_settings = addon_settings
     only = set(args.only.split(",")) if args.only else None
     if only and (unknown := only - set(splunk.EXTRACTORS)):
         print(f"error: unknown extractor(s): {', '.join(sorted(unknown))}", file=sys.stderr)
@@ -557,6 +561,14 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="also keep ad-hoc searches run by Splunk's own apps (Monitoring Console, "
         "instrumentation...) as objects; they always count for usage",
+    )
+    use.add_argument(
+        "--addon-settings",
+        default=None,
+        metavar="APP:SETTING,...;APP:...",
+        help="add-on settings whose values are kept, by app, from its modular inputs and "
+        "<app>_account.conf / <app>_settings.conf (default: ivanti_neurons_mdm and "
+        "Splunk_TA_cisco_meraki; '' for none); never secrets, emails or masked values",
     )
     use.add_argument(
         "--usage-window",

@@ -424,6 +424,21 @@ def redact_bundle(
                 props["account"] = rename("user", str(props["account"]))
             if profile.ips == "mask" and IPV4.fullmatch(str(props.get("host") or "")):
                 props.pop("host", None)
+        if e["type"] in ("input", "addOnAccount") and isinstance(props.get("addOnSettings"), dict):
+            # Add-on settings a build keeps (Options.addon_settings): where an add-on
+            # connects and the organisation it reads name the customer; a user name names a
+            # person.
+            st = props["addOnSettings"]
+            for k, v in list(st.items()):
+                user = re.search(r"(^|_)(user|username|user_name|login)($|_)", k, re.I)
+                org = re.search(r"(^|_)(org|organization|organisation|tenant|company)", k, re.I)
+                if profile.urls == "drop" and ("://" in str(v) or k.lower().endswith("url") or org):
+                    st.pop(k)
+                    counts["urls"] += 1
+                elif user and profile.users == "pseudonymize":
+                    st[k] = rename("user", str(v))
+            if not st:
+                props.pop("addOnSettings")
         if profile.urls == "drop" and e["type"] == "addOnAccount":
             for k in ("tenantId", "clientId", "tenantSubdomain"):
                 if props.pop(k, None):

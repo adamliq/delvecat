@@ -32,11 +32,28 @@ SECRET_PARAM = re.compile(
 TOKEN_CHARS = re.compile(r"[!-~]+")
 
 
+def _addon_settings(value: Any) -> Any:
+    """An add-on's kept settings (Options.addon_settings, asked for by name): as anywhere
+    else, except that a ``username`` is kept (the build has already left out email
+    addresses); every other key named like a secret still goes."""
+    if not isinstance(value, dict):
+        return redact(value)
+    return {
+        k: redact(v)
+        for k, v in value.items()
+        if str(k).lower() == "username" or not SENSITIVE_KEY.search(str(k))
+    }
+
+
 def redact(value: Any) -> Any:
     """Recursively remove keys whose name looks like it holds a secret, and strip
     credentials embedded in URLs (before the host or in the query string)."""
     if isinstance(value, dict):
-        return {k: redact(v) for k, v in value.items() if not SENSITIVE_KEY.search(str(k))}
+        return {
+            k: (_addon_settings(v) if k == "addOnSettings" else redact(v))
+            for k, v in value.items()
+            if not SENSITIVE_KEY.search(str(k))
+        }
     if isinstance(value, list):
         return [redact(v) for v in value]
     if isinstance(value, str) and "://" in value:

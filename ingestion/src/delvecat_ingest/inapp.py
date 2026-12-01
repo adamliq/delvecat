@@ -22,6 +22,7 @@ from .connectors import (
     stream,
 )
 from .connectors.splunk import Options, data
+from .connectors.splunk.common import parse_addon_settings
 from .governance import apply_governance
 from .model import ExtractResult, merge_facts
 from .parser_assist import parser_assist
@@ -120,6 +121,7 @@ def build_here(
     progress: Callable[[str], None] | None = None,
     parts: set[str] | None = None,
     field_indexes: str | None = None,
+    addon_settings: str | None = None,
     generated_at: datetime | None = None,
 ) -> dict[str, Any]:
     """Extract this Splunk into a catalog bundle (not written anywhere).
@@ -148,6 +150,9 @@ def build_here(
         progress=say,
         field_indexes=data.parse_index_list(field_indexes),  # field discovery only there
     )
+    # The add-on settings whose values are kept, when the build names them.
+    if (kept := parse_addon_settings(addon_settings)) is not None:
+        options.addon_settings = kept
     result = (
         splunk.extract(transport, instance_id, options, platform) if platform else ExtractResult()
     )
