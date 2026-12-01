@@ -283,3 +283,26 @@ def test_host_linking_stays_within_a_stack():
     assert [(e["from"], e["to"]) for e in link_hosts(ents, instances)] == [
         ("ds:forwarder:web01", "i:host:web01")
     ]
+
+
+def test_host_linking_uses_the_same_machine_rules():
+    """Machine-to-host links follow machines.py: different domains are different machines,
+    a short name several full names have is linked to none, IP addresses are left out."""
+
+    def ent(i, t, n, **p):
+        return {"id": f"i:{t}:{i}", "type": t, "name": n, "instance": "i", "properties": p}
+
+    ents = [
+        ent("a", "host", "web01.site2.example"),
+        ent("b", "forwarder", "web01.site3.example"),
+        ent("c", "host", "10.9.9.9"),
+        ent("d", "forwarder", "10.0.0.7"),
+        ent("h1", "host", "db.a"),
+        ent("h2", "host", "db.b"),
+        ent("x", "deploymentClient", "x", hostname="db"),
+        ent("w", "host", "WEB02.corp"),
+        ent("f", "forwarder", "web02"),
+    ]
+    assert [(e["from"], e["to"]) for e in link_hosts(ents, [{"id": "i"}])] == [
+        ("i:forwarder:f", "i:host:w")
+    ]

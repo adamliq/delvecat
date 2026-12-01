@@ -127,7 +127,27 @@ function checkBundle(data: unknown): CatalogBundle {
   if (!Array.isArray(b.entities) || !Array.isArray(b.edges) || !Array.isArray(b.instances)) {
     throw new BundleError("Bundle is missing entities, edges or instances.");
   }
-  return expandBundle(b as CatalogBundle);
+  return normalise(expandBundle(b as CatalogBundle));
+}
+
+/** Objects every page can rely on, whatever a file or another stack sent: an id, a type and
+ * a name that are strings, and properties that are an object (a catalog off its schema would
+ * otherwise break the pages that read them). Objects without an id are left out. */
+function normalise(b: CatalogBundle): CatalogBundle {
+  let bad = false;
+  for (const e of b.entities) {
+    if (!e || typeof e.id !== "string" || typeof e.type !== "string" || typeof e.name !== "string" || !e.name
+      || (e.properties != null && (typeof e.properties !== "object" || Array.isArray(e.properties)))) { bad = true; break; }
+  }
+  if (!bad) return b;
+  const entities = b.entities.filter((e) => e && typeof e.id === "string" && e.id).map((e) => {
+    const fixed = { ...e } as Entity & Record<string, unknown>;
+    if (typeof fixed.type !== "string") (fixed as Record<string, unknown>).type = "unknown";
+    if (typeof fixed.name !== "string" || !fixed.name) fixed.name = e.id.split(":").slice(2).join(":") || e.id;
+    if (fixed.properties != null && (typeof fixed.properties !== "object" || Array.isArray(fixed.properties))) delete (fixed as Record<string, unknown>).properties;
+    return fixed as Entity;
+  });
+  return { ...b, entities };
 }
 
 export class Catalog {

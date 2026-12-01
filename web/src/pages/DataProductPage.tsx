@@ -7,6 +7,7 @@ import { useCatalog } from "../lib/CatalogContext";
 import { boundary, dataProducts, productAssets, rollup } from "../lib/domains";
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import { domainPath, entityPath, searchPath } from "../lib/routes";
+import { safeHref } from "../lib/safeHref";
 
 function Boundary({ title, items, empty }: { title: string; items: Entity[]; empty: string }) {
   return (
@@ -45,7 +46,7 @@ export function DataProductPage() {
         {product.description && <p className="lede">{product.description}</p>}
         {product.owners?.length ? <p className="small">Owners: {product.owners.join(", ")}</p> : null}
         {product.links?.length ? (
-          <ul className="plain-list small">{product.links.map((l) => <li key={l.url}><a href={l.url} target="_blank" rel="noreferrer">{l.title ?? l.url}</a></li>)}</ul>
+          <ul className="plain-list small">{product.links.map((l) => <li key={l.url}><a href={safeHref(l.url)} target="_blank" rel="noreferrer">{l.title ?? l.url}</a></li>)}</ul>
         ) : null}
       </div>
       <RollupTiles r={rollup(assets, riskMap(catalog))} browse={searchPath({ dataProduct: product.name })} />

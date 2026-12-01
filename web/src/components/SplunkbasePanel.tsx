@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
+import { safeHref } from "../lib/safeHref";
 
 /** What the Splunkbase Version Catalog app's catalogue says about an installed app
  * (properties.splunkbase, read by the build's "splunkbase" part). */
@@ -90,7 +91,7 @@ export function SplunkbasePanel({ entity }: { entity: Entity }) {
             <dt>On Splunkbase</dt>
             <dd>
               {sb.url ? (
-                <><a href={sb.url} target="_blank" rel="noreferrer noopener">{sb.title ?? sb.appId}</a>{sb.uid ? <span className="muted"> · app {sb.uid}</span> : null}</>
+                <><a href={safeHref(sb.url)} target="_blank" rel="noreferrer noopener">{sb.title ?? sb.appId}</a>{sb.uid ? <span className="muted"> · app {sb.uid}</span> : null}</>
               ) : (
                 sb.title ?? sb.appId
               )}

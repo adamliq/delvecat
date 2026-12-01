@@ -61,11 +61,14 @@ def _clear(e: dict[str, Any]) -> None:
         e["properties"] = {k: v for k, v in p.items() if k not in SAME_MACHINE_PROPERTIES}
 
 
-def link_same_machine(
+def machine_groups(
     entities: list[dict[str, Any]], instances: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """Mark objects in place; returns the ``sameMachine`` edges. What an earlier build or
-    merge marked is cleared first."""
+) -> tuple[list[list[dict[str, Any]]], list[tuple[dict[str, Any], int]], dict[int, list[str]]]:
+    """The objects that are one machine, by the rules above (``link.py`` builds its
+    machine-to-host links from these too). Returns the groups of one machine (one object
+    or more, within one stack), the objects whose short name several full names have (and
+    how many), and for each group (by its position) the Splunk servers whose own name it
+    is."""
     stack = {i["id"]: stack_of(i) for i in instances}
     objects: dict[str, list[tuple[dict[str, Any], str]]] = {}
     servers: dict[str, list[tuple[str, str]]] = {}
@@ -78,7 +81,6 @@ def link_same_machine(
     for e in entities:
         if e["type"] not in MACHINE_TYPES:
             continue
-        _clear(e)
         hostname = (e.get("properties") or {}).get("hostname")
         n = machine_name(hostname if isinstance(hostname, str) and hostname else e["name"])
         if not n:
@@ -94,7 +96,9 @@ def link_same_machine(
                 servers.setdefault(s, []).append((inst["id"], n))
                 full(s, n)
 
-    edges: list[dict[str, Any]] = []
+    groups: list[list[dict[str, Any]]] = []
+    ambiguous: list[tuple[dict[str, Any], int]] = []
+    server_of: dict[int, list[str]] = {}
     for s, objs in objects.items():
         names = fulls.get(s, {})
 
@@ -106,35 +110,47 @@ def link_same_machine(
                 return n
             return next(iter(f)) if len(f) == 1 else None
 
-        groups: dict[str, list[dict[str, Any]]] = {}
+        by_machine: dict[str, list[dict[str, Any]]] = {}
         for e, n in objs:
             m = resolve(n)
             if m is None:
-                e["properties"] = {
-                    **(e.get("properties") or {}),
-                    "ambiguousMachineName": len(names[n]),
-                }
+                ambiguous.append((e, len(names[n])))
             else:
-                groups.setdefault(m, []).append(e)
+                by_machine.setdefault(m, []).append(e)
+        index = {m: len(groups) + i for i, m in enumerate(by_machine)}
+        groups.extend(by_machine.values())
         for inst_id, n in servers.get(s, []):
             m = resolve(n)
-            for e in groups.get(m, []) if m else []:
+            if m in index and inst_id not in server_of.setdefault(index[m], []):
+                server_of[index[m]].append(inst_id)
+    return groups, ambiguous, server_of
+
+
+def link_same_machine(
+    entities: list[dict[str, Any]], instances: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Mark objects in place; returns the ``sameMachine`` edges. What an earlier build or
+    merge marked is cleared first."""
+    for e in entities:
+        if e["type"] in MACHINE_TYPES:
+            _clear(e)
+    groups, ambiguous, server_of = machine_groups(entities, instances)
+    for e, count in ambiguous:
+        e["properties"] = {**(e.get("properties") or {}), "ambiguousMachineName": count}
+    edges: list[dict[str, Any]] = []
+    for i, group in enumerate(groups):
+        for inst_id in server_of.get(i, []):
+            for e in group:
                 if e["type"] in ("host", "forwarder"):
                     p = e.setdefault("properties", {})
                     if inst_id not in p.setdefault("splunkServerOf", []):
                         p["splunkServerOf"].append(inst_id)
-        for group in groups.values():
-            if not 1 < len(group) <= MAX_GROUP:
-                continue
-            group.sort(key=lambda e: (_ORDER[e["type"]], e["id"]))
-            for i, a in enumerate(group):
-                for b in group[i + 1 :]:
-                    edges.append(
-                        {
-                            "from": a["id"],
-                            "to": b["id"],
-                            "type": "sameMachine",
-                            "origin": "connector",
-                        }
-                    )
+        if not 1 < len(group) <= MAX_GROUP:
+            continue
+        group = sorted(group, key=lambda e: (_ORDER[e["type"]], e["id"]))
+        for j, a in enumerate(group):
+            for b in group[j + 1 :]:
+                edges.append(
+                    {"from": a["id"], "to": b["id"], "type": "sameMachine", "origin": "connector"}
+                )
     return edges

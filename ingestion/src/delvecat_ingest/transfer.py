@@ -23,6 +23,7 @@ from typing import Any
 from .bundle import apply_versions, change_history, expand_bundle, supported_version
 from .compat import UTC
 from .governance import apply_governance
+from .integrity import integrity_problems
 from .merge import MergeError, fold, merge_bundles, unfold
 from .publish import Claim, PublishError, Unreadable, publish_bundle, read_published
 from .quality import apply_quality
@@ -67,6 +68,12 @@ def check_catalog(bundle: Any) -> None:
             raise TransferError(f"Not a catalog: no {key} list.")
     if not bundle["instances"]:
         raise TransferError("The catalog has no instances.")
+    if problems := integrity_problems(bundle):
+        raise TransferError(
+            "The catalog does not hold together, so it was not imported: "
+            + "; ".join(problems)
+            + ". Export it again from a current Licoryx Delvecat."
+        )
 
 
 def decode_upload(text: str) -> bytes:
@@ -230,6 +237,17 @@ def combine(
             raise TransferError(
                 "A redacted catalog cannot be combined (names are pseudonymised): "
                 "replace instead, or export catalogs built without redaction."
+            )
+        # An import never replaces this stack's own instances (built here, not imported):
+        # the catalog would lose them, and the next build would drop the import.
+        own = {i["id"] for i in current["instances"] if not i.get("imported")}
+        clash = sorted(new_ids & own)
+        if clash:
+            raise TransferError(
+                f"The imported catalog has instance {', '.join(clash)}, which this stack "
+                "builds itself: importing it would replace this stack's own objects. Build "
+                "the other stack with its own instance name (the instance setting of its "
+                "build), export it again and import that."
             )
         kept = without_instances(current, new_ids)
         summary["replacedInstances"] = sorted(new_ids & {i["id"] for i in current["instances"]})

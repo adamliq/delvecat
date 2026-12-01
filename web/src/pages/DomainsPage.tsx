@@ -6,6 +6,7 @@ import { useCatalog } from "../lib/CatalogContext";
 import { dataProducts, domainAssets, domains, productAssets, rollup, subtree, type Domain, type Rollup } from "../lib/domains";
 import { Meter } from "../components/Meter";
 import { domainPath, productPath, searchPath } from "../lib/routes";
+import { safeHref } from "../lib/safeHref";
 
 const ASSET_LIMIT = 100;
 
@@ -110,7 +111,7 @@ export function DomainsPage() {
         {domain?.parent && <p className="small">Part of <Link to={domainPath(domain.parent)}>{domain.parent}</Link></p>}
         {domain?.description ? <p className="lede">{domain.description}</p> : !domain && <p className="muted">This domain is used on objects but not defined in the annotations.</p>}
         {domain?.owners?.length ? <p className="small">Owners: {domain.owners.join(", ")}</p> : null}
-        {domain?.links?.length ? <p className="small">{domain.links.map((l) => <a key={l.url} href={l.url} target="_blank" rel="noreferrer">{l.title ?? l.url} </a>)}</p> : null}
+        {domain?.links?.length ? <p className="small">{domain.links.map((l) => <a key={l.url} href={safeHref(l.url)} target="_blank" rel="noreferrer">{l.title ?? l.url} </a>)}</p> : null}
       </div>
       <RollupTiles r={rollup(assets, riskMap(catalog))} browse={searchPath({ domain: [...subtree(catalog, name)] })} />
       {children.length > 0 && (

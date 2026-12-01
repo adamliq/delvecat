@@ -72,8 +72,8 @@ def test_combine_keeps_both_stacks(adhoc, es):
 
 
 def test_importing_the_same_stack_again_replaces_it(adhoc, es):
-    both, _ = combine(adhoc, es)
-    newer = json.loads(json.dumps(es))
+    both, _ = combine(adhoc, mark_imported(es, "file es.json.gz", "alice"))
+    newer = mark_imported(json.loads(json.dumps(es)), "file es.json.gz", "alice")
     newer["entities"] = newer["entities"][:10]
     newer_ids = {e["id"] for e in newer["entities"]}
     newer["edges"] = [x for x in newer["edges"] if x["from"] in newer_ids and x["to"] in newer_ids]
@@ -87,6 +87,19 @@ def test_importing_the_same_stack_again_replaces_it(adhoc, es):
     # No relationship points at an object that is gone.
     ids = {e["id"] for e in result["entities"]}
     assert all(x["from"] in ids and x["to"] in ids for x in result["edges"])
+
+
+def test_an_import_never_replaces_this_stacks_own_instances(adhoc, es):
+    """A catalog whose instance is one this stack builds itself would replace its objects."""
+    both, _ = combine(adhoc, mark_imported(es, "file es.json.gz", "alice"))
+    same_name = mark_imported(json.loads(json.dumps(adhoc)), "file other.json.gz", "bob")
+    same_name["entities"] = same_name["entities"][:1]
+    same_name["edges"] = []
+    with pytest.raises(TransferError, match="adhoc, which this stack builds itself"):
+        combine(both, same_name)
+    # Replacing the whole catalog is still a choice.
+    result, _ = combine(both, same_name, mode="replace")
+    assert len(result["entities"]) == 1
 
 
 def test_replace_and_first_import(adhoc, es):

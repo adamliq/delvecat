@@ -59,6 +59,9 @@ describe("data size", () => {
     expect(tiles[0].w * tiles[0].h).toBeCloseTo(10000);
     expect(mbText(0.465)).toBe("476 KB");
     expect(mbText(2048)).toBe("2.0 GB");
+    // Zero is zero, not the smallest unit.
+    expect(mbText(0)).toBe("0 MB");
+    expect(mbText(0.0001)).toBe("1 KB");
   });
 
   it("adds daily series on their days, and stacks the largest parts with the rest", () => {

@@ -124,7 +124,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
       <div className="size-stats" role="list" aria-label="Totals">
         <Stat label="On disk" value={mbText(sum.diskMB)} note={`${sum.indexes.toLocaleString()} ${sum.indexes === 1 ? "index" : "indexes"}`} />
         <Stat label="Licence a day" value={sum.licenceMBPerDay ? mbText(sum.licenceMBPerDay) : "not counted"} />
-        <Stat label="Events a day" value={compact.format(sum.perDay)} />
+        <Stat label="Events a day" value={compact.format(sum.perDay)} note="average of the last 7 days" />
         <Stat label="Nearly full" value={sum.nearlyFull.length.toLocaleString()} note="90% or more of the size cap" warn={sum.nearlyFull.length > 0}
           action={sum.nearlyFull.length ? () => { setColourBy("cap"); goTo(sum.nearlyFull[0].id); } : undefined} />
         <Stat label="Held, nobody reads" value={mbText(sum.unreadMB)} note={`${sum.unread.length.toLocaleString()} ${sum.unread.length === 1 ? "index" : "indexes"}`} warn={sum.unreadMB > 0}
@@ -368,7 +368,7 @@ function Panel({ n, measure, total, zoom }: { n: SizeNode; measure: Measure; tot
           {f.retentionDays !== undefined && <div><dt>Kept for</dt><dd>{days(f.retentionDays)}</dd></div>}
           {f.spanDays !== undefined && <div><dt>Data held</dt><dd>{days(f.spanDays)}</dd></div>}
           {f.licenceMBPerDay !== undefined && <div><dt>Licence a day</dt><dd>{mbText(f.licenceMBPerDay)}</dd></div>}
-          {f.perDay > 0 && <div><dt>Events a day</dt><dd>{valueText(f.perDay, "daily").replace(" a day", "")}</dd></div>}
+          {f.perDay > 0 && <div><dt>Events a day (7-day average)</dt><dd>{valueText(f.perDay, "daily").replace(" a day", "")}</dd></div>}
           {f.stored !== undefined && <div><dt>Events stored</dt><dd>{f.stored.toLocaleString()}</dd></div>}
         </dl>
       )}

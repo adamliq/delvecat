@@ -372,6 +372,8 @@ export function fullStep(f: IndexFacts | undefined): number | undefined {
 export const FULL_STEPS = ["under 25%", "25–50%", "50–75%", "75–90%", "90% or more"];
 
 export function mbText(mb: number): string {
+  // Nothing is nothing: the smallest unit below is a floor for small sizes, not for zero.
+  if (!(mb > 0)) return "0 MB";
   if (mb >= 1024 * 1024) return `${(mb / 1024 / 1024).toFixed(1)} TB`;
   if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
   if (mb >= 1) return `${mb >= 100 ? Math.round(mb) : mb.toFixed(1)} MB`;

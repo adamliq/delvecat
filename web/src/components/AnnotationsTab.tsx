@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { AnnotationSource, Entity } from "../generated/catalog";
 import { annotationSnippet, editLinks } from "../lib/annotate";
+import { safeHref } from "../lib/safeHref";
 
 export function AnnotationsTab({ entity, source }: { entity: Entity; source?: AnnotationSource }) {
   const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
@@ -32,7 +33,7 @@ export function AnnotationsTab({ entity, source }: { entity: Entity; source?: An
               <li key={s.label}>
                 <code>{s.label}</code>
                 {s.label === entity.annotations?.primarySource ? <span className="muted small"> (this object)</span> : <span className="muted small"> (shared rule)</span>}
-                {s.view && <> · <a href={s.view} target="_blank" rel="noreferrer">view</a> · <a href={s.edit} target="_blank" rel="noreferrer">edit</a></>}
+                {s.view && <> · <a href={safeHref(s.view)} target="_blank" rel="noreferrer">view</a> · <a href={safeHref(s.edit)} target="_blank" rel="noreferrer">edit</a></>}
               </li>
             ))}
           </ul>
@@ -49,17 +50,17 @@ export function AnnotationsTab({ entity, source }: { entity: Entity; source?: An
         <h2>Suggest an edit</h2>
         {links?.primary ? (
           <p>
-            <a className="btn btn-primary" href={links.primary.edit} target="_blank" rel="noreferrer">
+            <a className="btn btn-primary" href={safeHref(links.primary.edit)} target="_blank" rel="noreferrer">
               Edit this object's annotation on GitHub
             </a>{" "}
             <span className="muted small">
               <code>{links.primary.label}</code> · or{" "}
-              <a href={links.create} target="_blank" rel="noreferrer">propose a separate file</a>
+              <a href={safeHref(links.create)} target="_blank" rel="noreferrer">propose a separate file</a>
             </span>
           </p>
         ) : links ? (
           <p>
-            <a className="btn btn-primary" href={links.create} target="_blank" rel="noreferrer">
+            <a className="btn btn-primary" href={safeHref(links.create)} target="_blank" rel="noreferrer">
               Propose an annotation on GitHub
             </a>{" "}
             <span className="muted small">Opens a new file with the entry below filled in.</span>

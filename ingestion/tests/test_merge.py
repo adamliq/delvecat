@@ -428,3 +428,15 @@ def test_links_between_stacks_of_an_earlier_merge_are_dropped():
     ]
     m = merge_bundles([("old", old), ("other", unit("o", [ent("o:index:q")]))])
     assert ("x:forwarder:web01", "feeds", "sh:host:web01") not in edges(m)
+
+
+def test_relationships_to_missing_objects_are_dropped_and_counted():
+    part = unit("a", [ent("a:index:web"), ent("a:role:r")])
+    part["edges"] = [
+        {"from": "a:role:r", "to": "a:index:web", "type": "grantsAccess"},
+        {"from": "a:role:r", "to": "a:index:gone", "type": "grantsAccess"},
+    ]
+    m = merge_bundles([("a", part), ("b", unit("b", [ent("b:index:q")]))])
+    assert edges(m) == {("a:role:r", "grantsAccess", "a:index:web")}
+    counts = next(r for r in m["ingestionReport"] if r["connector"] == "merge")["counts"]
+    assert counts["danglingDropped"] == 1

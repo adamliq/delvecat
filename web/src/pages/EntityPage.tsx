@@ -47,6 +47,7 @@ import { PRODUCT_LABELS, typeLabel } from "../lib/labels";
 import { relationGroups, type RelationGroup } from "../lib/relations";
 import { entityPath, searchPath } from "../lib/routes";
 import { sameMachine } from "../lib/sameMachine";
+import { safeHref } from "../lib/safeHref";
 
 /** Properties shown as code blocks rather than in the property table. */
 const SPL_KEYS = new Set(["search", "definition", "srchFilter"]);
@@ -304,7 +305,7 @@ export function EntityPage() {
               <h2>Links</h2>
               <ul className="plain-list">
                 {a.links.map((l) => (
-                  <li key={l.url}><a href={l.url} target="_blank" rel="noreferrer">{l.title ?? l.url}</a></li>
+                  <li key={l.url}><a href={safeHref(l.url)} target="_blank" rel="noreferrer">{l.title ?? l.url}</a></li>
                 ))}
               </ul>
             </section>

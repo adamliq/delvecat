@@ -141,3 +141,21 @@ describe("what a loaded catalog is", () => {
     expect(fingerprint(moved)).not.toBe(fingerprint(words));
   });
 });
+
+describe("catalogs off their schema", () => {
+  it("still load: objects get a name and object properties; objects without an id are left out", async () => {
+    const { parseBundle } = await import("./catalog");
+    const raw = JSON.stringify({
+      schemaVersion: "0.2.0", generatedAt: "2026-12-01T00:00:00Z", generator: { name: "t", version: "0" },
+      instances: [{ id: "x", name: "x", kind: "splunkEnterprise" }],
+      entities: [
+        { id: "x:savedSearch:app/noname", type: "savedSearch", instance: "x" },
+        { id: "x:index:web", type: "index", name: "web", instance: "x", properties: "oops" },
+        { type: "index", name: "no id", instance: "x" },
+      ],
+      edges: [],
+    });
+    const b = parseBundle(raw);
+    expect(b.entities.map((e) => [e.id, e.name, e.properties])).toEqual([["x:savedSearch:app/noname", "app/noname", undefined], ["x:index:web", "web", undefined]]);
+  });
+});

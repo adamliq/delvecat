@@ -311,6 +311,14 @@ def merge_bundles(
                 products[prod["name"]] = {**prod, "assets": list(prod["assets"])}
         source = source or b.get("annotationSource")
 
+    # Relationships to an object no bundle has (a hand-edited or damaged part) go.
+    dangling = sum(
+        1 for edge in edges if edge["from"] not in seen_ids or edge["to"] not in seen_ids
+    )
+    if dangling:
+        edges = [edge for edge in edges if edge["from"] in seen_ids and edge["to"] in seen_ids]
+        edge_keys = {_key(edge) for edge in edges}
+
     # 0. fold observation-only index stubs into the configured index on another instance
     entities, edges, id_map, folded = _fold(entities, edges)
     if id_map:  # relationships moved onto the indexes
@@ -462,6 +470,7 @@ def merge_bundles(
                 "deploymentTierLinks": len(tier_edges),
                 "openReferences": still_open,
                 "noLongerUnused": revived,
+                "danglingDropped": dangling,
             },
         }
     )

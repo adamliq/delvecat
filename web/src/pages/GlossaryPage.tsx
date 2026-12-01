@@ -13,6 +13,7 @@ import { glossaryRows, sourcetypeNamed, termFields, termUsage } from "../lib/glo
 import { effectiveClassifications } from "../lib/governance";
 import { entityPath, glossaryPath } from "../lib/routes";
 import { fieldType, nullRate } from "../lib/schema";
+import { safeHref } from "../lib/safeHref";
 
 /** Resolve a term or one of its synonyms (case-insensitive). */
 function findTerm(glossary: GlossaryTerm[], name: string): GlossaryTerm | undefined {
@@ -53,7 +54,7 @@ export function GlossaryPage() {
           ) : null}
           {src && file && (
             <p className="small">
-              <a href={`${src.repoUrl}/edit/${encodeURIComponent(src.branch)}/${file.file}`} target="_blank" rel="noreferrer">
+              <a href={safeHref(`${src.repoUrl}/edit/${encodeURIComponent(src.branch)}/${file.file}`)} target="_blank" rel="noreferrer">
                 Suggest an edit
               </a> <span className="muted">({def!.source})</span>
             </p>
