@@ -1,12 +1,10 @@
-import initSqlJs from "sql.js";
-import { createRequire } from "node:module";
+import initSqlJs from "./sqlite.testutil";
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Entity, EntityType } from "../generated/catalog";
 import { Catalog } from "./catalog";
 import { riskMap } from "./risk";
 import { catalogTables, createSchema, EXAMPLES, fillDatabase, runQuery, tablesIn } from "./sql";
 
-const require = createRequire(import.meta.url);
 const ent = (type: EntityType, name: string, extra: Partial<Entity> = {}): Entity =>
   ({ id: `i:${type}:${name}`, type, name, product: "splunk", instance: "i", ...extra });
 
@@ -25,7 +23,7 @@ const bundle: CatalogBundle = {
 };
 
 async function open() {
-  const SQL = await initSqlJs({ locateFile: (f) => require.resolve(`sql.js/dist/${f}`) });
+  const SQL = await initSqlJs();
   const db = new SQL.Database();
   fillDatabase(db, catalogTables(bundle));
   return db;
@@ -64,7 +62,7 @@ describe("SQL console", () => {
   });
 
   it("lists alert email recipients", async () => {
-    const SQL = await initSqlJs({ locateFile: (f) => require.resolve(`sql.js/dist/${f}`) });
+    const SQL = await initSqlJs();
     const db = new SQL.Database();
     const alert = {
       ...search,
@@ -83,7 +81,7 @@ describe("SQL console", () => {
   });
 
   it("has a risk table", async () => {
-    const SQL = await initSqlJs({ locateFile: (f) => require.resolve(`sql.js/dist/${f}`) });
+    const SQL = await initSqlJs();
     const db = new SQL.Database();
     fillDatabase(db, catalogTables(bundle, riskMap(new Catalog(bundle))));
     expect(runQuery(db, "SELECT entity_id, severity, cause_id, hops FROM risk").rows).toEqual([[search.id, "warning", idx.id, 1]]);
@@ -91,7 +89,7 @@ describe("SQL console", () => {
   });
 
   it("lists alerts by firings and tokens to review", async () => {
-    const SQL = await initSqlJs({ locateFile: (f) => require.resolve(`sql.js/dist/${f}`) });
+    const SQL = await initSqlJs();
     const db = new SQL.Database();
     const alert = ent("savedSearch", "noisy", { usage: { alertFires: 900, alertsSuppressed: 3, alertWindow: "-30d" } });
     const quiet = ent("savedSearch", "quiet", { usage: { alertFires: 0, alertWindow: "-30d" } });
@@ -111,7 +109,7 @@ describe("SQL console", () => {
   });
 
   it("lists index-time routing and federated indexes", async () => {
-    const SQL = await initSqlJs({ locateFile: (f) => require.resolve(`sql.js/dist/${f}`) });
+    const SQL = await initSqlJs();
     const db = new SQL.Database();
     const st = ent("sourcetype", "fw", {
       properties: { indexTime: [
@@ -131,7 +129,7 @@ describe("SQL console", () => {
   });
 
   it("lists SPL2 modules with their readers and what they read", async () => {
-    const SQL = await initSqlJs({ locateFile: (f) => require.resolve(`sql.js/dist/${f}`) });
+    const SQL = await initSqlJs();
     const db = new SQL.Database();
     const mod = ent("spl2Module", "web_errors", { app: "web", owner: "jlee", permissions: { read: ["power", "user"], write: ["admin"] } });
     fillDatabase(db, catalogTables({ ...bundle, entities: [mod, idx], edges: [{ from: mod.id, to: idx.id, type: "reads", origin: "config" }] }));
@@ -140,7 +138,7 @@ describe("SQL console", () => {
   });
 
   it("lists external datastores with their connections", async () => {
-    const SQL = await initSqlJs({ locateFile: (f) => require.resolve(`sql.js/dist/${f}`) });
+    const SQL = await initSqlJs();
     const db = new SQL.Database();
     const conn = ent("spl2Connection", "azure_lake_conn", { properties: { dataSource: "Azure", authMethods: ["servicePrincipal"] } });
     const ds = ent("spl2Dataset", "signin_archive", {
@@ -153,7 +151,7 @@ describe("SQL console", () => {
   });
 
   it("lists detections muted, grouped or automated in ES", async () => {
-    const SQL = await initSqlJs({ locateFile: (f) => require.resolve(`sql.js/dist/${f}`) });
+    const SQL = await initSqlJs();
     const db = new SQL.Database();
     const det = ent("correlationSearch", "Brute Force");
     const sup = ent("esSuppression", "Mute", { health: { status: "warning", checks: [{ check: "suppressesWholeDetection", status: "warning", message: "x" }] } });
@@ -167,7 +165,7 @@ describe("SQL console", () => {
   });
 
   it("lists Microsoft add-on inputs with their accounts", async () => {
-    const SQL = await initSqlJs({ locateFile: (f) => require.resolve(`sql.js/dist/${f}`) });
+    const SQL = await initSqlJs();
     const db = new SQL.Database();
     const acct = ent("addOnAccount", "acme_tenant", { properties: { tenantId: "t1", cloudEnvironment: "Worldwide" } });
     const inp = ent("input", "o365://audit", { properties: { index: "o365", microsoft: { addOn: "Office 365", service: "Management Activity", account: "acme_tenant" } } });
@@ -178,7 +176,7 @@ describe("SQL console", () => {
   });
 
   it("lists outputs and acceleration summaries", async () => {
-    const SQL = await initSqlJs({ locateFile: (f) => require.resolve(`sql.js/dist/${f}`) });
+    const SQL = await initSqlJs();
     const db = new SQL.Database();
     const og = ent("outputGroup", "tcpout:siem", { displayName: "siem", properties: { kind: "tcpout", default: false, servers: ["a:9997"] } });
     const tr = ent("transform", "copy_to_siem");
@@ -194,7 +192,7 @@ describe("SQL console", () => {
 
 describe("tables filled on first use", () => {
   it("builds rows only when read, and finds the tables a query names", async () => {
-    const SQL = await initSqlJs({ locateFile: (f) => require.resolve(`sql.js/dist/${f}`) });
+    const SQL = await initSqlJs();
     const tables = catalogTables(bundle);
     const edges = tables.find((t) => t.name === "edges")!;
     expect(edges.built).toBe(false);

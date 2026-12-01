@@ -1,5 +1,4 @@
-import initSqlJs from "sql.js";
-import { createRequire } from "node:module";
+import initSqlJs from "./sqlite.testutil";
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Edge, Entity, EntityType } from "../generated/catalog";
 import { Catalog } from "./catalog";
@@ -7,7 +6,6 @@ import { derivedFrom, fieldDefiners, fieldImpact, fieldName, fieldReaders, usedF
 import { riskMap } from "./risk";
 import { catalogTables, EXAMPLES, fillDatabase, runQuery } from "./sql";
 
-const require = createRequire(import.meta.url);
 const ent = (type: EntityType, name: string, extra: Partial<Entity> = {}): Entity =>
   ({ id: `i:${type}:${name}`, type, name, product: "splunk", instance: "i", ...extra });
 const E = (a: Entity, type: Edge["type"], b: Entity): Edge => ({ from: a.id, to: b.id, type });
@@ -79,7 +77,7 @@ describe("field lineage", () => {
   });
 
   it("exposes field usage and column lineage in SQL", async () => {
-    const SQL = await initSqlJs({ locateFile: (f) => require.resolve(`sql.js/dist/${f}`) });
+    const SQL = await initSqlJs();
     const db = new SQL.Database();
     fillDatabase(db, catalogTables(bundle));
     expect(runQuery(db, "SELECT field, how, field_id FROM field_usage ORDER BY field").rows).toEqual([

@@ -1,0 +1,142 @@
+#!/usr/bin/env node
+/**
+ * Browser smoke and interaction tests of the web app on the demo catalog, in headless
+ * Chromium: every page renders with no error (no error boundary, no uncaught exception, no
+ * console error); the graphs expand, fold, filter (with the view kept in the address,
+ * through reload and back), find paths and draw a Cypher query; the SQL console runs a
+ * query; and a hostile catalog (markup in names, data: and javascript: links, objects off
+ * the schema) renders as text without breaking any page.
+ *
+ *   node scripts/smoke.cjs <app url> <dist dir the app is served from>
+ *
+ * e.g. node scripts/smoke.cjs http://localhost:4173 dist (the demo catalog in dist/catalog).
+ * Exits 1 on any failure, listing them. Needs Playwright (require('playwright')).
+ */
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright");
+
+const [BASE = "http://localhost:4173", DIST = "dist"] = process.argv.slice(2);
+const failures = [];
+const check = (ok, what) => { if (!ok) failures.push(what); console.log(`${ok ? "ok  " : "FAIL"} ${what}`); };
+
+// A catalog written to be hostile: the app must show all of it as text.
+function hostileCatalog() {
+  const i = "evil";
+  const ent = (type, name, extra = {}) => ({ id: `${i}:${type}:${name}`, type, name, instance: i, product: "splunk", ...extra });
+  return {
+    schemaVersion: "0.2.0", generatedAt: "2026-12-01T00:00:00Z", generator: { name: "smoke", version: "0" },
+    instances: [{ id: i, name: "<img src=x onerror=alert(1)>", kind: "splunkEnterprise" }],
+    entities: [
+      ent("index", "<script>alert(1)</script>", {
+        annotations: { links: [{ url: "javascript:alert(1)", title: "js" }, { url: "data:text/html,<script>alert(1)</script>", title: "data" }, { url: "https://example.com", title: "ok" }] },
+        properties: { "__proto__": { polluted: true }, note: "<b>bold</b>" },
+      }),
+      ent("role", "admin", { properties: "not an object" }),
+      { id: `${i}:savedSearch:app/noname`, type: "savedSearch", instance: i, product: "splunk" },
+    ],
+    edges: [{ from: `${i}:role:admin`, to: `${i}:index:<script>alert(1)</script>`, type: "grantsAccess" }],
+  };
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  let errors = [];
+  let dialogs = 0;
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("dialog", (d) => { dialogs++; d.dismiss().catch(() => {}); });
+  const clean = (what) => { check(errors.length === 0, `${what}: no errors${errors.length ? ` (${errors[0].slice(0, 160)})` : ""}`); errors = []; };
+  const go = async (hash, bundle) => {
+    await page.goto(`${BASE}/${bundle ? `?bundle=${encodeURIComponent(bundle)}` : ""}#${hash}`);
+    await page.waitForSelector("main h1", { timeout: 60000 });
+    await page.waitForTimeout(600);
+  };
+
+  // 1. Every page.
+  const routes = ["/", "/search?q=web", "/entity/" + encodeURIComponent("acme:index:web"), "/glossary", "/domains", "/properties", "/insights", "/compare",
+    "/stacks", "/deployment", "/dataflow", "/datasize", "/graph", "/schemas", "/coverage", "/health", "/findings", "/help", "/governance", "/changes", "/sql"];
+  for (const r of routes) { await go(r); clean(`page ${r}`); }
+
+  // 2. Object graph: expand, fold, filter (in the address, through reload and back), path.
+  await go("/graph?start=" + encodeURIComponent("acme:host:web01"));
+  await page.waitForSelector(".bloom-node");
+  const count = () => page.locator(".bloom-node").count();
+  const before = await count();
+  await page.locator('.bloom-node[aria-label^="Index: web"]').first().focus();
+  await page.keyboard.press("+");
+  await page.waitForTimeout(1500);
+  const expanded = await count();
+  check(expanded > before, `graph: expanding adds objects (${before} -> ${expanded})`);
+  await page.keyboard.press("-");
+  await page.waitForTimeout(1500);
+  check((await count()) < expanded, "graph: folding takes them away");
+  await page.keyboard.press("+");
+  await page.waitForTimeout(1500);
+  await page.locator('summary:has-text("Types")').click();
+  await page.locator('.bloom-types-list label:has-text("Index") input').first().uncheck();
+  await page.locator('summary:has-text("Types")').click();
+  await page.waitForTimeout(800);
+  check(/gtypes=index/.test(page.url()), "graph: a filter is kept in the address");
+  check((await page.locator(".bloom-node.context").count()) === 1, "graph: the hidden index stays greyed, keeping its links");
+  await page.reload();
+  await page.waitForSelector(".bloom-node");
+  await page.waitForTimeout(1000);
+  check(/1 hidden/.test(await page.locator(".bloom-types > summary").first().innerText()), "graph: the filter survives a reload");
+  await page.locator(".bloom-node.selected").click();
+  await page.getByPlaceholder("How is it connected to…").fill("web_errors");
+  await page.waitForTimeout(400);
+  await page.locator(".bloom-path .bloom-matches button").first().click();
+  await page.waitForTimeout(2500);
+  check(/Path \(\d+ links?\)/.test(await page.locator(".bloom-path").innerText()), "graph: a path is found and listed");
+  clean("object graph");
+  await go("/");
+  await page.goBack();
+  await page.waitForSelector(".bloom-node");
+  check(/gtypes=index/.test(page.url()), "graph: back returns to the filtered view");
+  clean("back to the graph");
+
+  // 3. Cypher drawn in the graph; the other graphs.
+  await go("/graph?q=" + encodeURIComponent("MATCH (r:role)-[:grantsAccess]->(i:index) RETURN r, i LIMIT 5"));
+  await page.waitForSelector(".cypher-results tbody tr", { timeout: 30000 });
+  await page.locator('button:has-text("in the graph")').click();
+  await page.waitForTimeout(1500);
+  check((await count()) > 1, "cypher: results are drawn in the graph");
+  clean("cypher");
+  for (const r of ["/dataflow?view=graph", "/deployment?view=graph"]) {
+    await go(r);
+    await page.waitForSelector(".bloom-node", { timeout: 30000 });
+    clean(`graph ${r}`);
+  }
+
+  // 4. SQL console.
+  await go("/sql?q=" + encodeURIComponent("SELECT type, count(*) AS n FROM entities GROUP BY type ORDER BY n DESC"));
+  await page.waitForFunction(() => /\d+ rows?/.test(document.querySelector("main")?.innerText ?? ""), null, { timeout: 60000 });
+  clean("sql");
+
+  // 5. A hostile catalog.
+  const file = path.join(DIST, "smoke-hostile.json");
+  fs.writeFileSync(file, JSON.stringify(hostileCatalog()));
+  const evil = "smoke-hostile.json";
+  for (const r of ["/", "/search?q=script", "/entity/" + encodeURIComponent("evil:index:<script>alert(1)</script>"), "/entity/" + encodeURIComponent("evil:savedSearch:app/noname"),
+    "/entity/" + encodeURIComponent("evil:role:admin"), "/graph?start=" + encodeURIComponent("evil:role:admin"), "/governance", "/insights"]) {
+    await go(r, evil);
+    const boundary = await page.locator("text=could not show this page").count();
+    check(boundary === 0, `hostile catalog ${r}: renders`);
+    errors = errors.filter((e) => !/could not show this page/.test(e) || boundary);
+    clean(`hostile catalog ${r}`);
+  }
+  await go("/entity/" + encodeURIComponent("evil:index:<script>alert(1)</script>"), evil);
+  const hrefs = await page.locator("main a[href]").evaluateAll((as) => as.map((a) => a.getAttribute("href")));
+  check(!hrefs.some((h) => /^(javascript|data):/i.test(h)), "hostile catalog: no javascript: or data: link is clickable");
+  check(hrefs.includes("https://example.com"), "hostile catalog: the https link stays");
+  check(dialogs === 0, "hostile catalog: no script ran (no dialog)");
+  check(await page.evaluate(() => !({}).polluted), "hostile catalog: no prototype pollution");
+  fs.unlinkSync(file);
+
+  await browser.close();
+  console.log(failures.length ? `\n${failures.length} failed:\n- ${failures.join("\n- ")}` : "\nAll passed.");
+  process.exit(failures.length ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

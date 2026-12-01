@@ -1,4 +1,12 @@
-import type { Database, SqlValue } from "sql.js";
+/** A value in a table cell. */
+export type SqlValue = number | string | Uint8Array | null;
+
+/** What the helpers below need of a database (tests give them the console's own engine). */
+export interface SqlDatabase {
+  run(sql: string, params?: SqlValue[]): void;
+  prepare(sql: string): { run(params: SqlValue[]): void; free(): void };
+  exec(sql: string): { columns: string[]; values: SqlValue[][] }[];
+}
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { effectiveDescription } from "./annotate";
 import { access, effectiveClassifications, isSensitive } from "./governance";
@@ -334,7 +342,7 @@ export function schemaStatements(tables: Table[]): string[] {
 }
 
 /** Every table, empty: queries see the whole schema before any table is filled. */
-export function createSchema(db: Database, tables: Table[]) {
+export function createSchema(db: SqlDatabase, tables: Table[]) {
   for (const s of schemaStatements(tables)) db.run(s);
 }
 
@@ -360,7 +368,7 @@ export function tablesIn(sql: string, tables: Table[]): Table[] {
 }
 
 /** Create and fill an in-memory database in one go (tests, small catalogs). */
-export function fillDatabase(db: Database, tables: Table[]) {
+export function fillDatabase(db: SqlDatabase, tables: Table[]) {
   createSchema(db, tables);
   db.run("BEGIN");
   for (const t of tables) {
@@ -382,7 +390,7 @@ export interface QueryResult {
 }
 
 /** Run one or more statements; the last statement that returns rows is shown. */
-export function runQuery(db: Database, sql: string): QueryResult {
+export function runQuery(db: SqlDatabase, sql: string): QueryResult {
   const start = performance.now();
   const results = db.exec(sql);
   const last = results[results.length - 1];

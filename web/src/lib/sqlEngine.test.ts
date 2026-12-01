@@ -1,6 +1,5 @@
 import sqlite3InitModule, { type Sqlite3Static } from "@sqlite.org/sqlite-wasm";
-import { createRequire } from "node:module";
-import initSqlJs from "sql.js";
+import initSqlJs from "./sqlite.testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { CatalogBundle } from "../generated/catalog";
 import { demoBundle } from "./demoCatalog.testutil";
@@ -8,7 +7,6 @@ import { catalogTables, EDGE_INDEXES, EXAMPLES, fillDatabase, needsEdgeIndexes, 
 import { formatSql } from "./sqlEditor";
 import { fileFor, splitStatements, SqlEngine } from "./sqlEngine";
 
-const require = createRequire(import.meta.url);
 const bundle = demoBundle();
 
 let sqlite3: Sqlite3Static;
@@ -55,17 +53,16 @@ describe("SqlEngine", () => {
     expect(e.info.indexed).toEqual(["edges"]);
   });
 
-  it("gives the same results as before (sql.js) for every example query", async () => {
+  it("gives the same results filled from JSON batches as filled row by row, for every example query", async () => {
     expect(bundle.entities.length).toBeGreaterThan(1000);
     const { e } = filled();
-    const SQL = await initSqlJs({ locateFile: (f) => require.resolve(`sql.js/dist/${f}`) });
+    const SQL = await initSqlJs();
     const old = new SQL.Database();
     fillDatabase(old, catalogTables(bundle));
     let nonEmpty = 0;
     for (const x of EXAMPLES) {
       const before = runQuery(old, x.sql);
       const now = e.query(x.sql);
-      // sql.js gives no column names when there are no rows; SQLite's own build does
       if (before.rows.length) expect(now.columns, x.title).toEqual(before.columns);
       expect(now.rows, x.title).toEqual(before.rows);
       if (now.rows.length) nonEmpty++;

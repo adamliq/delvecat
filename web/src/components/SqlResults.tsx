@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import type { SqlValue } from "sql.js";
+import type { SqlValue } from "../lib/sql";
 import type { QueryResult } from "../lib/sql";
 import { entityPath } from "../lib/routes";
 import { DataTable, type Column } from "./DataTable";

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { SqlValue } from "sql.js";
+import type { SqlValue } from "../lib/sql";
 
 /** What a query result can be drawn as: bars (label + number) or a line (date + number). */
 export interface ChartSpec {
