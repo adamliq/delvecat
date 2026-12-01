@@ -204,6 +204,7 @@ export function EntityPage() {
           {stageOf(entity) && (
             <>{" "}<Link className="link-btn small" to={`/dataflow?view=graph&start=${encodeURIComponent(entity.id)}`}>Show in graph</Link></>
           )}
+          {" "}<Link className="link-btn small" to={`/graph?start=${encodeURIComponent(entity.id)}`}>Show in object graph</Link>
           {entity.type === "index" && (
             <>{" "}<Link className="link-btn small" to={`/datasize?in=${encodeURIComponent(entity.id)}${entity.name.startsWith("_") ? "&internal=1" : ""}`}>Show data size</Link></>
           )}

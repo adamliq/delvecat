@@ -24,7 +24,7 @@ export interface Neighbour { entity: Entity; link: GraphLink }
 export interface GraphModel {
   name: string;
   stages: StageDef[];
-  /** Objects of this stage are drawn by size (weightOf). */
+  /** Objects of this stage are drawn by size (weightOf); "*" for every stage. */
   sizedStage?: string;
   stageOf(e: Entity): string | undefined;
   neighbours(catalog: Catalog, id: string): Neighbour[];

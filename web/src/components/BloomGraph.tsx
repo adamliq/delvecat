@@ -36,7 +36,8 @@ const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…
 
 function radius(n: Node, maxW: number, sized?: string): number {
   if (n.bundle) return 14;
-  if (n.stage === sized && maxW > 0) return 9 + 17 * Math.sqrt(n.weight / maxW);
+  // "*": every object by its weight (the object graph sizes everything by its links).
+  if ((sized === "*" || n.stage === sized) && maxW > 0) return 9 + 17 * Math.sqrt(n.weight / maxW);
   return 9;
 }
 
@@ -55,7 +56,8 @@ function Shape({ def, r, bundle }: { def?: StageDef; r: number; bundle?: boolean
   return <circle className={cls} style={style} r={r} />;
 }
 
-export function BloomGraph({ model, catalog, start, setStart }: { model: GraphModel; catalog: Catalog; start?: string; setStart: (id: string | undefined) => void }) {
+export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3 }: { model: GraphModel; catalog: Catalog; start?: string; setStart: (id: string | undefined) => void; /** The selected object's heading, under the page's own. */ headingLevel?: 2 | 3 }) {
+  const Heading = headingLevel === 2 ? "h2" : "h3";
   const stageDef = (id: string) => model.stages.find((x) => x.id === id);
   const typeName = (e: Entity) => model.typeName?.(e) ?? typeLabel(e.type);
   const first = useMemo(() => (start ? model.resolve?.(catalog, start) ?? catalog.byId.get(start) : undefined) ?? model.startObject(catalog), [model, catalog, start]);
@@ -445,7 +447,7 @@ export function BloomGraph({ model, catalog, start, setStart }: { model: GraphMo
               // Busy graphs: name the object in focus, its neighbours when few, bundles and the
               // largest stores; the rest on hover or focus.
               const label = n.id === selected || n.id === hover || list.length <= 30 || !!n.bundle || marked(n)
-                || (near.has(n.id) && near.size <= 16) || (n.stage === model.sizedStage && n.weight >= maxW * 0.3);
+                || (near.has(n.id) && near.size <= 16) || ((model.sizedStage === "*" || n.stage === model.sizedStage) && n.weight >= maxW * 0.3);
               const name = n.bundle ? n.label : `${typeName(n.entity!)}: ${n.label}`;
               return (
                 <g key={n.id} ref={(el) => { if (el) nodeEls.current.set(n.id, el); else nodeEls.current.delete(n.id); }} transform={`translate(${n.x ?? 0},${n.y ?? 0})`} tabIndex={0} role="button"
@@ -469,7 +471,7 @@ export function BloomGraph({ model, catalog, start, setStart }: { model: GraphMo
           {sel ? (
             <>
               <span className="type-badge">{sel.bundle ? "Bundle" : typeName(sel.entity!)}</span>
-              <h3>{sel.bundle ? sel.label : sel.entity!.displayName ?? sel.entity!.name}</h3>
+              <Heading className="bloom-title">{sel.bundle ? sel.label : sel.entity!.displayName ?? sel.entity!.name}</Heading>
               <p className="small muted">{stageDef(sel.stage)?.label}{sel.entity && model.weightText(sel.entity) ? ` · ${model.weightText(sel.entity)}` : ""}{sel.entity?.instance ? ` · ${sel.entity.instance}` : ""}</p>
               <div className="bloom-actions">
                 <button type="button" className="btn btn-small btn-primary" onClick={() => expand(sel.id)} disabled={!!sel.expanded && !sel.bundle}>
