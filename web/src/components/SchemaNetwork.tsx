@@ -1,10 +1,12 @@
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationNodeDatum } from "d3-force";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { fieldName } from "../lib/fieldLineage";
 import { entityPath } from "../lib/routes";
+import { runLayout } from "./bloom/runLayout";
+import { nearestInDirection } from "./bloom/geometry";
 import { dataModelsOf, fieldType, schemaFields, similarity } from "../lib/schema";
 
 export type NetworkMode = "fields" | "overlap" | "matrix";
@@ -116,21 +118,20 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
       .force("y", forceY(H / 2).strength(0.09))
       .force("collide", forceCollide<Node>((d) => d.r + 8))
       .stop();
-    let done = 0, frame = 0;
-    const step = () => {
-      for (let i = 0; i < 40 && done < LAYOUT_TICKS; i++, done++) sim.tick();
-      if (done < LAYOUT_TICKS) { frame = requestAnimationFrame(step); return; }
-      for (const n of nodes) {
-        n.x = Math.max(n.r + 4, Math.min(W - n.r - 4, n.x ?? W / 2));
-        n.y = Math.max(n.r + 4, Math.min(H - n.r - 4, n.y ?? H / 2));
-      }
-      placeLabels(nodes);
-      setLaidOut(nodes);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
+    return runLayout(sim, {
+      perFrame: 40, max: LAYOUT_TICKS,
+      onDone: () => {
+        for (const n of nodes) {
+          n.x = Math.max(n.r + 4, Math.min(W - n.r - 4, n.x ?? W / 2));
+          n.y = Math.max(n.r + 4, Math.min(H - n.r - 4, n.y ?? H / 2));
+        }
+        placeLabels(nodes);
+        setLaidOut(nodes);
+      },
+    });
   }, [nodes, edges, mode]);
   const ready = laidOut === nodes;
+  const nodeEls = useRef(new Map<string, SVGGElement>());
 
   const node = (e: Edge, end: "source" | "target") => e[end] as Node;
   const neighbors = useMemo(() => {
@@ -174,7 +175,17 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
                 tabIndex={0} role="button" aria-label={n.kind === "st" ? `Sourcetype ${n.label}` : `Field ${n.label}, in ${n.members!.length} sourcetypes${n.inconsistent ? ", typed inconsistently" : ""}`}
                 onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(n.id)} onBlur={() => setHover(null)}
                 onClick={() => setSelected(selected === n.id ? null : n.id)}
-                onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); setSelected(selected === n.id ? null : n.id); } }}>
+                ref={(el) => { if (el) nodeEls.current.set(n.id, el); else nodeEls.current.delete(n.id); }}
+                onKeyDown={(ev) => {
+                  if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); setSelected(selected === n.id ? null : n.id); }
+                  else if (ev.key.startsWith("Arrow")) {
+                    // As in the object graphs (bloom/geometry.ts): to the nearest node that way, linked ones first.
+                    ev.preventDefault();
+                    const pt = (m: Node) => ({ id: m.id, x: m.x ?? 0, y: m.y ?? 0 });
+                    const to = nearestInDirection(pt(n), nodes.map(pt), ev.key, neighbors.get(n.id) ?? new Set());
+                    if (to) nodeEls.current.get(to)?.focus();
+                  }
+                }}>
                 <circle r={Math.max(n.r + 6, 12)} className="net-hit" />
                 <circle r={n.r} className={cls} />
                 {n.inconsistent && <text className="net-glyph" y={3.5} textAnchor="middle">!</text>}
@@ -196,7 +207,7 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
         {mode === "fields" && <li><span className="net-key net-key-field net-inconsistent-key">!</span>Typed inconsistently</li>}
       </ul>
       <div className="network-detail" aria-live="polite">
-        {!sel ? <p className="muted small">Select a sourcetype or field to see how it connects. Hover to highlight its neighbors.</p>
+        {!sel ? <p className="muted small">Select a sourcetype or field to see how it connects. Hover to highlight its neighbors; arrow keys move to the next node that way.</p>
           : sel.kind === "st" ? <SourcetypeDetail catalog={catalog} st={sel.st!} sourcetypes={sourcetypes} />
           : <FieldDetail node={sel} />}
       </div>

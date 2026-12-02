@@ -1,21 +1,24 @@
 /**
- * What an explorable graph is about: its stages (left to right, each with a shape and a
- * colour), how to find an object's neighbours, where to start, and how big an object is.
+ * What an explorable graph is about: its stages (columns, left to right), how to find an object's neighbours, where to start, and how big an object is.
  * The data flow and the deployment topology each have one.
  */
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 
-export type Shape = "square" | "diamond" | "circle" | "hexagon" | "triangle";
+import type { MarkShape } from "./marks";
+
+export type Shape = MarkShape;
 
 export interface StageDef {
   id: string;
   label: string;
   /** Where the stage sits across the graph, 0 (left) to 1 (right). */
   x: number;
-  shape: Shape;
+  /** The area's shape and colour, where a stage is an area (the object graph); objects are
+   * drawn with their type's mark (lib/marks.ts) whatever their stage. */
+  shape?: Shape;
   /** A CSS colour (a variable, so themes apply). */
-  color: string;
+  color?: string;
 }
 
 export interface GraphLink {
@@ -67,8 +70,6 @@ export interface GraphModel {
   sizeRef?: number;
   /** What an arrow means, for the key and the help (default: the relationship's direction). */
   arrowText?: string;
-  /** Mark each object with its type's initials: an area holds several types. */
-  typeMarks?: boolean;
   /** The other objects that are the same machine (to draw a machine's roles as one). */
   sameMachine?(catalog: Catalog, id: string): string[];
   /** A small mark on an object, and what it means. */

@@ -1344,7 +1344,7 @@ a mark { color: var(--text); }
 .same-machine a { white-space: nowrap; }
 .bloom-label-off { visibility: hidden; }
 .bloom-node:hover .bloom-label-off, .bloom-node:focus .bloom-label-off { visibility: visible; }
-.bloom-type-mark { font-size: 9.5px; font-weight: 700; fill: #fff; paint-order: stroke; stroke: rgba(0, 0, 0, 0.55); stroke-width: 2px; pointer-events: none; letter-spacing: 0.02em; }
+.bloom-type-mark { font-size: 9.5px; font-weight: 700; pointer-events: none; letter-spacing: 0.02em; }
 .bloom-machine-ring { fill: none; stroke: var(--muted); stroke-width: 2; }
 .bloom-stack-ring { fill: none; stroke: var(--text); stroke-opacity: 0.7; stroke-width: 1.5; }
 .bloom-badge circle { fill: var(--surface); stroke: var(--text); stroke-width: 1.2; }
@@ -1531,3 +1531,42 @@ a mark { color: var(--text); }
 .bloom-canvas { position: relative; }
 .bloom-note { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 4; margin: 0; display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
 .bloom-note .link-btn { font-size: 1.1em; line-height: 1; }
+
+/* Type marks (lib/marks.ts): each element carries its light and dark values; the theme picks.
+   Fills are at least 3:1 on the surface, letters at least 4.5:1 on the fill. */
+.mark { fill: var(--mark-l); }
+.mark-ink { fill: var(--ink-l); }
+.mark-ring { stroke: var(--mark-l); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .mark { fill: var(--mark-d); }
+  :root:not([data-theme="light"]) .mark-ink { fill: var(--ink-d); }
+  :root:not([data-theme="light"]) .mark-ring { stroke: var(--mark-d); }
+}
+:root[data-theme="dark"] .mark { fill: var(--mark-d); }
+:root[data-theme="dark"] .mark-ink { fill: var(--ink-d); }
+:root[data-theme="dark"] .mark-ring { stroke: var(--mark-d); }
+.bloom-node.context .bloom-type-mark { fill: var(--muted); }
+.type-mark { vertical-align: -2px; margin-right: 4px; overflow: visible; }
+.type-mark .bloom-shape { stroke-width: 1; }
+.bloom-download { position: relative; display: inline-block; }
+.bloom-download > summary { list-style: none; }
+.bloom-download > summary::-webkit-details-marker { display: none; }
+.bloom-download-menu { position: absolute; z-index: 6; top: calc(100% + 4px); right: 0; display: grid; gap: 6px; padding: 8px 12px; white-space: nowrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); }
+/* Role × index access matrix */
+.access-scroll { overflow: auto; max-width: 100%; max-height: 75vh; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.access-table { border-collapse: separate; border-spacing: 0; font-size: 0.82rem; }
+.access-table th, .access-table td { border-bottom: 1px solid var(--border); }
+.access-corner, .access-row { position: sticky; left: 0; z-index: 2; background: var(--surface); text-align: left; padding: 3px 10px; white-space: nowrap; font-weight: 500; }
+.access-corner { top: 0; z-index: 3; vertical-align: bottom; }
+.access-col { position: sticky; top: 0; z-index: 1; background: var(--surface); vertical-align: bottom; padding: 4px 0; height: 120px; font-weight: 500; }
+.access-col a { display: block; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; max-height: 112px; overflow: hidden; text-overflow: ellipsis; margin: 0 auto; }
+.access-cell { width: 24px; min-width: 24px; height: 24px; text-align: center; padding: 0; color: var(--text); }
+.access-direct { background: var(--accent-soft); font-weight: 700; }
+.access-inherited { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
+.access-denied { color: var(--status-critical, #c62828); font-weight: 700; }
+.access-table tbody tr:hover th, .access-table tbody tr:hover td { box-shadow: inset 0 0 0 999px rgba(127, 127, 127, 0.08); }
+.access-key { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 4px; vertical-align: middle; }
+.bloom-path-strip { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 6px 10px; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); }
+.bloom-path-strip li { display: inline-flex; align-items: center; gap: 4px; }
+.bloom-path-step { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 1px 8px 1px 4px; font: inherit; cursor: pointer; }
+.bloom-path-step.on, .bloom-path-step:hover { border-color: var(--accent); }

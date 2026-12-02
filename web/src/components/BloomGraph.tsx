@@ -14,7 +14,8 @@ import { typeCode } from "../lib/typeCodes";
 import { originOf } from "../lib/stacks";
 import { shortestPath } from "../lib/graphPath";
 import { downloadPng, downloadSvg } from "../lib/svgExport";
-import { pluralTypeLabel, TYPE_GROUPS, typeGroup, typeLabel } from "../lib/labels";
+import { pluralTypeLabel, typeLabel } from "../lib/labels";
+import { markStyle } from "../lib/marks";
 import { entityPath } from "../lib/routes";
 import { filterView } from "./bloom/filterView";
 import { nearestInDirection } from "./bloom/geometry";
@@ -22,7 +23,9 @@ import { clusterOf, CLUSTER_ABOVE } from "./bloom/clusters";
 import { jitter, Neighbours, NodeProperties, radius, Shape, type Node } from "./bloom/parts";
 import { placeLabels as layoutLabels } from "./bloom/placeLabels";
 import { clearOf, groupAt, groupRadius, linkLabelRule, MAX_DRAWN, roomLeft, shortLabel } from "./bloom/limits";
-import { useGraphUrlState } from "./bloom/useGraphUrlState";
+import { useGraphUrlState, type Pins, type Step } from "./bloom/useGraphUrlState";
+import { runLayout } from "./bloom/runLayout";
+import { forceBand } from "./bloom/forces";
 import { reducedMotion } from "../lib/motion";
 import { useNarrow } from "./NavParts";
 
@@ -77,7 +80,13 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const {
     hidden, setHidden, hiddenTypes, setHiddenTypes, hiddenKinds, setHiddenKinds, stack, setStack, app, setApp,
     problems, setProblems, minDaily, setMinDaily, mark, setMark, grouped, setGrouped, filtersOn, clearFilters,
+    layout, setLayout, arrows, setArrows, steps, setSteps, pins, setPins, sel: selParam, setSel,
   } = useGraphUrlState();
+  // What was explored, for the address (a copied link reopens the same graph): the steps taken
+  // since the start, replayed in order when the page opens with them.
+  const trail = useRef<Step[]>(steps);
+  const replaying = useRef(false);
+  const pendingReplay = useRef(steps.length || Object.keys(pins).length || selParam ? { steps, pins, sel: selParam } : null);
   // How the selected object is connected to another: the path found, drawn and marked.
   const [pathQ, setPathQ] = useState("");
   const [path, setPath] = useState<{ ids: Set<string>; keys: Set<string>; names: string[] } | null>(null);
@@ -86,10 +95,10 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const [note, setNote] = useState<string | null>(null);
   // Arrows in the stored direction, as Cypher matches them; the way data flows on request
   // (a model without the choice always draws its own way).
-  const [flowArrows, setFlowArrows] = useState(!model.flowToggle);
+  const flowArrows = arrows ? arrows === "flow" && !!model.flowToggle : !model.flowToggle;
+  const setFlowArrows = (v: boolean) => setArrows(v === !model.flowToggle ? "" : v ? "flow" : "stored");
   const flips = (kind: string) => flowArrows && !!model.reversed?.(kind);
   // Areas (columns by area), Force (free) or Data flow (by hops along the data from the start).
-  const [layout, setLayout] = useState<"areas" | "force" | "flow">("areas");
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const startRef = useRef<string | undefined>(undefined);
@@ -100,8 +109,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const drawnRef = useRef(0);
   // After a change is laid out and drawn: fit it into view.
   const fitAfterDraw = useRef(false);
-  // The layout run under way (a newer change stops an older one).
-  const layoutRun = useRef(0);
+  // Stops the layout run under way (a newer change stops an older one).
+  const cancelLayout = useRef<(() => void) | undefined>(undefined);
   const W = 1100, H = model.height ?? 640;
   /** Where an object's stage column is across the graph: the start object is pinned there,
    * and the layout holds every object near its own. */
@@ -185,42 +194,46 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     // Stages left to right, as the data goes: collected, routed, stored, used. Held firmly, so
     // the columns stay columns at a few hundred objects.
     const lay = layoutRef.current;
+    let band: ReturnType<typeof forceBand<Node>> | null = null;
     if (lay === "force") sim.current.force("x", forceX<Node>(W / 2).strength(0.04));
     else if (lay === "flow") {
       const depth = flowDepth(list, links, startRef.current, model);
-      sim.current.force("x", forceX<Node>((n) => W / 2 + (depth.get(n.id) ?? 0) * 170).strength(0.9));
-    } else sim.current.force("x", forceX<Node>((n) => stageX(model, n)).strength(0.9));
+      const col = (n: Node) => W / 2 + (depth.get(n.id) ?? 0) * 170;
+      sim.current.force("x", forceX<Node>(col).strength(0.9));
+      band = forceBand<Node>(col, (n) => 70 - radius(n, model.sizedStage, model.sizeRef));
+    } else {
+      sim.current.force("x", forceX<Node>((n) => stageX(model, n)).strength(0.9));
+      // Inside the column drawn behind them (0.12 of the width): a hub's members stack in it.
+      band = forceBand<Node>((n) => stageX(model, n), (n) => 0.06 * W - radius(n, model.sizedStage, model.sizeRef));
+    }
     sim.current.force("link", forceLink<Node, Edge>(links).id((n) => n.id).distance((l) => ((l.source as Node).bundle || (l.target as Node).bundle ? 60 : 85)).strength(0.6));
     // Two passes keep objects apart when few are laid out; with many, most are inside groups.
     sim.current.force("collide", forceCollide<Node>((n) => radius(n, model.sizedStage, model.sizeRef) + 8).iterations(list.length > 400 ? 1 : 2));
-    // Laid out to the end at once, a fixed number of steps: the same objects added the same
-    // way always land in the same place (on a timer, how far it got depended on timing).
-    // A fixed number of steps (about 130: cooling faster than d3's default), run a few per
-    // frame so the page never waits and the change animates; the same objects added the same
-    // way always land in the same place (on a timer, how far it got depended on timing).
+    // After the collisions (forces run in the order first set): it bounds where they push.
+    sim.current.force("band", null).force("band", band);
+    // A fixed number of steps (about 130: cooling faster than d3's default), a few a frame
+    // (bloom/runLayout.ts, shared with the schema network); a newer change stops an older run.
     const sm = sim.current;
     sm.stop();
     sm.alpha(0.8).alphaDecay(0.05);
-    const run = ++layoutRun.current;
     const still = reducedMotion();
-    let steps = 0;
-    const step = () => {
-      if (run !== layoutRun.current) return; // a newer change took over
-      for (let i = 0; i < 25 && steps < 160 && sm.alpha() > sm.alphaMin(); i++, steps++) sm.tick();
-      if (!still) paint(); // reduced motion: no drawing on the way, only where it settles
-      if (steps < 160 && sm.alpha() > sm.alphaMin()) { requestAnimationFrame(step); return; }
-      sm.alphaDecay(0.0228);
-      fitAfterDraw.current = true;
-      needPlace.current = true;
-      redraw();
-    };
+    cancelLayout.current?.();
+    cancelLayout.current = runLayout(sm, {
+      perFrame: 25, max: 160,
+      onFrame: still ? undefined : paint, // reduced motion: no drawing on the way, only where it settles
+      onDone: () => {
+        sm.alphaDecay(0.0228);
+        fitAfterDraw.current = true;
+        needPlace.current = true;
+        redraw();
+      },
+    });
     // What is shown changed: draw it, then let it settle.
     redraw();
-    requestAnimationFrame(step);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- stageX reads only constants and its arguments
   }, [redraw, paint, placeLabels]);
 
-  useEffect(() => () => { sim.current?.stop(); }, []);
+  useEffect(() => () => { cancelLayout.current?.(); sim.current?.stop(); }, []);
 
   const node = (e: Entity, near?: Node, by?: string): Node => {
     let n = nodes.current.get(e.id);
@@ -240,8 +253,21 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     if (nodes.current.has(source) && nodes.current.has(target)) edges.current.set(key, { key, source, target, kind: all[0], kinds: [...all], inferred });
   };
 
+  /** Note a step for the address (not while replaying one, nor for a query's results: those
+   * are not in the address). */
+  const record = (step: Step) => {
+    if (replaying.current || seededRef.current) return;
+    trail.current = [...trail.current, step];
+    setSteps(trail.current);
+  };
+  const seededRef = useRef<string | undefined>(undefined);
+
   const startId = first?.id;
   startRef.current = startId;
+  // The selected object, in the address (not the start: that one is selected anyway).
+  useEffect(() => {
+    if (!seededRef.current && !pendingReplay.current) setSel(selected && selected !== startId ? selected : "");
+  }, [selected, startId, setSel]);
   /** An object the filters let through. */
   const passesEntity = (e: Entity) =>
     !hiddenTypes.has(e.type)
@@ -364,6 +390,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     setOpenClusters(new Set());
     setSelected(e.id);
     setView({ x: 0, y: 0, k: 1 });
+    trail.current = [];
+    setSteps([]); setPins({});
     expandRef.current(e.id);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -371,7 +399,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const expandRef = useRef(expand);
   expandRef.current = expand;
   // A query's results: those objects, the links between them, nothing expanded yet.
-  const seeded = useRef<string | undefined>(undefined);
+  const seeded = seededRef;
   useEffect(() => {
     if (seed) {
       if (seeded.current === seed.key) return;
@@ -389,7 +417,12 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       return;
     }
     seeded.current = undefined;
-    if (first) begin(first);
+    if (first) {
+      const r = pendingReplay.current;
+      pendingReplay.current = null;
+      begin(first);
+      if (r) replay(r);
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [first, begin, seed]);
 
@@ -423,8 +456,12 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     sim.current?.alphaTarget(0);
     if (d?.id && d.moved) needPlace.current = true;
     if (d && !d.id && d.moved) setViewState(viewRef.current);
-    // A node dragged is pinned where it was left: draw it so.
-    if (d?.id && d.moved) redraw();
+    // A node dragged is pinned where it was left: draw it so, and keep it in the address.
+    if (d?.id && d.moved) {
+      const n = nodes.current.get(d.id);
+      if (n && n.fx != null && n.fy != null && !seededRef.current) { const id = d.id; setPins((p) => ({ ...p, [id]: [Math.round(n.fx!), Math.round(n.fy!)] })); }
+      redraw();
+    }
     if (d?.id && !d.moved) setSelected(d.id);
   };
   const onWheel = (e: React.WheelEvent) => {
@@ -441,10 +478,10 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     return { k, x: W / 2 - ((W / 2 - v.x) / v.k) * k, y: H / 2 - ((H / 2 - v.y) / v.k) * k };
   });
   const fitRef = useRef<() => void>(() => undefined);
-  const fit = () => {
+  /** Where everything drawn is, the labels shown beside the objects too (graph units, padded). */
+  const graphBox = (): [number, number, number, number] | null => {
     const { list, r } = drawn.current;
-    if (!list.length) return;
-    // The objects and the labels shown beside them.
+    if (!list.length) return null;
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (const n of list) {
       const x = n.x ?? 0, y = n.y ?? 0, k = r.get(n.id) ?? 9;
@@ -455,7 +492,12 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         x0 = Math.min(x0, x + b.x); x1 = Math.max(x1, x + b.x + b.width); y0 = Math.min(y0, y + b.y); y1 = Math.max(y1, y + b.y + b.height);
       }
     }
-    x0 -= 24; x1 += 24; y0 -= 24; y1 += 24;
+    return [x0 - 24, y0 - 24, x1 + 24, y1 + 24];
+  };
+  const fit = () => {
+    const b = graphBox();
+    if (!b) return;
+    const [x0, y0, x1, y1] = b;
     // Up to 1.7: a small graph fills the space, still at a size that reads as a graph.
     const k = Math.min(1.7, Math.max(0.25, Math.min(W / (x1 - x0), H / (y1 - y0))));
     setView({ k, x: W / 2 - ((x0 + x1) / 2) * k, y: H / 2 - ((y0 + y1) / 2) * k });
@@ -575,27 +617,55 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const matches = useMemo(() => model.startable(catalog, q), [model, catalog, q]);
   const pathMatches = useMemo(() => model.startable(catalog, pathQ), [model, catalog, pathQ]);
   /** Draw the shortest path from the selected object to another, and mark it. */
+  /** Add the shortest path between two objects to the graph and mark it; a note when not found. */
+  const placePath = (from: Entity, to: Entity): string | null => {
+    const r = shortestPath(model, catalog, from.id, to.id);
+    if (!r.found) {
+      return r.reason === "limit"
+        ? `Stopped: the search looked at too many objects before the two met. Try objects that are fewer links apart.`
+        : `${to.displayName ?? to.name} is not connected to ${from.displayName ?? from.name} within ${r.maxLinks} links.`;
+    }
+    const missing = r.objects.filter((o) => !nodes.current.has(o.id)).length;
+    const pathCap = roomLeft(nodes.current.size, drawnRef.current);
+    if (missing > pathCap.room) return pathCap.why ?? `No room for ${missing.toLocaleString()} more objects: hide or fold some first.`;
+    let prev = nodes.current.get(from.id);
+    for (const o of r.objects) prev = node(o, prev, from.id);
+    for (const l of r.links) link(l.source, l.target, l.kind, l.inferred, l.kinds);
+    setPath({ ids: new Set(r.objects.map((o) => o.id)), keys: new Set(r.links.map((l) => `${l.source}>${l.target}`)), names: r.objects.map((o) => o.displayName ?? o.name) });
+    return null;
+  };
   const findPath = (from: Entity, to: Entity) => {
     setPathQ(""); setPathNote("Looking for a path…"); setPath(null);
     setTimeout(() => {
-      const r = shortestPath(model, catalog, from.id, to.id);
-      if (!r.found) {
-        setPathNote(r.reason === "limit"
-          ? `Stopped: the search looked at too many objects before the two met. Try objects that are fewer links apart.`
-          : `${to.displayName ?? to.name} is not connected to ${from.displayName ?? from.name} within ${r.maxLinks} links.`);
-        return;
-      }
-      const missing = r.objects.filter((o) => !nodes.current.has(o.id)).length;
-      const pathCap = roomLeft(nodes.current.size, drawnRef.current);
-      if (missing > pathCap.room) { setPathNote(pathCap.why ?? `No room for ${missing.toLocaleString()} more objects: hide or fold some first.`); return; }
-      let prev = nodes.current.get(from.id);
-      for (const o of r.objects) prev = node(o, prev, from.id);
-      for (const l of r.links) link(l.source, l.target, l.kind, l.inferred, l.kinds);
-      setPath({ ids: new Set(r.objects.map((o) => o.id)), keys: new Set(r.links.map((l) => `${l.source}>${l.target}`)), names: r.objects.map((o) => o.displayName ?? o.name) });
-      setPathNote(null);
-      restart();
+      const note = placePath(from, to);
+      setPathNote(note);
+      if (!note) { record(["t", from.id, to.id]); restart(); }
     }, 10);
   };
+  /** Take the steps of an address again: the same objects expanded, groups opened, paths drawn,
+   * then the pins and the selected object. Steps that no longer apply are skipped. */
+  function replay(r: { steps: Step[]; pins: Pins; sel: string }) {
+    replaying.current = true;
+    const ent = (id: string) => model.resolve?.(catalog, id) ?? catalog.byId.get(id);
+    const opened = new Set<string>();
+    try {
+      for (const st of r.steps) {
+        if (st[0] === "e") expand(st[1]);
+        else if (st[0] === "k") { const [, id, kind, out] = st; expand(id, (nb) => nb.link.kind === kind && (nb.link.source === id) === out); }
+        else if (st[0] === "c") opened.add(st[1]);
+        else if (st[0] === "f") fold(st[1]);
+        else if (st[0] === "h") hide(st[1]);
+        else if (st[0] === "t") { const a = ent(st[1]), b = ent(st[2]); if (a && b && nodes.current.has(a.id)) placePath(a, b); }
+      }
+    } finally { replaying.current = false; }
+    trail.current = r.steps;
+    setSteps(r.steps);
+    if (opened.size) setOpenClusters(opened);
+    for (const [id, [x, y]] of Object.entries(r.pins)) { const n = nodes.current.get(id); if (n) { n.x = n.fx = x; n.y = n.fy = y; } }
+    setPins(r.pins);
+    if (r.sel && (nodes.current.has(r.sel) || r.sel.startsWith("cluster:"))) setSelected(r.sel);
+    restart();
+  }
   const typeCounts = [...all.reduce((m, n) => {
     const t = n.bundle ? n.bundle.type : n.entity!.type;
     return m.set(t, (m.get(t) ?? 0) + (n.bundle ? n.bundle.members.length : 1));
@@ -699,12 +769,14 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   });
   const openCluster = (id: string) => {
     const c = clusterNodes.current.get(id)?.cluster;
-    if (c) { setOpenClusters((o) => new Set([...o, c.key])); restart(); }
+    if (c) { setOpenClusters((o) => new Set([...o, c.key])); record(["c", c.key]); restart(); }
   };
   const expandShown = (id: string) => {
     if (clusterNodes.current.has(id)) { openCluster(id); return; }
-    for (const m of membersOf.get(id) ?? [nodes.current.get(id)!]) if (m) expand(m.id);
+    for (const m of membersOf.get(id) ?? [nodes.current.get(id)!]) if (m) { record(["e", m.id]); expand(m.id); }
   };
+  const foldShown = (id: string) => { record(["f", id]); fold(id); };
+  const hideShown = (id: string) => { record(["h", id]); hide(id); };
 
   const narrow = useNarrow();
   // A drawer (closed until asked) where the graph floats its toolbar; else open on wide screens.
@@ -730,8 +802,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const onKey = (e: React.KeyboardEvent, n: Node) => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelected(n.id); }
     else if (e.key === "+" || e.key === "=") { e.preventDefault(); expandShown(n.id); }
-    else if (e.key === "-") { e.preventDefault(); fold(n.id); }
-    else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); hide(n.id); }
+    else if (e.key === "-") { e.preventDefault(); foldShown(n.id); }
+    else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); hideShown(n.id); }
     else if (e.key.startsWith("Arrow")) {
       // To the nearest object that way: its linked objects first.
       e.preventDefault();
@@ -743,15 +815,42 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     }
   };
 
+  // A file of the graph: a title, the graph (in view, or all of it) and its key under it.
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const download = (format: "png" | "svg", whole: boolean) => {
+    if (!svg.current) return;
+    const box = whole ? graphBox() : null;
+    const startName = first ? first.displayName ?? first.name : undefined;
+    const key = [...(canvasRef.current?.querySelectorAll<HTMLElement>(".bloom-type-key li, .bloom-key li") ?? [])].flatMap((li) => {
+      const icon = li.querySelector("svg");
+      // The words without the type's code (the icon is the mark; the code is on it in the graph).
+      const words = [...(li.querySelector("button") ?? li).childNodes]
+        .filter((c) => !(c instanceof Element && (c.matches("svg") || c.classList.contains("bloom-key-mark"))))
+        .map((c) => c.textContent ?? "").join(" ").replace(/\s+/g, " ").trim();
+      return icon ? [{ icon, text: words }] : [];
+    });
+    const shownNow = list.length - context.size;
+    const built = catalog.bundle.generatedAt ? ` · catalog of ${new Date(catalog.bundle.generatedAt).toLocaleString()}` : "";
+    const opts = {
+      title: `${model.name} graph${seededRef.current ? ": query results" : startName ? `, from ${startName}` : ""}`,
+      subtitle: `${shownNow.toLocaleString()} object${shownNow === 1 ? "" : "s"} shown${clustered ? ` (${clustered.toLocaleString()} in groups)` : ""}${built}`,
+      key,
+      whole: box && stage.current ? { box, stage: stage.current } : undefined,
+    };
+    const name = `delvecat-${model.name.toLowerCase().replace(/\s+/g, "-")}-graph`;
+    if (format === "svg") downloadSvg(svg.current, name, opts);
+    else downloadPng(svg.current, name, opts).catch((e) => setNote(String(e)));
+  };
+
   // Pins, downloads and the stages shown: in the toolbar, or folded with the filters on phones.
   const toolsAndStages = (
     <>
-        <button type="button" className="btn btn-small" onClick={() => { for (const n of nodes.current.values()) { n.fx = undefined; n.fy = undefined; } sim.current?.alpha(0.5).restart(); }}>Release pins</button>
+        <button type="button" className="btn btn-small" onClick={() => { for (const n of nodes.current.values()) { n.fx = undefined; n.fy = undefined; } setPins({}); sim.current?.alpha(0.5).restart(); }}>Release pins</button>
         <span className="bloom-legend" role="group" aria-label="Show stages">
           {counts.map(([s, n, shown]) => (
             <label key={s} className="bloom-legend-item">
               <input type="checkbox" checked={!hidden.has(s)} onChange={(e) => setHidden((h) => { const x = new Set(h); if (e.target.checked) x.delete(s); else x.add(s); return x; })} />
-              <svg width="16" height="16" viewBox="-9 -9 18 18" aria-hidden="true"><Shape def={stageDef(s)} r={7} /></svg>
+              {stageDef(s)?.shape && <svg width="16" height="16" viewBox="-9 -9 18 18" aria-hidden="true"><Shape def={stageDef(s)} r={7} /></svg>}
               {stageDef(s)?.label} <span className="muted">{n === shown ? n.toLocaleString() : `${shown.toLocaleString()} of ${n.toLocaleString()}`}</span>
             </label>
           ))}
@@ -778,7 +877,13 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         <button type="button" className="btn btn-small" onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
         <button type="button" className="btn btn-small" onClick={() => zoom(0.8)} aria-label="Zoom out">−</button>
         <label className="fb-field bloom-sel bloom-layout"><span className="fb-label">Layout</span>
-          <select value={layout} onChange={(e) => setLayout(e.target.value as typeof layout)}>
+          <select value={layout} onChange={(e) => {
+            // A new layout lays everything out again: pins go, so ask first when there are some.
+            const pinned = Object.keys(pins).length;
+            if (pinned && !window.confirm(`A new layout releases the ${pinned.toLocaleString()} object${pinned === 1 ? "" : "s"} you pinned. Change the layout?`)) return;
+            setPins({});
+            setLayout(e.target.value as typeof layout);
+          }}>
             <option value="areas">Areas</option>
             <option value="force">Force</option>
             <option value="flow">Data flow</option>
@@ -789,8 +894,18 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
             <input type="checkbox" checked={flowArrows} onChange={(e) => setFlowArrows(e.target.checked)} /> Arrows the way data flows
           </label>
         )}
-        <button type="button" className="btn btn-small" onClick={() => svg.current && downloadSvg(svg.current, `delvecat-${model.name.toLowerCase().replace(/\s+/g, "-")}-graph`)} aria-label="Download the graph as SVG">SVG</button>
-        <button type="button" className="btn btn-small" onClick={() => { if (svg.current) downloadPng(svg.current, `delvecat-${model.name.toLowerCase().replace(/\s+/g, "-")}-graph`).catch((e) => setNote(String(e))); }} aria-label="Download the graph as PNG">PNG</button>
+        <button type="button" className="btn btn-small" title="Copy a link that opens this graph as it is: what was expanded, pins, layout and filters"
+          onClick={() => { const url = window.location.href; navigator.clipboard?.writeText(url).then(() => setNote("Link copied: it opens this graph as it is now."), () => window.prompt("Link to this graph", url)); }}>Copy link</button>
+        <details className="bloom-download">
+          <summary className="btn btn-small">Download</summary>
+          <div className="bloom-download-menu" role="group" aria-label="Download the graph, with its title and key">
+            {(["png", "svg"] as const).flatMap((f) => ([false, true] as const).map((whole) => (
+              <button key={`${f}${whole}`} type="button" className="link-btn" onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement).open = false; download(f, whole); }}>
+                {f.toUpperCase()}: {whole ? "the whole graph" : "what is in view"}
+              </button>
+            )))}
+          </div>
+        </details>
         {!narrow && !drawer && toolsAndStages}
     </div>
   );
@@ -810,7 +925,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
             {typeCounts.map(([t, n]) => (
               <label key={t}><input type="checkbox" checked={!hiddenTypes.has(t)}
                 onChange={(e) => setHiddenTypes((h) => { const x = new Set(h); if (e.target.checked) x.delete(t); else x.add(t); return x; })} />
-                {" "}{model.typeMarks && <span className="bloom-key-mark">{typeCode(t, typeLabel(t as Entity["type"]))}</span>} {typeLabel(t as Entity["type"])} <span className="muted">{n.toLocaleString()}</span></label>
+                {" "}<span className="bloom-key-mark">{typeCode(t, typeLabel(t as Entity["type"]))}</span> {typeLabel(t as Entity["type"])} <span className="muted">{n.toLocaleString()}</span></label>
             ))}
             {!typeCounts.length && <span className="muted small">Nothing yet</span>}
           </div>
@@ -864,12 +979,31 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       </div>
       </details>
       <div className="bloom-body">
-        <div className={`bloom-canvas${drawer && !narrow ? " floating" : ""}`}>
+        <div ref={canvasRef} className={`bloom-canvas${drawer && !narrow ? " floating" : ""}`}>
         {/* Over the graph, not above it: the graph does not jump when it shows. */}
         {note && (
           <p className="notice small bloom-note" role="status">{note}
             <button type="button" className="link-btn" onClick={() => setNote(null)} aria-label="Dismiss">×</button>
           </p>
+        )}
+        {/* A path found: its objects in order, in a strip over the foot of the graph (select one to see it). */}
+        {path && (
+          <ol className="bloom-path-strip small" aria-label="Path">
+            {[...path.ids].map((id, i) => {
+              const n = nodes.current.get(id);
+              const t = n?.entity?.type;
+              return (
+                <li key={id}>
+                  {i > 0 && <span aria-hidden="true" className="muted">→</span>}
+                  <button type="button" className={`bloom-path-step${selShown === id ? " on" : ""}`} onClick={() => setSelected(id)}>
+                    {t && <svg className="type-mark" width="14" height="14" viewBox="-8 -8 16 16" aria-hidden="true"><Shape type={t} r={6} /></svg>}
+                    {short(path.names[i] ?? id, 24)}
+                  </button>
+                </li>
+              );
+            })}
+            <li><button type="button" className="link-btn" onClick={() => setPath(null)} aria-label="Clear the path">×</button></li>
+          </ol>
         )}
         {/* Wide screens: the toolbar floats over the top of the graph, as Neo4j Browser does. */}
         {drawer && !narrow && <div className="bloom-float">{toolbar}</div>}
@@ -934,11 +1068,10 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                   onFocus={() => setHover(n.id)} onBlur={() => setHover(undefined)} onKeyDown={(e) => onKey(e, n)}>
                   <title>{`${name}${n.entity && model.weightText(n.entity) ? ` · ${model.weightText(n.entity)}` : ""}${ring ? ` · ${stackOfNode(n)!.name}` : ""}${badge ? `. ${badge.title}` : ""}${context.has(n.id) ? ". Hidden by a filter: shown greyed to keep its links" : ""}`}</title>
                   {ring && <circle className="bloom-stack-ring" r={r + 8} strokeDasharray={ring} />}
-                  {group && <circle className="bloom-machine-ring" r={r + 4.5} style={{ stroke: stageDef(n.stage)?.color }} />}
-                  <Shape def={stageDef(n.stage)} r={r} bundle={!!n.bundle || !!n.cluster}
-                    fill={model.typeMarks ? typeShade(n.entity?.type ?? n.bundle?.type ?? n.cluster?.type, stageDef(n.stage)?.color) : undefined} />
+                  {group && <circle className="bloom-machine-ring mark-ring" r={r + 4.5} style={markStyle(n.entity!.type) as React.CSSProperties} />}
+                  <Shape def={stageDef(n.stage)} type={n.entity?.type ?? n.bundle?.type ?? n.cluster?.type} r={r} bundle={!!n.bundle || !!n.cluster} />
                   {n.cluster && <text className="bloom-bundle-count" textAnchor="middle" dy="4">{n.cluster.members.length > 99 ? "99+" : n.cluster.members.length}</text>}
-                  {model.typeMarks && n.entity && <text className="bloom-type-mark" textAnchor="middle" dy="3.5">{group ? "M" : typeCode(n.entity.type, typeName(n.entity))}</text>}
+                  {n.entity && <text className="bloom-type-mark mark-ink" style={markStyle(n.entity.type) as React.CSSProperties} textAnchor="middle" dy="3.5">{group ? "M" : typeCode(n.entity.type, typeName(n.entity))}</text>}
                   {badge && <g className="bloom-badge" transform={`translate(${-r * 0.85},${-r * 0.85})`}><circle r={6} /><text textAnchor="middle" dy="3.5">{badge.text}</text></g>}
                   {n.bundle && <text className="bloom-bundle-count" textAnchor="middle" dy="4">{members(n) > 99 ? "99+" : members(n)}</text>}
                   {!n.bundle && !n.cluster && !n.expanded && <circle className="bloom-unexpanded" cx={r * 0.8} cy={-r * 0.8} r={3} />}
@@ -948,7 +1081,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
             })}
           </g>
         </svg>
-        {model.typeMarks && typeKey.length > 0 && (
+        {typeKey.length > 0 && (
           <ul className="bloom-type-key small" aria-label="Types shown (select one to hide or show it)">
             {typeKey.map(([t, n, st]) => {
               const off = hiddenTypes.has(t);
@@ -958,7 +1091,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                     onClick={() => setHiddenTypes((h) => { const x = new Set(h); if (x.has(t)) x.delete(t); else x.add(t); return x; })}
                     title={`${off ? "Show" : "Hide"} ${pluralTypeLabel(t as Entity["type"]).toLowerCase()}`}>
                     <svg width="18" height="18" viewBox="-9 -9 18 18" aria-hidden="true">
-                      <Shape def={stageDef(st)} r={7} fill={typeShade(t, stageDef(st)?.color)} />
+                      <Shape def={stageDef(st)} type={t} r={7} />
                     </svg>
                     <span className="bloom-key-mark">{typeCode(t, typeLabel(t as Entity["type"]))}</span>
                     {typeLabel(t as Entity["type"])} <span className="muted">{n.toLocaleString()}</span>
@@ -998,8 +1131,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                 <button type="button" className="btn btn-small btn-primary" onClick={() => expandShown(sel.id)} disabled={!sel.bundle && (membersOf.get(sel.id) ?? [sel]).every((m) => m.expanded)}>
                   {sel.bundle ? `Open ${Math.min(OPEN_AT_ONCE, sel.bundle.members.length)}` : sel.expanded ? "Expanded" : "Expand"}
                 </button>
-                {sel.expanded && <button type="button" className="btn btn-small" onClick={() => fold(sel.id)}>Fold</button>}
-                <button type="button" className="btn btn-small" onClick={() => hide(sel.id)}>Hide</button>
+                {sel.expanded && <button type="button" className="btn btn-small" onClick={() => foldShown(sel.id)}>Fold</button>}
+                <button type="button" className="btn btn-small" onClick={() => hideShown(sel.id)}>Hide</button>
                 {sel.entity && <button type="button" className="btn btn-small" onClick={() => { setStart(sel.id); begin(sel.entity!); }}>Start here</button>}
               </div>
               {sel.entity && <p className="small"><Link to={model.pageOf?.(sel.entity) ?? entityPath(sel.entity.id)}>Open its page</Link></p>}
@@ -1034,7 +1167,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
               )}
               {sel.entity && model.noteOf?.(catalog, sel.entity) && <p className="small notice">{model.noteOf(catalog, sel.entity)}</p>}
               {sel.entity && <Neighbours model={model} catalog={catalog} id={sel.entity.id}
-                onExpand={nodes.current.has(sel.entity.id) ? (kind, out) => expand(sel.entity!.id, (nb) => nb.link.kind === kind && (nb.link.source === sel.entity!.id) === out) : undefined} />}
+                onExpand={nodes.current.has(sel.entity.id) ? (kind, out) => { record(["k", sel.entity!.id, kind, out]); expand(sel.entity!.id, (nb) => nb.link.kind === kind && (nb.link.source === sel.entity!.id) === out); } : undefined} />}
               {sel.entity && <NodeProperties key={sel.entity.id} catalog={catalog} entity={sel.entity} />}
               {sel.bundle && <p className="small muted">The largest first: {sel.bundle.members.slice(0, 5).map((m) => m.displayName ?? m.name).join(", ")}{sel.bundle.members.length > 5 ? "…" : ""}</p>}
             </>
@@ -1096,15 +1229,4 @@ function flowDepth(list: Node[], links: Edge[], start: string | undefined, model
     }
   }
   return depth;
-}
-
-/** A type's own shade of its area's colour (Bloom styles each label): the area stays
- * recognisable, the types in it apart. Fixed per type, whatever else is shown. */
-const SHADES: [number, string][] = [[100, "#000"], [72, "#000"], [70, "#fff"], [54, "#000"], [52, "#fff"], [86, "#000"], [84, "#fff"]];
-function typeShade(type: string | undefined, color: string | undefined): string | undefined {
-  if (!type || !color) return color;
-  const group = TYPE_GROUPS.find(([g]) => g === typeGroup(type))?.[1] ?? [];
-  const i = Math.max(0, group.indexOf(type)) % SHADES.length;
-  const [p, mix] = SHADES[i];
-  return p === 100 ? color : `color-mix(in srgb, ${color} ${p}%, ${mix})`;
 }

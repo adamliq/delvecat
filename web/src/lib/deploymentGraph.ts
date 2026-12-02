@@ -112,11 +112,11 @@ export function deploymentModel(catalog: Catalog): GraphModel {
   return {
     name: "Deployment",
     stages: [
-      { id: "server", label: "Deployment servers", x: 0.08, shape: "diamond", color: "var(--viz-b, #6250d6)" },
-      { id: "class", label: "Server classes", x: 0.3, shape: "square", color: "var(--viz-slot-3, #1baf7a)" },
-      { id: "app", label: "Apps", x: 0.52, shape: "circle", color: "var(--viz-slot-1, #2a78d6)" },
-      { id: "client", label: "Clients", x: 0.74, shape: "triangle", color: "var(--viz-slot-2, #eb6834)" },
-      { id: "content", label: "Inputs and outputs", x: 0.93, shape: "hexagon", color: "var(--viz-neutral, #9aa1ab)" },
+      { id: "server", label: "Deployment servers", x: 0.08 },
+      { id: "class", label: "Server classes", x: 0.3 },
+      { id: "app", label: "Apps", x: 0.52 },
+      { id: "client", label: "Clients", x: 0.74 },
+      { id: "content", label: "Inputs and outputs", x: 0.93 },
     ],
     sizedStage: "app",
     sizeText: "apps: how many clients get them (log scale, full size at 1,000)",

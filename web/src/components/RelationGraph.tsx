@@ -5,6 +5,7 @@ import { typeLabel } from "../lib/labels";
 import { badges } from "../lib/overlays";
 import type { RelationGroup } from "../lib/relations";
 import { entityPath } from "../lib/routes";
+import { Shape } from "./bloom/parts";
 
 const NODE_W = 210;
 const NODE_H = 46;
@@ -71,7 +72,11 @@ export function RelationGraph({ catalog, entity, groups, onShowList }: {
     const inner = (
       <>
         <span className="lineage-node-head">
-          <span className="lineage-node-type">{typeLabel(e.type)}</span>
+          <span className="lineage-node-type">
+            {/* The type's mark, as in the graphs (lib/marks.ts). */}
+            <svg className="type-mark" width="14" height="14" viewBox="-8 -8 16 16" aria-hidden="true"><Shape type={e.type} r={6} /></svg>
+            {typeLabel(e.type)}
+          </span>
           {marks.length > 0 && (
             <span className="node-badges" aria-hidden>{marks.map((m) => <span key={m.kind} className={`node-badge node-badge-${m.kind}`}>{m.text}</span>)}</span>
           )}

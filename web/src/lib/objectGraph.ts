@@ -9,33 +9,15 @@
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import type { GraphLink, GraphModel, Neighbour, StageDef } from "./graphModel";
-import { typeGroup } from "./labels";
+import { AREAS, areaOfType } from "./marks";
 import { deploymentLinks, isServer, SERVER, server, serverInstances } from "./deploymentGraph";
 import { searchPath } from "./routes";
 
-/** Areas, in the order they are laid out; colours are the categorical slots in fixed order. */
-const STAGES: StageDef[] = [
-  { id: "access", label: "Platform and access", x: 0.06, shape: "diamond", color: "var(--viz-slot-7, #6250d6)" },
-  { id: "inputs", label: "Inputs and forwarding", x: 0.2, shape: "square", color: "var(--viz-slot-3, #1baf7a)" },
-  { id: "data", label: "Data", x: 0.36, shape: "circle", color: "var(--viz-slot-1, #2a78d6)" },
-  { id: "knowledge", label: "Knowledge objects", x: 0.5, shape: "hexagon", color: "var(--viz-slot-4, #eda100)" },
-  { id: "use", label: "Searches and dashboards", x: 0.64, shape: "triangle", color: "var(--viz-slot-2, #eb6834)" },
-  { id: "security", label: "Security", x: 0.8, shape: "diamond", color: "var(--viz-slot-5, #e87ba4)" },
-  { id: "other", label: "Other", x: 0.94, shape: "square", color: "var(--viz-neutral, #9aa1ab)" },
-];
+/** Areas, in the order they are laid out (lib/marks.ts: each with its shape and colour). */
+const XS: Record<string, number> = { access: 0.06, inputs: 0.2, data: 0.36, knowledge: 0.5, use: 0.64, security: 0.8, other: 0.94 };
+const STAGES: StageDef[] = AREAS.map((a) => ({ id: a.id, label: a.label, x: XS[a.id], shape: a.shape, color: a.css }));
 
-const AREA_STAGE: Record<string, string> = {
-  "Platform and access": "access",
-  "Inputs and forwarding": "inputs",
-  Data: "data",
-  "Knowledge objects": "knowledge",
-  "Searches, alerts and dashboards": "use",
-  "Enterprise Security": "security",
-  SOAR: "security",
-  "UEBA and Exposure Analytics": "security",
-};
-
-export const objectStage = (e: Entity): string => (isServer(e) ? "inputs" : AREA_STAGE[typeGroup(e.type)] ?? "other");
+export const objectStage = (e: Entity): string => (isServer(e) ? "inputs" : areaOfType(e.type));
 
 const DEPLOYMENT = new Set(["serverClass", "deploymentApp", "deploymentClient"]);
 
@@ -163,7 +145,6 @@ export function objectModel(catalog: Catalog): GraphModel {
     height: 760,
     captionOf: (e) => (e.type === "adhocSearch" ? e.name.replace(/\s+/g, " ").trim() : undefined),
     arrowText: "data links (reads, uses, writes, feeds) point the way the data goes; the others from the object that holds or grants",
-    typeMarks: true,
     sizeText: "how many objects it links to (log scale, full size at 200)",
     sizeRef: 200,
     sameMachine: (c, id) => [

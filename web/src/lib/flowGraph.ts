@@ -130,10 +130,10 @@ export function startable(catalog: Catalog, q: string, limit = 10): Entity[] {
 export const FLOW_MODEL: GraphModel = {
   name: "Data flow",
   stages: [
-    { id: "collect", label: "Collected", x: 0.15, shape: "square", color: "var(--viz-slot-3, #1baf7a)" },
-    { id: "route", label: "Routed", x: 0.38, shape: "diamond", color: "var(--viz-b, #6250d6)" },
-    { id: "store", label: "Stored", x: 0.58, shape: "circle", color: "var(--viz-slot-1, #2a78d6)" },
-    { id: "use", label: "Used", x: 0.85, shape: "hexagon", color: "var(--viz-slot-2, #eb6834)" },
+    { id: "collect", label: "Collected", x: 0.15 },
+    { id: "route", label: "Routed", x: 0.38 },
+    { id: "store", label: "Stored", x: 0.58 },
+    { id: "use", label: "Used", x: 0.85 },
   ],
   sizedStage: "store",
   sizeText: "stores (indexes, sourcetypes): events a day (log scale, full size at 100 million)",

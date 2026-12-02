@@ -1,6 +1,7 @@
 /** The bloom graph's pieces that need no state of the graph: node shapes and sizes, and the
  * side panel's facts and neighbour counts. */
 import { groupRadius } from "./limits";
+import { markOf, markStyle, type MarkShape } from "../../lib/marks";
 import { useMemo, type ReactNode } from "react";
 import type { SimulationNodeDatum } from "d3-force";
 import type { Entity } from "../../generated/catalog";
@@ -43,16 +44,19 @@ export function jitter(id: string, axis: number): number {
   return ((h >>> 0) % 10007) / 10007 - 0.5;
 }
 
-/** The node's mark: a shape for each stage, so stages read without colour too. */
-export function Shape({ def, r, bundle, fill }: { def?: StageDef; r: number; bundle?: boolean; fill?: string }) {
-  const cls = `bloom-shape${bundle ? " bloom-bundle" : ""}`;
-  const style = { fill: fill ?? def?.color };
-  const shape = def?.shape ?? "circle";
-  if (shape === "square") return <rect className={cls} style={style} x={-r} y={-r} width={2 * r} height={2 * r} rx={3} />;
-  if (shape === "diamond") return <rect className={cls} style={style} x={-r * 0.8} y={-r * 0.8} width={r * 1.6} height={r * 1.6} transform="rotate(45)" />;
-  if (shape === "hexagon" || shape === "triangle") {
-    const k = shape === "hexagon" ? 6 : 3;
-    const pts = Array.from({ length: k }, (_, i) => { const a = (2 * Math.PI * i) / k - (k === 3 ? Math.PI / 2 : 0); return `${r * 1.1 * Math.cos(a)},${r * 1.1 * Math.sin(a)}`; }).join(" ");
+/** The node's mark: a shape for each area, so areas read without colour too. With a type,
+ * the type's own mark (lib/marks.ts: the same in every graph, its contrast checked);
+ * otherwise the stage's shape and colour. */
+export function Shape({ def, shape, r, bundle, fill, type }: { def?: StageDef; shape?: MarkShape; r: number; bundle?: boolean; fill?: string; type?: string }) {
+  const cls = `bloom-shape${type ? " mark" : ""}${bundle ? " bloom-bundle" : ""}`;
+  const style = (type ? markStyle(type) : { fill: fill ?? def?.color }) as React.CSSProperties;
+  const s = shape ?? (type ? markOf(type).shape : def?.shape) ?? "circle";
+  if (s === "square") return <rect className={cls} style={style} x={-r} y={-r} width={2 * r} height={2 * r} rx={3} />;
+  if (s === "diamond") return <rect className={cls} style={style} x={-r * 0.8} y={-r * 0.8} width={r * 1.6} height={r * 1.6} transform="rotate(45)" />;
+  if (s !== "circle") {
+    const k = s === "hexagon" ? 6 : s === "pentagon" ? 5 : 3;
+    const turn = s === "triangleDown" ? Math.PI / 2 : s === "hexagon" ? 0 : -Math.PI / 2;
+    const pts = Array.from({ length: k }, (_, i) => { const a = (2 * Math.PI * i) / k + turn; return `${(r * 1.1 * Math.cos(a)).toFixed(2)},${(r * 1.1 * Math.sin(a)).toFixed(2)}`; }).join(" ");
     return <polygon className={cls} style={style} points={pts} />;
   }
   return <circle className={cls} style={style} r={r} />;
