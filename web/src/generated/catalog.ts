@@ -391,6 +391,10 @@ export interface Entity {
      */
     dataModelDatasets?: string[];
     /**
+     * Data models the search reads with summariesonly=true (tstats, or | datamodel ... summariesonly): it finds only what the data model's acceleration summary holds.
+     */
+    summariesOnly?: string[];
+    /**
      * Indexes the search names that are not here, on an instance with a transparent federated provider: they may be on the remote deployment. Noted, not counted as broken references.
      */
     maybeFederated?: string[];

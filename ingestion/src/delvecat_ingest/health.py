@@ -60,6 +60,12 @@ RETENTION_SIZE_RATIO = 0.9  # an index this full freezes data by size, not by ag
 ALERT_NOISY_PER_DAY = 24  # an alert firing more than hourly on average is hard to act on
 SPLUNKBASE_STALE_DAYS = 3  # the Splunkbase catalogue refreshes daily: older means it stopped
 SUMMARY_SOURCETYPES = ("stash", "stash_new", "stash_hec")  # summary data: delay by design
+INACTIVE_USER_DAYS = 90  # a user with high-risk capabilities not seen for this long
+FUTURE_CRITICAL_SECS = 86400  # events stamped this far ahead: a wrong time zone or clock
+SUMMARY_BEHIND_HOURS = 6  # an acceleration summary whose newest data is this old
+SUMMARY_COMPLETE_WARNING = 95  # ... or that covers less than this percent of its range
+LOOKUP_LARGE_MB = 25  # Splunk's default max_memtable_bytes: larger files are indexed on disk
+LICENSE_WARNING_RATIO = 0.9  # of the licence quota used today
 
 HISTORY_POINTS = 60  # builds kept in the health trend
 
@@ -88,6 +94,12 @@ def thresholds() -> dict[str, float]:
         "retentionSizeRatio": RETENTION_SIZE_RATIO,
         "alertNoisyPerDay": ALERT_NOISY_PER_DAY,
         "splunkbaseStaleDays": SPLUNKBASE_STALE_DAYS,
+        "inactiveUserDays": INACTIVE_USER_DAYS,
+        "futureCriticalSecs": FUTURE_CRITICAL_SECS,
+        "summaryBehindHours": SUMMARY_BEHIND_HOURS,
+        "summaryCompleteWarning": SUMMARY_COMPLETE_WARNING,
+        "lookupLargeMB": LOOKUP_LARGE_MB,
+        "licenseWarningRatio": LICENSE_WARNING_RATIO,
     }
 
 
@@ -728,12 +740,55 @@ def _routing_checks(
         )
 
 
-def _summary_checks(e: dict[str, Any], as_of: datetime, checks: list[dict[str, str]]) -> None:
-    """An acceleration summary whose last build failed, or that no search has used for a
-    while (it still costs disk and the CPU to keep it built)."""
+def _summary_checks(
+    e: dict[str, Any],
+    as_of: datetime,
+    checks: list[dict[str, str]],
+    newest_data: datetime | None = None,
+) -> None:
+    """An acceleration summary whose last build failed, that is suspended or behind its
+    data, or that no search has used for a while (it still costs disk and the CPU to keep
+    it built). ``newest_data``: the newest events in what its data model reads."""
     p = e.get("properties") or {}
     if p.get("lastError"):
         _check(checks, "summaryError", "warning", f"Last build failed: {p['lastError']}")
+    latest = _parse(p.get("latest"))
+    done = p.get("completePercent")
+    # A summary stops moving when no new events come: it is behind only if newer events are.
+    behind = (
+        (newest_data - latest).total_seconds() / 3600
+        if latest is not None and newest_data is not None
+        else None
+    )
+    if p.get("suspended"):
+        _check(
+            checks,
+            "summaryBehind",
+            "warning",
+            "Suspended: Splunk stopped building it, so searches of newer data read raw events "
+            "(and summariesonly searches miss it)",
+        )
+    elif behind is not None and behind > SUMMARY_BEHIND_HOURS:
+        _check(
+            checks,
+            "summaryBehind",
+            "warning",
+            f"Its newest data is {_fmt_age(behind)} older than the newest events it "
+            "summarises: searches of the time since read raw events (slower), and "
+            "summariesonly searches miss it",
+        )
+    elif (
+        isinstance(done, (int, float))
+        and done < SUMMARY_COMPLETE_WARNING
+        and not p.get("inProgress")
+    ):
+        _check(
+            checks,
+            "summaryBehind",
+            "warning",
+            f"Only {done:g}% built and not building now: part of its time range is "
+            "searched from raw events, or missed by summariesonly searches",
+        )
     size = f" ({p['sizeMB']:,} MB)" if p.get("sizeMB") else ""
     last = _age_hours(as_of, p.get("lastAccess"))
     built = _age_hours(as_of, p.get("lastBuilt"))
@@ -1176,13 +1231,257 @@ def _db_checks(
         )
 
 
+# --- detections, data and platform -----------------------------------------------------
+
+_LABEL = {
+    "dataModel": "data model",
+    "savedSearch": "saved search",
+    "kvCollection": "KV store collection",
+    "eventtype": "event type",
+}
+
+
+def _label(ref: str) -> str:
+    """``dataModel:Endpoint`` as "data model Endpoint"."""
+    t, _, name = ref.partition(":")
+    return f"{_LABEL.get(t, t)} {name}"
+
+
+def _blind_checks(
+    e: dict[str, Any],
+    empty: set[str],
+    reads: list[str],
+    models: dict[tuple[Any, str], bool],
+    by_id: dict[str, dict[str, Any]],
+    checks: list[dict[str, str]],
+) -> None:
+    """A scheduled search or detection that cannot see what it searches: objects it names
+    that are not here, sourcetypes with no data, indexes with no events; and data models
+    it reads with summariesonly=true that are not accelerated (it finds nothing)."""
+    lin = e.get("lineage") or {}
+    detection = e["type"] == "correlationSearch"
+    status = "critical" if detection else "warning"
+    what = "detection" if detection else "scheduled search"
+    gaps = [f"{_label(r)} is not found" for r in lin.get("unresolved") or []]
+    gaps += [f"sourcetype {st} has no data" for st in lin.get("noData") or []]
+    gaps += [f"index {by_id[i]['name']} is empty" for i in sorted(reads) if i in empty]
+    if gaps:
+        _check(
+            checks,
+            "blindSearch",
+            status,
+            f"This {what} cannot see all it searches: "
+            + "; ".join(gaps)
+            + (" — it can stay quiet when it should fire" if detection else ""),
+        )
+    off = [m for m in lin.get("summariesOnly") or [] if models.get((e.get("instance"), m)) is False]
+    if off:
+        _check(
+            checks,
+            "summariesOnlyUnaccelerated",
+            status,
+            "Searches only accelerated summaries (summariesonly=true) of "
+            + ", ".join(off)
+            + (", which is" if len(off) == 1 else ", which are")
+            + " not accelerated: it finds nothing",
+        )
+
+
+def _python2_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """A script that asks for Python 2 (python.version = python2), end of life and being
+    removed from Splunk."""
+    p = e.get("properties") or {}
+    v = str(p.get("pythonVersion") or p.get("pythonRequired") or "").strip().lower()
+    if v in ("python2", "2", "2.7") or v.startswith("python2."):
+        setting = "python.version" if p.get("pythonVersion") else "python.required"
+        _check(
+            checks,
+            "python2",
+            "warning",
+            f"Asks for Python 2 ({setting} = {v}): it is end of life and being removed from "
+            "Splunk; "
+            "move the script to Python 3",
+        )
+
+
+def _index_unwritten_checks(
+    e: dict[str, Any],
+    obs: dict[str, Any],
+    feeders: list[dict[str, Any]],
+    readers: list[dict[str, Any]],
+    checks: list[dict[str, str]],
+) -> None:
+    """An index with no events that inputs send to, or scheduled searches read."""
+    if obs.get("totalEventCount") != 0 or not (feeders or readers):
+        return
+
+    def names(es: list[dict[str, Any]]) -> str:
+        shown = ", ".join(sorted(x["name"] for x in es)[:3])
+        return shown + (f" and {len(es) - 3} more" if len(es) > 3 else "")
+
+    parts = []
+    if feeders:
+        one = len(feeders) == 1
+        parts.append(
+            f"{len(feeders)} input{'' if one else 's'} send{'s' if one else ''} to it "
+            f"({names(feeders)}): {'it' if one else 'they'} may fail, or send elsewhere"
+        )
+    if readers:
+        one = len(readers) == 1
+        parts.append(
+            f"{len(readers)} scheduled search{'' if one else 'es'} read{'s' if one else ''} "
+            f"it ({names(readers)}) and find{'s' if one else ''} nothing"
+        )
+    _check(checks, "indexUnwritten", "warning", "Empty, yet " + "; ".join(parts))
+
+
+def _inactive_user_checks(
+    e: dict[str, Any],
+    as_of: datetime,
+    risky_roles: dict[tuple[Any, str], list[str]],
+    searches_counted: bool,
+    checks: list[dict[str, str]],
+) -> None:
+    """A user who has not searched for a long time (or in the whole usage window) and holds
+    a role with high-risk capabilities: an account that is not needed is a risk if it is
+    taken over."""
+    usage = e.get("usage") or {}
+    p = e.get("properties") or {}
+    if p.get("locked") or not (usage or searches_counted):
+        return
+    age = _age_hours(as_of, usage.get("lastUsed"))
+    if usage.get("unused") or (searches_counted and not usage.get("searches")):
+        idle = "Has not searched in the usage window"
+    elif age is not None and age > INACTIVE_USER_DAYS * 24:
+        idle = f"Last searched {_fmt_age(age)} ago"
+    else:
+        return
+    risky = sorted(
+        {c for r in p.get("roles") or [] for c in risky_roles.get((e.get("instance"), r), [])}
+    )
+    if not risky:
+        return
+    roles = [r for r in p.get("roles") or [] if risky_roles.get((e.get("instance"), r))]
+    shown = ", ".join(risky[:4]) + (f" and {len(risky) - 4} more" if len(risky) > 4 else "")
+    _check(
+        checks,
+        "inactivePrivileged",
+        "warning",
+        f"{idle}, yet holds high-risk capabilities through {', '.join(roles)} ({shown}): "
+        "remove the role or the account if it is not needed",
+    )
+
+
+def _future_checks(e: dict[str, Any], obs: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """Events stamped later than now: a wrong time zone or clock on the source. Searches of
+    the last minutes or hours do not look there, so alerts miss them until that time comes."""
+    ahead, n = obs.get("futureSecs"), obs.get("futureEvents")
+    if not ahead or not n:
+        return
+    _check(
+        checks,
+        "futureEvents",
+        "critical" if ahead >= FUTURE_CRITICAL_SECS else "warning",
+        f"{n:,} event{'s' if n != 1 else ''} stamped up to {_dur(ahead)} in the future: "
+        "searches of recent time miss them (wrong time zone or clock?)",
+    )
+
+
+def _platform_checks(
+    e: dict[str, Any], obs: dict[str, Any], kv_collections: int, checks: list[dict[str, str]]
+) -> None:
+    """The instance itself: splunkd's health report, the licence and the KV store."""
+    features = obs.get("splunkdFeatures") or {}
+    red = sorted(f for f, c in features.items() if c == "red")
+    yellow = sorted(f for f, c in features.items() if c == "yellow")
+    if red or yellow:
+        _check(
+            checks,
+            "splunkdHealth",
+            "critical" if red else "warning",
+            "splunkd's health report: "
+            + "; ".join(
+                [f"red: {', '.join(red)}"] * bool(red)
+                + [f"yellow: {', '.join(yellow)}"] * bool(yellow)
+            ),
+        )
+    messages = obs.get("licenseMessages") or {}
+    used, quota = obs.get("licenseUsedMB"), obs.get("licenseQuotaMB")
+    lic = []
+    if messages:
+        lic.append(
+            "licence messages: "
+            + ", ".join(
+                f"{n} {k.split(' ', 1)[1].replace('_', ' ')} "
+                f"{'error' if k.startswith('ERROR') else 'warning'}{'s' if n != 1 else ''}"
+                for k, n in sorted(messages.items())
+            )
+        )
+    if used and quota and used >= LICENSE_WARNING_RATIO * quota:
+        lic.append(f"{used:,.0f} MB of the {quota:,.0f} MB daily quota used today")
+    if lic:
+        error = any(k.startswith("ERROR") for k in messages) or bool(
+            used and quota and used > quota
+        )
+        text = "; ".join(lic)
+        _check(checks, "license", "critical" if error else "warning", text[0].upper() + text[1:])
+    kv = obs.get("kvStoreStatus")
+    if kv and kv != "ready":
+        if kv == "disabled":
+            if kv_collections:
+                _check(
+                    checks,
+                    "kvStore",
+                    "warning",
+                    f"The KV store is disabled, yet {kv_collections} KV store "
+                    + ("collection is" if kv_collections == 1 else "collections are")
+                    + " defined: lookups of them fail",
+                )
+        else:
+            _check(
+                checks,
+                "kvStore",
+                "critical",
+                f"The KV store is {kv}, not ready: KV store lookups, and apps that keep their "
+                "state there, fail until it is",
+            )
+
+
+def _lookup_size_checks(
+    e: dict[str, Any], obs: dict[str, Any], automatic: list[str], checks: list[dict[str, str]]
+) -> None:
+    """A lookup file larger than Splunk keeps in memory (max_memtable_bytes, 25 MB by
+    default): Splunk indexes it on disk, it slows every search that uses it, and it is
+    copied to every search peer with the knowledge bundle."""
+    mb = obs.get("sizeMB")
+    if not isinstance(mb, (int, float)) or mb < LOOKUP_LARGE_MB:
+        return
+    auto = (
+        "; automatic lookups apply it to every search of their sourcetypes "
+        f"({', '.join(automatic)})"
+        if automatic
+        else ""
+    )
+    _check(
+        checks,
+        "lookupLarge",
+        "warning",
+        f"{mb:,.1f} MB: larger than Splunk keeps in memory, so it is indexed on disk, slows the "
+        f"searches that use it and enlarges the bundle sent to search peers{auto}",
+    )
+
+
 def evaluate_health(
     entities: list[dict[str, Any]],
     as_of_iso: str | None,
     scheduler_since_iso: str | None = None,
     edges: list[dict[str, Any]] | None = None,
+    available: set[str] | None = None,
 ) -> None:
+    """``available``: the usage parts that ran (as for ``mark_unused``): a user with no
+    searches is idle only where searches were counted."""
     as_of = _parse(as_of_iso) or datetime.now().astimezone()
+    searches_counted = bool(available and {"usageSavedSearches", "usageAdhocSearches"} & available)
     busy = busy_minutes(entities)
     # Ingest delay of the sourcetypes each search reads (directly, or in the indexes it reads).
     by_id = {e["id"]: e for e in entities}
@@ -1213,6 +1512,96 @@ def evaluate_health(
             if isinstance(d, (int, float)) and st["name"] not in SUMMARY_SOURCETYPES:
                 out.append((st["name"], float(d)))
         return out
+
+    # Indexes with no events; what each search reads of them; who feeds and reads them.
+    empty = {
+        e["id"]
+        for e in entities
+        if e["type"] == "index"
+        and not e.get("disabled")
+        and ((e.get("properties") or {}).get("observed") or {}).get("totalEventCount") == 0
+    }
+    index_reads: dict[str, list[str]] = defaultdict(list)
+    feeders: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    readers: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    uses: dict[str, list[str]] = defaultdict(list)  # to -> from, for lookups
+    for x in edges or []:
+        src, dst = by_id.get(x["from"]), by_id.get(x["to"])
+        if not src or not dst or src.get("disabled"):
+            continue
+        if x["type"] == "uses" and dst["type"] == "lookup":
+            uses[dst["id"]].append(src["id"])
+        if dst["type"] != "index":
+            continue
+        if x["type"] == "reads":
+            index_reads[src["id"]].append(dst["id"])
+            if (src.get("properties") or {}).get("isScheduled"):
+                readers[dst["id"]].append(src)
+        elif x["type"] == "feeds" and src["type"] == "input":
+            feeders[dst["id"]].append(src)
+    # Data models: accelerated (its setting, or a summary Splunk keeps for it) or not.
+    summarised = {
+        (e.get("instance"), (e.get("properties") or {}).get("dataModel"))
+        for e in entities
+        if e["type"] == "accelerationSummary"
+    }
+    models = {
+        (e.get("instance"), e["name"]): bool((e.get("properties") or {}).get("accelerated"))
+        or (e.get("instance"), e["name"]) in summarised
+        for e in entities
+        if e["type"] == "dataModel"
+    }
+    # Roles' high-risk capabilities (their own and imported ones).
+    risky_roles = {
+        (e.get("instance"), e["name"]): sorted(
+            {
+                c
+                for c in [*(p.get("capabilities") or []), *(p.get("importedCapabilities") or [])]
+                if risk_of(c)
+            }
+        )
+        for e in entities
+        if e["type"] == "role" and not e.get("disabled")
+        for p in [e.get("properties") or {}]
+    }
+    # ... less what Splunk's own "user" role grants everyone (run_dump, run_sendalert and
+    # the like): an idle account matters when it can do more than an ordinary user.
+    ordinary = {inst: set(caps) for (inst, name), caps in risky_roles.items() if name == "user"}
+    for (inst, name), caps in list(risky_roles.items()):
+        risky_roles[(inst, name)] = [c for c in caps if c not in ordinary.get(inst, set())]
+    kv_collections: dict[Any, int] = defaultdict(int)
+    for e in entities:
+        if e["type"] == "kvCollection":
+            kv_collections[e.get("instance")] += 1
+
+    def automatic_on(file_id: str) -> list[str]:
+        """Sourcetypes an automatic lookup applies this lookup file (or definition) to."""
+        out: set[str] = set()
+        for d in [file_id, *uses.get(file_id, [])]:
+            for a in uses.get(d, []):
+                ae = by_id.get(a)
+                if ae and ae["type"] == "automaticLookup":
+                    st = (ae.get("properties") or {}).get("stanza")
+                    if st:
+                        out.add(str(st))
+        return sorted(out)
+
+    # What each data model reads, for how far its acceleration summary is behind its data.
+    model_reads: dict[str, list[str]] = defaultdict(list)
+    accelerates: dict[str, str] = {}
+    for x in edges or []:
+        if x["type"] == "reads" and x["from"] in by_id and by_id[x["from"]]["type"] == "dataModel":
+            model_reads[x["from"]].append(x["to"])
+        elif x["type"] == "accelerates":
+            accelerates[x["from"]] = x["to"]
+
+    def newest_source(summary_id: str) -> datetime | None:
+        times = []
+        for t in model_reads.get(accelerates.get(summary_id, ""), []):
+            o = ((by_id.get(t) or {}).get("properties") or {}).get("observed") or {}
+            if (ts := _parse(o.get("latestEvent") or o.get("lastSeen"))) is not None:
+                times.append(ts)
+        return max(times) if times else None
 
     scheduler_since = _parse(scheduler_since_iso)
     # Users per instance, for tokens; None where users were not collected.
@@ -1256,8 +1645,13 @@ def evaluate_health(
         usage = e.get("usage") or {}
         if e["type"] in ("index", "sourcetype"):
             _data_checks(e, obs, as_of, checks)
+        if e["type"] == "sourcetype":
+            _future_checks(e, obs, checks)
         if e["type"] == "index":
             _retention_checks(e, obs, as_of, checks)
+            _index_unwritten_checks(
+                e, obs, feeders.get(e["id"], []), readers.get(e["id"], []), checks
+            )
         elif e["type"] in ("savedSearch", "correlationSearch", "scheduledView"):
             props = e.get("properties") or {}
             interval = (
@@ -1267,6 +1661,7 @@ def evaluate_health(
             _alert_checks(e, usage, checks)
             if props.get("isScheduled"):
                 _schedule_checks(e, interval, delays_of(e), busy.get(e.get("instance"), {}), checks)
+                _blind_checks(e, empty, index_reads.get(e["id"], []), models, by_id, checks)
             if props.get("isScheduled") and not usage.get("scheduler") and scheduler_since:
                 rate = runs_per_day(props.get("cronSchedule"))
                 covered_days = max(0.0, (as_of - scheduler_since).total_seconds() / 86400)
@@ -1293,7 +1688,7 @@ def evaluate_health(
         elif e["type"] == "transform" and e.get("instance") in with_indexes:
             _routing_checks(e, index_names, checks)
         elif e["type"] == "accelerationSummary":
-            _summary_checks(e, as_of, checks)
+            _summary_checks(e, as_of, checks, newest_source(e["id"]))
         elif e["type"] == "esSuppression":
             _suppression_checks(e, as_of, checks)
         elif e["type"] == "authToken":
@@ -1316,6 +1711,14 @@ def evaluate_health(
                     for a in failed
                 ]
                 _check(checks, "deployment", "warning", f"Apps not installed: {', '.join(parts)}")
+        elif e["type"] == "instance":
+            _platform_checks(e, obs, kv_collections[e.get("instance")], checks)
+        elif e["type"] == "user":
+            _inactive_user_checks(e, as_of, risky_roles, searches_counted, checks)
+        elif e["type"] == "lookup":
+            _lookup_size_checks(e, obs, automatic_on(e["id"]), checks)
+        if e["type"] in ("searchCommand", "input", "adaptiveResponseAction"):
+            _python2_checks(e, checks)
         if e["type"] in ("authStrategy", "authGroup"):
             _auth_checks(e, role_names if e.get("instance") in with_roles else None, checks)
         if e["type"] == "deploymentApp":

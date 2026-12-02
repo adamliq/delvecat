@@ -33,7 +33,7 @@ def test_modular_input_feeds_its_index_and_hides_its_settings(bundle):
     p = ent["properties"]
     assert p["kind"] == "aws_cloudtrail" and p["modular"] is True
     assert p["modularInputTitle"] == "AWS CloudTrail"
-    assert p["index"] == "main" and p["sourcetype"] == "aws:cloudtrail"
+    assert p["index"] == "aws" and p["sourcetype"] == "aws:cloudtrail"
     # Its own settings by name only: values may be accounts, queues or keys.
     assert p["settingNames"] == [
         "aws_account",
@@ -49,7 +49,7 @@ def test_modular_input_feeds_its_index_and_hides_its_settings(bundle):
     assert p["account"] == "acme-prod"
     assert "acme:addOnAccount:Splunk_TA_aws/acme-prod" in _edges(bundle, eid, "uses")
     # Feeds the index it names (a sourcetype gets an edge once it is in the catalog).
-    assert "acme:index:main" in _edges(bundle, eid, "feeds")
+    assert "acme:index:aws" in _edges(bundle, eid, "feeds")
 
 
 def test_disabled_modular_input_feeds_nothing(bundle):

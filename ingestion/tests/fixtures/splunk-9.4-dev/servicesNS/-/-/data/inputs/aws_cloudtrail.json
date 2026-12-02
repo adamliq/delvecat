@@ -8,7 +8,7 @@
     "sharing": "app"
    },
    "content": {
-    "index": "main",
+    "index": "aws",
     "sourcetype": "aws:cloudtrail",
     "interval": "30",
     "disabled": false,

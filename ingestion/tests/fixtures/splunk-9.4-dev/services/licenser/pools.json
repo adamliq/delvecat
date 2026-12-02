@@ -1,0 +1,30 @@
+{
+ "entry": [
+  {
+   "name": "auto_generated_pool_enterprise",
+   "content": {
+    "effective_quota": 5368709120,
+    "is_unlimited": false,
+    "quota": "MAX",
+    "stack_id": "enterprise",
+    "used_bytes": 5046586573
+   }
+  },
+  {
+   "name": "auto_generated_pool_forwarder",
+   "content": {
+    "effective_quota": 1048576,
+    "is_unlimited": false,
+    "quota": "MAX",
+    "stack_id": "forwarder",
+    "used_bytes": 0
+   }
+  }
+ ],
+ "messages": [],
+ "paging": {
+  "offset": 0,
+  "perPage": 30,
+  "total": 2
+ }
+}

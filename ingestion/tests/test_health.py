@@ -219,7 +219,8 @@ def test_recorded_instance_is_judged_as_of_its_recording(tmp_path):
     assert validate(b) == []
     by = {e["id"]: e for e in b["entities"]}
     blind = by["dev:correlationSearch:DA-ESS-ContentUpdate/ESCU - Suspicious PowerShell Execution"]
-    assert checks(blind) == [("notRunning", "warning")]
+    # Never run, and its data model is not on the stack.
+    assert sorted(checks(blind)) == [("blindSearch", "critical"), ("notRunning", "warning")]
     rare = by["dev:savedSearch:acme_secops/Firewall - Denied Outbound to Rare Ports"]
     assert rare["usage"]["scheduler"]["success"] >= 1 and "health" not in rare
     assert by["dev:macro:acme_web/web_status_buckets"]["usage"]["adhocSearches"] >= 1

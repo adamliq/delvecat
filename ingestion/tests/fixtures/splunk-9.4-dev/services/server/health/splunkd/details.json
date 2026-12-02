@@ -1,0 +1,74 @@
+{
+ "entry": [
+  {
+   "name": "splunkd",
+   "content": {
+    "health": "yellow",
+    "features": {
+     "File Monitor Input": {
+      "health": "yellow",
+      "features": {
+       "Forwarder Ingestion Latency": {
+        "health": "green"
+       },
+       "Ingestion Latency": {
+        "health": "yellow",
+        "messages": {
+         "1": {
+          "message": "Events from tracker.log are delayed for 431 seconds"
+         }
+        }
+       },
+       "Real-time Reader-0": {
+        "health": "green"
+       }
+      }
+     },
+     "HEC Health": {
+      "health": "green",
+      "features": {
+       "HEC health status": {
+        "disabled": true,
+        "health": "green"
+       }
+      }
+     },
+     "Index Processor": {
+      "health": "green",
+      "features": {
+       "Buckets": {
+        "health": "green"
+       },
+       "Disk Space": {
+        "health": "green"
+       },
+       "Index Optimization": {
+        "health": "green"
+       }
+      }
+     },
+     "Search Scheduler": {
+      "health": "green",
+      "features": {
+       "Search Lag": {
+        "health": "green"
+       },
+       "Searches Delayed": {
+        "health": "green"
+       },
+       "Searches Skipped in the last 24 hours": {
+        "health": "green"
+       }
+      }
+     }
+    }
+   }
+  }
+ ],
+ "messages": [],
+ "paging": {
+  "offset": 0,
+  "perPage": 30,
+  "total": 1
+ }
+}

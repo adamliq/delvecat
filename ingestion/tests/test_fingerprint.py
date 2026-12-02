@@ -244,7 +244,7 @@ def test_nothing_kept_out_of_the_catalog_is_hashed():
     assert other["fingerprint"] == here["fingerprint"]
     assert _trail(aws_account="acme-dev")["fingerprint"] != here["fingerprint"]
     # What the catalog does store is compared, and so are which settings it has.
-    assert _trail(index="aws")["fingerprint"] != here["fingerprint"]
+    assert _trail(index="aws_other")["fingerprint"] != here["fingerprint"]
     assert _trail(interval="60")["fingerprint"] != here["fingerprint"]
     assert _trail(s3_bucket="b")["fingerprint"] != here["fingerprint"]
 

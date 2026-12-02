@@ -1,0 +1,366 @@
+"""Detections that cannot see their data, summariesonly searches of unaccelerated data
+models, Python 2 scripts, empty indexes something writes to or reads, idle users with
+high-risk roles, events stamped in the future, splunkd's health report, the licence, the
+KV store, acceleration summaries behind their data and lookup files too large to keep in
+memory."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from delvecat_ingest.connectors.splunk.common import Ctx
+from delvecat_ingest.connectors.splunk.knowledge import lookup_sizes
+from delvecat_ingest.connectors.splunk.server import _features, extract_platform_health
+from delvecat_ingest.health import evaluate_health
+from delvecat_ingest.inapp import build_here
+from delvecat_ingest.model import ExtractResult, entity
+from delvecat_ingest.spl import analyze
+from delvecat_ingest.transport import EndpointForbidden, FixtureTransport
+
+AS_OF = "2026-11-06T12:00:00Z"
+FIXTURE = Path(__file__).parent / "fixtures" / "splunk-9.4-dev"
+
+
+def ent(type_, name, instance="i", **kw):
+    props = kw.pop("properties", {})
+    return entity(
+        id=f"{instance}:{type_}:{name}",
+        type=type_,
+        name=name,
+        instance=instance,
+        properties=props,
+        **kw,
+    )
+
+
+def checks(e):
+    return {
+        (c["check"], c["status"]): c["message"] for c in (e.get("health") or {}).get("checks", [])
+    }
+
+
+def ids(e):
+    return {c for c, _ in checks(e)}
+
+
+# --- 1, 2: detections that cannot see their data -------------------------------------
+
+
+def test_summaries_only_is_read_from_tstats_datamodel_and_macros():
+    def macro(name):
+        return ("summariesonly=t allow_old_summaries=true", []) if name == "summariesonly" else None
+
+    assert analyze("| tstats summariesonly=true count from datamodel=Endpoint.Processes")
+    assert analyze(
+        "| tstats summariesonly=true count from datamodel=Endpoint.Processes"
+    ).summaries_only == {"Endpoint"}
+    assert analyze("| tstats `summariesonly` count from datamodel=Web", macro).summaries_only == {
+        "Web"
+    }
+    assert analyze("| datamodel Web summariesonly | stats count").summaries_only == {"Web"}
+    assert not analyze("| tstats summariesonly=false count from datamodel=Web").summaries_only
+    assert not analyze("| tstats count from datamodel=Web").summaries_only
+
+
+def search(name, type_="savedSearch", lineage=None):
+    e = ent(type_, name, properties={"isScheduled": True, "cronSchedule": "*/15 * * * *"})
+    if lineage:
+        e["lineage"] = lineage
+    return e
+
+
+def test_blind_detection_names_what_it_cannot_see():
+    det = search(
+        "det",
+        "correlationSearch",
+        {"unresolved": ["dataModel:Endpoint", "macro:x"], "noData": ["acme:edr"]},
+    )
+    report = search("report", lineage={"unresolved": ["lookup:assets"]})
+    fed = search("fed", lineage={"maybeFederated": ["remote_idx"]})
+    empty_ix = ent("index", "edr", properties={"observed": {"totalEventCount": 0}})
+    reader = search("reader")
+    edges = [{"from": reader["id"], "to": empty_ix["id"], "type": "reads"}]
+    evaluate_health([det, report, fed, empty_ix, reader], AS_OF, None, edges)
+    msg = checks(det)[("blindSearch", "critical")]
+    assert "data model Endpoint is not found" in msg and "macro x" in msg
+    assert "sourcetype acme:edr has no data" in msg and "stay quiet" in msg
+    assert ("blindSearch", "warning") in checks(report)
+    assert not checks(fed)  # possibly on the remote deployment: not counted
+    assert "index edr is empty" in checks(reader)[("blindSearch", "warning")]
+
+
+def test_summaries_only_on_an_unaccelerated_model_finds_nothing():
+    off = ent("dataModel", "Authentication", properties={"accelerated": False})
+    on = ent("dataModel", "Web", properties={"accelerated": True})
+    by_summary = ent("dataModel", "Network", properties={"accelerated": False})
+    summary = ent("accelerationSummary", "DM_Network", properties={"dataModel": "Network"})
+    s = search("s", "correlationSearch", {"summariesOnly": ["Authentication", "Web", "Network"]})
+    evaluate_health([off, on, by_summary, summary, s], AS_OF)
+    msg = checks(s)[("summariesOnlyUnaccelerated", "critical")]
+    assert "of Authentication, which is not accelerated" in msg
+    assert "Web" not in msg and "Network" not in msg
+
+
+# --- 3: Python 2 ------------------------------------------------------------------------
+
+
+def test_python2_scripts():
+    inp = ent("input", "script://a.py", properties={"pythonVersion": "python2"})
+    action = ent("adaptiveResponseAction", "old", properties={"pythonVersion": "python2"})
+    cmd = ent("searchCommand", "c", properties={"pythonRequired": "2.7"})
+    fine = ent("input", "script://b.py", properties={"pythonVersion": "python3"})
+    latest = ent("searchCommand", "d", properties={"pythonRequired": "latest"})
+    evaluate_health([inp, action, cmd, fine, latest], AS_OF)
+    for e in (inp, action, cmd):
+        assert ("python2", "warning") in checks(e)
+    assert not checks(fine) and not checks(latest)
+
+
+# --- 4: empty indexes something writes to or reads --------------------------------------
+
+
+def test_empty_index_fed_or_read():
+    ix = ent("index", "aws", properties={"observed": {"totalEventCount": 0}})
+    full = ent("index", "web", properties={"observed": {"totalEventCount": 10}})
+    unknown = ent("index", "x")  # no counts: not judged
+    a = ent("input", "aws://a")
+    b = ent("input", "aws://b")
+    off = ent("input", "aws://off", disabled=True)
+    s = search("s")
+    edges = [
+        {"from": a["id"], "to": ix["id"], "type": "feeds"},
+        {"from": b["id"], "to": ix["id"], "type": "feeds"},
+        {"from": off["id"], "to": ix["id"], "type": "feeds"},
+        {"from": a["id"], "to": full["id"], "type": "feeds"},
+        {"from": a["id"], "to": unknown["id"], "type": "feeds"},
+        {"from": s["id"], "to": ix["id"], "type": "reads"},
+    ]
+    evaluate_health([ix, full, unknown, a, b, off, s], AS_OF, None, edges)
+    msg = checks(ix)[("indexUnwritten", "warning")]
+    assert "2 inputs send to it (aws://a, aws://b)" in msg
+    assert "1 scheduled search reads it (s) and finds nothing" in msg
+    assert not checks(full) and not checks(unknown)
+
+
+# --- 5: idle users with high-risk roles ------------------------------------------------
+
+
+def test_idle_users_with_more_than_ordinary_rights():
+    user_role = ent("role", "user", properties={"capabilities": ["run_dump", "search"]})
+    deleter = ent("role", "can_delete", properties={"capabilities": ["delete_by_keyword"]})
+    admin = ent("role", "admin2", properties={"importedCapabilities": ["edit_user", "run_dump"]})
+    idle = ent("user", "idle", properties={"roles": ["user", "can_delete"]})
+    idle["usage"] = {"unused": True}
+    old = ent("user", "old", properties={"roles": ["admin2"]})
+    old["usage"] = {"searches": 3, "lastUsed": "2026-06-01T00:00:00Z"}
+    recent = ent("user", "recent", properties={"roles": ["admin2"]})
+    recent["usage"] = {"searches": 3, "lastUsed": "2026-11-05T00:00:00Z"}
+    ordinary = ent("user", "ordinary", properties={"roles": ["user"]})
+    ordinary["usage"] = {"unused": True}
+    locked = ent("user", "locked", properties={"roles": ["admin2"], "locked": True})
+    locked["usage"] = {"unused": True}
+    never = ent("user", "never", properties={"roles": ["can_delete"]})  # no usage record
+    es = [user_role, deleter, admin, idle, old, recent, ordinary, locked, never]
+    evaluate_health(es, AS_OF, None, [], {"usageSavedSearches"})
+    assert (
+        "through can_delete (delete_by_keyword)" in checks(idle)[("inactivePrivileged", "warning")]
+    )
+    msg = checks(old)[("inactivePrivileged", "warning")]
+    assert msg.startswith("Last searched") and "edit_user" in msg and "run_dump" not in msg
+    assert not checks(recent) and not checks(ordinary) and not checks(locked)
+    assert ("inactivePrivileged", "warning") in checks(never)  # searches were counted
+    evaluate_health(es, AS_OF)  # ... and not when they were not
+    assert not checks(never)
+
+
+# --- 6: events in the future ---------------------------------------------------------
+
+
+def test_future_events():
+    hours = ent("sourcetype", "a", properties={"observed": {"futureEvents": 9, "futureSecs": 7200}})
+    days = ent(
+        "sourcetype", "b", properties={"observed": {"futureEvents": 1, "futureSecs": 3 * 86400}}
+    )
+    evaluate_health([hours, days], AS_OF)
+    assert (
+        "9 events stamped up to 2 hours in the future" in checks(hours)[("futureEvents", "warning")]
+    )
+    assert ("futureEvents", "critical") in checks(days)
+
+
+# --- 7, 8, 9: the platform --------------------------------------------------------------
+
+
+def test_splunkd_features_keep_names_and_colours_only():
+    tree = {
+        "Index Processor": {
+            "health": "red",
+            "features": {
+                "Disk Space": {"health": "red", "messages": {"1": {"message": "/opt/x full"}}},
+                "Buckets": {"health": "green"},
+            },
+        },
+        "HEC": {"health": "yellow", "features": {"x": {"health": "yellow", "disabled": True}}},
+        "Search Scheduler": {"health": "yellow"},
+    }
+    assert _features(tree) == {
+        "Index Processor / Disk Space": "red",
+        "HEC": "yellow",
+        "Search Scheduler": "yellow",
+    }
+
+
+def platform(**observed):
+    return ent("instance", "i", properties={"observed": observed})
+
+
+def test_platform_checks():
+    sick = platform(
+        splunkdFeatures={"Index Processor / Disk Space": "red", "Search Lag": "yellow"},
+        licenseMessages={"ERROR pool_over_quota": 1, "WARN license_window": 2},
+        kvStoreStatus="failed",
+    )
+    near = platform(licenseUsedMB=950, licenseQuotaMB=1000, kvStoreStatus="ready")
+    off = platform(kvStoreStatus="disabled")
+    off_used = ent(
+        "instance", "j", instance="j", properties={"observed": {"kvStoreStatus": "disabled"}}
+    )
+    kv = ent("kvCollection", "c", instance="j")
+    evaluate_health([sick], AS_OF)
+    c = checks(sick)
+    assert c[("splunkdHealth", "critical")] == (
+        "splunkd's health report: red: Index Processor / Disk Space; yellow: Search Lag"
+    )
+    assert "1 pool over quota error, 2 license window warnings" in c[("license", "critical")]
+    assert "KV store is failed, not ready" in c[("kvStore", "critical")]
+    evaluate_health([near, off, off_used, kv], AS_OF)
+    assert checks(near) == {("license", "warning"): "950 MB of the 1,000 MB daily quota used today"}
+    assert not checks(off)  # disabled and nothing uses it
+    assert "1 KV store collection is defined" in checks(off_used)[("kvStore", "warning")]
+
+
+def test_platform_part_reads_what_it_may_and_skips_what_it_may_not():
+    class Some(FixtureTransport):
+        def get(self, path, params=None):
+            if "licenser" in path:
+                raise EndpointForbidden(path)  # Splunk Cloud
+            return super().get(path, params)
+
+    out = ExtractResult()
+    assert extract_platform_health(Ctx(Some(FIXTURE), "acme"), out) == 1
+    obs = out.entities[0]["properties"]["observed"]
+    assert obs["kvStoreStatus"] == "ready"
+    assert obs["splunkdFeatures"] == {"File Monitor Input / Ingestion Latency": "yellow"}
+    assert "licenseMessages" not in obs and "licenseUsedMB" not in obs
+    assert "tracker.log" not in json.dumps(out.entities)  # the report's messages are not kept
+
+
+def test_the_build_records_the_platform():
+    bundle = build_here(FixtureTransport(FIXTURE), "acme")
+    inst = next(e for e in bundle["entities"] if e["type"] == "instance")
+    obs = inst["properties"]["observed"]
+    # The active licence only (the forwarder pool is left out), its messages by category.
+    assert obs["licenseQuotaMB"] == 5120.0 and obs["licenseMessages"] == {"WARN pool_over_quota": 2}
+    assert ids(inst) == {"splunkdHealth", "license"}
+    text = json.dumps(bundle)
+    assert "exceeded its configured poolsize" not in text and "tracker.log" not in text
+
+
+# --- 10: acceleration behind ----------------------------------------------------------
+
+
+def test_summary_behind_its_data():
+    model = ent("dataModel", "Web")
+    ix = ent("index", "web", properties={"observed": {"latestEvent": "2026-11-06T11:00:00Z"}})
+    quiet_ix = ent("index", "q", properties={"observed": {"latestEvent": "2026-11-01T00:00:00Z"}})
+    quiet_model = ent("dataModel", "Quiet")
+
+    def summary(name, of, **p):
+        return ent("accelerationSummary", name, properties=p), {
+            "from": f"i:accelerationSummary:{name}",
+            "to": of["id"],
+            "type": "accelerates",
+        }
+
+    behind, e1 = summary("behind", model, latest="2026-11-06T01:00:00Z", completePercent=100)
+    quiet, e2 = summary("quiet", quiet_model, latest="2026-11-01T00:00:00Z", completePercent=100)
+    partial, e3 = summary("partial", quiet_model, completePercent=60.0)
+    building, e4 = summary("building", quiet_model, completePercent=60.0, inProgress=True)
+    stopped, e5 = summary("stopped", quiet_model, suspended=True)
+    edges = [
+        e1, e2, e3, e4, e5,
+        {"from": model["id"], "to": ix["id"], "type": "reads"},
+        {"from": quiet_model["id"], "to": quiet_ix["id"], "type": "reads"},
+    ]  # fmt: skip
+    evaluate_health(
+        [model, ix, quiet_ix, quiet_model, behind, quiet, partial, building, stopped],
+        AS_OF,
+        None,
+        edges,
+    )
+    assert "10 hours older than the newest events" in checks(behind)[("summaryBehind", "warning")]
+    assert not checks(quiet)  # no newer events: nothing to catch up on
+    assert "Only 60% built" in checks(partial)[("summaryBehind", "warning")]
+    assert not checks(building)
+    assert checks(stopped)[("summaryBehind", "warning")].startswith("Suspended")
+
+
+# --- 11: large lookups --------------------------------------------------------------
+
+
+def test_lookup_sizes_come_from_the_file_browser_per_app_folder():
+    calls = []
+
+    class Counting(FixtureTransport):
+        def get(self, path, params=None):
+            calls.append(path)
+            return super().get(path, params)
+
+    sizes = lookup_sizes(
+        Ctx(Counting(FIXTURE), "acme"),
+        [
+            "/opt/splunk/etc/apps/search/lookups/geo_attr_countries.csv",
+            "/opt/splunk/etc/apps/search/lookups/geo_countries.kmz",
+            "/opt/splunk/etc/users/jlee/search/lookups/mine.csv",  # a user's: not listed
+        ],
+    )
+    assert sizes["/opt/splunk/etc/apps/search/lookups/geo_countries.kmz"] == 2624
+    assert len(calls) == 1 and "file-explorer" in calls[0]
+
+    class Refused(FixtureTransport):
+        def get(self, path, params=None):
+            raise EndpointForbidden(path)
+
+    assert lookup_sizes(Ctx(Refused(FIXTURE), "acme"), ["/s/etc/apps/a/lookups/x.csv"]) == {}
+
+
+def test_large_lookup_with_the_automatic_lookups_using_it():
+    bundle = build_here(FixtureTransport(FIXTURE), "acme")
+    by = {e["id"]: e for e in bundle["entities"]}
+    big = by["acme:lookup:TA-acme-firewall/asset_owners.csv"]
+    assert big["properties"]["observed"]["sizeMB"] == 41.0
+    msg = checks(big)[("lookupLarge", "warning")]
+    assert msg.startswith("41.0 MB") and "acme:fw" in msg
+    small = by["acme:lookup:search/geo_countries.kmz"]
+    assert small["properties"]["observed"]["sizeMB"] == 2.6 and not checks(small)
+
+
+def test_the_build_finds_the_demo_cases():
+    bundle = build_here(FixtureTransport(FIXTURE), "acme")
+    found = {
+        (e["type"], e["name"], c["check"])
+        for e in bundle["entities"]
+        for c in (e.get("health") or {}).get("checks", [])
+    }
+    assert {
+        ("correlationSearch", "ESCU - Suspicious PowerShell Execution", "blindSearch"),
+        ("correlationSearch", "ESCU - Brute Force Access Behavior Detected",
+         "summariesOnlyUnaccelerated"),
+        ("input", "script:///opt/splunk/etc/apps/search/bin/quarantine_files.py", "python2"),
+        ("index", "aws", "indexUnwritten"),
+        ("user", "mpatel", "inactivePrivileged"),
+        ("sourcetype", "acme:app", "futureEvents"),
+    } <= found  # fmt: skip
+    # A summary 2 hours behind its data is within the threshold.
+    assert not any(c == "summaryBehind" for _, _, c in found)

@@ -40,6 +40,8 @@ class SplAnalysis:
     commands: set[str] = field(default_factory=set)  # every command run after a pipe
     # Data model datasets searched, as Model.Dataset (or Model.Parent.Child).
     datasets: set[str] = field(default_factory=set)
+    # Data models searched for their accelerated summaries only (summariesonly=true).
+    summaries_only: set[str] = field(default_factory=set)
 
     def merge(self, other: SplAnalysis) -> None:
         if other.fields is not None:
@@ -52,6 +54,7 @@ class SplAnalysis:
         self.refs |= other.refs
         self.commands |= other.commands
         self.datasets |= other.datasets
+        self.summaries_only |= other.summaries_only
         for m in other.unresolved_macros:
             if m not in self.unresolved_macros:
                 self.unresolved_macros.append(m)
@@ -434,6 +437,7 @@ def _options(args: str) -> dict[str, str]:
 
 
 _DATAMODEL_MODES = {"search", "flat", "acceleration_search", "summariesonly"}
+_SUMMARIES_ONLY = re.compile(r"\bsummariesonly\s*=\s*\"?(t|true|1)\b", re.I)
 _DATAMODEL_ARG = re.compile(r"datamodel\s*[=:]\s*\"?([\w.-]+)", re.I)
 # from <kind>:<name>, the name quoted when it has spaces (savedsearch:"Web - Errors").
 _FROM_ARG = re.compile(
@@ -465,8 +469,11 @@ def _command(name: str, args: str, out: SplAnalysis) -> None:
         _search_terms(args, out)
     elif name in ("tstats", "mstats", "metadata", "metasearch", "eventcount", "dbinspect"):
         _search_terms(re.sub(r"(?i)\b(from|by|groupby)\b.*?(?=\bwhere\b|$)", " ", args), out)
+        only = name == "tstats" and _SUMMARIES_ONLY.search(args)
         for m in _DATAMODEL_ARG.finditer(args):
             model(m.group(1).rstrip("."))
+            if only and "$" not in m.group(1):
+                out.summaries_only.add(m.group(1).strip("\"'").split(".")[0])
             # where nodename=Root.Child: a dataset below the one in from datamodel=
             node = _options(args).get("nodename")
             if node and "$" not in node:
@@ -483,6 +490,13 @@ def _command(name: str, args: str, out: SplAnalysis) -> None:
         if second and second.lower() in _DATAMODEL_MODES:
             second = None  # | datamodel Model search: no dataset named
         model(pos[0] if pos else None, second)
+        if (
+            name == "datamodel"
+            and pos
+            and "$" not in pos[0]
+            and any(p.lower() == "summariesonly" for p in pos[1:3])
+        ):
+            out.summaries_only.add(pos[0].strip("\"'").split(".")[0])
     elif name == "from":
         m = _FROM_ARG.match(args)
         if m:

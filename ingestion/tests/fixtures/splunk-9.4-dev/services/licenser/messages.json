@@ -1,0 +1,42 @@
+{
+ "entry": [
+  {
+   "name": "m1",
+   "content": {
+    "category": "pool_over_quota",
+    "severity": "WARN",
+    "create_time": 1793900000,
+    "description": "This pool has exceeded its configured poolsize",
+    "pool_id": "auto_generated_pool_enterprise",
+    "stack_id": "enterprise"
+   }
+  },
+  {
+   "name": "m2",
+   "content": {
+    "category": "pool_over_quota",
+    "severity": "WARN",
+    "create_time": 1793810000,
+    "description": "This pool has exceeded its configured poolsize",
+    "pool_id": "auto_generated_pool_enterprise",
+    "stack_id": "enterprise"
+   }
+  },
+  {
+   "name": "m3",
+   "content": {
+    "category": "license_window",
+    "severity": "INFO",
+    "create_time": 1793810000,
+    "description": "Licence window info",
+    "stack_id": "enterprise"
+   }
+  }
+ ],
+ "messages": [],
+ "paging": {
+  "offset": 0,
+  "perPage": 30,
+  "total": 3
+ }
+}

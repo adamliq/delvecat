@@ -1,0 +1,22 @@
+{
+ "entry": [
+  {
+   "name": "status",
+   "content": {
+    "current": {
+     "backupRestoreStatus": "Ready",
+     "disabled": false,
+     "status": "ready",
+     "storageEngine": "wiredTiger"
+    },
+    "members": null
+   }
+  }
+ ],
+ "messages": [],
+ "paging": {
+  "offset": 0,
+  "perPage": 30,
+  "total": 1
+ }
+}

@@ -121,6 +121,27 @@ and each search's own settings (`savedsearches.conf`):
 The schedule window, `allow_skew` and `schedule_priority` are kept as properties
 (`scheduleWindow`, `allowSkew`, `schedulePriority`) when set.
 
+### Detections, data, access and platform health
+
+| Check | On | When |
+|---|---|---|
+| `blindSearch` | scheduled search, detection | it names objects that are not on the stack (`lineage.unresolved`: a data model, macro, index, lookup), sourcetypes with no data (`lineage.noData`) or indexes with no events; critical for a detection. Indexes that may be federated are left out |
+| `summariesOnlyUnaccelerated` | scheduled search, detection | it reads a data model with `summariesonly=true` (`tstats`, or `\| datamodel ... summariesonly`, macros expanded; kept as `lineage.summariesOnly`) that is not accelerated and has no summary: it finds nothing |
+| `python2` | input, alert action, custom command | `python.version = python2` (kept as `pythonVersion`; commands: `pythonRequired`) |
+| `indexUnwritten` | index | no events (`totalEventCount` 0), yet inputs send to it or scheduled searches read it |
+| `inactivePrivileged` | user | no searches in the usage window, or none for 90 days, and a role with high-risk capabilities beyond what Splunk's own `user` role grants |
+| `futureEvents` | sourcetype | events stamped more than 5 minutes ahead (`health_future_events`: `tstats` from `+5m` to `+10y`; `futureEvents`, `futureSecs`); critical a day or more ahead |
+| `splunkdHealth` | instance | features of splunkd's health report (`server/health/splunkd/details`) red (critical) or yellow; only the feature names and colours are kept, not its messages (they name paths and hosts) |
+| `license` | instance | licence warnings or errors (`licenser/messages`, counted by category and severity, descriptions not kept), or 90% of the active licence's daily quota used (`licenser/groups`, `licenser/pools`); critical for errors or over quota |
+| `kvStore` | instance | the KV store (`kvstore/status`) is not ready (critical), or disabled while KV store collections are defined |
+| `summaryBehind` | acceleration summary | suspended; its newest data 6 hours or more older than the newest events of what its data model reads; or under 95% built and not building |
+| `lookupLarge` | lookup file | over 25 MB (Splunk's default `max_memtable_bytes`), with the automatic lookups that apply it on every search of a sourcetype. Sizes come from Splunk's file browser (`admin/file-explorer`, one request per app's `lookups` folder; `observed.sizeMB`), not offered on Splunk Cloud |
+
+Part `healthPlatform` (Build page: Usage and health) reads the four platform
+endpoints and records them on one `instance` object, "Splunk platform"; an endpoint
+Splunk does not offer or the build user may not read is left out, and the part is
+skipped when none can be read.
+
 ### Modular inputs and identity groups
 
 Inputs that add-ons define (modular inputs: cloud services, APIs, journald...)
@@ -273,8 +294,9 @@ Part `accelerationSummaries` reads `admin/summarization` (data model summaries,
 `by_tstats=true`, and report summaries) as `accelerationSummary`: size,
 completeness, time range, last use and number of uses, buckets, last build and
 its error, `accelerates` edges to the data model or saved searches. Checks:
-`summaryError` (last build failed) and `summaryUnused` (no search used it for
-30 days, or ever: it costs disk and CPU), which also lists it as unused.
+`summaryError` (last build failed), `summaryBehind` (suspended, behind its data or
+not fully built) and `summaryUnused` (no search used it for 30 days, or ever: it costs
+disk and CPU), which also lists it as unused.
 
 ### Exposure Analytics
 

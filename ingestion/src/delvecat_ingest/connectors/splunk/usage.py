@@ -456,9 +456,41 @@ def extract_ingest_delay(ctx: Ctx, out: ExtractResult) -> int:
         delay = max(0, round(indexed - newest))
         st = r.get("sourcetype") or "?"
         worst[st] = max(delay, worst.get(st, 0))
+    future = _future_events(ctx)
     for st, delay in worst.items():
-        add_global(ctx, out, "sourcetype", st, observed={"ingestDelaySecs": delay})
+        add_global(
+            ctx, out, "sourcetype", st, observed={"ingestDelaySecs": delay, **future.pop(st, {})}
+        )
+    for st, ahead in future.items():
+        add_global(ctx, out, "sourcetype", st, observed=ahead)
     return len(rows)
+
+
+FUTURE_MARGIN = "+5m"  # clocks a few minutes apart are normal
+
+
+def _future_events(ctx: Ctx) -> dict[str, dict[str, Any]]:
+    """Sourcetypes with events stamped later than now (beyond a few minutes): how many,
+    and how far ahead the latest is. A wrong time zone or clock on the source puts events
+    where searches of the last few minutes or hours do not look. Empty where the search
+    fails: the delay check works without it."""
+    try:
+        rows = ctx.transport.search(
+            "health_future_events",
+            f"| tstats count max(_time) as newest where {ALL} by sourcetype "
+            "| eval ahead=round(newest-now())",
+            earliest=FUTURE_MARGIN,
+            latest="+10y",
+        )
+    except (EndpointNotFound, EndpointForbidden, SearchError):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        ahead, count = _float(r.get("ahead")), to_int(r.get("count")) or 0
+        st = r.get("sourcetype")
+        if st and ahead is not None and ahead > 0 and count:
+            out[st] = {"futureEvents": count, "futureSecs": round(ahead)}
+    return out
 
 
 def extract_parsing_warnings(ctx: Ctx, out: ExtractResult) -> int:

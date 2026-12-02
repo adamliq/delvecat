@@ -101,6 +101,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "usageAdhocSearches", label: "Ad-hoc searches", searches: true, slow: true },
       { id: "usageUsers", label: "User activity", searches: true },
       { id: "usageDashboardViews", label: "Dashboard views", searches: true },
+      { id: "healthPlatform", label: "Platform health (splunkd health report, licence, KV store)" },
       { id: "healthScheduler", label: "Scheduler health", searches: true },
       { id: "healthLicense", label: "License usage", searches: true },
       { id: "healthDailyVolume", label: "Daily volume", searches: true },

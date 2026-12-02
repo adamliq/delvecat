@@ -36,7 +36,7 @@
     "index": "default",
     "interval": "* * * * *",
     "passAuth": "splunk-system-user",
-    "python.version": null,
+    "python.version": "python2",
     "run_only_one": null,
     "starttime": 1793950440
    },

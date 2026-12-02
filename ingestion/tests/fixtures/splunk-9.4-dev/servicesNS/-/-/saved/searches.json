@@ -1775,7 +1775,7 @@
     "schedule_as": "auto",
     "schedule_priority": "default",
     "schedule_window": "0",
-    "search": "| tstats count from datamodel=Authentication.Authentication where Authentication.action=failure by Authentication.src | where count > 10",
+    "search": "| tstats summariesonly=true count from datamodel=Authentication.Authentication where Authentication.action=failure by Authentication.src | where count > 10",
     "skip_scheduled_realtime_idxc": "0",
     "vsid": "",
     "workload_pool": ""

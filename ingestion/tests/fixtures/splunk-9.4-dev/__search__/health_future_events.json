@@ -1,0 +1,12 @@
+{
+ "earliest": "+5m",
+ "spl": "| tstats count max(_time) as newest where (index=* OR index=_*) by sourcetype | eval ahead=round(newest-now())",
+ "results": [
+  {
+   "sourcetype": "acme:app",
+   "count": "212",
+   "newest": "1793968479",
+   "ahead": "18000"
+  }
+ ]
+}

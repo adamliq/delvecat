@@ -21,16 +21,17 @@ export interface Section {
 
 /** Every check belongs to one section; a check not listed goes to "Other". */
 export const SECTIONS: Section[] = [
-  { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "parsing", "eaSourceStale"], empty: "Every index and sourcetype looks healthy." },
-  { id: "searches", title: "Scheduled searches and alerts", checks: ["skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy"], empty: "No skipped, late, failing, missing, gapped or noisy scheduled searches." },
+  { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "parsing", "indexUnwritten", "eaSourceStale"], empty: "Every index and sourcetype looks healthy." },
+  { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy"], empty: "No blind, skipped, late, failing, missing, gapped or noisy scheduled searches." },
+  { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "python2"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "relay", "deploymentAppUnused"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
   { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider", "catalogDatasetUnhealthy"], empty: "Every federated provider is reachable, every federated index has one, and every catalogued dataset is found." },
   { id: "pipelines", title: "Edge and Ingest Processor", checks: ["pipelineNotApplied", "pipelineNotRunning"], empty: "Every pipeline is applied and running." },
   { id: "stream", title: "Stream", checks: ["streamMissing", "streamExpired", "streamNoData", "streamsNotArriving"], empty: "Every Stream group, stream and sensor looks right." },
   { id: "hec", title: "HTTP Event Collector", checks: ["hecOff", "hecRejected", "hecErrors", "hecDisabledInUse"], empty: "No HEC problems." },
-  { id: "storage", title: "Storage, routing and acceleration", checks: ["retentionBySize", "routeToMissingIndex", "summaryError", "summaryUnused"], empty: "No storage, routing or acceleration problems." },
-  { id: "access", title: "Access: tokens, LDAP, field filters, capabilities", checks: ["tokenExpired", "tokenExpiring", "tokenNoExpiry", "tokenStale", "tokenNoOwner", "fieldFilterOnBuilder", "riskyCapability", "ldapTls", "authGroupRole", "authGroupNotFound", "soarWebhookOpen"], empty: "No token, LDAP, field filter, capability or SOAR webhook problems." },
+  { id: "storage", title: "Storage, routing and acceleration", checks: ["retentionBySize", "routeToMissingIndex", "summaryError", "summaryBehind", "summaryUnused", "lookupLarge"], empty: "No storage, routing, acceleration or lookup size problems." },
+  { id: "access", title: "Access: tokens, LDAP, field filters, capabilities", checks: ["tokenExpired", "tokenExpiring", "tokenNoExpiry", "tokenStale", "tokenNoOwner", "fieldFilterOnBuilder", "riskyCapability", "inactivePrivileged", "ldapTls", "authGroupRole", "authGroupNotFound", "soarWebhookOpen"], empty: "No token, LDAP, field filter, capability or SOAR webhook problems." },
   { id: "ownership", title: "Owners no longer here", checks: ["orphaned"], empty: "Every object's owner still exists." },
   { id: "commands", title: "Risky commands", checks: ["riskyCommand"], empty: "No search runs a command that deletes data, runs programs or sends data out." },
   { id: "es", title: "Enterprise Security", checks: ["suppressionExpired", "suppressesWholeDetection"], empty: "No suppression problems." },
@@ -294,6 +295,61 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "The search deletes events, runs a program or script on the search head, runs a search for every result, or sends data out of Splunk. A mistake, or a change by someone who can edit it, has effects beyond its results.",
     fix: "Check the search is still wanted and that only the right roles can edit and run it; for delete, run it by hand rather than on a schedule. Splunk asks users to confirm risky commands unless it is turned off.",
   },
+  blindSearch: {
+    why: "A detection or scheduled search that names a data model, index, macro or lookup the stack does not have, or data that never arrives, runs without error and finds nothing: it stays quiet exactly when it should fire.",
+    fix: "Install or share what it names (the add-on with the data model, the macro's app), fix the name, or onboard the data it expects. If the data is gone for good, retire the search.",
+    spl: (e) => `| rest /servicesNS/-/-/saved/searches splunk_server=local search=${q(`title=${e.name}`)} | table title eai:acl.app search`,
+  },
+  summariesOnlyUnaccelerated: {
+    why: "summariesonly=true reads only the data model's acceleration summary. With acceleration off there is no summary, so the search returns nothing, every time, without an error.",
+    fix: "Turn on acceleration for the data model (Settings > Data models > Edit acceleration), or remove summariesonly=true (or the summariesonly macro) from the search.",
+    spl: () => `| rest /services/admin/summarization by_tstats=true splunk_server=local | table title summary.complete summary.latest_time summary.is_inprogress`,
+  },
+  python2: {
+    why: "Python 2 is end of life and is being removed from Splunk: a script that asks for it fails on a Splunk version without it.",
+    fix: "Update the app or add-on to a version made for Python 3, then set python.version = python3 (or remove the setting).",
+    spl: () => `index=_internal sourcetype=splunkd python2 OR "python.version" | stats count by component, log_level | sort - count`,
+  },
+  indexUnwritten: {
+    why: "Inputs send to this index, or searches read it, yet it holds no events: the inputs are failing or sending somewhere else, and the searches find nothing.",
+    fix: "Check the inputs' status and errors (Settings > Data inputs) and their index setting, and whether a transform routes the events elsewhere. If the data is no longer wanted, remove the inputs and searches.",
+    spl: (e) => `index=_internal sourcetype=splunkd log_level=ERROR OR log_level=WARN ${q(e.name)} | stats count by component, log_level | sort - count`,
+  },
+  inactivePrivileged: {
+    why: "An account nobody uses that can do more than an ordinary user is a target: if its password or token leaks, nobody notices it being used.",
+    fix: "Remove the high-risk role from the user, or the account itself if the person no longer needs Splunk; use separate admin accounts for admin work.",
+    spl: (e) => `index=_audit action=search user=${q(e.name)} | stats latest(_time) as last_search count | eval last_search=strftime(last_search, "%F %T")`,
+  },
+  futureEvents: {
+    why: "Events stamped later than now sit where searches of the last minutes or hours do not look: alerts miss them until that time comes, and dashboards show them in the wrong place.",
+    fix: "Fix the time zone (TZ in props.conf for this sourcetype, or on the forwarder) or the clock of the hosts sending it; check TIME_FORMAT and TIME_PREFIX.",
+    spl: (e) => `index=* sourcetype=${q(e.name)} earliest=+5m latest=+10y | eval ahead_mins=round((_time-now())/60) | stats count max(ahead_mins) as max_ahead_mins by host, source | sort - max_ahead_mins`,
+  },
+  splunkdHealth: {
+    why: "splunkd's own health report says part of Splunk is struggling: blocked queues, disk space, search lag, forwarder connections. What depends on it degrades or stops.",
+    fix: "Open the health report (the icon next to your name in Splunk Web) for the feature's reasons and follow its suggestions.",
+    spl: () => `| rest /services/server/health/splunkd/details splunk_server=local | table health features*`,
+  },
+  license: {
+    why: "Licence warnings turn into violations; with too many violations in the window, searching is blocked (Enterprise) until the licence is fixed.",
+    fix: "Find the indexes and sourcetypes using most licence (License Usage report), reduce noisy data or buy more, and clear the cause of each message.",
+    spl: () => `index=_internal source=*license_usage.log type=Usage earliest=-1d@d | stats sum(b) as bytes by idx, st | eval GB=round(bytes/1024/1024/1024,2) | sort - GB`,
+  },
+  kvStore: {
+    why: "With the KV store not ready, KV store lookups fail and apps that keep their state there (Enterprise Security, this app's acknowledgements) stop working.",
+    fix: "Check mongod.log and splunkd.log for the KV store's error, the disk space and the KV store's certificate; restart Splunk once fixed.",
+    spl: () => `index=_internal (sourcetype=mongod OR (sourcetype=splunkd component=KVStore*)) log_level=ERROR OR log_level=WARN | stats count latest(_raw) as latest by sourcetype, component | sort - count`,
+  },
+  summaryBehind: {
+    why: "Searches of the time the summary does not cover read raw events (slower), and searches with summariesonly=true miss that time altogether.",
+    fix: "Check why the summary builds fall behind: its build searches being skipped (Scheduler health), a summary range too long, or acceleration suspended; give it more time (max_time) or concurrency, or shorten its range.",
+    spl: (e) => `| rest /services/admin/summarization by_tstats=true splunk_server=local | search summary.id=${q(e.name)} | table summary.id summary.complete summary.latest_time summary.is_inprogress summary.is_suspended summary.last_error`,
+  },
+  lookupLarge: {
+    why: "Larger than Splunk keeps in memory (max_memtable_bytes), the lookup is indexed on disk and every search that uses it is slower; it is copied to every search peer, and an automatic lookup applies it to every search of its sourcetype.",
+    fix: "Trim it to the columns and rows searches need, move it to a KV store collection, or turn the automatic lookup into an explicit one where it is needed.",
+    spl: (e) => `| inputlookup ${q(e.name)} | stats count`,
+  },
   summaryUnused: {
     why: "It costs disk and indexer CPU to keep it up to date, and no search uses it.",
     fix: "Turn its acceleration off, or shorten the summary range.",
@@ -534,6 +590,8 @@ const DEFAULT_THRESHOLDS: Record<string, number> = {
   alertNoisyPerDay: 24,
   tokenExpiryWarningDays: 14,
   tokenStaleDays: 90,
+  inactiveUserDays: 90,
+  lookupLargeMB: 25,
 };
 
 const hours = (h: number) => (h % 24 === 0 && h >= 48 ? `${h / 24} days` : h === 1 ? "1 hour" : `${h} hours`);
@@ -552,6 +610,8 @@ export function thresholdText(t: Record<string, number> | undefined): string {
     `${v.busyMinuteMin} or more searches starting in the same minute`,
     `alerts firing more than ${v.alertNoisyPerDay} times a day`,
     `tokens expiring within ${v.tokenExpiryWarningDays} days or unused for ${v.tokenStaleDays}`,
+    `users with high-risk roles idle for ${v.inactiveUserDays} days`,
+    `lookup files over ${v.lookupLargeMB} MB`,
   ].join(", ");
 }
 

@@ -30,6 +30,8 @@ class Rows(FixtureTransport):
     def search(self, name, spl, earliest="-24h", latest="now"):
         if name == "health_ingest_delay":
             return self.rows
+        if name == "health_future_events":
+            return []
         return super().search(name, spl, earliest, latest)
 
 

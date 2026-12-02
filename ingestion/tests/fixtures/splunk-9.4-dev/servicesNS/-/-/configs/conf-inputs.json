@@ -234,7 +234,7 @@
     "index": "default",
     "interval": "* * * * *",
     "passAuth": "splunk-system-user",
-    "python.version": "latest",
+    "python.version": "python2",
     "run_only_one": "0"
    },
    "id": "https://localhost:8089/servicesNS/nobody/search/configs/conf-inputs/script%3A%252F%252F.%252Fbin%252Fquarantine_files.py",

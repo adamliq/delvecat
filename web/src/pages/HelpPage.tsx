@@ -99,7 +99,7 @@ const SECTIONS: Section[] = [
   {
     id: "health",
     title: "Health, findings and acknowledging",
-    keywords: "stale skipped failed noisy alert token retention acknowledge accept snooze trend fixed splunkbase app update archived lag lagged late scheduler skew window real-time all time gap busy minute deferred remote",
+    keywords: "stale skipped failed noisy alert token retention acknowledge accept snooze trend fixed splunkbase app update archived lag lagged late scheduler skew window real-time all time gap busy minute deferred remote blind detection summariesonly accelerated python2 empty index inactive idle user future licence license kv store splunkd health report lookup size",
     body: (
       <>
         <p>
@@ -116,6 +116,14 @@ const SECTIONS: Section[] = [
           <li><strong>Late events never searched</strong>: a search reading up to now, on sourcetypes whose events arrive later than its time range allows for.</li>
           <li><strong>Starts in a crowded minute</strong>: 10 or more scheduled searches (and three times the stack&apos;s average) due in the same minute of the hour; searches with a schedule window or skew are not counted.</li>
           <li><strong>Runs put off</strong> by the scheduler, <strong>real-time scheduled searches</strong>, <strong>searches over all time</strong>, <strong>runs that failed on another cluster member</strong>, and <strong>alerts and detections that never find anything</strong> (7 or more runs with no results: maybe broken, maybe nothing to find).</li>
+        </ul>
+        <p>Also checked:</p>
+        <ul>
+          <li><strong>Searches that can&apos;t see their data</strong>: a scheduled search or detection naming a data model, macro, index or lookup the stack does not have, a sourcetype with no data, or an empty index (critical for a detection: it stays quiet when it should fire). And <strong>summariesonly on an unaccelerated data model</strong>: it finds nothing, every time.</li>
+          <li><strong>Empty indexes</strong> that inputs send to or scheduled searches read, and <strong>events stamped in the future</strong> (a wrong time zone or clock: searches of recent time miss them).</li>
+          <li><strong>Idle users with high-risk capabilities</strong>: no searches in the usage window, or none for 90 days, with a role that can do more than Splunk&apos;s own <em>user</em> role.</li>
+          <li><strong>Splunk platform</strong> (Build page part <em>Platform health</em>): features splunkd&apos;s health report marks red or yellow (names and colours only), licence warnings and errors and use near the daily quota, the KV store not ready, and scripts that ask for <strong>Python 2</strong>. These show on the <em>Splunk platform</em> object; Splunk Cloud keeps the licence to itself, so that part is left out there.</li>
+          <li><strong>Acceleration behind its data</strong> (suspended, hours behind the newest events, or not fully built) and <strong>lookup files over 25 MB</strong>, with the automatic lookups that apply them to every search of a sourcetype. Lookup sizes come from Splunk&apos;s file browser, which Splunk Cloud does not offer.</li>
         </ul>
         <ul>
           <li><strong>How to fix</strong> under a finding says why it matters, what to do, and gives a search to investigate (<em>Open in Splunk search</em> or <em>Copy search</em>).</li>

@@ -1,0 +1,55 @@
+{
+ "entry": [
+  {
+   "name": "/opt/splunk/etc/apps/search/lookups/README",
+   "content": {
+    "fileSize": 4,
+    "hasSubNodes": false,
+    "lastModifiedTime": "1793141669",
+    "name": "README"
+   }
+  },
+  {
+   "name": "/opt/splunk/etc/apps/search/lookups/geo_attr_countries.csv",
+   "content": {
+    "fileSize": 20,
+    "hasSubNodes": false,
+    "lastModifiedTime": "1793141669",
+    "name": "geo_attr_countries.csv"
+   }
+  },
+  {
+   "name": "/opt/splunk/etc/apps/search/lookups/geo_attr_us_states.csv",
+   "content": {
+    "fileSize": 4,
+    "hasSubNodes": false,
+    "lastModifiedTime": "1793141669",
+    "name": "geo_attr_us_states.csv"
+   }
+  },
+  {
+   "name": "/opt/splunk/etc/apps/search/lookups/geo_countries.kmz",
+   "content": {
+    "fileSize": 2624,
+    "hasSubNodes": false,
+    "lastModifiedTime": "1793141669",
+    "name": "geo_countries.kmz"
+   }
+  },
+  {
+   "name": "/opt/splunk/etc/apps/search/lookups/geo_us_states.kmz",
+   "content": {
+    "fileSize": 720,
+    "hasSubNodes": false,
+    "lastModifiedTime": "1793141669",
+    "name": "geo_us_states.kmz"
+   }
+  }
+ ],
+ "messages": [],
+ "paging": {
+  "offset": 0,
+  "perPage": 30,
+  "total": 5
+ }
+}

@@ -230,6 +230,7 @@ def extract_alert_actions(ctx: Ctx, out: ExtractResult) -> int:
             properties={
                 "custom": as_bool(c.get("is_custom", False)),
                 "payloadFormat": c.get("payload_format") or None,
+                "pythonVersion": c.get("python.version") or None,
                 # The email action's defaults, used when a search sets none: the sender as
                 # written ("splunk" gets the server's host name) and default recipients.
                 "sender": (str(c.get("from") or "").strip() or None)
@@ -732,8 +733,10 @@ def extract_lookup_files(ctx: Ctx, out: ExtractResult) -> int:
         and acl(e)[2] != "user"  # personal files need their owner's context
     ][: max(0, ctx.options.lookup_headers)]
     headers = _read_headers(ctx, wanted)
+    sizes = lookup_sizes(ctx, [str(content(e).get("eai:data") or "") for e in files])
     for e in files:
         fields = headers.get(id(e))
+        kb = sizes.get(str(content(e).get("eai:data") or ""))
         add_ko(
             ctx,
             out,
@@ -744,9 +747,48 @@ def extract_lookup_files(ctx: Ctx, out: ExtractResult) -> int:
                 "fields": fields or None,
                 "fieldsFrom": "header" if fields else None,
             },
+            observed={"sizeMB": round(kb / 1024, 1)} if kb is not None else None,
             fingerprinted=False,  # its REST entry is the file's path, not its rows
         )
     return len(files)
+
+
+# An app's lookups folder: its files' sizes come from one request for the folder.
+_APP_LOOKUPS = re.compile(r"^(?P<dir>.+[/\\]etc[/\\]apps[/\\][^/\\]+[/\\]lookups)[/\\][^/\\]+$")
+LOOKUP_SIZE_FOLDERS = 300  # at most this many apps' folders are listed
+
+
+def lookup_sizes(ctx: Ctx, paths: list[str]) -> dict[str, float]:
+    """The size in KB of lookup files in apps' lookups folders, by their path, from
+    Splunk's file browser (admin/file-explorer, what Splunk Web uses to pick a file to
+    monitor): one request per folder. Empty where it is not offered or not allowed
+    (Splunk Cloud), and for files in users' folders."""
+    from urllib.parse import quote
+
+    folders: dict[str, None] = {}
+    for p in paths:
+        if m := _APP_LOOKUPS.match(p):
+            folders[m.group("dir")] = None
+    out: dict[str, float] = {}
+    for folder in list(folders)[:LOOKUP_SIZE_FOLDERS]:
+        try:
+            body = ctx.transport.get(f"/services/admin/file-explorer/{quote(folder, safe='')}")
+        except (EndpointNotFound, EndpointForbidden):
+            if not out:
+                return {}  # the first refusal: this build cannot list folders at all
+            continue
+        except Exception:  # noqa: BLE001 - one folder failing leaves its files without sizes
+            continue
+        for e in body.get("entry") or []:
+            c = content(e)
+            kb = c.get("fileSize")
+            if as_bool(c.get("hasSubNodes", False)) or kb in (None, ""):
+                continue
+            try:
+                out[str(e.get("name"))] = float(kb)
+            except (TypeError, ValueError):
+                continue
+    return out
 
 
 HEADER_WORKERS = 4  # header searches at a time

@@ -145,6 +145,9 @@ describe("acknowledgements", () => {
 describe("thresholds, series and cleanup", () => {
   it("states the build's thresholds, or the defaults", () => {
     expect(thresholdText(undefined)).toContain("stale after 24 hours (critical after 7 days)");
+    expect(thresholdText(undefined)).toMatch(/users with high-risk roles idle for 90 days, lookup files over 25 MB/);
+    expect(sectionOf("splunkdHealth")).toBe("platform");
+    expect(REMEDIES.futureEvents.spl!({ id: "i:sourcetype:a", type: "sourcetype", name: 'a"b' } as Entity)).toContain('sourcetype="a\\"b" earliest=+5m');
     expect(thresholdText({ staleWarningHours: 48, skipWarningRatio: 0.25 })).toMatch(/stale after 2 days.*more than 25% of scheduled runs skipped/);
   });
 

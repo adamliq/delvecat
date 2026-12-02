@@ -30,6 +30,7 @@ Extractor = Callable[[Ctx, ExtractResult], "int | tuple[int, str]"]
 # Order matters only where an extractor reads earlier results (fields uses inventory).
 EXTRACTORS: dict[str, Extractor] = {
     "serverInfo": server.extract_server_info,
+    "healthPlatform": server.extract_platform_health,
     "apps": access.extract_apps,
     "users": access.extract_users,
     "roles": access.extract_roles,

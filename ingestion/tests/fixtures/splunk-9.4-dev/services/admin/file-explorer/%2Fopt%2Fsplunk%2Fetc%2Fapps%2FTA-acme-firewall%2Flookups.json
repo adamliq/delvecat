@@ -1,0 +1,19 @@
+{
+ "entry": [
+  {
+   "name": "/opt/splunk/etc/apps/TA-acme-firewall/lookups/asset_owners.csv",
+   "content": {
+    "fileSize": 41984,
+    "hasSubNodes": false,
+    "lastModifiedTime": "1793141669",
+    "name": "asset_owners.csv"
+   }
+  }
+ ],
+ "messages": [],
+ "paging": {
+  "offset": 0,
+  "perPage": 30,
+  "total": 1
+ }
+}

@@ -457,6 +457,7 @@ def extract_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
                     "host": c.get("host") or None,
                     "source": c.get("source") or None,
                     "interval": c.get("interval") or None,
+                    "pythonVersion": c.get("python.version") or None,
                     "useAck": as_bool(c.get("useACK", False)) if kind == "http" else None,
                     # HEC tokens: where events go, and whether HEC itself is on. The token
                     # value is never read into the catalog.
@@ -771,6 +772,7 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                 properties={
                     "kind": scheme,
                     "modular": True,
+                    "pythonVersion": c.get("python.version") or None,
                     "modularInputTitle": title,
                     "index": c.get("index") or None,
                     "sourcetype": sourcetype,

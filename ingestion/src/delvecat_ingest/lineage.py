@@ -210,6 +210,8 @@ def _derive_one(
         lineage["parsedBySplunk"] = True
     if combined.datasets:
         lineage["dataModelDatasets"] = sorted(combined.datasets)
+    if combined.summaries_only and e["type"] in SEARCH_TYPES:
+        lineage["summariesOnly"] = sorted(combined.summaries_only)
     if combined.commands and not all(fragment for _, fragment, _ in sources):
         lineage["commands"] = sorted(combined.commands)
     if combined.fields is not None and (combined.fields.used or combined.fields.outputs):

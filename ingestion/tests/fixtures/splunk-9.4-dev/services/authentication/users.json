@@ -354,7 +354,8 @@
     "realname": "Mira Patel",
     "restart_background_jobs": null,
     "roles": [
-     "acme_web_analyst"
+     "acme_web_analyst",
+     "can_delete"
     ],
     "search_assistant": "compact",
     "search_auto_format": false,
