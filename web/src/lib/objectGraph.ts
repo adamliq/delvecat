@@ -44,7 +44,7 @@ const REVERSED = new Set(["reads", "uses", "reads field"]);
 
 /** A link's kind, as words. */
 const KIND: Record<string, string> = {
-  mapsTo: "maps to", grantsAccess: "grants access to", memberOf: "member of", readsField: "reads field", definesField: "defines field", sameMachine: "same machine",
+  mapsTo: "maps to", grantsAccess: "grants access to", memberOf: "member of", owns: "owns", readsField: "reads field", definesField: "defines field", sameMachine: "same machine",
 };
 
 /** Every object linked to this one, either way, by any relationship. */

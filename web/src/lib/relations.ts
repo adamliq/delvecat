@@ -13,6 +13,7 @@ const OUTGOING: Record<EdgeType, string> = {
   mapsTo: "Applies to",
   grantsAccess: "Can search (incl. inherited)",
   memberOf: "Member of",
+  owns: "Owns",
   inherits: "Inherits from",
   readsField: "Reads fields",
   definesField: "Defines fields",
@@ -31,6 +32,7 @@ const INCOMING: Record<EdgeType, string> = {
   mapsTo: "Tagged with",
   grantsAccess: "Searchable by roles",
   memberOf: "Members",
+  owns: "Owned by",
   inherits: "Inherited by",
   readsField: "Fields read by",
   definesField: "Defined by",
@@ -48,7 +50,7 @@ export interface RelationGroup {
 const ORDER: string[] = [
   "in:contains", "in:feeds", "in:writes", "out:uses", "out:reads", "out:feeds", "out:writes",
   "out:memberOf", "out:inherits", "out:grantsAccess", "in:grantsAccess", "in:memberOf",
-  "in:inherits", "in:uses", "in:reads", "out:mapsTo", "in:mapsTo", "out:contains",
+  "in:inherits", "in:uses", "in:reads", "out:mapsTo", "in:mapsTo", "in:owns", "out:contains", "out:owns",
 ];
 
 export function relationGroups(catalog: Catalog, id: string): RelationGroup[] {

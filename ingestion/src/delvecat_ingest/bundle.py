@@ -364,6 +364,7 @@ def assemble(
     result.edges.extend(link_hosts(entities, instances))
     result.edges.extend(link_same_machine(entities, instances))
     result.edges.extend(link_federated(entities, instances))
+    result.edges.extend(owner_edges(entities))
     fill_lookup_fields(entities)
     result.edges.extend(define_fields(entities))
     all_refs = [*result.refs, *spl_refs]
@@ -591,6 +592,25 @@ def validate(bundle: dict[str, Any], schema_path: Path | None = None) -> list[st
 
 
 # --- reading / writing ----------------------------------------------------------------
+
+# Owners that are not people: no user owns what they own.
+NOT_PEOPLE = frozenset({"nobody", "system", "splunk-system-user"})
+
+
+def owner_edges(entities: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``owns`` from a Splunk user to each knowledge object it owns (the object's owner, in
+    an app), when the catalog has that user on the same stack."""
+    users = {(e["instance"], e["name"]): e["id"] for e in entities if e["type"] == "user"}
+    out = []
+    for e in entities:
+        owner = e.get("owner")
+        if not owner or owner in NOT_PEOPLE or not e.get("app") or e["type"] == "user":
+            continue
+        uid = users.get((e["instance"], owner))
+        if uid:
+            out.append({"from": uid, "to": e["id"], "type": "owns", "origin": "config"})
+    return out
+
 
 # Catalog files store relationships compactly (``edgeTable``): each object id once, then
 # four numbers per relationship (from, to, type, origin) instead of repeating the ids as

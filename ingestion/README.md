@@ -45,6 +45,12 @@ Objects that reference something missing or not shared get
 `entity.lineage.unresolved`; searches without an index get
 `entity.lineage.implicitIndex`.
 
+A Splunk user `owns` each knowledge object (an object in an app) whose owner it
+is, when the catalog has that user on the same stack; objects owned by `nobody`,
+`system` or `splunk-system-user` get no such link. A user's page lists what it
+owns, and an object's page who owns it (*Owned by*); in Cypher,
+`MATCH (u:user)-[:owns]->(s:savedSearch) RETURN u.name, count(s)`.
+
 ## Products
 
 | Connector | Source | Notes |

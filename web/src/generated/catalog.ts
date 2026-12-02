@@ -15,6 +15,7 @@ export type EdgeType =
   | "mapsTo"
   | "grantsAccess"
   | "memberOf"
+  | "owns"
   | "inherits"
   | "readsField"
   | "definesField"

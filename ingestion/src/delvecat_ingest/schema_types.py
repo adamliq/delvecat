@@ -127,6 +127,7 @@ EDGE_TYPES = frozenset(
         "mapsTo",
         "grantsAccess",
         "memberOf",
+        "owns",
         "inherits",
         "readsField",
         "definesField",
