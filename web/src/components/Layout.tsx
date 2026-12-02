@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { CommandPalette, Menu, SearchBox, useNarrow } from "./NavParts";
 import { ADMIN, ago, changesSeen, HELP, markChangesSeen, menuOf, MENUS, oldestMeasured, STALE_DAYS } from "../lib/nav";
@@ -73,6 +73,7 @@ export function Layout({ children }: { children: ReactNode }) {
     return () => { window.removeEventListener("keydown", onKey); document.removeEventListener("pointerdown", onDown); };
   }, [sheet, paletteOpen]);
   const main = useRef<HTMLElement>(null);
+  useScrollRegions(main);
 
   // The tab title follows the page's heading: browser tabs, history and bookmarks name the
   // page, and screen readers announce it.
@@ -138,9 +139,10 @@ export function Layout({ children }: { children: ReactNode }) {
 
   return (
     <div className="shell">
-      <a href="#" className="skip-link" inert={sheet || paletteOpen} onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>Skip to content</a>
       <header className={`topbar${menuOpen ? " menu-open" : ""}`} ref={header} inert={paletteOpen}
         onClick={(e) => { if (menuOpen && (e.target as Element).closest("a")) setMenuOpen(false); }}>
+        {/* Inside the header, so every part of the page is in a landmark. */}
+        <a href="#" className="skip-link" inert={sheet} onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>Skip to content</a>
         <Link to="/" className="brand">
           <span className="logo" aria-hidden>LD</span> Licoryx Delvecat
         </Link>
@@ -291,4 +293,61 @@ function BundleBanner() {
   if (o.refused) return <p className="banner banner-warn" role="alert">This link named a catalog on another site (<code>{o.refused.slice(0, 120)}</code>). It was ignored: only catalogs on this site are opened from a link.</p>;
   if (o.url && IN_SPLUNK) return <p className="banner banner-warn" role="alert"><strong>Not this Splunk&apos;s catalog.</strong> This page shows <code>{o.url.slice(0, 120)}</code>, named in its address, instead of the catalog published here. <a href={window.location.pathname + window.location.hash}>Show the published catalog</a>.</p>;
   return null;
+}
+
+/** Tables and other boxes that scroll sideways (on a phone, most wide tables) can be reached
+ * and scrolled from the keyboard: each one that overflows gets a tab stop and a name, and
+ * loses them again when it no longer overflows. Watched in one place rather than in each of
+ * the thirty-odd tables. */
+function useScrollRegions(root: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = root.current;
+    if (!el || typeof MutationObserver === "undefined") return;
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      const names = new Map<string, number>();
+      for (const box of el.querySelectorAll<HTMLElement>("[data-scroll-stop]")) names.set(box.getAttribute("aria-label") ?? "", 1);
+      for (const box of el.querySelectorAll<HTMLElement>(".table-wrap, .access-scroll")) {
+        const scrolls = box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1;
+        const ours = box.dataset.scrollStop === "1";
+        if (scrolls && !box.hasAttribute("tabindex")) {
+          box.tabIndex = 0;
+          box.setAttribute("role", "region");
+          // Named by its caption, else the heading of its section; each name once on the page.
+          const caption = box.querySelector("caption")?.textContent?.trim();
+          const heading = box.closest("section, [role=tabpanel], .card")?.querySelector("h2, h3, h4")?.textContent?.trim();
+          let name = caption || (heading ? `${heading}: table` : "Table");
+          const n = names.get(name);
+          names.set(name, (n ?? 0) + 1);
+          if (n) name = `${name} ${n + 1}`;
+          box.setAttribute("aria-label", name);
+          box.dataset.scrollStop = "1";
+        } else if (!scrolls && ours) {
+          box.removeAttribute("tabindex");
+          box.removeAttribute("role");
+          box.removeAttribute("aria-label");
+          delete box.dataset.scrollStop;
+        }
+      }
+      // A row of tabs that scrolls (on phones): the chosen tab in view when it changes, and a
+      // fade at the right edge while more tabs are off to the side.
+      for (const row of el.querySelectorAll<HTMLElement>(".tabs")) {
+        const active = row.querySelector<HTMLElement>('[aria-selected="true"]');
+        if (active && row.dataset.shown !== active.id + active.textContent) {
+          row.dataset.shown = active.id + active.textContent;
+          const left = active.offsetLeft - row.offsetLeft;
+          if (left < row.scrollLeft || left + active.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = Math.max(0, left - 24);
+        }
+        row.classList.toggle("more-right", row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
+      }
+    };
+    const soon = () => { if (!frame) frame = requestAnimationFrame(check); };
+    const mo = new MutationObserver(soon);
+    mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
+    window.addEventListener("resize", soon);
+    el.addEventListener("scroll", soon, true);
+    soon();
+    return () => { mo.disconnect(); window.removeEventListener("resize", soon); el.removeEventListener("scroll", soon, true); if (frame) cancelAnimationFrame(frame); };
+  }, [root]);
 }

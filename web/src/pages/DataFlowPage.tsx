@@ -62,9 +62,8 @@ export function DataFlowPage() {
   const total = ix.reduce((t, i) => t + i.perDay, 0);
   const unread = ix.filter((i) => i.problems.includes("unread"));
   const empty = ix.filter((i) => i.problems.includes("empty"));
-  return (
-    <div className="dataflow-page">
-      <h1>Data flow</h1>
+  const summary = (
+    <>
       <p className="muted small">How data comes in (inputs, HTTP Event Collector, DB Connect, Stream, searches writing results), where it is routed, the indexes it lands in, and what reads it. Volumes are the last week&apos;s average events a day the build counted; a sourcetype&apos;s share of an index is from its own count there.</p>
       <div className="chips topo-summary">
         <span className="chip">{plural(ix.length, "index", "indexes")}</span>
@@ -77,10 +76,18 @@ export function DataFlowPage() {
         {unread.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: "1" })}>{plural(unread.length, "index", "indexes")} nobody reads</button>}
         {empty.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: "1" })}>{plural(empty.length, "index", "indexes")} read but empty</button>}
       </div>
+    </>
+  );
+  return (
+    <div className="dataflow-page">
+      <h1>Data flow</h1>
+      {/* On phones the summary folds away with the overview, so the chosen view starts on the first screen. */}
+      {!narrow && summary}
       {narrow ? (
         // On phones the chosen view comes first (R-47): the overview folds away.
         <details className="dataflow-overview">
-          <summary className="btn btn-small">Overview: collected, routed, stored, used</summary>
+          <summary className="btn btn-small">Totals and overview: collected, routed, stored, used</summary>
+          {summary}
           <Pipeline model={model} tiers={fwd.hops.length ? fwd.tiers : undefined} intermediates={fwd.intermediates.length} go={(v) => set({ view: v })} />
         </details>
       ) : (
@@ -95,7 +102,7 @@ export function DataFlowPage() {
       {view === "flow" && <FlowTab model={model} />}
       {view === "graph" && <>
         <p className="small muted">How much goes where reads better as widths: <button type="button" className="link-btn" onClick={() => set({ view: "flow" })}>see the volumes as a Sankey</button>.</p>
-        <BloomGraph model={FLOW_MODEL} catalog={catalog} start={params.get("start") ?? undefined} setStart={(id) => set({ start: id })} />
+        <BloomGraph model={FLOW_MODEL} catalog={catalog} headingLevel={2} start={params.get("start") ?? undefined} setStart={(id) => set({ start: id })} />
       </>}
       {view === "forwarding" && <ForwardingView f={fwd} />}
       {view === "routing" && <RoutingTab model={model} />}
@@ -148,10 +155,10 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
   );
   const list = (
     <ol className="dataflow-list" aria-label="Data flow: collected, routed, stored, used">
-      <li><h3>Collected</h3><ul>{collectRows.map(([k, c]) => item("flow", `${COLLECT_LABEL[k]}: show the flows`, COLLECT_LABEL[k], `${c.n.size ? plural(c.n.size, ...COLLECT_NOUN[k]) + " · " : ""}${perDay(c.perDay)}`))}</ul></li>
-      <li><h3>Forwarded and routed</h3><ul>{routeBoxes.map((b) => item(b.view, `${b.title}: open ${b.view}`, b.title, b.sub))}</ul></li>
-      <li><h3>Stored</h3><ul>{item("indexes", "Indexes: open the list", plural(own.length, "index", "indexes"), `${perDay(own.reduce((t, i) => t + i.perDay, 0))}${unread.length ? ` · ${unread.length} nobody reads` : ""}`)}</ul></li>
-      <li><h3>Used</h3><ul>{useRows.map(([k, u]) => item("indexes", `${USE_LABEL[k]}: see the indexes read`, USE_LABEL[k], `${u.n.size.toLocaleString()} · read ${plural(u.indexes, "index", "indexes")}`))}</ul></li>
+      <li><h2>Collected</h2><ul>{collectRows.map(([k, c]) => item("flow", `${COLLECT_LABEL[k]}: show the flows`, COLLECT_LABEL[k], `${c.n.size ? plural(c.n.size, ...COLLECT_NOUN[k]) + " · " : ""}${perDay(c.perDay)}`))}</ul></li>
+      <li><h2>Forwarded and routed</h2><ul>{routeBoxes.map((b) => item(b.view, `${b.title}: open ${b.view}`, b.title, b.sub))}</ul></li>
+      <li><h2>Stored</h2><ul>{item("indexes", "Indexes: open the list", plural(own.length, "index", "indexes"), `${perDay(own.reduce((t, i) => t + i.perDay, 0))}${unread.length ? ` · ${unread.length} nobody reads` : ""}`)}</ul></li>
+      <li><h2>Used</h2><ul>{useRows.map(([k, u]) => item("indexes", `${USE_LABEL[k]}: see the indexes read`, USE_LABEL[k], `${u.n.size.toLocaleString()} · read ${plural(u.indexes, "index", "indexes")}`))}</ul></li>
     </ol>
   );
   return (

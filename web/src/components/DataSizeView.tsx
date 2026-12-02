@@ -40,7 +40,9 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
 }) {
   const [colourBy, setColourBy] = useState<ColourBy>("cap");
   const [mark, setMark] = useState("");
-  const [ranked, setRanked] = useState(false);
+  // Ranked bars or the map: bars by default when one part holds nearly everything (the map
+  // would be one block), until the reader picks.
+  const [rankedPick, setRanked] = useState<boolean | undefined>();
   const [selected, setSelected] = useState<string | undefined>();
   // The tooltip keeps its own state: hovering redraws it alone, not the page.
   const tip = useRef<(h: Hover | undefined) => void>(() => {});
@@ -123,6 +125,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
   // One part nearly the whole: the map shows little else, so say so and offer bars.
   const biggest = kids.reduce<SizeNode | undefined>((b, k) => (!b || k.value > b.value ? k : b), undefined);
   const skewed = !!biggest && here.value > 0 && biggest.value / here.value > SKEW;
+  const ranked = rankedPick ?? skewed;
   const tiny = (here.children ?? []).filter((c) => c.value > 0 && c.value / (here.value || 1) < 0.001).length;
 
   return (
@@ -203,8 +206,8 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
           <div ref={wrap} className="size-map" onMouseLeave={() => setHover(undefined)}>
             {(skewed || ranked) && (
               <p className="size-skew small" role="note">
-                {skewed && <><strong>{biggest!.name}</strong> holds {pct(biggest!.value / here.value)} of this, so the other parts are hard to see. </>}
-                <button type="button" className="link-btn" aria-pressed={ranked} onClick={() => setRanked(!ranked)}>{ranked ? "Back to the map" : "Show ranked bars (log scale)"}</button>
+                {skewed && <><strong>{biggest!.name}</strong> holds {pct(biggest!.value / here.value)} of this, so the map would be one block{ranked ? ": ranked bars instead" : ""}. </>}
+                <button type="button" className="link-btn" aria-pressed={ranked} onClick={() => setRanked(!ranked)}>{ranked ? "Show the map" : "Show ranked bars (log scale)"}</button>
               </p>
             )}
             {ranked ? <RankedBars parts={here.children ?? []} total={here.value} measure={measure} onPick={zoom} selected={sel.id} /> : <>

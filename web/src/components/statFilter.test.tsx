@@ -16,16 +16,18 @@ describe("StatTile (R-41)", () => {
   });
   it("says severity in a word or icon, not by colour alone", () => {
     const t = html(<StatTile value="4" of="19" label="objects" severity="critical" severityWord />);
-    expect(t).toContain('aria-label="critical"');
+    // The word is text screen readers read (an aria-label on a plain span is not read out).
+    expect(t).not.toContain("aria-label=");
     expect(t).toContain("tile-critical");
     expect(t).toContain("/ 19");
-    expect(t).toMatch(/×<\/span><span aria-hidden="true"> critical/);
+    expect(t).toMatch(/×<\/span><span> critical/);
+    expect(html(<StatTile value="4" label="objects" severity="warning" />)).toMatch(/<span class="visually-hidden"> warning<\/span>/);
   });
   it("shows … while a value is worked out, with no severity or out-of yet", () => {
     const t = html(<StatTile value={undefined} of="9" label="detections can fire" severity="warning" />);
     expect(t).toContain("…");
     expect(t).not.toContain("/ 9");
-    expect(t).not.toContain('aria-label="warning"');
+    expect(t).not.toContain("stat-sev");
   });
   it("draws a trend only with two or more builds", () => {
     expect(html(<StatTile value="1" label="x" trend={[1]} />)).not.toContain("mini-trend");

@@ -65,9 +65,9 @@ export const SqlEditor = forwardRef<SqlEditorHandle, {
           ref={area}
           className={`sql-editor${errorLine ? " has-error" : ""}`}
           aria-label="SQL query"
-          role="combobox"
           aria-autocomplete="list"
-          aria-expanded={list.length > 0}
+          aria-controls={list.length > 0 ? "sql-suggest" : undefined}
+          aria-activedescendant={list.length > 0 ? `sql-suggest-${active}` : undefined}
           spellCheck={false}
           wrap="off"
           value={value}
@@ -102,9 +102,9 @@ export const SqlEditor = forwardRef<SqlEditorHandle, {
         />
       </div>
       {list.length > 0 && (
-        <ul className="sql-suggest" role="listbox" aria-label="Suggestions">
+        <ul className="sql-suggest" id="sql-suggest" role="listbox" aria-label="Suggestions">
           {list.map((s, i) => (
-            <li key={`${s.kind}:${s.text}:${s.detail}`} role="option" aria-selected={i === active}
+            <li key={`${s.kind}:${s.text}:${s.detail}`} id={`sql-suggest-${i}`} role="option" aria-selected={i === active}
               className={i === active ? "active" : undefined}
               onMouseDown={(e) => { e.preventDefault(); accept(s); }}>
               <code>{s.text}</code> <span className="muted small">{s.kind}{s.detail ? ` · ${s.detail}` : ""}</span>

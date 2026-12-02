@@ -779,6 +779,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const hideShown = (id: string) => { record(["h", id]); hide(id); };
 
   const narrow = useNarrow();
+  const phone = useNarrow("(max-width: 600px)");
   // A drawer (closed until asked) where the graph floats its toolbar; else open on wide screens.
   const drawer = !!model.flowToggle;
   const [moreOpen, setMoreOpen] = useState(() => !narrow && !drawer);
@@ -858,24 +859,10 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     </>
   );
 
-  const toolbar = (
-    <div className={`topo-toolbar${drawer ? " bloom-float-bar" : ""}`}>
-        <span className="bloom-find">
-          <input type="search" placeholder={model.searchHint ?? "Start from…"} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find an object to start from" />
-          {matches.length > 0 && (
-            <ul className="bloom-matches" role="listbox" aria-label="Objects to start from">
-              {matches.map((m) => (
-                <li key={m.id}><button type="button" role="option" aria-selected={false} onClick={() => { setQ(""); setStart(m.id); begin(m); }}>
-                  {m.displayName ?? m.name} <span className="muted small">{typeName(m)}</span>
-                </button></li>
-              ))}
-            </ul>
-          )}
-        </span>
-        <button type="button" className="btn btn-small" onClick={() => first && begin(first)}>Start again</button>
-        <button type="button" className="btn btn-small" onClick={fit}>Fit</button>
-        <button type="button" className="btn btn-small" onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
-        <button type="button" className="btn btn-small" onClick={() => zoom(0.8)} aria-label="Zoom out">−</button>
+  // On a phone the search and Fit stay above the graph; the rest folds in with the filters
+  // (pinch to zoom), so the graph starts on the first screen.
+  const secondary = (
+    <>
         <label className="fb-field bloom-sel bloom-layout"><span className="fb-label">Layout</span>
           <select value={layout} onChange={(e) => {
             // A new layout lays everything out again: pins go, so ask first when there are some.
@@ -906,6 +893,29 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
             )))}
           </div>
         </details>
+    </>
+  );
+  const toolbar = (
+    <div className={`topo-toolbar${drawer ? " bloom-float-bar" : ""}`}>
+        <span className="bloom-find">
+          <input type="search" placeholder={model.searchHint ?? "Start from…"} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find an object to start from" />
+          {matches.length > 0 && (
+            <ul className="bloom-matches" role="listbox" aria-label="Objects to start from">
+              {matches.map((m) => (
+                <li key={m.id}><button type="button" role="option" aria-selected={false} onClick={() => { setQ(""); setStart(m.id); begin(m); }}>
+                  {m.displayName ?? m.name} <span className="muted small">{typeName(m)}</span>
+                </button></li>
+              ))}
+            </ul>
+          )}
+        </span>
+        <button type="button" className="btn btn-small" onClick={fit}>Fit</button>
+        {!phone && <>
+        <button type="button" className="btn btn-small" onClick={() => first && begin(first)}>Start again</button>
+        <button type="button" className="btn btn-small" onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
+        <button type="button" className="btn btn-small" onClick={() => zoom(0.8)} aria-label="Zoom out">−</button>
+        </>}
+        {!phone && secondary}
         {!narrow && !drawer && toolsAndStages}
     </div>
   );
@@ -917,6 +927,10 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       {drawer && narrow && <div className="bloom-float">{toolbar}</div>}
       <details className={`bloom-more${drawer ? " drawer" : ""}`} open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary className="btn btn-small">Filters and tools{filtersOn || hidden.size ? " (some on)" : ""}</summary>
+        {phone && <div className="topo-toolbar">
+          <button type="button" className="btn btn-small" onClick={() => first && begin(first)}>Start again</button>
+          {secondary}
+        </div>}
         {(narrow || drawer) && <div className="topo-toolbar">{toolsAndStages}</div>}
         <div className="topo-toolbar bloom-filters" role="group" aria-label="Filters">
         <details className="bloom-types">

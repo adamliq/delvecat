@@ -274,3 +274,23 @@ export function anyUpstream(catalog: Catalog, id: string, maxDepth: number, test
   }
   return false;
 }
+
+/** Relationships in which the first object relies on the second without data flowing between
+ * them: a role importing another role, a user holding a role, a search reading a field. Not
+ * lineage, but the object is still in use: "Used by" counts them so it never says nothing
+ * depends on a role that users hold or a field that searches read. */
+const RELIES: EdgeType[] = ["inherits", "memberOf", "readsField"];
+
+/** The objects that rely on an object through RELIES relationships, by relationship. */
+export function reliers(catalog: Catalog, id: string): { type: EdgeType; entity: Entity }[] {
+  const seen = new Set<string>();
+  const out: { type: EdgeType; entity: Entity }[] = [];
+  for (const e of catalog.edgesTo(id)) {
+    if (!RELIES.includes(e.type) || e.from === id || seen.has(e.from)) continue;
+    const entity = catalog.byId.get(e.from);
+    if (!entity) continue;
+    seen.add(e.from);
+    out.push({ type: e.type, entity });
+  }
+  return out;
+}

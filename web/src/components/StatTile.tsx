@@ -45,8 +45,8 @@ export function StatTile({ value, of, unit, label, note, trend, severity, severi
         {unit !== undefined && !pending && <span className="tile-den"> {unit}</span>}
         {of !== undefined && !pending && <span className="tile-den"> / {of}</span>}
         {severity && !pending && (
-          <span className={`stat-sev stat-sev-${severity}${severityWord ? " worded" : ""}`} aria-label={severity}>
-            <span aria-hidden="true">{ICON[severity]}</span>{severityWord && <span aria-hidden="true"> {severity}</span>}
+          <span className={`stat-sev stat-sev-${severity}${severityWord ? " worded" : ""}`}>
+            <span aria-hidden="true">{ICON[severity]}</span><span className={severityWord ? undefined : "visually-hidden"}> {severity}</span>
           </span>
         )}
       </span>

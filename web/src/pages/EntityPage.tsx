@@ -187,7 +187,7 @@ export function EntityPage() {
 
   return (
     <div className="stack">
-      <div>
+      <div className="entity-header">
         {from && <p className="small back-link"><Link to={from}>← Back to results</Link></p>}
         <TypeBadge entity={entity} />
         {catalog.bundle.instances.length > 1 && (
@@ -275,12 +275,13 @@ export function EntityPage() {
             )}
           </dl>
 
-          <UsedBy catalog={catalog} entity={entity} onShow={() => {
+          {/* A field has its own, fuller Used by table further down (FieldPanel). */}
+          {entity.type !== "field" && <UsedBy catalog={catalog} entity={entity} onShow={(tab) => {
             const next = new URLSearchParams(params);
-            next.set("tab", "lineage");
-            next.set("focus", "impact");
+            next.set("tab", tab);
+            if (tab === "lineage") next.set("focus", "impact");
             setParams(next);
-          }} />
+          }} />}
 
           <SplunkbasePanel entity={entity} />
 

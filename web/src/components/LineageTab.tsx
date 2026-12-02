@@ -6,7 +6,7 @@ import type { Entity, EntityType } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import { downloadText, toCsv } from "../lib/health";
-import { dependents, reach } from "../lib/lineage";
+import { dependents, reach, reliers } from "../lib/lineage";
 import { entityPath } from "../lib/routes";
 import { LineageGraph } from "./LineageGraph";
 
@@ -98,22 +98,28 @@ function Depth({ label, value, onChange }: { label: string; value: number; onCha
 
 /** What depends on an object, for its Overview: direct users by type and how many more
  * depend on it through them, with the way to the full list. Counted, not listed: quick
- * even for an index thousands of objects depend on. */
-export function UsedBy({ catalog, entity, onShow }: { catalog: Catalog; entity: Entity; onShow: () => void }) {
+ * even for an index thousands of objects depend on. Objects that rely on it without data
+ * flowing (roles importing a role, users holding it, searches reading a field) count too. */
+export function UsedBy({ catalog, entity, onShow }: { catalog: Catalog; entity: Entity; onShow: (tab: "lineage" | "relationships") => void }) {
   const { direct, total, capped } = useMemo(() => dependents(catalog, entity.id), [catalog, entity.id]);
+  const rely = useMemo(() => {
+    const flowing = new Set(direct.map((e) => e.id));
+    return reliers(catalog, entity.id).filter((r) => !flowing.has(r.entity.id));
+  }, [catalog, entity.id, direct]);
   const counts = new Map<EntityType, number>();
-  direct.forEach((e) => counts.set(e.type, (counts.get(e.type) ?? 0) + 1));
+  [...direct, ...rely.map((r) => r.entity)].forEach((e) => counts.set(e.type, (counts.get(e.type) ?? 0) + 1));
   const more = total - direct.length;
   return (
     <section>
       <h2>Used by</h2>
-      {total === 0 ? (
+      {total === 0 && rely.length === 0 ? (
         <p className="muted small">Nothing in the catalog depends on this object.</p>
       ) : (
         <p>
           {[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([t, n]) => `${n.toLocaleString()} ${n === 1 ? typeLabel(t) : pluralTypeLabel(t)}`).join(", ")}
           {more > 0 && <span className="muted"> · {more.toLocaleString()}{capped ? "+" : ""} more through them</span>}{" "}
-          <button type="button" className="btn btn-small" onClick={onShow}>Show impact</button>
+          {total > 0 && <button type="button" className="btn btn-small" onClick={() => onShow("lineage")}>Show impact</button>}
+          {rely.length > 0 && <>{" "}<button type="button" className="btn btn-small" onClick={() => onShow("relationships")}>Show relationships</button></>}
         </p>
       )}
     </section>
@@ -194,7 +200,7 @@ export function LineageTab({ catalog, entity }: { catalog: Catalog; entity: Enti
           <>
             <div ref={impactRef} id="impact" className="scroll-target">
               <ReachList title="Impact (downstream)" entity={entity} direction="down" catalog={catalog}
-                empty="Nothing in the catalog depends on this object." />
+                empty="Nothing downstream in the data flow." />
             </div>
             <ReachList title="Depends on (upstream)" entity={entity} direction="up" catalog={catalog}
               empty="Nothing upstream." />
@@ -204,7 +210,7 @@ export function LineageTab({ catalog, entity }: { catalog: Catalog; entity: Enti
             <ReachList title="Depends on (upstream)" entity={entity} direction="up" catalog={catalog}
               empty="Nothing upstream." />
             <ReachList title="Impact (downstream)" entity={entity} direction="down" catalog={catalog}
-              empty="Nothing in the catalog depends on this object." />
+              empty="Nothing downstream in the data flow." />
           </>
         )}
       </section>

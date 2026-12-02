@@ -6,6 +6,7 @@ import { objectModel } from "../lib/objectGraph";
 import { useHistoryParams } from "../lib/urlState";
 import { AccessMatrix } from "../components/AccessMatrix";
 import { onTabKeys } from "../lib/tabKeys";
+import { useNarrow } from "../components/NavParts";
 
 const VIEWS: [string, string][] = [["graph", "Graph"], ["access", "Role × index access"]];
 
@@ -17,6 +18,8 @@ export function ObjectGraphPage() {
   const model = useMemo(() => objectModel(catalog), [catalog]);
   // A query's results drawn instead of a starting object, until another start is picked.
   const [seed, setSeed] = useState<{ key: string; ids: string[] } | undefined>();
+  const phone = useNarrow("(max-width: 600px)");
+  const cypher = <CypherPanel docked catalog={catalog} query={params.get("q") ?? ""} setQuery={(q) => set({ q })} onShow={(ids, key) => setSeed({ ids, key })} />;
   const view = params.get("view") === "access" ? "access" : "graph";
   const set = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params);
@@ -41,8 +44,13 @@ export function ObjectGraphPage() {
         <AccessMatrix catalog={catalog} onPick={(id) => { setSeed(undefined); set({ view: undefined, start: id }); }} />
       ) : (
         <>
-          <CypherPanel docked catalog={catalog} query={params.get("q") ?? ""} setQuery={(q) => set({ q })}
-            onShow={(ids, key) => setSeed({ ids, key })} />
+          {phone && !params.get("q") ? (
+            // On a phone the graph starts on the first screen: the query folds away until asked.
+            <details className="cypher-fold">
+              <summary className="btn btn-small">Query in Cypher</summary>
+              {cypher}
+            </details>
+          ) : cypher}
           <BloomGraph model={model} catalog={catalog} headingLevel={2} seed={seed} start={params.get("start") ?? undefined}
             setStart={(id) => { setSeed(undefined); set({ start: id }); }} />
         </>

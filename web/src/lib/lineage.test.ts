@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Edge, Entity, EntityType } from "../generated/catalog";
 import { Catalog } from "./catalog";
-import { dependents, hasLineage, impact, lineageGraph, reach, upstreamOf } from "./lineage";
+import { dependents, hasLineage, impact, lineageGraph, reach, reliers, upstreamOf } from "./lineage";
 import { demoBundle } from "./demoCatalog.testutil";
 
 const ent = (type: EntityType, name: string): Entity => ({ id: `i:${type}:${name}`, type, name, product: "splunk", instance: "i" });
@@ -106,5 +106,19 @@ describe("reach cache", () => {
     for (const e of bundle.entities) reach(fresh, e.id, "up");
     expect(reach(fresh, index.id, "down")).not.toBe(first); // pushed out by nine others
     expect(reach(fresh, index.id, "down")).toEqual(first);
+  });
+});
+
+describe("reliers (Used by without data flow)", () => {
+  it("finds the roles importing a role, the users holding it and the searches reading a field", () => {
+    const power = ent("role", "power"), user = ent("role", "user"), alice = ent("user", "alice");
+    const field = ent("field", "EventCode"), det = ent("savedSearch", "det");
+    const k = new Catalog({ ...bundle, entities: [power, user, alice, field, det], edges: [
+      E(power, "inherits", user), E(alice, "memberOf", user), E(det, "readsField", field), E(power, "grantsAccess", index),
+    ] });
+    expect(dependents(k, user.id).total).toBe(0);
+    expect(reliers(k, user.id).map((r) => `${r.type}:${r.entity.name}`).sort()).toEqual(["inherits:power", "memberOf:alice"]);
+    expect(reliers(k, field.id).map((r) => r.entity.name)).toEqual(["det"]);
+    expect(reliers(k, power.id)).toEqual([]);
   });
 });

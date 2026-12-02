@@ -1110,8 +1110,13 @@ main.content:focus { outline: none; }
 /* A page heading takes focus on arriving (for keyboards and screen readers): no ring then. */
 main h1[tabindex="-1"]:focus { outline: none; }
 
-/* Object page tabs on phones: on two lines rather than scrolled out of sight. */
-@media (max-width: 600px) { .tabs { flex-wrap: wrap; overflow-x: visible; } }
+/* Tabs on phones: one row that scrolls sideways (two or three wrapped rows took a quarter of
+   the screen); the right edge fades while more tabs are off to the side. */
+@media (max-width: 600px) {
+  .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs.more-right { mask-image: linear-gradient(to right, #000 82%, transparent); -webkit-mask-image: linear-gradient(to right, #000 82%, transparent); }
+}
 .facets-mobile-done { position: sticky; bottom: 0; padding: 10px 0; background: var(--bg); border-top: 1px solid var(--border); }
 .facets-mobile-done .btn { width: 100%; }
 
@@ -1382,7 +1387,7 @@ a mark { color: var(--text); }
 .responsive-diagram .topo-diagram { max-width: none; width: 100%; }
 .responsive-diagram-scroll { overflow-x: auto; }
 .dataflow-list { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 10px; }
-.dataflow-list h3 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 0 4px; }
+.dataflow-list h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 0 4px; }
 .dataflow-list ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
 .dataflow-list button { text-align: left; width: 100%; }
 .size-skew { margin: 0 0 6px; }
@@ -1570,3 +1575,25 @@ a mark { color: var(--text); }
 .bloom-path-strip li { display: inline-flex; align-items: center; gap: 4px; }
 .bloom-path-step { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 1px 8px 1px 4px; font: inherit; cursor: pointer; }
 .bloom-path-step.on, .bloom-path-step:hover { border-color: var(--accent); }
+
+/* Audit fixes. Bar labels sit on a pill of the page surface, so they read on any segment
+   colour in either theme (white on the pale segments was 1.32:1). */
+span.seg .seg-label { color: var(--text); background: var(--surface); padding: 0 5px; border-radius: 3px; line-height: 1.35; font-size: 0.75rem; }
+
+/* Object page header on phones: tighter, so the tabs and the first section are on the first screen. */
+@media (max-width: 600px) {
+  .entity-title { font-size: 1.45rem; margin: 0.15rem 0; }
+  .fqn { font-size: 0.78rem; margin: 0; }
+  .object-actions { gap: 0.3rem 0.8rem; margin: 0.25rem 0 0.35rem; }
+  .object-actions .btn-small { padding: 3px 8px; }
+  .entity-header .lede, .entity-header > p.muted { margin: 0.35rem 0; }
+}
+
+/* Browse filters on phones: each row at least 32px tall and the box 24px, easy to tap. */
+@media (max-width: 900px) {
+  .facets-mobile .facet-option { min-height: 32px; padding: 4px 0; }
+  .facets-mobile .facet-option input[type="checkbox"] { width: 24px; height: 24px; margin: 0; }
+}
+/* Ranked bars: room for "18.8 GB · 100%" on one line. */
+.size-ranked li { grid-template-columns: minmax(6em, 10em) minmax(0, 1fr) auto; }
+.size-ranked li > .num { white-space: nowrap; min-width: 10.5em; text-align: right; }
