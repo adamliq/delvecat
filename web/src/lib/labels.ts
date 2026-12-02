@@ -5,7 +5,7 @@ export const PRODUCT_LABELS: Record<Product, string> = {
   enterpriseSecurity: "Enterprise Security",
   soar: "SOAR",
   ueba: "UEBA",
-  assetRiskIntelligence: "Asset & Risk Intelligence",
+  assetRiskIntelligence: "Exposure Analytics (Asset & Risk Intelligence)",
   stream: "Stream",
   deploymentServer: "Deployment Server",
   dbConnect: "DB Connect",
@@ -60,7 +60,7 @@ const SPECIAL: Partial<Record<EntityType, string>> = {
   uebaAnomalyType: "UEBA Anomaly Type",
   uebaThreatRule: "UEBA Threat Rule",
   uebaOutputConnector: "UEBA Output Connector",
-  ariSource: "ARI Source",
+  ariSource: "Exposure Analytics Data Source",
   ariAssetType: "ARI Asset Type",
   ariMetric: "ARI Metric",
   ariExposure: "ARI Exposure",
@@ -89,7 +89,7 @@ export const OBSERVED_TYPES: ReadonlySet<string> = new Set(["host", "source"]);
 
 /** Types the schema keeps for connectors still to come: nothing produces them (R-33). */
 export const RESERVED_TYPES: ReadonlySet<string> = new Set([
-  "findingType", "riskRule", "soarWorkbook", "ariSource", "ariAssetType", "ariMetric", "ariExposure",
+  "findingType", "riskRule", "soarWorkbook", "ariAssetType", "ariMetric", "ariExposure",
 ]);
 
 /** Areas object types fall into (the Browse page groups its type filter by them); reserved types are left out. */
@@ -101,7 +101,7 @@ export const TYPE_GROUPS: [string, string[]][] = ([
   ["Platform and access", ["instance", "splunkCloudTenant", "app", "user", "role", "authGroup", "authStrategy", "authToken", "capability", "fieldFilter"]],
   ["Enterprise Security", ["correlationSearch", "findingType", "riskRule", "threatIntelSource", "assetIdentitySource", "analyticStory", "responseTemplate", "esReviewStatus", "esSuppression", "esAggregationRule", "esAutomationRule", "esQueue"]],
   ["SOAR", ["soarPlaybook", "soarCustomFunction", "soarApp", "soarAsset", "soarLabel", "soarWorkbook"]],
-  ["UEBA", ["uebaDataSource", "uebaModel", "uebaAnomalyType", "uebaThreatRule", "uebaOutputConnector", "ariSource", "ariAssetType", "ariMetric", "ariExposure"]],
+  ["UEBA and Exposure Analytics", ["uebaDataSource", "uebaModel", "uebaAnomalyType", "uebaThreatRule", "uebaOutputConnector", "ariSource", "ariAssetType", "ariMetric", "ariExposure"]],
   ["DB Connect", ["dbConnection", "dbIdentity", "dbInput", "dbOutput", "dbLookup", "externalTable"]],
   ["SPL2 and Data Management", ["spl2Module", "spl2Dataset", "spl2Connection", "dmCatalogObject"]],
 ] as [string, string[]][]).map(([g, types]) => [g, types.filter((t) => !RESERVED_TYPES.has(t))]);

@@ -117,6 +117,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "dbConnect", label: "DB Connect (incl. run status of inputs and outputs)", searches: true },
       { id: "stream", label: "Stream" },
       { id: "deploymentServer", label: "Deployment Server" },
+      { id: "exposureAnalytics", label: "Exposure Analytics data sources (ES 8: inventories fed, priorities, compliance window, health)", searches: true },
       { id: "splunkbase", label: "Splunkbase versions of installed apps (Splunkbase Version Catalog app)" },
     ],
   },

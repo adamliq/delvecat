@@ -21,7 +21,7 @@ export type EdgeType =
   | "definesField"
   | "sameMachine";
 /**
- * Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariSource, ariAssetType, ariMetric, ariExposure.
+ * Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariAssetType, ariMetric, ariExposure.
  */
 export type EntityType =
   | "instance"

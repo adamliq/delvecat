@@ -17,6 +17,7 @@ from .connectors import (
     db_connect,
     deployment_server,
     enterprise_security,
+    exposure_analytics,
     splunk,
     splunkbase,
     stream,
@@ -33,6 +34,7 @@ PRODUCTS: dict[str, Callable[[Any, str], Any]] = {
     "dbConnect": db_connect.extract,
     "stream": stream.extract,
     "enterpriseSecurity": enterprise_security.extract,
+    "exposureAnalytics": exposure_analytics.extract,
     "splunkbase": splunkbase.extract,
 }
 INSTANCE_ID = re.compile(r"^[A-Za-z0-9_-]+$")

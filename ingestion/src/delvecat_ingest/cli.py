@@ -17,6 +17,7 @@ from .connectors import (
     db_connect,
     deployment_server,
     enterprise_security,
+    exposure_analytics,
     soar,
     splunk,
     splunk_cloud_acs,
@@ -82,7 +83,14 @@ def _verify(args: argparse.Namespace) -> bool | str:
     return args.ca_bundle or True
 
 
-PRODUCTS = {"deploymentServer", "dbConnect", "stream", "enterpriseSecurity", "splunkbase"}
+PRODUCTS = {
+    "deploymentServer",
+    "dbConnect",
+    "stream",
+    "enterpriseSecurity",
+    "exposureAnalytics",
+    "splunkbase",
+}
 
 
 def _build(args: argparse.Namespace) -> int:
@@ -161,6 +169,8 @@ def _build(args: argparse.Namespace) -> int:
         result.extend(stream.extract(transport, args.instance))
     if "enterpriseSecurity" in products:
         result.extend(enterprise_security.extract(transport, args.instance))
+    if "exposureAnalytics" in products:
+        result.extend(exposure_analytics.extract(transport, args.instance))
     if "splunkbase" in products:
         result.extend(splunkbase.extract(transport, args.instance))
 
@@ -613,7 +623,8 @@ def main(argv: list[str] | None = None) -> int:
     prod = b.add_argument_group("Splunk products")
     prod.add_argument(
         "--products",
-        help="comma-separated: deploymentServer,dbConnect,stream,enterpriseSecurity,splunkbase "
+        help="comma-separated: deploymentServer,dbConnect,stream,enterpriseSecurity,"
+        "exposureAnalytics,splunkbase "
         "(Splunkbase versions from the Splunkbase Version Catalog app); 'all' (the default "
         "without --only) or 'none'. Each is skipped when not installed.",
     )

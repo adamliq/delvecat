@@ -36,6 +36,7 @@ export const CHECK_TITLES: Record<string, string> = {
   streamsNotArriving: "Stream sensor not sending its streams",
   pipelineNotApplied: "Pipeline not applied",
   catalogDatasetUnhealthy: "Catalogued dataset not found or not healthy",
+  eaSourceStale: "Exposure Analytics source past its compliance window",
   soarWebhookOpen: "SOAR webhook open without authentication",
   federatedUnreachable: "Federated provider not reachable",
   federatedNoProvider: "Federated index without a working provider",

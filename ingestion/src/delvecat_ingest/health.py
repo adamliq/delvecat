@@ -960,6 +960,21 @@ def evaluate_health(
             _catalog_dataset_checks(e, checks)
         if e["type"] == "soarAsset":
             _soar_asset_checks(e, checks)
+        if e["type"] == "ariSource" and (e.get("properties") or {}).get("healthVerdict") == "Fail":
+            p = e["properties"]
+            window = p.get("complianceWindowSecs")
+            _check(
+                checks,
+                "eaSourceStale",
+                "warning",
+                "Exposure Analytics marks it Fail: no data"
+                + (
+                    f" within its {round(window / 86400, 1):g}-day compliance window"
+                    if window
+                    else ""
+                )
+                + (f" (last at {p['lastSeen']})" if p.get("lastSeen") else ""),
+            )
         if e["type"] in ("federatedProvider", "federatedIndex"):
             _federated_checks(e, providers, checks)
         if e["type"] == "app":

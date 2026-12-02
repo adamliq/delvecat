@@ -21,7 +21,7 @@ export interface Section {
 
 /** Every check belongs to one section; a check not listed goes to "Other". */
 export const SECTIONS: Section[] = [
-  { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "parsing"], empty: "Every index and sourcetype looks healthy." },
+  { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "parsing", "eaSourceStale"], empty: "Every index and sourcetype looks healthy." },
   { id: "searches", title: "Scheduled searches and alerts", checks: ["skipped", "failed", "runtime", "notRunning", "alertNoisy"], empty: "No skipped, failing, missing or noisy scheduled searches." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "relay", "deploymentAppUnused"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
@@ -159,6 +159,10 @@ export const REMEDIES: Record<string, Remedy> = {
   federatedNoProvider: {
     why: "The federated index names a provider that is disabled or no longer exists, so searches of it return nothing.",
     fix: "Enable the provider, point the federated index at one that exists, or remove the index and the searches that use it.",
+  },
+  eaSourceStale: {
+    why: "Exposure Analytics has had no data from this source within its compliance window, so the assets and identities it feeds are going stale.",
+    fix: "Check the source's eventtype and the searches and inputs behind it, or widen its compliance window in Exposure Analytics (Data sources) if it reports less often.",
   },
   catalogDatasetUnhealthy: {
     why: "Data Management cannot discover this dataset's files, or found none it can use: federated searches of it return nothing or miss new data.",

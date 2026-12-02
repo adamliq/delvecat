@@ -32,7 +32,7 @@ const AREA_STAGE: Record<string, string> = {
   "Searches, alerts and dashboards": "use",
   "Enterprise Security": "security",
   SOAR: "security",
-  "UEBA": "security",
+  "UEBA and Exposure Analytics": "security",
 };
 
 export const objectStage = (e: Entity): string => (isServer(e) ? "inputs" : AREA_STAGE[typeGroup(e.type)] ?? "other");

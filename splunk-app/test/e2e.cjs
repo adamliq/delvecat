@@ -133,7 +133,7 @@ const sections = {
     await a.page.click('text=Build the catalog of this Splunk');
     await a.page.waitForSelector('fieldset.parts', { timeout: 20000 });
     const all = await a.page.locator('.parts-all').innerText();
-    check('Build page opens from the empty state, default 67 of 68 parts', /67 of 68/.test(all), all.trim());
+    check('Build page opens from the empty state, default 68 of 69 parts', /68 of 69/.test(all), all.trim());
     await a.close();
   },
 

@@ -241,6 +241,21 @@ its error, `accelerates` edges to the data model or saved searches. Checks:
 `summaryError` (last build failed) and `summaryUnused` (no search used it for
 30 days, or ever: it costs disk and CPU), which also lists it as unused.
 
+### Exposure Analytics
+
+Part `exposureAnalytics` (Build page: Products) runs, in the `exposure-analytics`
+app's context, the search its Data sources page runs (`inputlookup ea_priority`,
+the `ea_source_<id>` eventtype tags from `conf-tags` through `rest`, the
+`ea_overwrite` field priorities and `ea_sources_lastseen`; read-only). Each data
+source becomes an `ariSource` (product `assetRiskIntelligence`): id, name,
+source type, vendor, active or passive, status (an `ea_disabled` tag makes it
+inactive and disabled), the inventories it feeds with their priorities
+(`inventories`: network, ip, user, mac, software, cloudApp, vulnerability;
+`feeds` lists those it feeds), how many field priorities overwrite the defaults,
+its compliance window, when data last arrived, and the app's verdict
+(`healthVerdict`: Pass or Fail); it `uses` its eventtype. A source that fails
+gets `eaSourceStale` (warning). Without the app the part is skipped.
+
 ### Data Management catalog
 
 Part `dataManagementCatalog` reads the Data Management metadata catalog from the
