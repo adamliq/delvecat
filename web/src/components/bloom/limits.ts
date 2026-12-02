@@ -29,6 +29,8 @@ export function shortLabel(s: string, n: number): string {
       if (tail.length + parts[i].length > n - 1) break;
       tail = parts[i] + tail;
     }
+    // "monitor:///var/log/x.log" splits into empty parts: one slash after the ellipsis.
+    tail = tail.replace(/^[/\\]{2,}/, (m) => m[m.length - 1]);
     if (tail.length >= Math.min(8, n / 3)) return `…${tail}`;
     return `…${s.slice(-(n - 1))}`;
   }
@@ -59,4 +61,42 @@ export function groupAt(members: { x?: number; y?: number }[]): { x: number; y: 
  */
 export function linkLabelRule(total: number, onScreen: number, zoom: number): boolean {
   return total <= 15 || (zoom >= 1.6 && onScreen <= 40);
+}
+
+/**
+ * Move a group clear of the objects around it (``gap`` between edges), so it and its label
+ * never sit on a hub. A few passes; each moves it straight away from the object too close.
+ */
+export function clearOf(at: { x: number; y: number }, r: number, others: { x?: number; y?: number; r: number }[], gap = 24): { x: number; y: number } {
+  let { x, y } = at;
+  for (let pass = 0; pass < 4; pass++) {
+    let moved = false;
+    for (const o of others) {
+      const ox = o.x ?? 0, oy = o.y ?? 0, need = r + o.r + gap;
+      let dx = x - ox, dy = y - oy;
+      const d = Math.hypot(dx, dy);
+      if (d >= need) continue;
+      if (d < 1e-6) { dx = 1; dy = 0; } else { dx /= d; dy /= d; }
+      x = ox + dx * need; y = oy + dy * need; moved = true;
+    }
+    if (!moved) break;
+  }
+  const clear = (px: number, py: number) => others.every((o) => Math.hypot(px - (o.x ?? 0), py - (o.y ?? 0)) >= r + o.r + gap - 1e-6);
+  if (clear(x, y)) return { x, y };
+  // Crowded (pushed off one object onto the next): the nearest free spot, ring by ring.
+  for (let ring = 1; ring <= 60; ring++) {
+    const d = ring * 12, steps = 8 + ring * 2;
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * 2 * Math.PI;
+      const px = at.x + d * Math.cos(a), py = at.y + d * Math.sin(a);
+      if (clear(px, py)) return { x: px, y: py };
+    }
+  }
+  return { x, y };
+}
+
+/** A group's or bundle's size: larger with more members (log scale), so 5 and 500 differ. */
+export function groupRadius(members: number, kind: "group" | "bundle"): number {
+  const f = Math.min(1, Math.log10(Math.max(1, members)) / 3);
+  return kind === "group" ? 14 + 12 * f : 11 + 8 * f;
 }

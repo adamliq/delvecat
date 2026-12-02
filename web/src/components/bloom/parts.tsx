@@ -1,5 +1,6 @@
 /** The bloom graph's pieces that need no state of the graph: node shapes and sizes, and the
  * side panel's facts and neighbour counts. */
+import { groupRadius } from "./limits";
 import { useMemo, type ReactNode } from "react";
 import type { SimulationNodeDatum } from "d3-force";
 import type { Entity } from "../../generated/catalog";
@@ -28,8 +29,8 @@ export interface Node extends SimulationNodeDatum {
 /** An object's radius: its weight on a log scale up to ``ref`` (the same whatever else is
  * drawn), for the stage the model sizes ("*": every object). */
 export function radius(n: Node, sized?: string, ref?: number): number {
-  if (n.cluster) return 17;
-  if (n.bundle) return 14;
+  if (n.cluster) return groupRadius(n.cluster.members.length, "group");
+  if (n.bundle) return groupRadius(n.bundle.members.length, "bundle");
   if ((sized === "*" || n.stage === sized) && ref && n.weight > 0) return 9 + 17 * Math.min(1, Math.log10(1 + n.weight) / Math.log10(1 + ref));
   return 9;
 }

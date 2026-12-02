@@ -21,7 +21,7 @@ import { nearestInDirection } from "./bloom/geometry";
 import { clusterOf, CLUSTER_ABOVE } from "./bloom/clusters";
 import { jitter, Neighbours, NodeProperties, radius, Shape, type Node } from "./bloom/parts";
 import { placeLabels as layoutLabels } from "./bloom/placeLabels";
-import { groupAt, linkLabelRule, MAX_DRAWN, roomLeft, shortLabel } from "./bloom/limits";
+import { clearOf, groupAt, groupRadius, linkLabelRule, MAX_DRAWN, roomLeft, shortLabel } from "./bloom/limits";
 import { useGraphUrlState } from "./bloom/useGraphUrlState";
 import { reducedMotion } from "../lib/motion";
 import { useNarrow } from "./NavParts";
@@ -33,6 +33,8 @@ const OPEN_AT_ONCE = 25;
 /** More arrows than this into one object go mid-link. */
 const BUSY_ARROWS = 8;
 const short = shortLabel;
+/** A bundle: objects not in the graph yet ("+263 more sources"), unlike a group, which is. */
+const moreLabel = (n: number, type: string) => `+${n.toLocaleString()} more ${(n === 1 ? typeLabel(type as Entity["type"]) : pluralTypeLabel(type as Entity["type"])).toLowerCase()}`;
 /** Rings around objects imported from elsewhere (those built here have none), one style per source. */
 const STACK_RINGS = ["5 3", "1.5 2.5", "8 3 2 3", "3 3"];
 export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, seed }: {
@@ -189,7 +191,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       sim.current.force("x", forceX<Node>((n) => W / 2 + (depth.get(n.id) ?? 0) * 170).strength(0.9));
     } else sim.current.force("x", forceX<Node>((n) => stageX(model, n)).strength(0.9));
     sim.current.force("link", forceLink<Node, Edge>(links).id((n) => n.id).distance((l) => ((l.source as Node).bundle || (l.target as Node).bundle ? 60 : 85)).strength(0.6));
-    sim.current.force("collide", forceCollide<Node>((n) => radius(n, model.sizedStage, model.sizeRef) + 8));
+    // Two passes keep objects apart when few are laid out; with many, most are inside groups.
+    sim.current.force("collide", forceCollide<Node>((n) => radius(n, model.sizedStage, model.sizeRef) + 8).iterations(list.length > 400 ? 1 : 2));
     // Laid out to the end at once, a fixed number of steps: the same objects added the same
     // way always land in the same place (on a timer, how far it got depended on timing).
     // A fixed number of steps (about 130: cooling faster than d3's default), run a few per
@@ -275,7 +278,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
           const a = (e.source as Node).id ?? (e.source as string), b = (e.target as Node).id ?? (e.target as string);
           if (a === id || b === id) edges.current.delete(k);
         }
-      } else n.label = `+${n.bundle.members.length.toLocaleString()} ${typeLabel(n.bundle.type as Entity["type"]).toLowerCase()}`;
+      } else n.label = moreLabel(n.bundle.members.length, n.bundle.type);
       restart();
       return;
     }
@@ -306,7 +309,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       const sample = rest[0].entity;
       nodes.current.set(bid, {
         id: bid, stage: model.stageOf(sample) ?? model.stages[0].id, weight: 0, by: id,
-        label: `+${rest.length.toLocaleString()} ${typeLabel(b.type as Entity["type"]).toLowerCase()}`,
+        label: moreLabel(rest.length, b.type),
         bundle: { type: b.type, members: rest.map((r) => r.entity), links: rest.map((r) => r.link), anchor: id },
         x: (n.x ?? W / 2) + jitter(bid, 0) * 60, y: (n.y ?? H / 2) + jitter(bid, 1) * 60,
       });
@@ -529,7 +532,11 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         c.cluster = { key: k, type, members: ms };
         c.label = `${ms.length.toLocaleString()} ${pluralTypeLabel(type as Entity["type"]).toLowerCase()}`;
         // At a member, not the members' middle (which around a hub is the hub itself).
-        const at = groupAt(ms); c.x = at.x; c.y = at.y;
+        // Clear of the objects drawn on their own (a hub above all), so it and its label show.
+        // Bundles and the groups placed before it count too.
+        const others = [...list.filter((x) => !cl.has(x.id)), ...[...shownClusters].map((id) => clusterNodes.current.get(id)!)];
+        const at = clearOf(groupAt(ms), groupRadius(ms.length, "group"), others.map((x) => ({ x: x.x, y: x.y, r: radius(x, model.sizedStage, model.sizeRef) })));
+        c.x = at.x; c.y = at.y;
         for (const m of ms) clusterIdOf.set(m.id, cid);
         shownClusters.add(cid);
       }
@@ -675,7 +682,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   if (selShown) for (const e of links) { const a = (e.source as Node).id, b = (e.target as Node).id; if (a === selShown) nearSel.add(b); if (b === selShown) nearSel.add(a); }
   const prio = new Set(list.filter((n) => !context.has(n.id)).filter((n) => n.id === selShown || list.length <= 30 || !!n.bundle || marked(n)
     || (nearSel.has(n.id) && nearSel.size <= 16) || ((model.sizedStage === "*" || n.stage === model.sizedStage) && n.weight >= maxW * 0.3)).map((n) => n.id));
-  drawn.current = { list, links, r: outer, keep: new Set(selShown ? [selShown] : []), prio };
+  // A group always keeps its label ("145 roles"): there are few, and each stands for many.
+  drawn.current = { list, links, r: outer, keep: new Set([...(selShown ? [selShown] : []), ...list.filter((n) => n.cluster).map((n) => n.id)]), prio };
   // Labels follow what is drawn: placed again once the layout is still, when what is shown,
   // where, or which labels changed (not on hover).
   const placedFor = useRef("");
