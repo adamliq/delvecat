@@ -276,6 +276,11 @@ def _extract_spl2(ctx: Ctx, out: ExtractResult) -> int:
         )
     except (EndpointNotFound, EndpointForbidden):
         unified = []
+    except Exception as exc:  # noqa: BLE001 - an orchestrator that refuses the kind filter
+        # (Splunk Enterprise 10.4: 400) has no federated kinds: the plain list is all there is.
+        if getattr(getattr(exc, "response", None), "status_code", None) not in (400, 422):
+            raise
+        unified = []
     have = {d.get("id") or d.get("name") for d in datasets}
     datasets += [d for d in unified if (d.get("id") or d.get("name")) not in have]
     kinds = {d["name"]: d.get("kind", "") for d in datasets if d.get("name")}

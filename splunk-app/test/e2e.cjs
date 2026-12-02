@@ -139,9 +139,14 @@ const sections = {
 
   async build() {
     const a = await session('admin');
-    // The page starts from the previous build's parts (by design); with none, the default.
+    // The page starts from the previous build's parts plus any added since (by design); with
+    // none, the default. Read what it starts with from the page itself.
+    await a.page.goto(app('#/build'));
+    await a.page.waitForSelector('.build-form', { timeout: 60000 });
+    const startText = await a.page.locator('.build-form-foot').innerText();
+    const m = /(\d+) of \d+ parts/.exec(startText) || /All (\d+) parts/.exec(startText);
+    const expected = m ? Number(m[1]) : 69;
     const prevParts = (await buildDoc())?.options?.parts;
-    const expected = prevParts ? prevParts.length : 67;
     const t0 = Date.now();
     const doc = await uiBuild(a.page);
     check('default build from the page finishes and publishes', doc?.state === 'done' && !doc.dryRun,
@@ -1020,8 +1025,7 @@ const sections = {
     await a.page.waitForSelector('.schedule-form', { timeout: 30000 });
     await a.page.selectOption('.schedule-form select >> nth=0', 'weekly');
     await a.page.selectOption('.schedule-form select >> nth=1', '1');
-    await a.page.fill('input[aria-label="Hour"]', '3');
-    await a.page.fill('input[aria-label="Minute"]', '30');
+    await a.page.fill('.schedule-form input[type=time]', '03:30');
     await a.page.click('.schedule-form button[type=submit]');
     await a.page.waitForSelector('.schedule p.ok', { timeout: 20000 });
     const on = await report();

@@ -8,16 +8,28 @@ export function SectionNav({ deps }: { deps: string }) {
   useEffect(() => {
     const root = document.querySelector("[data-sections]");
     if (!root) return;
-    const heads = [...root.querySelectorAll<HTMLHeadingElement>("section > h2")];
-    const used = new Set<string>();
-    setItems(heads.map((h) => {
-      const title = (h.firstChild?.textContent ?? h.textContent ?? "").trim();
-      let id = `s-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
-      while (used.has(id)) id += "-";
-      used.add(id);
-      h.id = id;
-      return { id, title };
-    }));
+    const read = () => {
+      const heads = [...root.querySelectorAll<HTMLHeadingElement>("section > h2")];
+      const used = new Set<string>();
+      const next = heads.map((h) => {
+        const title = (h.firstChild?.textContent ?? h.textContent ?? "").trim();
+        let id = `s-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+        while (used.has(id)) id += "-";
+        used.add(id);
+        if (h.id !== id) h.id = id;
+        return { id, title };
+      });
+      // Only when the sections changed: the nav itself is inside the root it watches.
+      setItems((prev) => (prev.length === next.length && prev.every((x, i) => x.id === next[i].id) ? prev : next));
+    };
+    read();
+    // Sections that appear later (a panel that loads its data first) join the list.
+    if (typeof MutationObserver === "undefined") return;
+    let frame = 0;
+    const later = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; read(); }); };
+    const watch = new MutationObserver(later);
+    watch.observe(root, { childList: true, subtree: true });
+    return () => { watch.disconnect(); cancelAnimationFrame(frame); };
   }, [deps]);
   if (items.length < 4) return null;
   return (

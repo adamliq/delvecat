@@ -104,10 +104,17 @@ export function SchedulePanel({ search, blocked }: { search: string; blocked?: s
           )}
           {when.frequency !== "custom" ? (
             <label>At
-              <span className="time-inputs">
-                <input type="number" min={0} max={23} value={when.hour} aria-label="Hour" onChange={(e) => setWhen({ ...when, hour: num(e.target.value, 23) })} />:
-                <input type="number" min={0} max={59} value={when.minute} aria-label="Minute" onChange={(e) => setWhen({ ...when, minute: num(e.target.value, 59) })} />
-              </span>
+              {/* One time field (the browser's own picker), in Splunk's clock. */}
+              <input
+                type="time"
+                className="time-input"
+                aria-label="Time"
+                value={`${String(when.hour).padStart(2, "0")}:${String(when.minute).padStart(2, "0")}`}
+                onChange={(e) => {
+                  const [h, m] = e.target.value.split(":");
+                  setWhen({ ...when, hour: num(h, 23), minute: num(m, 59) });
+                }}
+              />
             </label>
           ) : (
             <label>Cron expression

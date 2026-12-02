@@ -6,6 +6,8 @@ import { TransferPanel } from "../components/TransferPanel";
 import { DEFAULT_EXCHANGE_INDEX } from "../lib/transfer";
 import { SchedulePanel } from "../components/SchedulePanel";
 import { CoverageReport } from "../components/CoverageReport";
+import { SectionNav } from "../components/SectionNav";
+import { partRows } from "../lib/buildReport";
 import {
   buildJobState,
   buildSearch,
@@ -186,7 +188,6 @@ export function BuildPage() {
   const others = (bundle?.instances ?? []).filter((i) => i.imported && i.id !== builds);
   // ... except a redacted build, or a build over a redacted catalog: those keep none.
   const redacted = opts.redact === "internal" || !!bundle?.redaction;
-  const skipped = (shown?.problems ?? []).filter((p) => p.status === "skipped");
   const failed = (shown?.problems ?? []).filter((p) => p.status !== "skipped");
 
   const partCount = opts.parts.length;
@@ -199,22 +200,23 @@ export function BuildPage() {
       statusRef.current?.focus();
     });
   };
-  const buildButton = (primary: boolean) => (
-    <button type="button" className={primary ? "btn btn-primary" : "btn"} onClick={() => go(false)} disabled={busy || running || !!held || cannotBuild}>
+  const buildButton = () => (
+    <button type="button" className="btn btn-primary" onClick={() => go(false)} disabled={busy || running || !!held || cannotBuild}>
       {running ? "Building…" : busy ? "Starting…" : "Build now"}
     </button>
   );
 
   return (
-    <div className="stack">
+    <div className="stack build-page" data-sections>
       <h1>Build the catalog</h1>
       <p className="muted">
         Reads this Splunk&apos;s configuration and usage with <strong>your</strong> permissions (read-only) and
         publishes the catalog to this app for everyone with the <code>delvecat_user</code> role. It runs as a
         Splunk search, usually in under a minute.
       </p>
+      <SectionNav deps={`${!!allowed}|${IN_SPLUNK}`} />
 
-      <section className="card">
+      <section className="card" id="build-current">
         <h2>Current catalog</h2>
         {bundle ? (
           <p>
@@ -233,7 +235,7 @@ export function BuildPage() {
         )}
         {allowed && (
           <div className="actions">
-            {buildButton(true)}
+            {buildButton()}
             {running && status && (
               <button
                 type="button"
@@ -294,32 +296,27 @@ export function BuildPage() {
                     from <code>{shown.instance}</code>, built by {shown.user} on {when(shown.finishedAt)} in{" "}
                     {seconds(shown.startedAt, shown.finishedAt)}. <Link to="/">Open the catalog</Link>
                   </p>
-                  {failed.length > 0 && (
-                    <>
-                      <p className="error">Some parts could not be read:</p>
-                      <ul>
-                        {failed.map((p) => (
-                          <li key={p.connector}>
-                            <code>{p.connector}</code> {p.status}: {p.message}
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                  {skipped.length > 0 && (
-                    <details>
-                      <summary className="muted">
-                        {skipped.length} skipped (products not installed, or not visible to {shown.user})
-                      </summary>
-                      <ul>
-                        {skipped.map((p) => (
-                          <li key={p.connector}>
-                            <code>{p.connector}</code>: {p.message}
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
+                  {failed.length > 0 && (() => {
+                    // In the names the Build page and the coverage report use, not connector ids.
+                    const rows = partRows(failed.map((p) => ({ connector: p.connector, status: p.status as "partial", message: p.message })));
+                    const anyFailed = failed.some((p) => p.status === "failed");
+                    return (
+                      <div className={anyFailed ? "build-problems failed" : "build-problems partial"}>
+                        <p>
+                          <span aria-hidden="true">{anyFailed ? "✖ " : "⚠ "}</span>
+                          <strong>{anyFailed ? `${failed.length} part${failed.length === 1 ? "" : "s"} failed or were only partly read` : `${failed.length} part${failed.length === 1 ? " was" : "s were"} only partly read`}</strong>
+                        </p>
+                        <ul>
+                          {rows.map((r) => (
+                            <li key={r.connector}>
+                              <strong>{r.part}</strong>{r.area !== "Splunk" && r.area !== "Processing" ? <span className="muted"> ({r.area})</span> : null}: {r.reason}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })()}
+                  {bundle?.ingestionReport?.length ? <CoverageReport bundle={bundle} open={false} /> : null}
                 </>
               )}
               {shown.state === "failed" && shown.reason === "smaller" && (
@@ -349,17 +346,14 @@ export function BuildPage() {
           )}
         </div>
 
-        {bundle?.ingestionReport?.length ? (
-          <>
-            <h3>What the last build did</h3>
-            <CoverageReport bundle={bundle} open={false} />
-          </>
-        ) : null}
       </section>
 
       {allowed && (
         <section className="card build-form" id="build-options">
           <h2>Options</h2>
+          {/* Wide screens: who this Delvecat is on the left, how it builds on the right. */}
+          <div className="build-grid">
+          <div className="build-col">
           <div className="field">
             <label htmlFor="build-instance">Instance id</label>
             <input
@@ -386,17 +380,19 @@ export function BuildPage() {
           <fieldset className="field delvecat-role">
             <legend>This Delvecat</legend>
             <div className="role-ticks">
-              {(["master", "slave"] as const).map((r) => (
-                <label key={r} className="tick">
+              {/* One of three: a radio group, not tick boxes that untick each other. */}
+              {(["", "master", "slave"] as const).map((r) => (
+                <label key={r || "none"} className="tick">
                   <input
-                    type="checkbox"
-                    checked={opts.delvecatRole === r}
-                    // One or the other (or neither): ticking one unticks the other.
-                    onChange={(e) => edit({ delvecatRole: e.target.checked ? r : "" })}
+                    type="radio"
+                    name="delvecat-role"
+                    value={r}
+                    checked={(opts.delvecatRole ?? "") === r}
+                    onChange={() => edit({ delvecatRole: r })}
                     disabled={running}
                   />{" "}
-                  {r === "master" ? "Master" : "Slave"}
-                  <span className="muted small"> {r === "master" ? "other stacks send their catalogs here" : "sends its catalog to a master"}</span>
+                  {r === "master" ? "Master" : r === "slave" ? "Slave" : "Neither"}
+                  <span className="muted small"> {r === "master" ? "other stacks send their catalogs here" : r === "slave" ? "sends its catalog to a master" : "not shown in the top bar"}</span>
                 </label>
               ))}
             </div>
@@ -416,37 +412,8 @@ export function BuildPage() {
               {badHostName ? "Letters, digits, dots, - and _ only." : "Shown with the role in the top bar after the next build."}
             </span>
           </div>
-          <details className="parts-details">
-            <summary>
-              <strong>Parts to read</strong>{" "}
-              <span className="muted">
-                {partCount === ALL_PARTS.length ? `all ${ALL_PARTS.length}` : `${partCount} of ${ALL_PARTS.length}`} selected
-                {sameParts(opts.parts, DEFAULT_PARTS) ? " (the defaults)" : ""}
-              </span>{" "}
-              <span className="link-like">Change</span>
-            </summary>
-            <div className="parts-reset">
-              <span className="muted small">
-                {sameParts(opts.parts, DEFAULT_PARTS)
-                  ? "The default parts are selected."
-                  : "Starts from the last build's selection."}
-              </span>
-              <button
-                type="button"
-                className="btn btn-small"
-                onClick={() => edit({ parts: DEFAULT_PARTS })}
-                disabled={running || sameParts(opts.parts, DEFAULT_PARTS)}
-              >
-                Reset to defaults
-              </button>
-            </div>
-            <PartsPicker
-              groups={PART_GROUPS}
-              selected={opts.parts}
-              onChange={(parts) => edit({ parts })}
-              disabled={running}
-            />
-          </details>
+          </div>
+          <div className="build-col">
           {opts.parts.includes("fields") && (
             <div className="field">
               <label htmlFor="build-field-indexes">Discover fields only in indexes</label>
@@ -490,14 +457,14 @@ export function BuildPage() {
             <input
               id="build-import-index"
               value={opts.importIndex ?? ""}
-              placeholder="none"
+              placeholder={`e.g. ${DEFAULT_EXCHANGE_INDEX}`}
               list="delvecat-exchange-index"
               onChange={(e) => edit({ importIndex: e.target.value.trim() })}
               disabled={running}
               aria-invalid={badImportIndex}
             />
             <span className="muted small">
-              Stacks imported from that index (Export and import, From an index) take their newest copy, sent by the same host.
+              Leave empty to skip. Stacks imported from that index (Export and import, From an index) take their newest copy, sent by the same host.
             </span>
             <datalist id="delvecat-exchange-index"><option value={DEFAULT_EXCHANGE_INDEX} /></datalist>
             {badImportIndex && (
@@ -516,6 +483,39 @@ export function BuildPage() {
               <option value="internal">internal: drop personal names, keep only email domains</option>
             </select>
           </div>
+          </div>
+          </div>
+          <details className="parts-details">
+            <summary>
+              <strong>Parts to read</strong>{" "}
+              <span className="muted">
+                {partCount === ALL_PARTS.length ? `all ${ALL_PARTS.length}` : `${partCount} of ${ALL_PARTS.length}`} selected
+                {sameParts(opts.parts, DEFAULT_PARTS) ? " (the defaults)" : ""}
+              </span>{" "}
+              <span className="link-like">Change</span>
+            </summary>
+            <div className="parts-reset">
+              <span className="muted small">
+                {sameParts(opts.parts, DEFAULT_PARTS)
+                  ? "The default parts are selected."
+                  : "Starts from the last build's selection."}
+              </span>
+              <button
+                type="button"
+                className="btn btn-small"
+                onClick={() => edit({ parts: DEFAULT_PARTS })}
+                disabled={running || sameParts(opts.parts, DEFAULT_PARTS)}
+              >
+                Reset to defaults
+              </button>
+            </div>
+            <PartsPicker
+              groups={PART_GROUPS}
+              selected={opts.parts}
+              onChange={(parts) => edit({ parts })}
+              disabled={running}
+            />
+          </details>
           {partial && opts.parts.length > 0 && (
             <p className="notice">
               Only the selected parts are read: the published catalog will hold just what they find, and replaces
@@ -542,10 +542,12 @@ export function BuildPage() {
               )}
             </p>
           )}
-          <div className="actions">
-            {buildButton(false)}
-            <span className="muted small">{summary}. The progress shows under Current catalog.</span>
-          </div>
+          {/* One Build now, at the top: these options are what it uses. */}
+          <p className="muted small build-form-foot">
+            {summary}. <strong>Build now</strong> under{" "}
+            <a href="#build-current" onClick={(e) => { e.preventDefault(); document.getElementById("build-current")?.scrollIntoView({ block: "start" }); }}>Current catalog</a>{" "}
+            uses these options, and so does the schedule.
+          </p>
         </section>
       )}
 
@@ -563,9 +565,6 @@ export function BuildPage() {
       )}
 
       <TransferPanel bundle={bundle} canImport={!!allowed} inSplunk={IN_SPLUNK} onImported={() => { void refresh(); reload(); }} />
-      {IN_SPLUNK && (
-        <p className="small"><Link to="/testing">Test a connection to another stack</Link> before importing from it.</p>
-      )}
     </div>
   );
 }

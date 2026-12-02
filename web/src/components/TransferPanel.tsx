@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import type { CatalogBundle } from "../generated/catalog";
 import {
   bytesToBase64, DEFAULT_EXCHANGE_INDEX, exportCatalog, importAgeDays, importCatalog, importedFromOtherHost, isIndexName, listIndexOffers, offerState,
@@ -179,7 +180,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
         <p className="notice">Importing needs the <code>delvecat_publisher</code> role (or admin).</p>
       ) : (
         <form className={from === "index" ? "testing-form wide" : "testing-form"} onSubmit={(e) => void doImport(e)}>
-          <div className="seg" role="group" aria-label="Import from">
+          <div className="seg import-from" role="group" aria-label="Import from">
             <button type="button" aria-pressed={from === "stack"} className={from === "stack" ? "active" : undefined} onClick={() => setFrom("stack")}>From another stack</button>
             <button type="button" aria-pressed={from === "file"} className={from === "file" ? "active" : undefined} onClick={() => setFrom("file")}>From a file</button>
             <button type="button" aria-pressed={from === "index"} className={from === "index" ? "active" : undefined} onClick={() => setFrom("index")}>From an index</button>
@@ -246,7 +247,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
               <label>
                 <span>Stack address</span>
                 <input type="text" required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://es-mystack.splunkcloud.com:8089" autoComplete="off" spellCheck={false} />
-                <span className="muted small">Its management port. Check it first on the Testing page if unsure.</span>
+                <span className="muted small">Its management port. Not sure it answers? <Link to="/testing">Test the connection</Link> first.</span>
               </label>
               <label>
                 <span>Token</span>
@@ -270,7 +271,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
           </fieldset>
           {from !== "index" && (
             <div>
-              <button type="submit" className="btn" disabled={busy !== null || (from === "file" ? !file : !url.trim() || !token.trim())}>
+              <button type="submit" className="btn btn-primary" disabled={busy !== null || (from === "file" ? !file : !url.trim() || !token.trim())}>
                 {busy === "import" ? "Importing…" : "Import"}
               </button>
             </div>

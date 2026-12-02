@@ -489,7 +489,7 @@ a.chip:hover { text-decoration: none; border-color: var(--accent); }
 .cmp-b { background: var(--viz-b); }
 .segbar-figure { margin-left: 0; margin-right: 0; margin-bottom: 0; }
 .segbar { display: flex; gap: 2px; height: 28px; margin-bottom: 10px; }
-.seg { display: flex; align-items: center; padding-left: 8px; border-radius: 4px; min-width: 4px; font-size: 0.8rem; font-weight: 600; color: #ffffff; }
+span.seg { display: flex; align-items: center; padding-left: 8px; border-radius: 4px; min-width: 4px; font-size: 0.8rem; font-weight: 600; color: #ffffff; }
 .seg-onlyA { background: var(--viz-a); }
 .seg-same { background: var(--status-good); }
 .seg-differs { background: var(--status-warning); color: #0b0b0b; }
@@ -847,6 +847,9 @@ a.spl-link:hover { text-decoration-style: solid; }
   .topbar .search-box { order: 5; flex-basis: 100%; max-width: none; }
   .palette-button, .stack-pick { display: none; }
   .topbar.menu-open .stack-pick { display: block; order: 11; }
+  /* Build, Admin and Splunk (or Load catalog) go into the Menu: the page starts sooner. */
+  .topbar .open-buttons { display: none; }
+  .topbar.menu-open .open-buttons { display: flex; flex-wrap: wrap; gap: 8px; order: 12; flex-basis: 100%; }
   /* Open, the sheet scrolls on its own (it sticks to the top and is often taller than the
      screen: its end was out of reach until the very end of the page). */
   .topbar.menu-open { max-height: 100vh; max-height: 100dvh; overflow-y: auto; overscroll-behavior: contain; }
@@ -1459,4 +1462,29 @@ a mark { color: var(--text); }
   input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
   label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { padding-block: 3px; }
   .chip, .btn-small, .link-btn, .section-nav a { min-height: 24px; }
+}
+
+/* Build page (design review): one Build now, a status card, options in two columns. */
+.build-problems { border-radius: 6px; padding: 8px 12px; margin: 8px 0; border: 1px solid var(--border); }
+.build-problems p { margin: 0 0 4px; }
+.build-problems ul { margin: 4px 0 0; padding-left: 20px; }
+.build-problems.partial { border-color: var(--status-warning); background: color-mix(in srgb, var(--status-warning) 10%, var(--surface)); }
+.build-problems.partial > p { color: var(--warn-text, var(--text)); }
+.build-problems.failed { border-color: var(--status-critical); background: color-mix(in srgb, var(--status-critical) 8%, var(--surface)); }
+.build-problems.failed > p { color: var(--status-critical); }
+.build-form-foot { margin: 12px 0 0; }
+.build-grid { display: grid; grid-template-columns: 1fr; gap: 0 32px; }
+@media (min-width: 1000px) { .build-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.build-form .build-grid .field input, .build-form .build-grid .field select { max-width: none; }
+.build-form .build-grid .field .input-seconds { max-width: 8rem; }
+.build-page .card { scroll-margin-top: 72px; }
+/* Schedule: the time in one field, sending on its own line, the action on the right. */
+.schedule-form .time-input { width: 9em; height: 37px; padding: 0 8px; box-sizing: border-box; font: inherit; }
+.schedule-form label.schedule-send { flex-basis: 100%; }
+.schedule-form .schedule-actions { margin-left: auto; }
+/* Import from: the full-size switch; stacked on a phone rather than wrapped. */
+.seg.import-from button { padding: 6px 14px; }
+@media (max-width: 600px) {
+  .testing-form > .seg.import-from { width: 100%; flex-direction: column; }
+  .seg.import-from button + button { border-left: 0; border-top: 1px solid var(--border); }
 }

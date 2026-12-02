@@ -247,3 +247,24 @@ def test_public_profile_hides_dataset_storage_and_azure_ids():
         if x in text
     ]
     assert leaked == []
+
+
+class NoKindFilter(FixtureTransport):
+    """Splunk Enterprise 10.4: the orchestrator refuses the federated kinds filter (400)."""
+
+    def get(self, path, params=None):
+        if path.endswith("/orchestrator/v1/datasets") and "kind" in (params or {}):
+            import httpx
+
+            req = httpx.Request("GET", "https://x/services/orchestrator/v1/datasets")
+            raise httpx.HTTPStatusError(
+                "400", request=req, response=httpx.Response(400, request=req)
+            )
+        return super().get(path, params)
+
+
+def test_refused_kind_filter_keeps_the_plain_list():
+    bundle, by_id, _ = _build(NoKindFilter(FIXTURE))
+    report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
+    assert report["splunk.spl2"] == "ok"
+    assert any(e["type"] == "spl2Dataset" for e in by_id.values())
