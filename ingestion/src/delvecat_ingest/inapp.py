@@ -34,6 +34,7 @@ PRODUCTS: dict[str, Callable[[Any, str], Any]] = {
     "dbConnect": db_connect.extract,
     "stream": stream.extract,
     "enterpriseSecurity": enterprise_security.extract,
+    "soar": enterprise_security.extract_soar,
     "exposureAnalytics": exposure_analytics.extract,
     "splunkbase": splunkbase.extract,
 }

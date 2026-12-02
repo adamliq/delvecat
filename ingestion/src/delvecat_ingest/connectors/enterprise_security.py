@@ -879,11 +879,17 @@ EXTRACTORS = {
     "aggregationRules": extract_aggregation_rules,
     "automationRules": extract_automation_rules,
     "queues": extract_queues,
-    "soarApps": extract_soar_apps,
-    "soarAssets": extract_soar_assets,
-    "soarPlaybooks": extract_soar_playbooks,
     "responsePlans": extract_response_plans,
     "splunkResponsePlans": extract_splunk_response_plans,
+}
+
+
+# SOAR as Enterprise Security's Mission Control shows it: a part of its own (Build page:
+# SOAR), so it can be read or left out apart from the rest of ES.
+SOAR_EXTRACTORS = {
+    "apps": extract_soar_apps,
+    "assets": extract_soar_assets,  # after the apps: an asset links to its app
+    "playbooks": extract_soar_playbooks,
 }
 
 
@@ -893,4 +899,11 @@ def extract(transport, instance: str) -> ExtractResult:
     return out
 
 
-__all__ = ["edge", "extract"]
+def extract_soar(transport, instance: str) -> ExtractResult:
+    """SOAR apps, assets and playbooks through Mission Control (ES 8)."""
+    out = ExtractResult()
+    run_extractors(Ctx(transport, instance), SOAR_EXTRACTORS, "soar", out)
+    return out
+
+
+__all__ = ["edge", "extract", "extract_soar"]

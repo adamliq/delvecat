@@ -303,3 +303,18 @@ def test_public_profile_drops_asset_settings_and_names_editors_by_pseudonym():
     )
     assert pb["properties"]["lastEditedBy"] != "jlee"
     assert by_name  # sanity
+
+
+def test_soar_is_a_part_of_its_own():
+    from delvecat_ingest.inapp import PARTS
+
+    assert "soar" in PARTS
+    bundle = build_here(FixtureTransport(FIXTURE), "acme", parts={"enterpriseSecurity"})
+    types = {e["type"] for e in bundle["entities"]}
+    assert "esAutomationRule" in types and not types & {"soarApp", "soarAsset", "soarPlaybook"}
+    bundle = build_here(FixtureTransport(FIXTURE), "acme", parts={"soar"})
+    report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
+    assert (report["soar.apps"], report["soar.assets"], report["soar.playbooks"]) == ("ok",) * 3
+    assert not any(k.startswith("enterpriseSecurity.") for k in report)
+    names = {e["name"] for e in bundle["entities"] if e["type"] == "soarAsset"}
+    assert names == {"vt-prod", "exchange-old"}

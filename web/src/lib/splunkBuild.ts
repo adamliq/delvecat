@@ -114,6 +114,7 @@ export const PART_GROUPS: PartGroup[] = [
     name: "Products",
     parts: [
       { id: "enterpriseSecurity", label: "Enterprise Security (incl. suppressions, review statuses, ES 8 automation and queues)" },
+      { id: "soar", label: "SOAR through Enterprise Security (apps, assets and their settings, playbooks)" },
       { id: "dbConnect", label: "DB Connect (incl. run status of inputs and outputs)", searches: true },
       { id: "stream", label: "Stream" },
       { id: "deploymentServer", label: "Deployment Server" },
@@ -270,11 +271,22 @@ const SPLUNK_KINDS = new Set(["splunkEnterprise", "splunkCloud"]);
  * What the last build chose, for the Build page to start from. Only values a build takes:
  * the status document is shared (publishers can write it), so anything else is left out.
  */
+/** Parts split out of another (for builds that did not record the parts they offered). */
+const SPLIT_FROM: Record<string, string> = { soar: "enterpriseSecurity", exposureAnalytics: "enterpriseSecurity" };
+
 export function lastBuildOptions(status: BuildStatus | null | undefined): Partial<BuildOptions> {
   const o = (status?.options ?? {}) as Record<string, unknown>;
   const out: Partial<BuildOptions> = {};
   if (Array.isArray(o.parts)) {
     const parts = o.parts.filter((id): id is string => typeof id === "string" && ALL_PARTS.includes(id));
+    // Parts added since that build start ticked (not the slow field discovery): the build
+    // records the parts it offered; an older one did not, so a part split out of another
+    // is ticked when that one was.
+    const offered = Array.isArray(o.offered) ? new Set(o.offered as unknown[]) : undefined;
+    for (const id of DEFAULT_PARTS) {
+      if (parts.includes(id)) continue;
+      if (offered ? !offered.has(id) : SPLIT_FROM[id] !== undefined && parts.includes(SPLIT_FROM[id])) parts.push(id);
+    }
     if (parts.length) out.parts = parts;
   } else if (o.fields === true) {
     out.parts = ALL_PARTS; // every part (none named), with field discovery

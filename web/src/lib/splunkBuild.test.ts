@@ -70,6 +70,19 @@ describe("the Build page starts from the last build", () => {
     expect(lastBuildOptions(null)).toEqual({});
   });
 
+  it("ticks parts added since that build: those it did not offer, or split from one it ran", () => {
+    const now = lastBuildOptions(status({ parts: ["apps", "enterpriseSecurity"], offered: ["apps", "enterpriseSecurity", "fields"] })).parts!;
+    expect(now).toContain("soar");
+    expect(now).toContain("indexes"); // not offered then
+    expect(now).not.toContain("fields"); // slow: never ticked for you
+    // Offered and left out: stays out.
+    const kept = lastBuildOptions(status({ parts: ["apps", "enterpriseSecurity"], offered: ALL_PARTS })).parts!;
+    expect(kept).toEqual(["apps", "enterpriseSecurity"]);
+    // A build before parts were recorded: SOAR and Exposure Analytics follow Enterprise Security.
+    expect(lastBuildOptions(status({ parts: ["apps", "enterpriseSecurity"] })).parts).toEqual(["apps", "enterpriseSecurity", "soar", "exposureAnalytics"]);
+    expect(lastBuildOptions(status({ parts: ["apps"] })).parts).toEqual(["apps"]);
+  });
+
   it("reads a build of every part with field discovery (no parts named)", () => {
     expect(lastBuildOptions(status({ parts: null, fields: true })).parts).toEqual(ALL_PARTS);
     expect(lastBuildOptions(status({ parts: null, fields: false })).parts).toBeUndefined();

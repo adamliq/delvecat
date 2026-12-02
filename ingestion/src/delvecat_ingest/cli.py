@@ -88,6 +88,7 @@ PRODUCTS = {
     "dbConnect",
     "stream",
     "enterpriseSecurity",
+    "soar",
     "exposureAnalytics",
     "splunkbase",
 }
@@ -169,6 +170,8 @@ def _build(args: argparse.Namespace) -> int:
         result.extend(stream.extract(transport, args.instance))
     if "enterpriseSecurity" in products:
         result.extend(enterprise_security.extract(transport, args.instance))
+    if "soar" in products:  # SOAR through ES's Mission Control (--soar-url reads SOAR itself)
+        result.extend(enterprise_security.extract_soar(transport, args.instance))
     if "exposureAnalytics" in products:
         result.extend(exposure_analytics.extract(transport, args.instance))
     if "splunkbase" in products:
@@ -623,7 +626,7 @@ def main(argv: list[str] | None = None) -> int:
     prod = b.add_argument_group("Splunk products")
     prod.add_argument(
         "--products",
-        help="comma-separated: deploymentServer,dbConnect,stream,enterpriseSecurity,"
+        help="comma-separated: deploymentServer,dbConnect,stream,enterpriseSecurity,soar,"
         "exposureAnalytics,splunkbase "
         "(Splunkbase versions from the Splunkbase Version Catalog app); 'all' (the default "
         "without --only) or 'none'. Each is skipped when not installed.",

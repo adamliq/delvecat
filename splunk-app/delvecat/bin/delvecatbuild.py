@@ -170,6 +170,8 @@ class DelveCatBuild(GeneratingCommand):
                 "role": self.role or None,
                 "hostName": self.hostname or None,
                 "parts": sorted(parts) if parts is not None else None,
+                # The parts this version offers: the Build page ticks a part added later.
+                "offered": sorted(PARTS),
                 "searchTimeout": self.searchtimeout,
                 "fieldIndexes": self.fieldindexes or None,
                 "importIndex": self.importindex or None,
