@@ -25,12 +25,12 @@ export const SECTIONS: Section[] = [
   { id: "searches", title: "Scheduled searches and alerts", checks: ["skipped", "failed", "runtime", "notRunning", "alertNoisy"], empty: "No skipped, failing, missing or noisy scheduled searches." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "relay", "deploymentAppUnused"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
-  { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider"], empty: "Every federated provider is reachable, and every federated index has one." },
+  { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider", "catalogDatasetUnhealthy"], empty: "Every federated provider is reachable, every federated index has one, and every catalogued dataset is found." },
   { id: "pipelines", title: "Edge and Ingest Processor", checks: ["pipelineNotApplied", "pipelineNotRunning"], empty: "Every pipeline is applied and running." },
   { id: "stream", title: "Stream", checks: ["streamMissing", "streamExpired", "streamNoData", "streamsNotArriving"], empty: "Every Stream group, stream and sensor looks right." },
   { id: "hec", title: "HTTP Event Collector", checks: ["hecOff", "hecRejected", "hecErrors", "hecDisabledInUse"], empty: "No HEC problems." },
   { id: "storage", title: "Storage, routing and acceleration", checks: ["retentionBySize", "routeToMissingIndex", "summaryError", "summaryUnused"], empty: "No storage, routing or acceleration problems." },
-  { id: "access", title: "Access: tokens, LDAP, field filters, capabilities", checks: ["tokenExpired", "tokenExpiring", "tokenNoExpiry", "tokenStale", "tokenNoOwner", "fieldFilterOnBuilder", "riskyCapability", "ldapTls", "authGroupRole", "authGroupNotFound"], empty: "No token, LDAP, field filter or capability problems." },
+  { id: "access", title: "Access: tokens, LDAP, field filters, capabilities", checks: ["tokenExpired", "tokenExpiring", "tokenNoExpiry", "tokenStale", "tokenNoOwner", "fieldFilterOnBuilder", "riskyCapability", "ldapTls", "authGroupRole", "authGroupNotFound", "soarWebhookOpen"], empty: "No token, LDAP, field filter, capability or SOAR webhook problems." },
   { id: "ownership", title: "Owners no longer here", checks: ["orphaned"], empty: "Every object's owner still exists." },
   { id: "commands", title: "Risky commands", checks: ["riskyCommand"], empty: "No search runs a command that deletes data, runs programs or sends data out." },
   { id: "es", title: "Enterprise Security", checks: ["suppressionExpired", "suppressesWholeDetection"], empty: "No suppression problems." },
@@ -159,6 +159,14 @@ export const REMEDIES: Record<string, Remedy> = {
   federatedNoProvider: {
     why: "The federated index names a provider that is disabled or no longer exists, so searches of it return nothing.",
     fix: "Enable the provider, point the federated index at one that exists, or remove the index and the searches that use it.",
+  },
+  catalogDatasetUnhealthy: {
+    why: "Data Management cannot discover this dataset's files, or found none it can use: federated searches of it return nothing or miss new data.",
+    fix: "Open the dataset in Splunk Cloud's Data Management: check the connection, the bucket or container and its prefix, and the permissions (role, key policy, event notifications) that let Splunk read it.",
+  },
+  soarWebhookOpen: {
+    why: "Anyone who can reach SOAR can call this asset's webhook without authenticating, from any address: it can start the actions the webhook serves.",
+    fix: "In SOAR, open the asset's Webhook settings: turn on authentication, list only the addresses that should call it, or turn the webhook off if nothing uses it.",
   },
   pipelineNotApplied: {
     why: "The pipeline is not applied (Splunk Cloud reports its status), so the data it should filter, mask or route passes as it is, or not at all.",

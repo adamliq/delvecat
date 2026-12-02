@@ -1,0 +1,22 @@
+{
+ "entry": [
+  {
+   "name": "tenant_config_info",
+   "content": {
+    "accountId": "999999999999",
+    "appHostnames": {
+     "ba": {
+      "hostname": "acme.ba.app.scs.splunk.com"
+     }
+    },
+    "cloudStack": "acme",
+    "ecRegion": "region-syd10",
+    "globalHostname": "api.scs.splunk.com",
+    "regionHostname": "region-syd10.api.scs.splunk.com",
+    "tenant": "acme",
+    "tenantAccountId": "424242424242",
+    "tenantHostname": "acme.api.scs.splunk.com"
+   }
+  }
+ ]
+}

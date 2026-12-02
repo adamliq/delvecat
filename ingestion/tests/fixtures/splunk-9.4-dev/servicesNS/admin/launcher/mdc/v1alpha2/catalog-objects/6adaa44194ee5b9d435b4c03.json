@@ -1,0 +1,103 @@
+{
+ "objectFamily": "dataset",
+ "id": "6adaa44194ee5b9d435b4c03",
+ "name": "acme_s3_prod",
+ "kind": "aws_s3",
+ "fieldSchema": {
+  "Computer": "string",
+  "EventCode": "integer",
+  "_raw": "string",
+  "_time": "integer",
+  "host": "string",
+  "sourcetype": "string",
+  "year": "integer",
+  "month": "integer",
+  "day": "integer"
+ },
+ "created": 1792713793560,
+ "updated": 1796170192428,
+ "description": "Windows logs archived to S3",
+ "dataFormat": "JSON",
+ "dataSource": "AWS",
+ "connectionId": "6ac5852168a25aad2a75d476",
+ "connectionName": "acme_s3_conn",
+ "dataSchemaSource": "inferred",
+ "createdBy": "first.last@example.com",
+ "owner": "first.last@example.com",
+ "updatedBy": "aa0168d269b58324fa001260cc63",
+ "_status": "awaiting_action",
+ "supportedCapabilities": [
+  "SEARCH",
+  "ROUTING_FROM_IP"
+ ],
+ "properties": {
+  "awsResourcePolicy": [
+   {
+    "policyConfig": {
+     "arnAllowList": [
+      "arn:aws:kms:ap-southeast-2:111111111111:key/never-store-arn"
+     ],
+     "resourceType": "KMS"
+    }
+   }
+  ],
+  "compressionType": "UNCOMPRESSED",
+  "crawlerConfig": {
+   "crawledFileCount": 5,
+   "lifecycleEventConfig": {
+    "eventNotifierArn": "arn:aws:sqs:ap-southeast-2:111111111111:never-store-queue",
+    "storageType": "S3"
+   },
+   "status": {
+    "hasUsableData": true,
+    "initialDiscovery": "DONE",
+    "lifecycleDiscovery": "HEALTHY",
+    "lifecycleDiscoveryDetails": {
+     "lastSuccessfulAt": "2026-12-02T00:09:52Z",
+     "state": "HEALTHY"
+    }
+   }
+  },
+  "dataPartition": {
+   "directoryFormat": "HIVE",
+   "partitionSchema": "{\"properties\": {\"sourcetype\": {\"type\": \"string\"}, \"year\": {\"type\": \"integer\"}, \"month\": {\"type\": \"integer\"}, \"day\": {\"type\": \"integer\"}}}"
+  },
+  "dataSchema": "{\"properties\": {\"host\": {\"type\": \"string\"}, \"_time\": {\"type\": \"integer\"}}}",
+  "dataSchemaLastUpdated": "2026-10-23T00:06:35Z",
+  "datasetConfig": {
+   "bucket": "acme-logs",
+   "bucketKey": "Logs",
+   "type": "AWS_S3"
+  },
+  "routingConfig": {
+   "fileBatchSize": 4096,
+   "filePrefix": "powershell",
+   "outputSchema": "PIPELINE_OUTPUT"
+  },
+  "searchConfig": {
+   "isActive": true,
+   "timePartitions": {
+    "fields": "year,month,day",
+    "formats": "%Y,%m,%e",
+    "timezone": "UTC",
+    "types": "integer,integer,integer"
+   },
+   "timefield": {
+    "fieldName": "_time",
+    "timeformat": "",
+    "unixtimefield": ""
+   }
+  },
+  "visibility": "EXTERNAL"
+ },
+ "extended": {
+  "discoverSharedUsers": [
+   "someone@example.com"
+  ],
+  "discoverSharedRoles": [],
+  "searchSharedUsers": [],
+  "searchSharedRoles": [
+   "soc_analyst"
+  ]
+ }
+}

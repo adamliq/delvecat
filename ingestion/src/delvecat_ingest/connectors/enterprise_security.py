@@ -303,6 +303,10 @@ def _mc_items(body: Any) -> list[dict[str, Any]]:
         lists = [v for v in body.values() if isinstance(v, list)]
         if len(lists) == 1:
             return [x for x in lists[0] if isinstance(x, dict)]
+        # Objects keyed by name: {"data": {"AutoRule1": {...}, ...}} (automation rules).
+        data = body.get("data")
+        if isinstance(data, dict) and data and all(isinstance(v, dict) for v in data.values()):
+            return [{"name": k, **v} for k, v in data.items()]
     return []
 
 
@@ -440,15 +444,65 @@ def extract_aggregation_rules(ctx: Ctx, out: ExtractResult) -> int:
     return n
 
 
+def _named(value: Any, key: str) -> list[dict[str, Any]]:
+    """The entries of a list that name something by ``key`` (detection_name...), or by name."""
+    out = []
+    for x in value if isinstance(value, list) else []:
+        if isinstance(x, dict) and (x.get(key) or x.get("name")):
+            out.append(x)
+    return out
+
+
 def extract_automation_rules(ctx: Ctx, out: ExtractResult) -> int:
-    """Automation rules: run SOAR playbooks (or actions) on findings that match."""
+    """Automation rules: run SOAR playbooks on findings of the detections they name, when
+    a finding is created (the trigger). Mission Control answers them keyed by name
+    ({"data": {"<rule>": {...}}}); each lists its detections (detection_name, app_name),
+    playbooks (playbook_name, repo), aggregation rules and SOAR assets."""
     n = 0
     for item in _mc_get(ctx, "v1/automation_rule"):
-        ent = _mc_entity(ctx, out, "esAutomationRule", item)
-        for p in _refs_by_key(item, ("playbook",)):
-            out.refs.append(ref(ent["id"], "soarPlaybook", p, "uses"))
-        for d in _refs_by_key(item, ("detection",)):
-            out.refs.append(ref(ent["id"], "correlationSearch", d, "uses"))
+        detections = _named(item.get("detections"), "detection_name")
+        playbooks = _named(item.get("playbooks"), "playbook_name")
+        ingest = item.get("ingestions") if isinstance(item.get("ingestions"), dict) else {}
+        assets = _names(ingest.get("soar_assets"))
+        aggregations = _names(item.get("aggregation_rule"))
+        status = str(item.get("status") or "").lower()
+        ent = _mc_entity(
+            ctx,
+            out,
+            "esAutomationRule",
+            {**item, **({"disabled": status == "off"} if status in ("on", "off") else {})},
+            detections=len(detections) if detections else None,
+            playbooks=[
+                f"{p['repo']}/{p.get('playbook_name') or p.get('name')}"
+                if p.get("repo")
+                else str(p.get("playbook_name") or p.get("name"))
+                for p in playbooks
+            ]
+            or None,
+            soarAssets=assets or None,
+        )
+        for p in playbooks:  # a playbook's name, as SOAR lists it (its repository apart)
+            out.refs.append(
+                ref(ent["id"], "soarPlaybook", str(p.get("playbook_name") or p["name"]), "uses")
+            )
+        for d in detections:
+            out.refs.append(
+                ref(
+                    ent["id"],
+                    "correlationSearch",
+                    str(d.get("detection_name") or d["name"]),
+                    "uses",
+                )
+            )
+        for a in assets:
+            out.refs.append(ref(ent["id"], "soarAsset", a, "uses"))
+        for g in aggregations:
+            out.refs.append(ref(ent["id"], "esAggregationRule", g, "uses"))
+        if not (detections or playbooks):  # an earlier shape: {"playbook": ..., "detection": ...}
+            for p in _refs_by_key(item, ("playbook",)):
+                out.refs.append(ref(ent["id"], "soarPlaybook", p, "uses"))
+            for d in _refs_by_key(item, ("detection",)):
+                out.refs.append(ref(ent["id"], "correlationSearch", d, "uses"))
         n += 1
     return n
 
@@ -473,12 +527,54 @@ def extract_queues(ctx: Ctx, out: ExtractResult) -> int:
     return n
 
 
+def _version_key(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:4])
+
+
 def extract_soar_apps(ctx: Ctx, out: ExtractResult) -> int:
-    """SOAR apps configured for ES (the connectors automation runs actions through)."""
+    """SOAR apps configured for ES (the connectors automation runs actions through): the
+    product, version (and the newest SOAR knows), publisher, actions and how many assets
+    use it. The app's configuration lists the settings an asset needs, never their values."""
     n = 0
     items = _mc_get(ctx, "v1/soar/app", {"configured": "true", "sort": "name", "order": "asc"})
     for item in items:
-        _mc_entity(ctx, out, "soarApp", item, configuredInES=True)
+        version = item.get("app_version")
+        known = [str(v) for v in item.get("known_versions") or [] if v]
+        newest = max(known, key=_version_key) if known else None
+        actions = sorted(
+            str(a["name"])
+            for a in item.get("_pretty_actions") or []
+            if isinstance(a, dict) and a.get("name")
+        )
+        assets = item.get("_pretty_asset_count", item.get("asset_count"))
+        _mc_entity(
+            ctx,
+            out,
+            "soarApp",
+            # Only these: the rest is display detail (logos, paths) or the settings schema.
+            {
+                k: item[k]
+                for k in ("id", "name", "description", "disabled", "app_version")
+                if k in item
+            },
+            configuredInES=True,
+            vendor=item.get("product_vendor") or None,
+            productName=item.get("product_name") or None,
+            publisher=item.get("publisher") or None,
+            appId=item.get("appid") or None,
+            appType=item.get("type") or None,
+            newestKnownVersion=newest if newest and newest != version else None,
+            updateAvailable=(_version_key(newest) > _version_key(str(version)))
+            if newest and version
+            else None,
+            pythonVersion=item.get("python_version") or None,
+            actions=actions or None,
+            assets=assets if isinstance(assets, int) else None,
+            installed=_iso(item.get("install_time")),
+            firstParty=as_bool(item["first_party"]) if "first_party" in item else None,
+            customMade=as_bool(item["custom_made"]) if "custom_made" in item else None,
+            webhooks=as_bool(item["supports_webhooks"]) if "supports_webhooks" in item else None,
+        )
         n += 1
     return n
 
@@ -502,6 +598,8 @@ def extract_soar_assets(ctx: Ctx, out: ExtractResult) -> int:
     n = 0
     for a in _mc_get(ctx, "v1/soar/asset", {"sort": "name", "order": "asc"}):
         app = apps.get(str(a.get("app") or a.get("app_id")))
+        hook = a.get("webhook") if isinstance(a.get("webhook"), dict) else None
+        allow = [str(x) for x in (hook or {}).get("ip_allowlist") or []]
         ent = add_global(
             ctx,
             out,
@@ -513,8 +611,24 @@ def extract_soar_assets(ctx: Ctx, out: ExtractResult) -> int:
             properties={
                 "vendor": a.get("product_vendor") or None,
                 "productName": a.get("product_name") or None,
-                "app": app["name"] if app else None,
+                # The app by name as Mission Control shows it, when it is not configured for ES.
+                "app": app["name"] if app else (a.get("_pretty_app") or None),
                 "type": a.get("type") or None,
+                "runsAs": a.get("_pretty_effective_user") or None,
+                "automationBroker": a.get("_pretty_automation_broker") or None,
+                "brokerType": a.get("broker_type") or None,
+                "concurrencyLimit": to_int(a.get("concurrency_limit")),
+                "provenance": a.get("provenance") or None,
+                # Its webhook: whether it is on, asks for authentication, and who may call
+                # it (an allow list of every address is open to all). Never its URL.
+                "webhook": {
+                    "enabled": as_bool(hook.get("enabled", False)),
+                    "requiresAuth": as_bool(hook.get("requires_auth", False)),
+                    "openToAll": any(x in ("0.0.0.0/0", "::/0") for x in allow) or not allow,
+                    "port": to_int(hook.get("webhook_port")),
+                }
+                if hook
+                else None,
                 "tags": _soar_labels(a.get("tags")) or None,
                 "configured": bool(a.get("configuration")) if "configuration" in a else None,
                 **asset_endpoint(a.get("configuration")),

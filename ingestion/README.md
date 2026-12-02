@@ -146,19 +146,30 @@ The `enterpriseSecurity` part also reads how findings are handled:
   detection gets `suppressesWholeDetection` (every finding of it is hidden).
 - ES 8 (Mission Control, `/servicesNS/nobody/missioncontrol`):
   `esAggregationRule` (finding aggregation into finding groups),
-  `esAutomationRule` (playbooks run on matching findings; edges to detections
-  and SOAR playbooks), `esQueue` (with read/write roles) and the `soarApp`s
-  configured for ES. Plain settings are kept; anything named like a secret,
-  token, password or key is not. ES 7 has no Mission Control: those are skipped.
+  `esAutomationRule` (playbooks run on matching findings; Mission Control
+  answers them keyed by name, `{"data": {"<rule>": {...}}}`: status `on`/`off`,
+  trigger, `detections` by `detection_name`, `playbooks` by `playbook_name` and
+  `repo`, aggregation rules and `ingestions.soar_assets`, each linked),
+  `esQueue` (with read/write roles) and the `soarApp`s configured for ES
+  (version and the newest version SOAR knows, vendor, product, publisher,
+  actions and asset count; never the app's settings schema, logos or paths).
+  `soarAsset` (`v1/soar/asset`) keeps the app (by name when it is not configured
+  for ES), what it runs as, its automation broker, concurrency limit, where it
+  connects (host, URL, account) and its webhook (on, authentication, open to every
+  address, port; never its URL); `soarWebhookOpen` (warning) when the webhook is
+  on, unauthenticated and open to all. Plain settings are kept; anything named
+  like a secret, token, password or key is not. ES 7 has no Mission Control: those
+  are skipped.
 
 - ES 8 response plans (`missioncontrol/public/v2/responseplans`, the
   organisation's plans; ES 7 called them response templates) as
   `responseTemplate`: name, description, creator, created, updated and by whom,
   status (published or draft) and the template it came from.
 
-The Mission Control responses are read defensively (a list, or an object holding
-one; names from `name`/`title`/`label`): their shapes were not available to test
-against a live ES 8.
+The Mission Control responses are read defensively (a list, an object holding
+one, or objects keyed by name). Automation rules, SOAR apps and SOAR assets are
+tested against responses recorded from a live ES 8; the rest from documented
+shapes.
 
 ### SPL2 (Splunk 10 and later)
 
@@ -227,11 +238,23 @@ its error, `accelerates` edges to the data model or saved searches. Checks:
 ### Data Management catalog
 
 Part `dataManagementCatalog` reads the Data Management metadata catalog
-(`splunk-data-management` app, `mdc/v1alpha2/catalog-objects`, paged): each
-object as `dmCatalogObject` with name, resource name, kind, type, namespace,
-creator and created time; one describing an index `mapsTo` it. Served by a
-Splunk Cloud service: Splunk Enterprise 10.4 has the app but not the service,
-and the part is skipped.
+(`/servicesNS/<build user>/launcher/mdc/v1alpha2/catalog-objects`, as Splunk Web
+asks it; earlier releases under `-/splunk-data-management`; paged by `offset`):
+each object as `dmCatalogObject` with name, resource name, kind (`aws_s3`,
+`azure_abs`...), type (`federated_datasets`...), family, namespace and created
+time; one describing an index `mapsTo` it. Each is then read with
+`extended=true` (up to 2,000): its fields and their types (`fields`, searchable
+with *Has field*), data format and source, connection, storage type, bucket or
+container and prefix, partition fields and time partitions, time field, whether
+it is searchable, its discovery state, and the roles it is shared with (users:
+a count). Never kept: email addresses (creator, owner, updater), app client ids,
+AWS account ids, ARNs (key and queue policies) or the users it is shared with.
+Health: `catalogDatasetUnhealthy` (warning) when discovery of its files is not
+healthy, or it holds no usable data. The Splunk Cloud tenant
+(`server/scs/tenantinfo`) goes on the instance as `splunkCloudTenant`: tenant,
+stack, region and API host names, not its account ids. The public redaction
+profile drops the bucket, prefix and tenant. Served by a Splunk Cloud service:
+Splunk Enterprise 10.4 has the app but not the service, and the part is skipped.
 
 ### Edge Processor and Ingest Processor
 

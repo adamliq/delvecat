@@ -6,7 +6,11 @@ import { dataModelColumns } from "./dataModels";
 import { lookupColumns } from "./lookups";
 
 /** Field names an object holds: a lookup's or collection's, or a data model's. */
-const columnsOf = (e: Entity): string[] => (e.type === "dataModel" ? dataModelColumns(e) : lookupColumns(e));
+const columnsOf = (e: Entity): string[] =>
+  e.type === "dataModel" ? dataModelColumns(e)
+    // Data Management datasets: their fields and types (fieldSchema).
+    : e.type === "dmCatalogObject" ? Object.keys(((e.properties ?? {}) as { fields?: Record<string, unknown> }).fields ?? {})
+    : lookupColumns(e);
 
 /** How an LDAP strategy, SAML configuration, identity group or user signs people in:
  * "LDAP", "SAML", "Splunk" (local accounts) or "Scripted". */

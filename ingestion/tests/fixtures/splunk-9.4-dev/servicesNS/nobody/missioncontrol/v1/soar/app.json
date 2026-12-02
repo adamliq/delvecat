@@ -1,12 +1,61 @@
 {
- "items": [
+ "data": [
   {
-   "id": 101,
-   "name": "VirusTotal v3",
+   "_pretty_actions": [
+    {
+     "description": "Validate the asset configuration",
+     "display_name": "",
+     "name": "test connectivity"
+    },
+    {
+     "description": "Queries file info",
+     "display_name": "",
+     "name": "file reputation"
+    },
+    {
+     "description": "Queries IP info",
+     "display_name": "",
+     "name": "ip reputation"
+    }
+   ],
+   "_pretty_asset_count": 1,
+   "_pretty_dark_logo": "logo_vt_dark.svg",
+   "_pretty_install_time": "Aug 05 at 01:45 AM",
+   "app_config": {},
    "app_version": "2.3.1",
+   "appid": "52876771-17a7-45ad-8cc5-513bbd2172c5",
+   "appname": "-",
+   "builtin": false,
+   "configuration": {
+    "apikey": {
+     "data_type": "password",
+     "description": "API Key",
+     "order": 0,
+     "required": true
+    }
+   },
+   "custom_made": false,
+   "description": "This app integrates with VirusTotal",
+   "directory": "virustotalv3_52876771",
+   "disabled": false,
+   "first_party": false,
+   "id": 101,
+   "install_status": "installed",
+   "install_time": "2026-08-04T15:45:15.259268Z",
+   "known_versions": [
+    "2.4.0",
+    "2.3.1"
+   ],
+   "logo": "logo_vt.svg",
+   "main_module": "virustotal_connector.py",
+   "name": "VirusTotal v3",
+   "product_name": "VirusTotal",
    "product_vendor": "VirusTotal",
-   "configured": true,
-   "asset_count": 1,
+   "publisher": "Splunk",
+   "python_version": "3.13",
+   "supports_webhooks": false,
+   "type": "reputation",
+   "version": 1,
    "password": "never-this-either"
   }
  ]

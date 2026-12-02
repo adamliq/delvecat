@@ -1,0 +1,39 @@
+{
+ "data": [
+  {
+   "id": "6adaa44194ee5b9d435b4c03",
+   "name": "acme_s3_prod",
+   "namespace": "~.federated",
+   "resourceName": "~.federated.acme_s3_prod",
+   "kind": "aws_s3",
+   "type": "federated_datasets",
+   "objectFamily": "dataset",
+   "createdBy": "first.last@example.com",
+   "created": 1792713793560
+  },
+  {
+   "id": "6ae7d038ebd778c3a00a1616",
+   "name": "acme_azure_env1",
+   "namespace": "~.federated",
+   "resourceName": "~.federated.acme_azure_env1",
+   "kind": "azure_abs",
+   "type": "federated_datasets",
+   "objectFamily": "dataset",
+   "createdBy": "jlee",
+   "created": 1793577016603
+  },
+  {
+   "id": "co-1",
+   "name": "web",
+   "resourceName": "indexes.web",
+   "kind": "splunk_index",
+   "type": "dataset",
+   "namespace": "indexes",
+   "createdBy": "nobody",
+   "created": 1785542400000
+  }
+ ],
+ "total": 3,
+ "count": 20,
+ "offset": 0
+}

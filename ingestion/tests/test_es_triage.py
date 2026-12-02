@@ -94,10 +94,37 @@ def test_automation_rules_queues_and_soar_apps_without_secrets():
     assert retired["disabled"] is True
     assert retired["permissions"] == {"read": ["*"], "write": ["*"]}  # wildcard_role_access
     app = by_id["acme:soarApp:VirusTotal v3"]
-    assert app["properties"]["configuredInES"] is True
-    assert app["properties"]["app_version"] == "2.3.1"
+    a = app["properties"]
+    assert a["configuredInES"] is True and a["app_version"] == "2.3.1"
+    assert (a["vendor"], a["publisher"], a["assets"]) == ("VirusTotal", "Splunk", 1)
+    assert a["newestKnownVersion"] == "2.4.0" and a["updateAvailable"] is True
+    assert a["actions"] == ["file reputation", "ip reputation", "test connectivity"]
+    assert "directory" not in a and "configuration" not in a and "logo" not in a
     text = json.dumps(bundle)
     assert "never-store-me" not in text and "never-this-either" not in text
+
+
+def test_automation_rules_keyed_by_name():
+    """ES 8 answers automation rules as {"data": {"<rule>": {...}}}: each names its
+    detections, playbooks (with their repository), aggregation rules and SOAR assets."""
+    _, by_id, edges = _build()
+    auto = by_id["acme:esAutomationRule:Enrich brute force"]
+    p = auto["properties"]
+    assert (p["status"], p["detections"], p["playbooks"]) == ("on", 1, ["local/enrich_identity"])
+    assert not auto.get("disabled")
+    old = by_id["acme:esAutomationRule:Old failed logins"]
+    assert old["disabled"] is True and old["properties"]["soarAssets"] == ["vt-prod"]
+    rule = (
+        "acme:correlationSearch:SplunkEnterpriseSecuritySuite/"
+        "Access - Excessive Failed Logins - Rule"
+    )
+    for to in (
+        rule,
+        "acme:soarPlaybook:block_email_sender",
+        "acme:soarAsset:vt-prod",
+        "acme:esAggregationRule:Group by user",
+    ):
+        assert (old["id"], to, "uses") in edges
 
 
 def test_response_shapes():
@@ -146,10 +173,23 @@ def test_soar_assets_and_playbooks_through_mission_control():
     assert vt["properties"]["app"] == "VirusTotal v3" and vt["properties"]["configured"] is True
     assert vt["properties"]["viaMissionControl"] is True and vt["product"] == "soar"
     assert (vt["id"], "acme:soarApp:VirusTotal v3", "uses") in edges
-    assert by_id["acme:soarAsset:exchange-old"]["disabled"] is True
-    assert not by_id["acme:soarAsset:exchange-old"]["properties"].get("app")  # app not shown
+    old = by_id["acme:soarAsset:exchange-old"]
+    assert old["disabled"] is True
+    # Its app is not configured for ES: named as Mission Control shows it, not linked.
+    assert old["properties"]["app"] == "Microsoft 365 Defender"
+    assert not any(f == old["id"] and t.startswith("acme:soarApp:") for f, t, _ in edges)
+    v = vt["properties"]
+    assert (v["runsAs"], v["automationBroker"], v["concurrencyLimit"]) == (
+        "automation",
+        "soar_internal_ab",
+        50,
+    )
+    assert v["webhook"] == {"enabled": True, "requiresAuth": False, "openToAll": True, "port": 3500}
+    assert "Its webhook is on" in _checks(vt)["soarWebhookOpen"]
+    assert "soarWebhookOpen" not in _checks(old)
     text = json.dumps(bundle)
     assert "never-store-asset-key" not in text  # the key never; where it connects, yes
+    assert "never-store-webhook" not in text and "22222222-2222" not in text
     assert vt["properties"]["host"] == "vt.internal.example"
     pb = by_id["acme:soarPlaybook:block_email_sender"]
     assert pb["properties"]["labels"] == ["phishing"] and pb["updatedAt"].startswith("2026-")

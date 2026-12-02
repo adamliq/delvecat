@@ -1,0 +1,20 @@
+{
+ "id": "6ae7d038ebd778c3a00a1616",
+ "name": "acme_azure_env1",
+ "kind": "azure_abs",
+ "dataFormat": "PARQUET",
+ "dataSource": "AZURE",
+ "properties": {
+  "crawlerConfig": {
+   "status": {
+    "hasUsableData": false,
+    "initialDiscovery": "DONE",
+    "lifecycleDiscovery": "FAILED"
+   }
+  },
+  "datasetConfig": {
+   "container": "sentinel",
+   "type": "AZURE_ABS"
+  }
+ }
+}

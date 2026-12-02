@@ -400,6 +400,14 @@ def redact_bundle(
                         counts["urls"] += 1
             if profile.users == "pseudonymize" and props.get("serviceAccount"):
                 props["serviceAccount"] = rename("user", str(props["serviceAccount"]))
+        if e["type"] == "dmCatalogObject" and profile.urls == "drop":
+            # Where a Data Management dataset's files are: the customer's bucket or
+            # container and its folder.
+            for k in ("bucket", "prefix", "routingPrefix"):
+                if props.pop(k, None):
+                    counts["urls"] += 1
+        if e["type"] == "soarAsset" and profile.users == "pseudonymize" and props.get("runsAs"):
+            props["runsAs"] = rename("user", str(props["runsAs"]))
         if profile.urls == "drop" and e["type"] == "input" and (ms := props.get("microsoft")):
             # Tenant, subscription and workspace ids identify the customer, and so do the
             # Event Hub namespace (<name>.servicebus.windows.net), storage account and
@@ -493,6 +501,8 @@ def redact_bundle(
         if profile.urls == "drop":
             inst.pop("webUrl", None)
         props = inst.get("properties") or {}
+        if profile.urls == "drop" and props.pop("splunkCloudTenant", None):
+            counts["urls"] += 1  # the Splunk Cloud tenant and its API host names
         if profile.hosts == "pseudonymize":
             # The server's names, and the host name entered for the top bar.
             for k in ("serverName", "host", "delvecatHostName"):

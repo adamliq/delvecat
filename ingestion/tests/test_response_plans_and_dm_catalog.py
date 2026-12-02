@@ -95,13 +95,66 @@ def test_response_plans_read_page_by_page():
     assert extract_response_plans(Ctx(t, "acme"), out) == 100 and len(t.calls) == 2
 
 
+def _checks(e):
+    return {c["check"]: c["message"] for c in (e.get("health") or {}).get("checks", [])}
+
+
 def test_data_management_catalog_objects():
-    _, by_id, edges = _build()
+    bundle, by_id, edges = _build()
     web = by_id["acme:dmCatalogObject:indexes.web"]
     assert (
         web["properties"]["kind"] == "splunk_index" and web["properties"]["namespace"] == "indexes"
     )
     assert (web["id"], "acme:index:web", "mapsTo") in edges
+    s3 = by_id["acme:dmCatalogObject:~.federated.acme_s3_prod"]
+    p = s3["properties"]
+    assert (p["kind"], p["objectType"], p["family"]) == ("aws_s3", "federated_datasets", "dataset")
+    assert p["fields"]["EventCode"] == "integer" and p["fieldsFrom"] == "inferred"
+    assert (p["dataFormat"], p["dataSource"], p["connection"]) == ("JSON", "AWS", "acme_s3_conn")
+    assert (p["storage"], p["bucket"], p["prefix"]) == ("AWS_S3", "acme-logs", "Logs")
+    assert p["partitionFields"] == ["day", "month", "sourcetype", "year"]
+    assert (p["timeField"], p["timePartitions"]) == ("_time", "year,month,day")
+    assert (p["discovery"], p["hasUsableData"], p["searchable"]) == ("HEALTHY", True, True)
+    assert p["sharedWithRoles"] == {"search": ["soc_analyst"]} and p["sharedWithUsers"] == 1
+    assert p["created"].startswith("2026-") and s3["updatedAt"].startswith("2026-")
+    assert s3["description"] == "Windows logs archived to S3" and "health" not in s3
+    # Never kept: email addresses, AWS account ids and ARNs, app client ids.
+    assert "owner" not in s3 and "createdBy" not in p
+    text = json.dumps(bundle)
+    leaked = [
+        x
+        for x in (
+            "@example.com",
+            "never-store-arn",
+            "never-store-queue",
+            "111111111111",
+            "999999999999",
+            "424242424242",
+            "aa0168d269b58324fa001260cc63",
+        )
+        if x in text
+    ]
+    assert leaked == []
+    azure = by_id["acme:dmCatalogObject:~.federated.acme_azure_env1"]
+    assert azure["owner"] == "jlee" and azure["properties"]["bucket"] == "sentinel"
+    assert "FAILED" in _checks(azure)["catalogDatasetUnhealthy"]
+    # The Splunk Cloud tenant, on the instance (not its account ids).
+    tenant = bundle["instances"][0]["properties"]["splunkCloudTenant"]
+    assert tenant["tenant"] == "acme" and tenant["apiHost"] == "acme.api.scs.splunk.com"
+    assert tenant["region"] == "region-syd10" and "accountId" not in json.dumps(tenant)
+
+
+class OlderCatalogPath(FixtureTransport):
+    """Earlier Splunk Cloud releases: the catalog under splunk-data-management."""
+
+    def get(self, path, params=None):
+        if "/launcher/mdc/" in path:
+            raise EndpointNotFound(path)
+        return super().get(path, params)
+
+
+def test_data_management_catalog_older_path():
+    _, by_id, _ = _build(OlderCatalogPath(FIXTURE))
     pipe = by_id["acme:dmCatalogObject:pipelines.fw_to_s3"]
     assert pipe["owner"] == "jlee" and pipe["properties"]["objectType"] == "pipeline"
     assert "acme:dmCatalogObject:destinations.archive_bucket" in by_id

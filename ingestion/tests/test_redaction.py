@@ -399,3 +399,20 @@ def test_relationship_changes_are_redacted_like_relationships(monkeypatch):
     assert "web01" not in json.dumps(b["changes"])
     host = next(e["id"] for e in b["entities"] if e["type"] == "host")
     assert b["changes"]["relationships"]["added"][0]["from"] == host
+
+
+def test_public_profile_drops_dataset_locations_and_the_cloud_tenant():
+    from pathlib import Path
+
+    from delvecat_ingest.inapp import build_here
+    from delvecat_ingest.transport import FixtureTransport
+
+    b = build_here(FixtureTransport(Path(__file__).parent / "fixtures" / "splunk-9.4-dev"), "acme")
+    redact_bundle(b, load_profile("public"), salt="s")
+    text = json.dumps(b)
+    leaked = [x for x in ("acme-logs", "acme.api.scs.splunk.com", "region-syd10") if x in text]
+    assert leaked == []
+    asset = next(
+        e for e in b["entities"] if e["type"] == "soarAsset" and e["properties"].get("runsAs")
+    )
+    assert asset["properties"]["runsAs"] != "automation"  # a pseudonym

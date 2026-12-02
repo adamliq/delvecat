@@ -712,6 +712,40 @@ def _pipeline_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
         )
 
 
+def _catalog_dataset_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """Data Management datasets (federated S3 and Azure): discovery failing, or no data
+    searches can use."""
+    p = e.get("properties") or {}
+    state = str(p.get("discovery") or "").upper()
+    if state and state not in ("HEALTHY", "DONE", "OK", "ACTIVE", "RUNNING", "IN_PROGRESS"):
+        _check(
+            checks,
+            "catalogDatasetUnhealthy",
+            "warning",
+            f"Discovery of its files is {state}: new data there may not be found by searches",
+        )
+    elif p.get("hasUsableData") is False:
+        _check(
+            checks,
+            "catalogDatasetUnhealthy",
+            "warning",
+            "Data Management found no data it can use there: searches of it return nothing",
+        )
+
+
+def _soar_asset_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """A SOAR asset whose webhook is on, asks for no authentication and takes calls from
+    any address."""
+    hook = (e.get("properties") or {}).get("webhook") or {}
+    if hook.get("enabled") and not hook.get("requiresAuth") and hook.get("openToAll"):
+        _check(
+            checks,
+            "soarWebhookOpen",
+            "warning",
+            "Its webhook is on, asks for no authentication and accepts calls from any address",
+        )
+
+
 def _splunkbase_checks(e: dict[str, Any], as_of: datetime, checks: list[dict[str, str]]) -> None:
     """Splunkbase (from the Splunkbase Version Catalog app): a newer version, an app archived
     upstream, and a catalogue that stopped refreshing."""
@@ -922,6 +956,10 @@ def evaluate_health(
             _db_checks(e, db_names, checks)
         if e["type"] == "dmPipeline":
             _pipeline_checks(e, checks)
+        if e["type"] == "dmCatalogObject":
+            _catalog_dataset_checks(e, checks)
+        if e["type"] == "soarAsset":
+            _soar_asset_checks(e, checks)
         if e["type"] in ("federatedProvider", "federatedIndex"):
             _federated_checks(e, providers, checks)
         if e["type"] == "app":

@@ -1,29 +1,70 @@
 {
- "items": [
+ "data": [
   {
-   "id": 7,
-   "name": "vt-prod",
+   "_pretty_app": "VirusTotal v3",
+   "_pretty_automation_broker": "soar_internal_ab",
+   "_pretty_effective_user": "automation",
+   "_pretty_primary_owners": [],
+   "action_whitelist": {},
    "app": 101,
-   "product_vendor": "VirusTotal",
-   "product_name": "VirusTotal",
-   "type": "reputation",
-   "tags": [
-    "prod"
-   ],
-   "disabled": false,
-   "description": "VirusTotal lookups",
+   "automation_broker": 13,
+   "broker_type": "websocket_broker",
+   "concurrency_limit": 50,
    "configuration": {
     "apikey": "never-store-asset-key",
     "server": "vt.internal.example"
+   },
+   "description": "VirusTotal lookups",
+   "disabled": false,
+   "effective_user": 2,
+   "id": 7,
+   "name": "vt-prod",
+   "provenance": "SOAR",
+   "tags": [
+    "prod"
+   ],
+   "token": null,
+   "type": "reputation",
+   "version": 1,
+   "webhook": {
+    "allowed_headers": [],
+    "asset": 7,
+    "enabled": true,
+    "id": 1,
+    "ip_allowlist": [
+     "0.0.0.0/0",
+     "::/0"
+    ],
+    "requires_auth": false,
+    "routes": [
+     {
+      "allowed_methods": [
+       "GET",
+       "POST"
+      ],
+      "url_pattern": "oauth_callback"
+     }
+    ],
+    "webhook_port": 3500,
+    "webhook_url": "/webhook/virustotal_never-store-webhook/7/"
    }
   },
   {
+   "_pretty_app": "Microsoft 365 Defender",
+   "_pretty_effective_user": "automation",
+   "app": 999,
+   "configuration": {
+    "client_id": "99999999-9999-9999-9999-999999999999",
+    "client_secret": "********",
+    "tenant_id": "22222222-2222-2222-2222-222222222222",
+    "timeout": 30
+   },
+   "description": "",
+   "disabled": true,
    "id": 8,
    "name": "exchange-old",
-   "app": 999,
-   "product_vendor": "Microsoft",
-   "disabled": true,
-   "configuration": {}
+   "type": "endpoint",
+   "webhook": null
   }
  ]
 }

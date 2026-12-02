@@ -1,17 +1,58 @@
 {
- "items": [
-  {
-   "id": "auto-1",
+ "data": {
+  "Enrich brute force": {
+   "aggregation_rule": [],
+   "id": "Enrich brute force",
    "name": "Enrich brute force",
    "description": "Run enrichment playbook on new brute-force findings",
-   "enabled": true,
-   "trigger": "finding_created",
-   "playbook": {
-    "name": "enrich_identity",
-    "id": 12
+   "detections": [
+    {
+     "aggregation_rule_name": [],
+     "app_name": "DA-ESS-ContentUpdate",
+     "detection_name": "ESCU - Brute Force Access Behavior Detected",
+     "id": "6930bd16368f3d0001b6d37b"
+    }
+   ],
+   "ingestions": {
+    "soar_assets": []
    },
-   "detection": "ESCU - Brute Force Access Behavior Detected",
+   "playbooks": [
+    {
+     "playbook_name": "enrich_identity",
+     "repo": "local"
+    }
+   ],
+   "status": "on",
+   "trigger": "finding_created",
    "api_token": "never-store-me"
+  },
+  "Old failed logins": {
+   "aggregation_rule": [
+    "Group by user"
+   ],
+   "id": "Old failed logins",
+   "name": "Old failed logins",
+   "detections": [
+    {
+     "aggregation_rule_name": [],
+     "app_name": "SplunkEnterpriseSecuritySuite",
+     "detection_name": "Access - Excessive Failed Logins - Rule",
+     "id": "6965c0a45832fcb05da4de4e"
+    }
+   ],
+   "ingestions": {
+    "soar_assets": [
+     "vt-prod"
+    ]
+   },
+   "playbooks": [
+    {
+     "playbook_name": "block_email_sender",
+     "repo": "local"
+    }
+   ],
+   "status": "off",
+   "trigger": "finding_created"
   }
- ]
+ }
 }
