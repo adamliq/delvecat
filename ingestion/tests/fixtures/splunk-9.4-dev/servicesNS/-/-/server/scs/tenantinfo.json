@@ -3,7 +3,7 @@
   {
    "name": "tenant_config_info",
    "content": {
-    "accountId": "999999999999",
+    "accountId": "313131313131",
     "appHostnames": {
      "ba": {
       "hostname": "acme.ba.app.scs.splunk.com"

@@ -13,7 +13,10 @@
    "playbook_type": "automation",
    "python_version": "3",
    "version": 4,
-   "update_time": 1790000000
+   "update_time": 1790000000,
+   "_pretty_scm": "local",
+   "scm_user_name": "Jo Lee <jo.lee@domain.example>",
+   "_pretty_latest_editor": "jlee"
   },
   {
    "id": 32,
@@ -61,7 +64,9 @@
     "playbooks": [
      "local/block_email_sender"
     ]
-   }
+   },
+   "_pretty_scm": "community",
+   "_pretty_docstring": "Triage phishing emails: look up the sender and links, then move the email to quarantine."
   }
  ]
 }

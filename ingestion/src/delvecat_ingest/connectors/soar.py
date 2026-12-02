@@ -2,9 +2,11 @@
 
 Endpoints: ``/rest/version``, ``/rest/playbook``, ``/rest/asset``, ``/rest/app``,
 ``/rest/custom_function`` (paged with ``page`` / ``page_size``; responses are
-``{"count", "num_pages", "data": [...]}``). Of an asset's configuration only where it
-connects and as whom are read (:func:`asset_endpoint`: host, URL without credentials or
-query, account name); passwords, keys, tokens and every other setting never are.
+``{"count", "num_pages", "data": [...]}``). An asset's configuration is kept as its
+``settings`` (:func:`asset_settings`) without its secrets: no setting the app marks as a
+password, none named like a secret, key, token or credential, no masked value, no email
+address; URLs without credentials or query. Where it connects and as whom are also read
+on their own (:func:`asset_endpoint`).
 
 Lineage: ES detection --triggers--> SOAR label --triggers--> playbook; asset uses app;
 playbook uses the assets (and so apps) its action blocks run on. Those come from the
@@ -40,6 +42,87 @@ _HOST_KEYS = ("server", "host", "hostname", "device", "address", "ip_address", "
 _URL_KEYS = ("base_url", "url", "endpoint", "server_url", "api_url", "instance_url", "uri")
 _ACCOUNT_KEYS = ("username", "user", "user_name", "login", "account", "account_name")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# Setting names that hold a secret: never kept, whatever their value.
+_SECRET_SETTING = re.compile(
+    r"(secret|passw|passwd|pwd|token|api_?key|apikey|credential|auth|private|passphrase|"
+    r"cert|signature|cookie|session|(^|_)key$|_key_|^key)",
+    re.I,
+)
+# Setting names an app's configuration schema marks as passwords, per app id.
+SECRET_CACHE = "soar-secret-settings"
+
+
+def app_secret_settings(app: dict[str, Any]) -> set[str]:
+    """The settings an app's configuration schema marks as passwords (data_type password)."""
+    schema = app.get("configuration")
+    if not isinstance(schema, dict):
+        return set()
+    return {
+        str(k).lower()
+        for k, v in schema.items()
+        if isinstance(v, dict) and str(v.get("data_type") or "").lower() in ("password", "secret")
+    }
+
+
+def asset_settings(config: Any, secret: set[str] = frozenset(), depth: int = 0) -> Any:
+    """An asset's configuration without its secrets: settings the app marks as passwords
+    or named like a secret are left out, as are masked values (****), email addresses and
+    the credentials and query of URLs. Other settings (tenant and client ids, timeouts,
+    labels, polling limits) are kept as they are."""
+    from .enterprise_security import source_url
+
+    if depth > 4:
+        return None
+    if isinstance(config, dict):
+        out = {}
+        for k, v in config.items():
+            name = str(k)
+            if name.lower() in secret:
+                continue
+            # Named like a secret: left out, unless it is a switch (verify_cert: true).
+            if _SECRET_SETTING.search(name) and not isinstance(v, bool):
+                continue
+            kept = asset_settings(v, secret, depth + 1)
+            if kept is not None and kept != {} and kept != []:
+                out[name] = kept
+        return out
+    if isinstance(config, list):
+        return [x for x in (asset_settings(v, secret, depth + 1) for v in config) if x is not None]
+    if isinstance(config, str):
+        v = config.strip()
+        if not v or "***" in v:
+            return None
+        if "://" in v:  # before the email test: user:password@host looks like an address
+            return source_url(v)
+        return None if _EMAIL.match(v) else v
+    if isinstance(config, (bool, int, float)):
+        return config
+    return None
+
+
+def playbook_details(p: dict[str, Any]) -> dict[str, Any]:
+    """A playbook's type, trigger, repository (by name), docstring, and who committed and
+    last edited it (user names; email addresses are not kept)."""
+
+    def person(v: Any) -> str | None:
+        # A git author ("Name <name@example.com>") keeps its name; an address alone, nothing.
+        if not isinstance(v, str):
+            return None
+        name = " ".join(w for w in re.sub(r"<[^>]*>", " ", v).split() if "@" not in w)
+        return name or None
+
+    repo = p.get("_pretty_scm") or p.get("scm_name")
+    if not repo and isinstance(p.get("scm"), str):
+        repo = p["scm"]
+    doc = p.get("_pretty_docstring")
+    return {
+        "playbookType": p.get("playbook_type") or None,
+        "trigger": p.get("playbook_trigger") or None,
+        "repository": str(repo) if repo else None,
+        "docstring": str(doc).strip() if isinstance(doc, str) and doc.strip() else None,
+        "committedBy": person(p.get("scm_user_name")),
+        "lastEditedBy": person(p.get("_pretty_latest_editor")),
+    }
 
 
 def asset_endpoint(config: Any) -> dict[str, str]:
@@ -107,7 +190,9 @@ def extract_version(ctx: Ctx, out: ExtractResult) -> int:
 
 def extract_apps(ctx: Ctx, out: ExtractResult) -> int:
     apps = _paged(ctx, "/rest/app")
+    secrets = ctx.cache.setdefault(SECRET_CACHE, {})
     for a in apps:
+        secrets[str(a.get("id"))] = app_secret_settings(a)
         add_global(
             ctx,
             out,
@@ -154,6 +239,11 @@ def extract_assets(ctx: Ctx, out: ExtractResult) -> int:
                 "tags": a.get("tags") or [],
                 "configured": bool(a.get("configuration")),
                 **asset_endpoint(a.get("configuration")),
+                "settings": asset_settings(
+                    a.get("configuration"),
+                    ctx.cache.get(SECRET_CACHE, {}).get(str(a.get("app")), set()),
+                )
+                or None,
             },
         )
         if app_name:
@@ -261,15 +351,13 @@ def extract_playbooks(ctx: Ctx, out: ExtractResult) -> int:
             updatedAt=p.get("update_time") or None,
             properties={
                 "id": p.get("id"),
-                "repository": p.get("scm_name") or p.get("scm"),
                 "category": p.get("category") or None,
                 "labels": labels,
                 "tags": p.get("tags") or [],
-                "playbookType": p.get("playbook_type") or None,
                 "pythonVersion": p.get("python_version") or None,
                 "version": p.get("version"),
-                "trigger": p.get("playbook_trigger") or None,
                 "modern": as_bool(p["is_modern"]) if "is_modern" in p else None,
+                **playbook_details(p),
             },
         )
         _link_uses(ctx, out, ent, p, budget)

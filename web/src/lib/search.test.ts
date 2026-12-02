@@ -49,6 +49,26 @@ describe("input type and Microsoft facets", () => {
   });
 });
 
+describe("SOAR playbooks", () => {
+  const pb = (name: string, properties: Record<string, unknown>) => ({ ...ent("soarPlaybook", name, properties), product: "soar" }) as Entity;
+  const ents = [
+    pb("phish_triage", { playbookType: "automation", trigger: "artifact_created", repository: "community", committedBy: "Jo Lee", lastEditedBy: "jlee",
+      docstring: `Triage phishing emails: ${"look up the sender and every link it holds, ".repeat(6)}then quarantine with mailbox purge.` }),
+    pb("block_sender", { playbookType: "input", repository: "local" }),
+  ];
+  const s = new EntitySearch(ents, { playbookType: FACETS.playbookType, playbookTrigger: FACETS.playbookTrigger, playbookRepository: FACETS.playbookRepository });
+  it("filters by type, trigger and repository", () => {
+    expect(s.query("", { playbookType: ["input"] }).results.map((e) => e.name)).toEqual(["block_sender"]);
+    expect(s.query("", { playbookTrigger: ["artifact_created"] }).results.map((e) => e.name)).toEqual(["phish_triage"]);
+    expect(s.query("", { playbookRepository: ["community"] }).results.map((e) => e.name)).toEqual(["phish_triage"]);
+  });
+  it("finds a playbook by its docstring, however long, and by who committed or edited it", () => {
+    expect(s.search("purge").map((e) => e.name)).toEqual(["phish_triage"]);
+    expect(s.search("jlee").map((e) => e.name)).toEqual(["phish_triage"]);
+    expect(s.search("community").map((e) => e.name)).toEqual(["phish_triage"]);
+  });
+});
+
 describe("word index built after the page appears", () => {
   const many = Array.from({ length: 7000 }, (_, i) => ent("savedSearch", `search_${i}`, { search: `index=web_${i % 7}` }));
   it("is not built up front; a text search completes it, so results are never partial", () => {

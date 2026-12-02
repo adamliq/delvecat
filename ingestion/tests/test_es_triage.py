@@ -213,7 +213,7 @@ def test_soar_assets_and_playbooks_through_mission_control():
     assert "soarWebhookOpen" not in _checks(old)
     text = json.dumps(bundle)
     assert "never-store-asset-key" not in text  # the key never; where it connects, yes
-    assert "never-store-webhook" not in text and "22222222-2222" not in text
+    assert "never-store-webhook" not in text  # the tenant id is a setting: kept
     assert vt["properties"]["host"] == "vt.internal.example"
     pb = by_id["acme:soarPlaybook:block_email_sender"]
     assert pb["properties"]["labels"] == ["phishing"] and pb["updatedAt"].startswith("2026-")
@@ -246,3 +246,60 @@ def test_mission_control_playbooks_use_what_their_metadata_names():
     ):
         assert (pb["id"], to, "uses") in edges
     assert "joe.bloggs" not in json.dumps(bundle)
+
+
+def test_playbook_type_trigger_repository_docstring_and_editors():
+    bundle, by_id, _ = _build()
+    p = by_id["acme:soarPlaybook:playbook test"]["properties"]
+    assert (p["playbookType"], p["trigger"], p["repository"]) == (
+        "automation",
+        "artifact_created",
+        "community",
+    )
+    assert p["docstring"].startswith("Triage phishing emails")
+    # Its editor and committer are email addresses only: not kept.
+    assert "committedBy" not in p and "lastEditedBy" not in p
+    b = by_id["acme:soarPlaybook:block_email_sender"]["properties"]
+    assert (b["repository"], b["committedBy"], b["lastEditedBy"]) == ("local", "Jo Lee", "jlee")
+    text = json.dumps(bundle)
+    assert "joe.bloggs" not in text and "jo.lee@" not in text
+
+
+def test_asset_settings_without_secrets():
+    bundle, by_id, _ = _build()
+    s = by_id["acme:soarAsset:vt-prod"]["properties"]["settings"]
+    assert s == {
+        "server": "vt.internal.example",
+        "rate_limit": 4,
+        "ingest": {"container_label": "noop", "poll_every": 60},
+        "verify_cert": True,
+        "proxy": "https://proxy.example:8080/x",
+    }
+    old = by_id["acme:soarAsset:exchange-old"]["properties"]["settings"]
+    assert old["client_id"] == "99999999-9999-9999-9999-999999999999"
+    assert old["tenant_id"] == "22222222-2222-2222-2222-222222222222"
+    assert (old["max_incidents_per_poll"], old["timeout"]) == (1000, 30)
+    assert "client_secret" not in old
+    text = json.dumps(bundle)
+    leaked = [
+        x
+        for x in ("never-store-asset-key", "never-store-passcode", "never-store-proxy", "soc@")
+        if x in text
+    ]
+    assert leaked == []
+
+
+def test_public_profile_drops_asset_settings_and_names_editors_by_pseudonym():
+    from delvecat_ingest.redaction import load_profile, redact_bundle
+
+    bundle, _, _ = _build()
+    redact_bundle(bundle, load_profile("public"), salt="s")
+    by_name = {e["name"]: e for e in bundle["entities"]}
+    assert "settings" not in json.dumps([e for e in bundle["entities"] if e["type"] == "soarAsset"])
+    pb = next(
+        e
+        for e in bundle["entities"]
+        if e["type"] == "soarPlaybook" and e["properties"].get("lastEditedBy")
+    )
+    assert pb["properties"]["lastEditedBy"] != "jlee"
+    assert by_name  # sanity

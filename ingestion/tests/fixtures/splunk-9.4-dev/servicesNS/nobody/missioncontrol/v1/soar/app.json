@@ -32,6 +32,11 @@
      "description": "API Key",
      "order": 0,
      "required": true
+    },
+    "passcode": {
+     "data_type": "password",
+     "description": "Passcode",
+     "order": 1
     }
    },
    "custom_made": false,

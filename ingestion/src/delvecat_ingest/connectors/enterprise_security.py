@@ -17,7 +17,15 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from ..model import ExtractResult, edge
 from ..splunk_rest import as_bool, iter_entries
 from ..transport import EndpointForbidden, EndpointNotFound, SearchError
-from .soar import asset_endpoint, link_playbook, playbook_metadata
+from .soar import (
+    SECRET_CACHE,
+    app_secret_settings,
+    asset_endpoint,
+    asset_settings,
+    link_playbook,
+    playbook_details,
+    playbook_metadata,
+)
 from .splunk import run_extractors
 from .splunk.common import NS, Ctx, acl, add_global, content, epoch_to_iso, ref, split_list, to_int
 
@@ -542,7 +550,9 @@ def extract_soar_apps(ctx: Ctx, out: ExtractResult) -> int:
     use it. The app's configuration lists the settings an asset needs, never their values."""
     n = 0
     items = _mc_get(ctx, "v1/soar/app", {"configured": "true", "sort": "name", "order": "asc"})
+    secrets = ctx.cache.setdefault(SECRET_CACHE, {})
     for item in items:
+        secrets[str(item.get("id"))] = app_secret_settings(item)
         version = item.get("app_version")
         known = [str(v) for v in item.get("known_versions") or [] if v]
         newest = max(known, key=_version_key) if known else None
@@ -637,6 +647,14 @@ def extract_soar_assets(ctx: Ctx, out: ExtractResult) -> int:
                 "tags": _soar_labels(a.get("tags")) or None,
                 "configured": bool(a.get("configuration")) if "configuration" in a else None,
                 **asset_endpoint(a.get("configuration")),
+                # Every setting but the secrets (see asset_settings).
+                "settings": asset_settings(
+                    a.get("configuration"),
+                    ctx.cache.get(SECRET_CACHE, {}).get(
+                        str(a.get("app") or a.get("app_id")), set()
+                    ),
+                )
+                or None,
                 "viaMissionControl": True,
             },
         )
@@ -649,7 +667,8 @@ def extract_soar_assets(ctx: Ctx, out: ExtractResult) -> int:
 def extract_soar_playbooks(ctx: Ctx, out: ExtractResult) -> int:
     """SOAR playbooks as Mission Control shows them: what automation rules and response
     plans name, so those link to them without reading SOAR itself; each linked to the
-    assets, apps and playbooks its metadata says it uses. Never who edited it."""
+    assets, apps and playbooks its metadata says it uses, with its type, trigger,
+    repository, docstring, and who committed and last edited it (see playbook_details)."""
     n = 0
     links = []
     for p in _mc_get(ctx, "v1/soar/playbook", {"sort": "name", "order": "asc"}):
@@ -665,15 +684,13 @@ def extract_soar_playbooks(ctx: Ctx, out: ExtractResult) -> int:
             updatedAt=_iso(p.get("update_time")),
             properties={
                 "id": p.get("id"),
-                "repository": p.get("scm_name") or p.get("scm") or None,
                 "category": p.get("category") or None,
                 "labels": _soar_labels(p.get("labels") or p.get("label")) or None,
                 "tags": _soar_labels(p.get("tags")) or None,
-                "playbookType": p.get("playbook_type") or None,
                 "pythonVersion": p.get("python_version") or None,
                 "version": p.get("version"),
-                "trigger": p.get("playbook_trigger") or None,
                 "modern": as_bool(p["is_modern"]) if "is_modern" in p else None,
+                **playbook_details(p),
                 "viaMissionControl": True,
             },
         )

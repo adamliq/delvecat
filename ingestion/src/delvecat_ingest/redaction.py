@@ -408,6 +408,13 @@ def redact_bundle(
                     counts["urls"] += 1
         if e["type"] == "soarAsset" and profile.users == "pseudonymize" and props.get("runsAs"):
             props["runsAs"] = rename("user", str(props["runsAs"]))
+        if e["type"] == "soarAsset" and profile.urls == "drop" and props.pop("settings", None):
+            # Tenant, client and account ids, servers and the rest of its configuration.
+            counts["urls"] += 1
+        if e["type"] == "soarPlaybook" and profile.users == "pseudonymize":
+            for k in ("committedBy", "lastEditedBy"):
+                if props.get(k):
+                    props[k] = rename("user", str(props[k]))
         if profile.urls == "drop" and e["type"] == "input" and (ms := props.get("microsoft")):
             # Tenant, subscription and workspace ids identify the customer, and so do the
             # Event Hub namespace (<name>.servicebus.windows.net), storage account and

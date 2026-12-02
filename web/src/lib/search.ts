@@ -26,6 +26,13 @@ export function authMethodOf(e: Entity): string | undefined {
 }
 
 /** Facets offered on the search page; each maps an entity to zero or more values. */
+/** A SOAR playbook's text property, as a facet value. */
+function soarPlaybookProp(e: Entity, key: string): string[] {
+  if (e.type !== "soarPlaybook") return [];
+  const v = (e.properties as Record<string, unknown> | undefined)?.[key];
+  return typeof v === "string" && v ? [v] : [];
+}
+
 export const FACETS = {
   type: (e: Entity) => [e.type],
   product: (e: Entity) => [e.product],
@@ -60,6 +67,10 @@ export const FACETS = {
     const a = (e.properties as { microsoft?: { addOn?: string | null } } | undefined)?.microsoft?.addOn;
     return a ? [a] : [];
   },
+  // SOAR playbooks: their type, trigger and repository (by name).
+  playbookType: (e: Entity) => soarPlaybookProp(e, "playbookType"),
+  playbookTrigger: (e: Entity) => soarPlaybookProp(e, "trigger"),
+  playbookRepository: (e: Entity) => soarPlaybookProp(e, "repository"),
   authMethod: (e: Entity) => {
     const m = authMethodOf(e);
     return m ? [m] : [];
@@ -143,7 +154,8 @@ function toDoc(e: Entity): Doc {
   // Email alert recipients and senders, so an address finds the alerts that write to it.
   const rec = { ...((p.defaultRecipients ?? {}) as object), ...((p.alertRecipients ?? {}) as object) };
   const addresses = Object.values(rec as Record<string, unknown>).flat().concat(p.sender ?? []);
-  const body = [p.search, p.definition, p.expression, ...queries, ...addresses]
+  // A SOAR playbook's docstring: its words, however long.
+  const body = [p.search, p.definition, p.expression, ...queries, ...addresses, e.type === "soarPlaybook" ? p.docstring : undefined]
     .filter((v) => typeof v === "string")
     .join(" ");
   return {

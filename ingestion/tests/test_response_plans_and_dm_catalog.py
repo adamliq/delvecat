@@ -128,7 +128,7 @@ def test_data_management_catalog_objects():
             "never-store-arn",
             "never-store-queue",
             "111111111111",
-            "999999999999",
+            "313131313131",
             "424242424242",
             "aa0168d269b58324fa001260cc63",
         )

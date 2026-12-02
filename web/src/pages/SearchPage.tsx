@@ -48,6 +48,9 @@ const FACET_TITLES: Record<string, string> = {
   serverRole: "Server role",
   microsoftService: "Microsoft service",
   microsoftAddOn: "Microsoft add-on",
+  playbookType: "Playbook type",
+  playbookTrigger: "Playbook trigger",
+  playbookRepository: "Playbook repository",
   capability: "Has capability",
 };
 

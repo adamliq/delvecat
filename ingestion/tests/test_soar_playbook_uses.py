@@ -75,6 +75,34 @@ def test_assets_keep_where_they_connect_and_as_whom_never_secrets():
     assert by_id["soar:soarAsset:edge_firewall"]["properties"]["host"] == "fw.example.com"
     assert "account" not in by_id["soar:soarAsset:edge_firewall"]["properties"]
     assert "SHOULD-NEVER-APPEAR" not in json.dumps(out.entities)
+    # Every other setting, under settings (the account stays apart, as account: every
+    # property named username is left out of a bundle).
+    assert es["settings"] == {"device": "es.example.com"}
+
+
+def test_asset_settings_rules():
+    from delvecat_ingest.connectors.soar import asset_settings
+
+    cfg = {
+        "base_url": "https://admin:pw@api.example.com/v1?token=x",
+        "Client_Secret": "s",
+        "privateKey": "k",
+        "access_key": "k",
+        "keyfile": "k",
+        "monkey": "kept",
+        "pin": "1234",
+        "masked": "********",
+        "owner": "a@b.example",
+        "nested": {"session_id": "s", "region": "eu"},
+        "empty": {},
+        "ids": ["a", "*****"],
+    }
+    assert asset_settings(cfg, {"pin"}) == {
+        "base_url": "https://api.example.com/v1",
+        "monkey": "kept",
+        "nested": {"region": "eu"},
+        "ids": ["a"],
+    }
 
 
 def test_asset_endpoint():
