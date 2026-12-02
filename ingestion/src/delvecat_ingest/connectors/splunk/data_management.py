@@ -1,10 +1,14 @@
 """Data Management metadata catalog (mdc API): the objects Data Management knows about
 (federated datasets on Amazon S3 and Azure, indexes, pipelines, destinations...).
 
-Splunk Cloud serves it under the build account's namespace in the launcher app
-(``/servicesNS/<user>/launcher/mdc/v1alpha2/catalog-objects``, as Splunk Web asks it);
-earlier releases answered under ``-/splunk-data-management``. Splunk Enterprise 10.4 has the
-app but not the service (404: the part is skipped). GET only.
+Splunk Cloud serves it on the tenant's API host (``tenantHostname`` of the tenant object,
+e.g. ``acme.api.scs.splunk.com``), under the build account's namespace in the launcher app
+(``https://<tenantHostname>/servicesNS/<user>/launcher/mdc/v1alpha2/catalog-objects``, as
+Splunk Web asks it). The build's credential goes there only when that host is a Splunk
+Cloud API host (``<name>.api.scs.splunk.com``). When it refuses the credential or cannot be
+reached, the same path on the management port is asked, then ``-/splunk-data-management``
+(earlier releases). Splunk Enterprise 10.4 has the app but not the service (404: the part
+is skipped). GET only.
 
 Each object is read once more with ``extended=true`` for what describes it: its fields and
 their types, data format and source, the connection it reads through, where its files are
@@ -33,6 +37,9 @@ PATHS = (
     "/servicesNS/-/splunk-data-management/mdc/v1alpha2/catalog-objects",
 )
 TENANT = "/servicesNS/-/-/server/scs/tenantinfo"
+# The tenant's API host (tenantHostname), where Splunk Web reads the catalog. The build's
+# credential goes there only when it is a Splunk Cloud API host, whatever the answer says.
+TENANT_HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.api\.scs\.splunk\.com")
 FIELDS = "id,name,resourceName,kind,type,namespace,createdBy,created"
 PAGE = 100
 MAX_PAGES = 500
@@ -76,7 +83,7 @@ def _user(ctx: Ctx) -> str:
     return ctx.cache["mdc-user"]
 
 
-def _tenant(ctx: Ctx, out: ExtractResult) -> None:
+def _tenant(ctx: Ctx, out: ExtractResult) -> str | None:
     """The Splunk Cloud tenant this stack belongs to, as an object of its own: its API host
     name, region, tenant and stack names, and the build and version of the service that
     answered. Its account ids are not kept."""
@@ -84,9 +91,9 @@ def _tenant(ctx: Ctx, out: ExtractResult) -> None:
         body = ctx.transport.get(TENANT, {"output_mode": "json"})
         c = ((body.get("entry") or [{}])[0].get("content") or {}) if isinstance(body, dict) else {}
     except (EndpointNotFound, EndpointForbidden, AttributeError, IndexError, TypeError):
-        return
+        return None
     if not isinstance(c, dict) or not c.get("tenant"):
-        return
+        return None
     gen = body.get("generator") if isinstance(body.get("generator"), dict) else {}
     out.entities.append(
         entity(
@@ -104,6 +111,8 @@ def _tenant(ctx: Ctx, out: ExtractResult) -> None:
             },
         )
     )
+    host = str(c.get("tenantHostname") or "").strip().lower()
+    return host if TENANT_HOST.fullmatch(host) else None
 
 
 def _json(v: Any) -> dict[str, Any]:
@@ -180,23 +189,32 @@ def _details(d: dict[str, Any]) -> dict[str, Any]:
 
 
 def extract_catalog_objects(ctx: Ctx, out: ExtractResult) -> int:
-    _tenant(ctx, out)
+    host = _tenant(ctx, out)
+    user = quote(_user(ctx), safe="")
+    # The tenant's API host first (as Splunk Web asks it), then the management port.
+    tried = [f"https://{host}{PATHS[0].format(user=user)}"] if host else []
+    tried += [p.format(user=user) for p in PATHS]
     path = None
     first: list[dict[str, Any]] = []
-    for p in PATHS:
-        p = p.format(user=quote(_user(ctx), safe=""))
+    for i, p in enumerate(tried):
         try:
             first = _items(
                 ctx.transport.get(
                     p, {"fields": FIELDS, "sort": "created DESC", "count": PAGE, "offset": 0}
                 )
             )
-        except EndpointNotFound:
-            continue
+        except (EndpointNotFound, EndpointForbidden):
+            if i < len(tried) - 1:
+                continue
+            raise
+        except Exception:  # the tenant host not reachable from here: the management port
+            if host and i == 0:
+                continue
+            raise
         path = p
         break
     if path is None:
-        raise EndpointNotFound(PATHS[-1])
+        raise EndpointNotFound(tried[-1])
     n = 0
     details = 0
     items = first

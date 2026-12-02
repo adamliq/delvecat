@@ -200,3 +200,59 @@ def test_response_templates_of_older_mission_control():
     assert plan["properties"]["phaseNames"] == ["Triage", "Contain", "Recover"]
     report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
     assert report["enterpriseSecurity.responsePlans"] == "ok"
+
+
+class _Calls(FixtureTransport):
+    """Notes every request; ``tenant`` replaces the tenant's answer, ``down`` makes the
+    tenant's API host unreachable, ``refuse`` makes it refuse the credential."""
+
+    def __init__(self, root, tenant_host=None, down=False, refuse=False):
+        super().__init__(root)
+        self.calls, self.tenant_host, self.down, self.refuse = [], tenant_host, down, refuse
+
+    def get(self, path, params=None):
+        self.calls.append(path)
+        if path.startswith("https://"):
+            if self.down:
+                raise ConnectionError("no route to host")
+            if self.refuse:
+                from delvecat_ingest.transport import EndpointForbidden
+
+                raise EndpointForbidden(path)
+        body = super().get(path, params)
+        if self.tenant_host and path.endswith("/scs/tenantinfo"):
+            body = json.loads(json.dumps(body))
+            body["entry"][0]["content"]["tenantHostname"] = self.tenant_host
+        return body
+
+
+def _report(bundle, part="splunk.dataManagementCatalog"):
+    return next(r for r in bundle["ingestionReport"] if r["connector"] == part)
+
+
+def test_catalog_read_from_the_tenant_api_host():
+    t = _Calls(FIXTURE)
+    bundle, by_id, _ = _build(t)
+    assert "acme:dmCatalogObject:~.federated.acme_s3_prod" in by_id
+    host = "https://acme.api.scs.splunk.com/servicesNS/admin/launcher/mdc/v1alpha2/catalog-objects"
+    assert host in t.calls and f"{host}/6adaa44194ee5b9d435b4c03" in t.calls
+    assert _report(bundle)["status"] == "ok"
+
+
+def test_catalog_falls_back_to_the_management_port():
+    for t in (_Calls(FIXTURE, down=True), _Calls(FIXTURE, refuse=True)):
+        bundle, by_id, _ = _build(t)
+        assert "acme:dmCatalogObject:pipelines.fw_to_s3" in by_id  # the older path's objects
+        assert _report(bundle)["status"] == "ok"
+        assert any(c.startswith("https://") for c in t.calls)  # tried first
+
+
+def test_credential_goes_only_to_a_splunk_cloud_api_host():
+    for bad in (
+        "evil.example.com",
+        "acme.api.scs.splunk.com.evil.example",
+        "x@acme.api.scs.splunk.com",
+    ):
+        t = _Calls(FIXTURE, tenant_host=bad)
+        _build(t)
+        assert not [c for c in t.calls if c.startswith("https://")], bad

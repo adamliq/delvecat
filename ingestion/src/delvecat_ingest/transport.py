@@ -109,6 +109,15 @@ class Transport(Protocol):
         ...
 
 
+def fixture_path(path: str) -> str:
+    """Where a request's fixture is: its path, or for a request to another host (a full
+    URL: the Splunk Cloud tenant's API) ``__hosts__/<host>/<path>``."""
+    m = re.match(r"(?i)^https?://([^/?#]+)(/[^?#]*)?", path)
+    if not m:
+        return path
+    return f"__hosts__/{m.group(1).lower()}/{(m.group(2) or '').strip('/')}"
+
+
 class FixtureTransport:
     """Replays recorded responses.
 
@@ -139,7 +148,7 @@ class FixtureTransport:
 
     def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         check_read_only("GET", path)
-        body = self._load(path, path)
+        body = self._load(fixture_path(path), path)
         return body.get("__list__", body)
 
     def get_bytes(self, path: str, params: dict[str, Any] | None = None) -> bytes:
@@ -482,7 +491,7 @@ class RecordingTransport:
     def _write(self, relative: str, body: dict[str, Any]) -> None:
         from .redact import redact
 
-        file = self.root / (relative.strip("/") + ".json")
+        file = self.root / (fixture_path(relative).strip("/") + ".json")
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(json.dumps(redact(body), indent=1, sort_keys=True) + "\n", "utf-8")
 

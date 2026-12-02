@@ -237,9 +237,14 @@ its error, `accelerates` edges to the data model or saved searches. Checks:
 
 ### Data Management catalog
 
-Part `dataManagementCatalog` reads the Data Management metadata catalog
-(`/servicesNS/<build user>/launcher/mdc/v1alpha2/catalog-objects`, as Splunk Web
-asks it; earlier releases under `-/splunk-data-management`; paged by `offset`):
+Part `dataManagementCatalog` reads the Data Management metadata catalog from the
+tenant's API host, as Splunk Web asks it:
+`https://<tenantHostname>/servicesNS/<build user>/launcher/mdc/v1alpha2/catalog-objects`
+(`tenantHostname` from the `splunkCloudTenant` object below; paged by `offset`).
+The build's credential is sent there only when the host is a Splunk Cloud API
+host (`<name>.api.scs.splunk.com`), whatever the tenant answer says; when it
+refuses the credential or cannot be reached, the same path is asked on the
+management port, then `-/splunk-data-management` (earlier releases).
 each object as `dmCatalogObject` with name, resource name, kind (`aws_s3`,
 `azure_abs`...), type (`federated_datasets`...), family, namespace and created
 time; one describing an index `mapsTo` it. Each is then read with
