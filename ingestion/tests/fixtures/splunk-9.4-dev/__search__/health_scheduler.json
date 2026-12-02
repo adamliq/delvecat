@@ -14,7 +14,12 @@
       "success": "1",
       "total": "1",
       "user": "admin",
-      "_time": "1793923200"
+      "_time": "1793923200",
+      "avgLag": "0.4",
+      "maxLag": "1.2",
+      "lagRuns": "1",
+      "withResults": "0",
+      "remoteErrors": "0"
     },
     {
       "app": "DA-ESS-ContentUpdate",
@@ -29,7 +34,12 @@
       "success": "1",
       "total": "1",
       "user": "admin",
-      "_time": "1793923200"
+      "_time": "1793923200",
+      "avgLag": "0.4",
+      "maxLag": "1.2",
+      "lagRuns": "1",
+      "withResults": "0",
+      "remoteErrors": "0"
     },
     {
       "app": "acme_secops",
@@ -44,7 +54,12 @@
       "success": "6",
       "total": "6",
       "user": "admin",
-      "_time": "1793923200"
+      "_time": "1793923200",
+      "avgLag": "0.6",
+      "maxLag": "1.4",
+      "lagRuns": "6",
+      "withResults": "4",
+      "remoteErrors": "0"
     },
     {
       "app": "acme_web",
@@ -55,11 +70,17 @@
       "last": "1793930700.316",
       "maxRuntime": "0.115",
       "savedsearch_name": "Web - Hourly Status Summary",
-      "skipped": "0",
-      "success": "1",
-      "total": "1",
+      "skipped": "2",
+      "success": "2",
+      "total": "4",
       "user": "admin",
-      "_time": "1793923200"
+      "_time": "1793923200",
+      "avgLag": "95.3",
+      "maxLag": "241.0",
+      "lagRuns": "2",
+      "withResults": "2",
+      "remoteErrors": "0",
+      "lastReason": "The maximum number of concurrent historical scheduled searches on this instance has been reached"
     },
     {
       "app": "splunk_archiver",
@@ -74,7 +95,12 @@
       "success": "1",
       "total": "1",
       "user": "nobody",
-      "_time": "1793923200"
+      "_time": "1793923200",
+      "avgLag": "0.4",
+      "maxLag": "1.2",
+      "lagRuns": "1",
+      "withResults": "1",
+      "remoteErrors": "0"
     },
     {
       "app": "splunk_monitoring_console",
@@ -89,7 +115,12 @@
       "success": "5",
       "total": "5",
       "user": "nobody",
-      "_time": "1793923200"
+      "_time": "1793923200",
+      "avgLag": "0.4",
+      "maxLag": "1.2",
+      "lagRuns": "5",
+      "withResults": "5",
+      "remoteErrors": "0"
     },
     {
       "app": "acme_web",
@@ -105,8 +136,13 @@
       "total": "1",
       "user": "admin",
       "lastReason": "",
-      "_time": "1793923200"
+      "_time": "1793923200",
+      "avgLag": "0.4",
+      "maxLag": "1.2",
+      "lagRuns": "1",
+      "withResults": "0",
+      "remoteErrors": "0"
     }
   ],
-  "spl": "index=_internal sourcetype=scheduler savedsearch_name=* | stats count(eval(status=\"success\")) as success count(eval(status=\"skipped\")) as skipped count(eval(status=\"continued\")) as continued count(eval(like(status, \"%fail%\") OR status=\"abandoned\")) as failed count as total avg(run_time) as avgRuntime max(run_time) as maxRuntime min(_time) as first max(_time) as last latest(reason) as lastReason by app, savedsearch_name, user"
+  "spl": "index=_internal sourcetype=scheduler savedsearch_name=* | eval lag=if(isnum(dispatch_time) AND isnum(scheduled_time), dispatch_time-scheduled_time, null()) | bin _time span=1d | stats count(eval(status=\"success\")) as success count(eval(status=\"skipped\")) as skipped count(eval(status=\"continued\")) as continued count(eval(like(status, \"%fail%\") OR status=\"abandoned\")) as failed count as total avg(run_time) as avgRuntime max(run_time) as maxRuntime min(_time) as first max(_time) as last avg(lag) as avgLag max(lag) as maxLag count(lag) as lagRuns count(eval(status=\"success\" AND result_count>0)) as withResults count(eval(status=\"delegated_remote_error\")) as remoteErrors latest(reason) as lastReason by app, savedsearch_name, user, _time"
 }

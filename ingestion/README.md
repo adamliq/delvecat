@@ -99,6 +99,28 @@ health part keeps the trend and compares nothing. The health report lists the
 thresholds it used (`thresholds`). Scheduler outcomes and alert fires are also
 kept per day (`usage.scheduler.daily`, `usage.alertDaily`).
 
+### Scheduled search health
+
+From the scheduler log (`index=_internal sourcetype=scheduler`, the health window)
+and each search's own settings (`savedsearches.conf`):
+
+| Check | When |
+|---|---|
+| `skipped` | over 10% of runs skipped (critical over 50%), counted by cause from a second search grouping skips by `reason` (`usage.scheduler.skipReasons`): its previous run still going, the stack's or a role's limit, the disk quota |
+| `lagged` | runs start over 60 seconds late on average or one over 5 minutes late (`dispatch_time - scheduled_time`, `avgLagSecs` / `maxLagSecs`); critical when a run started after the next was due |
+| `runtime` | the longest run outlasts the time between runs (critical when the average does); a fixed 5 minutes for searches not run on a daily schedule |
+| `coverageGap` | the time range (`dispatch.earliest_time` to `latest_time`) is under 90% of the schedule interval |
+| `lateData` | events of a sourcetype the search reads (directly or through an index) arrive later than `latest offset + window - interval` allows, by the ingest delay the build measures |
+| `busyMinute` | 10 or more scheduled searches, and three times the stack's average, start in that minute of the hour; searches with `schedule_window` or `allow_skew` are left out |
+| `deferred` | over 10% of runs put off (`status=continued`) |
+| `realtimeScheduled` | a scheduled search over a real-time window |
+| `allTime` | no earliest time in the settings or the SPL, on a search that reads events |
+| `neverFinds` | an alert or detection with 7 or more successful runs and no results in any (`result_count`) |
+| `remoteDispatch` | runs that failed on another search head cluster member (`delegated_remote_error`) |
+
+The schedule window, `allow_skew` and `schedule_priority` are kept as properties
+(`scheduleWindow`, `allowSkew`, `schedulePriority`) when set.
+
 ### Modular inputs and identity groups
 
 Inputs that add-ons define (modular inputs: cloud services, APIs, journald...)

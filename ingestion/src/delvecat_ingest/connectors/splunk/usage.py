@@ -16,7 +16,7 @@ from typing import Any
 
 from ...compat import UTC
 from ...model import ExtractResult
-from ...transport import SEARCH_MARKER
+from ...transport import SEARCH_MARKER, EndpointForbidden, EndpointNotFound, SearchError
 from .common import Ctx, add_global, epoch_to_iso, to_int
 
 NOT_US = f'NOT search="*{SEARCH_MARKER.strip("`")}*"'
@@ -238,11 +238,17 @@ def extract_scheduler(ctx: Ctx, out: ExtractResult) -> int:
     # Per day as well, so the health page can show when runs were skipped or failed.
     rows = ctx.transport.search(
         "health_scheduler",
-        "index=_internal sourcetype=scheduler savedsearch_name=* | bin _time span=1d "
+        "index=_internal sourcetype=scheduler savedsearch_name=* "
+        # Lag: how long after its scheduled time a run started (both are epoch seconds).
+        "| eval lag=if(isnum(dispatch_time) AND isnum(scheduled_time), "
+        "dispatch_time-scheduled_time, null()) | bin _time span=1d "
         '| stats count(eval(status="success")) as success count(eval(status="skipped")) as '
         'skipped count(eval(status="continued")) as continued count(eval(like(status, "%fail%") '
         'OR status="abandoned")) as failed count as total avg(run_time) as avgRuntime '
         "max(run_time) as maxRuntime min(_time) as first max(_time) as last "
+        "avg(lag) as avgLag max(lag) as maxLag count(lag) as lagRuns "
+        'count(eval(status="success" AND result_count>0)) as withResults '
+        'count(eval(status="delegated_remote_error")) as remoteErrors '
         "latest(reason) as lastReason by app, savedsearch_name, user, _time",
         earliest=ctx.options.health_window,
     )
@@ -251,14 +257,38 @@ def extract_scheduler(ctx: Ctx, out: ExtractResult) -> int:
         out.instance_facts.setdefault("properties", {})["schedulerLogSince"] = epoch_to_iso(
             min(firsts)
         )
+    skip_reasons = _skip_reasons(ctx)
     COUNTS = ("total", "success", "skipped", "continued", "failed")
     merged: dict[tuple[Any, Any, Any], dict[str, Any]] = {}
     all_days: set[str] = set()
     for r in rows:
         key = (r.get("app"), r.get("savedsearch_name"), r.get("user"))
         m = merged.setdefault(
-            key, {**{k: 0 for k in COUNTS}, "runtime": 0.0, "max": None, "last": None, "days": {}}
+            key,
+            {
+                **{k: 0 for k in COUNTS},
+                "runtime": 0.0,
+                "max": None,
+                "last": None,
+                "days": {},
+                "lag": 0.0,
+                "lagRuns": 0,
+                "maxLag": None,
+                "withResults": None,
+                "remoteErrors": 0,
+            },
         )
+        # Lag, results and remote errors: fields older recordings do not have.
+        lag_runs = to_int(r.get("lagRuns")) or 0
+        if lag_runs:
+            m["lagRuns"] += lag_runs
+            m["lag"] += (_float(r.get("avgLag")) or 0) * lag_runs
+            ml = _float(r.get("maxLag"))
+            if ml is not None and (m["maxLag"] is None or ml > m["maxLag"]):
+                m["maxLag"] = ml
+        if r.get("withResults") is not None:
+            m["withResults"] = (m["withResults"] or 0) + (to_int(r.get("withResults")) or 0)
+        m["remoteErrors"] += to_int(r.get("remoteErrors")) or 0
         total = to_int(r.get("total")) or 0
         for k in COUNTS:
             m[k] += to_int(r.get(k)) or 0
@@ -293,6 +323,15 @@ def extract_scheduler(ctx: Ctx, out: ExtractResult) -> int:
             "lastSkipReason": m.get("reason") or None,
             "window": ctx.options.health_window,
         }
+        if m["lagRuns"]:
+            scheduler["avgLagSecs"] = round(m["lag"] / m["lagRuns"], 1)
+            scheduler["maxLagSecs"] = m["maxLag"]
+        if m["withResults"] is not None:
+            scheduler["withResults"] = m["withResults"]
+        if m["remoteErrors"]:
+            scheduler["remoteErrors"] = m["remoteErrors"]
+        if reasons := skip_reasons.get((app, name, user)):
+            scheduler["skipReasons"] = dict(sorted(reasons.items(), key=lambda kv: -kv[1])[:5])
         if days and m["days"]:
             # Runs and runs that were skipped or failed, per day.
             scheduler["daily"] = {
@@ -310,6 +349,29 @@ def extract_scheduler(ctx: Ctx, out: ExtractResult) -> int:
             }
         )
     return len(merged)
+
+
+def _skip_reasons(ctx: Ctx) -> dict[tuple[Any, Any, Any], dict[str, int]]:
+    """How often each search was skipped for each reason (the reason names the limit hit:
+    its own previous run, the stack's limit, a role's quota). Empty where the search is not
+    available (older recordings)."""
+    try:
+        rows = ctx.transport.search(
+            "health_scheduler_skips",
+            "index=_internal sourcetype=scheduler savedsearch_name=* status=skipped "
+            "| stats count by app, savedsearch_name, user, reason",
+            earliest=ctx.options.health_window,
+        )
+    except (EndpointNotFound, EndpointForbidden, SearchError):
+        return {}  # the counts per reason are extra: the scheduler checks work without them
+    out: dict[tuple[Any, Any, Any], dict[str, int]] = {}
+    for r in rows:
+        why = (r.get("reason") or "").strip()
+        if not why:
+            continue
+        d = out.setdefault((r.get("app"), r.get("savedsearch_name"), r.get("user")), {})
+        d[why] = d.get(why, 0) + (to_int(r.get("count")) or 0)
+    return out
 
 
 def extract_license(ctx: Ctx, out: ExtractResult) -> int:

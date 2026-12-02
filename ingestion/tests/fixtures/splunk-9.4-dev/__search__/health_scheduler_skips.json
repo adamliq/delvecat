@@ -1,0 +1,20 @@
+{
+  "earliest": "-7d",
+  "spl": "index=_internal sourcetype=scheduler savedsearch_name=* status=skipped | stats count by app, savedsearch_name, user, reason",
+  "results": [
+    {
+      "app": "acme_web",
+      "savedsearch_name": "Web - Hourly Status Summary",
+      "user": "admin",
+      "reason": "The maximum number of concurrent historical scheduled searches on this instance has been reached",
+      "count": "1"
+    },
+    {
+      "app": "acme_web",
+      "savedsearch_name": "Web - Hourly Status Summary",
+      "user": "admin",
+      "reason": "The maximum number of concurrent running jobs for this historical scheduled search on this cluster has been reached",
+      "count": "1"
+    }
+  ]
+}

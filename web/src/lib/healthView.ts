@@ -22,7 +22,7 @@ export interface Section {
 /** Every check belongs to one section; a check not listed goes to "Other". */
 export const SECTIONS: Section[] = [
   { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "parsing", "eaSourceStale"], empty: "Every index and sourcetype looks healthy." },
-  { id: "searches", title: "Scheduled searches and alerts", checks: ["skipped", "failed", "runtime", "notRunning", "alertNoisy"], empty: "No skipped, failing, missing or noisy scheduled searches." },
+  { id: "searches", title: "Scheduled searches and alerts", checks: ["skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy"], empty: "No skipped, late, failing, missing, gapped or noisy scheduled searches." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "relay", "deploymentAppUnused"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
   { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider", "catalogDatasetUnhealthy"], empty: "Every federated provider is reachable, every federated index has one, and every catalogued dataset is found." },
@@ -80,7 +80,7 @@ export const REMEDIES: Record<string, Remedy> = {
   },
   skipped: {
     why: "Skipped runs leave gaps: an alert or summary that should have covered that time did not.",
-    fix: "Spread schedules (avoid everything at :00), add a schedule window, lower the priority of less important searches, or raise the search head's concurrency limits.",
+    fix: "It depends on the cause the finding names. Its previous run still going: make it faster, or run it less often. The stack's limit on scheduled searches: spread schedules (avoid everything at :00), add schedule windows, lower the priority of less important searches, or raise the limit (max_searches_perc in limits.conf). The owner's role limit or quota: raise the role's srchJobsQuota / cumulativeSrchJobsQuota, or move the search to an owner whose role allows it. Disk quota: lower the results' lifetime (dispatch.ttl) or raise srchDiskQuota.",
     spl: (e) => `index=_internal sourcetype=scheduler savedsearch_name=${searchName(e)}${app(e)} status=skipped | stats count by reason | sort - count`,
   },
   failed: {
@@ -89,9 +89,54 @@ export const REMEDIES: Record<string, Remedy> = {
     spl: (e) => `index=_internal sourcetype=scheduler savedsearch_name=${searchName(e)}${app(e)} (status=*fail* OR status=abandoned) | table _time status reason result_count run_time | sort - _time`,
   },
   runtime: {
-    why: "Long runs hold search slots and make other scheduled searches skip.",
+    why: "A run that lasts longer than the time between runs makes the next one wait or be skipped, and long runs hold search slots other searches need.",
     fix: "Narrow the time range and indexes, use tstats or an accelerated data model, or schedule it less often.",
     spl: (e) => `index=_internal sourcetype=scheduler savedsearch_name=${searchName(e)}${app(e)} | timechart span=1h max(run_time) as max_run_time avg(run_time) as avg_run_time`,
+  },
+  lagged: {
+    why: "A run that starts late searches late: an alert fires late, and if the time range ends at now, events from the start of the window can be missed or searched twice.",
+    fix: "The scheduler is busy when it is due: spread schedules away from :00, give less urgent searches a schedule window, raise this search's schedule_priority if it matters most, or reduce the number of searches running at once.",
+    spl: (e) => `index=_internal sourcetype=scheduler savedsearch_name=${searchName(e)}${app(e)} | eval lag=dispatch_time-scheduled_time | timechart span=1h avg(lag) as avg_lag max(lag) as max_lag`,
+  },
+  coverageGap: {
+    why: "Each run searches a shorter time than the gap to the next run, so events in between are never searched: an alert never sees them.",
+    fix: "Make the time range at least as long as the schedule interval (for example every 15 minutes, earliest=-15m@m latest=@m), or run it more often.",
+    spl: (e) => `| rest /servicesNS/-/-/saved/searches splunk_server=local search="title=${e.name.replace(/"/g, "")}" | table title cron_schedule dispatch.earliest_time dispatch.latest_time`,
+  },
+  lateData: {
+    why: "Events reach the index later than this search's time range allows for: when it runs, they are not there yet, and the next run looks at a later window, so they are never searched.",
+    fix: "End the time range earlier by the delay (latest=-10m@m with earliest=-25m@m for a 15-minute schedule), or search a longer window and remove duplicates; or fix the forwarding delay itself.",
+    spl: () => `| tstats max(_indextime) as indexed max(_time) as newest where index=* by index, sourcetype | eval delay_minutes=round((indexed-newest)/60) | sort - delay_minutes`,
+  },
+  busyMinute: {
+    why: "Many scheduled searches start in the same minute: they compete for search slots, so some start late or are skipped, even when the stack is quiet the rest of the hour.",
+    fix: "Give searches a schedule window (schedule_window = auto) so the scheduler can move them, set allow_skew, or move some to another minute (for example 7,22,37,52 instead of */15).",
+    spl: () => `| rest /servicesNS/-/-/saved/searches splunk_server=local search="is_scheduled=1" | eval minute=mvindex(split(cron_schedule, " "), 0) | stats count values(title) as searches by minute | sort - count`,
+  },
+  deferred: {
+    why: "The scheduler put runs off to later, so their results come late.",
+    fix: "The search head was busy when they were due: see Lagged runs and Busy minutes. A schedule window is meant to allow this; make it shorter if results are needed sooner.",
+    spl: (e) => `index=_internal sourcetype=scheduler savedsearch_name=${searchName(e)}${app(e)} status=continued | table _time status reason window_time | sort - _time`,
+  },
+  realtimeScheduled: {
+    why: "A real-time scheduled search runs all the time and holds a search slot on the search head and the indexers for good.",
+    fix: "Turn it into a scheduled search over a short window (every 1-5 minutes) unless the seconds really matter.",
+    spl: () => `| rest /servicesNS/-/-/saved/searches splunk_server=local search="is_scheduled=1" | search dispatch.earliest_time=rt* | table title eai:acl.app eai:acl.owner cron_schedule dispatch.earliest_time`,
+  },
+  allTime: {
+    why: "With no earliest time each run reads everything the indexes hold, so it gets slower as data grows and uses far more than it needs.",
+    fix: "Set dispatch.earliest_time to the window it needs (usually the schedule interval, for example -1h@h for an hourly search).",
+    spl: (e) => `index=_internal sourcetype=scheduler savedsearch_name=${searchName(e)}${app(e)} | timechart span=1d avg(run_time) as avg_run_time`,
+  },
+  neverFinds: {
+    why: "An alert or detection that never returns anything may be broken (a renamed field, an index it can no longer read, a data model nobody fills), or there was simply nothing to find.",
+    fix: "Run it over a longer period, check the data it needs is arriving (see Depends on), and test it with a known event. If it is fine, nothing to do.",
+    spl: (e) => `index=_internal sourcetype=scheduler savedsearch_name=${searchName(e)}${app(e)} status=success | stats count sum(eval(if(result_count>0,1,0))) as runs_with_results max(result_count) as most_results`,
+  },
+  remoteDispatch: {
+    why: "On a search head cluster the captain handed the run to another member, and it failed there: no results for that run.",
+    fix: "Look at the member's scheduler and splunkd logs at that time; often a member that is down, out of disk, or missing an app or lookup the search needs.",
+    spl: (e) => `index=_internal sourcetype=scheduler savedsearch_name=${searchName(e)}${app(e)} status=delegated_remote_error | table _time host status reason | sort - _time`,
   },
   notRunning: {
     why: "It is scheduled but the scheduler never ran it: whatever relies on it is not happening.",
@@ -484,6 +529,8 @@ const DEFAULT_THRESHOLDS: Record<string, number> = {
   volumeHighRatio: 3,
   delayWarningSecs: 600,
   skipWarningRatio: 0.1,
+  lagWarningSecs: 60,
+  busyMinuteMin: 10,
   alertNoisyPerDay: 24,
   tokenExpiryWarningDays: 14,
   tokenStaleDays: 90,
@@ -501,6 +548,8 @@ export function thresholdText(t: Record<string, number> | undefined): string {
     `volume below ${pct(v.volumeLowRatio)} or above ${pct(v.volumeHighRatio)} of the usual day`,
     `ingestion more than ${mins(v.delayWarningSecs)} behind`,
     `more than ${pct(v.skipWarningRatio)} of scheduled runs skipped`,
+    `scheduled runs starting more than ${v.lagWarningSecs} seconds late on average`,
+    `${v.busyMinuteMin} or more searches starting in the same minute`,
     `alerts firing more than ${v.alertNoisyPerDay} times a day`,
     `tokens expiring within ${v.tokenExpiryWarningDays} days or unused for ${v.tokenStaleDays}`,
   ].join(", ");

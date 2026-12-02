@@ -43,7 +43,14 @@ DELAY_WARNING_SECS = 600
 DELAY_CRITICAL_SECS = 3600
 SKIP_WARNING_RATIO = 0.10
 SKIP_CRITICAL_RATIO = 0.50
-RUNTIME_WARNING_SECS = 300
+RUNTIME_WARNING_SECS = 300  # searches with no regular schedule; others: their interval
+LAG_WARNING_SECS = 60  # average start this late after the scheduled time
+LAG_MAX_WARNING_SECS = 300  # or one run this late
+DEFERRED_WARNING_RATIO = 0.10  # runs put off ("continued") by the scheduler
+BUSY_MINUTE_MIN = 10  # searches due in one minute of the hour before it is crowded
+BUSY_MINUTE_FACTOR = 3  # ... and this many times the stack's average minute
+NEVER_FINDS_MIN_RUNS = 7  # runs with no results before an alert is called quiet
+LATE_DATA_MIN_SECS = 60  # ingest delay below this is not worth a finding
 FORWARDER_SILENT_HOURS = 1
 HEALTH_WINDOW_DAYS = 7
 TOKEN_EXPIRY_WARNING_DAYS = 14  # a token expiring this soon breaks whatever uses it
@@ -69,6 +76,11 @@ def thresholds() -> dict[str, float]:
         "skipWarningRatio": SKIP_WARNING_RATIO,
         "skipCriticalRatio": SKIP_CRITICAL_RATIO,
         "runtimeWarningSecs": RUNTIME_WARNING_SECS,
+        "lagWarningSecs": LAG_WARNING_SECS,
+        "lagMaxWarningSecs": LAG_MAX_WARNING_SECS,
+        "deferredWarningRatio": DEFERRED_WARNING_RATIO,
+        "busyMinuteMin": BUSY_MINUTE_MIN,
+        "neverFindsMinRuns": NEVER_FINDS_MIN_RUNS,
         "forwarderSilentHours": FORWARDER_SILENT_HOURS,
         "tokenExpiryWarningDays": TOKEN_EXPIRY_WARNING_DAYS,
         "tokenStaleDays": TOKEN_STALE_DAYS,
@@ -293,25 +305,337 @@ def _data_checks(
 
 
 def _scheduler_checks(
-    e: dict[str, Any], usage: dict[str, Any], checks: list[dict[str, str]]
+    e: dict[str, Any],
+    usage: dict[str, Any],
+    checks: list[dict[str, str]],
+    interval: float | None = None,
 ) -> None:
+    """What the scheduler log says about a search's runs. ``interval``: seconds between its
+    runs, when it runs on a regular schedule."""
     s = usage.get("scheduler") or {}
     total = s.get("total") or 0
     if not total:
         return
     skipped = s.get("skipped") or 0
     ratio = skipped / total
-    reason = f" (last reason: {s['lastSkipReason']})" if s.get("lastSkipReason") else ""
+    if s.get("skipReasons"):
+        reason = ": " + ", ".join(
+            f"{n:,} {skip_cause(r)}"
+            for r, n in sorted(s["skipReasons"].items(), key=lambda x: -x[1])
+        )
+    else:
+        reason = f" (last reason: {s['lastSkipReason']})" if s.get("lastSkipReason") else ""
     if ratio > SKIP_CRITICAL_RATIO:
         _check(checks, "skipped", "critical", f"Skipped {skipped} of {total} runs{reason}")
     elif ratio > SKIP_WARNING_RATIO:
         _check(checks, "skipped", "warning", f"Skipped {skipped} of {total} runs{reason}")
     if s.get("failed"):
         _check(checks, "failed", "warning", f"{s['failed']} failed runs")
-    if (s.get("maxRuntimeSecs") or 0) > RUNTIME_WARNING_SECS:
+    # Runtime: against the time between runs where there is one (a run that outlasts it
+    # makes the next wait or be skipped), else against a fixed limit.
+    mx, avg = s.get("maxRuntimeSecs") or 0, s.get("avgRuntimeSecs") or 0
+    if interval:
+        if avg > interval:
+            _check(
+                checks,
+                "runtime",
+                "critical",
+                f"Runs take {_dur(avg)} on average, longer than the {_dur(interval)} between "
+                "runs: most runs overlap the next",
+            )
+        elif mx > interval:
+            _check(
+                checks,
+                "runtime",
+                "warning",
+                f"Longest run took {_dur(mx)}, longer than the {_dur(interval)} between runs",
+            )
+    elif mx > RUNTIME_WARNING_SECS:
+        _check(checks, "runtime", "warning", f"Longest run took {mx / 60:.1f} minutes")
+    # Lag: how long after its scheduled time a run starts.
+    lag, max_lag = s.get("avgLagSecs"), s.get("maxLagSecs")
+    if lag is not None:
+        if interval and (max_lag or 0) >= interval:
+            _check(
+                checks,
+                "lagged",
+                "critical",
+                f"A run started {_dur(max_lag)} late, after the next run was due "
+                f"(average {_dur(lag)} late)",
+            )
+        elif lag > LAG_WARNING_SECS or (max_lag or 0) > LAG_MAX_WARNING_SECS:
+            _check(
+                checks,
+                "lagged",
+                "warning",
+                f"Runs start {_dur(lag)} late on average, up to {_dur(max_lag or lag)}",
+            )
+    continued = s.get("continued") or 0
+    if continued and continued / total > DEFERRED_WARNING_RATIO:
         _check(
-            checks, "runtime", "warning", f"Longest run took {s['maxRuntimeSecs'] / 60:.1f} minutes"
+            checks,
+            "deferred",
+            "warning",
+            f"{continued:,} of {total:,} runs were put off by the scheduler",
         )
+    if s.get("remoteErrors"):
+        _check(
+            checks,
+            "remoteDispatch",
+            "warning",
+            f"{s['remoteErrors']:,} runs handed to another cluster member failed there",
+        )
+    # An alert or detection that never finds anything: maybe broken, maybe nothing to find.
+    found, ran = s.get("withResults"), s.get("success") or 0
+    if (
+        found == 0
+        and ran >= NEVER_FINDS_MIN_RUNS
+        and (e["type"] == "correlationSearch" or is_alert(e))
+    ):
+        _check(
+            checks,
+            "neverFinds",
+            "warning",
+            f"Ran {ran:,} times in the last {_window_words(s.get('window'))} and found nothing "
+            "each time",
+        )
+
+
+# Skip reasons as the scheduler writes them, by the limit they name.
+_SKIP_CAUSES = (
+    (
+        "concurrent running jobs for this historical scheduled search",
+        "while its previous run was still going",
+    ),
+    (
+        "concurrent running jobs for this real-time scheduled search",
+        "while its previous run was still going",
+    ),
+    (
+        "concurrent historical scheduled searches on this",
+        "at the stack's limit on scheduled searches at once",
+    ),
+    (
+        "concurrent real-time scheduled searches on this",
+        "at the stack's limit on real-time searches",
+    ),
+    ("concurrent historical searches on this", "at the stack's limit on searches at once"),
+    ("role-based", "at the owner's role limit on searches at once"),
+    ("quota", "at the owner's role quota"),
+    ("disk usage", "at the owner's disk quota for search results"),
+    ("delegated", "when no other cluster member could run it"),
+)
+
+
+def skip_cause(reason: str) -> str:
+    """A skip reason in words, by the limit it names (or as written, shortened)."""
+    low = reason.lower()
+    for needle, words in _SKIP_CAUSES:
+        if needle in low:
+            return words
+    return f"({reason[:80]})"
+
+
+def _dur(secs: float | None) -> str:
+    """Seconds in words: 45 seconds, 12 minutes, 2.5 hours, 3 days."""
+    v = float(secs or 0)
+    if v < 90:
+        return f"{v:.0f} seconds"
+    if v < 5400:
+        return f"{v / 60:.0f} minutes"
+    if v < 172800:
+        return f"{v / 3600:.1f} hours".replace(".0 hours", " hours")
+    return f"{v / 86400:.0f} days"
+
+
+def _window_words(window: str | None) -> str:
+    w = _window(window).removeprefix("the last ")
+    return w
+
+
+_UNIT = {
+    "s": 1,
+    "sec": 1,
+    "secs": 1,
+    "second": 1,
+    "seconds": 1,
+    "m": 60,
+    "min": 60,
+    "mins": 60,
+    "minute": 60,
+    "minutes": 60,
+    "h": 3600,
+    "hr": 3600,
+    "hrs": 3600,
+    "hour": 3600,
+    "hours": 3600,
+    "d": 86400,
+    "day": 86400,
+    "days": 86400,
+    "w": 604800,
+    "week": 604800,
+    "weeks": 604800,
+    "mon": 2592000,
+    "month": 2592000,
+    "months": 2592000,
+    "y": 31536000,
+    "year": 31536000,
+    "years": 31536000,
+}
+
+
+def relative_secs(t: Any) -> float | None:
+    """How far before now a relative time is, in seconds ("-15m@m" 900, "now" and "@h" 0,
+    "rt-5m" 300); None for absolute or unknown times. A snap (@h) is taken as no offset."""
+    import re
+
+    v = str(t or "").strip().lower()
+    if v.startswith("rt"):
+        v = v[2:]
+    if v in ("", "now") or v.startswith("@"):
+        return 0.0
+    m = re.match(r"^([+-])(\d*)([a-z]+)(@\w+)?$", v)
+    if not m or m.group(3) not in _UNIT:
+        return None
+    n = int(m.group(2) or 1) * _UNIT[m.group(3)]
+    return float(n if m.group(1) == "-" else -n)
+
+
+def regular_interval(cron: str | None) -> float | None:
+    """Seconds between runs of a schedule that runs every day (day, month and weekday all
+    "*"), else None: a weekday-only or monthly schedule has no single interval."""
+    parts = (cron or "").split()
+    if len(parts) != 5 or parts[2:] != ["*", "*", "*"]:
+        return None
+    rate = runs_per_day(cron)
+    return 86400 / rate if rate else None
+
+
+def cron_minutes(cron: str | None) -> set[int]:
+    """The minutes of the hour a schedule starts in (empty when not understood)."""
+    from .cron import _field
+
+    parts = (cron or "").split()
+    if len(parts) != 5:
+        return set()
+    try:
+        return _field(parts[0], 0, 59)
+    except ValueError:
+        return set()
+
+
+def _search_reads_events(spl: str) -> bool:
+    """Whether a search reads indexed events (not only lookups, REST or generated rows)."""
+    t = (spl or "").lstrip().lower()
+    if not t.startswith("|"):
+        return True
+    first = t[1:].lstrip().split(" ", 1)[0]
+    return first in ("tstats", "datamodel", "from", "pivot", "mstats", "search", "multisearch")
+
+
+def _schedule_checks(
+    e: dict[str, Any],
+    interval: float | None,
+    delays: list[tuple[str, float]],
+    busy: dict[int, int],
+    checks: list[dict[str, str]],
+) -> None:
+    """What a scheduled search's own settings say: real-time, all time, gaps in what it
+    covers, late events it never sees, and starting in a crowded minute."""
+    import re
+
+    p = e.get("properties") or {}
+    spl = p.get("search") or ""
+    if p.get("realtime"):
+        _check(
+            checks,
+            "realtimeScheduled",
+            "warning",
+            "A real-time scheduled search: it holds a search slot all the time",
+        )
+        return
+    earliest, latest = p.get("earliestTime"), p.get("latestTime")
+    in_spl = re.search(r"\bearliest\s*=", spl, re.I)
+    if (
+        spl.strip()
+        and str(earliest or "").strip() in ("", "0")
+        and not in_spl
+        and _search_reads_events(spl)
+    ):
+        _check(
+            checks,
+            "allTime",
+            "warning",
+            "Searches all time on every run: no earliest time is set",
+        )
+    lo, hi = relative_secs(earliest), relative_secs(latest)
+    if interval and lo is not None and hi is not None and not in_spl and lo > hi:
+        window = lo - hi
+        if window < 0.9 * interval:
+            _check(
+                checks,
+                "coverageGap",
+                "warning",
+                f"Runs every {_dur(interval)} but searches only {_dur(window)}: about "
+                f"{_dur(interval - window)} in every {_dur(interval)} is never searched",
+            )
+        else:
+            # Events that arrive later than the time range allows for are never searched:
+            # an event is safe only if it arrives within (latest offset + window - interval).
+            margin = hi + window - interval
+            late = [(n, d) for n, d in delays if d > max(LATE_DATA_MIN_SECS, margin)]
+            if late:
+                name, d = max(late, key=lambda x: x[1])
+                _check(
+                    checks,
+                    "lateData",
+                    "warning",
+                    f"Events of {name} arrive up to {_dur(d)} late, but each run looks back "
+                    f"only {_dur(window)}"
+                    + (" up to now" if hi == 0 else f" ending {_dur(hi)} ago")
+                    + ": events that late are never searched",
+                )
+    if busy and not (p.get("scheduleWindow") or p.get("allowSkew")):
+        crowded = sorted(m for m in cron_minutes(p.get("cronSchedule")) if m in busy)
+        if crowded:
+            m = max(crowded, key=lambda x: busy[x])
+            _check(
+                checks,
+                "busyMinute",
+                "warning",
+                f"Starts at :{m:02d} past the hour with {busy[m] - 1:,} other scheduled searches "
+                "on this stack",
+            )
+
+
+def busy_minutes(entities: list[dict[str, Any]]) -> dict[Any, dict[int, int]]:
+    """Per stack, the minutes of the hour that many more scheduled searches start in than
+    the rest: minute → how many start then (searches with a schedule window or skew are
+    moved by the scheduler, so not counted)."""
+    per: dict[Any, list[int]] = defaultdict(lambda: [0] * 60)
+    for e in entities:
+        p = e.get("properties") or {}
+        if (
+            e["type"] not in ("savedSearch", "correlationSearch", "scheduledView")
+            or e.get("disabled")
+            or not p.get("isScheduled")
+            or p.get("scheduleWindow")
+            or p.get("allowSkew")
+        ):
+            continue
+        for m in cron_minutes(p.get("cronSchedule")):
+            per[e.get("instance")][m] += 1
+    out: dict[Any, dict[int, int]] = {}
+    for inst, counts in per.items():
+        mean = sum(counts) / 60
+        busy = {
+            m: n
+            for m, n in enumerate(counts)
+            if n >= BUSY_MINUTE_MIN and n >= BUSY_MINUTE_FACTOR * mean
+        }
+        if busy:
+            out[inst] = busy
+    return out
 
 
 def _window(spl: str | None) -> str:
@@ -853,9 +1177,43 @@ def _db_checks(
 
 
 def evaluate_health(
-    entities: list[dict[str, Any]], as_of_iso: str | None, scheduler_since_iso: str | None = None
+    entities: list[dict[str, Any]],
+    as_of_iso: str | None,
+    scheduler_since_iso: str | None = None,
+    edges: list[dict[str, Any]] | None = None,
 ) -> None:
     as_of = _parse(as_of_iso) or datetime.now().astimezone()
+    busy = busy_minutes(entities)
+    # Ingest delay of the sourcetypes each search reads (directly, or in the indexes it reads).
+    by_id = {e["id"]: e for e in entities}
+    in_index: dict[tuple[Any, str], list[str]] = defaultdict(list)
+    for e in entities:
+        if e["type"] == "sourcetype":
+            for ix in ((e.get("properties") or {}).get("observed") or {}).get(
+                "eventsByIndex"
+            ) or {}:
+                in_index[(e.get("instance"), ix)].append(e["id"])
+    reads: dict[str, set[str]] = defaultdict(set)
+    for x in edges or []:
+        if x["type"] != "reads":
+            continue
+        t = by_id.get(x["to"])
+        if not t:
+            continue
+        if t["type"] == "sourcetype":
+            reads[x["from"]].add(t["id"])
+        elif t["type"] == "index":
+            reads[x["from"]].update(in_index.get((t.get("instance"), t["name"]), []))
+
+    def delays_of(e: dict[str, Any]) -> list[tuple[str, float]]:
+        out = []
+        for sid in reads.get(e["id"], ()):
+            st = by_id[sid]
+            d = ((st.get("properties") or {}).get("observed") or {}).get("ingestDelaySecs")
+            if isinstance(d, (int, float)) and st["name"] not in SUMMARY_SOURCETYPES:
+                out.append((st["name"], float(d)))
+        return out
+
     scheduler_since = _parse(scheduler_since_iso)
     # Users per instance, for tokens; None where users were not collected.
     user_names = {(e.get("instance"), e["name"]) for e in entities if e["type"] == "user"}
@@ -901,9 +1259,14 @@ def evaluate_health(
         if e["type"] == "index":
             _retention_checks(e, obs, as_of, checks)
         elif e["type"] in ("savedSearch", "correlationSearch", "scheduledView"):
-            _scheduler_checks(e, usage, checks)
-            _alert_checks(e, usage, checks)
             props = e.get("properties") or {}
+            interval = (
+                regular_interval(props.get("cronSchedule")) if props.get("isScheduled") else None
+            )
+            _scheduler_checks(e, usage, checks, interval)
+            _alert_checks(e, usage, checks)
+            if props.get("isScheduled"):
+                _schedule_checks(e, interval, delays_of(e), busy.get(e.get("instance"), {}), checks)
             if props.get("isScheduled") and not usage.get("scheduler") and scheduler_since:
                 rate = runs_per_day(props.get("cronSchedule"))
                 covered_days = max(0.0, (as_of - scheduler_since).total_seconds() / 86400)

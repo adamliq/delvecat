@@ -120,6 +120,12 @@ def extract_scheduled_views(ctx: Ctx, out: ExtractResult) -> int:
     return n
 
 
+def _sched_setting(v: Any) -> str | None:
+    """schedule_window / allow_skew as set: None for unset, 0 or "0"."""
+    t = str(v).strip() if v is not None else ""
+    return None if t in ("", "0", "0m", "0s", "0%") else t
+
+
 def extract_saved_searches(ctx: Ctx, out: ExtractResult) -> int:
     n = 0
     for e in iter_entries(ctx.transport, f"{NS}/saved/searches"):
@@ -150,6 +156,13 @@ def extract_saved_searches(ctx: Ctx, out: ExtractResult) -> int:
                 "uiDispatchApp": c.get("request.ui_dispatch_app") or None,
                 "visible": as_bool(c.get("is_visible", True)),
                 "realtime": str(c.get("dispatch.earliest_time", "")).startswith("rt"),
+                # How the scheduler may move a run: a window to start in, or a spread
+                # (allow_skew), and its priority. Only when set to something other than none.
+                "scheduleWindow": _sched_setting(c.get("schedule_window")),
+                "allowSkew": _sched_setting(c.get("allow_skew")),
+                "schedulePriority": None
+                if str(c.get("schedule_priority") or "default") == "default"
+                else c.get("schedule_priority"),
                 "alertRecipients": email_recipients(c),
                 "pivot": pivot_of(c.get("search")),
             },

@@ -99,7 +99,7 @@ const SECTIONS: Section[] = [
   {
     id: "health",
     title: "Health, findings and acknowledging",
-    keywords: "stale skipped failed noisy alert token retention acknowledge accept snooze trend fixed splunkbase app update archived",
+    keywords: "stale skipped failed noisy alert token retention acknowledge accept snooze trend fixed splunkbase app update archived lag lagged late scheduler skew window real-time all time gap busy minute deferred remote",
     body: (
       <>
         <p>
@@ -107,6 +107,16 @@ const SECTIONS: Section[] = [
           noisy alerts, forwarders and deployment servers (including second-tier ones), DB Connect inputs and outputs, Stream groups, streams and sensors, HTTP Event Collector, retention by size, routing, acceleration, ES suppressions,
           authentication tokens and, with the Splunkbase Version Catalog app installed, apps with a newer version on Splunkbase or archived there. The thresholds used are listed at the top of the <L to="/health">Health</L> page.
         </p>
+        <p>For scheduled searches, from the scheduler log and each search&apos;s own settings:</p>
+        <ul>
+          <li><strong>Skipped runs</strong>, counted by cause: its previous run still going, the stack&apos;s limit on scheduled searches, the owner&apos;s role limit or quota, or the disk quota. Each cause has its own fix.</li>
+          <li><strong>Runs start late</strong> (lag): how long after its scheduled time each run started, on average and at worst; critical when a run started after the next was due.</li>
+          <li><strong>Long run time</strong>: against the time between its runs (a run that outlasts it makes the next wait or be skipped); a fixed 5 minutes for searches without a daily schedule.</li>
+          <li><strong>Gaps between what runs search</strong>: a search that runs every 15 minutes but looks back only 5 never searches 10 minutes in every 15.</li>
+          <li><strong>Late events never searched</strong>: a search reading up to now, on sourcetypes whose events arrive later than its time range allows for.</li>
+          <li><strong>Starts in a crowded minute</strong>: 10 or more scheduled searches (and three times the stack&apos;s average) due in the same minute of the hour; searches with a schedule window or skew are not counted.</li>
+          <li><strong>Runs put off</strong> by the scheduler, <strong>real-time scheduled searches</strong>, <strong>searches over all time</strong>, <strong>runs that failed on another cluster member</strong>, and <strong>alerts and detections that never find anything</strong> (7 or more runs with no results: maybe broken, maybe nothing to find).</li>
+        </ul>
         <ul>
           <li><strong>How to fix</strong> under a finding says why it matters, what to do, and gives a search to investigate (<em>Open in Splunk search</em> or <em>Copy search</em>).</li>
           <li><strong>Acknowledge</strong>: <em>Accept finding</em> (known, not fixing) or <em>Snooze 7 days</em> / <em>30 days</em>, with an optional note (<em>Add note…</em>), on the Health page or under <em>Acknowledge</em> on a Findings row. It is hidden until the snooze ends or it gets worse. In Splunk, catalog publishers and admins can acknowledge, and everyone sees who did and why; elsewhere it is kept in your browser.</li>

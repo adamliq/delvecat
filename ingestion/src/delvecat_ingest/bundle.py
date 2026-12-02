@@ -448,7 +448,7 @@ def assemble(
     since = (result.instance_facts.get("properties") or {}).get("schedulerLogSince") or next(
         (x for x in instance_since if x), None
     )
-    evaluate_health(entities, result.as_of or generated, since)
+    evaluate_health(entities, result.as_of or generated, since, edges)
     unused = mark_unused(entities, edges, available)
     if result.usage or result.adhoc_searches or any(k.startswith("health") for k in available):
         statuses = [e["health"]["status"] for e in entities if e.get("health")]

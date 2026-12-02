@@ -110,7 +110,8 @@ def search(name, cron="*/15 * * * *", scheduled=True, **usage):
 def test_scheduler_checks():
     skipping = search("skip", scheduler={"total": 10, "skipped": 6, "lastSkipReason": "quota"})
     some = search("some", scheduler={"total": 10, "skipped": 2})
-    slow = search("slow", scheduler={"total": 4, "maxRuntimeSecs": 900, "failed": 1})
+    # Runs every 15 minutes: a 16-minute run outlasts the time to the next.
+    slow = search("slow", scheduler={"total": 4, "maxRuntimeSecs": 960, "failed": 1})
     silent = search("silent")
     weekly = search("weekly", cron="0 3 * * 1")
     ents = [skipping, some, slow, silent, weekly]
