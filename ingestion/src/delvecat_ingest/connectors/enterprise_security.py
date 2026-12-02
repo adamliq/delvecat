@@ -303,11 +303,16 @@ def _mc_items(body: Any) -> list[dict[str, Any]]:
         lists = [v for v in body.values() if isinstance(v, list)]
         if len(lists) == 1:
             return [x for x in lists[0] if isinstance(x, dict)]
-        # Objects keyed by name: {"data": {"AutoRule1": {...}, ...}} (automation rules).
-        data = body.get("data")
-        if isinstance(data, dict) and data and all(isinstance(v, dict) for v in data.values()):
-            return [{"name": k, **v} for k, v in data.items()]
     return []
+
+
+def _keyed(body: Any) -> list[dict[str, Any]]:
+    """Objects keyed by name, as automation rules come: {"data": {"<rule>": {...}}}; or
+    a list, as other releases may answer."""
+    data = body.get("data") if isinstance(body, dict) else None
+    if isinstance(data, dict) and data and all(isinstance(v, dict) for v in data.values()):
+        return [{"name": k, **v} for k, v in data.items()]
+    return _mc_items(body)
 
 
 def _mc_get(ctx: Ctx, path: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -316,6 +321,9 @@ def _mc_get(ctx: Ctx, path: str, params: dict[str, Any] | None = None) -> list[d
     while True:
         query = {"page_size": 100, "page": page, **(params or {})}
         batch = _mc_items(ctx.transport.get(f"{MC}/{path}", query))
+        # A server that ignores paging answers the same page again: that ends it.
+        if page and batch and batch == items[-len(batch) :]:
+            return items
         items.extend(batch)
         if len(batch) < 100 or page >= 200:
             return items
@@ -459,7 +467,9 @@ def extract_automation_rules(ctx: Ctx, out: ExtractResult) -> int:
     ({"data": {"<rule>": {...}}}); each lists its detections (detection_name, app_name),
     playbooks (playbook_name, repo), aggregation rules and SOAR assets."""
     n = 0
-    for item in _mc_get(ctx, "v1/automation_rule"):
+    # The whole list at once, keyed by name (no paging to follow).
+    body = ctx.transport.get(f"{MC}/v1/automation_rule", {"page_size": 100, "page": 0})
+    for item in _keyed(body):
         detections = _named(item.get("detections"), "detection_name")
         playbooks = _named(item.get("playbooks"), "playbook_name")
         ingest = item.get("ingestions") if isinstance(item.get("ingestions"), dict) else {}
@@ -485,15 +495,10 @@ def extract_automation_rules(ctx: Ctx, out: ExtractResult) -> int:
             out.refs.append(
                 ref(ent["id"], "soarPlaybook", str(p.get("playbook_name") or p["name"]), "uses")
             )
-        for d in detections:
-            out.refs.append(
-                ref(
-                    ent["id"],
-                    "correlationSearch",
-                    str(d.get("detection_name") or d["name"]),
-                    "uses",
-                )
-            )
+        for d in detections:  # in the app the rule names: one name may be in several apps
+            name = str(d.get("detection_name") or d["name"])
+            app = d.get("app_name") or None
+            out.refs.append(ref(ent["id"], "correlationSearch", name, "uses", app=app))
         for a in assets:
             out.refs.append(ref(ent["id"], "soarAsset", a, "uses"))
         for g in aggregations:

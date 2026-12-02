@@ -7,7 +7,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from delvecat_ingest.connectors.enterprise_security import _mc_items, suppression_scope
+from delvecat_ingest.connectors.enterprise_security import (
+    _keyed,
+    _mc_get,
+    _mc_items,
+    suppression_scope,
+)
 from delvecat_ingest.inapp import build_here
 from delvecat_ingest.transport import EndpointNotFound, FixtureTransport
 
@@ -132,6 +137,25 @@ def test_response_shapes():
     assert _mc_items({"items": [{"a": 1}], "total": 1}) == [{"a": 1}]
     assert _mc_items({"whatever": [{"a": 1}], "count": 1}) == [{"a": 1}]
     assert _mc_items({"message": "x"}) == []
+    # Objects keyed by name: automation rules only (another endpoint's single object
+    # under "data" is not a list of them).
+    assert _keyed({"data": {"R1": {"status": "on"}}}) == [{"name": "R1", "status": "on"}]
+    assert _keyed([{"name": "R1"}]) == [{"name": "R1"}]
+    assert _mc_items({"data": {"R1": {"status": "on"}}}) == []
+
+
+def test_mission_control_paging_ignored_by_the_server():
+    from delvecat_ingest.connectors.splunk.common import Ctx
+
+    class SamePage:
+        calls = 0
+
+        def get(self, path, params=None):
+            self.calls += 1
+            return [{"id": i} for i in range(100)]
+
+    t = SamePage()
+    assert len(_mc_get(Ctx(t, "acme"), "v1/soar/asset")) == 100 and t.calls == 2
 
 
 class Es7(FixtureTransport):
