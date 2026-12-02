@@ -48,6 +48,12 @@ _SECRET_SETTING = re.compile(
     r"cert|signature|cookie|session|(^|_)key$|_key_|^key)",
     re.I,
 )
+# A value that is a key or token whatever its setting is called: 32 or more key characters
+# with letters and digits (a GUID, such as a client or tenant id, is kept).
+_TOKEN_LIKE = re.compile(r"[A-Za-z0-9+/=_.\-]{32,}")
+_GUID = re.compile(
+    r"\{?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}?"
+)
 # Setting names an app's configuration schema marks as passwords, per app id.
 SECRET_CACHE = "soar-secret-settings"
 
@@ -90,8 +96,15 @@ def asset_settings(config: Any, secret: set[str] = frozenset(), depth: int = 0) 
         return [x for x in (asset_settings(v, secret, depth + 1) for v in config) if x is not None]
     if isinstance(config, str):
         v = config.strip()
-        if not v or "***" in v:
+        if not v or "***" in v or "-----BEGIN" in v:  # masked, or a key or certificate
             return None
+        if (
+            _TOKEN_LIKE.fullmatch(v)
+            and not _GUID.fullmatch(v)
+            and re.search(r"\d", v)
+            and re.search(r"[A-Za-z]", v)
+        ):
+            return None  # a long run of key characters: a key or token, whatever it is called
         if "://" in v:  # before the email test: user:password@host looks like an address
             return source_url(v)
         return None if _EMAIL.match(v) else v

@@ -96,12 +96,18 @@ def test_asset_settings_rules():
         "nested": {"session_id": "s", "region": "eu"},
         "empty": {},
         "ids": ["a", "*****"],
+        "ca_bundle": "-----BEGIN CERTIFICATE-----\nMIIB...\n-----END CERTIFICATE-----",
+        "webhook_code": "xK9fQ2mZ7pL4vR8tW1nB6cY3hJ5dG0sA",
+        "client_id": "99999999-9999-9999-9999-999999999999",
+        "label": "events_from_microsoft_defender_for_endpoint",
     }
     assert asset_settings(cfg, {"pin"}) == {
         "base_url": "https://api.example.com/v1",
         "monkey": "kept",
         "nested": {"region": "eu"},
         "ids": ["a"],
+        "client_id": "99999999-9999-9999-9999-999999999999",
+        "label": "events_from_microsoft_defender_for_endpoint",
     }
 
 

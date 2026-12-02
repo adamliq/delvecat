@@ -147,13 +147,21 @@ class _Pseudonyms:
         return self.map[key]
 
 
+_VERSION_KEY = re.compile(r"(^version$|Version$|_version$)")
+
+
 def _mask_ips(value: Any) -> Any:
     if isinstance(value, str):
         return IPV6.sub("<ip>", IPV4.sub("<ip>", value))
     if isinstance(value, list):
         return [_mask_ips(v) for v in value]
-    if isinstance(value, dict):  # ids are rewritten consistently elsewhere, never masked
-        return {k: (v if k == "id" else _mask_ips(v)) for k, v in value.items()}
+    if isinstance(value, dict):
+        # Ids are rewritten consistently elsewhere, never masked; a version (10.6.2.5) is
+        # not an address.
+        return {
+            k: (v if k == "id" or _VERSION_KEY.search(str(k)) else _mask_ips(v))
+            for k, v in value.items()
+        }
     return value
 
 
@@ -211,6 +219,8 @@ def _new_id(id_: str, profile: Profile, rename: Callable[[str, str], str]) -> st
         rest = rename("host", rest)
     elif type_ == "source" and profile.sources == "pseudonymize":
         rest = rename("source", rest)
+    elif type_ == "splunkCloudTenant" and profile.urls == "drop":
+        rest = rename("host", rest)
     elif profile.users == "pseudonymize" and "/@" in rest:  # private knowledge object
         app, _, tail = rest.partition("/@")
         owner, _, name = tail.partition("/")
@@ -400,6 +410,12 @@ def redact_bundle(
                         counts["urls"] += 1
             if profile.users == "pseudonymize" and props.get("serviceAccount"):
                 props["serviceAccount"] = rename("user", str(props["serviceAccount"]))
+        if e["type"] == "splunkCloudTenant" and profile.urls == "drop":
+            # The tenant names the customer: a pseudonym, and neither its host nor stack.
+            e["name"] = rename("host", e["name"])
+            for k in ("tenant", "tenantHostname", "cloudStack"):
+                if props.pop(k, None):
+                    counts["urls"] += 1
         if e["type"] == "dmCatalogObject" and profile.urls == "drop":
             # Where a Data Management dataset's files are: the customer's bucket or
             # container and its folder.
@@ -508,8 +524,6 @@ def redact_bundle(
         if profile.urls == "drop":
             inst.pop("webUrl", None)
         props = inst.get("properties") or {}
-        if profile.urls == "drop" and props.pop("splunkCloudTenant", None):
-            counts["urls"] += 1  # the Splunk Cloud tenant and its API host names
         if profile.hosts == "pseudonymize":
             # The server's names, and the host name entered for the top bar.
             for k in ("serverName", "host", "delvecatHostName"):

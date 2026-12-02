@@ -410,8 +410,16 @@ def test_public_profile_drops_dataset_locations_and_the_cloud_tenant():
     b = build_here(FixtureTransport(Path(__file__).parent / "fixtures" / "splunk-9.4-dev"), "acme")
     redact_bundle(b, load_profile("public"), salt="s")
     text = json.dumps(b)
-    leaked = [x for x in ("acme-logs", "acme.api.scs.splunk.com", "region-syd10") if x in text]
+    leaked = [
+        x for x in ("acme-logs", "acme.api.scs.splunk.com", 'splunkCloudTenant:acme"') if x in text
+    ]
     assert leaked == []
+    tenant = next(e for e in b["entities"] if e["type"] == "splunkCloudTenant")
+    assert tenant["name"] != "acme" and tenant["properties"] == {
+        "ecRegion": "region-syd10",
+        "build": "b07ce3b48d58",
+        "version": "10.6.2.5",
+    }
     asset = next(
         e for e in b["entities"] if e["type"] == "soarAsset" and e["properties"].get("runsAs")
     )

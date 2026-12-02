@@ -18,5 +18,9 @@
     "tenantHostname": "acme.api.scs.splunk.com"
    }
   }
- ]
+ ],
+ "generator": {
+  "build": "b07ce3b48d58",
+  "version": "10.6.2.5"
+ }
 }

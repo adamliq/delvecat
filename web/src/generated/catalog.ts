@@ -24,6 +24,7 @@ export type EdgeType =
  */
 export type EntityType =
   | "instance"
+  | "splunkCloudTenant"
   | "app"
   | "user"
   | "role"

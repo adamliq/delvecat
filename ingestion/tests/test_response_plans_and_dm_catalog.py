@@ -138,10 +138,17 @@ def test_data_management_catalog_objects():
     azure = by_id["acme:dmCatalogObject:~.federated.acme_azure_env1"]
     assert azure["owner"] == "jlee" and azure["properties"]["bucket"] == "sentinel"
     assert "FAILED" in _checks(azure)["catalogDatasetUnhealthy"]
-    # The Splunk Cloud tenant, on the instance (not its account ids).
-    tenant = bundle["instances"][0]["properties"]["splunkCloudTenant"]
-    assert tenant["tenant"] == "acme" and tenant["apiHost"] == "acme.api.scs.splunk.com"
-    assert tenant["region"] == "region-syd10" and "accountId" not in json.dumps(tenant)
+    # The Splunk Cloud tenant, an object of its own (not its account ids).
+    t = by_id["acme:splunkCloudTenant:acme"]
+    assert t["properties"] == {
+        "tenantHostname": "acme.api.scs.splunk.com",
+        "ecRegion": "region-syd10",
+        "tenant": "acme",
+        "cloudStack": "acme",
+        "build": "b07ce3b48d58",
+        "version": "10.6.2.5",
+    }
+    assert "splunkCloudTenant" not in json.dumps(bundle["instances"])
 
 
 class OlderCatalogPath(FixtureTransport):

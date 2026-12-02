@@ -12,8 +12,9 @@ their types, data format and source, the connection it reads through, where its 
 roles it is shared with. Never kept: email addresses (who created or updated it), AWS
 account ids, ARNs (key and queue policies) or the users it is shared with.
 
-The Splunk Cloud tenant (``server/scs/tenantinfo``) is recorded on the instance: tenant,
-stack, region and API host names, not its account ids.
+The Splunk Cloud tenant (``server/scs/tenantinfo``) is a ``splunkCloudTenant`` object:
+tenant, stack, region, API host name, and the build and version of the service; not its
+account ids.
 """
 
 from __future__ import annotations
@@ -76,7 +77,9 @@ def _user(ctx: Ctx) -> str:
 
 
 def _tenant(ctx: Ctx, out: ExtractResult) -> None:
-    """The Splunk Cloud tenant this stack belongs to, on the instance."""
+    """The Splunk Cloud tenant this stack belongs to, as an object of its own: its API host
+    name, region, tenant and stack names, and the build and version of the service that
+    answered. Its account ids are not kept."""
     try:
         body = ctx.transport.get(TENANT, {"output_mode": "json"})
         c = ((body.get("entry") or [{}])[0].get("content") or {}) if isinstance(body, dict) else {}
@@ -84,24 +87,23 @@ def _tenant(ctx: Ctx, out: ExtractResult) -> None:
         return
     if not isinstance(c, dict) or not c.get("tenant"):
         return
-    apps = c.get("appHostnames") if isinstance(c.get("appHostnames"), dict) else {}
-    out.instance_facts.setdefault("properties", {})["splunkCloudTenant"] = {
-        k: v
-        for k, v in {
-            "tenant": c.get("tenant"),
-            "stack": c.get("cloudStack"),
-            "region": c.get("ecRegion"),
-            "apiHost": c.get("tenantHostname"),
-            "regionApiHost": c.get("regionHostname"),
-            "appHosts": sorted(
-                str(x["hostname"])
-                for x in apps.values()
-                if isinstance(x, dict) and x.get("hostname")
-            )
-            or None,
-        }.items()
-        if v
-    }
+    gen = body.get("generator") if isinstance(body.get("generator"), dict) else {}
+    out.entities.append(
+        entity(
+            id=fqn(ctx.instance, "splunkCloudTenant", str(c["tenant"])),
+            type="splunkCloudTenant",
+            name=str(c["tenant"]),
+            instance=ctx.instance,
+            properties={
+                "tenantHostname": c.get("tenantHostname") or None,
+                "ecRegion": c.get("ecRegion") or None,
+                "tenant": c.get("tenant"),
+                "cloudStack": c.get("cloudStack") or None,
+                "build": gen.get("build") or None,
+                "version": gen.get("version") or None,
+            },
+        )
+    )
 
 
 def _json(v: Any) -> dict[str, Any]:

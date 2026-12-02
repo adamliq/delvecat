@@ -12,6 +12,7 @@ from .redact import redact
 GLOBAL_TYPES = frozenset(
     {
         "app",
+        "splunkCloudTenant",
         "index",
         "sourcetype",
         "source",

@@ -19,6 +19,7 @@ RESERVED_TYPES = frozenset(
 ENTITY_TYPES = frozenset(
     {
         "instance",
+        "splunkCloudTenant",
         "app",
         "user",
         "role",

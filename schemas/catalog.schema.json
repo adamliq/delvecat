@@ -281,6 +281,7 @@
       "type": "string",
       "enum": [
         "instance",
+        "splunkCloudTenant",
         "app",
         "user",
         "role",
