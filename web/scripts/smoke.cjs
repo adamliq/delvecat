@@ -75,6 +75,8 @@ function hostileCatalog() {
   check((await count()) < expanded, "graph: folding takes them away");
   await page.keyboard.press("+");
   await page.waitForTimeout(1500);
+  // The object graph keeps its filters in a drawer, closed until asked.
+  await page.locator('.bloom-more > summary').click();
   await page.locator('summary:has-text("Types")').click();
   await page.locator('.bloom-types-list label:has-text("Index") input').first().uncheck();
   await page.locator('summary:has-text("Types")').click();
@@ -84,7 +86,7 @@ function hostileCatalog() {
   await page.reload();
   await page.waitForSelector(".bloom-node");
   await page.waitForTimeout(1000);
-  check(/1 hidden/.test(await page.locator(".bloom-types > summary").first().innerText()), "graph: the filter survives a reload");
+  check(/1 hidden/.test(await page.locator(".bloom-types > summary").first().textContent()), "graph: the filter survives a reload");
   await page.locator(".bloom-node.selected").focus();
   await page.keyboard.press("Enter");
   await page.getByPlaceholder("How is it connected to…").fill("web_errors");
@@ -101,10 +103,12 @@ function hostileCatalog() {
 
   // 3. Cypher drawn in the graph; the other graphs.
   await go("/graph?q=" + encodeURIComponent("MATCH (r:role)-[:grantsAccess]->(i:index) RETURN r, i LIMIT 5"));
-  await page.waitForSelector(".cypher-results tbody tr", { timeout: 30000 });
-  await page.locator('button:has-text("in the graph")').click();
+  // Docked over the graph: objects found are drawn at once; the Table tab lists the rows.
+  await page.waitForSelector(".cypher-tabs", { timeout: 30000 });
   await page.waitForTimeout(1500);
   check((await count()) > 1, "cypher: results are drawn in the graph");
+  await page.locator('.cypher-tabs button:has-text("Table")').click();
+  check((await page.locator(".cypher-results tbody tr").count()) > 0, "cypher: the Table tab lists the rows");
   clean("cypher");
   for (const r of ["/dataflow?view=graph", "/deployment?view=graph"]) {
     await go(r);

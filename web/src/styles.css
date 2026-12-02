@@ -1164,10 +1164,10 @@ a mark { color: var(--text); }
 .bloom-bundle { fill-opacity: 0.35; stroke: currentColor; stroke-dasharray: 3 2; color: var(--muted); }
 .bloom-bundle-count { font-size: 10px; font-weight: 700; fill: var(--text); pointer-events: none; }
 .bloom-node { cursor: pointer; outline: none; }
-.bloom-node.dim { opacity: 0.28; }
+.bloom-node.dim { opacity: 0.5; }
 .bloom-node.selected .bloom-shape, .bloom-node:focus-visible .bloom-shape { stroke: var(--text); stroke-width: 3; }
 .bloom-node.pinned .bloom-shape { stroke-dasharray: 2 2; stroke: var(--text); }
-.bloom-more { fill: var(--surface); stroke: var(--muted); stroke-width: 1; }
+.bloom-unexpanded { fill: var(--surface); stroke: var(--muted); stroke-width: 1; }
 .bloom-label { font-size: var(--label-size, 11px); fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
 .bloom-link { stroke: var(--muted); stroke-opacity: 0.45; stroke-width: 1.2; }
 .bloom-link.on { stroke: var(--accent); stroke-opacity: 0.9; stroke-width: 2; }
@@ -1454,7 +1454,7 @@ a mark { color: var(--text); }
 /* Graph filters and tools (R-47): a disclosure on phones, always open with no summary above. */
 .bloom-more > summary { list-style: none; }
 .bloom-more > summary::-webkit-details-marker { display: none; }
-@media (min-width: 901px) { .bloom-more > summary { display: none; } }
+@media (min-width: 901px) { .bloom-more:not(.drawer) > summary { display: none; } }
 @media (max-width: 900px) { .bloom-more { margin: 4px 0 8px; } .bloom-more[open] > summary { margin-bottom: 6px; } }
 
 /* Touch screens (R-47, WCAG 2.5.8): tick boxes and their labels at least 24 px. */
@@ -1488,3 +1488,43 @@ a mark { color: var(--text); }
   .testing-form > .seg.import-from { width: 100%; flex-direction: column; }
   .seg.import-from button + button { border-left: 0; border-top: 1px solid var(--border); }
 }
+
+/* Object graph, Neo4j style (review): link types on links, a toolbar floating over the
+   graph, filters in a drawer, the type key, the "not expanded" mark on hover only. */
+.bloom-link-label { font-size: calc(var(--label-size, 11px) * 0.85); fill: var(--muted); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.bloom-link-label.on { fill: var(--accent-strong, var(--accent)); font-weight: 600; }
+.bloom-unexpanded { opacity: 0; transition: opacity 120ms; }
+.bloom-node:hover .bloom-unexpanded, .bloom-node:focus-visible .bloom-unexpanded, .bloom-node.selected .bloom-unexpanded, .bloom-unexpanded.key { opacity: 1; }
+.bloom-link.flow { stroke-dasharray: 6 4; animation: bloom-flow 1.2s linear infinite; }
+@keyframes bloom-flow { to { stroke-dashoffset: -20; } }
+.bloom-float { position: relative; z-index: 3; }
+.bloom-float-bar { position: sticky; top: 64px; z-index: 3; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); margin-bottom: 8px; }
+.bloom-more.drawer { margin: 0 0 8px; }
+.bloom-more.drawer > summary { display: inline-flex; width: auto; }
+.bloom-more.drawer[open] { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 6px 8px 8px; }
+.bloom-canvas.floating { position: relative; }
+.bloom-canvas.floating > .bloom-float { position: absolute; top: 8px; left: 8px; right: 8px; pointer-events: none; }
+.bloom-canvas.floating > .bloom-float > .bloom-float-bar { position: static; display: inline-flex; flex-wrap: wrap; pointer-events: auto; margin: 0; max-width: 100%; }
+.bloom-layout select { min-width: 8em; }
+.bloom-type-key { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; padding: 0; }
+.bloom-type-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 2px 10px 2px 4px; font: inherit; cursor: pointer; min-height: 26px; }
+.bloom-type-chip.off { opacity: 0.45; text-decoration: line-through; }
+.bloom-type-chip:hover { border-color: var(--accent); }
+.bloom-rel { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; color: var(--accent-strong, var(--accent)); }
+.bloom-neighbours li .link-btn { margin-left: 6px; }
+.objectgraph-page .bloom-svg { max-height: calc(100vh - 150px); }
+.cypher.docked { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 8px 10px; margin: 0 0 8px; }
+.cypher.docked .cypher-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.cypher.docked .cypher-bar { margin: 0 0 6px; }
+.cypher.docked .cypher-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cypher.docked .cypher-tabs { margin: 0; }
+.cypher-syntax summary { cursor: pointer; }
+.cypher-tabs { margin: 6px 0; }
+.graph-about { margin: 0 0 8px; }
+.graph-about summary { cursor: pointer; }
+.bloom-float-bar { align-items: center; gap: 6px; }
+.bloom-float-bar .bloom-layout { flex-direction: row; align-items: center; gap: 6px; }
+.bloom-float-bar .bloom-layout .fb-label { margin: 0; }
+.bloom-float-bar .bloom-find input { width: 15em; }
+.bloom-canvas.floating .bloom-float-bar .bloom-find input { width: 13em; min-width: 0; }
+@media (max-width: 600px) { .cypher.docked .cypher-text { max-height: 6.5em; } }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { BloomGraph } from "../components/BloomGraph";
 import { CypherPanel } from "../components/CypherPanel";
 import { useCatalog } from "../lib/CatalogContext";
@@ -13,10 +13,6 @@ export function ObjectGraphPage() {
   const model = useMemo(() => objectModel(catalog), [catalog]);
   // A query's results drawn instead of a starting object, until another start is picked.
   const [seed, setSeed] = useState<{ key: string; ids: string[] } | undefined>();
-  const [queryOpen, setQueryOpen] = useState(!!params.get("q"));
-  // A query link followed while on the page opens the query window.
-  const q = params.get("q");
-  useEffect(() => { if (q) setQueryOpen(true); }, [q]);
   const set = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k);
@@ -25,14 +21,13 @@ export function ObjectGraphPage() {
   return (
     <div className="objectgraph-page">
       <h1>Object graph</h1>
-      <p className="muted small">Start from any object and bloom out over every relationship the catalog has, deployment servers included: what an app contains, what a role grants, what a lookup is used by, which classes a deployment server has. Objects are placed by area, left to right; many neighbours of one type come as one bundle to open a few at a time. Or ask in Cypher and draw the answer.</p>
-      <details className="cypher-details" open={queryOpen} onToggle={(e) => setQueryOpen((e.target as HTMLDetailsElement).open)}>
-        <summary className="btn btn-small">Query in Cypher</summary>
-        {queryOpen && (
-          <CypherPanel catalog={catalog} query={params.get("q") ?? ""} setQuery={(q) => set({ q })}
-            onShow={(ids, key) => setSeed({ ids, key })} />
-        )}
+      {/* Folded: the graph and its query bar come first. */}
+      <details className="graph-about small muted">
+        <summary>About this graph</summary>
+        <p>Start from any object and bloom out over every relationship the catalog has, deployment servers included: what an app contains, what a role grants, what a lookup is used by, which classes a deployment server has. Many neighbours of one type come as one bundle to open a few at a time; an object&apos;s panel expands one relationship at a time too. Arrows go the way relationships are stored, as Cypher matches them (or the way data flows, if you choose). Or ask in Cypher above the graph: what it finds is drawn.</p>
       </details>
+      <CypherPanel docked catalog={catalog} query={params.get("q") ?? ""} setQuery={(q) => set({ q })}
+        onShow={(ids, key) => setSeed({ ids, key })} />
       <BloomGraph model={model} catalog={catalog} headingLevel={2} seed={seed} start={params.get("start") ?? undefined}
         setStart={(id) => { setSeed(undefined); set({ start: id }); }} />
     </div>

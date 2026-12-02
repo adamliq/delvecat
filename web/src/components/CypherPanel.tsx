@@ -35,19 +35,27 @@ const csvText = (v: unknown): string => {
 };
 
 /** A window to query the catalog's graph in Cypher, its results as a table or in the graph. */
-export function CypherPanel({ catalog, query, setQuery, onShow }: {
+export function CypherPanel({ catalog, query, setQuery, onShow, docked }: {
   catalog: Catalog; query: string; setQuery: (q: string) => void; onShow: (ids: string[], key: string) => void;
+  /** Over the graph, as Neo4j Browser: a query bar, its result as Graph (drawn) or Table. */
+  docked?: boolean;
 }) {
   const [text, setText] = useState(query || CYPHER_EXAMPLES[0].query);
   const [result, setResult] = useState<CypherResult | null>(null);
   const [error, setError] = useState<{ message: string; at?: number } | null>(null);
   const [running, setRunning] = useState(false);
+  const [tab, setTab] = useState<"graph" | "table">("table");
   const run = (q = text) => {
     setRunning(true); setError(null);
     // Let "Running…" show before the work.
     setTimeout(() => {
       lastRun.current = q;
-      try { setResult(runCypher(catalog, q)); setQuery(q); } catch (e) {
+      try {
+        const r = runCypher(catalog, q);
+        setResult(r); setQuery(q);
+        // Docked: objects found are drawn at once (the Graph tab); else the table.
+        if (docked && r.nodeIds.length) { onShow(r.nodeIds, `${q}|${r.ms}|${Date.now()}`); setTab("graph"); } else setTab("table");
+      } catch (e) {
         setResult(null);
         setError(e instanceof CypherError ? { message: e.message, at: e.at } : { message: String(e) });
       } finally { setRunning(false); }
@@ -75,34 +83,47 @@ export function CypherPanel({ catalog, query, setQuery, onShow }: {
   };
 
   return (
-    <section className="cypher" aria-labelledby="cypher-h">
-      <h2 id="cypher-h">Query in Cypher</h2>
-      <p className="muted small">Objects are nodes labelled with their type (<code>:index</code>, <code>:savedSearch</code>, <code>:role</code>, <code>:deploymentServer</code>…), relationships are typed (<code>reads</code>, <code>uses</code>, <code>contains</code>, <code>grantsAccess</code>, <code>memberOf</code>, <code>inherits</code>, <code>has</code>, <code>clientOf</code>…). Read-only: MATCH, WHERE, RETURN, ORDER BY, SKIP, LIMIT; Ctrl+Enter runs it.</p>
-      <div className="cypher-bar">
-        <label className="sort">Examples
-          <select value="" onChange={(e) => { const ex = CYPHER_EXAMPLES[Number(e.target.value)]; if (ex) { setText(ex.query); run(ex.query); } }}>
-            <option value="">Pick one…</option>
-            {CYPHER_EXAMPLES.map((ex, i) => <option key={ex.title} value={i}>{ex.title}</option>)}
-          </select>
-        </label>
-      </div>
-      <textarea className="cypher-text" value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(10, Math.max(3, text.split("\n").length + 1))}
+    <section className={`cypher${docked ? " docked" : ""}`} aria-labelledby="cypher-h">
+      <h2 id="cypher-h" className={docked ? "visually-hidden" : undefined}>Query in Cypher</h2>
+      {(() => {
+        const help = <>Objects are nodes labelled with their type (<code>:index</code>, <code>:savedSearch</code>, <code>:role</code>, <code>:deploymentServer</code>…), relationships are typed (<code>reads</code>, <code>uses</code>, <code>contains</code>, <code>grantsAccess</code>, <code>memberOf</code>, <code>inherits</code>, <code>owns</code>, <code>has</code>, <code>clientOf</code>…), in the direction the graph draws them. Read-only: MATCH, WHERE, RETURN, ORDER BY, SKIP, LIMIT; Ctrl+Enter runs it.</>;
+        const examples = (
+          <label className="sort">Examples
+            <select value="" onChange={(e) => { const ex = CYPHER_EXAMPLES[Number(e.target.value)]; if (ex) { setText(ex.query); run(ex.query); } }}>
+              <option value="">Pick one…</option>
+              {CYPHER_EXAMPLES.map((ex, i) => <option key={ex.title} value={i}>{ex.title}</option>)}
+            </select>
+          </label>
+        );
+        return docked
+          ? <div className="cypher-bar">{examples}<details className="cypher-syntax small muted"><summary>Cypher here</summary><p>{help}</p></details></div>
+          : <><p className="muted small">{help}</p><div className="cypher-bar">{examples}</div></>;
+      })()}
+      <textarea className="cypher-text" value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(10, Math.max(docked ? 2 : 3, text.split("\n").length + (docked ? 0 : 1)))}
         spellCheck={false} aria-label="Cypher query" aria-describedby={error ? "cypher-error" : undefined}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } }} />
       <div className="cypher-actions">
         <button type="button" className="btn btn-primary btn-small" onClick={() => run()} disabled={running}>{running ? "Running…" : "Run"}</button>
-        {result && result.nodeIds.length > 0 && (
+        {!docked && result && result.nodeIds.length > 0 && (
           <button type="button" className="btn btn-small" onClick={() => onShow(result.nodeIds, `${text}|${result.ms}|${Date.now()}`)}>
             Show {Math.min(400, result.nodeIds.length).toLocaleString()} object{result.nodeIds.length === 1 ? "" : "s"} in the graph
           </button>
         )}
+        {docked && result && (
+          <span className="seg cypher-tabs" role="group" aria-label="Result as">
+            <button type="button" aria-pressed={tab === "graph"} className={tab === "graph" ? "active" : undefined} disabled={!result.nodeIds.length}
+              title={result.nodeIds.length ? `${Math.min(400, result.nodeIds.length).toLocaleString()} objects drawn in the graph` : "No objects to draw: the query returns values"}
+              onClick={() => { setTab("graph"); onShow(result.nodeIds, `${text}|${result.ms}|${Date.now()}`); }}>Graph</button>
+            <button type="button" aria-pressed={tab === "table"} className={tab === "table" ? "active" : undefined} onClick={() => setTab("table")}>Table</button>
+          </span>
+        )}
         {result && result.rows.length > 0 && <button type="button" className="btn btn-small" onClick={download}>Download CSV</button>}
         <span className="muted small" role="status" aria-live="polite">
-          {running ? "Running…" : result ? `${result.rows.length.toLocaleString()} row${result.rows.length === 1 ? "" : "s"}${result.truncated ? " (more not shown)" : ""} in ${result.ms.toLocaleString()} ms` : ""}
+          {running ? "Running…" : result ? `${docked && tab === "graph" ? `${Math.min(400, result.nodeIds.length).toLocaleString()} drawn below · ` : ""}${result.rows.length.toLocaleString()} row${result.rows.length === 1 ? "" : "s"}${result.truncated ? " (more not shown)" : ""} in ${result.ms.toLocaleString()} ms` : ""}
         </span>
       </div>
       {error && <p id="cypher-error" className="cypher-error" role="alert">{error.message}{where}</p>}
-      {result && (result.rows.length ? (
+      {result && (!docked || tab === "table") && (result.rows.length ? (
         <div className="table-wrap cypher-results">
           <table className="data-table">
             <thead><tr>{result.columns.map((c, i) => <th key={i} scope="col">{c}</th>)}</tr></thead>

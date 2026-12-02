@@ -5,7 +5,7 @@ import type { SimulationNodeDatum } from "d3-force";
 import type { Entity } from "../../generated/catalog";
 import type { Catalog } from "../../lib/catalog";
 import type { GraphLink, GraphModel, StageDef } from "../../lib/graphModel";
-import { typeLabel } from "../../lib/labels";
+import { pluralTypeLabel, typeLabel } from "../../lib/labels";
 import { propLabel } from "../../lib/propertyFormat";
 import { PropContext, PropValue } from "../PropValue";
 import { Sparkline } from "../Sparkline";
@@ -43,9 +43,9 @@ export function jitter(id: string, axis: number): number {
 }
 
 /** The node's mark: a shape for each stage, so stages read without colour too. */
-export function Shape({ def, r, bundle }: { def?: StageDef; r: number; bundle?: boolean }) {
+export function Shape({ def, r, bundle, fill }: { def?: StageDef; r: number; bundle?: boolean; fill?: string }) {
   const cls = `bloom-shape${bundle ? " bloom-bundle" : ""}`;
-  const style = { fill: def?.color };
+  const style = { fill: fill ?? def?.color };
   const shape = def?.shape ?? "circle";
   if (shape === "square") return <rect className={cls} style={style} x={-r} y={-r} width={2 * r} height={2 * r} rx={3} />;
   if (shape === "diamond") return <rect className={cls} style={style} x={-r * 0.8} y={-r * 0.8} width={r * 1.6} height={r * 1.6} transform="rotate(45)" />;
@@ -109,16 +109,37 @@ export function NodeProperties({ catalog, entity }: { catalog: Catalog; entity: 
   );
 }
 
-export function Neighbours({ model, catalog, id }: { model: GraphModel; catalog: Catalog; id: string }) {
+/** Its neighbours by relationship and direction (as Bloom's expand menu): "→ reads 2
+ * indexes", "← uses 3 saved searches", each to expand on its own. */
+export function Neighbours({ model, catalog, id, onExpand }: {
+  model: GraphModel; catalog: Catalog; id: string;
+  onExpand?: (kind: string, outgoing: boolean) => void;
+}) {
   const by = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const n of model.neighbours(catalog, id)) m.set(n.entity.type, (m.get(n.entity.type) ?? 0) + 1);
-    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+    const m = new Map<string, { kind: string; out: boolean; n: number; types: Map<string, number> }>();
+    for (const n of model.neighbours(catalog, id)) {
+      const out = n.link.source === id;
+      const key = `${out ? ">" : "<"}${n.link.kind}`;
+      let g = m.get(key);
+      if (!g) m.set(key, (g = { kind: n.link.kind, out, n: 0, types: new Map() }));
+      g.n++;
+      g.types.set(n.entity.type, (g.types.get(n.entity.type) ?? 0) + 1);
+    }
+    return [...m.values()].sort((a, b) => b.n - a.n);
   }, [model, catalog, id]);
   if (!by.length) return <p className="small muted">Nothing connects to it here.</p>;
   return (
-    <ul className="small bloom-neighbours">
-      {by.map(([t, n]) => <li key={t}>{typeLabel(t as Entity["type"])} <span className="muted">{n.toLocaleString()}</span></li>)}
+    <ul className="small bloom-neighbours" aria-label="Relationships">
+      {by.map((g) => (
+        <li key={`${g.out}${g.kind}`}>
+          <span className="bloom-rel">{g.out ? `${g.kind} →` : `← ${g.kind}`}</span>{" "}
+          {[...g.types.entries()].sort((a, b) => b[1] - a[1]).map(([t, n]) => `${n.toLocaleString()} ${n === 1 ? typeLabel(t as Entity["type"]) : pluralTypeLabel(t as Entity["type"])}`).join(", ")}
+          {onExpand && (
+            <button type="button" className="link-btn small" onClick={() => onExpand(g.kind, g.out)}
+              aria-label={`Expand only ${g.out ? "outgoing" : "incoming"} ${g.kind} relationships`}>Expand</button>
+          )}
+        </li>
+      ))}
     </ul>
   );
 }

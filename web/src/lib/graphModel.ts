@@ -53,6 +53,13 @@ export interface GraphModel {
   xOf?(e: Entity): number | undefined;
   /** The arrow goes against the link (a search reads an index: the data goes to the search). */
   reversed?: (kind: string) => boolean;
+  /** Arrows in the stored direction by default, as Cypher matches them; drawing them the way
+   * data flows (reversed) is a choice. Without it, reversed always applies. */
+  flowToggle?: boolean;
+  /** A taller drawing (the viewBox height; 640 by default). */
+  height?: number;
+  /** A short caption for an object, instead of its name (an ad-hoc search: its SPL). */
+  captionOf?(e: Entity): string | undefined;
   /** What an object's size means, for the key ("linked objects"). */
   sizeText?: string;
   /** The weight drawn at full size: sizes follow a log scale up to it, the same whatever
@@ -77,8 +84,8 @@ export function typeInitials(label: string): string {
 }
 
 /** Neighbours in groups by type: a type with more than `max` of them is one bundle. */
-export function bloomWith(model: GraphModel, catalog: Catalog, id: string, max = 12) {
-  const all = model.neighbours(catalog, id);
+export function bloomWith(model: GraphModel, catalog: Catalog, id: string, max = 12, pick?: (n: Neighbour) => boolean) {
+  const all = pick ? model.neighbours(catalog, id).filter(pick) : model.neighbours(catalog, id);
   const byType = new Map<string, Neighbour[]>();
   for (const n of all) byType.set(n.entity.type, [...(byType.get(n.entity.type) ?? []), n]);
   const single: Neighbour[] = [];

@@ -159,6 +159,9 @@ export function objectModel(catalog: Catalog): GraphModel {
     // index → the search that reads it, a lookup → the search that uses it. The others
     // point from the object that holds or grants (an app contains, a role grants access).
     reversed: (kind) => REVERSED.has(kind),
+    flowToggle: true,
+    height: 760,
+    captionOf: (e) => (e.type === "adhocSearch" ? e.name.replace(/\s+/g, " ").trim() : undefined),
     arrowText: "data links (reads, uses, writes, feeds) point the way the data goes; the others from the object that holds or grants",
     typeMarks: true,
     sizeText: "how many objects it links to (log scale, full size at 200)",
