@@ -256,3 +256,54 @@ def test_credential_goes_only_to_a_splunk_cloud_api_host():
         t = _Calls(FIXTURE, tenant_host=bad)
         _build(t)
         assert not [c for c in t.calls if c.startswith("https://")], bad
+
+
+def test_catalog_request_as_splunk_web_asks_it():
+    """tenantHostname for the host, the requesting user (an email-style name as it is)."""
+
+    class AsUser(_Calls):
+        def get(self, path, params=None):
+            if path == "/services/authentication/current-context":
+                return {"entry": [{"content": {"username": "first.last@domain.com"}}]}
+            if path.startswith("https://") and "/catalog-objects" in path:
+                self.asked = getattr(self, "asked", []) + [path]
+                self.params = getattr(self, "params", []) + [dict(params or {})]
+            return super().get(path.replace("first.last@domain.com", "admin"), params)
+
+    t = AsUser(FIXTURE)
+    _build(t)
+    want = (
+        "https://acme.api.scs.splunk.com/servicesNS/first.last@domain.com"
+        "/launcher/mdc/v1alpha2/catalog-objects"
+    )
+    assert t.asked[0] == want and t.asked[1] == f"{want}/6adaa44194ee5b9d435b4c03"
+    assert t.params[0] == {
+        "fields": "id,name,resourceName,kind,type,namespace,createdBy,created",
+        "sort": "created DESC",
+        "count": 100,
+        "offset": 0,
+    }
+    assert "first.last" not in json.dumps(_build(t)[0])  # the name is used, never kept
+
+
+def test_catalog_pages_stop_at_the_total():
+    from delvecat_ingest.connectors.splunk.common import Ctx
+    from delvecat_ingest.connectors.splunk.data_management import extract_catalog_objects
+    from delvecat_ingest.model import ExtractResult
+
+    class Pages:
+        def __init__(self, total):
+            self.total, self.offsets = total, []
+
+        def get(self, path, params=None):
+            if "/catalog-objects/" in path or "tenantinfo" in path or "current-context" in path:
+                raise EndpointNotFound(path)
+            off = params["offset"]
+            self.offsets.append(off)
+            n = range(off, min(off + params["count"], self.total))
+            return {"data": [{"id": f"o{i}", "name": f"d{i}"} for i in n], "total": self.total}
+
+    for total, offsets in ((200, [0, 100]), (150, [0, 100]), (100, [0]), (3, [0])):
+        t = Pages(total)
+        assert extract_catalog_objects(Ctx(t, "acme"), ExtractResult()) == total
+        assert t.offsets == offsets, total

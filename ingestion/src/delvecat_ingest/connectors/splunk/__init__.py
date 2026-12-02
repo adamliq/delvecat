@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 
@@ -128,6 +129,18 @@ def run_extractors(
         for r in out.reports[before:]:
             if r.get("connector") == connector:
                 r["durationSecs"] = round(time.monotonic() - started, 2)
+                if r.get("message"):
+                    r["message"] = _no_addresses(str(r["message"]))
+
+
+# An email address in a report message (a path under the build user's namespace names it:
+# /servicesNS/first.last%40domain.com/...), plain or URL-encoded.
+_ADDRESS = re.compile(r"[^\s/@%]+(?:@|%40)[^\s/@%]+\.[A-Za-z]{2,}")
+
+
+def _no_addresses(message: str) -> str:
+    """A part's report message without email addresses (people's are not collected)."""
+    return _ADDRESS.sub("<user>", message)
 
 
 def extract(

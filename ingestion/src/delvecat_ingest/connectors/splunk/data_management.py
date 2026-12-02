@@ -190,18 +190,17 @@ def _details(d: dict[str, Any]) -> dict[str, Any]:
 
 def extract_catalog_objects(ctx: Ctx, out: ExtractResult) -> int:
     host = _tenant(ctx, out)
-    user = quote(_user(ctx), safe="")
+    # The requesting user's name as Splunk Web writes it in the path (an @ as it is).
+    user = quote(_user(ctx), safe="@")
     # The tenant's API host first (as Splunk Web asks it), then the management port.
     tried = [f"https://{host}{PATHS[0].format(user=user)}"] if host else []
     tried += [p.format(user=user) for p in PATHS]
     path = None
-    first: list[dict[str, Any]] = []
+    first: Any = None
     for i, p in enumerate(tried):
         try:
-            first = _items(
-                ctx.transport.get(
-                    p, {"fields": FIELDS, "sort": "created DESC", "count": PAGE, "offset": 0}
-                )
+            first = ctx.transport.get(
+                p, {"fields": FIELDS, "sort": "created DESC", "count": PAGE, "offset": 0}
             )
         except (EndpointNotFound, EndpointForbidden):
             if i < len(tried) - 1:
@@ -217,23 +216,26 @@ def extract_catalog_objects(ctx: Ctx, out: ExtractResult) -> int:
         raise EndpointNotFound(tried[-1])
     n = 0
     details = 0
-    items = first
+    seen = 0
+    body = first
     for page in range(MAX_PAGES):
         if page:
             try:
-                items = _items(
-                    ctx.transport.get(
-                        path,
-                        {
-                            "fields": FIELDS,
-                            "sort": "created DESC",
-                            "count": PAGE,
-                            "offset": page * PAGE,
-                        },
-                    )
+                body = ctx.transport.get(
+                    path,
+                    {
+                        "fields": FIELDS,
+                        "sort": "created DESC",
+                        "count": PAGE,
+                        "offset": page * PAGE,
+                    },
                 )
             except EndpointNotFound:
                 break
+        items = _items(body)
+        seen += len(items)
+        # How many there are ({"data": [...], "total": 4}): no page asked past the last.
+        total = body.get("total") if isinstance(body, dict) else None
         for o in items:
             name = o.get("name") or o.get("resourceName") or o.get("id")
             if not name:
@@ -279,6 +281,6 @@ def extract_catalog_objects(ctx: Ctx, out: ExtractResult) -> int:
             if "index" in kind.lower():
                 out.refs.append(ref(eid, "index", str(name), "mapsTo"))
             n += 1
-        if len(items) < PAGE:
+        if len(items) < PAGE or (isinstance(total, int) and seen >= total):
             break
     return n
