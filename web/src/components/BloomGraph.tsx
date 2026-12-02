@@ -21,6 +21,7 @@ import { nearestInDirection } from "./bloom/geometry";
 import { clusterOf, CLUSTER_ABOVE } from "./bloom/clusters";
 import { jitter, Neighbours, NodeProperties, radius, Shape, type Node } from "./bloom/parts";
 import { placeLabels as layoutLabels } from "./bloom/placeLabels";
+import { groupAt, linkLabelRule, MAX_DRAWN, roomLeft, shortLabel } from "./bloom/limits";
 import { useGraphUrlState } from "./bloom/useGraphUrlState";
 import { reducedMotion } from "../lib/motion";
 import { useNarrow } from "./NavParts";
@@ -31,8 +32,7 @@ interface Edge extends SimulationLinkDatum<Node> { key: string; kind: string; ki
 const OPEN_AT_ONCE = 25;
 /** More arrows than this into one object go mid-link. */
 const BUSY_ARROWS = 8;
-const MAX_NODES = 400;
-const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const short = shortLabel;
 /** Rings around objects imported from elsewhere (those built here have none), one style per source. */
 const STACK_RINGS = ["5 3", "1.5 2.5", "8 3 2 3", "3 3"];
 export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, seed }: {
@@ -94,6 +94,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const svg = useRef<SVGSVGElement>(null);
   // After a bloom, fit the view once the layout has settled (unless the person moved it).
   const fitWhenSettled = useRef(false);
+  /** How many objects were drawn last time (groups and bundles count once): the cap is on these. */
+  const drawnRef = useRef(0);
   // After a change is laid out and drawn: fit it into view.
   const fitAfterDraw = useRef(false);
   // The layout run under way (a newer change stops an older one).
@@ -254,16 +256,18 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const expand = useCallback((id: string, pick?: (n: Neighbour) => boolean) => {
     const n = nodes.current.get(id);
     if (!n) return;
-    if (nodes.current.size >= MAX_NODES) { setNote(`The graph holds ${MAX_NODES} objects at most: hide or fold some first.`); return; }
+    const cap = roomLeft(nodes.current.size, drawnRef.current);
+    if (!cap.room) { setNote(cap.why!); return; }
     setNote(null);
     if (n.bundle) {
       // Open a bundle: its first members join, the rest stay bundled.
       // Members that pass the filters first.
       n.bundle.members = [...n.bundle.members.filter((m) => passesEntity(m)), ...n.bundle.members.filter((m) => !passesEntity(m))];
-      const take = n.bundle.members.slice(0, OPEN_AT_ONCE);
+      // Never past the cap: at most the room left.
+      const take = n.bundle.members.slice(0, Math.min(OPEN_AT_ONCE, cap.room));
       for (const m of take) node(m, n, n.bundle.anchor);
       for (const l of n.bundle.links) if (take.some((m) => m.id === l.source || m.id === l.target)) link(l.source, l.target, l.kind, l.inferred, l.kinds);
-      n.bundle.members = n.bundle.members.slice(OPEN_AT_ONCE);
+      n.bundle.members = n.bundle.members.slice(take.length);
       n.bundle.links = n.bundle.links.filter((l) => !take.some((m) => m.id === l.source || m.id === l.target));
       if (!n.bundle.members.length) {
         nodes.current.delete(id);
@@ -278,12 +282,15 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     if (!n.entity) return;
     const { single: all, bundles } = bloomWith(model, catalog, id, 12, pick);
     // Never past the cap: what does not fit joins its type's bundle (opened later).
-    const room = MAX_NODES - nodes.current.size;
+    const room = cap.room;
     const fresh = all.filter((x) => !nodes.current.has(x.entity.id));
-    const single = fresh.length + bundles.length <= room ? all : [...all.filter((x) => nodes.current.has(x.entity.id)), ...fresh.slice(0, Math.max(0, room - bundles.length - 1))];
+    // When they do not fit, room is kept for a bundle of every type left over (one may be new).
+    const bundleSlots = new Set([...bundles.map((b) => b.type), ...fresh.map((x) => x.entity.type)]).size;
+    if (fresh.length + bundles.length > room && bundleSlots > room) { setNote(`The graph is full: no room for what ${n.label} connects to. Hide or fold some first.`); return; }
+    const single = fresh.length + bundles.length <= room ? all : [...all.filter((x) => nodes.current.has(x.entity.id)), ...fresh.slice(0, Math.max(0, room - bundleSlots))];
     const over = fresh.filter((x) => !single.includes(x));
     if (over.length) {
-      setNote(`The graph holds ${MAX_NODES} objects at most: ${over.length.toLocaleString()} more are in bundles to open when there is room.`);
+      setNote(`The graph is full: ${over.length.toLocaleString()} more are in bundles to open when there is room.`);
       for (const x of over) {
         const b = bundles.find((y) => y.type === x.entity.type);
         if (b) b.items.push(x); else bundles.push({ type: x.entity.type, items: [x] });
@@ -368,7 +375,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       seeded.current = seed.key;
       nodes.current.clear();
       edges.current.clear();
-      const ids = seed.ids.slice(0, MAX_NODES);
+      const ids = seed.ids.slice(0, MAX_DRAWN);
       const want = new Set(ids);
       for (const id of ids) { const e = model.resolve?.(catalog, id) ?? catalog.byId.get(id); if (e) node(e); }
       for (const id of ids) for (const nb of model.neighbours(catalog, id)) if (want.has(nb.entity.id)) link(nb.link.source, nb.link.target, nb.link.kind, nb.link.inferred, nb.link.kinds);
@@ -521,7 +528,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         const type = ms[0].entity?.type ?? "";
         c.cluster = { key: k, type, members: ms };
         c.label = `${ms.length.toLocaleString()} ${pluralTypeLabel(type as Entity["type"]).toLowerCase()}`;
-        c.x = ms.reduce((t, m) => t + (m.x ?? 0), 0) / ms.length; c.y = ms.reduce((t, m) => t + (m.y ?? 0), 0) / ms.length;
+        // At a member, not the members' middle (which around a hub is the hub itself).
+        const at = groupAt(ms); c.x = at.x; c.y = at.y;
         for (const m of ms) clusterIdOf.set(m.id, cid);
         shownClusters.add(cid);
       }
@@ -544,6 +552,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     for (const id of [...clusterNodes.current.keys()]) if (!shownClusters.has(id)) clusterNodes.current.delete(id);
   }
   const clustered = clusterIdOf.size;
+  drawnRef.current = list.length;
   const shownId = (id: string | undefined) => (id ? repOf.get(id) ?? clusterIdOf.get(id) ?? id : undefined);
   const kindCounts = [...[...edges.current.values()].reduce((m, e) => { for (const k of e.kinds) m.set(k, (m.get(k) ?? 0) + 1); return m; }, new Map<string, number>())].sort((a, b) => a[0].localeCompare(b[0]));
   const maxW = Math.max(1, ...list.map((n) => n.weight));
@@ -570,7 +579,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         return;
       }
       const missing = r.objects.filter((o) => !nodes.current.has(o.id)).length;
-      if (nodes.current.size + missing > MAX_NODES) { setPathNote(`The graph holds ${MAX_NODES} objects at most: hide or fold some first.`); return; }
+      const pathCap = roomLeft(nodes.current.size, drawnRef.current);
+      if (missing > pathCap.room) { setPathNote(pathCap.why ?? `No room for ${missing.toLocaleString()} more objects: hide or fold some first.`); return; }
       let prev = nodes.current.get(from.id);
       for (const o of r.objects) prev = node(o, prev, from.id);
       for (const l of r.links) link(l.source, l.target, l.kind, l.inferred, l.kinds);
@@ -627,15 +637,25 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   }
   const linkKeys = new Set(links.map((e) => `${(e.source as Node).id}>${(e.target as Node).id}`));
   // Every link labelled only when few are drawn (or zoomed in): many labels pile up on hubs.
-  const labelAll = links.length <= 15 || viewRef.current.k >= 1.6;
+  const v = viewRef.current;
+  const inView = (x: number, y: number) => { const sx = x * v.k + v.x, sy = y * v.k + v.y; return sx >= 0 && sx <= W && sy >= 0 && sy <= H; };
+  const onScreen = v.k >= 1.6 ? links.reduce((c, e) => c + (inView((((e.source as Node).x ?? 0) + ((e.target as Node).x ?? 0)) / 2, (((e.source as Node).y ?? 0) + ((e.target as Node).y ?? 0)) / 2) ? 1 : 0), 0) : Infinity;
+  const labelAll = linkLabelRule(links.length, onScreen, v.k);
+  // The selected object's links: each labelled when 15 or fewer, else the first of each kind.
+  const focusLinks = focus ? links.filter((e) => (e.source as Node).id === focus || (e.target as Node).id === focus) : [];
+  const focusLabelled = new Set<string>();
+  if (focusLinks.length <= 15) for (const e of focusLinks) focusLabelled.add(e.key);
+  else { const said = new Set<string>(); for (const e of focusLinks) { const k = e.kinds.join(","); if (!said.has(k)) { said.add(k); focusLabelled.add(e.key); } } }
   // The types drawn, with their area, for the key.
   const typeKey = (() => {
     const m = new Map<string, [string, number, string]>();
     for (const n of list) {
-      const t = n.entity?.type ?? n.bundle?.type;
+      const t = n.entity?.type ?? n.bundle?.type ?? n.cluster?.type;
       if (!t) continue;
+      // A bundle or a group counts its members.
+      const k = n.bundle ? n.bundle.members.length : n.cluster ? n.cluster.members.length : 1;
       const g = m.get(t);
-      if (g) g[1] += n.bundle ? n.bundle.members.length : 1; else m.set(t, [t, n.bundle ? n.bundle.members.length : 1, n.stage]);
+      if (g) g[1] += k; else m.set(t, [t, k, n.stage]);
     }
     for (const t of hiddenTypes) if (!m.has(t)) m.set(t, [t, 0, model.stageOf({ type: t } as Entity) ?? model.stages[0].id]);
     return [...m.values()].sort((a, b) => b[1] - a[1]);
@@ -835,9 +855,14 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         {(filtersOn || mark) && <button type="button" className="link-btn small" onClick={clearFilters}>Clear filters</button>}
       </div>
       </details>
-      {note && <p className="notice small">{note}</p>}
       <div className="bloom-body">
         <div className={`bloom-canvas${drawer && !narrow ? " floating" : ""}`}>
+        {/* Over the graph, not above it: the graph does not jump when it shows. */}
+        {note && (
+          <p className="notice small bloom-note" role="status">{note}
+            <button type="button" className="link-btn" onClick={() => setNote(null)} aria-label="Dismiss">×</button>
+          </p>
+        )}
         {/* Wide screens: the toolbar floats over the top of the graph, as Neo4j Browser does. */}
         {drawer && !narrow && <div className="bloom-float">{toolbar}</div>}
         <svg ref={svg} className="bloom-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${model.name} graph: select an object, expand it to see what it connects to`}
@@ -868,7 +893,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
               const title = <title>{`${(e.source as Node).label} ${e.kinds.join(", ")} ${(e.target as Node).label}${e.inferred ? " (matched by name, not reported by Splunk)" : ""}`}</title>;
               // Its type written on it (as Neo4j does): on the selected object's links, and on
               // every link when few are shown or zoomed in.
-              const labelled = !same && (on || onPath || labelAll);
+              const labelled = !same && (onPath || (on ? focusLabelled.has(e.key) : labelAll));
               return (
                 <g key={e.key}>
                   <path ref={ref} d={linkPath(s, t, rt, curve, busy)} className={cls} fill="none"

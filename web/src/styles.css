@@ -1528,3 +1528,6 @@ a mark { color: var(--text); }
 .bloom-float-bar .bloom-find input { width: 15em; }
 .bloom-canvas.floating .bloom-float-bar .bloom-find input { width: 13em; min-width: 0; }
 @media (max-width: 600px) { .cypher.docked .cypher-text { max-height: 6.5em; } }
+.bloom-canvas { position: relative; }
+.bloom-note { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 4; margin: 0; display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.bloom-note .link-btn { font-size: 1.1em; line-height: 1; }
