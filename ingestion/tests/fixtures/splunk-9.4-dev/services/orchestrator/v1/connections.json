@@ -49,6 +49,85 @@
    "createdby": "admin",
    "modified": "",
    "modifiedby": ""
+  },
+  {
+   "id": "aaaaaaaaaaaaaaaaaaaaaaaa",
+   "name": "acme_azure_dev01",
+   "description": "TEST Data Routing Connection Azure Dev",
+   "dataSource": "Azure",
+   "tenantName": "acmeXXX",
+   "version": 1,
+   "auths": [
+    {
+     "connectionType": [
+      "STORAGE"
+     ],
+     "authCategory": "AZURE",
+     "supportedDataSources": [
+      "Azure"
+     ],
+     "region": "region-1",
+     "authMethod": "ACTIVE_DIRECTORY",
+     "supportedCapabilities": [
+      "SEARCH",
+      "ROUTING_FROM_EP",
+      "ROUTING_FROM_IP"
+     ],
+     "authConfig": {
+      "clientId": "11111111-aaaa-bbbb-cccc-000000000001",
+      "clientSecret": "${vault:authConfig:clientSecret}",
+      "expiryDate": "",
+      "tenantId": "22222222-aaaa-bbbb-cccc-000000000002"
+     },
+     "secretReference": {
+      "DO": "vault://never-store-vault/data/acmeXXX/connections/c1",
+      "SEARCH": "vault://never-store-vault/data/acmeXXX/connections/c1"
+     }
+    }
+   ],
+   "visibility": "EXTERNAL",
+   "createdAt": "2026-10-27T04:47:03.723Z",
+   "updatedAt": "2026-10-27T05:52:33.243Z",
+   "createdBy": "user@example.com",
+   "updatedBy": "user@example.com",
+   "resourceGroup": "acmeXXX"
+  },
+  {
+   "id": "cccccccccccccccccccccccc",
+   "name": "acme_s3_prod",
+   "description": "PROD Federated Connection AWS S3",
+   "dataSource": "AWS",
+   "tenantName": "acmeXXX",
+   "auths": [
+    {
+     "connectionType": [
+      "STORAGE"
+     ],
+     "authCategory": "AWS",
+     "supportedDataSources": [
+      "AWS"
+     ],
+     "region": "region-2",
+     "awsAccountId": "818181818181",
+     "authMethod": "IAM_ROLE",
+     "supportedCapabilities": [
+      "SEARCH",
+      "ROUTING_FROM_IP"
+     ],
+     "authConfig": {
+      "customerRoleARN": "arn:aws:iam::818181818181:role/never-store-role"
+     },
+     "secretReference": {
+      "DO": "vault://never-store-vault/data/acmeXXX/connections/c3"
+     }
+    }
+   ],
+   "visibility": "EXTERNAL",
+   "createdAt": "2026-10-23T04:47:17.665Z",
+   "updatedAt": "2026-10-23T04:47:17.665Z",
+   "createdBy": "user@example.com",
+   "updatedBy": "user@example.com",
+   "resourceGroup": "acmeXXX"
   }
  ]
 }

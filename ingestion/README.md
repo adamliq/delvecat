@@ -200,9 +200,22 @@ splunkd sidecar; GET requests only):
   prefix, format and compression (or region and bucket, database and table).
   The dataset's secret (`datasetSecret`) is never read.
 - Unified (Federated Analytics) connections are `spl2Connection` objects too,
-  with `dataSource`, connection type, capabilities, access level, the
-  authentication methods used (e.g. `servicePrincipal`) and, for Azure, the
-  Entra ID tenant id. Credentials (`auths`) are never read.
+  listed as Splunk Web lists them (every visibility, e.g. `EXTERNAL`), with
+  `dataSource`, connection type, capabilities, access level, id and version,
+  and from each auth its method (`ACTIVE_DIRECTORY`, `IAM_ROLE`), category and
+  region and, for Azure, the Entra ID tenant and client (app registration) ids
+  (`authConfig`). Never kept: client secrets, the vault paths of the secrets
+  (`secretReference`), AWS account ids and role ARNs, and who created or
+  changed it (email addresses).
+- Federated datasets are also asked for by kind, as Splunk Web asks
+  (`aws_s3`, `azure_abs`, `glue_catalog`, `iceberg_catalog`,
+  `delta_lake_catalog`, `snowflake_db`, `delta_sharing`, `ddss`, `cisco_sal`,
+  `cloud_watch_uds`). A dataset names its connection by `connectionId`: it
+  `uses` that connection. It records, as metadata catalog datasets do, its
+  format, storage type, storage account (and its type), container or bucket
+  and folder, partitions, time field, whether it is searchable, its state
+  (`_status`), discovery and schema inference; `catalogDatasetUnhealthy`
+  (warning) when it is in error, or working out its fields failed.
 
 Azure datastores and unified connections are Splunk Cloud features (behind
 Splunk's Federated Analytics flags); Splunk Enterprise 10.4 refuses to create
@@ -212,7 +225,7 @@ Splunk 9.x has no orchestrator: the part is reported as skipped. After a
 restart the orchestrator answers 404 for about a minute until it is up. Listing
 modules needs `list_spl2_modules`. The public profile drops connection hosts and
 pseudonymizes their accounts; it also drops storage accounts, containers,
-directories, buckets and the Azure tenant id.
+directories, prefixes, buckets and the Azure tenant and client ids.
 
 Orchestrator listings are read to the end whether they page with a `nextLink` or with
 `count`/`offset` and a `totalCount`. A dataset defined in an SPL2 module (a view)

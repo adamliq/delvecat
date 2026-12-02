@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 from ...model import ExtractResult, entity, fqn
 from ...transport import EndpointForbidden, EndpointNotFound
 from .common import Ctx, app_edge, ref, to_int
+from .data_management import _details, _person
 
 API = "/services/orchestrator/v1"
 PAGE = 200
@@ -25,6 +26,19 @@ CLASSIC_KINDS = frozenset({"index", "metricindex", "lookup", "kvcollection", "sa
 _APP_NAMESPACE = re.compile(r"^~?\.?apps\.([^.]+)")
 # "from <dataset>" in SPL2; "$name" is a statement of the same module, not a dataset.
 _FROM = re.compile(r"\bfrom\s+(?!\$)([A-Za-z_][\w:.-]*)", re.I)
+# Federated (unified) dataset kinds, as Splunk Web lists them.
+UNIFIED_KINDS = (
+    "aws_s3",
+    "azure_abs",
+    "glue_catalog",
+    "iceberg_catalog",
+    "delta_lake_catalog",
+    "snowflake_db",
+    "delta_sharing",
+    "ddss",
+    "cisco_sal",
+    "cloud_watch_uds",
+)
 _KIND_TARGET = {
     "index": "index",
     "metricindex": "index",
@@ -156,9 +170,26 @@ def connection_properties(c: dict[str, Any], status: str) -> dict[str, Any]:
     methods = sorted(
         {str(a.get("authMethod")) for a in auths if isinstance(a, dict) and a.get("authMethod")}
     )
+
+    def conf(a: dict[str, Any]) -> dict[str, Any]:
+        return a.get("authConfig") if isinstance(a.get("authConfig"), dict) else {}
+
+    auth_list = [a for a in auths if isinstance(a, dict)]
+    # Azure: the Entra ID tenant and app registration (ids, not secrets), at the auth or in
+    # its authConfig. Never kept: the client secret, the vault paths of the secrets
+    # (secretReference), AWS account ids and role ARNs.
     tenants = sorted(
-        {str(a.get("tenantId")) for a in auths if isinstance(a, dict) and a.get("tenantId")}
+        {str(x) for a in auth_list for x in (a.get("tenantId"), conf(a).get("tenantId")) if x}
     )
+    clients = sorted({str(conf(a)["clientId"]) for a in auth_list if conf(a).get("clientId")})
+
+    def each(key: str) -> list[str]:
+        vals: set[str] = set()
+        for a in auth_list:
+            v = a.get(key)
+            vals.update(str(x) for x in (v if isinstance(v, list) else [v]) if x)
+        return sorted(vals)
+
     props: dict[str, Any] = {
         "dataSource": data_source(c),
         "description": c.get("description") or None,
@@ -166,12 +197,19 @@ def connection_properties(c: dict[str, Any], status: str) -> dict[str, Any]:
         "host": c.get("hostnameip") or None,
         "port": to_int(c.get("port")),
         "account": c.get("serviceaccountuser") or None,
-        "connectionType": c.get("connectionType") or None,
-        "supportedCapabilities": c.get("supportedCapabilities") or None,
+        "connectionType": c.get("connectionType") or each("connectionType") or None,
+        "supportedCapabilities": c.get("supportedCapabilities")
+        or each("supportedCapabilities")
+        or None,
         "accessLevel": c.get("accessLevel") or c.get("visibility") or None,
         "authMethods": methods or None,
-        # Azure: the Entra ID tenant the app registration is in (an id, not a secret).
+        "authCategories": each("authCategory") or None,
+        "regions": each("region") or None,
         "azureTenantId": (tenants[0] if len(tenants) == 1 else tenants) or None,
+        "azureClientId": (clients[0] if len(clients) == 1 else clients) or None,
+        "connectionId": c.get("id") or None,
+        "version": to_int(c.get("version")),
+        "updated": c.get("updatedAt") or None,
         "status": status,
     }
     props.update({k: v for k, v in _location(c).items() if not _SECRET_KEY.search(k)})
@@ -199,17 +237,19 @@ def _extract_spl2(ctx: Ctx, out: ExtractResult) -> int:
     n = 0
     # Connections: the Splunk deployments SPL2 runs against. Published ones are in effect;
     # a draft is an edit not published yet. No secret is returned, only the account name.
-    published = ctx.transport.get(
-        f"{API}/connections", {"pageSize": 1000, "visibility": "PUBLISHED"}
-    )
+    # As Splunk Web lists them (every visibility: EXTERNAL, PUBLISHED...), then the drafts.
+    listed = _pages(ctx, f"{API}/connections", {"pageSize": PAGE, "orderBy": "name"})
     try:
         drafts = ctx.transport.get(f"{API}/connections", {"pageSize": 1000, "visibility": "DRAFT"})
     except (EndpointNotFound, EndpointForbidden):
         drafts = []
-    names = {c.get("name") for c in _results(published)}
-    for c in [*_results(published), *(d for d in _results(drafts) if d.get("name") not in names)]:
+    names = {c.get("name") for c in listed if str(c.get("visibility") or "").upper() != "DRAFT"}
+    connection_by_id: dict[str, str] = {}
+    for c in [*listed, *(d for d in _results(drafts) if d.get("name") not in names)]:
         if not c.get("name"):
             continue
+        if c.get("id"):
+            connection_by_id[str(c["id"])] = str(c["name"])
         out.entities.append(
             entity(
                 id=fqn(ctx.instance, "spl2Connection", c["name"]),
@@ -224,15 +264,31 @@ def _extract_spl2(ctx: Ctx, out: ExtractResult) -> int:
 
     # Datasets: what each name is (for module lineage), and the SPL2-native ones.
     try:
-        datasets = _pages(ctx, f"{API}/datasets", {"count": PAGE})
+        datasets = _pages(ctx, f"{API}/datasets", {"count": PAGE, "pageSize": PAGE})
     except (EndpointNotFound, EndpointForbidden):
         datasets = []
+    # Federated (unified) datasets, as Splunk Web asks for them by kind.
+    try:
+        unified = _pages(
+            ctx,
+            f"{API}/datasets",
+            {"kind": ",".join(UNIFIED_KINDS), "pageSize": PAGE, "orderBy": "name asc"},
+        )
+    except (EndpointNotFound, EndpointForbidden):
+        unified = []
+    have = {d.get("id") or d.get("name") for d in datasets}
+    datasets += [d for d in unified if (d.get("id") or d.get("name")) not in have]
     kinds = {d["name"]: d.get("kind", "") for d in datasets if d.get("name")}
     for d in datasets:
         if d.get("kind") in CLASSIC_KINDS or not d.get("name"):
             continue
         app = app_of(d.get("namespace"))
         eid = fqn(ctx.instance, "spl2Dataset", d.get("resourceName") or d["name"])
+        full = _dataset_detail(ctx, d)
+        connection = d.get("connection") or connection_by_id.get(str(d.get("connectionId") or ""))
+        # Fields, format, location, partitions, search state and discovery, as for the
+        # metadata catalog's datasets (its properties are at the top here).
+        described = _details({**full, "properties": full.get("properties") or full})
         out.entities.append(
             entity(
                 id=eid,
@@ -240,13 +296,19 @@ def _extract_spl2(ctx: Ctx, out: ExtractResult) -> int:
                 name=d["name"],
                 instance=ctx.instance,
                 app=app,
-                owner=d.get("owner") or d.get("createdBy") or None,
+                owner=_person(d.get("owner")) or _person(d.get("createdBy")),
+                description=full.get("description") or None,
                 updatedAt=d.get("updatedAt") or None,
                 properties={
                     "kind": d.get("kind"),
                     "dataSource": data_source(d),
-                    "connection": d.get("connection") or None,
-                    **_location(_dataset_detail(ctx, d)),
+                    "connection": connection or None,
+                    **{
+                        k: v
+                        for k, v in described.items()
+                        if v is not None and k not in ("connection", "dataSource")
+                    },
+                    **_location(full),
                     "namespace": d.get("namespace") or None,
                     "module": d.get("module") or None,
                     "resourceName": d.get("resourceName") or None,
@@ -255,8 +317,8 @@ def _extract_spl2(ctx: Ctx, out: ExtractResult) -> int:
         )
         if e := app_edge(ctx, app, eid):
             out.edges.append(e)
-        if d.get("connection"):
-            out.refs.append(ref(eid, "spl2Connection", str(d["connection"]), "uses"))
+        if connection:
+            out.refs.append(ref(eid, "spl2Connection", str(connection), "uses"))
         if d.get("module"):  # a view: defined in an SPL2 module, which contains it
             out.refs.append(
                 ref(eid, "spl2Module", str(d["module"]), "contains", app=app, known_is_from=False)

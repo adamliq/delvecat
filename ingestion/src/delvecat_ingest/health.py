@@ -724,6 +724,21 @@ def _catalog_dataset_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> 
             "warning",
             f"Discovery of its files is {state}: new data there may not be found by searches",
         )
+    elif str(p.get("schemaInference") or "").upper() in ("ERROR", "FAILED"):
+        _check(
+            checks,
+            "catalogDatasetUnhealthy",
+            "warning",
+            "Working out its fields failed (schema inference error): searches of it may "
+            "miss or misread fields",
+        )
+    elif str(p.get("state") or "").lower() == "error":
+        _check(
+            checks,
+            "catalogDatasetUnhealthy",
+            "warning",
+            "Data Management reports it in error: searches and routing to it may fail",
+        )
     elif p.get("hasUsableData") is False:
         _check(
             checks,
@@ -956,7 +971,7 @@ def evaluate_health(
             _db_checks(e, db_names, checks)
         if e["type"] == "dmPipeline":
             _pipeline_checks(e, checks)
-        if e["type"] == "dmCatalogObject":
+        if e["type"] in ("dmCatalogObject", "spl2Dataset"):
             _catalog_dataset_checks(e, checks)
         if e["type"] == "soarAsset":
             _soar_asset_checks(e, checks)

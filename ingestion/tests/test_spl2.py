@@ -51,6 +51,7 @@ def test_spl2_native_datasets_only():
     bundle, by_id, _ = _build()
     native = [e for e in bundle["entities"] if e["type"] == "spl2Dataset"]
     assert sorted((e["name"], e["properties"]["kind"]) for e in native) == [
+        ("acme_azure_dev_sentinel", "azure_abs"),
         ("signin_archive", "azure_abs"),
         ("vpc_flow_s3", "fa_aws_s3"),
         ("web_export", "dmx_azure_blob"),
@@ -161,3 +162,88 @@ def test_orchestrator_starting_is_skipped_not_failed():
     report = {r["connector"]: r for r in bundle["ingestionReport"]}
     assert report["splunk.spl2"]["status"] == "skipped"
     assert "not running yet" in report["splunk.spl2"]["message"]
+
+
+def _checks(e):
+    return {c["check"]: c["message"] for c in (e.get("health") or {}).get("checks", [])}
+
+
+def test_unified_connections_as_splunk_web_lists_them():
+    bundle, by_id, _ = _build()
+    az = by_id["acme:spl2Connection:acme_azure_dev01"]["properties"]
+    assert (az["dataSource"], az["accessLevel"], az["status"]) == ("Azure", "EXTERNAL", "published")
+    assert (az["authMethods"], az["authCategories"], az["regions"]) == (
+        ["ACTIVE_DIRECTORY"],
+        ["AZURE"],
+        ["region-1"],
+    )
+    assert az["azureTenantId"] == "22222222-aaaa-bbbb-cccc-000000000002"
+    assert az["azureClientId"] == "11111111-aaaa-bbbb-cccc-000000000001"
+    assert az["connectionType"] == ["STORAGE"] and "ROUTING_FROM_EP" in az["supportedCapabilities"]
+    assert (az["connectionId"], az["version"]) == ("aaaaaaaaaaaaaaaaaaaaaaaa", 1)
+    s3 = by_id["acme:spl2Connection:acme_s3_prod"]["properties"]
+    assert (s3["dataSource"], s3["authMethods"], s3["regions"]) == (
+        "AWS",
+        ["IAM_ROLE"],
+        ["region-2"],
+    )
+    text = json.dumps(bundle)
+    leaked = [
+        x
+        for x in (
+            "never-store-vault",
+            "never-store-role",
+            "818181818181",
+            "${vault",
+            "user@example.com",
+        )
+        if x in text
+    ]
+    assert leaked == []
+
+
+def test_federated_dataset_linked_by_connection_id_and_checked():
+    _, by_id, edges = _build()
+    ds = (
+        by_id["acme:spl2Dataset:dataset-id-01"]
+        if "acme:spl2Dataset:dataset-id-01" in by_id
+        else next(
+            e
+            for e in by_id.values()
+            if e["type"] == "spl2Dataset" and e["name"] == "acme_azure_dev_sentinel"
+        )
+    )
+    p = ds["properties"]
+    assert p["connection"] == "acme_azure_dev01"
+    assert (ds["id"], "acme:spl2Connection:acme_azure_dev01", "uses") in edges
+    assert (p["dataSource"], p["dataFormat"], p["storage"]) == ("Azure", "JSON", "AZURE_ABS")
+    assert (p["storageAccount"], p["storageAccountType"], p["container"]) == (
+        "acmestoragedev",
+        "DFS",
+        "acme-test-events",
+    )
+    assert (p["state"], p["schemaInference"], p["searchable"]) == ("error", "ERROR", False)
+    assert (p["timeField"], p["timePartitions"], p["routingPrefix"]) == (
+        "_time",
+        "year,month,day",
+        "sentinel",
+    )
+    assert "schema inference error" in _checks(ds)["catalogDatasetUnhealthy"]
+
+
+def test_public_profile_hides_dataset_storage_and_azure_ids():
+    bundle, _, _ = _build()
+    redact_bundle(bundle, load_profile("public"), salt="s")
+    text = json.dumps(bundle)
+    leaked = [
+        x
+        for x in (
+            "acmestoragedev",
+            "acme-test-events",
+            "22222222-aaaa",
+            "11111111-aaaa",
+            "routingPrefix",
+        )
+        if x in text
+    ]
+    assert leaked == []

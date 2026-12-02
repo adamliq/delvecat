@@ -381,9 +381,12 @@ def redact_bundle(
             for k in (
                 "host",
                 "azureTenantId",
+                "azureClientId",
                 "storageAccount",
                 "container",
                 "directory",
+                "prefix",
+                "routingPrefix",
                 "bucket",
                 "database",
                 "warehouse",
@@ -419,7 +422,7 @@ def redact_bundle(
         if e["type"] == "dmCatalogObject" and profile.urls == "drop":
             # Where a Data Management dataset's files are: the customer's bucket or
             # container and its folder.
-            for k in ("bucket", "prefix", "routingPrefix"):
+            for k in ("bucket", "prefix", "routingPrefix", "storageAccount"):
                 if props.pop(k, None):
                     counts["urls"] += 1
         if e["type"] == "soarAsset" and profile.users == "pseudonymize" and props.get("runsAs"):

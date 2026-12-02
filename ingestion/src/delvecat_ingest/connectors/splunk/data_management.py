@@ -167,7 +167,9 @@ def _details(d: dict[str, Any]) -> dict[str, Any]:
         "state": d.get("_status") or None,
         "storage": where.get("type") or None,
         "bucket": where.get("bucket") or where.get("container") or None,
-        "prefix": where.get("bucketKey") or where.get("prefix") or None,
+        "prefix": where.get("bucketKey") or where.get("prefix") or where.get("directory") or None,
+        "storageAccount": where.get("storageAccount") or None,
+        "storageAccountType": where.get("storageAccountType") or None,
         "compression": props.get("compressionType") or None,
         "partitionFields": sorted((partition.get("properties") or {}).keys()) or None,
         "partitionLayout": (props.get("dataPartition") or {}).get("directoryFormat") or None,
@@ -176,6 +178,7 @@ def _details(d: dict[str, Any]) -> dict[str, Any]:
         "timePartitionFormats": parts.get("formats") or None,
         "searchable": search.get("isActive") if isinstance(search.get("isActive"), bool) else None,
         "discovery": status.get("lifecycleDiscovery") or status.get("initialDiscovery") or None,
+        "schemaInference": status.get("schemaInference") or None,
         "lastDiscovered": life.get("lastSuccessfulAt") or None,
         "hasUsableData": status.get("hasUsableData")
         if isinstance(status.get("hasUsableData"), bool)

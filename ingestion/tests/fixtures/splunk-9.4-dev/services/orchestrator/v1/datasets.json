@@ -78,7 +78,81 @@
    "createdBy": "admin",
    "updatedAt": "2026-09-03T10:00:00.000Z",
    "resourceName": "~.apps.acme_web.web_export"
+  },
+  {
+   "_status": "error",
+   "accelerationTableConfig": {
+    "catalog": "acme001",
+    "namespace": "acceleration.AAAA",
+    "table": "dataset-id-01"
+   },
+   "compressionType": "UNCOMPRESSED",
+   "connectionId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+   "crawlerConfig": {
+    "isCrawlingEnabled": true,
+    "isPartitionInferenceNeeded": false,
+    "isSchemaInferenceNeeded": true,
+    "status": {
+     "initialDiscovery": "DONE",
+     "schemaInference": "ERROR"
+    }
+   },
+   "created": "2026-10-27 05:06:19.896339",
+   "createdAt": "2026-10-27T05:06:19.896Z",
+   "dataFormat": "JSON",
+   "dataPartition": {
+    "directoryFormat": "HIVE",
+    "partitionSchema": "<partition schema omitted>"
+   },
+   "dataSchemaLastUpdated": "2026-10-28T07:37:53Z",
+   "dataSchemaSource": "user-defined",
+   "dataSource": "Azure",
+   "datasetConfig": {
+    "container": "acme-test-events",
+    "directory": "acceptance",
+    "storageAccount": "acmestoragedev",
+    "storageAccountType": "DFS",
+    "type": "AZURE_ABS"
+   },
+   "description": "",
+   "id": "dataset-id-01",
+   "kind": "azure_abs",
+   "modified": "2026-10-28 07:37:53.956017",
+   "name": "acme_azure_dev_sentinel",
+   "namespace": "~.federated",
+   "routingConfig": {
+    "fileBatchSize": 4096,
+    "filePrefix": "sentinel",
+    "outputSchema": "PIPELINE_OUTPUT",
+    "timePartition": {
+     "timeField": "",
+     "timeFormat": ""
+    }
+   },
+   "searchConfig": {
+    "isActive": false,
+    "timePartitions": {
+     "fields": "year,month,day",
+     "formats": "%Y,%m,%e",
+     "timezone": "UTC",
+     "types": "integer,integer,integer"
+    },
+    "timefield": {
+     "fieldName": "_time",
+     "timeformat": "",
+     "unixtimefield": ""
+    }
+   },
+   "summary": "",
+   "supportedCapabilities": [
+    "SEARCH",
+    "ROUTING_FROM_EP",
+    "ROUTING_FROM_IP"
+   ],
+   "title": "",
+   "updatedAt": "2026-10-28T07:37:53.956Z",
+   "visibility": "EXTERNAL"
   }
  ],
- "totalCount": 7
+ "totalCount": 8
 }
