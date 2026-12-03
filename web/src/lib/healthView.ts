@@ -21,8 +21,8 @@ export interface Section {
 
 /** Every check belongs to one section; a check not listed goes to "Other". */
 export const SECTIONS: Section[] = [
-  { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "parsing", "indexUnwritten", "eaSourceStale"], empty: "Every index and sourcetype looks healthy." },
-  { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy"], empty: "No blind, skipped, late, failing, missing, gapped or noisy scheduled searches." },
+  { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "indexUnwritten", "indexUnread", "eaSourceStale"], empty: "Every index, sourcetype and input looks healthy." },
+  { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "python2"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "relay", "deploymentAppUnused"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
@@ -394,6 +394,105 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "Its user no longer exists, so no one is responsible for it.",
     fix: "Find what uses it, issue a token for a current user, and delete this one.",
   },
+  // --- data sources: parsing, names, the default index, inputs, queues, gaps, readers
+  parsingSettings: {
+    why: "Without its own line breaking and timestamp rules Splunk works out where every event ends and what time it has, event by event: indexing is slower, and events can be merged, split or given the wrong time.",
+    fix: "Set the parsing settings in props.conf for the sourcetype where it is parsed (indexers or heavy forwarders): SHOULD_LINEMERGE = false with a LINE_BREAKER, TIME_PREFIX, TIME_FORMAT, MAX_TIMESTAMP_LOOKAHEAD and TRUNCATE (and EVENT_BREAKER on universal forwarders). If they are set on the indexers and this catalog was built elsewhere, accept the finding.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/configs/conf-props search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app SHOULD_LINEMERGE LINE_BREAKER TIME_PREFIX TIME_FORMAT MAX_TIMESTAMP_LOOKAHEAD TRUNCATE`,
+  },
+  truncated: {
+    why: "Lines longer than the truncate limit (TRUNCATE, 10,000 bytes by default) are cut when they are indexed: the rest of each event is gone, with the fields at its end.",
+    fix: "Raise TRUNCATE for the sourcetype in props.conf (indexers or heavy forwarders) to fit its longest events; if events run together into one long line, fix LINE_BREAKER instead.",
+    spl: (e) => `index=_internal sourcetype=splunkd component=LineBreakingProcessor "Truncating line" data_sourcetype=${q(e.name)} | stats count by data_host, data_source | sort - count`,
+  },
+  timestampFallback: {
+    why: "Splunk found no timestamp it could read, so the events got the previous event's time or the time they were read: searches of a time range miss them or show them at the wrong time.",
+    fix: "Set TIME_PREFIX, TIME_FORMAT and MAX_TIMESTAMP_LOOKAHEAD (and TZ where the source does not say its time zone) for the sourcetype in props.conf.",
+    spl: (e) => `index=_internal sourcetype=splunkd component=DateParserVerbose data_sourcetype=${q(e.name)} | stats count by data_host, data_source | sort - count`,
+  },
+  eventBreaking: {
+    why: "Line merging hit its limit (MAX_EVENTS lines): lines were joined into events they do not belong to, or a long event was split.",
+    fix: "Turn line merging off (SHOULD_LINEMERGE = false) with a LINE_BREAKER that matches where events start; for events that really are long, raise MAX_EVENTS.",
+    spl: (e) => `index=_internal sourcetype=splunkd component=AggregatorMiningProcessor data_sourcetype=${q(e.name)} | stats count by data_host, data_source | sort - count`,
+  },
+  unconfiguredSourcetype: {
+    why: "The input sets no sourcetype, so Splunk named the data after the file (too_small, or a learned variant -N): no props apply, the name can change, and searches and dashboards cannot rely on it.",
+    fix: "Set sourcetype = on the input (inputs.conf) to a sourcetype with its own props, then search the data by that name.",
+    spl: (e) => `| tstats count where index=* sourcetype=${q(e.name)} by index, host, source | sort - count`,
+  },
+  defaultIndex: {
+    why: "Inputs that set no index send to the default index (main): their data is mixed with everything else there, kept for main's retention and readable by every role that can search main.",
+    fix: "Set index = on each input (inputs.conf, or the HEC token's default index) to the index the data belongs in, with its own access and retention.",
+    spl: (e) => `| tstats count where index=${e.type === "index" ? q(e.name) : "main"} by sourcetype, source, host | sort - count`,
+  },
+  duplicateMonitor: {
+    why: "Two monitor inputs read the same files on the same machines: which one's index, sourcetype and other settings apply is not defined, and the same events can be indexed twice.",
+    fix: "Keep one stanza for the files: remove the other, or narrow them so they do not meet (a more precise path, whitelist or blacklist).",
+    spl: () => `| rest splunk_server=local /servicesNS/-/-/data/inputs/monitor | table title eai:acl.app index sourcetype whitelist blacklist disabled`,
+  },
+  queueBlocked: {
+    why: "A blocked queue stops the data behind it: on a forwarder data waits (and is lost from sources that cannot wait, like network inputs); on an indexer everything sent to it slows down.",
+    fix: "Find the first queue that fills. Output queues (tcpout): the indexers or the network do not keep up. Parsing, aggregation, typing or index queues: slow index-time transforms, heavy parsing or slow disks on that host. Raising a queue's size only buys time.",
+    spl: (e) => `index=_internal source=*metrics.log* group=queue host=${q(e.name)} | eval blocked=if(blocked=="true", 1, 0) | timechart span=1h sum(blocked) as blocked_samples by name`,
+  },
+  dataGaps: {
+    why: "Data that comes in every hour stopped for hours and came back: events from those hours may be missing, and searches over that time came back short.",
+    fix: "Look at the forwarders and hosts that send it at those times: restarts, blocked queues, network outages, or the source itself pausing. If the pause is planned (a maintenance window), accept the finding.",
+    spl: (e) => `| tstats count where index=* sourcetype=${q(e.name)} by _time span=1h | timechart span=1h sum(count) as events`,
+  },
+  indexUnread: {
+    why: "The index takes data every day, but no search, dashboard, detection or data model reads it and no one searched it: its licence and storage buy nothing.",
+    fix: "Ask whoever owns the data whether it is needed. If not, stop the inputs that send it; if it must be kept (compliance), shorten its retention or move it to cheaper storage and accept the finding.",
+    spl: (e) => `index=_audit action=search info=completed search="*${e.name.replace(/"/g, "")}*" | stats count latest(_time) as last by user | eval last=strftime(last, "%F %T")`,
+  },
+  nullQueued: {
+    why: "Every event of the sourcetype is sent to nullQueue at index time: it is still read, sent over the network and parsed, then thrown away.",
+    fix: "Turn off the input (or stop sending it at the forwarder) instead of dropping it at the indexers. If only some events were meant to go, make the transform's REGEX match only those.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/configs/conf-props search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app TRANSFORMS-*`,
+  },
+  // --- scheduled searches: actions, time ranges, duplicates, cost, results
+  alertNoAction: {
+    why: "The alert has nothing to do when it fires (no email, webhook, script or other action) and its firings are not listed in Triggered Alerts: nobody learns it fired.",
+    fix: "Give it an action (email, a ticket, a webhook, a risk or notable event) or turn on alert.track; if only the results matter, make it a report.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app eai:acl.owner actions alert.track alert_type alert_comparator alert_threshold`,
+  },
+  alertActionFailed: {
+    why: "The alert fired, but its action failed: the email, webhook or ticket never went out, so those who should act do not know.",
+    fix: "Read the action's errors in splunkd.log (component sendmodalert) or python.log (sendemail): often a mail server, proxy or certificate setting, an expired account or token, or an endpoint that moved. Test the action again from the alert.",
+    spl: (e) => e.type === "adaptiveResponseAction"
+      ? `index=_internal sourcetype=splunkd component=sendmodalert action=${q(e.name)} | stats count by log_level | sort - count`
+      : `index=_internal sourcetype=splunkd component=sendmodalert search=${searchName(e)} | table _time host log_level action sid`,
+  },
+  windowOverlap: {
+    why: "Each run searches many times the time between runs: every event is searched over and over (costly), and an alert can fire again and again for the same events.",
+    fix: "Make the time range match the schedule (every 15 minutes: earliest=-15m@m latest=@m). If a rolling window is meant (a count over the last day), throttle the alert on the fields that identify a finding, or summarise once and read the summary.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title cron_schedule dispatch.earliest_time dispatch.latest_time alert.suppress alert.suppress.period`,
+  },
+  duplicateScheduled: {
+    why: "Two scheduled searches do the same work on the same schedule: twice the search load, and an alert fires twice.",
+    fix: "Keep one: disable the other after checking with both owners (one may be a copy made for testing, or kept for a different action).",
+    spl: () => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="is_scheduled=1 disabled=0" | stats count values(title) as searches values(eai:acl.app) as apps by search, cron_schedule | where count > 1`,
+  },
+  costlySpl: {
+    why: "The search does far more work than it needs on every run: terms starting with a wildcard cannot use the index, join and append run separate limited searches, transaction holds events in memory, and sorting or deduplicating before stats is wasted.",
+    fix: "Drop the leading wildcard (search for whole terms or an indexed field), use stats instead of join, append or transaction, move a | search right after the base search into the base search, and remove dedup or sort before stats.",
+    spl: (e) => `index=_internal sourcetype=scheduler savedsearch_name=${searchName(e)}${app(e)} | timechart span=1d avg(run_time) as avg_run_time max(run_time) as max_run_time`,
+  },
+  resultsUnread: {
+    why: "Every run writes results to a summary index or lookup (collect, summary indexing, outputlookup) that nothing reads: the search and the storage are spent for nothing.",
+    fix: "Ask the owner whether anyone still uses the results. If not, disable the search, or remove the collect, outputlookup or summary indexing action.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app eai:acl.owner search action.summary_index action.summary_index._name`,
+  },
+  usesDisabledSearch: {
+    why: "A dashboard panel or a search loads a saved search that is disabled: it shows nothing, or old results, without saying so.",
+    fix: "Enable the saved search, point the panel or search at the one that replaced it, or remove the panel.",
+    spl: () => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="disabled=1" | table title eai:acl.app eai:acl.owner updated`,
+  },
+  dispatchTtlLong: {
+    why: "Each run's results are kept for long, and the search runs often: many result sets sit on the search head's disk at once and count against the owner's disk quota, which makes searches wait or be skipped.",
+    fix: "Lower dispatch.ttl (Splunk's default is 2p, two schedule periods). Alert actions can keep the results of runs that fired longer on their own (action.email.ttl and the like).",
+    spl: (e) => `| rest splunk_server=local /services/search/jobs | search label=${searchName(e)} | stats count sum(diskUsage) as bytes`,
+  },
 };
 
 export const remedy = (check: string): Remedy | undefined => REMEDIES[check];
@@ -635,6 +734,14 @@ export const DEFAULT_THRESHOLDS: Record<string, number> = {
   summaryCompleteWarning: 95,
   lookupLargeMB: 25,
   licenseWarningRatio: 0.9,
+  parsingMinEventsPerDay: 1000,
+  queueBlockedWarningRatio: 0.01,
+  queueBlockedCriticalRatio: 0.1,
+  dataGapHours: 3,
+  dataGapRegularRatio: 0.8,
+  windowOverlapFactor: 3,
+  dispatchTtlLongSecs: 86400,
+  dispatchTtlMinRunsPerDay: 24,
 };
 
 const hours = (h: number) => (h % 24 === 0 && h >= 48 ? `${h / 24} days` : h === 1 ? "1 hour" : `${h} hours`);
