@@ -3,13 +3,14 @@ import { DataTable } from "../components/DataTable";
 import { Link } from "react-router-dom";
 import { useCatalog } from "../lib/CatalogContext";
 import {
-  coverage, dataModelCoverage, loadAttack, STATE_LABELS,
+  coverage, dataModelCoverage, isDetection, loadAttack, STATE_LABELS,
   type AttackData, type CellState, type DetectionStatus, type TechniqueCell,
 } from "../lib/coverage";
 import { entityPath } from "../lib/routes";
 import { howToFix } from "../lib/coverageAdvice";
 import { Meter } from "../components/Meter";
-import { useHistoryParams } from "../lib/urlState";
+import { useUrlState } from "../lib/urlState";
+import { oneOf } from "../lib/params";
 import { StatTile, StatTiles } from "../components/StatTile";
 
 /** One row per tactic: how many techniques have a working detection, a broken one, or none,
@@ -43,6 +44,8 @@ function TacticSummary({ columns, onShow }: { columns: { tactic: { id: string; n
   );
 }
 
+const SHOW_VALUES = ["summary", "all", "gaps", "detected"] as const;
+
 const CELL_ICON: Record<CellState, string> = { covered: "✓", weak: "!", none: "" };
 const CELL_LABEL: Record<CellState, string> = {
   covered: "Covered by a detection that can fire",
@@ -65,15 +68,22 @@ export function CoveragePage() {
   const { catalog } = useCatalog();
   const [attack, setAttack] = useState<AttackData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [params, setParams] = useHistoryParams();
+  const [params, setParam] = useUrlState();
   const highlight = params.get("technique")?.toUpperCase().split(".")[0];
   // A technique asked for (a detection's chip links here) is shown in the matrix: the summary has no cells.
-  const show = (params.get("show") as "summary" | "all" | "gaps" | "detected") || (highlight ? "all" : "summary");
+  const show = oneOf(params.get("show"), SHOW_VALUES, highlight ? "all" : "summary");
   const matrix = useRef<HTMLDivElement>(null);
+  const hasDetections = useMemo(() => catalog.entities.some(isDetection), [catalog]);
 
   useEffect(() => {
-    loadAttack().then(setAttack).catch((e: Error) => setError(e.message));
-  }, []);
+    if (!hasDetections) return;
+    let alive = true;
+    loadAttack().then(
+      (a) => { if (alive) { setAttack(a); setError(null); } },
+      (e: Error) => { if (alive) setError(e.message); },
+    );
+    return () => { alive = false; };
+  }, [hasDetections]);
 
   const cov = useMemo(() => (attack ? coverage(catalog, attack) : null), [catalog, attack]);
   const models = useMemo(() => (cov ? dataModelCoverage(catalog, cov.detections) : []), [catalog, cov]);
@@ -82,25 +92,7 @@ export function CoveragePage() {
     if (highlight) matrix.current?.querySelector(".cell-highlight")?.scrollIntoView?.({ block: "center", inline: "center" });
   }, [highlight, cov]);
 
-  if (error) return <div className="stack"><h1>Detection coverage</h1><p className="error">{error}</p></div>;
-  if (!cov || !attack) return <p className="muted">Loading ATT&CK reference data…</p>;
-
-  const ready = cov.detections.filter((d) => d.state === "ready");
-  const blocked = cov.detections.filter((d) => d.state !== "ready");
-  const emptyTactics = cov.columns.filter((c) => !c.cells.some((x) => x.state === "covered"));
-  const setShow = (v: string) => {
-    const next = new URLSearchParams(params);
-    if (v === "summary" && !highlight) next.delete("show");
-    else next.set("show", v);
-    setParams(next);
-  };
-  const visible = (c: TechniqueCell) =>
-    show === "all" || show === "summary" || (show === "gaps" ? c.state !== "covered" : c.state !== "none") || c.id === highlight;
-
-  // Filtered views drop tactics with nothing to show, so the matrix stays readable.
-  const shownColumns = show === "all" ? cov.columns : cov.columns.filter((c) => c.cells.some(visible));
-
-  if (!cov.detections.length) {
+  if (!hasDetections) {
     return (
       <div className="stack">
         <h1>Detection coverage</h1>
@@ -108,6 +100,19 @@ export function CoveragePage() {
       </div>
     );
   }
+  if (error) return <div className="stack"><h1>Detection coverage</h1><p className="error">{error}</p></div>;
+  if (!cov || !attack) return <div className="stack"><h1>Detection coverage</h1><p className="muted" role="status">Loading ATT&CK reference data…</p></div>;
+
+  const ready = cov.detections.filter((d) => d.state === "ready");
+  const blocked = cov.detections.filter((d) => d.state !== "ready");
+  const fixes = new Map(blocked.map((d) => [d, howToFix(catalog, d)]));
+  const emptyTactics = cov.columns.filter((c) => !c.cells.some((x) => x.state === "covered"));
+  const setShow = (v: string) => setParam({ show: v === "summary" && !highlight ? null : v });
+  const visible = (c: TechniqueCell) =>
+    show === "all" || show === "summary" || (show === "gaps" ? c.state !== "covered" : c.state !== "none") || c.id === highlight;
+
+  // Filtered views drop tactics with nothing to show, so the matrix stays readable.
+  const shownColumns = show === "all" ? cov.columns : cov.columns.filter((c) => c.cells.some(visible));
 
   return (
     <div className="stack">
@@ -141,8 +146,8 @@ export function CoveragePage() {
               ) },
               { label: "Techniques", value: (d) => d.techniques.join(", ") },
               { label: "Data models", value: (d) => d.dataModels.join(", ") },
-              { label: "What would fix it", value: (d) => howToFix(catalog, d).join(" "), render: (d) => (
-                <ul className="plain-list small">{howToFix(catalog, d).map((t) => <li key={t}>{t}</li>)}</ul>
+              { label: "What would fix it", value: (d) => fixes.get(d)!.join(" "), render: (d) => (
+                <ul className="plain-list small">{fixes.get(d)!.map((t) => <li key={t}>{t}</li>)}</ul>
               ) },
             ]}
           />
@@ -169,7 +174,7 @@ export function CoveragePage() {
         </ul>
         {show === "summary" && <TacticSummary columns={cov.columns} onShow={setShow} />}
         {show !== "summary" && shownColumns.length === 0 && <p className="muted">Nothing to show for this filter.</p>}
-        <div className="attack-scroll" ref={matrix} hidden={show === "summary" || shownColumns.length === 0}>
+        {show !== "summary" && shownColumns.length > 0 && <div className="attack-scroll" ref={matrix}>
           <div className="attack-matrix" style={{ gridTemplateColumns: `repeat(${shownColumns.length}, minmax(132px, 1fr))` }}>
             {shownColumns.map(({ tactic, cells }) => {
               const covered = cells.filter((c) => c.state === "covered").length;
@@ -193,7 +198,7 @@ export function CoveragePage() {
               );
             })}
           </div>
-        </div>
+        </div>}
         {cov.unknownTechniques.length > 0 && (
           <p className="muted small">Not in this ATT&CK version (renamed or retired): {cov.unknownTechniques.join(", ")}</p>
         )}

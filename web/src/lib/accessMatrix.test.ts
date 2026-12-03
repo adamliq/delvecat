@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Catalog } from "./catalog";
 import { demoBundle } from "./demoCatalog.testutil";
-import { accessMatrix, indexMatches } from "./accessMatrix";
+import { accessMatrix, filterMatrix, indexMatches, type AccessMatrix } from "./accessMatrix";
 
 describe("indexMatches", () => {
   it("reads * as every index not starting with _", () => {
@@ -34,5 +34,24 @@ describe("accessMatrix on the demo catalog", () => {
   it("puts the roles that reach most first", () => {
     const reach = (id: string) => [...(m.cells.get(id)?.values() ?? [])].filter((c) => c !== "denied").length;
     expect(reach(m.roles[0].id)).toBeGreaterThanOrEqual(reach(m.roles[m.roles.length - 1].id));
+  });
+});
+
+describe("filterMatrix", () => {
+  const catalog = new Catalog(demoBundle());
+  const m = accessMatrix(catalog, "acme");
+  // The filter as it was written first (quadratic): the fast one must agree.
+  const naive = (mx: AccessMatrix, q: string, internal: boolean) => {
+    const needle = q.trim().toLowerCase();
+    const roles = mx.roles.filter((r) => !needle || r.name.toLowerCase().includes(needle) || mx.indexes.some((ix) => ix.name.toLowerCase().includes(needle) && mx.cells.get(r.id)?.has(ix.id)));
+    const indexes = mx.indexes.filter((ix) => (internal || !ix.name.startsWith("_")) && (!needle || ix.name.toLowerCase().includes(needle) || roles.some((r) => r.name.toLowerCase().includes(needle) && mx.cells.get(r.id)?.has(ix.id))));
+    const count = (id: string) => [...(mx.cells.get(id)?.entries() ?? [])].filter(([ix, c]) => c !== "denied" && (internal || !ix.includes(":index:_"))).length;
+    return { roles: roles.map((r) => r.id), indexes: indexes.map((ix) => ix.id), counts: roles.map((r) => count(r.id)) };
+  };
+  it.each(["", "soc", "MAIN", "fire", "_", "admin", "zzz"])("matches the plain filter for %j", (q) => {
+    for (const internal of [false, true]) {
+      const f = filterMatrix(m, q, internal);
+      expect({ roles: f.roles.map((r) => r.id), indexes: f.indexes.map((ix) => ix.id), counts: f.roles.map((r) => f.counts.get(r.id)) }).toEqual(naive(m, q, internal));
+    }
   });
 });

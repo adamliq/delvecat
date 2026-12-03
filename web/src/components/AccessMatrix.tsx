@@ -1,10 +1,10 @@
 /** Roles (rows) by indexes (columns): who can search what, and whether a role grants it
  * itself or gets it from a role it imports (lib/accessMatrix.ts). Symbols as well as shades,
  * so the cells read without colour. */
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
-import { accessMatrix, type Cell } from "../lib/accessMatrix";
+import { accessMatrix, filterMatrix, type Cell } from "../lib/accessMatrix";
 import { entityPath } from "../lib/routes";
 
 const MAX = 60;
@@ -13,15 +13,17 @@ const WORDS: Record<Cell, string> = { direct: "grants it itself", inherited: "ge
 
 export function AccessMatrix({ catalog, onPick }: { catalog: Catalog; onPick?: (id: string) => void }) {
   const stacks = useMemo(() => [...new Set(catalog.bundle.entities.filter((e) => e.type === "role").map((e) => e.instance))].sort(), [catalog]);
-  const [stack, setStack] = useState(stacks[0] ?? "");
+  const [picked, setStack] = useState(stacks[0] ?? "");
+  // A stack chosen in another catalog (the scope changed): the first of this one.
+  const stack = stacks.includes(picked) ? picked : stacks[0] ?? "";
   const [internal, setInternal] = useState(false);
   const [q, setQ] = useState("");
   const m = useMemo(() => accessMatrix(catalog, stack || undefined), [catalog, stack]);
-  const needle = q.trim().toLowerCase();
-  const roles = m.roles.filter((r) => !needle || r.name.toLowerCase().includes(needle) || m.indexes.some((ix) => ix.name.toLowerCase().includes(needle) && m.cells.get(r.id)?.has(ix.id)));
-  const indexes = m.indexes.filter((ix) => (internal || !ix.name.startsWith("_")) && (!needle || ix.name.toLowerCase().includes(needle) || roles.some((r) => r.name.toLowerCase().includes(needle) && m.cells.get(r.id)?.has(ix.id))));
+  // The box keeps up with typing; the matrix follows when it can.
+  const needle = useDeferredValue(q.trim().toLowerCase());
+  const { roles, indexes, counts } = useMemo(() => filterMatrix(m, needle, internal), [m, needle, internal]);
   const rs = roles.slice(0, MAX), ixs = indexes.slice(0, MAX);
-  const count = (id: string) => [...(m.cells.get(id)?.entries() ?? [])].filter(([ix, c]) => c !== "denied" && (internal || !ix.includes(":index:_"))).length;
+  const count = (id: string) => counts.get(id) ?? 0;
   const name = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
   return (
     <div className="access-matrix stack">

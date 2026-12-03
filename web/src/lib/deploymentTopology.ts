@@ -8,6 +8,7 @@ import type { Catalog } from "./catalog";
 import type { Entity } from "../generated/catalog";
 import { deploymentNeighbours, tierFacts } from "./tiers";
 import { wholeCatalog } from "./stacks";
+import { prop } from "./labels";
 
 export interface TopoApp {
   app: Entity;
@@ -49,7 +50,6 @@ export interface TopoServer {
   outputs: Entity[];
 }
 
-const prop = <T,>(e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
 
 export const isSilent = (c: Entity) => !!c.health?.checks?.some((x) => x.check === "phoneHome");
 

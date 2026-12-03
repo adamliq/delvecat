@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog } from "./catalog";
-import { coverage, dataModelCoverage, detectionStatus, type AttackData } from "./coverage";
+import { coverage, dataModelCoverage, detectionStatus, loadAttack, resetAttackCache, type AttackData } from "./coverage";
 
 const attack: AttackData = {
   attribution: "test",
@@ -94,5 +94,25 @@ describe("coverage", () => {
     ]);
     expect(models.map((m) => m.model)).toEqual(["Authentication", "Authentication", "Endpoint", "Endpoint"]);
     expect(new Set(models.map((m) => m.name)).size).toBe(models.length); // the page keys rows by name
+  });
+});
+
+describe("loadAttack", () => {
+  afterEach(() => { vi.unstubAllGlobals(); resetAttackCache(); });
+  it("fetches once and shares the result", async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify(attack), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    const [a, b] = await Promise.all([loadAttack(), loadAttack()]);
+    expect(await loadAttack()).toBe(a);
+    expect(b).toBe(a);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("forgets a failed load, so the next visit tries again", async () => {
+    const fetch = vi.fn(async () => new Response("", { status: 503 }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(loadAttack()).rejects.toThrow("HTTP 503");
+    fetch.mockImplementation(async () => new Response(JSON.stringify(attack), { status: 200 }));
+    expect((await loadAttack()).attribution).toBe("test");
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });

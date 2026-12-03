@@ -6,6 +6,7 @@ import { useCatalog } from "../lib/CatalogContext";
 import { EXAMPLES, VIEWS, type QueryResult, type Table } from "../lib/sql";
 import { catalogDb, keepSaved, savedSize, Stopped, type CatalogDb, type LoadProgress } from "../lib/sqlDb";
 import { explainError, formatSql, jsonPaths, type ErrorHelp } from "../lib/sqlEditor";
+import { replaceName } from "../lib/sqlFix";
 import { EXAMPLE_GROUPS, exampleInfo } from "../lib/sqlExamples";
 import { latest } from "../lib/latest";
 import * as store from "../lib/sqlStore";
@@ -32,6 +33,8 @@ export default function SqlPage() {
   const [history, setHistory] = useState(store.history);
   const [savedQueries, setSaved] = useState(store.saved);
   const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(copiedTimer.current), []);
   const shared = useMemo(() => sharedQueries(), []);
   const [sharedList, setSharedList] = useState<SharedQuery[] | null>(null);
   const [canShare, setCanShare] = useState(false);
@@ -145,12 +148,13 @@ export default function SqlPage() {
       setResultNo((n) => n + 1);
       setError(null);
       setHistory(store.remember(text, r.rows.length));
-      // JSON paths the query reads from settings that no object has: likely a typo.
+      // JSON paths the query reads from settings that no object has: likely a typo. One
+      // object having it is enough, so the check stops at the first.
       const missing: string[] = [];
       for (const path of jsonPaths(text)) {
         try {
-          const n = await db.query(`SELECT count(*) FROM entities WHERE json_extract(settings, '${path.replace(/'/g, "''")}') IS NOT NULL`);
-          if (n.rows[0]?.[0] === 0) missing.push(path);
+          const n = await db.query(`SELECT 1 FROM entities WHERE json_extract(settings, '${path.replace(/'/g, "''")}') IS NOT NULL LIMIT 1`);
+          if (!n.rows.length) missing.push(path);
         } catch {
           /* not a valid path: the query's own error says so */
         }
@@ -182,7 +186,8 @@ export default function SqlPage() {
     try {
       await navigator.clipboard.writeText(url.toString());
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => setCopied(false), 2000);
     } catch {
       window.prompt("Copy this link", url.toString());
     }
@@ -195,7 +200,7 @@ export default function SqlPage() {
     const m = /no such (?:column|table|function): ([\w.]+)/i.exec(error?.message ?? "");
     if (!m) return;
     const name = m[1].split(".").pop()!;
-    const fixed = sql.replace(new RegExp(`\\b${name}\\b`), suggestion);
+    const fixed = replaceName(sql, name, suggestion, error?.line, error?.column);
     setSql(fixed);
     run(fixed);
   };
@@ -225,6 +230,8 @@ export default function SqlPage() {
             <button className="btn" onClick={() => setSql(formatSql(sql))}>Format</button>
             <button className="btn" onClick={saveQuery} disabled={!sql.trim()}>Save…</button>
             <button className="btn" onClick={() => void copyLink()}>{copied ? "Link copied" : "Copy link"}</button>
+            {/* Kept in the page, so screen readers announce the change. */}
+            <span className="visually-hidden" role="status">{copied ? "Link copied" : ""}</span>
             <span className="muted small">Ctrl+Enter to run · Tab to complete</span>
           </div>
 
@@ -291,12 +298,13 @@ export default function SqlPage() {
         <aside className="sql-schema" aria-label="Examples, tables, history and saved queries">
           <div className="seg sql-side-tabs" role="tablist" aria-label="Side panel" onKeyDown={onTabKeys}>
             {(["examples", "tables", "history", "saved"] as Side[]).map((s) => (
-              <button key={s} type="button" role="tab" aria-selected={side === s} tabIndex={side === s ? 0 : -1} className={side === s ? "active" : undefined} onClick={() => setSide(s)}>
+              <button key={s} id={`sql-side-tab-${s}`} type="button" role="tab" aria-selected={side === s} aria-controls="sql-side-panel" tabIndex={side === s ? 0 : -1} className={side === s ? "active" : undefined} onClick={() => setSide(s)}>
                 {s === "examples" ? "Examples" : s === "tables" ? "Tables" : s === "history" ? "History" : `Saved${savedQueries.length ? ` (${savedQueries.length})` : ""}`}
               </button>
             ))}
           </div>
 
+          <div id="sql-side-panel" role="tabpanel" aria-labelledby={`sql-side-tab-${side}`}>
           {side === "examples" && (
             <div className="sql-examples-list">
               <input type="search" placeholder="Search examples" aria-label="Search examples" value={exampleFilter} onChange={(e) => setExampleFilter(e.target.value)} />
@@ -406,6 +414,7 @@ export default function SqlPage() {
               )}
             </div>
           )}
+          </div>
         </aside>
       </div>
     </div>

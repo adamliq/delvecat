@@ -9,7 +9,7 @@ import type { Catalog } from "./catalog";
 import { dailySeries, type DailySeries } from "./health";
 import { SankeyBuilder, type Sankey } from "./sankey";
 
-const prop = <T,>(e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
+import { prop } from "./labels";
 const observed = (e: Entity) => (prop<Record<string, unknown>>(e, "observed") ?? {}) as Record<string, unknown>;
 
 export type CollectKind = "files" | "windows" | "hec" | "network" | "scripts" | "addons" | "dbconnect" | "stream" | "summary" | "unknown";
@@ -111,6 +111,19 @@ export interface DataFlowModel {
   hosts: number;
   outputs: Entity[];
   routing: Routing[];
+}
+
+/**
+ * The indexes the overview counts, as the index list shows them by default: internal ones
+ * (_internal, _audit…) left out, so "3 indexes read but empty" matches the list it opens.
+ */
+export function overviewIndexes(model: DataFlowModel): { own: FlowIndex[]; unread: FlowIndex[]; empty: FlowIndex[] } {
+  const own = model.indexes.filter((i) => !i.internal);
+  return {
+    own,
+    unread: own.filter((i) => i.problems.includes("unread")),
+    empty: own.filter((i) => i.problems.includes("empty")),
+  };
 }
 
 /** Average of the last seven days of a daily series. */

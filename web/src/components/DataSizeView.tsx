@@ -75,7 +75,8 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
   const kids = partsOf(here);
   const tiles = useMemo(() => squarify(kids, 0, 0, W, H), [kids, W, H]);
   const sel = (selected && findNode(root, selected)?.at(-1)) || here;
-  const about = MEASURES.find((m) => m.id === measure)!;
+  // An unknown measure reads as the first (disk), not a crash.
+  const about = MEASURES.find((m) => m.id === measure) ?? MEASURES[0];
   const anyEstimate = kids.some((k) => k.kind === "sourcetype");
   const scope = (here.kind === "root" ? whole : findNode(whole, here.id)?.at(-1)) ?? here;
   const sum = useMemo(() => summarize(scope), [scope]);

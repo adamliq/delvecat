@@ -7,8 +7,8 @@ import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import type { TopoServer } from "./deploymentTopology";
 import { SankeyBuilder, type Sankey } from "./sankey";
+import { prop } from "./labels";
 
-const prop = <T,>(e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
 
 /** A server's name as the views show it: a cluster by its nodes. */
 export const serverLabel = (s: TopoServer) => (s.nodes.length > 1 ? `Cluster of ${s.nodes.map((n) => n.name).join(", ")}` : s.name);

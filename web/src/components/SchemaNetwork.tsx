@@ -77,7 +77,9 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
       const byName = new Map<string, { st: Entity; field: Entity }[]>();
       for (const s of sourcetypes) for (const f of fieldsOf.get(s.id)!) {
         const n = fieldName(f);
-        byName.set(n, [...(byName.get(n) ?? []), { st: s, field: f }]);
+        const list = byName.get(n);
+        if (list) list.push({ st: s, field: f });
+        else byName.set(n, [{ st: s, field: f }]);
       }
       const shared = [...byName].filter(([, members]) => members.length >= minShared)
         .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
@@ -98,7 +100,11 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
       // Keep a link when it is among the strongest few of either end, so the graph stays readable.
       const best = new Map<string, number>();
       const byNode = new Map<string, number[]>();
-      for (const e of candidates) for (const id of [e.source as string, e.target as string]) byNode.set(id, [...(byNode.get(id) ?? []), e.weight]);
+      for (const e of candidates) for (const id of [e.source as string, e.target as string]) {
+        const ws = byNode.get(id);
+        if (ws) ws.push(e.weight);
+        else byNode.set(id, [e.weight]);
+      }
       for (const [id, ws] of byNode) best.set(id, ws.sort((a, b) => b - a)[Math.min(LINKS_PER_NODE, ws.length) - 1]);
       for (const e of candidates) if (e.weight >= best.get(e.source as string)! || e.weight >= best.get(e.target as string)!) edges.push(e);
     }

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useDeferredValue, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import { Meter } from "../components/Meter";
@@ -14,17 +14,24 @@ import { entityPath } from "../lib/routes";
 import { cimCoverage, schemaFields, schemaSourcetypes } from "../lib/schema";
 import { columnsSource, lookupColumns, schemaLookups } from "../lib/lookups";
 import { typeLabel } from "../lib/labels";
-import { StatusLabel } from "./HealthPage";
+import { StatusLabel } from "../components/StatusLabel";
+import { SearchBox } from "../components/SearchBox";
+import { numParam } from "../lib/params";
 import { useHistoryParams } from "../lib/urlState";
+
+/** The keys "Clear filters" removes; the graph settings (mode, shared) stay. */
+const FILTER_KEYS = ["q", "dm", "owner", "cim"];
 
 export function SchemasPage() {
   const { catalog } = useCatalog();
   const [params, setParams] = useHistoryParams();
-  const q = (params.get("q") ?? "").trim().toLowerCase();
-  const models = params.getAll("dm");
+  // Filtering every sourcetype's fields takes a moment: the box stays responsive meanwhile.
+  const q = useDeferredValue((params.get("q") ?? "").trim().toLowerCase());
+  const modelsKey = params.getAll("dm").join("\u0000");
+  const models = useMemo(() => (modelsKey ? modelsKey.split("\u0000") : []), [modelsKey]);
   const owner = params.get("owner") ?? "";
-  const minCim = Number(params.get("cim") ?? 0);
-  const minShared = Number(params.get("shared") ?? 3);
+  const minCim = numParam(params, "cim", 0, 0, 100);
+  const minShared = numParam(params, "shared", 3, 2, 8);
   // The box shows the address, so back and forward update it too.
   const qInput = params.get("q") ?? "";
   const set = (k: string, v: string | string[] | null) => {
@@ -45,12 +52,14 @@ export function SchemasPage() {
   }), [catalog]);
   const allModels = [...new Set(all.flatMap((r) => r.cim.models.map((m) => m.name)))].sort();
   const allOwners = [...new Set(all.flatMap((r) => r.owners))].sort();
-  const matches = (r: (typeof all)[number]) =>
+  // Kept between renders, so the network below is only rebuilt (and laid out again) when the filters change.
+  const rows = useMemo(() => all.filter((r) =>
     (!models.length || r.cim.models.some((m) => models.includes(m.name))) &&
     (!owner || r.owners.includes(owner)) &&
     (r.cim.pct ?? 0) >= minCim &&
-    (!q || r.st.name.toLowerCase().includes(q) || r.fields.some((f) => fieldName(f).toLowerCase().includes(q)) || [...r.terms].some((t) => t.includes(q)));
-  const rows = all.filter(matches);
+    (!q || r.st.name.toLowerCase().includes(q) || r.fields.some((f) => fieldName(f).toLowerCase().includes(q)) || [...r.terms].some((t) => t.includes(q)))),
+  [all, q, models, owner, minCim]);
+  const rowSourcetypes = useMemo(() => rows.map((r) => r.st), [rows]);
   const defaultMode: NetworkMode = rows.length > NETWORK_DEFAULT_MAX ? "matrix" : "fields";
   const mode = (params.get("mode") as NetworkMode) || defaultMode;
   const lookups = useMemo(() => schemaLookups(catalog).map((e) => {
@@ -78,9 +87,9 @@ export function SchemasPage() {
       </div>
 
       <div className="insights-filters schema-filters">
-        <form role="search" onSubmit={(e) => { e.preventDefault(); set("q", qInput); }}>
-          <input type="search" value={qInput} placeholder="Sourcetype, lookup, field or glossary term" aria-label="Search sourcetypes, lookups, fields and glossary terms"
-            onChange={(e) => set("q", e.target.value)} />
+        <form role="search" onSubmit={(e) => e.preventDefault()}>
+          <SearchBox value={qInput} placeholder="Sourcetype, lookup, field or glossary term" aria-label="Search sourcetypes, lookups, fields and glossary terms"
+            onChange={(v) => set("q", v)} />
         </form>
         {allModels.length > 0 && (
           <div className="view-switch" role="group" aria-label="Data model">
@@ -102,7 +111,7 @@ export function SchemasPage() {
           <input type="range" min={0} max={100} step={10} value={minCim} onChange={(e) => set("cim", e.target.value === "0" ? null : e.target.value)} />
           <output>{minCim}%</output>
         </label>
-        {(q || models.length || owner || minCim) ? <button type="button" className="link-btn" onClick={() => setParams(new URLSearchParams())}>Clear filters</button> : null}
+        {(q || models.length || owner || minCim) ? <button type="button" className="link-btn" onClick={() => setParams((p) => { for (const k of FILTER_KEYS) p.delete(k); return p; })}>Clear filters</button> : null}
       </div>
 
       <section>
@@ -173,7 +182,7 @@ export function SchemasPage() {
             </label>
           </div>
         </div>
-        <SchemaNetwork catalog={catalog} sourcetypes={rows.map((r) => r.st)} mode={mode} minShared={minShared} />
+        <SchemaNetwork catalog={catalog} sourcetypes={rowSourcetypes} mode={mode} minShared={minShared} />
       </section>
     </div>
   );

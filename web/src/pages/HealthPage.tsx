@@ -22,19 +22,16 @@ import { wholeCatalog } from "../lib/stacks";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { FilterBar } from "../components/FilterBar";
 import { scrollBehavior } from "../lib/motion";
+import { StatusLabel } from "../components/StatusLabel";
 
-const ICON = { critical: "✕", warning: "!", ok: "✓" } as const;
+// Other pages still import it from here.
+export { StatusLabel };
 
 /** "as of 2026-11-06T05:43:46Z" → "Measured as of 06/11/2026, 05:43." in the reader's locale. */
 function asOf(message?: string): string {
   const iso = message?.replace(/^as of /, "");
   const d = iso ? new Date(iso) : null;
   return d && !Number.isNaN(d.getTime()) ? `Measured as of ${d.toLocaleString()}.` : "";
-}
-
-export function StatusLabel({ status }: { status: "ok" | "warning" | "critical" }) {
-  const cls = status === "ok" ? "status-good" : status === "warning" ? "status-warning" : "status-critical";
-  return <span className={`status-label ${cls}`}>{ICON[status]} {status === "ok" ? "OK" : status === "warning" ? "Warning" : "Critical"}</span>;
 }
 
 function ObjectCell({ e }: { e: Entity }) {

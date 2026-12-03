@@ -173,8 +173,21 @@ export function dataModelCoverage(catalog: Catalog, detections: DetectionStatus[
   return [...rows.values()].sort((a, b) => (a.model < b.model ? -1 : a.model > b.model ? 1 : 0) || a.name.localeCompare(b.name));
 }
 
-export async function loadAttack(): Promise<AttackData> {
-  const resp = await fetch(`${staticBase()}reference/attack-enterprise.json`);
-  if (!resp.ok) throw new Error(`Could not load ATT&CK reference data (HTTP ${resp.status}).`);
-  return resp.json();
+let attackPromise: Promise<AttackData> | undefined;
+
+/** The ATT&CK reference data, fetched and parsed once per page load (it is large); a failed
+ * load is forgotten, so the next visit tries again. */
+export function loadAttack(): Promise<AttackData> {
+  if (!attackPromise) {
+    attackPromise = (async () => {
+      const resp = await fetch(`${staticBase()}reference/attack-enterprise.json`);
+      if (!resp.ok) throw new Error(`Could not load ATT&CK reference data (HTTP ${resp.status}).`);
+      return (await resp.json()) as AttackData;
+    })();
+    attackPromise.catch(() => { attackPromise = undefined; });
+  }
+  return attackPromise;
 }
+
+/** For tests. */
+export function resetAttackCache() { attackPromise = undefined; }

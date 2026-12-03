@@ -3,8 +3,8 @@
 import { Link } from "react-router-dom";
 import { describeRoute, KIND_LABEL, type Forwarding, type FwdNode } from "../lib/forwarding";
 import { entityPath } from "../lib/routes";
+import { plural } from "../lib/labels";
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const kb = (n?: number) => (n ? (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} GB` : n > 1024 ? `${(n / 1024).toFixed(1)} MB` : `${n} KB`) : "");
 

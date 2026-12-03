@@ -8,42 +8,32 @@ import { useCatalog } from "../lib/CatalogContext";
 import type { Catalog } from "../lib/catalog";
 import { failedApps, isSilent, topology, type TopoApp, type TopoServer } from "../lib/deploymentTopology";
 import { entityPath, searchPath } from "../lib/routes";
-import { typeLabel } from "../lib/labels";
+import { plural, prop, typeLabel } from "../lib/labels";
 import { AppMatrix, FlowView, HostPath, TierDiagram, TopoTree } from "../components/DeploymentViews";
-import { useHistoryParams } from "../lib/urlState";
+import { useUrlState } from "../lib/urlState";
+import { oneOf } from "../lib/params";
 
 /** The views below the tier diagram. */
-const VIEWS: [string, string][] = [
+const VIEWS = [
   ["matrix", "Apps by server"],
   ["bands", "Server classes"],
   ["flow", "Flows"],
   ["tree", "Tree"],
   ["host", "Host"],
   ["graph", "Graph"],
-];
-
-const prop = <T,>(e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
-const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+] as const;
+const VIEW_IDS = VIEWS.map(([id]) => id);
 
 /** Deployment servers, their tiers, server classes, apps, clients and where data goes. */
 export function DeploymentPage() {
   const { catalog } = useCatalog();
-  const [params, setParams] = useHistoryParams();
+  const [params, setParam] = useUrlState();
   const servers = useMemo(() => topology(catalog), [catalog]);
   const graphModel = useMemo(() => deploymentModel(catalog), [catalog]);
-  const view = params.get("view") ?? "matrix";
+  // An unknown view (an old or mistyped link) shows the default one.
+  const view = oneOf(params.get("view"), VIEW_IDS, "matrix");
   const selected = params.get("sel") ? catalog.byId.get(params.get("sel")!) : undefined;
-  const setParam = (changes: Record<string, string | undefined>) => {
-    const next = new URLSearchParams(params);
-    for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k);
-    setParams(next);
-  };
-  const select = (id: string | null) => {
-    const next = new URLSearchParams(params);
-    if (id) next.set("sel", id);
-    else next.delete("sel");
-    setParams(next);
-  };
+  const select = (id: string | null) => setParam({ sel: id });
   if (!servers.length) {
     return (
       <div className="deployment-page">
@@ -69,25 +59,26 @@ export function DeploymentPage() {
         {all((s) => s.failedInstalls) > 0 && <span className="chip chip-warn">{plural(all((s) => s.failedInstalls), "failed install")}</span>}
         {all((s) => s.unserved.length) > 0 && <span className="chip">{plural(all((s) => s.unserved.length), "app")} no class deploys</span>}
       </div>
-      <TierDiagram servers={servers} open={(s) => { const next = new URLSearchParams(params); next.set("view", "bands"); next.set("open", s.id); setParams(next); }} />
+      <TierDiagram servers={servers} open={(s) => setParam({ view: "bands", open: s.id })} />
       <div className="tabs topo-tabs" role="tablist" aria-label="Views" onKeyDown={onTabKeys}>
         {VIEWS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={view === id} tabIndex={view === id ? 0 : -1} className={view === id ? "tab active" : "tab"}
-            onClick={() => { const next = new URLSearchParams(params); next.set("view", id); setParams(next); }}>{label}</button>
+          <button key={id} id={`deployment-tab-${id}`} type="button" role="tab" aria-selected={view === id} aria-controls="deployment-panel" tabIndex={view === id ? 0 : -1} className={view === id ? "tab active" : "tab"}
+            onClick={() => setParam({ view: id })}>{label}</button>
         ))}
       </div>
+      <div id="deployment-panel" role="tabpanel" aria-labelledby={`deployment-tab-${view}`}>
       {view === "matrix" && <AppMatrix servers={servers} />}
       {view === "flow" && <FlowView servers={servers} />}
       {view === "tree" && <TopoTree servers={servers} />}
       {view === "graph" && <BloomGraph model={graphModel} catalog={catalog} start={params.get("start") ?? undefined}
-        setStart={(id) => { const next = new URLSearchParams(params); if (id) next.set("start", id); else next.delete("start"); setParams(next); }} />}
+        setStart={(id) => setParam({ start: id })} />}
       {view === "host" && <HostPath catalog={catalog} servers={servers} hostId={params.get("host") ?? undefined} setHostId={(id) => setParam({ host: id })} />}
       {view === "bands" && <div className={selected ? "topo-layout with-panel" : "topo-layout"}>
         <div className="topo-servers">
           {servers.map((s) => (
             <ServerBand key={s.id} s={s} selected={selected?.id} select={select}
               open={servers.length === 1 || params.get("open") === s.id || (!!selected && s.nodes.some((n) => n.id === selected.instance))}
-              toggle={(on) => { const next = new URLSearchParams(params); if (on) next.set("open", s.id); else if (next.get("open") === s.id) next.delete("open"); setParams(next); }} />
+              toggle={(on) => { if (on) setParam({ open: s.id }); else if (params.get("open") === s.id) setParam({ open: null }); }} />
           ))}
         </div>
         {selected && (
@@ -96,6 +87,7 @@ export function DeploymentPage() {
             showPath={(id) => setParam({ view: "host", host: id, sel: undefined })} />
         )}
       </div>}
+      </div>
     </div>
   );
 }
@@ -151,7 +143,7 @@ function ServerBand({ s, selected, select, open, toggle }: { s: TopoServer; sele
                       {h.displayName ?? prop<string>(h, "hostname") ?? h.name}{prop<string>(h, "deploymentServerInstance") ? " (deployment server)" : ""}{isSilent(h) ? " ⚠" : ""}{failedApps(h).length ? " ✖" : ""}
                     </button>
                   ))}
-                  {c.clients.length > 4 && <Link className="small" to={searchPath({ instance: c.cls.instance, type: "deploymentClient" })}>and {c.clients.length - 4} more</Link>}
+                  {c.clients.length > 4 && <Link className="small" to={entityPath(c.cls.id)}>and {c.clients.length - 4} more</Link>}
                 </div>
               </div>
               <div className="topo-stack">

@@ -5,16 +5,14 @@
  */
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { failedApps, isSilent, type TopoServer } from "../lib/deploymentTopology";
 import { entityPath } from "../lib/routes";
 import { SankeyChart } from "./SankeyChart";
 import { ResponsiveDiagram } from "./ResponsiveDiagram";
 import { appMatrix, buildFlow, cellState, hostPath, serverLabel, type CellState } from "../lib/deploymentViews";
-
-const prop = <T,>(e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
-const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+import { plural, prop } from "../lib/labels";
+import { EntityPicker } from "./EntityPicker";
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 // --- 1. Tier diagram ---------------------------------------------------------------------
@@ -207,17 +205,14 @@ export function TopoTree({ servers }: { servers: TopoServer[] }) {
 export function HostPath({ catalog, servers, hostId, setHostId }: { catalog: Catalog; servers: TopoServer[]; hostId?: string; setHostId: (id: string | undefined) => void }) {
   const chosen = hostId ? catalog.byId.get(hostId) : undefined;
   const host = chosen?.type === "deploymentClient" ? chosen : undefined;
-  const [q, setQ] = useState(host ? host.displayName ?? host.name : "");
   const clients = useMemo(() => servers.flatMap((s) => s.clients), [servers]);
-  const matches = q.length >= 2 && !host ? clients.filter((c) => (c.displayName ?? c.name).toLowerCase().includes(q.toLowerCase())).slice(0, 12) : [];
   const path = host ? hostPath(catalog, servers, host) : undefined;
   const failed = host ? failedApps(host) : [];
   return (
     <div>
       <div className="topo-toolbar">
-        <input type="search" placeholder={`Find a host (${clients.length.toLocaleString()})`} value={q} onChange={(e) => { setQ(e.target.value); if (host) setHostId(undefined); }} aria-label="Find a host" />
-        {matches.length > 0 && <span className="chips">{matches.map((c) => <button key={c.id} type="button" className="chip" onClick={() => { setHostId(c.id); setQ(c.displayName ?? c.name); }}>{c.displayName ?? c.name}</button>)}</span>}
-        {q.length >= 2 && !host && !matches.length && <span className="muted small">No host matches.</span>}
+        <EntityPicker pool={clients} chosen={host} onChoose={setHostId} label="Find a host"
+          placeholder={`Find a host (${clients.length.toLocaleString()})`} noMatch="No host matches." />
       </div>
       {path && host && (
         <div className="topo-hostpath">

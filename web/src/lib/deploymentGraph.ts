@@ -13,6 +13,7 @@ import type { GraphModel, Neighbour } from "./graphModel";
 import { searchPath } from "./routes";
 import { wholeCatalog } from "./stacks";
 import { deploymentNeighbours, tierFacts } from "./tiers";
+import { prop } from "./labels";
 
 export const SERVER = "deploymentServer";
 export const serverId = (instance: string) => `${SERVER}:${instance}`;
@@ -21,7 +22,6 @@ const STAGE: Record<string, string> = {
   input: "content", outputGroup: "content",
 };
 export const isServer = (e: Entity) => (e.type as string) === SERVER;
-const prop = <T,>(e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
 
 /** The deployment servers: instances with server classes or deployment apps. */
 export function serverInstances(catalog: Catalog): string[] {

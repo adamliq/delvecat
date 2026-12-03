@@ -87,3 +87,42 @@ export function accessMatrix(catalog: Catalog, instance?: string): AccessMatrix 
     via,
   };
 }
+
+export interface FilteredMatrix {
+  roles: Entity[];
+  indexes: Entity[];
+  /** role id → how many indexes it can search (internal ones only when shown). */
+  counts: Map<string, number>;
+}
+
+/**
+ * The roles and indexes shown for a search: a role whose name contains it, or that can
+ * search an index whose name does; an index whose name contains it, or that a role whose name
+ * does can search. Internal indexes (_…) only when asked. Linear in the cells, so typing in a
+ * catalog of hundreds of roles and indexes stays quick.
+ */
+export function filterMatrix(m: AccessMatrix, q: string, internal: boolean): FilteredMatrix {
+  const needle = q.trim().toLowerCase();
+  const isInternal = (id: string) => id.includes(":index:_");
+  const counts = new Map<string, number>();
+  for (const r of m.roles) {
+    let n = 0;
+    for (const [ix, c] of m.cells.get(r.id) ?? []) if (c !== "denied" && (internal || !isInternal(ix))) n++;
+    counts.set(r.id, n);
+  }
+  if (!needle) {
+    return { roles: m.roles, indexes: internal ? m.indexes : m.indexes.filter((ix) => !ix.name.startsWith("_")), counts };
+  }
+  const indexHit = new Set(m.indexes.filter((ix) => ix.name.toLowerCase().includes(needle)).map((ix) => ix.id));
+  const roleHit = new Set(m.roles.filter((r) => r.name.toLowerCase().includes(needle)).map((r) => r.id));
+  const roles = m.roles.filter((r) => {
+    if (roleHit.has(r.id)) return true;
+    for (const ix of m.cells.get(r.id)?.keys() ?? []) if (indexHit.has(ix)) return true;
+    return false;
+  });
+  // Indexes a matching role can search (any cell, as the matrix shows denied ones too).
+  const reached = new Set<string>();
+  for (const id of roleHit) for (const ix of m.cells.get(id)?.keys() ?? []) reached.add(ix);
+  const indexes = m.indexes.filter((ix) => (internal || !ix.name.startsWith("_")) && (indexHit.has(ix.id) || reached.has(ix.id)));
+  return { roles, indexes, counts };
+}

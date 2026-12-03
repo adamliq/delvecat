@@ -12,6 +12,7 @@ import type { GraphLink, GraphModel, Neighbour, StageDef } from "./graphModel";
 import { AREAS, areaOfType } from "./marks";
 import { deploymentLinks, isServer, SERVER, server, serverInstances } from "./deploymentGraph";
 import { searchPath } from "./routes";
+import { prop } from "./labels";
 
 /** Areas, in the order they are laid out (lib/marks.ts: each with its shape and colour). */
 const XS: Record<string, number> = { access: 0.06, inputs: 0.2, data: 0.36, knowledge: 0.5, use: 0.64, security: 0.8, other: 0.94 };
@@ -70,7 +71,6 @@ function neighbours(catalog: Catalog, id: string): Neighbour[] {
  * them: two links to one object count once). */
 const degree = (catalog: Catalog, e: Entity) => (isServer(e) ? deploymentLinks(catalog, e.id).length : neighbours(catalog, e.id).length);
 
-const prop = (e: Entity, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k];
 
 /** A name the build could not tell apart: several machines of the stack have it. */
 function ambiguity(e: Entity): string | undefined {

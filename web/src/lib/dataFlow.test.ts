@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog } from "./catalog";
-import { collectKind, dataFlow, flowSankey, trace } from "./dataFlow";
+import { collectKind, dataFlow, flowSankey, overviewIndexes, trace, type DataFlowModel, type FlowIndex } from "./dataFlow";
 
 const ent = (id: string, properties: Record<string, unknown> = {}): Entity => {
   const [instance, type, name] = id.split(":");
@@ -73,5 +73,27 @@ describe("data flow", () => {
     const t = trace(catalog, model, catalog.byId.get("s:index:os")!);
     expect(t.upstream.map((g) => g.label).sort()).toEqual(["Files (monitor)", "Hosts", "Sourcetypes"]);
     expect(t.downstream.map((g) => g.label).sort()).toEqual(["Dashboards", "Saved searches and reports"]);
+  });
+});
+
+describe("overview counts", () => {
+  it("leave internal indexes out, as the index list does by default", () => {
+    const fi = (name: string, internal: boolean, problems: FlowIndex["problems"]) =>
+      ({ index: ent(`s:index:${name}`), internal, problems }) as unknown as FlowIndex;
+    const m = { indexes: [
+      fi("_internal", true, ["empty"]),
+      fi("_audit", true, []),
+      fi("web", false, ["empty"]),
+      fi("os", false, ["unread"]),
+      fi("main", false, []),
+    ] } as unknown as DataFlowModel;
+    const o = overviewIndexes(m);
+    expect(o.own.map((i) => i.index.name)).toEqual(["web", "os", "main"]);
+    expect(o.empty.map((i) => i.index.name)).toEqual(["web"]);
+    expect(o.unread.map((i) => i.index.name)).toEqual(["os"]);
+  });
+  it("of the test bundle", () => {
+    const o = overviewIndexes(model);
+    expect([o.own.length, o.unread.length, o.empty.length]).toEqual([3, 1, 1]);
   });
 });

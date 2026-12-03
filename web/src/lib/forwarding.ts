@@ -9,8 +9,8 @@
  */
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
+import { prop } from "./labels";
 
-const prop = <T,>(e: { properties?: unknown }, k: string) => (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;
 
 export type NodeKind = "universal" | "light" | "heavy" | "instance" | "indexer" | "cloud" | "receiver";
 
