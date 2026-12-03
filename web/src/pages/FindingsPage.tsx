@@ -5,7 +5,7 @@ import { useCatalog } from "../lib/CatalogContext";
 import { AckControl, NewBadge, RemedyBox, webUrlOf } from "../components/HealthParts";
 import { ackStore, type Ack, type AckState } from "../lib/acks";
 import { checkTitle, filterFindings, findings } from "../lib/findings";
-import { hasPrevious, items as healthItems, type Item } from "../lib/healthView";
+import { hasPrevious, items as healthItems, withAcks, type Item } from "../lib/healthView";
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { typeGroup, typeLabel } from "../lib/labels";
 import { StatusLabel } from "./HealthPage";
@@ -45,9 +45,16 @@ export function FindingsPage() {
   const showHandled = params.get("acked") === "1";
   // Same order as findings(): most severe first, then by finding and object.
   const order = useMemo(() => new Map(findings(catalog.entities).map((x, i) => [`${x.entity.id}|${x.check}`, i])), [catalog]);
+  // Ranked once per finding, then sorted on the rank (a key built per comparison took seconds
+  // with 160,000 findings); acknowledging one then only re-marks findings.
+  const raw = useMemo(() => {
+    const list = healthItems(catalog.entities, catalog.bundle, new Map());
+    const rank = list.map((x) => order.get(`${x.entity.id}|${x.check}`) ?? 0);
+    return list.map((x, i) => [rank[i], x] as const).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
+  }, [catalog, order]);
   const everything = useMemo(
-    () => healthItems(catalog.entities, catalog.bundle, ackMap).sort((a, b) => (order.get(`${a.entity.id}|${a.check}`) ?? 0) - (order.get(`${b.entity.id}|${b.check}`) ?? 0)),
-    [catalog, ackMap, order],
+    () => withAcks(raw, ackMap),
+    [raw, ackMap],
   );
   const all = useMemo(() => everything.filter((x) => showHandled || !x.handled || kept.has(`${x.entity.id}|${x.check}`)), [everything, showHandled, kept]);
   const handled = everything.filter((x) => x.handled).length;

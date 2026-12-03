@@ -43,7 +43,8 @@ export function toCsv(rows: (string | number | undefined)[][]): string {
 
 export function downloadText(filename: string, text: string, type = "text/csv") {
   // A byte-order mark makes Excel read the CSV as UTF-8.
-  const url = URL.createObjectURL(new Blob([type === "text/csv" ? `\ufeff${text}` : text], { type }));
+  // As separate parts: joining them would copy the whole text, tens of MB for a large catalog.
+  const url = URL.createObjectURL(new Blob(type === "text/csv" ? ["\ufeff", text] : [text], { type }));
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
