@@ -834,68 +834,6 @@ const sections = {
     check('publisher removes the shared query', del.status < 300, `HTTP ${del.status}`);
   },
 
-  async enrichment() {
-    // Vendor, product, system ID and owner entered by hand, in the app's own KV store:
-    // publishers enter them, everyone in the app reads them, nobody else.
-    const E = '/servicesNS/nobody/delvecat/storage/collections/data/delvecat_enrichment';
-    const rows = async (user = 'admin') => (await rest('GET', E, user)).json || [];
-    const p = await session('publisher');
-    await p.page.goto(app('#/systems'));
-    await p.page.waitForSelector('main h1:has-text("Systems and vendors")', { timeout: 60000 });
-    await p.page.waitForSelector('button:has-text("Add an entry")', { timeout: 20000 });
-    const fill = async (pattern, values) => {
-      await p.page.click('button:has-text("Add an entry")');
-      const f = p.page.locator('form.enrich-form');
-      await f.locator('select').nth(0).selectOption('sourcetype');
-      await f.getByLabel('Name, or a pattern').fill(pattern);
-      for (const [label, v] of Object.entries(values)) await f.getByLabel(label, { exact: true }).fill(v);
-      await f.locator('button[type=submit]').click();
-    };
-    await fill('splunkd', { Owner: 'e2e@example.com' });
-    await p.page.waitForSelector('.enrich-problems', { timeout: 10000 });
-    const before = await rest('GET', E);
-    check('an email address is refused before saving', /email/.test(await p.page.locator('.enrich-problems').innerText()) && before.status === 200 && Array.isArray(before.json) && !before.json.length, `HTTP ${before.status}`);
-    await p.page.click('form.enrich-form button:has-text("Cancel")');
-    await fill('splunkd', { Vendor: 'Splunk', Product: 'Splunk Enterprise', 'System ID': 'SYS-E2E', Owner: 'Platform team' });
-    await p.page.waitForFunction(() => !document.querySelector('form.enrich-form'), null, { timeout: 15000 });
-    const saved = (await rows()).find((r) => r.type === 'sourcetype' && r.pattern === 'splunkd');
-    check('publisher enters values: saved in the app\'s KV collection', saved?.vendor === 'Splunk' && saved?.by === 'publisher', JSON.stringify(saved || {}).slice(0, 160));
-    check('publisher pages without script errors', p.errors.length === 0, p.errors.join('; '));
-
-    const v = await session('viewer');
-    const st = (await rest('GET', '/services/delvecat/catalog?type=sourcetype&limit=1000', 'viewer')).json?.results?.find((x) => x.name === 'splunkd');
-    if (st) {
-      await v.page.goto(app(`#/entity/${encodeURIComponent(st.id)}`));
-      await v.page.waitForSelector('#enrich-h', { timeout: 60000 });
-      let shown = '';
-      try { await v.page.waitForFunction(() => /SYS-E2E/.test(document.querySelector('section.enrich-panel')?.textContent ?? ''), null, { timeout: 15000 }); } catch {}
-      shown = (await v.page.locator('section.enrich-panel').innerText()).replace(/\s+/g, ' ');
-      check('viewer sees the values on the sourcetype page', /Splunk Enterprise/.test(shown) && /Platform team/.test(shown), shown.slice(0, 160));
-      check('viewer is not offered to change them', (await v.page.locator('section.enrich-panel button').count()) === 0);
-    } else check('viewer sees the values on the sourcetype page', false, 'no splunkd sourcetype in the catalog');
-    await v.page.goto(app('#/systems'));
-    await v.page.waitForSelector('main h1:has-text("Systems and vendors")', { timeout: 60000 });
-    await sleep(2000);
-    check('viewer sees the entry but cannot add one', /SYS-E2E/.test(await mainText(v.page)) && (await v.page.locator('button:has-text("Add an entry")').count()) === 0);
-    check('viewer pages without script errors', v.errors.length === 0, v.errors.join('; '));
-    await v.close();
-    const w = await fetch(`${MGMT}${E}/batch_save?output_mode=json`, {
-      method: 'POST',
-      headers: { Authorization: 'Basic ' + Buffer.from(`viewer:${USERS.viewer}`).toString('base64'), 'Content-Type': 'application/json' },
-      body: JSON.stringify([{ _key: 'en-e2e', type: 'host', pattern: 'x', owner: 'y' }]),
-    });
-    check('viewer cannot write values through REST', w.status === 403 || w.status === 401, `HTTP ${w.status}`);
-    const plain = await rest('GET', E, 'plain');
-    check('a user without the app roles cannot read them (the app is hidden from them)', [401, 403, 404].includes(plain.status), `HTTP ${plain.status}`);
-
-    await p.page.goto(app('#/systems'));
-    await p.page.waitForSelector('button:has-text("Remove")', { timeout: 30000 });
-    await p.page.click('button:has-text("Remove")');
-    await sleep(1500);
-    check('publisher removes the entry', !(await rows()).some((r) => r.pattern === 'splunkd'));
-    await p.close();
-  },
-
   async restCatalog() {
     // GET /services/delvecat/catalog: the catalog for scripts, with the caller's own access.
     const list = await rest('GET', '/services/delvecat/catalog?type=index&limit=5', 'viewer');

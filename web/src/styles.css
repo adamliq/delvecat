@@ -1626,15 +1626,3 @@ span.seg .seg-label { color: var(--text); background: var(--surface); padding: 0
   .checks-table td:not([data-label="Check"]):not(.checks-no)::before { content: attr(data-label) ": "; color: var(--muted); font-size: 0.85rem; }
   .checks-table td.checks-no::before { content: "No. "; }
 }
-
-/* Systems and vendors: entries entered by hand. */
-.enrich-form { display: flex; flex-direction: column; gap: 12px; margin: 8px 0 16px; padding: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
-.enrich-target, .enrich-values { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 16px; }
-.enrich-form label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.enrich-form .enrich-pattern, .enrich-form .enrich-note { grid-column: 1 / -1; }
-.enrich-form input[type="text"], .enrich-form select { width: 100%; box-sizing: border-box; }
-.enrich-problems { margin: 0; padding-left: 1.2em; }
-.enrich-actions { display: flex; gap: 8px; }
-.enrich-filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
-.row-actions { white-space: nowrap; }
-.enrich-page > section { margin-top: 24px; }

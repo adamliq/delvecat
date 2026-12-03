@@ -520,7 +520,6 @@ generations are deleted, so a page loading meanwhile never mixes two catalogs
 | The app | `admin`, `sc_admin`, `delvecat_user`, `delvecat_publisher` | `admin`, `sc_admin` |
 | `delvecat_catalog` | the same | `admin`, `sc_admin`, `delvecat_publisher` |
 | `delvecat_acks` (accepted and snoozed findings) | the same | `admin`, `sc_admin`, `delvecat_publisher` |
-| `delvecat_enrichment` (vendor, product, system ID and owner entered by hand) | the same | `admin`, `sc_admin`, `delvecat_publisher` |
 | `delvecatbuild` command (Build page) | run: `admin`, `sc_admin`, `delvecat_publisher` | `admin`, `sc_admin` |
 | "Licoryx Delvecat - scheduled build" report | `admin`, `sc_admin`, `delvecat_publisher` | the same (the Schedule panel) |
 
@@ -541,11 +540,7 @@ An import reads the other stack the same way and writes only this stack's catalo
 collection, as a build does.
 The one other write is from the Health page, by a publisher or admin who
 accepts or snoozes a finding: one document in the app's own `delvecat_acks`
-collection (or its removal on *Undo*). Likewise a publisher or admin who enters a
-vendor, product, system ID or owner for an input, sourcetype, source or host (the
-*Systems and vendors* page, or the object's page) writes one document in the app's own
-`delvecat_enrichment` collection, or removes it. Email addresses are refused, so none
-are stored. Nothing outside the app is ever written by
+collection (or its removal on *Undo*). Nothing outside the app is ever written by
 the app. Sending a catalog to another stack through an index is opt-in and done by
 `| collect`, which whoever runs or schedules it adds after `| delvecatexport` or
 `| delvecatbuild send=true` (those only return the events), into the index they name.
