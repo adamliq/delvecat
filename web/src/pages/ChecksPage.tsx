@@ -13,6 +13,8 @@ import { typeLabel } from "../lib/labels";
 import { useHistoryParams } from "../lib/urlState";
 
 interface Row {
+  /** Place in the full list (by area, then title): the same whatever is filtered or sorted. */
+  no: number;
   id: string;
   title: string;
   area: string;
@@ -67,7 +69,7 @@ export function ChecksPage() {
 
   const rows: Row[] = useMemo(() => {
     const ids = [...new Set([...Object.keys(CHECK_TITLES), ...now.keys()])];
-    return ids.map((id) => {
+    return ids.map((id): Omit<Row, "no"> => {
       const rule = CHECK_RULES[id];
       const remedy = REMEDIES[id];
       const area = sectionOf(id);
@@ -87,12 +89,15 @@ export function ChecksPage() {
         nowCritical: now.get(id)?.critical ?? 0,
         nowWarning: now.get(id)?.warning ?? 0,
       };
-    }).sort((a, b) => SECTIONS.findIndex((s) => s.id === a.area) - SECTIONS.findIndex((s) => s.id === b.area) || a.title.localeCompare(b.title));
+    }).sort((a, b) => SECTIONS.findIndex((s) => s.id === a.area) - SECTIONS.findIndex((s) => s.id === b.area) || a.title.localeCompare(b.title))
+      .map((r, i) => ({ ...r, no: i + 1 }));
   }, [now, thresholds]);
 
   const f = { q: params.get("q") ?? "", area: params.get("area") ?? "", severity: params.get("severity") ?? "", found: params.get("found") ?? "" };
   const shown = useMemo(() => {
-    const text = f.q.trim().toLowerCase();
+    const text = f.q.trim().toLowerCase().replace(/^#/, "");
+    // A number alone ("12" or "#12") finds that check.
+    if (/^\d+$/.test(text)) return rows.filter((r) => String(r.no) === text);
     return rows.filter((r) =>
       (!f.area || r.area === f.area) &&
       (!f.severity || (f.severity === "critical" ? !!r.critical : !r.critical)) &&
@@ -106,6 +111,7 @@ export function ChecksPage() {
   }), [rows]);
 
   const columns: Column<Row>[] = useMemo(() => [
+    { label: "No.", value: (r) => r.no, className: "checks-no" },
     { label: "Check", value: (r) => r.title, render: (r) => (
       <><strong>{r.title}</strong><div className="muted small"><code>{r.id}</code></div></>
     ) },
@@ -154,7 +160,7 @@ export function ChecksPage() {
         count={{ shown: shown.length, total: rows.length, noun: "check", nouns: "checks" }}
         onClearAll={() => setParams((p) => { const n = new URLSearchParams(p); for (const k of ["q", "area", "severity", "found"]) n.delete(k); return n; })}
         fields={[
-          { kind: "search", key: "q", label: "Contains", value: f.q, placeholder: "check, object type, condition or fix", onChange: (v) => set("q", v) },
+          { kind: "search", key: "q", label: "Contains", value: f.q, placeholder: "number, check, object type, condition or fix", onChange: (v) => set("q", v) },
           { kind: "select", key: "area", label: "Area", value: f.area, allLabel: "Every area",
             options: SECTIONS.filter((s) => rows.some((r) => r.area === s.id)).map((s): [string, string] => [s.id, s.title]), onChange: (v) => set("area", v) },
           { kind: "select", key: "severity", label: "Severity", value: f.severity, allLabel: "Any",

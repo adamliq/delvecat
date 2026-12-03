@@ -1601,19 +1601,22 @@ span.seg .seg-label { color: var(--text); background: var(--surface); padding: 0
 /* Health checks reference: nine columns that fit the page; cards on phones. */
 .checks-table { table-layout: fixed; width: 100%; }
 .checks-table th, .checks-table td { overflow-wrap: anywhere; vertical-align: top; }
-.checks-table th:nth-child(1) { width: 15%; }
-.checks-table th:nth-child(2), .checks-table th:nth-child(3) { width: 8%; }
-.checks-table th:nth-child(4) { width: 17%; }
-.checks-table th:nth-child(5) { width: 14%; }
-.checks-table th:nth-child(6) { width: 10%; }
-.checks-table th:nth-child(7) { width: 12%; }
-.checks-table th:nth-child(8) { width: 8%; }
+.checks-table th:nth-child(1) { width: 4%; }
+.checks-table th:nth-child(2) { width: 14%; }
+.checks-table th:nth-child(3), .checks-table th:nth-child(4) { width: 8%; }
+.checks-table th:nth-child(5) { width: 16%; }
+.checks-table th:nth-child(6) { width: 13%; }
+.checks-table th:nth-child(7) { width: 10%; }
+.checks-table th:nth-child(8) { width: 11%; }
 .checks-table th:nth-child(9) { width: 8%; }
+.checks-table th:nth-child(10) { width: 8%; }
+.checks-table td.checks-no { font-variant-numeric: tabular-nums; color: var(--muted); }
 .checks-table td[data-label="Needs"] { font-size: 0.85rem; color: var(--muted); }
 @media (max-width: 760px) {
   .checks-table, .checks-table tbody, .checks-table tr, .checks-table td { display: block; width: 100%; }
   .checks-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .checks-table tr { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; background: var(--surface); }
   .checks-table td { border: 0; padding: 3px 0; }
-  .checks-table td:not([data-label="Check"])::before { content: attr(data-label) ": "; color: var(--muted); font-size: 0.85rem; }
+  .checks-table td:not([data-label="Check"]):not(.checks-no)::before { content: attr(data-label) ": "; color: var(--muted); font-size: 0.85rem; }
+  .checks-table td.checks-no::before { content: "No. "; }
 }
