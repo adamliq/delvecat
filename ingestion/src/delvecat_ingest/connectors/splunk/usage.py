@@ -601,6 +601,71 @@ def extract_hourly_gaps(ctx: Ctx, out: ExtractResult) -> int:
     return len(per_st)
 
 
+def extract_alert_action_failures(ctx: Ctx, out: ExtractResult) -> int:
+    """Alert actions that failed, per action and per search where the log names it.
+
+    splunkd logs each run of a custom alert action (component sendmodalert): "Invoking
+    modular alert action=X for search="..." ... in app="..."", then "action=X - Alert action
+    script completed in duration=N ms with exit code=C" from the same thread. The search
+    name is carried from the first line to the second; an exit code other than 0 is a
+    failure. The email action logs its errors in python.log (sendemail), without the search.
+    Only names and counts are kept, never the messages (they can hold addresses)."""
+    rows = ctx.transport.search(
+        "health_alert_actions",
+        "index=_internal ((sourcetype=splunkd component=sendmodalert) OR "
+        "(sourcetype=splunk_python sendemail ERROR)) "
+        '| rex "\\[\\d+ (?<thread>[^\\]]+)\\]" '
+        '| rex "Invoking modular alert action=\\S+ for search=\\"(?<ssname>[^\\"]+)\\"'
+        '.*? in app=\\"(?<ssapp>[^\\"]+)\\"" '
+        '| rex "action=(?<alertAction>[\\w:.-]+)" '
+        '| rex "completed in duration=\\S+ ms with exit code=(?<code>-?\\d+)" '
+        '| eval alertAction=if(sourcetype="splunk_python", "email", alertAction) '
+        '| fillnull value="" thread '
+        "| sort 0 _time "
+        "| streamstats last(ssname) as ssname last(ssapp) as ssapp by host, thread "
+        '| eval failed=if(sourcetype="splunk_python" OR (isnotnull(code) AND code!=0), 1, 0) '
+        '| fillnull value="" ssname ssapp '
+        "| stats sum(failed) as failed by alertAction, ssname, ssapp "
+        "| where failed>0",
+        earliest=ctx.options.health_window,
+    )
+    searches: dict[tuple[str, str], dict[str, int]] = defaultdict(dict)
+    actions: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        action, n = r.get("alertAction"), to_int(r.get("failed")) or 0
+        if not action or not n:
+            continue
+        a = actions.setdefault(action, {"failures": 0, "searches": set()})
+        a["failures"] += n
+        if r.get("ssname"):
+            key = (r["ssname"], r.get("ssapp") or "")
+            searches[key][action] = searches[key].get(action, 0) + n
+            a["searches"].add(key)
+    window = ctx.options.health_window
+    for (name, app), failures in searches.items():
+        out.usage.append(
+            {
+                "types": ["savedSearch", "correlationSearch"],
+                "name": name,
+                "app": app or None,
+                "usage": {"alertActionFailures": failures, "alertActionWindow": window},
+            }
+        )
+    for action, a in actions.items():
+        out.usage.append(
+            {
+                "types": ["adaptiveResponseAction"],
+                "name": action,
+                "usage": {
+                    "actionFailures": a["failures"],
+                    "actionFailedSearches": len(a["searches"]),
+                    "alertActionWindow": window,
+                },
+            }
+        )
+    return len(actions)
+
+
 def extract_hec_usage(ctx: Ctx, out: ExtractResult) -> int:
     """HTTP Event Collector use per token: events, bytes and errors from HEC's metrics
     (_introspection), and why requests were rejected (_internal).
@@ -759,6 +824,7 @@ USAGE_EXTRACTORS = {
     "healthParsing": extract_parsing_warnings,
     "healthQueues": extract_queue_blocked,
     "healthDataGaps": extract_hourly_gaps,
+    "healthAlertActions": extract_alert_action_failures,
     "usageHec": extract_hec_usage,
     "usageAlerts": extract_alert_fires,
 }

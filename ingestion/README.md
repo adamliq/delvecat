@@ -121,6 +121,22 @@ and each search's own settings (`savedsearches.conf`):
 The schedule window, `allow_skew` and `schedule_priority` are kept as properties
 (`scheduleWindow`, `allowSkew`, `schedulePriority`) when set.
 
+From each search's settings, SPL and lineage, and the alert action log:
+
+| Check | On | When |
+|---|---|---|
+| `alertActionFailed` | scheduled search, detection, alert action | an alert action run ended with an exit code other than 0 (`health_alert_actions`: splunkd's `sendmodalert` lines, the search named in the "Invoking" line carried to the "completed ... with exit code" line of the same thread; email errors from `python.log` `sendemail`, by action only). Counts by action and search only (`usage.alertActionFailures`, `usage.actionFailures`); critical |
+| `windowOverlap` | scheduled search, detection | a regular schedule whose relative time range is more than 3 times the interval (the other side of `coverageGap`) |
+| `alertNoAction` | saved search | an enabled scheduled alert with no actions or SOAR target, `alert.track` off (kept as `alertTrack` on alerts) and no dashboard showing it |
+| `duplicateScheduled` | saved search, detection | another enabled scheduled search on the stack with the same SPL (comments and whitespace aside), cron and time range |
+| `costlySpl` | scheduled search, detection | a term starting with a wildcard in the base search (quoted text and subsearches aside), `join`/`append`/`appendcols` with a subsearch, `transaction`, `\| search` right after the base search, `dedup` or `sort` before `stats`/`chart`/`timechart`/`top`/`rare` |
+| `resultsUnread` | saved search | a scheduled search writes (collect, summary indexing, outputlookup) to an index or lookup nothing else reads (a lookup's definition and file count as one) and no ad-hoc search named; `notable` and `risk` left out; only when ad-hoc searches were counted |
+| `usesDisabledSearch` | dashboard, panel, search | it loads a disabled saved search (`\| savedsearch`, `\| loadjob savedsearch=`, a panel's `ref`) |
+| `dispatchTtlLong` | scheduled search | `dispatch.ttl` over a day (seconds, or `Np` periods of the schedule; kept as `dispatchTtl` when not the default `2p`) on a search that runs 24 or more times a day |
+
+Truncated subsearches are not checked: no `_internal` or `_audit` record was found that
+says a scheduled search's subsearch hit its limit reliably enough to judge from.
+
 ### Detections, data, access and platform health
 
 | Check | On | When |
@@ -153,8 +169,9 @@ The schedule window, `allow_skew` and `schedule_priority` are kept as properties
 
 Thresholds (also in the health report's `thresholds`): `parsingMinEventsPerDay` 1000,
 `queueBlockedWarningRatio` 0.01, `queueBlockedCriticalRatio` 0.1, `dataGapHours` 3,
-`dataGapRegularRatio` 0.8. Parts `healthQueues` and `healthDataGaps` run with the other
-usage and health searches (not with `--no-usage`).
+`dataGapRegularRatio` 0.8, `windowOverlapFactor` 3, `dispatchTtlLongSecs` 86400,
+`dispatchTtlMinRunsPerDay` 24. Parts `healthQueues`, `healthDataGaps` and
+`healthAlertActions` run with the other usage and health searches (not with `--no-usage`).
 
 Part `healthPlatform` (Build page: Usage and health) reads the four platform
 endpoints and records them on one `instance` object, "Splunk platform"; an endpoint

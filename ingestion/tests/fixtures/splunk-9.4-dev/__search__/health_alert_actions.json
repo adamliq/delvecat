@@ -1,0 +1,24 @@
+{
+ "earliest": "-7d",
+ "results": [
+  {
+   "alertAction": "email",
+   "failed": "3",
+   "ssapp": "acme_secops",
+   "ssname": "Firewall - Denied Outbound to Rare Ports"
+  },
+  {
+   "alertAction": "sendtophantom",
+   "failed": "2",
+   "ssapp": "DA-ESS-ContentUpdate",
+   "ssname": "ESCU - Brute Force Access Behavior Detected"
+  },
+  {
+   "alertAction": "sendtophantom",
+   "failed": "1",
+   "ssapp": "",
+   "ssname": ""
+  }
+ ],
+ "spl": "(see extract_alert_action_failures)"
+}

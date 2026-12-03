@@ -220,9 +220,14 @@ def test_recorded_instance_is_judged_as_of_its_recording(tmp_path):
     by = {e["id"]: e for e in b["entities"]}
     blind = by["dev:correlationSearch:DA-ESS-ContentUpdate/ESCU - Suspicious PowerShell Execution"]
     # Never run, and its data model is not on the stack.
-    assert sorted(checks(blind)) == [("blindSearch", "critical"), ("notRunning", "warning")]
+    assert sorted(checks(blind)) == [
+        ("blindSearch", "critical"),
+        ("notRunning", "warning"),
+        ("windowOverlap", "warning"),  # every 30 minutes over the last 24 hours
+    ]
     rare = by["dev:savedSearch:acme_secops/Firewall - Denied Outbound to Rare Ports"]
-    assert rare["usage"]["scheduler"]["success"] >= 1 and "health" not in rare
+    assert rare["usage"]["scheduler"]["success"] >= 1
+    assert checks(rare) == [("alertActionFailed", "critical")]  # its emails failed
     assert by["dev:macro:acme_web/web_status_buckets"]["usage"]["adhocSearches"] >= 1
     assert by["dev:user:jlee"]["usage"]["unused"] is True
     assert by["dev:index:web"]["properties"]["observed"]["dailyEvents"]["counts"]

@@ -164,6 +164,15 @@ def extract_saved_searches(ctx: Ctx, out: ExtractResult) -> int:
                 if str(c.get("schedule_priority") or "default") == "default"
                 else c.get("schedule_priority"),
                 "alertRecipients": email_recipients(c),
+                # Whether an alert's firings are listed in Triggered Alerts (alert.track).
+                "alertTrack": as_bool(c.get("alert.track", False))
+                if _saved_search_kind(c) == "alert"
+                else None,
+                # How long each run's results are kept (dispatch.ttl), when not Splunk's
+                # default of two schedule periods.
+                "dispatchTtl": None
+                if str(c.get("dispatch.ttl") or "2p").strip() == "2p"
+                else str(c.get("dispatch.ttl")).strip(),
                 "pivot": pivot_of(c.get("search")),
             },
             observed={"nextScheduledTime": c.get("next_scheduled_time") or None},

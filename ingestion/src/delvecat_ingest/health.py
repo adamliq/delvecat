@@ -73,6 +73,9 @@ QUEUE_BLOCKED_CRITICAL_RATIO = 0.10
 QUEUE_SAMPLE_SECS = 30  # metrics.log writes each queue's state this often
 DATA_GAP_HOURS = 3  # hours in a row without data, in a sourcetype that sends hourly
 DATA_GAP_REGULAR_RATIO = 0.8  # ... "hourly": data in at least this share of its hours
+WINDOW_OVERLAP_FACTOR = 3  # a time range this many times the interval searches it again
+DISPATCH_TTL_LONG_SECS = 86400  # results kept longer than this ...
+DISPATCH_TTL_MIN_RUNS_PER_DAY = 24  # ... by a search that runs at least this often
 
 HISTORY_POINTS = 60  # builds kept in the health trend
 
@@ -112,6 +115,9 @@ def thresholds() -> dict[str, float]:
         "queueBlockedCriticalRatio": QUEUE_BLOCKED_CRITICAL_RATIO,
         "dataGapHours": DATA_GAP_HOURS,
         "dataGapRegularRatio": DATA_GAP_REGULAR_RATIO,
+        "windowOverlapFactor": WINDOW_OVERLAP_FACTOR,
+        "dispatchTtlLongSecs": DISPATCH_TTL_LONG_SECS,
+        "dispatchTtlMinRunsPerDay": DISPATCH_TTL_MIN_RUNS_PER_DAY,
     }
 
 
@@ -646,6 +652,15 @@ def _schedule_checks(
                 f"{_dur(interval - window)} in every {_dur(interval)} is never searched",
             )
         else:
+            if window > WINDOW_OVERLAP_FACTOR * interval:
+                _check(
+                    checks,
+                    "windowOverlap",
+                    "warning",
+                    f"Runs every {_dur(interval)} but searches the last {_dur(window)} each "
+                    f"time: every event is searched about {window / interval:,.0f} times, and "
+                    "an alert can fire again for the same events",
+                )
             # Events that arrive later than the time range allows for are never searched:
             # an event is safe only if it arrives within (latest offset + window - interval).
             margin = hi + window - interval
@@ -1915,6 +1930,195 @@ def _index_unread_checks(
     )
 
 
+# --- scheduled searches: alerts nobody hears, failed actions, overlapping windows,
+# duplicates, costly SPL, results nobody reads, disabled searches loaded, long-kept results
+
+
+def _alert_no_action_checks(
+    e: dict[str, Any], consumed: bool, checks: list[dict[str, str]]
+) -> None:
+    """An alert with no action that is not tracked in Triggered Alerts: when it fires,
+    nothing happens and nothing shows it."""
+    p = e.get("properties") or {}
+    if e["type"] != "savedSearch" or not is_alert(e) or p.get("alertTrack") is not False:
+        return
+    if p.get("actions") or p.get("soarLabels") or p.get("soarPlaybooks") or consumed:
+        return
+    _check(
+        checks,
+        "alertNoAction",
+        "warning",
+        "An alert with no action (no email, webhook, script or other action) and not listed "
+        "in Triggered Alerts (alert.track is off): when it fires, nobody is told",
+    )
+
+
+def _action_failure_checks(
+    e: dict[str, Any], u: dict[str, Any], checks: list[dict[str, str]]
+) -> None:
+    window = _window(u.get("alertActionWindow") or f"-{HEALTH_WINDOW_DAYS}d")
+    if e["type"] == "adaptiveResponseAction":
+        n = u.get("actionFailures") or 0
+        if not n:
+            return
+        k = u.get("actionFailedSearches") or 0
+        named = (
+            f" (for {k} search{'' if k == 1 else 'es'} the log names)"
+            if k
+            else " (the log does not name the searches)"
+        )
+        _check(
+            checks,
+            "alertActionFailed",
+            "critical",
+            f"Failed {n:,} time{'s' if n != 1 else ''} in {window}{named}: alerts fired but "
+            "this action did not deliver them",
+        )
+        return
+    failures = u.get("alertActionFailures") or {}
+    if not failures:
+        return
+    detail = ", ".join(
+        f"{a} {n:,} time{'s' if n != 1 else ''}"
+        for a, n in sorted(failures.items(), key=lambda x: -x[1])
+    )
+    _check(
+        checks,
+        "alertActionFailed",
+        "critical",
+        f"Its alert actions failed in {window}: {detail}. It fired, but those who should "
+        "have been told were not",
+    )
+
+
+def _ttl_secs(ttl: Any, interval: float | None) -> float | None:
+    """dispatch.ttl in seconds: "600", or "2p" (two schedule periods)."""
+    v = str(ttl or "").strip().lower()
+    if v.endswith("p"):
+        n = v[:-1]
+        return float(n) * interval if n.isdigit() and interval else None
+    return float(v) if v.isdigit() else None
+
+
+def _dispatch_ttl_checks(
+    e: dict[str, Any], interval: float | None, checks: list[dict[str, str]]
+) -> None:
+    """A search that runs often and keeps each run's results for long: many result sets
+    sit on the search head's disk at once and count against the owner's disk quota."""
+    p = e.get("properties") or {}
+    ttl = p.get("dispatchTtl")
+    rate = (runs_per_day(p.get("cronSchedule")) or 0) if ttl else 0
+    secs = _ttl_secs(ttl, interval or (86400 / rate if rate else None))
+    if not secs or rate < DISPATCH_TTL_MIN_RUNS_PER_DAY or secs <= DISPATCH_TTL_LONG_SECS:
+        return
+    kept = rate * secs / 86400
+    _check(
+        checks,
+        "dispatchTtlLong",
+        "warning",
+        f"Keeps each run's results for {_dur(secs)} (dispatch.ttl = {ttl}) and runs about "
+        f"{rate:,.0f} times a day: some {kept:,.0f} result sets are kept on disk at once, "
+        "counting against the owner's disk quota",
+    )
+
+
+def _normal_spl(spl: str) -> str:
+    from .spl import strip_comments
+
+    return " ".join(strip_comments(spl or "").split())
+
+
+def duplicate_scheduled(entities: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Enabled scheduled searches with the same SPL (comments and spacing aside), schedule
+    and time range on one stack: search id -> the others."""
+    groups: dict[tuple[Any, ...], list[dict[str, Any]]] = defaultdict(list)
+    for e in entities:
+        p = e.get("properties") or {}
+        if (
+            e["type"] not in ("savedSearch", "correlationSearch")
+            or e.get("disabled")
+            or not p.get("isScheduled")
+            or not (spl := _normal_spl(p.get("search") or ""))
+        ):
+            continue
+        key = (
+            e.get("instance"),
+            spl,
+            " ".join(str(p.get("cronSchedule") or "").split()),
+            str(p.get("earliestTime") or ""),
+            str(p.get("latestTime") or ""),
+        )
+        groups[key].append(e)
+    return {
+        e["id"]: [o for o in group if o is not e]
+        for group in groups.values()
+        if len(group) > 1
+        for e in group
+    }
+
+
+def _duplicate_checks(others: list[dict[str, Any]], checks: list[dict[str, str]]) -> None:
+    if not others:
+        return
+    names = "; ".join(
+        f"{o['name']}" + (f" (app {o['app']})" if o.get("app") else "") for o in others[:3]
+    )
+    _check(
+        checks,
+        "duplicateScheduled",
+        "warning",
+        f"Runs the same search on the same schedule and time range as {names}: the work is "
+        "done twice (and an alert fires twice)",
+    )
+
+
+def _costly_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    from .spl import costly_patterns
+
+    found = costly_patterns((e.get("properties") or {}).get("search") or "")
+    if found:
+        _check(
+            checks,
+            "costlySpl",
+            "warning",
+            "Costly SPL on every run: " + "; ".join(found),
+        )
+
+
+def _results_unread_checks(
+    e: dict[str, Any],
+    targets: list[dict[str, Any]],
+    checks: list[dict[str, str]],
+) -> None:
+    if not targets:
+        return
+    what = ", ".join(
+        f"{'index' if t['type'] == 'index' else 'lookup'} {t['name']}" for t in targets[:3]
+    )
+    _check(
+        checks,
+        "resultsUnread",
+        "warning",
+        f"Writes its results to {what} on every run, but nothing in the catalog reads "
+        f"{'it' if len(targets) == 1 else 'them'} and no one searched "
+        f"{'it' if len(targets) == 1 else 'them'} in the usage window",
+    )
+
+
+def _uses_disabled_checks(loaded: list[dict[str, Any]], checks: list[dict[str, str]]) -> None:
+    if not loaded:
+        return
+    names = ", ".join(sorted({x["name"] for x in loaded})[:3])
+    one = len(loaded) == 1
+    _check(
+        checks,
+        "usesDisabledSearch",
+        "warning",
+        f"Loads the saved search{'' if one else 'es'} {names}, which "
+        f"{'is' if one else 'are'} disabled: what it shows is empty or out of date",
+    )
+
+
 def evaluate_health(
     entities: list[dict[str, Any]],
     as_of_iso: str | None,
@@ -2102,6 +2306,53 @@ def evaluate_health(
     sourcetypes_in: dict[tuple[Any, str], list[str]] = defaultdict(list)
     for (inst, ix), sts in in_index.items():
         sourcetypes_in[(inst, ix)].extend(sts)
+    # Scheduled searches: duplicates; lookups linked to each other (a definition and its
+    # file); disabled saved searches others load.
+    duplicates = duplicate_scheduled(entities)
+    linked: dict[str, set[str]] = defaultdict(set)
+    for x in edges or []:
+        f, t = by_id.get(x["from"]), by_id.get(x["to"])
+        if f and t and x["type"] == "uses" and f["type"] == t["type"] == "lookup":
+            linked[f["id"]].add(t["id"])
+            linked[t["id"]].add(f["id"])
+    loads_disabled: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    consumed: set[str] = set()  # searches dashboards show
+    for x in edges or []:
+        f, t = by_id.get(x["from"]), by_id.get(x["to"])
+        if not f or not t or x["type"] not in ("reads", "uses") or f.get("disabled"):
+            continue
+        if t["type"] == "savedSearch" and f["type"] in ("dashboard", "panel", "scheduledView"):
+            consumed.add(t["id"])
+        if (
+            t["type"] == "savedSearch"
+            and t.get("disabled")
+            and f["type"]
+            in ("dashboard", "panel", "savedSearch", "correlationSearch", "scheduledView")
+        ):
+            loads_disabled[f["id"]].append(t)
+
+    def unread_targets(search: dict[str, Any]) -> list[dict[str, Any]]:
+        """Indexes and lookups this scheduled search writes that nothing reads: no reads or
+        uses edge from anything else, no ad-hoc search of them (lookups: of the definition
+        or the file either)."""
+        if not searches_counted:
+            return []
+        out = []
+        for tid in sorted(t for t, ws in written_by.items() if search["id"] in ws):
+            t = by_id.get(tid)
+            if not t or t["type"] not in ("index", "lookup") or t["name"] in ("notable", "risk"):
+                continue
+            group = {tid} | linked.get(tid, set())
+            readers = set().union(*(read_by.get(g, set()) for g in group)) - group
+            readers.discard(search["id"])
+            if t["type"] == "index":
+                for st in sourcetypes_in.get((t.get("instance"), t["name"]), []):
+                    readers |= read_by.get(st, set())
+            if readers or any((by_id[g].get("usage") or {}).get("adhocSearches") for g in group):
+                continue
+            out.append(t)
+        return out
+
     for e in entities:
         if e.get("disabled"):
             e.pop("health", None)
@@ -2150,6 +2401,14 @@ def evaluate_health(
             if props.get("isScheduled"):
                 _schedule_checks(e, interval, delays_of(e), busy.get(e.get("instance"), {}), checks)
                 _blind_checks(e, empty, index_reads.get(e["id"], []), models, by_id, checks)
+                _alert_no_action_checks(e, e["id"] in consumed, checks)
+                _duplicate_checks(duplicates.get(e["id"], []), checks)
+                _dispatch_ttl_checks(e, interval, checks)
+                if e["type"] != "scheduledView":
+                    _costly_checks(e, checks)
+                if e["type"] == "savedSearch":
+                    _results_unread_checks(e, unread_targets(e), checks)
+            _uses_disabled_checks(loads_disabled.get(e["id"], []), checks)
             if props.get("isScheduled") and not usage.get("scheduler") and scheduler_since:
                 rate = runs_per_day(props.get("cronSchedule"))
                 covered_days = max(0.0, (as_of - scheduler_since).total_seconds() / 86400)
@@ -2199,6 +2458,8 @@ def evaluate_health(
                     for a in failed
                 ]
                 _check(checks, "deployment", "warning", f"Apps not installed: {', '.join(parts)}")
+        elif e["type"] in ("dashboard", "panel"):
+            _uses_disabled_checks(loads_disabled.get(e["id"], []), checks)
         elif e["type"] == "instance":
             _platform_checks(e, obs, kv_collections[e.get("instance")], checks)
         elif e["type"] == "user":
@@ -2227,6 +2488,8 @@ def evaluate_health(
                 )
         if e["type"] in ("forwarder", "host"):
             _queue_checks(e, usage, checks)
+        if e["type"] in ("savedSearch", "correlationSearch", "adaptiveResponseAction"):
+            _action_failure_checks(e, usage, checks)
         if e["type"] in ("searchCommand", "input", "adaptiveResponseAction"):
             _python2_checks(e, checks)
         if e["type"] in ("authStrategy", "authGroup"):

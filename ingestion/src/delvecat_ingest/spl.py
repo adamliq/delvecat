@@ -662,3 +662,59 @@ def _analyze_pipeline(
             if _COMMAND_NAME.match(name):
                 out.commands.add(name)
             _command(name, rest, out)
+
+
+# --- costly patterns ------------------------------------------------------------------------
+
+_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
+# A term or value starting with a wildcard (*error, host=*web): the index cannot narrow it.
+_LEADING_WILDCARD = re.compile(r"(?:^|[\s(=])\*[^\s*()=|]")
+# Commands that aggregate regardless of order (not streamstats: it needs its order).
+_AGGREGATING = frozenset({"stats", "chart", "timechart", "top", "rare"})
+
+
+def costly_patterns(spl: str | None) -> list[str]:
+    """Patterns that make a search do far more work than it needs, in words: a term that
+    starts with a wildcard in the base search, join/append/appendcols with a subsearch,
+    transaction, a "| search" right after the base search (its terms belong there), and
+    dedup or sort before stats. Quoted strings and subsearches are not taken for terms;
+    "| search" after other commands (filtering results) is fine."""
+    text = strip_comments(spl or "").strip()
+    if not text:
+        return []
+    piped = text.startswith("|")
+    segments = split_top(text[1:] if piped else text, "|")
+    parts = [_subsearches(seg) for seg in segments]
+    names = [command_and_args(body.strip())[0] for body, _ in parts]
+    found: list[str] = []
+    if not piped:
+        name, rest = command_and_args(parts[0][0].strip())
+        clause = rest if name == "search" else parts[0][0]
+        if _LEADING_WILDCARD.search(_QUOTED.sub(' "" ', clause)):
+            found.append(
+                "a term starting with a wildcard in the base search (the index cannot help)"
+            )
+    joins = sorted(
+        {
+            n
+            for i, (n, (_, subs)) in enumerate(zip(names, parts))
+            if n in ("join", "append", "appendcols") and subs and (i or piped)
+        }
+    )
+    if joins:
+        found.append(f"{', '.join(joins)} with a subsearch (limited and run separately)")
+    if "transaction" in names[0 if piped else 1 :]:
+        found.append("transaction (holds events in memory: stats by the same fields is cheaper)")
+    if not piped and len(names) > 1 and names[1] == "search":
+        found.append('"| search" right after the base search (put its terms in the base search)')
+    first_agg = next((i for i, n in enumerate(names) if n in _AGGREGATING and (i or piped)), None)
+    if first_agg is not None:
+        before = sorted(
+            {n for n in names[1 if not piped else 0 : first_agg] if n in ("dedup", "sort")}
+        )
+        if before:
+            found.append(
+                f"{' and '.join(before)} before {names[first_agg]} "
+                "(work the aggregation does not need)"
+            )
+    return found
