@@ -1,21 +1,22 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { flushSync } from "react-dom";
+import { isPrinting, usePrinting } from "../lib/printing";
 
 /** A <details> whose contents are built only once it is opened: a page with thousands
  * of collapsed panels then costs one summary each, not every panel's contents. */
 export function LazyDetails({ summary, className, children }: { summary: ReactNode; className?: string; children: () => ReactNode }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDetailsElement>(null);
-  // Printed reports show every panel open.
+  // Printed reports show every panel open; afterwards each goes back to how it was.
+  const printing = usePrinting();
   useEffect(() => {
-    const before = () => { flushSync(() => setOpen(true)); if (ref.current) ref.current.open = true; };
-    window.addEventListener("beforeprint", before);
-    return () => window.removeEventListener("beforeprint", before);
-  }, []);
+    if (ref.current) ref.current.open = printing || open;
+    // Only printing changes it here: the reader's own clicks set `open` through onToggle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [printing]);
   return (
-    <details ref={ref} className={className} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details ref={ref} className={className} onToggle={(e) => { if (!isPrinting()) setOpen(e.currentTarget.open); }}>
       <summary>{summary}</summary>
-      {open && children()}
+      {(open || printing) && children()}
     </details>
   );
 }

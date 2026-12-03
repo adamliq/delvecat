@@ -477,6 +477,16 @@ export function items(entities: Entity[], bundle: CatalogBundle, acks: Map<strin
   return out;
 }
 
+/** Findings from `items` (read without acknowledgements) marked with them. Findings no
+ * acknowledgement touches are kept as they are, so this is cheap to redo after each one. */
+export function withAcks(raw: Item[], acks: Map<string, Ack>, now: Date = new Date()): Item[] {
+  if (!acks.size) return raw;
+  return raw.map((x) => {
+    const ack = acks.get(`${x.entity.id}\u0000${x.check}`);
+    return ack ? { ...x, ack, handled: isHandled(ack, x.status, now) } : x;
+  });
+}
+
 export const ownerOf = (e: Entity): string => {
   const p = props(e);
   return e.owner ?? (typeof p.user === "string" ? p.user : "") ?? "";
@@ -484,6 +494,17 @@ export const ownerOf = (e: Entity): string => {
 
 /** `keep`: findings acknowledged during this visit ("entity\u0000check"), which stay in the
  * list showing what was done, with an Undo, until the filters change. */
+// The text each finding is searched in, built once per finding rather than on every keystroke.
+const haystacks = new WeakMap<Item, string>();
+const haystack = (x: Item): string => {
+  let h = haystacks.get(x);
+  if (h === undefined) {
+    h = `${x.entity.displayName ?? x.entity.name} ${x.entity.app ?? ""} ${x.message} ${checkTitle(x.check)}`.toLowerCase();
+    haystacks.set(x, h);
+  }
+  return h;
+};
+
 export function filterItems(all: Item[], f: Filters, keep?: Set<string>): Item[] {
   const text = f.text?.trim().toLowerCase();
   return all.filter(
@@ -497,7 +518,7 @@ export function filterItems(all: Item[], f: Filters, keep?: Set<string>): Item[]
       (!f.instance || x.entity.instance === f.instance) &&
       (!f.onlyNew || x.isNew) &&
       (!text ||
-        `${x.entity.displayName ?? x.entity.name} ${x.entity.app ?? ""} ${x.message} ${checkTitle(x.check)}`.toLowerCase().includes(text)),
+        haystack(x).includes(text)),
   );
 }
 
@@ -507,8 +528,14 @@ export interface ObjectRow {
   items: Item[];
 }
 
-/** Items of one section, one row per object, worst first. */
-export function objectRows(list: Item[]): ObjectRow[] {
+const nameOf = (e: Entity) => e.displayName ?? e.name;
+
+/** Findings in the order `objectRows` lists their objects, worst aside. */
+export const byName = (list: Item[]): Item[] => [...list].sort((a, b) => nameOf(a.entity).localeCompare(nameOf(b.entity)));
+
+/** Items of one section, one row per object, worst first, then by name. `sortedByName`: the
+ * items are already in name order (from `byName`), so only critical objects move up. */
+export function objectRows(list: Item[], sortedByName = false): ObjectRow[] {
   const by = new Map<string, ObjectRow>();
   for (const x of list) {
     const row = by.get(x.entity.id) ?? { entity: x.entity, status: "warning" as Severity, items: [] };
@@ -516,11 +543,9 @@ export function objectRows(list: Item[]): ObjectRow[] {
     if (x.status === "critical") row.status = "critical";
     by.set(x.entity.id, row);
   }
-  return [...by.values()].sort(
-    (a, b) =>
-      (a.status === b.status ? 0 : a.status === "critical" ? -1 : 1) ||
-      (a.entity.displayName ?? a.entity.name).localeCompare(b.entity.displayName ?? b.entity.name),
-  );
+  const rows = [...by.values()];
+  if (sortedByName) return [...rows.filter((r) => r.status === "critical"), ...rows.filter((r) => r.status !== "critical")];
+  return rows.sort((a, b) => (a.status === b.status ? 0 : a.status === "critical" ? -1 : 1) || nameOf(a.entity).localeCompare(nameOf(b.entity)));
 }
 
 export interface CheckCount {

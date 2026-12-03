@@ -14,6 +14,7 @@ vi.mock("react", async (importOriginal) => {
     useMemo: (f: () => unknown) => f(),
     useRef: (current: unknown) => ({ current }),
     useCallback: (f: unknown) => f,
+    useSyncExternalStore: (_s: unknown, get: () => unknown) => get(),
   };
 });
 

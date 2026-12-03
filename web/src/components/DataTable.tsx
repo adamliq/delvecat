@@ -1,6 +1,6 @@
-import { flushSync } from "react-dom";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { downloadText, toCsv } from "../lib/health";
+import { usePrinting } from "../lib/printing";
 
 export interface Column<T> {
   /** Header text. */
@@ -52,6 +52,7 @@ export function DataTable<T>({
   rowKey,
   csvName,
   limit = 100,
+  printMax = PRINT_MAX,
   initialSort,
   className = "mini-table",
   empty,
@@ -63,18 +64,17 @@ export function DataTable<T>({
   csvName?: string;
   /** Rows shown (all of them go to the CSV). */
   limit?: number;
+  /** Rows printed at most (the CSV has them all). */
+  printMax?: number;
   initialSort?: { column: number; dir?: Dir };
   className?: string;
   empty?: ReactNode;
 }) {
   // Large tables show a page at a time: rendering thousands of rows can exhaust the browser.
-  const [shown, setShown] = useState(limit);
-  // Printing shows every row (up to a sane cap), then the page goes back to its page size.
-  useEffect(() => {
-    const before = () => flushSync(() => setShown((n) => Math.max(n, Math.min(rows.length, PRINT_MAX))));
-    window.addEventListener("beforeprint", before);
-    return () => window.removeEventListener("beforeprint", before);
-  }, [rows.length]);
+  const [paged, setShown] = useState(limit);
+  // Printing shows every row (up to a cap), then the page goes back to its page size.
+  const printing = usePrinting();
+  const shown = printing ? Math.max(paged, Math.min(rows.length, printMax)) : paged;
   const [sort, setSort] = useState<{ column: number; dir: Dir } | null>(
     initialSort ? { column: initialSort.column, dir: initialSort.dir ?? "ascending" } : null,
   );

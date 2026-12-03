@@ -3,7 +3,7 @@ import type { CatalogBundle, Entity } from "../generated/catalog";
 import { ackKey, ackLabel, browserStore, isHandled, splunkStore, type Ack } from "./acks";
 import {
   REMEDIES, SECTIONS, ago, alertSeries, builtinApps, checkCounts, daysAgo, filterItems, groupRows, items, objectRows,
-  problemSeries, reclaimableMB, searchLink, sectionOf, sizeText, thresholdText,
+  problemSeries, reclaimableMB, searchLink, sectionOf, sizeText, thresholdText, withAcks, byName,
 } from "./healthView";
 import { CHECK_TITLES } from "./findings";
 
@@ -67,6 +67,7 @@ describe("findings", () => {
 
   it("groups by object, worst first, and counts per check", () => {
     const rows = objectRows(all);
+    expect(objectRows(byName(all), true)).toEqual(rows);
     expect(rows[0].entity.name).toBe("main");
     expect(rows[0].items).toHaveLength(2);
     expect(rows[0].status).toBe("critical");
@@ -101,6 +102,17 @@ describe("acknowledgements", () => {
     const list = items(ENTITIES, bundle(), map);
     expect(filterItems(list, {}).some((x) => x.check === "alertNoisy")).toBe(false);
     expect(filterItems(list, { showHandled: true }).some((x) => x.check === "alertNoisy")).toBe(true);
+  });
+
+  it("marks findings read without acknowledgements the same as reading them with", () => {
+    const e = ENTITIES[1];
+    const map = new Map([[`${e.id}\u0000alertNoisy`, ack({ entity: e.id, check: "alertNoisy" })]]);
+    const raw = items(ENTITIES, bundle(), new Map(), now);
+    const marked = withAcks(raw, map, now);
+    expect(marked.map((x) => [x.check, x.handled])).toEqual(items(ENTITIES, bundle(), map, now).map((x) => [x.check, x.handled]));
+    expect(withAcks(raw, new Map(), now)).toBe(raw);
+    // Untouched findings are the same objects, so nothing else is redone.
+    expect(marked.filter((x, i) => x === raw[i]).length).toBe(raw.length - 1);
   });
 
   it("keys are stable, short and differ per finding", () => {

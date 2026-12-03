@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flag, useUrlState } from "../lib/urlState";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
+import { usePrinting } from "../lib/printing";
 import { AckControl, CheckBars, HealthTrend, NewBadge, RemedyBox, webUrlOf } from "../components/HealthParts";
 import { Sparkline } from "../components/Sparkline";
 import type { Entity, EntityType } from "../generated/catalog";
@@ -11,7 +12,7 @@ import { checkTitle } from "../lib/findings";
 import { dailySeries, downloadText, isBuiltin, isUnused, measuredAt, toCsv } from "../lib/health";
 import {
   SECTIONS, ago, alertSeries, builtinApps, checkCounts, CLEANUP_TYPES, DEPENDENT_EDGES, filterItems, focusFilters, groupRows, hasPrevious,
-  items as allItems, NONE, objectRows, ownerOf, problemSeries, reclaimableMB, resolvedOn, sizeText, thresholdText, type Filters, type Item,
+  byName, items as allItems, NONE, withAcks, objectRows, ownerOf, problemSeries, reclaimableMB, resolvedOn, sizeText, thresholdText, type Filters, type Item,
 } from "../lib/healthView";
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import { riskMap } from "../lib/risk";
@@ -73,10 +74,11 @@ function AtRisk() {
   const { catalog } = useCatalog();
   const [urlParams] = useUrlState();
   const stack = urlParams.get("instance") ?? "";
-  const rows = [...riskMap(catalog)].map(([id, risk]) => ({ entity: catalog.byId.get(id)!, risk }))
+  // Tens of thousands of objects can be at risk: worked out once, not on every change on the page.
+  const rows = useMemo(() => [...riskMap(catalog)].map(([id, risk]) => ({ entity: catalog.byId.get(id)!, risk }))
     .filter((r) => r.entity && (!stack || r.entity.instance === stack))
     .sort((a, b) => (a.risk.severity === b.risk.severity ? 0 : a.risk.severity === "critical" ? -1 : 1)
-      || a.entity.type.localeCompare(b.entity.type) || a.entity.name.localeCompare(b.entity.name));
+      || a.entity.type.localeCompare(b.entity.type) || a.entity.name.localeCompare(b.entity.name)), [catalog, stack]);
   const exportCsv = () => downloadText("delvecat-at-risk.csv", toCsv([
     ["type", "name", "app", "risk", "caused by", "problem", "hops", "via", "partly affected", "id"],
     ...rows.flatMap(({ entity: e, risk }) => risk.causes.map((c) => [
@@ -198,6 +200,10 @@ function Cleanup() {
 
 type View = "objects" | "owners" | "apps";
 
+// Objects printed per area: each comes with every finding and how to fix it, so a full print
+// of a large environment would be tens of thousands of pages.
+const PRINT_PER_AREA = 200;
+
 export function HealthPage() {
   const { catalog } = useCatalog();
   const bundle = catalog.bundle;
@@ -228,6 +234,7 @@ export function HealthPage() {
   const setFilters = (f: Filters, v: View = view) =>
     update({ ...Object.fromEntries(Object.values(KEYS).map((k) => [k, undefined])), ...toParams(f), view: v === "objects" ? undefined : v });
   const setView = (v: View) => update({ view: v === "objects" ? undefined : v });
+  const printing = usePrinting();
   const listTop = useRef<HTMLDivElement>(null);
   const countRef = useRef<HTMLSpanElement>(null);
   const prefix = useMemo(() => splunkHomeUrl().replace(/\/app\/launcher\/home$/, ""), []);
@@ -254,20 +261,42 @@ export function HealthPage() {
   const here = stack || (whole !== bundle ? bundle.instances[0]?.id : undefined);
   const healthReports = whole.ingestionReport?.filter((r) => r.connector === "health") ?? [];
   const report = healthReports.find((r) => !!here && r.instance === here) ?? healthReports[0];
-  const all = useMemo(
-    () => allItems(stack ? catalog.entities.filter((e) => e.instance === stack) : catalog.entities, bundle, ackMap),
-    [catalog, bundle, ackMap, stack],
+  // Findings are read from the catalog once; acknowledging one then only re-marks findings.
+  // Sorted by name here, once, so each area's list only has to put critical objects first.
+  const raw = useMemo(
+    () => byName(allItems(stack ? catalog.entities.filter((e) => e.instance === stack) : catalog.entities, bundle, new Map())),
+    [catalog, bundle, stack],
   );
+  const all = useMemo(() => withAcks(raw, ackMap), [raw, ackMap]);
   const open = useMemo(() => all.filter((x) => !x.handled), [all]);
-  const list = useMemo(() => filterItems(all, filters, kept), [all, filters, kept]);
-  const counts = useMemo(() => checkCounts(filterItems(all, { ...filters, check: undefined })), [all, filters]);
+  // One pass for the check bar (every check) and, when no check is chosen, the list too.
+  const anyCheck = useMemo(() => filterItems(all, { ...filters, check: undefined }), [all, filters]);
+  const list = useMemo(() => (filters.check || kept.size ? filterItems(all, filters, kept) : anyCheck), [all, filters, kept, anyCheck]);
+  const counts = useMemo(() => checkCounts(anyCheck), [anyCheck]);
+  const listObjects = useMemo(() => new Set(list.map((x) => x.entity.id)).size, [list]);
   const compare = hasPrevious(bundle);
   const resolved = useMemo(() => resolvedOn(catalog, stack), [catalog, stack]);
   // Builds count the trend for every stack together: with one chosen, it is not that stack's.
   const trend = whole.healthHistory ?? [];
   const trendOfAll = whole !== bundle || (!!stack && bundle.instances.length > 1);
-  const unusedCustom = catalog.entities.filter((e) => isUnused(e) && !isBuiltin(e) && (!stack || e.instance === stack)).length;
+  const unusedCustom = useMemo(() => catalog.entities.filter((e) => isUnused(e) && !isBuiltin(e) && (!stack || e.instance === stack)).length, [catalog, stack]);
   const atRisk = useMemo(() => [...riskMap(catalog).keys()].filter((id) => !stack || catalog.byId.get(id)?.instance === stack).length, [catalog, stack]);
+
+  const active = Object.entries(filters).some(([k, v]) => k !== "showHandled" && !!v);
+  const sections = useMemo(() => {
+    const bySection = new Map<string, Item[]>();
+    for (const x of list) (bySection.get(x.section) ?? bySection.set(x.section, []).get(x.section)!).push(x);
+    const present = new Set(all.map((x) => x.section));
+    return SECTIONS.map((s) => ({ ...s, rows: objectRows(bySection.get(s.id) ?? [], true) }))
+      .filter((s) => s.rows.length || (!active && s.checks.length && present.has(s.id)) || (!active && ["data", "searches", "forwarders"].includes(s.id)));
+  }, [list, all, active]);
+  const objectTiles = useMemo(() => {
+    const critical = new Set<string>();
+    const warning = new Set<string>();
+    for (const x of open) (x.status === "critical" ? critical : warning).add(x.entity.id);
+    for (const id of critical) warning.delete(id);
+    return { critical: critical.size, warning: warning.size, isNew: open.filter((x) => x.isNew).length };
+  }, [open]);
 
   const owners = useMemo(() => [...new Set(all.map((x) => ownerOf(x.entity)).filter(Boolean))].sort(), [all]);
   const apps = useMemo(() => [...new Set(all.map((x) => x.entity.app ?? "").filter(Boolean))].sort(), [all]);
@@ -293,7 +322,6 @@ export function HealthPage() {
     showList();
   };
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
-  const active = Object.entries(filters).some(([k, v]) => k !== "showHandled" && !!v);
 
   const save = async (x: Item, state: AckState, days: number | undefined, note: string) => {
     const until = days ? new Date(Date.now() + days * 86400000).toISOString() : undefined;
@@ -306,13 +334,11 @@ export function HealthPage() {
     setAcks((a) => a.filter((y) => y._key !== ack._key));
   };
 
-  const critical = open.filter((x) => x.status === "critical");
-  const criticalIds = new Set(critical.map((x) => x.entity.id));
   const tiles: { num: number; label: string; one?: string; tone?: "critical" | "warning"; onClick: () => void; title: string }[] = [
-    { num: criticalIds.size, label: "objects critical", one: "object critical", tone: "critical", onClick: () => focus({ status: "critical" }), title: "Show critical findings" },
-    { num: new Set(open.filter((x) => x.status === "warning" && !criticalIds.has(x.entity.id)).map((x) => x.entity.id)).size, label: "objects with warnings", one: "object with warnings", tone: "warning", onClick: () => focus({ status: "warning" }), title: "Show warnings" },
+    { num: objectTiles.critical, label: "objects critical", one: "object critical", tone: "critical", onClick: () => focus({ status: "critical" }), title: "Show critical findings" },
+    { num: objectTiles.warning, label: "objects with warnings", one: "object with warnings", tone: "warning", onClick: () => focus({ status: "warning" }), title: "Show warnings" },
     ...(compare ? [
-      { num: open.filter((x) => x.isNew).length, label: "new since the last build", onClick: () => focus({ onlyNew: true }), title: "Show findings that are new" },
+      { num: objectTiles.isNew, label: "new since the last build", onClick: () => focus({ onlyNew: true }), title: "Show findings that are new" },
       { num: resolved.length, label: "fixed since the last build", onClick: () => jump("resolved"), title: "Show what was fixed" },
     ] : []),
     { num: all.length - open.length, label: "acknowledged", onClick: () => focus({ showHandled: true }), title: "Show acknowledged findings too" },
@@ -320,8 +346,6 @@ export function HealthPage() {
     { num: unusedCustom, label: "unused objects (custom apps)", one: "unused object (custom apps)", onClick: () => jump("cleanup"), title: "Cleanup report" },
   ];
 
-  const sections = SECTIONS.map((s) => ({ ...s, rows: objectRows(list.filter((x) => x.section === s.id)) }))
-    .filter((s) => s.rows.length || (!active && s.checks.length && all.some((x) => x.section === s.id)) || (!active && ["data", "searches", "forwarders"].includes(s.id)));
   const webUrl = (e: Entity) => webUrlOf(bundle, e);
 
   return (
@@ -333,6 +357,9 @@ export function HealthPage() {
         </div>
         <p className="lede">Data freshness, volume, ingestion and scheduler problems, tokens, storage, and objects nobody uses.</p>
         <p className="muted small">{asOf(report.message)}</p>
+        {printing && sections.some((s) => s.rows.length > PRINT_PER_AREA) && (
+          <p className="small">This printed report shows the first {PRINT_PER_AREA} objects of each area, worst first. Download the CSV from the Health page for every finding.</p>
+        )}
         <details className="health-thresholds">
           <summary className="small">Thresholds</summary>
           <p className="muted small">{thresholdText(report.thresholds)}.</p>
@@ -403,7 +430,7 @@ export function HealthPage() {
             <button key={v} type="button" aria-pressed={view === v} className={view === v ? "active" : undefined} onClick={() => setView(v)}>{label}</button>
           ))}
         </div>
-        <span className="muted small results-count" role="status" tabIndex={-1} ref={countRef}>{list.length.toLocaleString()} finding{list.length === 1 ? "" : "s"}{active ? " match" : ""} on {new Set(list.map((x) => x.entity.id)).size.toLocaleString()} object{new Set(list.map((x) => x.entity.id)).size === 1 ? "" : "s"}</span>
+        <span className="muted small results-count" role="status" tabIndex={-1} ref={countRef}>{list.length.toLocaleString()} finding{list.length === 1 ? "" : "s"}{active ? " match" : ""} on {listObjects.toLocaleString()} object{listObjects === 1 ? "" : "s"}</span>
         <button type="button" className="btn btn-small" disabled={!list.length}
           onClick={() => downloadText("delvecat-health-findings.csv", toCsv([HEALTH_CSV, ...csvRows(list)]))}>Download CSV</button>
       </div>
@@ -421,6 +448,7 @@ export function HealthPage() {
             rows={s.rows}
             rowKey={(r) => r.entity.id}
             limit={25}
+            printMax={PRINT_PER_AREA}
             empty={<p className="muted">{active ? "Nothing matches the filters." : s.empty}</p>}
             columns={[
               { label: "Object", value: (r) => r.entity.displayName ?? r.entity.name, render: (r) => <ObjectCell e={r.entity} /> },
