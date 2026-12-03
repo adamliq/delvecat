@@ -313,7 +313,7 @@ const sections = {
       setup: async (p) => {
         await p.click('input[aria-label="Select all parts"]'); // some -> all
         if (!(await p.isChecked('input[aria-label="Select all parts"]'))) await p.click('input[aria-label="Select all parts"]');
-        allParts = +(/All (\d+) parts/.exec(await p.locator('.parts-all').innerText()) || [])[1];
+        allParts = +(/ of (\d+)/.exec(await p.locator(".parts-all").innerText()) || [])[1];
       },
     });
     check('Select all builds the complete catalog again', doc?.state === 'done' && doc.options.parts.length === allParts, `${doc?.entities} objects, ${doc?.options?.parts?.length} of ${allParts} parts`);
