@@ -839,7 +839,7 @@ a.spl-link:hover { text-decoration-style: solid; }
 .freshness.is-stale { color: var(--warn-text, var(--warn)); font-weight: 600; }
 .freshness .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; }
 .stack-pick select { max-width: 180px; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .menu-toggle { display: none; }
 @media (max-width: 1250px) { .palette-button kbd { display: none; } .freshness { display: none; } }
 /* Small screens: the menus fold behind a Menu button. */
