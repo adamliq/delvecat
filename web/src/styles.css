@@ -825,6 +825,8 @@ a.spl-link:hover { text-decoration-style: solid; }
 .suggest li { padding: 6px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .suggest li.selected, .suggest li:hover { background: var(--accent-soft); }
 .suggest-all { color: var(--accent); font-size: 0.9rem; }
+.suggest .suggest-wait { color: var(--muted); font-size: 0.85rem; cursor: default; white-space: normal; }
+.suggest .suggest-wait:hover { background: none; }
 .palette-button { white-space: nowrap; }
 .palette-button kbd, kbd { font: 0.75rem ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; margin-left: 4px; color: var(--muted); }
 .palette-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.35); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }

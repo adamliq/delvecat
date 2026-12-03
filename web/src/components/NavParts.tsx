@@ -195,7 +195,10 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
   // indexReady: suggest again once the full-text index has been built.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, typed, indexReady]);
-  const open = focus && suggestions.length > 0;
+  // Right after a large catalog opens, only names, apps and descriptions are matched until
+  // the word index is built: say so rather than show nothing when those match nothing.
+  const waiting = !indexReady && typed.length >= 2 && suggestions.length === 0;
+  const open = focus && (suggestions.length > 0 || waiting);
   const all = suggestions.length; // the last option: "All results for …"
   const optionId = (i: number) => `${listId}-${i}`;
   const go = (to: string) => { setFocus(false); setQ(""); setSel(-1); input.current?.blur(); navigate(to); };
@@ -240,6 +243,7 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
               <span className="type-tag">{e.kind}</span> <span className={e.spl ? "spl-title" : undefined}>{e.label}</span>
             </li>
           ))}
+          {waiting && <li role="presentation" className="suggest-wait">No name matches yet; other fields are still being indexed.</li>}
           <li id={optionId(all)} role="option" aria-selected={sel === all} className={`suggest-all${sel === all ? " selected" : ""}`}
             onMouseDown={(ev) => { ev.preventDefault(); go(searchPath({ q })); }}>All results for “{q}” →</li>
         </ul>

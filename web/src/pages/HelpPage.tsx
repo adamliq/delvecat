@@ -328,25 +328,31 @@ const SECTIONS: Section[] = [
         <div className="table-wrap">
           <table className="mini-table">
             <thead>
-              <tr><th>Objects / relationships</th><th>301,405 / 2.0 million</th><th>603,037 / 4.0 million</th><th>1,008,734 / 6.8 million</th></tr>
+              <tr><th>Objects / relationships</th><th>301,405 / 2.2 million</th><th>603,037 / 4.0 million</th><th>1,008,734 / 6.8 million</th></tr>
             </thead>
             <tbody>
-              <tr><td>Building the catalog in Splunk's own Python (lineage, health, governance, quality)</td><td>62 s, 1.6 GB</td><td>109 s, 3.2 GB</td><td>186 s, 5.4 GB</td></tr>
-              <tr><td>Checking it against the catalog schema (part of every build outside Splunk)</td><td>29 s</td><td>52 s</td><td>95 s</td></tr>
-              <tr><td>Size; as stored in Splunk (compressed)</td><td>211 MB; 26 MB</td><td>425 MB; 55 MB</td><td>714 MB; 93 MB</td></tr>
-              <tr><td>Publishing into Splunk</td><td>26 s</td><td>37 s</td><td>60 s</td></tr>
-              <tr><td>Opening it in Splunk Web: first time; again (copy saved in the browser)</td><td>5 s; 4.5 s</td><td>12 s; 11 s</td><td>24 s; 20 s</td></tr>
-              <tr><td>Memory used by the browser tab</td><td>about 550–800 MB</td><td>about 1.1–1.6 GB</td><td>about 1.9–2.5 GB</td></tr>
-              <tr><td>Searching right after opening: first results (names, apps and descriptions; full text follows)</td><td>0.4 s</td><td>3.4 s</td><td>7 s</td></tr>
-              <tr><td>Browse and its filters</td><td>0.1–0.5 s</td><td>0.7 s</td><td>1.2 s</td></tr>
-              <tr><td>Object pages (overview, lineage, relationships, fields)</td><td>under 0.6 s</td><td>0.1–1.6 s</td><td>0.6–1.8 s</td></tr>
-              <tr><td>Health, Findings, Coverage, Changes, Domains, Glossary</td><td>under 0.3 s</td><td>under 0.4 s</td><td>under 0.3 s</td></tr>
-              <tr><td>Governance; Schemas; Insights</td><td>0.4 s; 0.3 s; 1.7 s</td><td>1.4 s; 0.4 s; 3.6 s</td><td>1.5 s; 0.5 s; 7.5 s</td></tr>
-              <tr><td>SQL console: ready; first query on objects; first on relationships; first join on them (the page keeps responding throughout)</td><td>1 s; 3.7 s; 6.9 s; 0.6 s</td><td>1 s; 6.7 s; 18 s; 1.4 s</td><td>1.1 s; 12.5 s; 28 s; 1.4 s</td></tr>
+              <tr><td>Building the catalog in Splunk's own Python (lineage, health, governance, quality)</td><td>54 s, 1.7 GB</td><td>109 s, 3.2 GB</td><td>186 s, 5.4 GB</td></tr>
+              <tr><td>Checking it against the catalog schema (part of every build outside Splunk)</td><td>28 s</td><td>52 s</td><td>95 s</td></tr>
+              <tr><td>Size; as stored in Splunk (compressed)</td><td>229 MB; 29 MB</td><td>425 MB; 55 MB</td><td>714 MB; 93 MB</td></tr>
+              <tr><td>Publishing into Splunk</td><td>13 s</td><td>37 s</td><td>60 s</td></tr>
+              <tr><td>Opening it in Splunk Web: first time; again (copy saved in the browser)</td><td>7 s; 6 s</td><td>12 s; 11 s</td><td>24 s; 20 s</td></tr>
+              <tr><td>Memory used by the browser tab</td><td>about 500–750 MB</td><td>about 1.1–1.6 GB</td><td>about 1.9–2.5 GB</td></tr>
+              <tr><td>Searching right after opening: first results (names, apps and descriptions; full text follows)</td><td>0.4 s (the Search page with a query: 1.5 s)</td><td>3.4 s</td><td>7 s</td></tr>
+              <tr><td>Browse and its filters</td><td>0.1–0.4 s</td><td>0.7 s</td><td>1.2 s</td></tr>
+              <tr><td>Object pages (overview, lineage, relationships, fields)</td><td>under 0.9 s</td><td>0.1–1.6 s</td><td>0.6–1.8 s</td></tr>
+              <tr><td>Health, Findings, Coverage, Changes, Domains, Glossary</td><td>under 0.4 s</td><td>under 0.4 s</td><td>under 0.3 s</td></tr>
+              <tr><td>Governance; Schemas; Insights</td><td>1 s; 0.7 s; 1.1 s</td><td>1.4 s; 0.4 s; 3.6 s</td><td>1.5 s; 0.5 s; 7.5 s</td></tr>
+              <tr><td>SQL console: ready; first query on objects; first on relationships; first join on them (the page keeps responding throughout)</td><td>0.9 s; 3.7 s; 6.9 s; 0.6 s</td><td>1 s; 6.7 s; 18 s; 1.4 s</td><td>1.1 s; 12.5 s; 28 s; 1.4 s</td></tr>
               <tr><td>SQL console on a later visit (tables kept in the browser): first join</td><td>0.7 s</td><td>1.9 s</td><td>1.9 s</td></tr>
             </tbody>
           </table>
         </div>
+        <p>
+          The 300,000 column was measured again for this release, with each host also linked to the 1 to 3 sourcetypes it
+          sends (the <em>Which hosts send which sourcetypes</em> part), which adds about 160,000 relationships. The SQL
+          console&apos;s first queries, the later visit, the 600,000 and million columns, and the figures below are from earlier
+          releases. Opening took longer than before (7 s against 5 s) mostly because the catalog is larger.
+        </p>
         <p>Also at 300,000 objects: combining two such catalogs (<code>delvecat-ingest merge</code>) 2.5 min and 3.8 GB; redacting it for public use 56 s and 2 GB; exporting it from the browser 7 s.</p>
         <ul>
           <li><strong>Why a million is the maximum</strong>: the browser tab holds the whole catalog, about 2 to 2.5 GB at a million objects, and browsers stop a tab at about 4 GB; building needs about 5.3 KB of memory per object (5.4 GB at a million). Larger catalogs are not supported: split them by stack, or leave out what you do not need (for example hosts, which are most of the objects in these tests).</li>

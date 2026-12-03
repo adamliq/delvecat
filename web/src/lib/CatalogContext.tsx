@@ -77,9 +77,11 @@ function ready(bundle: CatalogBundle, origin: string, built?: Catalog, parentSea
     // Objects by the roles of the server they are on (deployment_server, indexer...).
     serverRole: (e) => serverRoles.get(e.instance) ?? [],
   }, parentSearch);
-  // The word index is built after the page appears (seconds on large catalogs); one stack's
-  // search uses the whole catalog's.
-  void search.indexInBackground().then(() => search.browseInBackground(isBuiltinSetting));
+  // After the page appears: first the counts for browsing everything (under a second of idle
+  // time at 300,000 objects, so opening Search soon after is quick), then the word index
+  // (seconds on large catalogs; until then names, apps and descriptions are matched). One
+  // stack's search uses the whole catalog's.
+  void search.browseInBackground(isBuiltinSetting).then(() => search.indexInBackground());
   return { status: "ready", catalog, search, origin };
 }
 
