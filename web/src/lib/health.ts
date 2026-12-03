@@ -44,7 +44,26 @@ export function toCsv(rows: (string | number | undefined)[][]): string {
 export function downloadText(filename: string, text: string, type = "text/csv") {
   // A byte-order mark makes Excel read the CSV as UTF-8.
   // As separate parts: joining them would copy the whole text, tens of MB for a large catalog.
-  const url = URL.createObjectURL(new Blob(type === "text/csv" ? ["\ufeff", text] : [text], { type }));
+  saveParts(filename, type === "text/csv" ? ["\ufeff", text] : [text], type);
+}
+
+type Cell = string | number | undefined;
+
+/** A CSV of many rows, written a few thousand rows at a time with a pause between, so the
+ * page keeps responding while a file of tens of MB is made. */
+export async function downloadCsvRows<T>(filename: string, header: Cell[], rows: readonly T[], toRow: (row: T) => Cell[]): Promise<void> {
+  const parts = ["\ufeff", toCsv([header])];
+  for (let i = 0; i < rows.length; i += CSV_CHUNK) {
+    if (i) await new Promise((resolve) => setTimeout(resolve, 0));
+    parts.push(toCsv(rows.slice(i, i + CSV_CHUNK).map(toRow)));
+  }
+  saveParts(filename, parts, "text/csv");
+}
+
+const CSV_CHUNK = 5000;
+
+function saveParts(filename: string, parts: string[], type: string) {
+  const url = URL.createObjectURL(new Blob(parts, { type }));
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;

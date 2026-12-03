@@ -137,7 +137,7 @@ function hostileCatalog() {
   await page.locator('.tiles button:has-text("warning")').first().click();
   await page.waitForTimeout(500);
   check(/status=warning/.test(page.url()) && (await page.locator('.fb-chip:has-text("Status")').count()) === 1, "filter bar: a tile's filter shows as a chip");
-  await page.locator('.filter-bar label:has-text("Area") select').selectOption({ index: 1 });
+  await page.locator('.filter-bar label:has-text("Object type") select').selectOption({ index: 1 });
   await page.waitForTimeout(400);
   check((await page.locator(".fb-chip").count()) === 2 && /of \d+ findings/.test(await page.locator(".fb-count").innerText()), "filter bar: each filter is a chip, with how many are shown");
   await page.locator('.fb-chip:has-text("Status") button').click();
@@ -146,9 +146,13 @@ function hostileCatalog() {
   await page.goBack();
   await page.waitForTimeout(600);
   check(/status=warning/.test(page.url()), "filter bar: back brings the removed filter back");
+  const contains = page.locator(".filter-bar input[type=search]");
+  await contains.pressSequentially("tok", { delay: 20 });
+  await page.waitForTimeout(500);
+  check(/q=tok/.test(page.url()) && (await page.locator('.fb-chip:has-text("Contains")').count()) === 1, "filter bar: what is typed filters after a pause, every letter kept");
   await page.locator(".fb-clear").click();
   await page.waitForTimeout(400);
-  check((await page.locator(".fb-chip").count()) === 0, "filter bar: Clear all clears every filter");
+  check((await page.locator(".fb-chip").count()) === 0 && (await contains.inputValue()) === "", "filter bar: Clear all clears every filter, the search box too");
   clean("tiles and filter bar");
 
   // 4. SQL console.

@@ -1,17 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { DataTable, type Column } from "../components/DataTable";
 import { useCatalog } from "../lib/CatalogContext";
 import { AckControl, NewBadge, RemedyBox, webUrlOf } from "../components/HealthParts";
 import { ackStore, type Ack, type AckState } from "../lib/acks";
-import { checkTitle, filterFindings, findings } from "../lib/findings";
-import { hasPrevious, items as healthItems, withAcks, type Item } from "../lib/healthView";
+import { checkTitle, filterFindings, findingOwners, NO_OWNER, sortFindings } from "../lib/findings";
+import { ago, hasPrevious, items as healthItems, withAcks, type Item } from "../lib/healthView";
+import { usePrinting } from "../lib/printing";
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { typeGroup, typeLabel } from "../lib/labels";
 import { StatusLabel } from "./HealthPage";
 import { useHistoryParams } from "../lib/urlState";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { FilterBar } from "../components/FilterBar";
+
+// Findings printed at most, each with how to fix it; the CSV has them all.
+const PRINT_MAX_FINDINGS = 500;
 
 const entityPath = (id: string) => `/entity/${encodeURIComponent(id)}`;
 
@@ -31,86 +35,119 @@ export function FindingsPage() {
     store.canWrite().then((w) => live && setCanWrite(w)).catch(() => undefined);
     return () => { live = false; };
   }, [store]);
-  const save = async (x: Item, state: AckState, days: number | undefined, note: string) => {
+  // Stable callbacks, so the table's columns (and the order it was sorted in) survive renders.
+  const save = useCallback(async (x: Item, state: AckState, days: number | undefined, note: string) => {
     const until = days ? new Date(Date.now() + days * 86400000).toISOString() : undefined;
     const ack = await store.save({ entity: x.entity.id, check: x.check, state, until, status: x.status, note: note || undefined });
     setKept((k) => new Set(k).add(`${x.entity.id}|${x.check}`));
     setAcks((a) => [...a.filter((y) => y._key !== ack._key), ack]);
-  };
-  const remove = async (ack: Ack) => {
+  }, [store]);
+  const remove = useCallback(async (ack: Ack) => {
     await store.remove(ack._key);
     setAcks((a) => a.filter((y) => y._key !== ack._key));
-  };
+  }, [store]);
   const ackMap = useMemo(() => new Map(acks.map((a) => [`${a.entity}\u0000${a.check}`, a])), [acks]);
   const showHandled = params.get("acked") === "1";
-  // Same order as findings(): most severe first, then by finding and object.
-  const order = useMemo(() => new Map(findings(catalog.entities).map((x, i) => [`${x.entity.id}|${x.check}`, i])), [catalog]);
-  // Ranked once per finding, then sorted on the rank (a key built per comparison took seconds
-  // with 160,000 findings); acknowledging one then only re-marks findings.
-  const raw = useMemo(() => {
-    const list = healthItems(catalog.entities, catalog.bundle, new Map());
-    const rank = list.map((x) => order.get(`${x.entity.id}|${x.check}`) ?? 0);
-    return list.map((x, i) => [rank[i], x] as const).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
-  }, [catalog, order]);
-  const everything = useMemo(
-    () => withAcks(raw, ackMap),
-    [raw, ackMap],
-  );
+  // Read and sorted once (most severe first, then by finding and object); acknowledging one
+  // then only re-marks findings.
+  const raw = useMemo(() => sortFindings(healthItems(catalog.entities, catalog.bundle, new Map())), [catalog]);
+  const everything = useMemo(() => withAcks(raw, ackMap), [raw, ackMap]);
   const all = useMemo(() => everything.filter((x) => showHandled || !x.handled || kept.has(`${x.entity.id}|${x.check}`)), [everything, showHandled, kept]);
-  const handled = everything.filter((x) => x.handled).length;
-  const instanceName = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
+  const handled = useMemo(() => everything.filter((x) => x.handled).length, [everything]);
   const prefix = useMemo(() => splunkHomeUrl().replace(/\/app\/launcher\/home$/, ""), []);
+  const multiStack = catalog.bundle.instances.length > 1;
   const f = {
     status: params.get("status") ?? "",
     check: params.get("check") ?? "",
-    area: params.get("area") ?? "",
+    // "area" is what links used before the filter was named Object type.
+    area: params.get("type") ?? params.get("area") ?? "",
     app: params.get("app") ?? "",
+    owner: params.get("owner") ?? "",
     instance: params.get("instance") ?? "",
     text: params.get("q") ?? "",
   };
   const onlyNew = params.get("new") === "1";
-  const shown = useMemo(() => filterFindings(all, f).filter((x) => !onlyNew || x.isNew), [all, f.status, f.check, f.area, f.app, f.instance, f.text, onlyNew]); // eslint-disable-line react-hooks/exhaustive-deps
+  const filterKey = JSON.stringify(f);
+  // Every filter but status and "new only": what the tiles that set those count.
+  const anyStatus = useMemo(() => filterFindings(all, { ...f, status: "" }).filter((x) => !onlyNew || x.isNew), [all, filterKey, onlyNew]); // eslint-disable-line react-hooks/exhaustive-deps
+  const anyNew = useMemo(() => filterFindings(all, f), [all, filterKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = useMemo(() => (onlyNew ? anyNew.filter((x) => x.isNew) : anyNew), [anyNew, onlyNew]);
+  const counts = useMemo(() => {
+    const critical = anyStatus.filter((x) => x.status === "critical").length;
+    return {
+      critical,
+      warning: anyStatus.length - critical,
+      isNew: anyNew.filter((x) => x.isNew).length,
+      objects: new Set(shown.map((x) => x.entity.id)).size,
+    };
+  }, [anyStatus, anyNew, shown]);
+  // Choices for the filters, from every finding (worked out once, not on each keystroke).
+  const choices = useMemo(() => {
+    const uniq = (xs: Iterable<string>) => [...new Set(xs)].sort((a, b) => a.localeCompare(b));
+    const checks = new Set<string>(), types = new Set<string>(), apps = new Set<string>(), owners = new Set<string>();
+    let ownerless = false;
+    for (const x of all) {
+      checks.add(x.check);
+      types.add(typeGroup(x.entity.type));
+      if (x.entity.app) apps.add(x.entity.app);
+      const o = findingOwners(x.entity);
+      if (!o.length) ownerless = true;
+      for (const y of o) owners.add(y);
+    }
+    return {
+      checks: [...checks].sort((a, b) => checkTitle(a).localeCompare(checkTitle(b))),
+      types: uniq(types),
+      apps: uniq(apps),
+      owners: [...uniq(owners).map((o): [string, string] => [o, o]), ...(ownerless ? [[NO_OWNER, "No owner"] as [string, string]] : [])],
+    };
+  }, [all]);
+  const hasSince = useMemo(() => raw.some((x) => !!x.since), [raw]);
+  const printing = usePrinting();
   const set = (key: string, value: string) =>
     setParams((p) => {
       const next = new URLSearchParams(p);
       if (value) next.set(key, value);
       else next.delete(key);
+      if (key === "type") next.delete("area");
       return next;
     });
-  const uniq = (xs: string[]) => [...new Set(xs)].sort((a, b) => a.localeCompare(b));
-  const checks = uniq(all.map((x) => x.check)).sort((a, b) => checkTitle(a).localeCompare(checkTitle(b)));
-  const areas = uniq(all.map((x) => typeGroup(x.entity.type)));
-  const apps = uniq(all.map((x) => x.entity.app ?? "").filter(Boolean));
-  const critical = all.filter((x) => x.status === "critical").length;
-  const owner = (x: Item) => x.entity.annotations?.owners?.join(", ") || x.entity.owner || "";
 
-  const columns: Column<Item>[] = [
-    { label: "Severity", value: (x) => (x.status === "critical" ? 0 : 1), render: (x) => <StatusLabel status={x.status} /> },
-    { label: "Finding", value: (x) => checkTitle(x.check), render: (x) => (
-      <>{checkTitle(x.check)}{x.isNew && <> <NewBadge /></>}
-        <div><Link className="small" to={`/health?check=${encodeURIComponent(x.check)}&q=${encodeURIComponent(x.entity.displayName ?? x.entity.name)}`}>on the Health page</Link></div></>
-    ) },
-    {
-      label: "Object",
-      value: (x) => x.entity.displayName ?? x.entity.name,
-      render: (x) => (
-        <>
-          <span className="muted rel-type">{typeLabel(x.entity.type)}</span>{" "}
-          <Link to={entityPath(x.entity.id)}>{x.entity.displayName ?? x.entity.name}</Link>
-        </>
-      ),
-    },
-    { label: "Detail", value: (x) => x.message, render: (x) => (
-      <>{x.message}
-        <RemedyBox item={x} webUrl={webUrlOf(catalog.bundle, x.entity)} inSplunk={IN_SPLUNK} prefix={prefix} />
-        <AckControl compact item={x} canWrite={canWrite} onSave={(st, d, n) => save(x, st, d, n)} onRemove={remove} /></>
-    ) },
-    { label: "App", value: (x) => x.entity.app ?? "" },
-    { label: "Owner", value: owner },
-    ...(catalog.bundle.instances.length > 1 ? [{ label: "Instance", value: (x: Item) => instanceName(x.entity.instance) }] : []),
-  ];
+  const columns: Column<Item>[] = useMemo(() => {
+    const instanceName = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
+    return [
+      { label: "Severity", value: (x) => (x.status === "critical" ? 0 : 1), render: (x) => <StatusLabel status={x.status} /> },
+      { label: "Finding", value: (x) => checkTitle(x.check), render: (x) => (
+        <>{checkTitle(x.check)}{x.isNew && <> <NewBadge /></>}
+          <div><Link className="small" to={`/health?check=${encodeURIComponent(x.check)}&object=${encodeURIComponent(x.entity.id)}`}>on the Health page</Link></div></>
+      ) },
+      {
+        label: "Object",
+        value: (x) => x.entity.displayName ?? x.entity.name,
+        render: (x) => (
+          <>
+            <span className="muted rel-type">{typeLabel(x.entity.type)}</span>{" "}
+            <Link to={entityPath(x.entity.id)}>{x.entity.displayName ?? x.entity.name}</Link>
+          </>
+        ),
+      },
+      { label: "Detail", value: (x) => x.message, render: (x) => (
+        <>{x.message}
+          <RemedyBox item={x} webUrl={webUrlOf(catalog.bundle, x.entity)} inSplunk={IN_SPLUNK} prefix={prefix} />
+          <AckControl compact item={x} canWrite={canWrite} onSave={(st, d, n) => save(x, st, d, n)} onRemove={remove} /></>
+      ) },
+      // ISO times sort oldest first: the findings left longest.
+      ...(hasSince ? [{ label: "First seen", value: (x: Item) => x.since ?? "", render: (x: Item) => (x.since
+        ? <span title={new Date(x.since).toLocaleString()}>{ago(x.since)}</span> : <span className="muted">—</span>) }] : []),
+      { label: "App", value: (x) => x.entity.app ?? "" },
+      { label: "Owner", value: (x) => findingOwners(x.entity).join(", ") },
+      ...(multiStack ? [{ label: "Instance", value: (x: Item) => instanceName(x.entity.instance) }] : []),
+    ];
+  }, [catalog, prefix, canWrite, save, remove, hasSince, multiStack]);
 
-  const objectCount = new Set(all.map((x) => x.entity.id)).size;
+  const statusTile = (status: "critical" | "warning", n: number, label: string) => (
+    <StatTile value={n.toLocaleString()} label={`${label}${n === 1 ? "" : "s"}`} severity={n ? status : undefined}
+      active={f.status === status} onClick={() => set("status", f.status === status ? "" : status)} title="Show only these (again to show all)" />
+  );
   return (
     <div className="stack">
       <div>
@@ -124,15 +161,16 @@ export function FindingsPage() {
           {canWrite ? " Accept or snooze a finding here or on the " : " The "}<Link to="/health">Health page</Link>
           {canWrite ? "." : " groups them by area, owner and app."}
         </p>
+        {printing && shown.length > PRINT_MAX_FINDINGS && (
+          <p className="small">This printed report shows the first {PRINT_MAX_FINDINGS.toLocaleString()} of {shown.length.toLocaleString()} findings, most severe first. Download the CSV for all of them.</p>
+        )}
       </div>
       <StatTiles label="Findings at a glance">
-        <StatTile value={critical.toLocaleString()} label={`critical finding${critical === 1 ? "" : "s"}`} severity={critical ? "critical" : undefined}
-          active={f.status === "critical"} onClick={() => set("status", f.status === "critical" ? "" : "critical")} title="Show only these (again to show all)" />
-        <StatTile value={(all.length - critical).toLocaleString()} label={`warning${all.length - critical === 1 ? "" : "s"}`} severity={all.length - critical ? "warning" : undefined}
-          active={f.status === "warning"} onClick={() => set("status", f.status === "warning" ? "" : "warning")} title="Show only these (again to show all)" />
-        <StatTile value={all.length.toLocaleString()} label={`finding${all.length === 1 ? "" : "s"}`} note={`on ${objectCount.toLocaleString()} object${objectCount === 1 ? "" : "s"}`} title="Findings shown on this page, and the objects they are on" />
+        {statusTile("critical", counts.critical, "critical finding")}
+        {statusTile("warning", counts.warning, "warning")}
+        <StatTile value={shown.length.toLocaleString()} label={`finding${shown.length === 1 ? "" : "s"}`} note={`on ${counts.objects.toLocaleString()} object${counts.objects === 1 ? "" : "s"}`} title="Findings that match the filters, and the objects they are on" />
         {hasPrevious(catalog.bundle) && (
-          <StatTile value={all.filter((x) => x.isNew).length.toLocaleString()} label="new since the last build" active={params.get("new") === "1"} onClick={() => set("new", params.get("new") === "1" ? "" : "1")} />
+          <StatTile value={counts.isNew.toLocaleString()} label="new since the last build" active={onlyNew} onClick={() => set("new", onlyNew ? "" : "1")} />
         )}
         {handled > 0 && (
           <StatTile value={handled.toLocaleString()} label="acknowledged" note={showHandled ? "shown" : "hidden"} active={showHandled} onClick={() => set("acked", showHandled ? "" : "1")} title="Accepted or snoozed" />
@@ -143,15 +181,16 @@ export function FindingsPage() {
         count={{ shown: shown.length, total: all.length, noun: "finding", nouns: "findings" }}
         chips={[
           ...(f.status ? [{ key: "status", label: "Status", value: f.status === "critical" ? "Critical" : "Warning", onRemove: () => set("status", "") }] : []),
-          ...(params.get("new") === "1" ? [{ key: "new", label: "Only", value: "new since the last build", onRemove: () => set("new", "") }] : []),
+          ...(onlyNew ? [{ key: "new", label: "Only", value: "new since the last build", onRemove: () => set("new", "") }] : []),
         ]}
-        onClearAll={() => setParams((p) => { const n = new URLSearchParams(p); for (const k of ["status", "check", "area", "app", "instance", "q", "new"]) n.delete(k); return n; })}
+        onClearAll={() => setParams((p) => { const n = new URLSearchParams(p); for (const k of ["status", "check", "type", "area", "app", "owner", "instance", "q", "new"]) n.delete(k); return n; })}
         fields={[
-          { kind: "search", key: "q", label: "Contains", value: f.text, placeholder: "text, object or owner", onChange: (v) => set("q", v) },
-          { kind: "select", key: "check", label: "Finding", value: f.check, options: checks.map((c) => [c, checkTitle(c)]), allLabel: "All findings", onChange: (v) => set("check", v) },
-          { kind: "select", key: "area", label: "Area", value: f.area, options: areas.map((x) => [x, x]), allLabel: "All areas", onChange: (v) => set("area", v) },
-          { kind: "select", key: "app", label: "App", value: f.app, options: apps.map((x) => [x, x]), allLabel: "All apps", onChange: (v) => set("app", v) },
-          ...(catalog.bundle.instances.length > 1
+          { kind: "search", key: "q", label: "Contains", value: f.text, placeholder: "text, finding, object, app or owner", onChange: (v) => set("q", v) },
+          { kind: "select", key: "check", label: "Finding", value: f.check, options: choices.checks.map((c) => [c, checkTitle(c)]), allLabel: "All findings", onChange: (v) => set("check", v) },
+          { kind: "select", key: "type", label: "Object type", value: f.area, options: choices.types.map((x) => [x, x]), allLabel: "All types", onChange: (v) => set("type", v) },
+          { kind: "select", key: "owner", label: "Owner", value: f.owner, options: choices.owners, allLabel: "Any owner", onChange: (v) => set("owner", v) },
+          { kind: "select", key: "app", label: "App", value: f.app, options: choices.apps.map((x) => [x, x]), allLabel: "All apps", onChange: (v) => set("app", v) },
+          ...(multiStack
             ? [{ kind: "select" as const, key: "instance", label: "Stack", value: f.instance, options: catalog.bundle.instances.map((i): [string, string] => [i.id, i.name ?? i.id]), allLabel: "All stacks", onChange: (v: string) => set("instance", v) }]
             : []),
         ]}
@@ -161,6 +200,7 @@ export function FindingsPage() {
         columns={columns}
         rowKey={(x) => `${x.entity.id}|${x.check}`}
         csvName="delvecat-findings.csv"
+        printMax={PRINT_MAX_FINDINGS}
         empty={<p className="muted">{all.length ? "No finding matches these filters." : "Nothing flagged: every object passed its checks."}</p>}
       />
     </div>

@@ -435,6 +435,8 @@ export interface Filters {
   /** Instance (stack) id. */
   instance?: string;
   text?: string;
+  /** One object's id: its findings only (from a link on another page). */
+  object?: string;
   onlyNew?: boolean;
   showHandled?: boolean;
 
@@ -516,6 +518,7 @@ export function filterItems(all: Item[], f: Filters, keep?: Set<string>): Item[]
       (!f.owner || ownerOf(x.entity) === (f.owner === NONE ? "" : f.owner)) &&
       (!f.app || (x.entity.app ?? "") === (f.app === NONE ? "" : f.app)) &&
       (!f.instance || x.entity.instance === f.instance) &&
+      (!f.object || x.entity.id === f.object) &&
       (!f.onlyNew || x.isNew) &&
       (!text ||
         haystack(x).includes(text)),

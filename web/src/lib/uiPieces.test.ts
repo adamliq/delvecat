@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Entity, EntityType } from "../generated/catalog";
 import { sortRows, type Column } from "../components/DataTable";
 import { coverageSummary, partRows } from "./buildReport";
-import { checkTitle, filterFindings, findings } from "./findings";
+import { checkTitle, countFindings, filterFindings, findings, NO_OWNER, sortFindings } from "./findings";
 
 const ent = (type: EntityType, name: string, extra: Partial<Entity> = {}): Entity =>
   ({ id: `i:${type}:${name}`, type, name, product: "splunk", instance: "i", ...extra });
@@ -36,6 +36,18 @@ describe("findings", () => {
     expect(filterFindings(all, { status: "warning" })).toHaveLength(2);
     expect(filterFindings(all, { area: "Data" }).map((f) => f.entity.name)).toEqual(["web"]);
     expect(filterFindings(all, { app: "search", text: "120 days" }).map((f) => f.check)).toEqual(["tokenStale"]);
+  });
+  it("finds by the finding's title, app and owner, and filters by owner", () => {
+    expect(filterFindings(all, { text: "token without" }).map((f) => f.check)).toEqual(["tokenNoOwner"]);
+    expect(filterFindings(all, { text: "SEARCH" })).toHaveLength(2);
+    const owned = findings([ent("index", "a", { owner: "bob", health: idx.health }), ent("index", "b", { annotations: { owners: ["team-x"] }, health: idx.health }), idx]);
+    expect(filterFindings(owned, { owner: "team-x" }).map((f) => f.entity.name)).toEqual(["b"]);
+    expect(filterFindings(owned, { text: "bob" }).map((f) => f.entity.name)).toEqual(["a"]);
+    expect(filterFindings(owned, { owner: NO_OWNER }).map((f) => f.entity.name)).toEqual(["web"]);
+  });
+  it("counts without sorting, and sorts any list the same way", () => {
+    expect(countFindings([token, idx, ent("index", "ok")])).toBe(3);
+    expect(sortFindings([...all].reverse()).map((f) => f.check)).toEqual(all.map((f) => f.check));
   });
 });
 

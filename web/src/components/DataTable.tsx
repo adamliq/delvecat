@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { downloadText, toCsv } from "../lib/health";
+import { downloadCsvRows } from "../lib/health";
 import { usePrinting } from "../lib/printing";
 
 export interface Column<T> {
@@ -16,6 +16,10 @@ export interface Column<T> {
 
 type Dir = "ascending" | "descending";
 
+// One collator for every comparison: localeCompare with options builds a new one each call,
+// which made sorting a column of 160,000 rows take over a second.
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
 function compare(a: unknown, b: unknown): number {
   const empty = (v: unknown) => v === null || v === undefined || v === "";
   if (empty(a) && empty(b)) return 0;
@@ -23,24 +27,23 @@ function compare(a: unknown, b: unknown): number {
   if (empty(b)) return -1;
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (typeof a === "boolean" && typeof b === "boolean") return Number(a) - Number(b);
-  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+  return collator.compare(String(a), String(b));
 }
 
-/** Sort rows by a column; empty values stay last. Exported for tests. */
+/** Sort rows by a column; empty values stay last. Each row's value is read once. Exported for tests. */
 export function sortRows<T>(rows: T[], col: Column<T> | undefined, dir: Dir): T[] {
   if (!col) return rows;
   const sign = dir === "ascending" ? 1 : -1;
+  const isEmpty = (v: unknown) => v === null || v === undefined || v === "";
   return rows
-    .map((r, i) => [r, i] as const)
-    .sort(([a, ia], [b, ib]) => {
-      const va = col.value(a);
-      const vb = col.value(b);
-      const emptyA = va === null || va === undefined || va === "";
-      const emptyB = vb === null || vb === undefined || vb === "";
+    .map((r, i) => ({ r, i, v: col.value(r) }))
+    .sort((a, b) => {
+      const emptyA = isEmpty(a.v);
+      const emptyB = isEmpty(b.v);
       if (emptyA !== emptyB) return emptyA ? 1 : -1;
-      return sign * compare(va, vb) || ia - ib;
+      return sign * compare(a.v, b.v) || a.i - b.i;
     })
-    .map(([r]) => r);
+    .map((x) => x.r);
 }
 
 const PRINT_MAX = 2000;
@@ -84,21 +87,21 @@ export function DataTable<T>({
   );
   const toggle = (i: number) =>
     setSort((s) => (s?.column === i ? { column: i, dir: s.dir === "ascending" ? "descending" : "ascending" } : { column: i, dir: "ascending" }));
-  const exportCsv = () =>
-    downloadText(
-      csvName!,
-      toCsv([columns.map((c) => c.label), ...sorted.map((r) => columns.map((c) => {
-        const v = c.value(r);
-        return typeof v === "boolean" ? (v ? "yes" : "no") : (v ?? undefined) as string | number | undefined;
-      }))]),
-    );
+  const [exporting, setExporting] = useState(false);
+  const exportCsv = () => {
+    setExporting(true);
+    downloadCsvRows(csvName!, columns.map((c) => c.label), sorted, (r) => columns.map((c) => {
+      const v = c.value(r);
+      return typeof v === "boolean" ? (v ? "yes" : "no") : (v ?? undefined) as string | number | undefined;
+    })).finally(() => setExporting(false));
+  };
   if (!rows.length && empty) return <>{empty}</>;
   return (
     <div className={`data-table${Math.min(shown, rows.length) > 25 ? " data-table-scroll" : ""}`}>
       {csvName && (
         <div className="data-table-bar">
           <span className="muted small">{rows.length.toLocaleString()} row{rows.length === 1 ? "" : "s"}</span>
-          <button type="button" className="btn btn-small" onClick={exportCsv} disabled={!rows.length}>Download CSV</button>
+          <button type="button" className="btn btn-small" onClick={exportCsv} disabled={!rows.length || exporting}>{exporting ? "Preparing CSV…" : "Download CSV"}</button>
         </div>
       )}
       <div className="table-wrap">

@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { CommandPalette, Menu, SearchBox, useNarrow } from "./NavParts";
 import { ADMIN, ago, changesSeen, HELP, markChangesSeen, menuOf, MENUS, oldestMeasured, STALE_DAYS } from "../lib/nav";
 import { useCatalogState } from "../lib/CatalogContext";
-import { findings } from "../lib/findings";
+import { countFindings } from "../lib/findings";
 import { canBuild } from "../lib/splunkBuild";
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { bundleOverride } from "../lib/catalog";
@@ -34,7 +34,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const ready = state.status === "ready" ? state : null;
-  const findingCount = useMemo(() => (ready ? findings(ready.catalog.entities).length : 0), [ready]);
+  const findingCount = useMemo(() => (ready ? countFindings(ready.catalog.entities) : 0), [ready]);
   const criticalCount = useMemo(
     () => (ready ? ready.catalog.entities.filter((e) => e.health?.status === "critical").length : 0),
     [ready],

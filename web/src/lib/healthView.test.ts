@@ -60,6 +60,7 @@ describe("findings", () => {
     expect(filterItems(all, { status: "critical" }).map((x) => x.check)).toEqual(["freshness"]);
     expect(filterItems(all, { section: "data" })).toHaveLength(2);
     expect(filterItems(all, { owner: "carol" }).map((x) => x.check)).toEqual(["tokenStale"]);
+    expect(new Set(filterItems(all, { object: all[0].entity.id }).map((x) => x.entity.id))).toEqual(new Set([all[0].entity.id]));
     expect(filterItems(all, { app: "SA-ES" })).toHaveLength(1);
     expect(filterItems(all, { text: "noisy" })).toHaveLength(1);
     expect(filterItems(all, { onlyNew: true })).toHaveLength(2);

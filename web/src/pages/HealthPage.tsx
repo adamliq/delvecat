@@ -9,7 +9,7 @@ import type { Entity, EntityType } from "../generated/catalog";
 import { ackStore, type Ack, type AckState } from "../lib/acks";
 import { useCatalog } from "../lib/CatalogContext";
 import { checkTitle } from "../lib/findings";
-import { dailySeries, downloadText, isBuiltin, isUnused, measuredAt, toCsv } from "../lib/health";
+import { dailySeries, downloadCsvRows, downloadText, isBuiltin, isUnused, measuredAt, toCsv } from "../lib/health";
 import {
   SECTIONS, ago, alertSeries, builtinApps, checkCounts, CLEANUP_TYPES, DEPENDENT_EDGES, filterItems, focusFilters, groupRows, hasPrevious,
   byName, items as allItems, NONE, withAcks, objectRows, ownerOf, problemSeries, reclaimableMB, resolvedOn, sizeText, thresholdText, type Filters, type Item,
@@ -65,10 +65,10 @@ function Trend({ e, section }: { e: Entity; section: string }) {
 }
 
 const HEALTH_CSV = ["type", "name", "app", "owner", "check", "status", "message", "first seen", "new", "acknowledged", "id"];
-const csvRows = (list: Item[]) => list.map((x) => [
+const csvRow = (x: Item) => [
   x.entity.type, x.entity.name, x.entity.app, ownerOf(x.entity), checkTitle(x.check), x.status, x.message, x.since,
   x.isNew ? "yes" : "", x.ack ? `${x.ack.state}${x.ack.until ? ` until ${x.ack.until}` : ""}` : "", x.entity.id,
-]);
+];
 
 function AtRisk() {
   const { catalog } = useCatalog();
@@ -79,13 +79,13 @@ function AtRisk() {
     .filter((r) => r.entity && (!stack || r.entity.instance === stack))
     .sort((a, b) => (a.risk.severity === b.risk.severity ? 0 : a.risk.severity === "critical" ? -1 : 1)
       || a.entity.type.localeCompare(b.entity.type) || a.entity.name.localeCompare(b.entity.name)), [catalog, stack]);
-  const exportCsv = () => downloadText("delvecat-at-risk.csv", toCsv([
+  const exportCsv = () => downloadCsvRows("delvecat-at-risk.csv",
     ["type", "name", "app", "risk", "caused by", "problem", "hops", "via", "partly affected", "id"],
-    ...rows.flatMap(({ entity: e, risk }) => risk.causes.map((c) => [
+    rows.flatMap(({ entity: e, risk }) => risk.causes.map((c) => ({ e, risk, c }))),
+    ({ e, risk, c }) => [
       e.type, e.name, e.app, risk.severity, c.root.id, c.problems.map((p) => p.summary).join("; "), c.depth, c.via?.id,
       c.partial ? "yes" : "no", e.id,
-    ])),
-  ]));
+    ]);
   return (
     <section id="at-risk">
       <div className="results-bar">
@@ -221,6 +221,7 @@ export function HealthPage() {
     app: params.get("app") ?? undefined,
     instance: params.get("instance") ?? undefined,
     text: params.get("q") ?? undefined,
+    object: params.get("object") ?? undefined,
     onlyNew: flag(params, "new"),
     showHandled: flag(params, "acked"),
   }), [params]);
@@ -228,7 +229,7 @@ export function HealthPage() {
   const [kept, setKept] = useState<Set<string>>(() => new Set());
   useEffect(() => setKept(new Set()), [params]);
   const view: View = (["owners", "apps"] as View[]).includes(params.get("view") as View) ? (params.get("view") as View) : "objects";
-  const KEYS: Record<keyof Filters, string> = { status: "status", section: "area", check: "check", owner: "owner", app: "app", instance: "instance", text: "q", onlyNew: "new", showHandled: "acked" };
+  const KEYS: Record<keyof Filters, string> = { status: "status", section: "area", check: "check", owner: "owner", app: "app", instance: "instance", text: "q", object: "object", onlyNew: "new", showHandled: "acked" };
   const toParams = (f: Partial<Filters>) => Object.fromEntries(Object.entries(f).map(([k, v]) => [KEYS[k as keyof Filters], v]));
   // Replaces the findings filters only (the cleanup report keeps its own).
   const setFilters = (f: Filters, v: View = view) =>
@@ -247,7 +248,7 @@ export function HealthPage() {
   }, [store]);
 
   // Arriving with a finding chosen (from Findings or an object's page): start at the list.
-  const arrivedFiltered = useRef(!!(params.get("check") || params.get("q")));
+  const arrivedFiltered = useRef(!!(params.get("check") || params.get("q") || params.get("object")));
   useEffect(() => {
     if (!arrivedFiltered.current) return;
     arrivedFiltered.current = false;
@@ -401,7 +402,10 @@ export function HealthPage() {
       <div ref={listTop} className="health-filters">
         <FilterBar
           label="Filter findings"
-          chips={filters.check ? [{ key: "check", label: "Check", value: checkTitle(filters.check), onRemove: () => set({ check: undefined }) }] : []}
+          chips={[
+            ...(filters.check ? [{ key: "check", label: "Check", value: checkTitle(filters.check), onRemove: () => set({ check: undefined }) }] : []),
+            ...(filters.object ? [{ key: "object", label: "Object", value: (() => { const e = catalog.byId.get(filters.object); return e ? e.displayName ?? e.name : filters.object; })(), onRemove: () => set({ object: undefined }) }] : []),
+          ]}
           onClearAll={active ? () => setFilters({ showHandled: filters.showHandled }) : undefined}
           fields={[
             { kind: "search", key: "q", label: "Contains", value: filters.text ?? "", placeholder: "text, object or owner", onChange: (v) => set({ text: v }) },
@@ -432,7 +436,7 @@ export function HealthPage() {
         </div>
         <span className="muted small results-count" role="status" tabIndex={-1} ref={countRef}>{list.length.toLocaleString()} finding{list.length === 1 ? "" : "s"}{active ? " match" : ""} on {listObjects.toLocaleString()} object{listObjects === 1 ? "" : "s"}</span>
         <button type="button" className="btn btn-small" disabled={!list.length}
-          onClick={() => downloadText("delvecat-health-findings.csv", toCsv([HEALTH_CSV, ...csvRows(list)]))}>Download CSV</button>
+          onClick={() => downloadCsvRows("delvecat-health-findings.csv", HEALTH_CSV, list, csvRow)}>Download CSV</button>
       </div>
       <p className="muted small">
         {canWrite

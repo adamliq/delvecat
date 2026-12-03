@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /**
  * One filter bar for every list (R-43): each control has a visible label (so its meaning
@@ -59,7 +59,7 @@ export function FilterBar({ fields, chips: more = [], count, onClearAll, extra, 
                 {f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             ) : f.kind === "search" ? (
-              <input type="search" value={f.value} placeholder={f.placeholder} onChange={(e) => f.onChange(e.target.value)} />
+              <SearchInput value={f.value} placeholder={f.placeholder} onChange={f.onChange} />
             ) : f.node}
           </label>
         ))}
@@ -78,5 +78,46 @@ export function FilterBar({ fields, chips: more = [], count, onClearAll, extra, 
         </div>
       )}
     </div>
+  );
+}
+
+/** Typing pause after which the text filters the list. */
+const SEARCH_WAIT_MS = 200;
+
+/**
+ * A search box that keeps what is typed itself and passes it on after a short pause (or
+ * at once on Enter or leaving the box). Bound straight to the address, a list that takes
+ * a moment to filter lost keystrokes: "python 2" arrived as "pton2". A change made
+ * elsewhere (Clear all, a chip, Back) still replaces the text.
+ */
+function SearchInput({ value, placeholder, onChange }: { value: string; placeholder?: string; onChange: (value: string) => void }) {
+  const [text, setText] = useState(value);
+  const sent = useRef(value);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const latest = useRef(onChange);
+  useEffect(() => { latest.current = onChange; });
+  useEffect(() => {
+    if (value === sent.current) return;
+    sent.current = value;
+    clearTimeout(timer.current);
+    setText(value);
+  }, [value]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const send = (v: string) => {
+    clearTimeout(timer.current);
+    if (v === sent.current) return;
+    sent.current = v;
+    latest.current(v);
+  };
+  return (
+    <input type="search" value={text} placeholder={placeholder}
+      onChange={(e) => {
+        const v = e.target.value;
+        setText(v);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => send(v), SEARCH_WAIT_MS);
+      }}
+      onKeyDown={(e) => { if (e.key === "Enter") send(text); }}
+      onBlur={() => send(text)} />
   );
 }

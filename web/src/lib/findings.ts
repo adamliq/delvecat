@@ -99,24 +99,60 @@ export function findings(entities: Entity[]): Finding[] {
       out.push({ entity, check: c.check, status: c.status, message: c.message });
     }
   }
-  const rank = { critical: 0, warning: 1 };
-  return out.sort(
-    (a, b) =>
-      rank[a.status] - rank[b.status] ||
-      checkTitle(a.check).localeCompare(checkTitle(b.check)) ||
-      (a.entity.displayName ?? a.entity.name).localeCompare(b.entity.displayName ?? b.entity.name),
-  );
+  return sortFindings(out);
 }
+
+/** How many findings there are, without listing and sorting them. */
+export function countFindings(entities: Entity[]): number {
+  let n = 0;
+  for (const entity of entities) for (const c of entity.health?.checks ?? []) if (c.status === "warning" || c.status === "critical") n += 1;
+  return n;
+}
+
+/** Most severe first, then by finding, then by object. Each finding's title is ranked once
+ * (there are few checks), so a list of 160,000 compares numbers and names only. */
+export function sortFindings<T extends Finding>(list: T[]): T[] {
+  const titles = [...new Set(list.map((x) => x.check))].sort((a, b) => checkTitle(a).localeCompare(checkTitle(b)));
+  const titleRank = new Map(titles.map((c, i) => [c, i]));
+  const keyed = list.map((x) => ({
+    x,
+    k: (x.status === "critical" ? 0 : 1) * titles.length + titleRank.get(x.check)!,
+    name: x.entity.displayName ?? x.entity.name,
+  }));
+  keyed.sort((a, b) => a.k - b.k || a.name.localeCompare(b.name));
+  return keyed.map((y) => y.x);
+}
+
+/** Everyone a finding's object belongs to: the owners annotated in the catalog, else its Splunk owner. */
+export const findingOwners = (e: Entity): string[] => (e.annotations?.owners?.length ? e.annotations.owners : e.owner ? [e.owner] : []);
+
+/** Filter value for objects without an owner. */
+export const NO_OWNER = "(none)";
 
 export interface FindingFilters {
   status?: string;
   check?: string;
+  /** Object type group (Searches, Data, ...). */
   area?: string;
   app?: string;
+  /** An owner, or NO_OWNER. */
+  owner?: string;
   /** Instance (stack) id. */
   instance?: string;
   text?: string;
 }
+
+// The text each finding is searched in: built once per finding, not on every keystroke.
+const haystacks = new WeakMap<Finding, string>();
+const haystack = (x: Finding): string => {
+  let h = haystacks.get(x);
+  if (h === undefined) {
+    h = [x.message, checkTitle(x.check), x.entity.name, x.entity.displayName, x.entity.app, ...findingOwners(x.entity)]
+      .filter(Boolean).join("\n").toLowerCase();
+    haystacks.set(x, h);
+  }
+  return h;
+};
 
 export function filterFindings<T extends Finding>(all: T[], f: FindingFilters): T[] {
   const text = f.text?.trim().toLowerCase();
@@ -127,9 +163,7 @@ export function filterFindings<T extends Finding>(all: T[], f: FindingFilters): 
       (!f.area || typeGroup(x.entity.type) === f.area) &&
       (!f.app || (x.entity.app ?? "") === f.app) &&
       (!f.instance || x.entity.instance === f.instance) &&
-      (!text ||
-        [x.message, x.entity.name, x.entity.displayName, x.entity.owner, ...(x.entity.annotations?.owners ?? [])]
-          .filter(Boolean)
-          .some((s) => String(s).toLowerCase().includes(text))),
+      (!f.owner || (f.owner === NO_OWNER ? !findingOwners(x.entity).length : findingOwners(x.entity).includes(f.owner))) &&
+      (!text || haystack(x).includes(text)),
   );
 }
