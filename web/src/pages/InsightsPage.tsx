@@ -30,7 +30,7 @@ function CoverageCell({ c, metric, name }: { c: Coverage; metric: (typeof METRIC
 }
 
 function CommandInventory({ catalog }: { catalog: Catalog }) {
-  const rows = commandInventory(catalog);
+  const rows = useMemo(() => commandInventory(catalog), [catalog]);
   if (!rows.length) return null;
   return (
     <section>
@@ -57,12 +57,19 @@ function CommandInventory({ catalog }: { catalog: Catalog }) {
 export function InsightsPage() {
   const { catalog } = useCatalog();
   const [params, update] = useUrlState();
-  const by = (["app", "domain", "type", "instance"].includes(params.get("by") ?? "") ? params.get("by") : "app") as GroupBy;
+  const multiStack = catalog.bundle.instances.length > 1;
+  // Only the choices the select offers: "instance" needs more than one stack; anything else falls back to app.
+  const byParam = params.get("by") ?? "";
+  const by: GroupBy = (["domain", "type"].includes(byParam) || (byParam === "instance" && multiStack) ? byParam : "app") as GroupBy;
   const vendor = flag(params, "vendor");
   const setBy = (v: GroupBy) => update({ by: v === "app" ? undefined : v });
   const setVendor = (v: boolean) => update({ vendor: v });
   const { overall, groups } = useMemo(() => coverageBy(catalog, by, vendor), [catalog, by, vendor]);
-  const usage = USAGE_GROUPS.map((g) => ({ ...g, top: mostUsed(catalog, g.types) })).filter((g) => g.top.length);
+  const usage = useMemo(() => USAGE_GROUPS.map((g) => ({ ...g, top: mostUsed(catalog, g.types) })).filter((g) => g.top.length), [catalog]);
+  const instanceName = useMemo(() => {
+    const names = new Map(catalog.bundle.instances.map((i) => [i.id, i.name]));
+    return (id: string) => names.get(id) ?? id;
+  }, [catalog]);
 
   return (
     <div className="stack">
@@ -78,7 +85,7 @@ export function InsightsPage() {
             <option value="app">App</option>
             <option value="domain">Domain</option>
             <option value="type">Type</option>
-            {catalog.bundle.instances.length > 1 && <option value="instance">Stack</option>}
+            {multiStack && <option value="instance">Stack</option>}
           </select>
         </label>
         <label className="sort"><input type="checkbox" checked={vendor} onChange={(e) => setVendor(e.target.checked)} /> Include Splunk and product apps</label>
@@ -98,7 +105,7 @@ export function InsightsPage() {
       <section>
         <h2>Distribution</h2>
         <div className="usage-grid">
-          <PropertyDistributions catalog={catalog} />
+          <PropertyDistributions catalog={catalog} includeVendor={vendor} />
           <OwnersChart catalog={catalog} includeVendor={vendor} />
         </div>
       </section>
@@ -128,7 +135,7 @@ export function InsightsPage() {
             <tbody>
               {groups.map((g) => (
                 <tr key={g.group}>
-                  <td>{groupLink(by, g.group, (id) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id)}</td>
+                  <td>{groupLink(by, g.group, instanceName)}</td>
                   <td className="num">{g.total.toLocaleString()}</td>
                   {METRICS.map((m) => <td key={m.key}><CoverageCell c={g} metric={m} name={g.group} /></td>)}
                 </tr>

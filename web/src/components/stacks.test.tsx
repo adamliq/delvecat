@@ -59,7 +59,7 @@ describe("knowledge objects compared between stacks", () => {
 
   it("says how to get a second stack when the catalog has one", () => {
     const html = page("/stacks", <StacksPage />, new Catalog({ ...demoBundle(), instances: demoBundle().instances.slice(0, 1) }));
-    expect(html).toContain("This catalog has one stack");
+    expect(html).toContain("This catalog has one Splunk stack");
   });
 
   it("tells, on an object's page, how its copies on other stacks compare", () => {

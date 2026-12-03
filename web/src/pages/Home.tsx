@@ -101,9 +101,9 @@ export function Home() {
   const atRisk = risk?.size;
   // Whether health was measured (by any stack: one chosen may have no report of its own).
   const healthReport = wholeCatalog(bundle).ingestionReport?.find((r) => r.connector === "health");
-  // The governance report counts every stack: with one chosen, its counts are that stack's.
-  const govReport = bundle.ingestionReport?.find((r) => r.connector === "governance")?.counts;
-  const gov = useMemo(() => (govReport && wholeCatalog(bundle) !== bundle ? governanceCounts(bundle.entities) : govReport), [bundle, govReport]);
+  // Counted as the Governance page counts them (not the build's report, which also counts fields),
+  // so the numbers match when you click through; with one stack chosen, that stack's.
+  const gov = useMemo(() => governanceCounts(bundle.entities), [bundle]);
   const unhealthy = { length: counts.unhealthy };
   const coverage: [string, number, string][] = [
     ["have a description", described, searchPath({ documented: "no" })],
@@ -122,7 +122,7 @@ export function Home() {
       : atRisk ? [{ num: atRisk.toLocaleString(), label: "at risk from upstream problems", to: searchPath({ risk: ["critical", "warning"] }), tone: "warning" as const }] : []),
     ...(!detections ? [{ num: undefined, label: "detections can fire", note: "working it out", to: "/coverage" }]
       : detections.n ? [{ num: detections.firing.toLocaleString(), of: detections.n.toLocaleString(), label: "detections can fire", note: "ATT&CK and CIM coverage", to: "/coverage", tone: detections.firing < detections.n ? "warning" as const : undefined, title: "ATT&CK and CIM coverage" }] : []),
-    ...(gov && gov.sensitiveStores > 0 ? [{ num: gov.sensitiveStores.toLocaleString(), label: `sensitive data stores${gov.exposedToEveryone ? `, ${gov.exposedToEveryone} readable by every role` : ""}`, to: "/governance", tone: gov.exposedToEveryone ? "warning" as const : undefined }] : []),
+    ...(gov && gov.sensitiveStores > 0 ? [{ num: gov.sensitiveStores.toLocaleString(), label: `sensitive data stores${gov.exposedToEveryone ? `, ${gov.exposedToEveryone.toLocaleString()} readable by every role` : ""}`, to: "/governance", tone: gov.exposedToEveryone ? "warning" as const : undefined }] : []),
     ...(broken ? [{ num: broken.toLocaleString(), label: "objects with broken references", to: searchPath({ issue: "broken reference" }), tone: "warning" as const, title: "Macros, lookups, indexes or saved searches that are missing or not shared" }] : []),
     ...(noIndex ? [{ num: noIndex.toLocaleString(), label: "searches without an index", to: searchPath({ issue: "no index specified" }), title: "Results depend on the user's default indexes" }] : []),
     ...((bundle.structuredProperties?.length ?? 0) > 0 ? [{ num: missingRequired.toLocaleString(), label: "objects missing a required property", to: "/properties", tone: missingRequired ? "warning" as const : undefined }] : []),

@@ -87,20 +87,36 @@ export const readsClassified = (e: Entity) => gov(e).readsClassified ?? [];
 export const stoppedClassifications = (e: Entity) => gov(e).stops ?? [];
 export const isSensitive = (e: Entity) => effectiveClassifications(e).some((c) => c.sensitive);
 
-/** Where classified data can be stored (as the build counts sensitive data stores). */
-export const STORE_TYPES = new Set(["index", "sourcetype", "lookup", "kvCollection", "externalTable", "dataModel", "field"]);
+/** Where classified data is stored, in the order the Governance page lists them. Fields are
+ * left out: they are counted through the sourcetypes and indexes that hold them. */
+export const STORE_ORDER = ["index", "lookup", "kvCollection", "externalTable", "dataModel", "sourcetype"];
 
-/** The governance report's counts for some objects (one stack's): as the build counts them for
- * the whole catalog. */
-export function governanceCounts(entities: Entity[]): { sensitiveStores: number; exposedToEveryone: number } {
-  let sensitiveStores = 0;
+/** A data store holding sensitive data. */
+export const isSensitiveStore = (e: Entity) => STORE_ORDER.includes(e.type) && isSensitive(e);
+
+/** Every role can read it and field filters do not mask it. */
+export const isExposedToEveryone = (e: Entity) => {
+  const a = access(e);
+  return Boolean(a?.everyone && !a.masked);
+};
+
+/** Sensitive data stores, by store type then name (as the Governance page lists them). */
+export function sensitiveStores(entities: readonly Entity[]): Entity[] {
+  return entities.filter(isSensitiveStore)
+    .sort((a, b) => STORE_ORDER.indexOf(a.type) - STORE_ORDER.indexOf(b.type) || a.name.localeCompare(b.name));
+}
+
+/** The Home page's governance numbers for some objects (the whole catalog or one stack's):
+ * sensitive data stores and those every role can read, counted as the Governance page counts them. */
+export function governanceCounts(entities: readonly Entity[]): { sensitiveStores: number; exposedToEveryone: number } {
+  let sensitive = 0;
   let exposedToEveryone = 0;
   for (const e of entities) {
-    if (STORE_TYPES.has(e.type) && isSensitive(e)) sensitiveStores++;
-    const a = access(e);
-    if (a?.everyone && !a.masked) exposedToEveryone++;
+    if (!isSensitiveStore(e)) continue;
+    sensitive++;
+    if (isExposedToEveryone(e)) exposedToEveryone++;
   }
-  return { sensitiveStores, exposedToEveryone };
+  return { sensitiveStores: sensitive, exposedToEveryone };
 }
 
 /** "PII.IPAddress" matches a "PII" filter. */

@@ -4,14 +4,12 @@ import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { holders, isHighRisk } from "../lib/capabilities";
 import { useCatalog } from "../lib/CatalogContext";
-import { access, effectiveClassifications, HOW_LABEL, isSensitive, matchesClass, readsClassified, sensitiveAccess } from "../lib/governance";
-import { typeLabel } from "../lib/labels";
+import { access, effectiveClassifications, HOW_LABEL, isExposedToEveryone, matchesClass, readsClassified, sensitiveAccess, sensitiveStores } from "../lib/governance";
+import { plural, typeLabel } from "../lib/labels";
 import { owners } from "../lib/annotate";
 import { entityPath } from "../lib/routes";
 import { useHistoryParams } from "../lib/urlState";
 import { StatTile, StatTiles } from "../components/StatTile";
-
-const STORE_ORDER = ["index", "lookup", "kvCollection", "externalTable", "dataModel", "sourcetype"];
 
 function Name({ e }: { e?: Entity }) {
   if (!e) return null;
@@ -46,9 +44,9 @@ function runners(e: Entity): string {
 /** High-risk capabilities and who holds them. */
 function RiskyCapabilities() {
   const { catalog } = useCatalog();
-  const rows = catalog.ofType("capability").filter(isHighRisk).map((c) => ({ c, h: holders(catalog, c) }))
+  const rows = useMemo(() => catalog.ofType("capability").filter(isHighRisk).map((c) => ({ c, h: holders(catalog, c) }))
     .filter((r) => r.h.direct.length + r.h.inherited.length > 0)
-    .sort((a, b) => b.h.users.length - a.h.users.length || a.c.name.localeCompare(b.c.name));
+    .sort((a, b) => b.h.users.length - a.h.users.length || a.c.name.localeCompare(b.c.name)), [catalog]);
   if (!rows.length) return null;
   return (
     <section>
@@ -79,21 +77,53 @@ export function GovernancePage() {
   const userFilter = params.get("user") ?? "";
   const byId = catalog.byId;
 
-  const stores = useMemo(() => catalog.entities.filter((e) => isSensitive(e) && STORE_ORDER.includes(e.type))
-    .sort((a, b) => STORE_ORDER.indexOf(a.type) - STORE_ORDER.indexOf(b.type) || a.name.localeCompare(b.name)), [catalog]);
-  const classes = [...new Set(stores.flatMap((s) => effectiveClassifications(s).filter((c) => c.sensitive).map((c) => c.name)))].sort();
-  const roots = [...new Set(classes.map((c) => c.split(".")[0]))];
+  const stores = useMemo(() => sensitiveStores(catalog.entities), [catalog]);
+  const { classes, roots } = useMemo(() => {
+    const classes = [...new Set(stores.flatMap((s) => effectiveClassifications(s).filter((c) => c.sensitive).map((c) => c.name)))].sort();
+    return { classes, roots: [...new Set(classes.map((c) => c.split(".")[0]))] };
+  }, [stores]);
   // A ?classification= no sensitive data here has (a link from another catalog or stack, a typo).
   const unknown = !!filter && !classes.some((c) => matchesClass(c, filter));
-  const matching = stores.filter((s) => effectiveClassifications(s).some((c) => c.sensitive && matchesClass(c.name, filter)));
-  const reachable = matching.filter((s) => access(s));
-  const reachableIds = new Set(reachable.map((s) => s.id));
-  const roles = catalog.entities.filter((e) => e.type === "role" && sensitiveAccess(e).some((a) => reachableIds.has(a.id)));
-  const users = catalog.entities.filter((e) => e.type === "user" && sensitiveAccess(e, catalog).some((a) => reachableIds.has(a.id)));
-  const groups = catalog.entities.filter((e) => e.type === "authGroup" && sensitiveAccess(e, catalog).some((a) => reachableIds.has(a.id)));
-  const everyone = matching.filter((s) => access(s)?.everyone && !access(s)?.masked);
-  const masked = matching.filter((s) => access(s)?.masked || effectiveClassifications(s).some((c) => c.maskedBy?.length));
-  const consumers = catalog.entities.filter((e) => readsClassified(e).some((c) => matchesClass(c, filter)));
+  // Everything that depends on the classification chosen: worked out again only when it changes.
+  const view = useMemo(() => {
+    const matching = stores.filter((s) => effectiveClassifications(s).some((c) => c.sensitive && matchesClass(c.name, filter)));
+    const reachable = matching.filter((s) => access(s));
+    const reachableIds = new Set(reachable.map((s) => s.id));
+    const roles: Entity[] = [], users: Entity[] = [], groups: Entity[] = [], consumers: Entity[] = [];
+    for (const e of catalog.entities) {
+      if (e.type === "role" || e.type === "user" || e.type === "authGroup") {
+        if (!sensitiveAccess(e, e.type === "role" ? undefined : catalog).some((a) => reachableIds.has(a.id))) continue;
+        (e.type === "role" ? roles : e.type === "user" ? users : groups).push(e);
+      }
+      if (readsClassified(e).some((c) => matchesClass(c, filter))) consumers.push(e);
+    }
+    const everyone = matching.filter(isExposedToEveryone);
+    const masked = matching.filter((s) => access(s)?.masked || effectiveClassifications(s).some((c) => c.maskedBy?.length));
+    // Large estates: hundreds of roles and stores. The matrix keeps the most-reached stores
+    // and the widest-reaching roles; lists show the first few names.
+    const accessOf = new Map(roles.map((r) => [r.id, new Map(sensitiveAccess(r).map((a) => [a.id, a]))]));
+    // How many roles reach each store, counted once (not in every comparison of the sort).
+    const reachCount = new Map<string, number>();
+    if (reachable.length > MATRIX_STORES) {
+      for (const r of roles) for (const id of accessOf.get(r.id)!.keys()) reachCount.set(id, (reachCount.get(id) ?? 0) + 1);
+    }
+    const reach = (s: Entity) => reachCount.get(s.id) ?? 0;
+    const matrixStores = reachable.length > MATRIX_STORES ? [...reachable].sort((a, b) => reach(b) - reach(a)).slice(0, MATRIX_STORES) : reachable;
+    return { matching, reachable, reachableIds, roles, users, groups, everyone, masked, consumers, accessOf, matrixStores };
+  }, [catalog, stores, filter]);
+  const { matching, reachable, reachableIds, roles, users, groups, everyone, masked, consumers, accessOf, matrixStores } = view;
+  // The roles in the matrix: those of the user chosen, if any, widest-reaching first.
+  const { userRoleCount, matrixRoles } = useMemo(() => {
+    const userRoles = userFilter
+      ? new Set(catalog.edgesFrom(userFilter).filter((x) => x.type === "memberOf").map((x) => x.to))
+      : undefined;
+    const pool = roles.filter((r) => !userRoles || userRoles.has(r.id));
+    const matrixRoles = pool.sort((a, b) => accessOf.get(b.id)!.size - accessOf.get(a.id)!.size || a.name.localeCompare(b.name)).slice(0, MATRIX_ROLES)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return { userRoleCount: pool.length, matrixRoles };
+  }, [catalog, roles, accessOf, userFilter]);
+  // The user of ?user=, which may not be in this catalog (another stack chosen, or gone since).
+  const selectedUser = userFilter ? byId.get(userFilter) : undefined;
   const taxonomy = catalog.bundle.classifications ?? [];
 
   if (!stores.length) {
@@ -111,26 +141,15 @@ export function GovernancePage() {
     else next.delete("classification");
     setParams(next);
   };
-  // Large estates: hundreds of roles and stores. The matrix keeps the most-reached stores
-  // and the widest-reaching roles; lists show the first few names.
-  const accessOf = new Map(roles.map((r) => [r.id, new Map(sensitiveAccess(r).map((a) => [a.id, a]))]));
-  // How many roles reach each store, counted once (not in every comparison of the sort).
-  const reachCount = new Map<string, number>();
-  if (reachable.length > MATRIX_STORES) {
-    for (const r of roles) for (const id of accessOf.get(r.id)!.keys()) reachCount.set(id, (reachCount.get(id) ?? 0) + 1);
-  }
-  const reach = (s: Entity) => reachCount.get(s.id) ?? 0;
-  const matrixStores = reachable.length > MATRIX_STORES ? [...reachable].sort((a, b) => reach(b) - reach(a)).slice(0, MATRIX_STORES) : reachable;
-  const userRoles = userFilter
-    ? new Set(catalog.edgesFrom(userFilter).filter((x) => x.type === "memberOf").map((x) => x.to))
-    : undefined;
-  // The user of ?user=, which may not be in this catalog (another stack chosen, or gone since).
-  const selectedUser = userFilter ? byId.get(userFilter) : undefined;
-  const matrixRoles = [...roles].filter((r) => !userRoles || userRoles.has(r.id)).sort((a, b) => accessOf.get(b.id)!.size - accessOf.get(a.id)!.size || a.name.localeCompare(b.name)).slice(0, MATRIX_ROLES)
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const storesShown = matrixStores.length < reachable.length
+    ? `the ${matrixStores.length} most-reached data stores (of ${reachable.length})`
+    : `all ${plural(reachable.length, "data store")}`;
+  const rolesShown = userFilter
+    ? (matrixRoles.length < userRoleCount ? `the ${matrixRoles.length} of this user's ${userRoleCount} roles that reach the most` : `this user's ${plural(userRoleCount, "role")}`)
+    : (matrixRoles.length < roles.length ? `the ${matrixRoles.length} roles that reach the most (of ${roles.length})` : `all ${plural(roles.length, "role")}`);
   const cell = (role: Entity, store: Entity) => {
     const a = accessOf.get(role.id)?.get(store.id);
-    if (!a) return <span className="muted" aria-label="no access">·</span>;
+    if (!a) return <span className="muted"><span aria-hidden="true">·</span><span className="visually-hidden">no access</span></span>;
     return a.how === "read" ? <span title="Read permission on the object">✓ read</span>
       : a.filtered ? <span title="Search access limited by the role's search filter">◐ filtered</span>
       : <span title="Can search this index">✓ search</span>;
@@ -210,8 +229,8 @@ export function GovernancePage() {
       {roles.length > 0 && reachable.length > 0 && (
         <section>
           <h2>Role access matrix</h2>
-          {(matrixStores.length < reachable.length || matrixRoles.length < roles.length) && (
-            <p className="muted small">Showing the {matrixStores.length} most-reached data stores and the {matrixRoles.length} roles that reach the most, of {reachable.length} and {roles.length}. Filter by classification above to narrow it.</p>
+          {(matrixStores.length < reachable.length || matrixRoles.length < userRoleCount) && (
+            <p className="muted small">Showing {storesShown} and {rolesShown}. Filter by classification above to narrow it.</p>
           )}
           <label className="sort">
             Roles of user
@@ -224,7 +243,7 @@ export function GovernancePage() {
             </select>
           </label>
           {userFilter && (selectedUser
-            ? <p className="small">{selectedUser.displayName ?? selectedUser.name} reaches {sensitiveAccess(selectedUser, catalog).filter((a) => reachableIds.has(a.id)).length} of these data stores through {matrixRoles.length} role{matrixRoles.length === 1 ? "" : "s"} (imported roles included in the access).</p>
+            ? <p className="small">{selectedUser.displayName ?? selectedUser.name} reaches {sensitiveAccess(selectedUser, catalog).filter((a) => reachableIds.has(a.id)).length} of these data stores through {plural(matrixRoles.length, "role")} (imported roles included in the access).</p>
             : <p className="small">User <code>{userFilter}</code> is not in this catalog. Choose <em>Every role</em> or another user.</p>)}
           <p className="muted small">✓ search: the role can search the index (including access inherited from imported roles). ◐ filtered: a search filter limits which events it sees. ✓ read: read permission on a lookup or collection.</p>
           <div className="table-wrap">
@@ -249,13 +268,13 @@ export function GovernancePage() {
             csvName="delvecat-sensitive-readers.csv"
             columns={[
               { label: "Object", value: (c) => c.displayName ?? c.name, render: (c) => <><span className="muted rel-type">{typeLabel(c.type)}</span> <Name e={c} /></> },
-              { label: "Reads", value: (c) => readsClassified(c).join(", ") },
+              { label: "Reads", value: (c) => readsClassified(c).filter((x) => matchesClass(x, filter)).join(", ") },
               { label: "App", value: (c) => c.app ?? "" },
               { label: "Owner", value: (c) => owners(c).join(", ") || c.owner || "" },
               { label: "Who can run it", value: (c) => runners(c), render: (c) => runners(c) || <span className="muted">—</span> },
               { label: "Used", value: (c) => (c.usage?.runs ?? 0) + (c.usage?.views ?? 0) + schedRuns(c), render: (c) => {
                 const u = c.usage;
-                const parts = [u?.runs ? `${u.runs} runs` : "", schedRuns(c) ? `${schedRuns(c)} scheduled runs` : "", u?.views ? `${u.views} views` : ""].filter(Boolean);
+                const parts = [u?.runs ? plural(u.runs, "run") : "", schedRuns(c) ? plural(schedRuns(c), "scheduled run") : "", u?.views ? plural(u.views, "view") : ""].filter(Boolean);
                 return parts.join(", ") || <span className="muted">not in the window</span>;
               } },
             ]}

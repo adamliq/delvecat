@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Entity, EntityType } from "../generated/catalog";
 import { Catalog } from "./catalog";
-import { coverageBy, isVendor, mostUsed, usagePercentile, usageScore } from "./insights";
+import { coverageBy, isVendor, mostUsed, ownerCounts, propertyDistributions, usagePercentile, usageScore } from "./insights";
 import { badges } from "./overlays";
 
 const ent = (type: EntityType, name: string, extra: Partial<Entity> = {}): Entity =>
@@ -55,6 +55,29 @@ describe("insights", () => {
     const cat = new Catalog({ ...bundle, entities: [sick], edges: [] });
     expect(badges(cat, sick).map((b) => [b.kind, b.text])).toEqual([["critical", "✕"], ["sensitive", "PII"]]);
     expect(badges(cat, sick)[1].title).toBe("Sensitive: PII.Email in email");
+  });
+
+  it("counts objects per allowed value in one pass, over the same objects as the targets", () => {
+    const tiered = (name: string, tier: string, extra: Partial<Entity> = {}) => ent("index", name, { annotations: { properties: { tier } }, ...extra });
+    const cat = new Catalog({
+      ...bundle,
+      entities: [vendorApp, tiered("p1", "gold"), tiered("p2", "gold"), tiered("p3", "bronze"), tiered("v1", "gold", { app: "Splunk_SA_CIM" }), ent("field", "st/f", { annotations: { properties: { tier: "gold" } } })],
+      structuredProperties: [
+        { id: "tier", type: "string", allowedValues: ["gold", { value: "silver" }, "bronze"] },
+        { id: "tags", type: "string", cardinality: "multiple", allowedValues: ["a"] },
+      ],
+    } as CatalogBundle);
+    const counts = (vendor: boolean) => propertyDistributions(cat, vendor).map((d) => [d.id, d.counts.map((x) => `${x.v}=${x.n}`)]);
+    // Fields are not a documented type; the vendor app's index counts only when asked.
+    expect(counts(false)).toEqual([["tier", ["gold=2", "silver=0", "bronze=1"]]]);
+    expect(counts(true)).toEqual([["tier", ["gold=3", "silver=0", "bronze=1"]]]);
+  });
+
+  it("ranks owners over the same objects, with how many are healthy", () => {
+    const owned = (name: string, team: string, extra: Partial<Entity> = {}) => ent("index", name, { annotations: { owners: [team] }, ...extra });
+    const cat = new Catalog({ ...bundle, entities: [vendorApp, owned("a", "soc"), owned("b", "soc"), owned("c", "net"), owned("d", "net", { app: "Splunk_SA_CIM" })], edges: [] });
+    expect(ownerCounts(cat, false, (e) => e.name !== "b")).toEqual([["soc", { n: 2, healthy: 1 }], ["net", { n: 1, healthy: 1 }]]);
+    expect(ownerCounts(cat, true, () => true).map(([o, c]) => [o, c.n])).toEqual([["soc", 2], ["net", 2]]);
   });
 });
 

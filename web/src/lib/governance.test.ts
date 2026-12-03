@@ -89,3 +89,23 @@ describe("user reach", () => {
     expect(sensitiveAccess(g, c).map((a) => [a.id, a.viaRoles])).toEqual([["i:index:x", ["i:role:soc"]]]);
   });
 });
+
+describe("sensitive data stores (Home and Governance count them alike)", () => {
+  it("leaves fields out and counts every-role access among the stores only", async () => {
+    const { governanceCounts, sensitiveStores } = await import("./governance");
+    const pii = [{ name: "PII", sensitive: true, derived: false, how: "annotated" }];
+    const open = { roles: [], filteredRoles: [], users: [], everyone: true };
+    const x = (id: string, type: Entity["type"], governance: Record<string, unknown>): Entity => ({ id, type, name: id, product: "splunk", instance: "i", governance });
+    const entities = [
+      x("lk", "lookup", { classifications: pii, access: open }),
+      x("idx", "index", { classifications: pii, access: { ...open, everyone: false } }),
+      x("st", "sourcetype", { classifications: pii }),
+      x("f", "field", { classifications: pii, access: open }), // a field: counted through its sourcetype
+      x("m", "index", { classifications: pii, access: { ...open, masked: true } }),
+      x("ss", "savedSearch", { classifications: pii, access: open }), // reads sensitive data, does not store it
+      x("pub", "index", { classifications: [{ name: "Public", sensitive: false, derived: false, how: "annotated" }], access: open }),
+    ];
+    expect(sensitiveStores(entities).map((s) => s.id)).toEqual(["idx", "m", "lk", "st"]);
+    expect(governanceCounts(entities)).toEqual({ sensitiveStores: 4, exposedToEveryone: 1 });
+  });
+});

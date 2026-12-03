@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
@@ -23,17 +24,25 @@ const typeOf = (f?: Entity) => (f ? (fieldType(f) === "unknown" ? ((f.properties
 export function ComparePage() {
   const { catalog } = useCatalog();
   const [params, setParams] = useHistoryParams();
-  const options = schemaObjects(catalog);
+  const options = useMemo(() => schemaObjects(catalog), [catalog]);
+  const optionById = useMemo(() => new Map(options.map((o) => [o.id, o])), [options]);
+  const models = useMemo(() => catalog.entities.filter((e) => e.type === "dataModel" && dataModelFields(e).names.size > 0), [catalog]);
   const optionLabel = (o: Entity) =>
     `${o.displayName ?? o.name}${o.type !== "sourcetype" ? ` (${typeLabel(o.type).toLowerCase()})` : ""}${catalog.bundle.instances.length > 1 ? ` (${o.instance})` : ""}`;
   const optionGroups = (list: Entity[]) =>
     ([["Sourcetypes", list.filter((o) => o.type === "sourcetype")], ["Lookups and KV Store collections", list.filter((o) => o.type !== "sourcetype")]] as [string, Entity[]][])
       .filter(([, xs]) => xs.length > 0)
       .map(([g, xs]) => <optgroup key={g} label={g}>{xs.map((o) => <option key={o.id} value={o.id}>{optionLabel(o)}</option>)}</optgroup>);
-  const pick = (k: "a" | "b", fallback: number) => catalog.byId.get(params.get(k) ?? "") ?? options[fallback];
-  const a = pick("a", 0);
-  const b = pick("b", Math.min(1, options.length - 1));
-  const filter = (params.get("show") as CompareStatus | null) ?? null;
+  // Only schemas the pickers offer (not an index or a data model); B defaults to one other than A.
+  const a: Entity | undefined = optionById.get(params.get("a") ?? "") ?? options[0];
+  const b: Entity | undefined = optionById.get(params.get("b") ?? "") ?? options.find((o) => o !== a) ?? options[0];
+  const showParam = params.get("show");
+  const filter = ORDER.find((s) => s === showParam) ?? null;
+  const many = params.get("mode") === "many";
+  const rows = useMemo(() => (!many && a && b ? compareSchemas(catalog, a, b) : []), [catalog, many, a, b]);
+  const counts = useMemo(() => Object.fromEntries(ORDER.map((s) => [s, rows.filter((r) => r.status === s).length])) as Record<CompareStatus, number>, [rows]);
+  const shown = useMemo(() => (filter ? rows.filter((r) => r.status === filter) : rows), [rows, filter]);
+  const termsOf = useMemo(() => new Map(shown.map((r) => [r.name, termsOfField(catalog, r.a ?? r.b!)])), [catalog, shown]);
   const set = (k: string, v: string | null) => {
     const next = new URLSearchParams(params);
     if (v === null) next.delete(k);
@@ -51,9 +60,7 @@ export function ComparePage() {
       </div>
     );
   }
-  const many = params.get("mode") === "many";
   const manyIds = params.getAll("x");
-  const models = catalog.entities.filter((e) => e.type === "dataModel" && dataModelFields(e).names.size > 0);
   const setMany = (ids: string[]) => {
     const next = new URLSearchParams(params);
     next.set("mode", "many");
@@ -93,10 +100,7 @@ export function ComparePage() {
       </div>
     );
   }
-  const rows = compareSchemas(catalog, a, b);
-  const counts = Object.fromEntries(ORDER.map((s) => [s, rows.filter((r) => r.status === s).length])) as Record<CompareStatus, number>;
   const sharedPct = rows.length ? Math.round((100 * (counts.same + counts.differs)) / rows.length) : 0;
-  const shown = filter ? rows.filter((r) => r.status === filter) : rows;
   const select = (k: "a" | "b", value: Entity) => (
     <select value={value.id} onChange={(e) => set(k, e.target.value)} aria-label={k === "a" ? "Schema A" : "Schema B"}>
       {optionGroups(options)}
@@ -153,8 +157,7 @@ export function ComparePage() {
             <tbody>
               {shown.length === 0 && <tr><td colSpan={6} className="muted">No fields in this group.</td></tr>}
               {shown.map((r) => {
-                const f = r.a ?? r.b!;
-                const terms = termsOfField(catalog, f);
+                const terms = termsOf.get(r.name) ?? [];
                 return (
                   <tr key={r.name}>
                     <td><code>{r.name}</code></td>

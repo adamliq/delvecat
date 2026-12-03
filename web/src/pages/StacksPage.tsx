@@ -4,12 +4,12 @@ import { DataTable } from "../components/DataTable";
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
 import { compareStacks, hasFingerprints, partLabel, splunkStacks, withChoice, type RowState, type StackRow } from "../lib/fingerprints";
+import { IN_SPLUNK } from "../lib/splunkSource";
+import { countByType, STATES } from "../lib/stacksView";
 import { typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 import { wholeCatalog } from "../lib/stacks";
 import { useHistoryParams } from "../lib/urlState";
-
-const STATES: RowState[] = ["different", "onlyA", "onlyB", "same", "unknown"];
 
 /** Knowledge objects of two stacks compared by the fingerprint of their settings. */
 export function StacksPage() {
@@ -25,14 +25,24 @@ export function StacksPage() {
   const show = (STATES as string[]).includes(params.get("show") ?? "") ? (params.get("show") as RowState) : "different";
   const type = params.get("type") ?? "";
   const set = (k: string, v: string) => setParams(withChoice(params, a, b, k, v));
+  // One pass per comparison: rows per type and state, the types, and the rows of the type chosen.
+  const { byType } = useMemo(() => countByType(rows), [rows]);
+  const types = useMemo(() => ([...byType.keys()] as Entity["type"][]).sort((x, y) => typeLabel(x).localeCompare(typeLabel(y))), [byType]);
+  const ofType = useMemo(() => (type ? rows.filter((r) => r.type === type) : rows), [rows, type]);
+  const counts = useMemo(() => countByType(ofType).total, [ofType]);
+  const shown = useMemo(() => ofType.filter((r) => r.state === show), [ofType, show]);
+  const fingerprinted = useMemo(() => (a && b ? hasFingerprints(catalog.bundle, [a, b]) : true), [catalog, a, b]);
 
   if (stacks.length < 2) {
     return (
       <div className="page stacks-page">
         <h1>Stacks</h1>
         <p>
-          This catalog has one stack. Import another (<Link to="/build">Build</Link>, Export and import) to see which of their
-          knowledge objects are the same, which differ, and which are on one only.
+          This catalog has {stacks.length ? "one Splunk stack" : "no Splunk stack"}.{" "}
+          {IN_SPLUNK
+            ? <>Import another (<Link to="/build">Build</Link>, Export and import)</>
+            : <>Combine its catalog with another stack&apos;s (<code>delvecat-ingest merge</code>) and open the result with <em>Load catalog</em></>}{" "}
+          to see which of their knowledge objects are the same, which differ, and which are on one only.
         </p>
       </div>
     );
@@ -45,11 +55,6 @@ export function StacksPage() {
     same: "Same settings",
     unknown: "Not compared",
   };
-  const types = [...new Set(rows.map((r) => r.type))].sort((x, y) => typeLabel(x).localeCompare(typeLabel(y)));
-  const ofType = type ? rows.filter((r) => r.type === type) : rows;
-  const count = (s: RowState) => ofType.filter((r) => r.state === s).length;
-  const shown = ofType.filter((r) => r.state === show);
-  const fingerprinted = hasFingerprints(catalog.bundle, [a, b]);
   const status = (r: StackRow) => {
     const bits = [r.state === "different" && r.parts.length ? `${label.different}: ${r.parts.map(partLabel).join(", ")}` : label[r.state]];
     if (r.enabledDiffers) bits.push(`enabled on ${r.a?.disabled ? name(b) : name(a)} only`);
@@ -80,7 +85,7 @@ export function StacksPage() {
         </label>
         <label>Type{" "}
           <select value={type} onChange={(e) => set("type", e.target.value)}>
-            <option value="">Every type</option>
+            <option value="">All types</option>
             {types.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}
           </select>
         </label>
@@ -97,7 +102,7 @@ export function StacksPage() {
       <div className="chips" role="group" aria-label="Show">
         {STATES.map((s) => (
           <button key={s} type="button" className={`btn btn-small${s === show ? " btn-selected" : ""}`} aria-pressed={s === show} onClick={() => set("show", s)}>
-            {label[s]} <span className="muted">({count(s).toLocaleString()})</span>
+            {label[s]} <span className="muted">({counts[s].toLocaleString()})</span>
           </button>
         ))}
       </div>
@@ -126,7 +131,7 @@ export function StacksPage() {
             {types.map((t) => (
               <tr key={t}>
                 <td><button type="button" className="link-btn" onClick={() => set("type", t)}>{typeLabel(t)}</button></td>
-                {STATES.map((s) => <td key={s} className="num">{rows.filter((r) => r.type === t && r.state === s).length || ""}</td>)}
+                {STATES.map((s) => { const n = byType.get(t)?.[s] ?? 0; return <td key={s} className="num">{n ? n.toLocaleString() : ""}</td>; })}
               </tr>
             ))}
           </tbody>

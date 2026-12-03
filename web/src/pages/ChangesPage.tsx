@@ -1,3 +1,4 @@
+import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import { LazyDetails } from "../components/LazyDetails";
@@ -8,7 +9,7 @@ import { entityPath } from "../lib/routes";
 import { useUrlState } from "../lib/urlState";
 
 import type { Catalog } from "../lib/catalog";
-import { buildChanges, buildPoints, capabilityChanges, changesByType, combineChanges, combineRelationships, type BuildChanges, type ChangedLink, type DiffRow } from "../lib/changes";
+import { buildChanges, buildPoints, capabilityChanges, changesByType, combineChanges, combineRelationships, type BuildChanges, type ChangedLink, type DiffRow, type RangeChanges } from "../lib/changes";
 export type { DiffRow };
 
 import { DiffTable, keyLabel } from "../components/DiffTable";
@@ -25,23 +26,77 @@ export interface ChangedRow {
 
 /** Objects added or modified in an older build may have gone since: they still count, named
  * from the newer build that removed them (else from their id, instance:type:name). */
-export function changedRow(catalog: Catalog, builds: BuildChanges[], pick: number, id: string): ChangedRow {
+export function changedRow(catalog: Catalog, builds: BuildChanges[], pick: number, id: string, gone = removedSince(builds, pick)): ChangedRow {
   const e = catalog.byId.get(id);
   if (e) return { id, type: e.type, entity: e };
-  for (const b of builds.slice(0, pick)) {
-    const r = b.removed.find((x) => x.id === id);
-    if (r) return { id, type: r.type, name: r.name };
-  }
+  const r = gone.get(id);
+  if (r) return { id, type: r.type, name: r.name };
   const [, type = "", ...rest] = id.split(":");
   return { id, type, name: rest.join(":") || id };
+}
+
+/** Objects the newer builds (before ``pick``) removed, by id: the newest build's record of each. */
+export function removedSince(builds: BuildChanges[], pick: number): Map<string, BuildChanges["removed"][number]> {
+  const out = new Map<string, BuildChanges["removed"][number]>();
+  for (const b of builds.slice(0, pick)) for (const r of b.removed) if (!out.has(r.id)) out.set(r.id, r);
+  return out;
+}
+
+/** Modified objects shown a page at a time (a build can modify thousands). */
+const MODIFIED_PAGE = 200;
+
+function Paged<T>({ items, render }: { items: T[]; render: (x: T) => ReactNode }) {
+  const [n, setN] = useState(MODIFIED_PAGE);
+  return (
+    <>
+      <ul className="plain-list">{items.slice(0, n).map(render)}</ul>
+      {items.length > n && (
+        <p className="small">
+          <span className="muted">Showing {n.toLocaleString()} of {items.length.toLocaleString()}.</span>{" "}
+          <button type="button" className="link-btn" onClick={() => setN(n + MODIFIED_PAGE)}>Show {Math.min(MODIFIED_PAGE, items.length - n).toLocaleString()} more</button>
+        </p>
+      )}
+    </>
+  );
+}
+
+/** A range of builds worked out for the page: rows named and sorted, by type, capabilities. */
+function rangeView(catalog: Catalog, builds: BuildChanges[], to: number, from: number) {
+  const changes: RangeChanges | undefined = combineChanges(builds, to, from);
+  if (!changes) return undefined;
+  const rels = combineRelationships(builds, to, from);
+  const gone = removedSince(builds, to);
+  const row = (id: string) => changedRow(catalog, builds, to, id, gone);
+  const added = changes.added.map(row);
+  const modified = changes.modified.map(row);
+  const removed = [...changes.removed];
+  // By type, then name: related objects together.
+  const nameOf = (r: ChangedRow) => (r.entity ? r.entity.displayName ?? r.entity.name : r.name ?? r.id);
+  const order = (a: ChangedRow, b: ChangedRow) => a.type.localeCompare(b.type) || nameOf(a).localeCompare(nameOf(b));
+  added.sort(order); modified.sort(order);
+  removed.sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
+  const typeOf = new Map([...added, ...modified].map((r) => [r.id, r.type]));
+  const byType = changesByType(changes, (id) => typeOf.get(id) ?? "");
+  const types = byType.map((t) => t.type).sort();
+  const caps = capabilityChanges(changes, (id) => {
+    const e = catalog.byId.get(id);
+    if (e) return { type: e.type, name: e.name };
+    const [, type = "", ...rest] = id.split(":");
+    return { type, name: rest.join(":") };
+  });
+  // Capabilities by name (the first of a name, as a search through them would find).
+  const capByName = new Map<string, Entity>();
+  for (const e of catalog.ofType("capability")) if (!capByName.has(e.name)) capByName.set(e.name, e);
+  const relCounts = rels ? Object.entries(rels.counts).sort((a, b) => ((b[1].added ?? 0) + (b[1].removed ?? 0)) - ((a[1].added ?? 0) + (a[1].removed ?? 0))) : [];
+  return { changes, rels, relCounts, added, modified, removed, byType, types, caps, capByName };
 }
 
 /** Everything that changed between two builds (by default the previous one and this one):
  * added, modified (with what changed) and removed objects, by type. */
 export function ChangesPage() {
   const { catalog } = useCatalog();
-  const builds = buildChanges(catalog);
-  const points = buildPoints(builds);
+  const builds = useMemo(() => buildChanges(catalog), [catalog]);
+  const points = useMemo(() => buildPoints(builds), [builds]);
   const [params, setParams] = useUrlState();
   const type = params.get("type") ?? "";
   const setType = (v: string) => setParams({ type: v || null });
@@ -54,8 +109,20 @@ export function ChangesPage() {
   if (from <= to) from = to + 1;
   if (from > last) { from = last; to = Math.min(to, last - 1); }
   const setRange = (f: number, t: number) => setParams({ from: f === t + 1 && t === 0 ? null : String(f), to: t === 0 ? null : String(t), build: null });
-  const changes = combineChanges(builds, to, from);
-  if (!changes) {
+  const view = useMemo(() => rangeView(catalog, builds, to, from), [catalog, builds, to, from]);
+  // The type picked applies only while its select is shown (and offers it).
+  const types = view?.types ?? [];
+  const shownType = types.length > 1 && types.includes(type) ? type : "";
+  // Each list filtered once by the type chosen.
+  const shown = useMemo(() => {
+    const keep = (t: string) => !shownType || t === shownType;
+    return {
+      added: view?.added.filter((e) => keep(e.type)) ?? [],
+      modified: view?.modified.filter((e) => keep(e.type)) ?? [],
+      removed: view?.removed.filter((r) => keep(r.type)) ?? [],
+    };
+  }, [view, shownType]);
+  if (!view) {
     return (
       <div className="stack">
         <h1>Changes</h1>
@@ -63,35 +130,14 @@ export function ChangesPage() {
       </div>
     );
   }
+  const { changes, rels, relCounts, added, modified, removed, byType, caps, capByName } = view;
   const details = changes.details;
-  const rels = combineRelationships(builds, to, from);
-  const added = changes.added.map((id) => changedRow(catalog, builds, to, id));
-  const modified = changes.modified.map((id) => changedRow(catalog, builds, to, id));
-  const removed = [...changes.removed];
-  // By type, then name: related objects together.
-  const nameOf = (r: ChangedRow) => (r.entity ? r.entity.displayName ?? r.entity.name : r.name ?? r.id);
-  const order = (a: ChangedRow, b: ChangedRow) => a.type.localeCompare(b.type) || nameOf(a).localeCompare(nameOf(b));
-  added.sort(order); modified.sort(order);
-  removed.sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
-  const typeOf = new Map([...added, ...modified].map((r) => [r.id, r.type]));
-  const byType = changesByType(changes, (id) => typeOf.get(id) ?? "");
-  const types = byType.map((t) => t.type).sort();
-  // The type picked applies only while its select is shown (and offers it).
-  const shownType = types.length > 1 && types.includes(type) ? type : "";
-  const keep = (t: string) => !shownType || t === shownType;
   const name = (r: ChangedRow) => r.entity
     ? <><span className="muted rel-type">{typeLabel(r.entity.type)}</span> <Link to={entityPath(r.id)}>{r.entity.displayName ?? r.entity.name}</Link></>
     : <><span className="muted rel-type">{typeLabel(r.type as Entity["type"])}</span> {r.name} <span className="muted small">(removed since)</span></>;
   // In a summary that opens and closes: the name as text (a link there would sit inside the
   // summary's own control), with the link inside.
   const label = (r: ChangedRow) => <><span className="muted rel-type">{typeLabel((r.entity?.type ?? r.type) as Entity["type"])}</span> {r.entity ? r.entity.displayName ?? r.entity.name : r.name}{!r.entity && <span className="muted small"> (removed since)</span>}</>;
-  const caps = capabilityChanges(changes, (id) => {
-    const e = catalog.byId.get(id);
-    if (e) return { type: e.type, name: e.name };
-    const [, type = "", ...rest] = id.split(":");
-    return { type, name: rest.join(":") };
-  });
-  const capEntity = (name: string) => catalog.ofType("capability").find((e) => e.name === name);
   const when = (i: number) => new Date(points[i]).toLocaleString();
 
   return (
@@ -123,9 +169,9 @@ export function ChangesPage() {
       {to > 0 && <p className="muted small">Objects added or modified then may have changed or gone since; links open them as they are now.</p>}
       {changes.steps > 1 && <p className="muted small">Over several builds: an object added and removed again in between is left out; a setting changed more than once shows its first value and its last. Up to {builds.length} builds are kept.</p>}
       <div className="tiles">
-        <div className="tile static"><span className="tile-num">{added.length}</span><span className="tile-label">added</span></div>
-        <div className="tile static"><span className="tile-num">{modified.length}</span><span className="tile-label">modified</span></div>
-        <div className="tile static"><span className="tile-num">{removed.length}</span><span className="tile-label">removed</span></div>
+        <div className="tile static"><span className="tile-num">{added.length.toLocaleString()}</span><span className="tile-label">added</span></div>
+        <div className="tile static"><span className="tile-num">{modified.length.toLocaleString()}</span><span className="tile-label">modified</span></div>
+        <div className="tile static"><span className="tile-num">{removed.length.toLocaleString()}</span><span className="tile-label">removed</span></div>
       </div>
       {caps.length > 0 && (
         <section aria-labelledby="caps-h">
@@ -136,7 +182,7 @@ export function ChangesPage() {
               <thead><tr><th scope="col">Capability</th><th scope="col">Granted to</th><th scope="col">Taken from</th></tr></thead>
               <tbody>
                 {caps.map((c) => {
-                  const cap = capEntity(c.capability);
+                  const cap = capByName.get(c.capability);
                   const roles = (xs: { role: string; id: string; inherited: boolean; moved?: boolean }[]) => xs.length
                     ? xs.map((x, i) => <span key={x.id + x.inherited}>{i > 0 && ", "}{catalog.byId.has(x.id) ? <Link to={entityPath(x.id)}>{x.role}</Link> : x.role}{x.moved ? <span className="muted small"> (now {x.inherited ? "inherited, was its own" : "its own, was inherited"}: no change in what it can do)</span> : x.inherited && <span className="muted small"> (inherited)</span>}</span>)
                     : <span className="muted">—</span>;
@@ -177,7 +223,7 @@ export function ChangesPage() {
           </div>
         </section>
       )}
-      {rels && Object.keys(rels.counts).length > 0 && (
+      {rels && relCounts.length > 0 && (
         <section aria-labelledby="rels-h">
           <h2 id="rels-h">Relationships</h2>
           <p className="muted small">Relationships gained and lost, e.g. a role that can now search an index. Not ad-hoc searches&apos; or field-level ones. Each build lists up to 500 of each.</p>
@@ -185,7 +231,7 @@ export function ChangesPage() {
             <table className="data-table changes-by-type">
               <thead><tr><th scope="col">Relationship</th><th scope="col" className="num">Gained</th><th scope="col" className="num">Lost</th></tr></thead>
               <tbody>
-                {Object.entries(rels.counts).sort((a, b) => ((b[1].added ?? 0) + (b[1].removed ?? 0)) - ((a[1].added ?? 0) + (a[1].removed ?? 0))).map(([t, c]) => (
+                {relCounts.map(([t, c]) => (
                   <tr key={t}><th scope="row"><code>{t}</code></th>
                     <td className="num">{c.added ? `+${c.added.toLocaleString()}` : <span className="muted">0</span>}</td>
                     <td className="num">{c.removed ? `−${c.removed.toLocaleString()}` : <span className="muted">0</span>}</td></tr>
@@ -214,28 +260,26 @@ export function ChangesPage() {
       )}
 
       <section>
-        <h2>Modified <span className="muted">({modified.filter((e) => keep(e.type)).length})</span></h2>
-        {modified.filter((e) => keep(e.type)).length === 0 ? <p className="muted">Nothing modified.</p> : (
-          <ul className="plain-list">
-            {modified.filter((e) => keep(e.type)).map((e) => {
-              const rows = details[e.id] ?? [];
-              return (
-                <li key={e.id}>
-                  {rows.length ? (
-                    <LazyDetails summary={<>{label(e)} <span className="muted small">{rows.map((r) => keyLabel(r.key)).slice(0, 4).join(", ")}{rows.length > 4 ? "…" : ""}{changes.partial.has(e.id) ? " · some changes have no details kept" : ""}{changes.readded.has(e.id) ? " · removed and added again" : ""}</span></>}>
-                      {() => <>{e.entity && <p className="small"><Link to={entityPath(e.id)}>Open {e.entity.displayName ?? e.entity.name}</Link></p>}<DiffTable rows={rows} /></>}
-                    </LazyDetails>
-                  ) : <>{name(e)} <span className="muted small">({changes.readded.has(e.id) ? "removed and added again" : "details not kept"})</span></>}
-                </li>
-              );
-            })}
-          </ul>
+        <h2>Modified <span className="muted">({shown.modified.length.toLocaleString()})</span></h2>
+        {shown.modified.length === 0 ? <p className="muted">Nothing modified.</p> : (
+          <Paged key={`${to}-${from}-${shownType}`} items={shown.modified} render={(e) => {
+            const rows = details[e.id] ?? [];
+            return (
+              <li key={e.id}>
+                {rows.length ? (
+                  <LazyDetails summary={<>{label(e)} <span className="muted small">{rows.map((r) => keyLabel(r.key)).slice(0, 4).join(", ")}{rows.length > 4 ? "…" : ""}{changes.partial.has(e.id) ? " · some changes have no details kept" : ""}{changes.readded.has(e.id) ? " · removed and added again" : ""}</span></>}>
+                    {() => <>{e.entity && <p className="small"><Link to={entityPath(e.id)}>Open {e.entity.displayName ?? e.entity.name}</Link></p>}<DiffTable rows={rows} /></>}
+                  </LazyDetails>
+                ) : <>{name(e)} <span className="muted small">({changes.readded.has(e.id) ? "removed and added again" : "details not kept"})</span></>}
+              </li>
+            );
+          }} />
         )}
       </section>
 
       <section>
-        <h2>Added <span className="muted">({added.filter((e) => keep(e.type)).length})</span></h2>
-        <DataTable rows={added.filter((e) => keep(e.type))} rowKey={(e) => e.id} csvName="delvecat-added.csv" limit={100}
+        <h2>Added <span className="muted">({shown.added.length.toLocaleString()})</span></h2>
+        <DataTable rows={shown.added} rowKey={(e) => e.id} csvName="delvecat-added.csv" limit={100}
           columns={[
             { label: "Object", value: (r) => (r.entity ? r.entity.displayName ?? r.entity.name : r.name ?? ""), render: name },
             { label: "App", value: (r) => r.entity?.app ?? "" },
@@ -244,8 +288,8 @@ export function ChangesPage() {
       </section>
 
       <section>
-        <h2>Removed <span className="muted">({removed.filter((r) => keep(r.type)).length})</span></h2>
-        <DataTable rows={removed.filter((r) => keep(r.type))} rowKey={(r) => r.id} csvName="delvecat-removed.csv" limit={100}
+        <h2>Removed <span className="muted">({shown.removed.length.toLocaleString()})</span></h2>
+        <DataTable rows={shown.removed} rowKey={(r) => r.id} csvName="delvecat-removed.csv" limit={100}
           columns={[
             { label: "Type", value: (r) => typeLabel(r.type as Entity["type"]) },
             { label: "Name", value: (r) => r.name },

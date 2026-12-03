@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useCatalogState } from "../lib/CatalogContext";
 import { PartsPicker } from "../components/PartsPicker";
@@ -29,7 +29,7 @@ import {
   startBuild,
   startingOptions,
 } from "../lib/splunkBuild";
-import { IN_SPLUNK, readPointer, type Pointer } from "../lib/splunkSource";
+import { readPointer, type Pointer } from "../lib/splunkSource";
 
 const POLL_MS = 2000;
 
@@ -50,6 +50,8 @@ export function BuildPage() {
   const { full: state, reload } = useCatalogState();
   const bundle = state.status === "ready" ? state.catalog.bundle : null;
   const [allowed, setAllowed] = useState<boolean | null>(null);
+  // Why it could not be checked whether this user may build (the check itself failed).
+  const [allowedError, setAllowedError] = useState<string | null>(null);
   const [pointer, setPointer] = useState<Pointer | null>(null);
   const [status, setStatus] = useState<BuildStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -105,7 +107,10 @@ export function BuildPage() {
   }, []);
 
   useEffect(() => {
-    void canBuild().then(setAllowed);
+    canBuild().then(setAllowed).catch((e: unknown) => {
+      setAllowed(false);
+      setAllowedError(e instanceof Error ? e.message : String(e));
+    });
     refresh().catch((e: Error) => {
       setFirstStatus((f) => f ?? { status: null });
       setError(e.message);
@@ -178,9 +183,9 @@ export function BuildPage() {
   const invalid = badIndexes.length > 0 || badImportIndex || badHostName;
   // A build of no part would publish (or schedule) a catalog of next to nothing.
   const cannotBuild = opts.parts.length === 0 || invalid;
-  const indexNames = [
+  const indexNames = useMemo(() => [
     ...new Set((bundle?.entities ?? []).filter((e) => e.type === "index").map((e) => e.name)),
-  ].sort();
+  ].sort(), [bundle]);
   // Field discovery is optional; leaving anything else out makes a partial catalog.
   const partial = DEFAULT_PARTS.some((id) => !opts.parts.includes(id));
   // The stacks imported from elsewhere: a build keeps them and replaces the rest.
@@ -200,6 +205,21 @@ export function BuildPage() {
       statusRef.current?.focus();
     });
   };
+  // What the status box says, announced on its own: the step and how it ended, not the
+  // elapsed time the box shows (it changes at every poll).
+  const shownTitle = !shown ? "" : running
+    ? "Building"
+    : shown.state === "done"
+      ? "Last build"
+      : shown.reason === "smaller"
+        ? "Last build was not published"
+        : "Last build failed";
+  const heldTitle = held ? (held.state === "importing" ? "Import in progress" : "Publishing in progress") : "";
+  const announce = error ?? (held ? `${heldTitle}: ${held.step}.`
+    : !shown ? ""
+    : running ? `${shownTitle}: ${stepLabel(shown.step)}.`
+    : shown.state === "done" ? `${shownTitle}${shown.dryRun ? " (dry run)" : ""}: ${shown.entities?.toLocaleString() ?? "?"} objects.`
+    : `${shownTitle}.`);
   const buildButton = () => (
     <button type="button" className="btn btn-primary" onClick={() => go(false)} disabled={busy || running || !!held || cannotBuild}>
       {running ? "Building…" : busy ? "Starting…" : "Build now"}
@@ -214,7 +234,7 @@ export function BuildPage() {
         publishes the catalog to this app for everyone with the <code>delvecat_user</code> role. It runs as a
         Splunk search, usually in under a minute.
       </p>
-      <SectionNav deps={`${!!allowed}|${IN_SPLUNK}`} />
+      <SectionNav deps={`${!!allowed}`} />
 
       <section className="card" id="build-current">
         <h2>Current catalog</h2>
@@ -253,7 +273,10 @@ export function BuildPage() {
             </span>
           </div>
         )}
-        {allowed === false && (
+        {allowedError && (
+          <p className="error">Could not check whether you can build ({allowedError}). Reload the page to try again.</p>
+        )}
+        {allowed === false && !allowedError && (
           <p className="notice">
             Building needs the <code>delvecat_publisher</code> role (or admin). Ask a Splunk admin, or have the
             catalog built and published with <code>delvecat-ingest publish</code>.
@@ -261,11 +284,12 @@ export function BuildPage() {
         )}
 
         {/* Where the button is: what the build is doing, how it ended, and any error. */}
-        <div className="build-status" aria-live="polite">
+        <p className="visually-hidden" aria-live="polite">{announce}</p>
+        <div className="build-status">
           {error && <p className="error">{error}</p>}
           {held && (
             <div className="build-status-box">
-              <h3 ref={statusRef} tabIndex={-1}>{held.state === "importing" ? "Import in progress" : "Publishing in progress"}</h3>
+              <h3 ref={statusRef} tabIndex={-1}>{heldTitle}</h3>
               <p>
                 <strong>{held.step}</strong> · started by {held.user} {seconds(held.startedAt)} ago. Builds wait
                 until it has finished.
@@ -274,15 +298,7 @@ export function BuildPage() {
           )}
           {shown && (
             <div className={`build-status-box${shown.state === "failed" ? " failed" : ""}`}>
-              <h3 ref={held ? undefined : statusRef} tabIndex={-1}>
-                {running
-                  ? "Building"
-                  : shown.state === "done"
-                    ? "Last build"
-                    : shown.reason === "smaller"
-                      ? "Last build was not published"
-                      : "Last build failed"}
-              </h3>
+              <h3 ref={held ? undefined : statusRef} tabIndex={-1}>{shownTitle}</h3>
               {running && (
                 <p>
                   <strong>{stepLabel(shown.step)}</strong> · started by {shown.user} {seconds(shown.startedAt)} ago
@@ -551,7 +567,7 @@ export function BuildPage() {
         </section>
       )}
 
-      {allowed && IN_SPLUNK && (
+      {allowed && (
         <SchedulePanel
           search={buildSearch(opts)}
           blocked={
@@ -564,7 +580,7 @@ export function BuildPage() {
         />
       )}
 
-      <TransferPanel bundle={bundle} canImport={!!allowed} inSplunk={IN_SPLUNK} onImported={() => { void refresh(); reload(); }} />
+      <TransferPanel bundle={bundle} canImport={!!allowed} inSplunk onImported={() => { void refresh(); reload(); }} />
     </div>
   );
 }

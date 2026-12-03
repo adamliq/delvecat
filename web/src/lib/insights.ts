@@ -1,7 +1,7 @@
 import type { Entity, EntityType } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import { effectiveDescription, owners } from "./annotate";
-import { applies, propertyDefs } from "./structured";
+import { applies, label, propertyDefs, propertyValues, valueStrings } from "./structured";
 
 /** Types people are expected to document and own (not fields, hosts, users...). */
 export const DOCUMENTED_TYPES = new Set<EntityType>([
@@ -31,6 +31,58 @@ export function vendorApps(catalog: Catalog): Set<string> {
 export const isVendor = (catalog: Catalog, e: Entity) =>
   e.sharing === "system" || Boolean(e.usage?.builtin) || (e.app !== undefined && vendorApps(catalog).has(e.app));
 
+/** Objects people are expected to document: documented types, leaving out Splunk and product apps unless asked. */
+export const isDocumented = (catalog: Catalog, e: Entity, includeVendor: boolean) =>
+  DOCUMENTED_TYPES.has(e.type) && (includeVendor || !isVendor(catalog, e));
+
+export interface Distribution {
+  id: string;
+  label: string;
+  counts: { v: string; n: number }[];
+}
+
+/**
+ * Objects per allowed value of each single-value structured property with fixed values
+ * (e.g. tier), over the same objects as the coverage numbers. One pass over the objects.
+ */
+export function propertyDistributions(catalog: Catalog, includeVendor: boolean): Distribution[] {
+  const defs = propertyDefs(catalog.bundle).filter((d) => d.allowedValues?.length && d.cardinality !== "multiple");
+  if (!defs.length) return [];
+  const tallies = defs.map(() => new Map<string, number>());
+  for (const e of catalog.entities) {
+    if (!isDocumented(catalog, e, includeVendor)) continue;
+    const props = propertyValues(e);
+    defs.forEach((d, i) => {
+      const v = props[d.id];
+      if (v === undefined || v === null) return;
+      for (const s of new Set(valueStrings(v))) tallies[i].set(s, (tallies[i].get(s) ?? 0) + 1);
+    });
+  }
+  return defs.map((d, i) => ({
+    id: d.id,
+    label: label(d),
+    counts: (d.allowedValues as unknown[])
+      .map((a) => String(a && typeof a === "object" && "value" in a ? (a as { value: unknown }).value : a))
+      .map((v) => ({ v, n: tallies[i].get(v) ?? 0 })),
+  }));
+}
+
+/** Objects per owning team (top ten), with how many are healthy. */
+export function ownerCounts(catalog: Catalog, includeVendor: boolean, healthy: (e: Entity) => boolean, limit = 10): [string, { n: number; healthy: number }][] {
+  const byOwner = new Map<string, { n: number; healthy: number }>();
+  for (const e of catalog.entities) {
+    if (!isDocumented(catalog, e, includeVendor)) continue;
+    const ok = healthy(e);
+    for (const o of owners(e)) {
+      const c = byOwner.get(o) ?? { n: 0, healthy: 0 };
+      c.n++;
+      if (ok) c.healthy++;
+      byOwner.set(o, c);
+    }
+  }
+  return [...byOwner.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, limit);
+}
+
 export type Metric = "described" | "owned" | "inDomain" | "complete";
 
 export const METRICS: { key: Metric; label: string }[] = [
@@ -52,7 +104,7 @@ export type GroupBy = "app" | "domain" | "type" | "instance";
 /** Documentation, ownership, domain and required-property coverage per group. */
 export function coverageBy(catalog: Catalog, by: GroupBy, includeVendor: boolean): { overall: Coverage; groups: Coverage[] } {
   const required = propertyDefs(catalog.bundle).filter((d) => d.required);
-  const objects = catalog.entities.filter((e) => DOCUMENTED_TYPES.has(e.type) && (includeVendor || !isVendor(catalog, e)));
+  const objects = catalog.entities.filter((e) => isDocumented(catalog, e, includeVendor));
   const empty = (group: string): Coverage => ({
     group, total: 0, counts: { described: [0, 0], owned: [0, 0], inDomain: [0, 0], complete: [0, 0] },
   });

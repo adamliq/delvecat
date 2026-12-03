@@ -6,6 +6,7 @@ import { DataTable } from "../components/DataTable";
 import { canBuild } from "../lib/splunkBuild";
 import { recentTargets, rememberTarget, testConnection, type ConnectivityResult, type StepResult } from "../lib/connectivity";
 import { IN_SPLUNK } from "../lib/splunkSource";
+import { plural } from "../lib/labels";
 
 const STATUS: Record<StepResult["status"], { cls: string; icon: string; label: string }> = {
   ok: { cls: "status-good", icon: "✓", label: "OK" },
@@ -19,7 +20,6 @@ function StepStatus({ s }: { s: StepResult["status"] }) {
   return <span className={x.cls ? `status-label ${x.cls}` : "muted"}>{x.icon} {x.label}</span>;
 }
 
-/** Testing: check that this Splunk can reach another stack with the app installed. */
 /** Field filters that applied to whoever built the catalog: that build saw filtered data
  * and some commands were blocked for it. */
 function FieldFilterCheck() {
@@ -33,23 +33,32 @@ function FieldFilterCheck() {
       <h2>Field filters and the catalog build</h2>
       {hit.length ? (
         <div className="notice">
-          <p><strong>! {hit.length} field filter{hit.length === 1 ? "" : "s"} applied to the account that built this catalog.</strong>{" "}
+          <p><strong>! {plural(hit.length, "field filter")} applied to the account that built this catalog.</strong>{" "}
             Its searches saw filtered data and Splunk blocks some commands for it, so the catalog may be missing objects or data.
             Exempt one of that account's roles from {hit.length === 1 ? "it" : "them"}, then build again.</p>
           <ul className="plain-list">{hit.map((f) => <li key={f.id}><Link to={entityPath(f.id)}>{f.name}</Link></li>)}</ul>
         </div>
       ) : (
-        <p>✓ None of the {filters.length} field filter{filters.length === 1 ? "" : "s"} applied to the account that built this catalog.</p>
+        <p>✓ {filters.length === 1 ? "The one field filter did not apply" : `None of the ${plural(filters.length, "field filter")} applied`} to the account that built this catalog.</p>
       )}
     </section>
   );
 }
 
+/** Seconds to wait for each check: 2 to 30 (10 when left empty or not a number). */
+export function clampSeconds(text: string): number {
+  const n = Math.round(Number(text));
+  if (!text.trim() || !Number.isFinite(n)) return 10;
+  return Math.min(30, Math.max(2, n));
+}
+
+/** Testing: check that this Splunk can reach another stack with the app installed. */
 export function TestingPage() {
   const [url, setUrl] = useState(() => recentTargets()[0] ?? "");
   const [token, setToken] = useState("");
   const [verify, setVerify] = useState(true);
-  const [timeout, setTimeoutSecs] = useState(10);
+  // As typed; made 2 to 30 when the field is left or the test runs.
+  const [timeoutText, setTimeoutText] = useState("10");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ConnectivityResult | null>(null);
@@ -62,6 +71,8 @@ export function TestingPage() {
 
   const run = async (e: React.FormEvent) => {
     e.preventDefault();
+    const timeout = clampSeconds(timeoutText);
+    setTimeoutText(String(timeout));
     setBusy(true);
     setError(null);
     setResult(null);
@@ -116,7 +127,8 @@ export function TestingPage() {
           <div className="testing-options">
             <label className="sort"><input type="checkbox" checked={verify} onChange={(e) => setVerify(e.target.checked)} /> Verify the TLS certificate</label>
             <label className="sort">Wait up to
-              <input type="number" min={2} max={30} value={timeout} onChange={(e) => setTimeoutSecs(Number(e.target.value) || 10)} className="input-seconds" /> seconds
+              <input type="number" min={2} max={30} value={timeoutText} onChange={(e) => setTimeoutText(e.target.value)}
+                onBlur={() => setTimeoutText(String(clampSeconds(timeoutText)))} className="input-seconds" /> seconds
             </label>
           </div>
           <div>
@@ -128,8 +140,10 @@ export function TestingPage() {
         {error && <p className="error" role="alert">{error}</p>}
       </section>
 
+      {/* Always rendered, so screen readers announce the result when it is filled in. */}
+      <div aria-live="polite">
       {result && (
-        <section aria-live="polite">
+        <section>
           <h2>
             {result.target}{" "}
             <span className={`status-label ${result.ok ? (result.steps.some((s) => s.status === "warning") ? "status-warning" : "status-good") : "status-critical"}`}>
@@ -149,6 +163,7 @@ export function TestingPage() {
           />
         </section>
       )}
+      </div>
     </div>
   );
 }

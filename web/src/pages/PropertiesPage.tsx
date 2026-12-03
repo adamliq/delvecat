@@ -1,13 +1,17 @@
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
-import type { EntityType } from "../generated/catalog";
+import type { Entity, EntityType } from "../generated/catalog";
+import { LazyDetails } from "../components/LazyDetails";
 import { useCatalog } from "../lib/CatalogContext";
-import { pluralTypeLabel, typeLabel } from "../lib/labels";
-import { entityPath, searchPath } from "../lib/routes";
 import { measuredAt } from "../lib/health";
+import { plural, pluralTypeLabel, typeLabel } from "../lib/labels";
 import { relative } from "../lib/propertyFormat";
+import { propertyStats } from "../lib/propertyStats";
+import { entityPath, searchPath } from "../lib/routes";
+import { formatValue, label, propertyDefs, type PropertyDef } from "../lib/structured";
 
-const OVERDUE_DAYS = 365;
-import { coverage, formatValue, label, propertyDefs, propertyValues, valueStrings, type PropertyDef } from "../lib/structured";
+/** Objects listed under a value before "and N more". */
+const HOLDERS_SHOWN = 100;
 
 function allowed(d: PropertyDef): { value: string; description?: string }[] {
   return ((d.allowedValues ?? []) as unknown[]).map((a) =>
@@ -16,20 +20,27 @@ function allowed(d: PropertyDef): { value: string; description?: string }[] {
       : { value: String(a) });
 }
 
+function Holders({ list }: { list: Entity[] }) {
+  return (
+    <ul className="plain-list small">
+      {list.slice(0, HOLDERS_SHOWN).map((e) => <li key={e.id}><span className="muted rel-type">{typeLabel(e.type)}</span> <Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link></li>)}
+      {list.length > HOLDERS_SHOWN && <li className="muted">and {(list.length - HOLDERS_SHOWN).toLocaleString()} more</li>}
+    </ul>
+  );
+}
+
 export function PropertiesPage() {
   const { catalog } = useCatalog();
-  const entities = catalog.bundle.entities;
   const defs = propertyDefs(catalog.bundle);
-  // Each stack's own measuring time (ages of objects of several stacks).
-  const nowOf = new Map(catalog.bundle.instances.map((i) => [i.id, measuredAt(catalog.bundle, i.id)]));
-  const now = (e: { instance: string }) => nowOf.get(e.instance) ?? measuredAt(catalog.bundle, e.instance);
-  // A value's age (values are of objects of any stack): from the latest measuring time.
-  const latest = Math.max(...nowOf.values(), measuredAt(catalog.bundle));
-  // Dates more than a year old (a review, an audit, a certification) are due again.
-  const overdue = (d: PropertyDef) => entities.filter((e) => {
-    const v = propertyValues(e)[d.id];
-    return v !== undefined && valueStrings(v).some((x) => (now(e) - Date.parse(x)) / 86400000 > OVERDUE_DAYS);
-  }).length;
+  const { stats, latest } = useMemo(() => {
+    const bundle = catalog.bundle;
+    // Each stack's own measuring time: whether a date is overdue is judged by it.
+    const nowOf = new Map(bundle.instances.map((i) => [i.id, measuredAt(bundle, i.id)]));
+    const now = (e: { instance: string }) => nowOf.get(e.instance) ?? measuredAt(bundle, e.instance);
+    // A value's age text (values are of objects of any stack): from the latest measuring time.
+    const latest = Math.max(...nowOf.values(), measuredAt(bundle));
+    return { stats: propertyStats(bundle.entities, propertyDefs(bundle), now), latest };
+  }, [catalog]);
   return (
     <div className="stack">
       <div>
@@ -40,15 +51,10 @@ export function PropertiesPage() {
         <p className="muted">No structured properties are defined. Add a <code>structuredProperties</code> list to an annotation file to define some.</p>
       )}
       {defs.map((d) => {
-        const c = coverage(entities, d);
+        const c = stats.get(d.id)!;
         const pct = c.applicable ? Math.round((100 * c.filled) / c.applicable) : 0;
-        const counts = new Map<string, number>();
-        for (const e of entities) {
-          const v = propertyValues(e)[d.id];
-          if (v !== undefined) for (const s of valueStrings(v)) counts.set(s, (counts.get(s) ?? 0) + 1);
-        }
         const values = allowed(d);
-        for (const k of counts.keys()) if (!values.some((a) => a.value === k)) values.push({ value: k });
+        for (const k of c.counts.keys()) if (!values.some((a) => a.value === k)) values.push({ value: k });
         return (
           <section key={d.id} id={d.id}>
             <h2>{label(d)} <span className="muted small"><code>{d.id}</code></span></h2>
@@ -63,10 +69,10 @@ export function PropertiesPage() {
                 {c.filled.toLocaleString()} of {c.applicable.toLocaleString()} ({c.filled > 0 && pct === 0 ? "<1" : pct}%)
                 {d.required && <span className="muted"> · required</span>}
               </dd>
-              {d.type === "date" && overdue(d) > 0 && (
+              {d.type === "date" && c.overdue > 0 && (
                 <>
                   <dt>Overdue</dt>
-                  <dd><span className="status-label status-warning">! {overdue(d)} object{overdue(d) === 1 ? "" : "s"} last set more than a year ago</span></dd>
+                  <dd><span className="status-label status-warning">! {plural(c.overdue, "object")} last set more than a year ago</span></dd>
                 </>
               )}
               {c.missing > 0 && (
@@ -74,7 +80,7 @@ export function PropertiesPage() {
                   <dt>Missing</dt>
                   <dd>
                     <Link to={searchPath({ missing: d.id })}>
-                      <span className="status-label status-warning">! {c.missing} object{c.missing === 1 ? "" : "s"} missing this required value</span>
+                      <span className="status-label status-warning">! {plural(c.missing, "object")} missing this required value</span>
                     </Link>
                   </dd>
                 </>
@@ -86,28 +92,22 @@ export function PropertiesPage() {
                   <thead><tr><th>Value</th><th>{d.type === "date" ? "Age" : "Meaning"}</th><th>Objects</th></tr></thead>
                   <tbody>
                     {(d.type === "date" ? [...values].sort((a, b) => a.value.localeCompare(b.value)) : values).map((a) => {
-                      const n = counts.get(a.value) ?? 0;
-                      const holders = n > 0 && !d.showInFilters ? entities.filter((e) => {
-                        const v = propertyValues(e)[d.id];
-                        return v !== undefined && valueStrings(v).includes(a.value);
-                      }) : [];
-                      const days = d.type === "date" ? (latest - Date.parse(a.value)) / 86400000 : 0;
+                      const n = c.counts.get(a.value) ?? 0;
+                      const holders = c.holders.get(a.value);
                       return (
                         <tr key={a.value}>
                           <td>{d.type === "date" ? formatValue(d, a.value) : <code>{a.value}</code>}</td>
                           <td>{d.type === "date" ? (
-                            days > OVERDUE_DAYS
+                            // Overdue as judged by the stacks of the objects holding it (as the count above).
+                            c.overdueValues.has(a.value)
                               ? <span className="status-label status-warning" title="Older than a year: review it again">! {relative(a.value, latest)}, overdue</span>
                               : <span className="muted">{relative(a.value, latest)}</span>
                           ) : a.description ?? <span className="muted">—</span>}</td>
                           <td>
-                            {n > 0 && d.showInFilters ? <Link to={searchPath({ [`p.${d.id}`]: a.value })}>{n}</Link>
-                              : holders.length ? (
-                                <details className="holders">
-                                  <summary>{n}</summary>
-                                  <ul className="plain-list small">{holders.map((e) => <li key={e.id}><span className="muted rel-type">{typeLabel(e.type)}</span> <Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link></li>)}</ul>
-                                </details>
-                              ) : n}
+                            {n > 0 && d.showInFilters ? <Link to={searchPath({ [`p.${d.id}`]: a.value })}>{n.toLocaleString()}</Link>
+                              : holders?.length ? (
+                                <LazyDetails className="holders" summary={n.toLocaleString()}>{() => <Holders list={holders} />}</LazyDetails>
+                              ) : n.toLocaleString()}
                           </td>
                         </tr>
                       );

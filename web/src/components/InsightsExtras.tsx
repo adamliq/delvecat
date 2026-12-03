@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
 import type { Entity } from "../generated/catalog";
@@ -7,11 +8,10 @@ import { DataTable } from "./DataTable";
 import { termsOfField } from "../lib/glossaryFields";
 import { effectiveClassifications } from "../lib/governance";
 import { healthStatus } from "../lib/health";
-import { DOCUMENTED_TYPES, isVendor, kpis } from "../lib/insights";
+import { isDocumented, kpis, ownerCounts, propertyDistributions } from "../lib/insights";
 import { entityPath, searchPath } from "../lib/routes";
 import { cimCoverage, schemaSourcetypes, schemaFields } from "../lib/schema";
 import { trendPositions } from "../lib/trend";
-import { label, propertyDefs, propertyValues, valueStrings } from "../lib/structured";
 
 type Point = NonNullable<Catalog["bundle"]["healthHistory"]>[number];
 
@@ -49,16 +49,19 @@ const WORKLIST: Record<string, { lacks: (e: Entity) => boolean; title: string } 
 /** KPI tiles with a target marker; met / below is shown with an icon and words, not color alone.
  * Each opens a worklist of what is missing; ones the build records show a trend. */
 export function KpiTiles({ catalog, includeVendor, open, onOpen }: { catalog: Catalog; includeVendor: boolean; open?: string; onOpen: (key: string | undefined) => void }) {
-  const sts = schemaSourcetypes(catalog);
-  let cimOk = 0, cimOf = 0, termOk = 0, termOf = 0;
-  for (const st of sts) {
-    const fields = schemaFields(catalog, st);
-    const cim = cimCoverage(catalog, st);
-    if (cim.models.length) { cimOk += cim.cimFields.size; cimOf += fields.length; }
-    termOf += fields.length;
-    termOk += fields.filter((f) => termsOfField(catalog, f).length).length;
-  }
-  const list = kpis(catalog, includeVendor, { fieldsInCim: [cimOk, cimOf], fieldsWithTerm: [termOk, termOf] });
+  // Field counts do not depend on the vendor toggle: worked out once per catalog.
+  const fieldCounts = useMemo(() => {
+    let cimOk = 0, cimOf = 0, termOk = 0, termOf = 0;
+    for (const st of schemaSourcetypes(catalog)) {
+      const fields = schemaFields(catalog, st);
+      const cim = cimCoverage(catalog, st);
+      if (cim.models.length) { cimOk += cim.cimFields.size; cimOf += fields.length; }
+      termOf += fields.length;
+      termOk += fields.filter((f) => termsOfField(catalog, f).length).length;
+    }
+    return { fieldsInCim: [cimOk, cimOf] as [number, number], fieldsWithTerm: [termOk, termOf] as [number, number] };
+  }, [catalog]);
+  const list = useMemo(() => kpis(catalog, includeVendor, fieldCounts), [catalog, includeVendor, fieldCounts]);
   const history = catalog.bundle.healthHistory ?? [];
   const work = open ? WORKLIST[open] : undefined;
   return (
@@ -94,9 +97,12 @@ export function KpiTiles({ catalog, includeVendor, open, onOpen }: { catalog: Ca
 }
 
 function Worklist({ catalog, includeVendor, title, lacks }: { catalog: Catalog; includeVendor: boolean; title: string; lacks: (e: Entity) => boolean }) {
-  const rows = catalog.entities.filter((e) => DOCUMENTED_TYPES.has(e.type) && (includeVendor || !isVendor(catalog, e)) && lacks(e));
-  const byApp = new Map<string, number>();
-  for (const e of rows) byApp.set(e.app ?? "(no app)", (byApp.get(e.app ?? "(no app)") ?? 0) + 1);
+  const { rows, byApp } = useMemo(() => {
+    const rows = catalog.entities.filter((e) => isDocumented(catalog, e, includeVendor) && lacks(e));
+    const byApp = new Map<string, number>();
+    for (const e of rows) byApp.set(e.app ?? "(no app)", (byApp.get(e.app ?? "(no app)") ?? 0) + 1);
+    return { rows, byApp };
+  }, [catalog, includeVendor, lacks]);
   return (
     <section className="worklist">
       <h3>{title} <span className="muted">({rows.length.toLocaleString()})</span></h3>
@@ -121,24 +127,26 @@ const CLASS_SLOTS = ["var(--viz-slot-1)", "var(--viz-slot-2)", "var(--viz-slot-3
 
 /** Sampled fields by sensitive classification: one whole split into parts (tall segmented bar). */
 export function FieldClassification({ catalog }: { catalog: Catalog }) {
-  const fields = schemaSourcetypes(catalog).flatMap((st) => schemaFields(catalog, st));
-  const counts = new Map<string, number>();
-  for (const f of fields) {
-    const roots = [...new Set(effectiveClassifications(f).filter((c) => c.sensitive).map((c) => c.name.split(".")[0]))];
-    const key = roots[0] ?? "Unclassified";
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  const unclassified = counts.get("Unclassified") ?? 0;
-  counts.delete("Unclassified");
-  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  const named = ranked.slice(0, 3);
-  const other = ranked.slice(3).reduce((n, [, c]) => n + c, 0);
-  const parts: { name: string; n: number; color: string; dark?: boolean }[] = [
-    ...named.map(([name, n], i) => ({ name, n, color: CLASS_SLOTS[i] })),
-    ...(other ? [{ name: "Other classifications", n: other, color: "var(--viz-neutral)" }] : []),
-    { name: "Unclassified", n: unclassified, color: "var(--viz-track)", dark: true },
-  ].filter((p) => p.n > 0);
-  const total = fields.length;
+  const { parts, total } = useMemo(() => {
+    const fields = schemaSourcetypes(catalog).flatMap((st) => schemaFields(catalog, st));
+    const counts = new Map<string, number>();
+    for (const f of fields) {
+      const roots = [...new Set(effectiveClassifications(f).filter((c) => c.sensitive).map((c) => c.name.split(".")[0]))];
+      const key = roots[0] ?? "Unclassified";
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const unclassified = counts.get("Unclassified") ?? 0;
+    counts.delete("Unclassified");
+    const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    const named = ranked.slice(0, 3);
+    const other = ranked.slice(3).reduce((n, [, c]) => n + c, 0);
+    const parts: { name: string; n: number; color: string; dark?: boolean }[] = [
+      ...named.map(([name, n], i) => ({ name, n, color: CLASS_SLOTS[i] })),
+      ...(other ? [{ name: "Other classifications", n: other, color: "var(--viz-neutral)" }] : []),
+      { name: "Unclassified", n: unclassified, color: "var(--viz-track)", dark: true },
+    ].filter((p) => p.n > 0);
+    return { parts, total: fields.length };
+  }, [catalog]);
   if (!total) return <p className="muted">No sampled fields.</p>;
   return (
     <figure className="segbar-figure">
@@ -156,22 +164,22 @@ export function FieldClassification({ catalog }: { catalog: Catalog }) {
   );
 }
 
-/** Count of objects per value of each single-value structured property with fixed values (e.g. tier). */
-export function PropertyDistributions({ catalog }: { catalog: Catalog }) {
-  const defs = propertyDefs(catalog.bundle).filter((d) => d.allowedValues?.length && d.cardinality !== "multiple");
-  if (!defs.length) return null;
+/** Count of objects per value of each single-value structured property with fixed values (e.g. tier),
+ * over the same objects as the targets and owners (documented types, vendor apps per the toggle). */
+export function PropertyDistributions({ catalog, includeVendor }: { catalog: Catalog; includeVendor: boolean }) {
+  const dists = useMemo(() => propertyDistributions(catalog, includeVendor), [catalog, includeVendor]);
+  if (!dists.length) return null;
   return (
     <>
-      {defs.map((d) => {
-        const values = (d.allowedValues as unknown[]).map((a) => String(a && typeof a === "object" && "value" in a ? (a as { value: unknown }).value : a));
-        const counts = values.map((v) => ({ v, n: catalog.entities.filter((e) => valueStrings(propertyValues(e)[d.id] ?? []).includes(v)).length }));
+      {dists.map((d) => {
+        const { counts } = d;
         const max = Math.max(1, ...counts.map((c) => c.n));
         return (
           <figure key={d.id} className="rank-chart">
-            <figcaption><strong>{label(d)}</strong> <span className="muted small">objects per value</span></figcaption>
+            <figcaption><strong>{d.label}</strong> <span className="muted small">objects per value</span></figcaption>
             <ol className="rank-list">
               {counts.map(({ v, n }) => (
-                <li key={v} className="rank-row" title={`${label(d)} ${v}: ${n}`}>
+                <li key={v} className="rank-row" title={`${d.label} ${v}: ${n}`}>
                   {n ? <Link className="rank-name" to={searchPath({ [`p.${d.id}`]: v })}>{v}</Link> : <span className="rank-name muted">{v}</span>}
                   <span className="rank-bar-track">
                     <span className="rank-bar" style={{ width: `calc((100% - 4em) * ${n / max})` }} />
@@ -189,17 +197,7 @@ export function PropertyDistributions({ catalog }: { catalog: Catalog }) {
 
 /** Objects per owning team, with the share that is healthy. */
 export function OwnersChart({ catalog, includeVendor }: { catalog: Catalog; includeVendor: boolean }) {
-  const byOwner = new Map<string, { n: number; healthy: number }>();
-  for (const e of catalog.entities) {
-    if (!DOCUMENTED_TYPES.has(e.type) || (!includeVendor && isVendor(catalog, e))) continue;
-    for (const o of owners(e)) {
-      const c = byOwner.get(o) ?? { n: 0, healthy: 0 };
-      c.n++;
-      if (healthStatus(e) === "ok") c.healthy++;
-      byOwner.set(o, c);
-    }
-  }
-  const rows = [...byOwner.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 10);
+  const rows = useMemo(() => ownerCounts(catalog, includeVendor, (e) => healthStatus(e) === "ok"), [catalog, includeVendor]);
   if (!rows.length) return null;
   const max = rows[0][1].n;
   return (
