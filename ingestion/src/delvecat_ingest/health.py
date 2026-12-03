@@ -15,6 +15,7 @@ Thresholds are the constants below.
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import datetime
 from statistics import median
@@ -66,6 +67,12 @@ SUMMARY_BEHIND_HOURS = 6  # an acceleration summary whose newest data is this ol
 SUMMARY_COMPLETE_WARNING = 95  # ... or that covers less than this percent of its range
 LOOKUP_LARGE_MB = 25  # Splunk's default max_memtable_bytes: larger files are indexed on disk
 LICENSE_WARNING_RATIO = 0.9  # of the licence quota used today
+PARSING_MIN_EVENTS_PER_DAY = 1000  # a sourcetype this busy should say how to parse itself
+QUEUE_BLOCKED_WARNING_RATIO = 0.01  # share of the time a queue was blocked
+QUEUE_BLOCKED_CRITICAL_RATIO = 0.10
+QUEUE_SAMPLE_SECS = 30  # metrics.log writes each queue's state this often
+DATA_GAP_HOURS = 3  # hours in a row without data, in a sourcetype that sends hourly
+DATA_GAP_REGULAR_RATIO = 0.8  # ... "hourly": data in at least this share of its hours
 
 HISTORY_POINTS = 60  # builds kept in the health trend
 
@@ -100,6 +107,11 @@ def thresholds() -> dict[str, float]:
         "summaryCompleteWarning": SUMMARY_COMPLETE_WARNING,
         "lookupLargeMB": LOOKUP_LARGE_MB,
         "licenseWarningRatio": LICENSE_WARNING_RATIO,
+        "parsingMinEventsPerDay": PARSING_MIN_EVENTS_PER_DAY,
+        "queueBlockedWarningRatio": QUEUE_BLOCKED_WARNING_RATIO,
+        "queueBlockedCriticalRatio": QUEUE_BLOCKED_CRITICAL_RATIO,
+        "dataGapHours": DATA_GAP_HOURS,
+        "dataGapRegularRatio": DATA_GAP_REGULAR_RATIO,
     }
 
 
@@ -158,6 +170,8 @@ def apply_usage(
         if not rec.get("name"):
             continue
         candidates = [e for e in by_name.get(rec["name"], []) if e["type"] in rec["types"]]
+        if rec.get("prefer"):  # the first of its types that has one of that name
+            candidates.sort(key=lambda e: rec["types"].index(e["type"]))
         if rec.get("app"):
             same_app = [e for e in candidates if e.get("app") == rec["app"]]
             candidates = same_app or [
@@ -310,10 +324,50 @@ def _data_checks(
                 "warning",
                 f"Newest events are {delay / 60:.0f} minutes behind indexing",
             )
+    _parsing_checks(obs, checks)
+
+
+def _parsing_checks(obs: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """splunkd's parsing warnings, by kind where the build counted them by kind (lines
+    truncated, timestamps not found, events cut at the line merge limit), else as one
+    count per component (older catalogs and recordings)."""
     warnings = obs.get("parsingWarnings") or {}
-    if sum(warnings.values()):
-        detail = ", ".join(f"{k} {v}" for k, v in sorted(warnings.items()))
-        _check(checks, "parsing", "warning", f"Parsing warnings: {detail}")
+    kinds = obs.get("parsingKinds")
+    window = _window(obs.get("parsingWindow") or f"-{HEALTH_WINDOW_DAYS}d")
+    if kinds is None:
+        if sum(warnings.values()):
+            detail = ", ".join(f"{k} {v}" for k, v in sorted(warnings.items()))
+            _check(checks, "parsing", "warning", f"Parsing warnings: {detail}")
+        return
+
+    def times(n: int) -> str:
+        return f"{n:,} time{'s' if n != 1 else ''} in {window}"
+
+    if n := kinds.get("truncated"):
+        _check(
+            checks,
+            "truncated",
+            "critical",
+            f"Lines cut at the truncate limit {times(n)}: the rest of each of those events is lost",
+        )
+    if n := kinds.get("timestamp"):
+        _check(
+            checks,
+            "timestampFallback",
+            "warning",
+            f"No usable timestamp found {times(n)}: those events got the previous event's "
+            "time or the time they were read, so searches put them at the wrong time",
+        )
+    if n := kinds.get("eventBreaking"):
+        _check(
+            checks,
+            "eventBreaking",
+            "warning",
+            f"Events cut at the line merge limit {times(n)}: lines are joined into events "
+            "they do not belong to, or one event is split in several",
+        )
+    if n := kinds.get("other"):
+        _check(checks, "parsing", "warning", f"Other parsing warnings: {times(n)}")
 
 
 def _scheduler_checks(
@@ -1471,6 +1525,396 @@ def _lookup_size_checks(
     )
 
 
+# --- data sources: parsing settings, made-up names, default index, duplicate monitors,
+# blocked queues, gaps, indexes nobody reads, data thrown away ------------------------
+
+# Sourcetypes Splunk ships rules for (pretrained), by name or prefix: their parsing is set.
+PRETRAINED_SOURCETYPES = frozenset(
+    {
+        "access_combined",
+        "access_combined_wcookie",
+        "access_common",
+        "apache_error",
+        "cisco_syslog",
+        "csv",
+        "db2_diag",
+        "exim_main",
+        "exim_reject",
+        "iis",
+        "json",
+        "_json",
+        "linux_messages_syslog",
+        "linux_secure",
+        "log4j",
+        "mysqld",
+        "mysqld_bin",
+        "mysqld_error",
+        "nagios",
+        "postfix_syslog",
+        "psv",
+        "sendmail_syslog",
+        "snort",
+        "syslog",
+        "tsv",
+        "w3c",
+        "weblogic_stdout",
+        "websphere_activity",
+        "websphere_core",
+        "websphere_trlog",
+        "windows_snare_syslog",
+        "wmi",
+    }
+)
+PRETRAINED_PREFIXES = ("WinEventLog", "XmlWinEventLog", "WMI:", "Perfmon:", "osx_", "asterisk_")
+# Splunk's defaults: a value equal to these is not a choice made for the data.
+_DEFAULT_PARSING = {"MAX_TIMESTAMP_LOOKAHEAD": "128", "TRUNCATE": "10000"}
+_DEFAULT_LINE_BREAKER = "([\\r\\n]+)"
+
+
+def _typical_daily(obs: dict[str, Any]) -> float:
+    """Events on a usual day: the median of the days with events (0 when none)."""
+    counts = [c for c in (obs.get("dailyEvents") or {}).get("counts") or [] if c]
+    return float(median(counts)) if counts else 0.0
+
+
+def _recent_daily(obs: dict[str, Any]) -> float:
+    """The usual day's events, for data still arriving (yesterday or today has events)."""
+    counts = (obs.get("dailyEvents") or {}).get("counts") or []
+    return _typical_daily(obs) if any(counts[-2:]) else 0.0
+
+
+def _internal_only(obs: dict[str, Any]) -> bool:
+    """Data only in Splunk's own indexes (_internal, _introspection...): its own logs."""
+    ixs = list((obs.get("eventsByIndex") or {}).keys())
+    return bool(ixs) and all(i.startswith("_") for i in ixs)
+
+
+def _falsy(v: Any) -> bool:
+    return str(v).strip().lower() in ("false", "0", "f", "no", "n")
+
+
+def _parsing_settings_checks(
+    e: dict[str, Any], obs: dict[str, Any], checks: list[dict[str, str]]
+) -> None:
+    """A busy sourcetype whose props say nothing about where events end or where their
+    time is: Splunk guesses both for every event (slower, and it can merge, split or
+    misdate them). Splunk's own and pretrained sourcetypes and summaries are left out."""
+    name = e["name"]
+    p = e.get("properties") or {}
+    if (
+        name in PRETRAINED_SOURCETYPES
+        or name.startswith(PRETRAINED_PREFIXES)
+        or name in SUMMARY_SOURCETYPES
+        or name.startswith(("splunk", "stash"))
+        or _UNCONFIGURED.search(name)
+        or _internal_only(obs)
+    ):
+        return
+    daily = _typical_daily(obs)
+    if daily < PARSING_MIN_EVENTS_PER_DAY:
+        return
+    parsing = {k: str(v).strip() for k, v in (p.get("parsing") or {}).items() if v is not None}
+    if parsing.get("INDEXED_EXTRACTIONS"):
+        return  # structured data (CSV, JSON...): its format says where events end
+    set_ = {
+        "LINE_BREAKER": bool(parsing.get("LINE_BREAKER"))
+        and parsing["LINE_BREAKER"] != _DEFAULT_LINE_BREAKER,
+        "SHOULD_LINEMERGE = false": "SHOULD_LINEMERGE" in parsing
+        and _falsy(parsing["SHOULD_LINEMERGE"]),
+        "TIME_PREFIX": bool(parsing.get("TIME_PREFIX")),
+        "TIME_FORMAT": bool(parsing.get("TIME_FORMAT")),
+        **{
+            k: bool(parsing.get(k)) and parsing[k] != default
+            for k, default in _DEFAULT_PARSING.items()
+        },
+    }
+    breaking = set_["LINE_BREAKER"] or set_["SHOULD_LINEMERGE = false"]
+    timing = set_["TIME_PREFIX"] or set_["TIME_FORMAT"]
+    if breaking and timing:
+        return
+    missing = [k for k, v in set_.items() if not v]
+    lacks = " and ".join(
+        [w for w, ok in (("line breaking", breaking), ("timestamp", timing)) if not ok]
+    )
+    where = (
+        "its props set no " if p.get("definedIn") else "it has no props on this instance, so no "
+    )
+    _check(
+        checks,
+        "parsingSettings",
+        "warning",
+        f"About {daily:,.0f} events a day, but {where}{lacks} rules ({', '.join(missing)} "
+        "not set): Splunk guesses for every event, which is slower and can merge, split or "
+        "misdate events",
+    )
+
+
+# Names Splunk makes up for data whose input sets no sourcetype: "<file>-too_small" (too
+# little to learn from) and "<name>-<n>" (a learned variant).
+_UNCONFIGURED = re.compile(r"(-too_small|-\d{1,3})$")
+
+
+def _unconfigured_checks(
+    e: dict[str, Any], obs: dict[str, Any], checks: list[dict[str, str]]
+) -> None:
+    m = _UNCONFIGURED.search(e["name"])
+    count = obs.get("eventCount") or sum((obs.get("dailyEvents") or {}).get("counts") or [])
+    if not m or not count or _internal_only(obs):
+        return
+    why = (
+        "a file too small to learn its format from"
+        if m.group(1) == "-too_small"
+        else "a variant Splunk learned from the file"
+    )
+    ixs = ", ".join(sorted(obs.get("eventsByIndex") or {}))
+    _check(
+        checks,
+        "unconfiguredSourcetype",
+        "warning",
+        f"A sourcetype name Splunk made up ({why}): {count:,} events"
+        + (f" in {ixs}" if ixs else "")
+        + " come from an input that sets no sourcetype, so no props apply and searches "
+        "cannot find them by a stable name",
+    )
+
+
+# Inputs that receive forwarded data (the forwarder sets the index) or have none to set.
+_NO_INDEX_KINDS = ("splunktcp", "splunktcp-ssl", "fschange")
+
+
+def _sets_no_index(e: dict[str, Any]) -> bool:
+    p = e.get("properties") or {}
+    return (
+        e["type"] == "input"
+        and not e.get("disabled")
+        and not p.get("deploymentApp")  # deployment apps: "main" stands in for unset there
+        and p.get("kind") not in _NO_INDEX_KINDS
+        and str(p.get("index") or "default").strip().lower() == "default"
+        and not p.get("allowedIndexes")
+    )
+
+
+def _default_index_checks(
+    e: dict[str, Any],
+    daily: float,
+    no_index: dict[Any, list[dict[str, Any]]],
+    checks: list[dict[str, str]],
+) -> None:
+    """main, the default index, takes data every day and inputs that set no index feed it:
+    data meant for its own index (and its own access and retention) lands here."""
+    inputs = no_index.get(e.get("instance")) or []
+    if not inputs:
+        return
+    names = sorted(i.get("displayName") or i["name"] for i in inputs)
+    shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    one = len(names) == 1
+    _check(
+        checks,
+        "defaultIndex",
+        "warning",
+        f"The default index takes about {daily:,.0f} events a day, and {len(names)} "
+        f"input{'' if one else 's'} that set{'s' if one else ''} no index send{'s' if one else ''} "
+        f"here ({shown}): data meant for its own index, access and retention is mixed in",
+    )
+
+
+def _monitor_path(e: dict[str, Any]) -> str | None:
+    p = e.get("properties") or {}
+    if p.get("kind") != "monitor":
+        return None
+    stanza = str(p.get("stanza") or e["name"])
+    _, sep, path = stanza.partition("://")
+    if not sep or not path:
+        return None
+    path = path.replace("\\", "/").rstrip("/")
+    return path.lower() if len(path) > 1 and path[1] == ":" else path  # Windows: any case
+
+
+def _covers(a: str, b: str) -> bool:
+    """Whether monitoring path ``a`` reads the files of path ``b`` (or ``b`` itself)."""
+    from fnmatch import fnmatchcase
+
+    if a == b or b.startswith(a + "/"):
+        return True
+    if any(c in a for c in "*?[") or "..." in a:
+        pattern = a.replace("...", "*")
+        return fnmatchcase(b, pattern) or fnmatchcase(b, pattern + "/*")
+    return False
+
+
+def duplicate_monitors(
+    entities: list[dict[str, Any]], edges: list[dict[str, Any]]
+) -> dict[str, list[str]]:
+    """Enabled monitor inputs whose paths overlap on the same machines: this instance's own
+    inputs, and deployment apps' inputs where the apps go to a common server class or
+    client. Inputs with file filters (whitelist, blacklist) are left out: they may read
+    different files under one path. Input id -> the names of the inputs it overlaps."""
+    by_id = {e["id"]: e for e in entities}
+    reach: dict[str, set[str]] = defaultdict(set)  # deployment app id -> classes, clients
+    app_ids = {
+        (e.get("instance"), e["name"]): e["id"] for e in entities if e["type"] == "deploymentApp"
+    }
+    for x in edges:
+        f, t = by_id.get(x["from"]), by_id.get(x["to"])
+        if x["type"] != "deploys" or not f or not t:
+            continue
+        if f["type"] == "serverClass" and t["type"] == "deploymentApp":
+            reach[t["id"]].add(f["id"])
+        elif f["type"] == "deploymentApp" and t["type"] == "deploymentClient":
+            reach[f["id"]].add(t["id"])
+    groups: dict[Any, list[tuple[dict[str, Any], str, str | None]]] = defaultdict(list)
+    for e in entities:
+        p = e.get("properties") or {}
+        path = _monitor_path(e) if e["type"] == "input" else None
+        if not path or e.get("disabled") or p.get("whitelist") or p.get("blacklist"):
+            continue
+        app = p.get("deploymentApp")
+        groups[e.get("instance")].append(
+            (e, path, app_ids.get((e.get("instance"), app)) if app else None)
+        )
+    out: dict[str, list[str]] = defaultdict(list)
+    for items in groups.values():
+        for i, (a, pa, da) in enumerate(items):
+            for b, pb, db in items[i + 1 :]:
+                same_hosts = (da is None and db is None) or (
+                    da is not None
+                    and db is not None
+                    and (da == db or bool(reach.get(da, set()) & reach.get(db, set())))
+                )
+                if same_hosts and (_covers(pa, pb) or _covers(pb, pa)):
+                    out[a["id"]].append(b.get("displayName") or b["name"])
+                    out[b["id"]].append(a.get("displayName") or a["name"])
+    return out
+
+
+def _queue_checks(e: dict[str, Any], u: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """Queues on this host that were blocked: data waits on the forwarder or indexer, is
+    delayed, and is lost when the source does not wait (network inputs, rotated files)."""
+    blocked = u.get("queueBlocked") or {}
+    days = _days(u.get("queueWindow")) or HEALTH_WINDOW_DAYS
+    samples = days * 86400 / QUEUE_SAMPLE_SECS  # one sample per queue every 30 seconds
+    shares = {q: n / samples for q, n in blocked.items() if n}
+    worst = max(shares.values(), default=0)
+    if worst < QUEUE_BLOCKED_WARNING_RATIO:
+        return
+    detail = ", ".join(
+        f"{q} {r:.0%}" if r >= 0.01 else f"{q} under 1%"
+        for q, r in sorted(shares.items(), key=lambda x: -x[1])
+    )
+    _check(
+        checks,
+        "queueBlocked",
+        "critical" if worst >= QUEUE_BLOCKED_CRITICAL_RATIO else "warning",
+        f"Queues blocked part of the time in {_window(u.get('queueWindow') or '-7d')} "
+        f"({detail}): data from here is delayed, and lost where the source cannot wait",
+    )
+
+
+def _gap_checks(e: dict[str, Any], obs: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """A sourcetype that sends nearly every hour, with hours-long gaps that ended: data that
+    stopped and came back (a forwarder restart, a full queue, a source that hung)."""
+    g = obs.get("hourlyGaps") or {}
+    active, span = g.get("activeHours") or 0, g.get("spanHours") or 0
+    if e["name"] in SUMMARY_SOURCETYPES or span < 24 or active < DATA_GAP_REGULAR_RATIO * span:
+        return
+    long = {int(h): n for h, n in (g.get("gaps") or {}).items() if int(h) >= DATA_GAP_HOURS}
+    if not long:
+        return
+    n = sum(long.values())
+    _check(
+        checks,
+        "dataGaps",
+        "warning",
+        f"Sends data in {active / span:.0%} of hours, yet stopped {n} time{'s' if n != 1 else ''} "
+        f"for {DATA_GAP_HOURS} hours or more in {_window(g.get('window') or '-7d')} (longest "
+        f"{max(long)} hours) and then resumed: events from those hours may be missing",
+    )
+
+
+def _null_queue_checks(
+    e: dict[str, Any],
+    obs: dict[str, Any],
+    transforms: dict[tuple[Any, Any, str], dict[str, Any]],
+    checks: list[dict[str, str]],
+) -> None:
+    """A sourcetype whose index-time rules send every event to nullQueue (a catch-all
+    REGEX) and keep none back: it is read, sent and parsed, then thrown away. Only when
+    the share dropped is known to be everything: no rule sends events back to the index
+    queue and none of its events were indexed. Partial drops are not judged: how much they
+    drop is not measured."""
+    rules = (e.get("properties") or {}).get("indexTime") or []
+    if not rules or obs.get("eventCount") or _typical_daily(obs):
+        return
+    if any("keep" in (r.get("actions") or []) for r in rules):
+        return
+    catch_all = {"", ".", ".*", "^", "^.*", "^.*$", "(.)", "(.*)", "[\\s\\S]"}
+    for r in rules:
+        if "drop" not in (r.get("actions") or []):
+            continue
+        t = transforms.get((e.get("instance"), r.get("app"), r.get("transform") or ""))
+        tp = (t or {}).get("properties") or {}
+        if t and not tp.get("INGEST_EVAL") and str(tp.get("REGEX") or "").strip() in catch_all:
+            _check(
+                checks,
+                "nullQueued",
+                "warning",
+                f"Every event is thrown away at index time: {r['transform']} "
+                f"({r.get('rule')}) sends all of them to nullQueue and no rule keeps any. "
+                "The data is still read, sent and parsed",
+            )
+            return
+
+
+def index_readers(
+    entities: list[dict[str, Any]], edges: list[dict[str, Any]]
+) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """Who reads each object (enabled sources of reads and uses edges), and which searches
+    write to each object (writes edges from searches)."""
+    by_id = {e["id"]: e for e in entities}
+    readers: dict[str, set[str]] = defaultdict(set)
+    writers: dict[str, set[str]] = defaultdict(set)
+    for x in edges:
+        src = by_id.get(x["from"])
+        if not src or src.get("disabled"):
+            continue
+        if x["type"] in ("reads", "uses"):
+            readers[x["to"]].add(src["id"])
+        elif x["type"] == "writes" and src["type"] in SEARCH_TYPES:
+            writers[x["to"]].add(src["id"])
+    return readers, writers
+
+
+SEARCH_TYPES = ("savedSearch", "correlationSearch", "scheduledView", "adhocSearch")
+
+
+def _index_unread_checks(
+    e: dict[str, Any],
+    obs: dict[str, Any],
+    readers: dict[str, set[str]],
+    sourcetype_ids: list[str],
+    writers: set[str],
+    checks: list[dict[str, str]],
+) -> None:
+    """An index that takes data every day that nothing reads: no search, dashboard,
+    detection or data model in the catalog names it or its sourcetypes, and no one searched
+    it in the usage window. Its licence and storage buy nothing."""
+    if e["name"].startswith("_") or writers or (e.get("usage") or {}).get("adhocSearches"):
+        return
+    daily = _recent_daily(obs)
+    if not daily or readers.get(e["id"]):
+        return
+    if any(readers.get(s) for s in sourcetype_ids):
+        return
+    _check(
+        checks,
+        "indexUnread",
+        "warning",
+        f"Takes about {daily:,.0f} events a day, but nothing in the catalog reads it (no "
+        "search, dashboard, detection or data model) and no one searched it in the usage "
+        "window: its licence and storage buy nothing",
+    )
+
+
 def evaluate_health(
     entities: list[dict[str, Any]],
     as_of_iso: str | None,
@@ -1629,6 +2073,35 @@ def evaluate_health(
         for e in entities
         if e["type"] in ("dbIdentity", "dbConnection")
     }
+    # Data sources: inputs that set no index, overlapping monitors, who reads what, the
+    # transforms sourcetypes name, sourcetypes per index.
+    no_index: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for e in entities:
+        if _sets_no_index(e):
+            no_index[e.get("instance")].append(e)
+    # The default index (indexes.conf defaultDatabase where known, else main) and its
+    # events on a usual day, per stack.
+    default_ix: dict[Any, dict[str, Any]] = {}
+    for e in entities:
+        if e["type"] == "index" and not e.get("disabled"):
+            if (e.get("properties") or {}).get("defaultIndex"):
+                default_ix[e.get("instance")] = e
+            elif e["name"] == "main":
+                default_ix.setdefault(e.get("instance"), e)
+    main_daily = {
+        inst: _recent_daily(((e.get("properties") or {}).get("observed")) or {})
+        for inst, e in default_ix.items()
+    }
+    overlaps = duplicate_monitors(entities, edges or [])
+    read_by, written_by = index_readers(entities, edges or [])
+    transforms = {
+        (e.get("instance"), e.get("app"), e["name"]): e
+        for e in entities
+        if e["type"] == "transform"
+    }
+    sourcetypes_in: dict[tuple[Any, str], list[str]] = defaultdict(list)
+    for (inst, ix), sts in in_index.items():
+        sourcetypes_in[(inst, ix)].extend(sts)
     for e in entities:
         if e.get("disabled"):
             e.pop("health", None)
@@ -1647,11 +2120,26 @@ def evaluate_health(
             _data_checks(e, obs, as_of, checks)
         if e["type"] == "sourcetype":
             _future_checks(e, obs, checks)
+            _parsing_settings_checks(e, obs, checks)
+            _unconfigured_checks(e, obs, checks)
+            _gap_checks(e, obs, checks)
+            _null_queue_checks(e, obs, transforms, checks)
         if e["type"] == "index":
             _retention_checks(e, obs, as_of, checks)
             _index_unwritten_checks(
                 e, obs, feeders.get(e["id"], []), readers.get(e["id"], []), checks
             )
+            if default_ix.get(e.get("instance")) is e and main_daily.get(e.get("instance")):
+                _default_index_checks(e, main_daily[e.get("instance")], no_index, checks)
+            if searches_counted:
+                _index_unread_checks(
+                    e,
+                    obs,
+                    read_by,
+                    sourcetypes_in.get((e.get("instance"), e["name"]), []),
+                    written_by.get(e["id"], set()),
+                    checks,
+                )
         elif e["type"] in ("savedSearch", "correlationSearch", "scheduledView"):
             props = e.get("properties") or {}
             interval = (
@@ -1717,6 +2205,28 @@ def evaluate_health(
             _inactive_user_checks(e, as_of, risky_roles, searches_counted, checks)
         elif e["type"] == "lookup":
             _lookup_size_checks(e, obs, automatic_on(e["id"]), checks)
+        if e["type"] == "input":
+            if _sets_no_index(e) and main_daily.get(e.get("instance")):
+                _check(
+                    checks,
+                    "defaultIndex",
+                    "warning",
+                    f"Sets no index: its data goes to {default_ix[e.get('instance')]['name']}, "
+                    "the default index, mixed with whatever else lands there and readable by "
+                    "every role that can search it",
+                )
+            if overlaps.get(e["id"]):
+                others = sorted(set(overlaps[e["id"]]))
+                _check(
+                    checks,
+                    "duplicateMonitor",
+                    "warning",
+                    f"Reads files another monitor input on the same machines also reads "
+                    f"({', '.join(others[:3])}): the same events can be indexed twice, or "
+                    "with the other input's index and sourcetype",
+                )
+        if e["type"] in ("forwarder", "host"):
+            _queue_checks(e, usage, checks)
         if e["type"] in ("searchCommand", "input", "adaptiveResponseAction"):
             _python2_checks(e, checks)
         if e["type"] in ("authStrategy", "authGroup"):

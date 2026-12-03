@@ -258,6 +258,54 @@
    "count": "40",
    "index": "wineventlog",
    "sourcetype": "WinEventLog:Security"
+  },
+  {
+   "_time": "2026-10-31T00:00:00.000+00:00",
+   "count": "400",
+   "index": "acme_archive",
+   "sourcetype": "acme:archive"
+  },
+  {
+   "_time": "2026-11-01T00:00:00.000+00:00",
+   "count": "400",
+   "index": "acme_archive",
+   "sourcetype": "acme:archive"
+  },
+  {
+   "_time": "2026-11-02T00:00:00.000+00:00",
+   "count": "400",
+   "index": "acme_archive",
+   "sourcetype": "acme:archive"
+  },
+  {
+   "_time": "2026-11-03T00:00:00.000+00:00",
+   "count": "400",
+   "index": "acme_archive",
+   "sourcetype": "acme:archive"
+  },
+  {
+   "_time": "2026-11-04T00:00:00.000+00:00",
+   "count": "400",
+   "index": "acme_archive",
+   "sourcetype": "acme:archive"
+  },
+  {
+   "_time": "2026-11-05T00:00:00.000+00:00",
+   "count": "400",
+   "index": "acme_archive",
+   "sourcetype": "acme:archive"
+  },
+  {
+   "_time": "2026-11-06T00:00:00.000+00:00",
+   "count": "400",
+   "index": "acme_archive",
+   "sourcetype": "acme:archive"
+  },
+  {
+   "_time": "2026-11-06T00:00:00.000+00:00",
+   "count": "50",
+   "index": "main",
+   "sourcetype": "export-too_small"
   }
  ],
  "spl": "| tstats count where (index=* OR index=_*) by _time span=1d, index, sourcetype"

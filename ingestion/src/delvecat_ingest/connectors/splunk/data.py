@@ -277,6 +277,8 @@ def extract_indexes(ctx: Ctx, out: ExtractResult) -> int:
                 "coldToFrozenDir": c.get("coldToFrozenDir") or None,
                 "storage": storage,
                 "internal": e["name"].startswith("_"),
+                # Where events of inputs that set no index go (indexes.conf defaultDatabase).
+                "defaultIndex": True if e["name"] == (c.get("defaultDatabase") or "main") else None,
             },
             observed={
                 "currentDBSizeMB": to_int(c.get("currentDBSizeMB")),
@@ -457,6 +459,9 @@ def extract_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
                     "host": c.get("host") or None,
                     "source": c.get("source") or None,
                     "interval": c.get("interval") or None,
+                    # A monitor input's file filters (which files under its path it reads).
+                    "whitelist": c.get("whitelist") or None,
+                    "blacklist": c.get("blacklist") or None,
                     "pythonVersion": c.get("python.version") or None,
                     "useAck": as_bool(c.get("useACK", False)) if kind == "http" else None,
                     # HEC tokens: where events go, and whether HEC itself is on. The token

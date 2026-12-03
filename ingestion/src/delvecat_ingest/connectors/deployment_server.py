@@ -431,6 +431,8 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
                 "host": merged.get("host") or None,
                 "source": merged.get("source") or None,
                 "interval": merged.get("interval") or None,
+                "whitelist": merged.get("whitelist") or None,
+                "blacklist": merged.get("blacklist") or None,
                 "tcpRouting": routing,
                 "modular": True if not builtin else None,
                 "settingNames": own or None if not builtin else None,

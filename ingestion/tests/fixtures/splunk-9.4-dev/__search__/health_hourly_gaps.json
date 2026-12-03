@@ -1,0 +1,38 @@
+{
+ "earliest": "-7d",
+ "results": [
+  {
+   "activeHours": "160",
+   "first": "1793318400",
+   "gap": "5",
+   "gaps": "1",
+   "last": "1793919600",
+   "sourcetype": "acme:fw"
+  },
+  {
+   "activeHours": "160",
+   "first": "1793318400",
+   "gap": "3",
+   "gaps": "1",
+   "last": "1793919600",
+   "sourcetype": "acme:fw"
+  },
+  {
+   "activeHours": "166",
+   "first": "1793318400",
+   "gap": "2",
+   "gaps": "1",
+   "last": "1793919600",
+   "sourcetype": "access_combined"
+  },
+  {
+   "activeHours": "40",
+   "first": "1793318400",
+   "gap": "9",
+   "gaps": "6",
+   "last": "1793919600",
+   "sourcetype": "WinEventLog:Security"
+  }
+ ],
+ "spl": "| tstats count where index=* by _time span=1h, sourcetype | sort 0 sourcetype _time | streamstats current=f last(_time) as prev by sourcetype | eval gap=if(isnull(prev), 0, round((_time-prev)/3600)-1) | eventstats count as activeHours min(_time) as first max(_time) as last by sourcetype | where gap>=2 | stats count as gaps by sourcetype, gap, activeHours, first, last"
+}

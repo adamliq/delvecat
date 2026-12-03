@@ -421,6 +421,85 @@
    },
    "name": "splunkd",
    "updated": "1970-01-01T00:00:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "TA-acme-firewall",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "*"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "ADD_EXTRA_TIME_FIELDS": "True",
+    "ANNOTATE_PUNCT": true,
+    "AUTO_KV_JSON": "true",
+    "BREAK_ONLY_BEFORE": "",
+    "BREAK_ONLY_BEFORE_DATE": true,
+    "CHARSET": "UTF-8",
+    "DATETIME_CONFIG": "/etc/datetime.xml",
+    "DEPTH_LIMIT": "1000",
+    "DETERMINE_TIMESTAMP_DATE_WITH_SYSTEM_TIME": "false",
+    "HEADER_MODE": "",
+    "LB_CHUNK_BREAKER_TRUNCATE": "2000000",
+    "LEARN_MODEL": true,
+    "LEARN_SOURCETYPE": true,
+    "LINE_BREAKER_LOOKBEHIND": 100,
+    "MATCH_LIMIT": "100000",
+    "MAX_DAYS_AGO": 2000,
+    "MAX_DAYS_HENCE": 2,
+    "MAX_DIFF_SECS_AGO": 3600,
+    "MAX_DIFF_SECS_HENCE": 604800,
+    "MAX_EVENTS": 256,
+    "MAX_EXPECTED_EVENT_LINES": "7",
+    "MAX_TIMESTAMP_LOOKAHEAD": 128,
+    "MUST_BREAK_AFTER": "",
+    "MUST_NOT_BREAK_AFTER": "",
+    "MUST_NOT_BREAK_BEFORE": "",
+    "SEGMENTATION": "indexing",
+    "SEGMENTATION-all": "full",
+    "SEGMENTATION-inner": "inner",
+    "SEGMENTATION-outer": "outer",
+    "SEGMENTATION-raw": "none",
+    "SEGMENTATION-standard": "standard",
+    "SHOULD_LINEMERGE": false,
+    "TRANSFORMS": "",
+    "TRUNCATE": 10000,
+    "description": "Debug output of the firewall add-on",
+    "detect_trailing_nulls": "false",
+    "eai:acl": null,
+    "maxDist": 100,
+    "priority": "",
+    "sourcetype": "",
+    "termFrequencyWeightedDist": "false",
+    "unarchive_cmd_start_mode": "shell"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/acme_web/saved/sourcetypes/acme:debug",
+   "links": {
+    "_reload": "/servicesNS/nobody/acme_web/saved/sourcetypes/acme%3Aapp/_reload",
+    "alternate": "/servicesNS/nobody/acme_web/saved/sourcetypes/acme%3Aapp",
+    "edit": "/servicesNS/nobody/acme_web/saved/sourcetypes/acme%3Aapp",
+    "list": "/servicesNS/nobody/acme_web/saved/sourcetypes/acme%3Aapp",
+    "move": "/servicesNS/nobody/acme_web/saved/sourcetypes/acme%3Aapp/move",
+    "remove": "/servicesNS/nobody/acme_web/saved/sourcetypes/acme%3Aapp"
+   },
+   "name": "acme:debug",
+   "updated": "1970-01-01T00:00:00+00:00"
   }
  ],
  "generator": {

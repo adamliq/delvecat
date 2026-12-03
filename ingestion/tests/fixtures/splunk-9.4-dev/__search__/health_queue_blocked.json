@@ -1,0 +1,21 @@
+{
+ "earliest": "-7d",
+ "results": [
+  {
+   "blocked": "2400",
+   "host": "uf-linux-01",
+   "name": "parsingqueue"
+  },
+  {
+   "blocked": "600",
+   "host": "uf-linux-01",
+   "name": "tcpout_primary_indexers"
+  },
+  {
+   "blocked": "300",
+   "host": "9306d2af8296",
+   "name": "indexqueue"
+  }
+ ],
+ "spl": "index=_internal source=*metrics.log* group=queue blocked=true | stats count as blocked by host, name"
+}

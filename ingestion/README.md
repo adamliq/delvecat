@@ -137,6 +137,25 @@ The schedule window, `allow_skew` and `schedule_priority` are kept as properties
 | `summaryBehind` | acceleration summary | suspended; its newest data 6 hours or more older than the newest events of what its data model reads; or under 95% built and not building |
 | `lookupLarge` | lookup file | over 25 MB (Splunk's default `max_memtable_bytes`), with the automatic lookups that apply it on every search of a sourcetype. Sizes come from Splunk's file browser (`admin/file-explorer`, one request per app's `lookups` folder; `observed.sizeMB`), not offered on Splunk Cloud |
 
+### Data source health
+
+| Check | On | When |
+|---|---|---|
+| `truncated`, `timestampFallback`, `eventBreaking` | sourcetype | splunkd's parsing warnings by kind, told apart inside the search (`eval kind=case(...)`, counted `by component, kind, data_sourcetype`; `observed.parsingKinds`; never the message): lines cut at `TRUNCATE` (critical), no usable timestamp (`DateParserVerbose`), events cut at the line merge limit (`MAX_EVENTS`). Other warnings stay `parsing`; catalogs without the kinds keep the one `parsing` check on the component counts |
+| `parsingSettings` | sourcetype | 1,000 or more events on a usual day (`dailyEvents` median of days with events) and no line breaking (`LINE_BREAKER`, or `SHOULD_LINEMERGE = false`) or no timestamp rule (`TIME_PREFIX`, `TIME_FORMAT`) in its props here; names each of the six settings unset or at Splunk's default. Pretrained, Splunk's own (data only in internal indexes), summary, structured (`INDEXED_EXTRACTIONS`) and made-up names are left out |
+| `unconfiguredSourcetype` | sourcetype | data under a name Splunk made up because the input set no sourcetype: `*-too_small` or `<name>-<n>`; Splunk's own (internal indexes only) left out |
+| `defaultIndex` | input, index | an enabled input that sets no index (or `default`) while the default index (`defaultDatabase` from `indexes.conf`, kept as `defaultIndex: true` on that index; else `main`) takes events daily; that index names the inputs. Receiving ports and deployment apps' inputs (there an unset index reads as `main`) are left out |
+| `duplicateMonitor` | input | two enabled monitor inputs on the same machines whose paths overlap (the same path, a folder holding the other, or a wildcard matching it); deployment apps' inputs count as the same machines when their apps share a server class or client. Inputs with a `whitelist` or `blacklist` (kept as properties) are left out |
+| `queueBlocked` | forwarder, host | `health_queue_blocked`: metrics.log `group=queue blocked=true` samples by host and queue over the health window (`usage.queueBlocked`); the share is blocked samples over one sample per 30 seconds. Warning from 1%, critical from 10%. On the forwarder of that host name, else the host |
+| `dataGaps` | sourcetype | `health_hourly_gaps`: hourly `tstats` over non-internal indexes, reduced in the search with `streamstats` to hours with data, the span and the number of gaps of each length of 2 hours or more (`observed.hourlyGaps`; no series kept). Data in at least 80% of its hours, and a gap of 3 hours or more that ended |
+| `indexUnread` | index | a non-internal index with events yesterday or today that nothing reads (no `reads`/`uses` edge to it or its sourcetypes) and no ad-hoc search named; indexes searches write to are left to `resultsUnread`; only when ad-hoc searches were counted |
+| `nullQueued` | sourcetype | every event goes to `nullQueue`: an index-time transform with a catch-all `REGEX` (`.`, `.*`, `^`...) drops, none keeps (`indexQueue`), and none of its events were indexed. There is no info level (findings are warning or critical) and how much a partial drop throws away is not measured, so partial drops are not findings |
+
+Thresholds (also in the health report's `thresholds`): `parsingMinEventsPerDay` 1000,
+`queueBlockedWarningRatio` 0.01, `queueBlockedCriticalRatio` 0.1, `dataGapHours` 3,
+`dataGapRegularRatio` 0.8. Parts `healthQueues` and `healthDataGaps` run with the other
+usage and health searches (not with `--no-usage`).
+
 Part `healthPlatform` (Build page: Usage and health) reads the four platform
 endpoints and records them on one `instance` object, "Splunk platform"; an endpoint
 Splunk does not offer or the build user may not read is left out, and the part is

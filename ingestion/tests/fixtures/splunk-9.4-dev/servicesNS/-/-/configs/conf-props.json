@@ -166,6 +166,47 @@
    },
    "name": "access_combined",
    "updated": "2026-11-06T07:33:03+00:00"
+  },
+  {
+   "acl": {
+    "app": "TA-acme-firewall",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "admin",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "global"
+   },
+   "author": "admin",
+   "content": {
+    "TRANSFORMS": "",
+    "TRANSFORMS-drop": "acme_debug_drop_all"
+   },
+   "id": "https://127.0.0.1:8089/servicesNS/nobody/TA-acme-firewall/configs/conf-props/acme:debug",
+   "links": {
+    "_reload": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/acme_fw_kv/_reload",
+    "alternate": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/acme_fw_kv",
+    "disable": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/acme_fw_kv/disable",
+    "edit": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/acme_fw_kv",
+    "list": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/acme_fw_kv",
+    "move": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/acme_fw_kv/move",
+    "remove": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/acme_fw_kv"
+   },
+   "name": "acme:debug",
+   "updated": "2026-11-06T07:33:03+00:00"
   }
  ],
  "paging": {

@@ -4,8 +4,21 @@
   {
    "component": "AggregatorMiningProcessor",
    "count": "2",
-   "data_sourcetype": "splunk_migration"
+   "data_sourcetype": "splunk_migration",
+   "kind": "eventBreaking"
+  },
+  {
+   "component": "LineBreakingProcessor",
+   "count": "12",
+   "data_sourcetype": "acme:fw",
+   "kind": "truncated"
+  },
+  {
+   "component": "DateParserVerbose",
+   "count": "40",
+   "data_sourcetype": "acme:app",
+   "kind": "timestamp"
   }
  ],
- "spl": "index=_internal sourcetype=splunkd log_level=WARN (component=DateParserVerbose OR component=LineBreakingProcessor OR component=AggregatorMiningProcessor) data_sourcetype=* | stats count by component, data_sourcetype"
+ "spl": "index=_internal sourcetype=splunkd log_level=WARN (component=DateParserVerbose OR component=LineBreakingProcessor OR component=AggregatorMiningProcessor) data_sourcetype=* | eval kind=case(component=\"LineBreakingProcessor\" AND match(_raw, \"Truncating line\"), \"truncated\", component=\"DateParserVerbose\", \"timestamp\", component=\"AggregatorMiningProcessor\" AND match(_raw, \"Breaking event because limit of|MAX_EVENTS\"), \"eventBreaking\", true(), \"other\") | stats count by component, kind, data_sourcetype"
 }

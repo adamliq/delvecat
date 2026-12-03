@@ -493,19 +493,111 @@ def _future_events(ctx: Ctx) -> dict[str, dict[str, Any]]:
     return out
 
 
+# What a parsing warning is about, told inside the search from the component and the
+# message, so only the kind and a count leave Splunk (never the message: it quotes events).
+PARSING_KIND = (
+    "eval kind=case("
+    'component="LineBreakingProcessor" AND match(_raw, "Truncating line"), "truncated", '
+    'component="DateParserVerbose", "timestamp", '
+    'component="AggregatorMiningProcessor" AND '
+    'match(_raw, "Breaking event because limit of|MAX_EVENTS"), "eventBreaking", '
+    'true(), "other")'
+)
+
+
 def extract_parsing_warnings(ctx: Ctx, out: ExtractResult) -> int:
+    """Parsing warnings per sourcetype: summed by component (``parsingWarnings``) and by
+    kind (``parsingKinds``: lines truncated, timestamps not found, events cut at the line
+    merge limit, other). Recordings without the kind have the component counts only."""
     rows = ctx.transport.search(
         "health_parsing",
         "index=_internal sourcetype=splunkd log_level=WARN (component=DateParserVerbose OR "
         "component=LineBreakingProcessor OR component=AggregatorMiningProcessor) "
-        "data_sourcetype=* | stats count by component, data_sourcetype",
+        f"data_sourcetype=* | {PARSING_KIND} | stats count by component, kind, data_sourcetype",
         earliest=ctx.options.health_window,
     )
     per_st: dict[str, dict[str, int]] = defaultdict(dict)
+    kinds: dict[str, dict[str, int]] = defaultdict(dict)
     for r in rows:
-        per_st[r["data_sourcetype"]][r.get("component") or "?"] = to_int(r.get("count")) or 0
+        st, n = r["data_sourcetype"], to_int(r.get("count")) or 0
+        comp = r.get("component") or "?"
+        per_st[st][comp] = per_st[st].get(comp, 0) + n
+        if r.get("kind"):
+            kinds[st][r["kind"]] = kinds[st].get(r["kind"], 0) + n
     for st, counts in per_st.items():
-        add_global(ctx, out, "sourcetype", st, observed={"parsingWarnings": counts})
+        observed: dict[str, Any] = {"parsingWarnings": counts}
+        if st in kinds:
+            observed["parsingKinds"] = kinds[st]
+            observed["parsingWindow"] = ctx.options.health_window
+        add_global(ctx, out, "sourcetype", st, observed=observed)
+    return len(per_st)
+
+
+def extract_queue_blocked(ctx: Ctx, out: ExtractResult) -> int:
+    """Blocked queues per host: how many of metrics.log's queue samples (one per queue every
+    30 seconds) said ``blocked=true`` in the health window. Only the blocked samples are
+    read, so the search stays cheap; the share of time is worked out from the window."""
+    rows = ctx.transport.search(
+        "health_queue_blocked",
+        "index=_internal source=*metrics.log* group=queue blocked=true "
+        "| stats count as blocked by host, name",
+        earliest=ctx.options.health_window,
+    )
+    per_host: dict[str, dict[str, int]] = defaultdict(dict)
+    for r in rows:
+        host, queue = r.get("host"), r.get("name")
+        n = to_int(r.get("blocked")) or 0
+        if host and queue and n:
+            per_host[host][queue] = per_host[host].get(queue, 0) + n
+    for host, queues in per_host.items():
+        out.usage.append(
+            {
+                # The forwarder, else the host (an indexer or this instance) of that name.
+                "types": ["forwarder", "host"],
+                "prefer": True,
+                "name": host,
+                "usage": {"queueBlocked": queues, "queueWindow": ctx.options.health_window},
+            }
+        )
+    return len(per_host)
+
+
+GAP_MIN_HOURS = 2  # hours without data in a row before a pause is counted
+
+
+def extract_hourly_gaps(ctx: Ctx, out: ExtractResult) -> int:
+    """Gaps in each sourcetype's hourly data over the health window: the hours with data,
+    the hours from first to last, and how many gaps of each length (in hours) came between
+    two hours with data. The hourly series itself stays in Splunk."""
+    rows = ctx.transport.search(
+        "health_hourly_gaps",
+        "| tstats count where index=* by _time span=1h, sourcetype "
+        "| sort 0 sourcetype _time "
+        "| streamstats current=f last(_time) as prev by sourcetype "
+        "| eval gap=if(isnull(prev), 0, round((_time-prev)/3600)-1) "
+        "| eventstats count as activeHours min(_time) as first max(_time) as last by sourcetype "
+        f"| where gap>={GAP_MIN_HOURS} "
+        "| stats count as gaps by sourcetype, gap, activeHours, first, last",
+        earliest=ctx.options.health_window,
+    )
+    per_st: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        st, gap = r.get("sourcetype"), to_int(r.get("gap"))
+        first, last = _float(r.get("first")), _float(r.get("last"))
+        if not st or gap is None or first is None or last is None:
+            continue
+        g = per_st.setdefault(
+            st,
+            {
+                "activeHours": to_int(r.get("activeHours")) or 0,
+                "spanHours": round((last - first) / 3600) + 1,
+                "gaps": {},
+                "window": ctx.options.health_window,
+            },
+        )
+        g["gaps"][str(gap)] = g["gaps"].get(str(gap), 0) + (to_int(r.get("gaps")) or 0)
+    for st, g in per_st.items():
+        add_global(ctx, out, "sourcetype", st, observed={"hourlyGaps": g})
     return len(per_st)
 
 
@@ -665,6 +757,8 @@ USAGE_EXTRACTORS = {
     "healthDailyVolume": extract_daily_volume,
     "healthIngestDelay": extract_ingest_delay,
     "healthParsing": extract_parsing_warnings,
+    "healthQueues": extract_queue_blocked,
+    "healthDataGaps": extract_hourly_gaps,
     "usageHec": extract_hec_usage,
     "usageAlerts": extract_alert_fires,
 }
