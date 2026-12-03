@@ -57,7 +57,7 @@ function hostileCatalog() {
 
   // 1. Every page.
   const routes = ["/", "/search?q=web", "/entity/" + encodeURIComponent("acme:index:web"), "/glossary", "/domains", "/properties", "/insights", "/compare",
-    "/stacks", "/deployment", "/dataflow", "/datasize", "/graph", "/schemas", "/coverage", "/health", "/findings", "/help", "/governance", "/changes", "/sql"];
+    "/stacks", "/deployment", "/dataflow", "/datasize", "/systems", "/graph", "/schemas", "/coverage", "/health", "/findings", "/help", "/governance", "/changes", "/sql"];
   for (const r of routes) { await go(r); clean(`page ${r}`); }
 
   // 2. Object graph: expand, fold, filter (in the address, through reload and back), path.

@@ -50,6 +50,7 @@ import { entityPath, searchPath } from "../lib/routes";
 import { sameMachine } from "../lib/sameMachine";
 import { safeHref } from "../lib/safeHref";
 import { useHistoryParams } from "../lib/urlState";
+import { EnrichmentPanel } from "../components/EnrichmentPanel";
 
 /** Properties shown as code blocks rather than in the property table. */
 const SPL_KEYS = new Set(["search", "definition", "srchFilter"]);
@@ -290,6 +291,8 @@ export function EntityPage() {
             if (tab === "lineage") next.set("focus", "impact");
             setParams(next);
           }} />}
+
+          <EnrichmentPanel catalog={catalog} entity={entity} />
 
           <SplunkbasePanel entity={entity} />
 

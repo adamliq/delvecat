@@ -33,6 +33,7 @@ const StacksPage = page(() => import("./pages/StacksPage"), "StacksPage");
 const DeploymentPage = page(() => import("./pages/DeploymentPage"), "DeploymentPage");
 const DataFlowPage = page(() => import("./pages/DataFlowPage"), "DataFlowPage");
 const DataSizePage = page(() => import("./pages/DataSizePage"), "DataSizePage");
+const EnrichmentPage = page(() => import("./pages/EnrichmentPage"), "EnrichmentPage");
 const ObjectGraphPage = page(() => import("./pages/ObjectGraphPage"), "ObjectGraphPage");
 const InsightsPage = page(() => import("./pages/InsightsPage"), "InsightsPage");
 const PropertiesPage = page(() => import("./pages/PropertiesPage"), "PropertiesPage");
@@ -81,6 +82,7 @@ function Body() {
       <Route path="/deployment" element={<DeploymentPage />} />
       <Route path="/dataflow" element={<DataFlowPage />} />
       <Route path="/datasize" element={<DataSizePage />} />
+      <Route path="/systems" element={<EnrichmentPage />} />
       <Route path="/graph" element={<ObjectGraphPage />} />
       <Route path="/schemas" element={<SchemasPage />} />
       <Route path="/coverage" element={<CoveragePage />} />
