@@ -156,7 +156,7 @@ export function DomainsPage() {
         {domain?.owners?.length ? <p className="small">Owners: {domain.owners.join(", ")}</p> : null}
         {domain?.links?.length ? <p className="small">{domain.links.map((l) => <a key={l.url} href={safeHref(l.url)} target="_blank" rel="noreferrer">{l.title ?? l.url} </a>)}</p> : null}
       </div>
-      <RollupTiles r={summaries.get(name)?.r ?? rollup(assets, risk)} browse={searchPath({ domain: [...tree] })} />
+      <RollupTiles r={summaries.get(name)?.r ?? rollup(assets, risk)} browse={searchPath({ domain: [...tree] })} riskPending={!risk} />
       {children.length > 0 && (
         <section>
           <h2>Sub-domains</h2>

@@ -66,7 +66,7 @@ export function DataProductPage() {
           <ul className="plain-list small">{product.links.map((l) => <li key={l.url}><a href={safeHref(l.url)} target="_blank" rel="noreferrer">{l.title ?? l.url}</a></li>)}</ul>
         ) : null}
       </div>
-      <RollupTiles r={r} browse={searchPath({ dataProduct: product.name })} />
+      <RollupTiles r={r} browse={searchPath({ dataProduct: product.name })} riskPending={!risk} />
       <section className="rel-grid">
         <Boundary title="Depends on (outside the product)" items={edges?.inputs} empty="Nothing outside the product feeds it." />
         <Boundary title="Used by (outside the product)" items={edges?.consumers} empty="Nothing outside the product uses it." />

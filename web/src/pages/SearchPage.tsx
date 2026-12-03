@@ -5,7 +5,7 @@ import { DataTable } from "../components/DataTable";
 import { EntityRow } from "../components/EntityBits";
 import { effectiveDescription, owners } from "../lib/annotate";
 import { entityPath } from "../lib/routes";
-import { StatusLabel } from "./HealthPage";
+import { StatusLabel } from "../components/StatusLabel";
 import { useCatalog } from "../lib/CatalogContext";
 import { plural, PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, splTitleClass, typeGroup, typeLabel } from "../lib/labels";
 import { isBuiltinSetting, SETTING_TYPES, type Facet, type Filters, type Sort, useSearchReady } from "../lib/search";

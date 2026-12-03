@@ -1,8 +1,9 @@
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { typeLabel } from "../lib/labels";
-import { atRiskFrom, riskMap, type RiskCause } from "../lib/risk";
+import { atRiskFrom, useRiskMap, type RiskCause } from "../lib/risk";
 import { entityPath } from "../lib/routes";
 
 const SHOWN = 5;
@@ -25,7 +26,8 @@ function Cause({ c }: { c: RiskCause }) {
 
 /** Shown on an object that depends on something with a problem. */
 export function RiskBanner({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
-  const risk = riskMap(catalog).get(entity.id);
+  // Worked out in the background: the banner appears once the map is ready.
+  const risk = useRiskMap(catalog)?.get(entity.id);
   if (!risk) return null;
   const n = risk.causes.length;
   return (
@@ -49,7 +51,8 @@ export function RiskBanner({ catalog, entity }: { catalog: Catalog; entity: Enti
 
 /** On an object with a problem: what its problem puts at risk. */
 export function BlastRadius({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
-  const hit = atRiskFrom(catalog, entity.id);
+  const map = useRiskMap(catalog);
+  const hit = useMemo(() => (map ? atRiskFrom(catalog, entity.id, map) : []), [catalog, entity.id, map]);
   if (!hit.length) return null;
   const row = ({ entity: e, cause }: (typeof hit)[number]) => (
     <li key={e.id}>

@@ -53,6 +53,9 @@ const ORDER: string[] = [
   "in:inherits", "in:uses", "in:reads", "out:mapsTo", "in:mapsTo", "in:owns", "out:contains", "out:owns",
 ];
 
+/** One collator for every comparison (hub objects have tens of thousands of neighbours). */
+const byName = new Intl.Collator();
+
 export function relationGroups(catalog: Catalog, id: string): RelationGroup[] {
   const groups = new Map<string, RelationGroup>();
   const add = (edge: Edge, direction: "out" | "in") => {
@@ -76,5 +79,5 @@ export function relationGroups(catalog: Catalog, id: string): RelationGroup[] {
   const rank = (k: string) => (ORDER.indexOf(k) === -1 ? ORDER.length : ORDER.indexOf(k));
   return [...groups.entries()]
     .sort(([a], [b]) => rank(a) - rank(b))
-    .map(([, g]) => ({ ...g, entities: g.entities.sort((x, y) => x.name.localeCompare(y.name)) }));
+    .map(([, g]) => ({ ...g, entities: g.entities.sort((x, y) => byName.compare(x.name, y.name)) }));
 }

@@ -5,7 +5,7 @@ import { alertSeries, problemSeries } from "../lib/healthView";
 import { usagePercentile } from "../lib/insights";
 import { pluralTypeLabel } from "../lib/labels";
 import { Meter } from "./Meter";
-import { StatusLabel } from "../pages/HealthPage";
+import { StatusLabel } from "./StatusLabel";
 import { Sparkline } from "./Sparkline";
 
 const fmtDate = (s?: string) => (s ? new Date(s).toLocaleString() : "—");

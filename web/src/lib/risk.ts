@@ -211,9 +211,9 @@ function computeRisk(catalog: Catalog): Map<string, Risk> {
 }
 
 /** Objects put at risk by one object's problems (its "blast radius"). */
-export function atRiskFrom(catalog: Catalog, rootId: string): { entity: Entity; cause: RiskCause }[] {
+export function atRiskFrom(catalog: Catalog, rootId: string, map = riskMap(catalog)): { entity: Entity; cause: RiskCause }[] {
   const out: { entity: Entity; cause: RiskCause }[] = [];
-  for (const [id, r] of riskMap(catalog)) {
+  for (const [id, r] of map) {
     const cause = r.causes.find((c) => c.root.id === rootId);
     const entity = catalog.byId.get(id);
     if (cause && entity) out.push({ entity, cause });

@@ -9,7 +9,7 @@ import { ago, hasPrevious, items as healthItems, withAcks, type Item } from "../
 import { usePrinting } from "../lib/printing";
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { typeGroup, typeLabel } from "../lib/labels";
-import { StatusLabel } from "./HealthPage";
+import { StatusLabel } from "../components/StatusLabel";
 import { useHistoryParams } from "../lib/urlState";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { FilterBar } from "../components/FilterBar";
