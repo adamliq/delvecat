@@ -197,7 +197,8 @@ summary { cursor: pointer; color: var(--accent); }
 .rel-type { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.3px; }
 .chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .chip { background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; font-size: 0.85rem; }
-.table-wrap { overflow-x: auto; max-width: 100%; }
+/* position: relative keeps absolutely positioned bits (screen-reader-only labels in cells) inside the scroll box, so they cannot widen the page. */
+.table-wrap { overflow-x: auto; max-width: 100%; position: relative; }
 .mini-table { border-collapse: collapse; font-size: 0.85rem; width: 100%; }
 .mini-table th, .mini-table td { overflow-wrap: normal; word-break: normal; text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .mini-table th { color: var(--muted); font-weight: 600; }

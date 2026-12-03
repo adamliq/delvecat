@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
-import { typeLabel } from "../lib/labels";
+import { plural, typeLabel } from "../lib/labels";
+import { PagedList } from "./PagedList";
 import { atRiskFrom, useRiskMap, type RiskCause } from "../lib/risk";
 import { entityPath } from "../lib/routes";
 
@@ -36,15 +37,7 @@ export function RiskBanner({ catalog, entity }: { catalog: Catalog; entity: Enti
         <span className={`status-label status-${risk.severity}`}>{risk.severity === "critical" ? "✕" : "!"} At risk</span>{" "}
         Depends on {n === 1 ? "an object" : `${n} objects`} with problems, so it may be missing data or failing.
       </p>
-      <ul className="plain-list small">
-        {risk.causes.slice(0, SHOWN).map((c) => <Cause key={c.root.id} c={c} />)}
-      </ul>
-      {n > SHOWN && (
-        <details>
-          <summary className="small">{n - SHOWN} more</summary>
-          <ul className="plain-list small">{risk.causes.slice(SHOWN).map((c) => <Cause key={c.root.id} c={c} />)}</ul>
-        </details>
-      )}
+      <PagedList items={risk.causes} first={SHOWN} className="plain-list small" render={(c) => <Cause key={c.root.id} c={c} />} />
     </section>
   );
 }
@@ -65,15 +58,9 @@ export function BlastRadius({ catalog, entity }: { catalog: Catalog; entity: Ent
   );
   return (
     <section>
-      <h2>Puts {hit.length} object{hit.length === 1 ? "" : "s"} at risk</h2>
+      <h2>Puts {plural(hit.length, "object")} at risk</h2>
       <p className="muted small">Objects that depend on this one and may be missing data or failing until it is fixed.</p>
-      <ul className="plain-list">{hit.slice(0, 10).map(row)}</ul>
-      {hit.length > 10 && (
-        <details>
-          <summary className="small">{hit.length - 10} more</summary>
-          <ul className="plain-list">{hit.slice(10).map(row)}</ul>
-        </details>
-      )}
+      <PagedList items={hit} render={row} />
     </section>
   );
 }

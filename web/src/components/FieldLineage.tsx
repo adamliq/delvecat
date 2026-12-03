@@ -1,4 +1,5 @@
 import { ColumnLineage } from "./ColumnLineage";
+import { PagedList } from "./PagedList";
 import { lookupsWithField } from "../lib/lookups";
 import { dataModelsWithField } from "../lib/dataModels";
 import { Link } from "react-router-dom";
@@ -175,15 +176,7 @@ export function FieldPanel({ catalog, entity }: { catalog: Catalog; entity: Enti
           <p className="muted small">
             Objects that read it, fields derived from it and what reads them, and everything downstream of those.
           </p>
-          <ul className="plain-list">
-            {impact.slice(0, SHOWN).map((a) => <ImpactRow key={a.entity.id} a={a} />)}
-          </ul>
-          {impact.length > SHOWN && (
-            <details>
-              <summary className="small">{impact.length - SHOWN} more</summary>
-              <ul className="plain-list">{impact.slice(SHOWN).map((a) => <ImpactRow key={a.entity.id} a={a} />)}</ul>
-            </details>
-          )}
+          <PagedList items={impact} first={SHOWN} render={(a) => <ImpactRow key={a.entity.id} a={a} />} />
         </section>
       )}
     </>

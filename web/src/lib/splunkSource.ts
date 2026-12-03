@@ -8,7 +8,7 @@
  * viewer's own session, so the collection's permissions decide who can see it.
  */
 import type { CatalogBundle } from "../generated/catalog";
-import { BundleError, parseBundle, parseBundleBytes, withContentKey } from "./catalog";
+import { BundleError, parseBundle, parseBundleBytesAsync, withContentKey } from "./catalog";
 import { clearCachedCatalog, readCachedCatalog, writeCachedCatalog } from "./browserCache";
 
 /** What loading is doing, for the loading screen. */
@@ -108,7 +108,7 @@ async function readGeneration(pointer: Pointer, fetchFn: Fetch, onStage?: OnStag
     onStage?.("Opening the copy saved in this browser…");
     try {
       if (cached.text) return parseBundle(cached.text); // kept by an earlier version
-      return parseBundleBytes(cached.json ?? (await gunzip(cached.bytes!)));
+      return await parseBundleBytesAsync(cached.json ?? (await gunzip(cached.bytes!)));
     } catch {
       void clearCachedCatalog(); // damaged copy: fetch it again below
     }
@@ -126,7 +126,7 @@ async function readGeneration(pointer: Pointer, fetchFn: Fetch, onStage?: OnStag
   if (hash && hash !== pointer.sha256) throw new BundleError("The published catalog is corrupt (sha256 mismatch).");
   onStage?.("Reading the catalog…");
   const json = await gunzip(bytes);
-  const bundle = parseBundleBytes(json);
+  const bundle = await parseBundleBytesAsync(json); // a few MB at a time, so the page keeps responding
   void writeCachedCatalog({ generation: pointer.generation, sha256: pointer.sha256, json, bytes });
   return bundle;
 }
