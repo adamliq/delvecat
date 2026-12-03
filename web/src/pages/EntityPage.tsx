@@ -1,7 +1,7 @@
 import { onTabKeys } from "../lib/tabKeys";
 import { stageOf } from "../lib/flowGraph";
 import { inDeployment } from "../lib/deploymentGraph";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { TierPanel } from "../components/TierPanel";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { CopyButton } from "../components/CopyButton";
@@ -23,7 +23,7 @@ import { IndexTimePanel } from "../components/IndexTimePanel";
 import { isDetection } from "../lib/coverage";
 import { AnnotationChips, TypeBadge } from "../components/EntityBits";
 import { FieldPanel, SearchFieldsTab } from "../components/FieldLineage";
-import { FieldsTab, fieldsTable } from "../components/FieldsTab";
+import { FieldsTab, fieldsCount } from "../components/FieldsTab";
 import { LookupFieldsTab } from "../components/LookupFieldsTab";
 import { DataModelTab } from "../components/DataModelTab";
 import { CommandList } from "../components/CommandList";
@@ -34,7 +34,8 @@ import { objectHistory } from "../lib/changes";
 import { lookupColumns } from "../lib/lookups";
 import { LineageTab, UsedBy } from "../components/LineageTab";
 import { SplunkbasePanel } from "../components/SplunkbasePanel";
-import { hasLineage } from "../lib/lineage";
+import { useFlow } from "../lib/useFlow";
+import { effectiveDescription } from "../lib/annotate";
 import { PropContext, PropValue } from "../components/PropValue";
 import { SectionNav } from "../components/SectionNav";
 import { SplCode } from "../components/SplCode";
@@ -43,7 +44,7 @@ import { useCatalog, useCatalogState } from "../lib/CatalogContext";
 import type { Catalog } from "../lib/catalog";
 import { wholeCatalog } from "../lib/stacks";
 import { measuredAt } from "../lib/health";
-import { PRODUCT_LABELS, typeLabel } from "../lib/labels";
+import { plural, PRODUCT_LABELS, typeLabel } from "../lib/labels";
 import { relationGroups, type RelationGroup } from "../lib/relations";
 import { entityPath, searchPath } from "../lib/routes";
 import { sameMachine } from "../lib/sameMachine";
@@ -139,6 +140,14 @@ export function EntityPage() {
   const setParams = (next: URLSearchParams, options?: { replace?: boolean }) =>
     setSearchParams(next, { ...options, state: location.state });
   useEffect(() => { if (entity) rememberViewed(entity.id); }, [entity]);
+  // Worked out once per object (not on each render): the relationships, how many fields the
+  // Fields tab lists (counted, the table itself is built on that tab) and the change history.
+  const groups = useMemo(() => (entity ? relationGroups(catalog, entity.id) : []), [catalog, entity]);
+  const fieldRows = useMemo(() => (entity ? fieldsCount(catalog, entity) : 0), [catalog, entity]);
+  const history = useMemo(() => (entity ? objectHistory(catalog, entity.id) : []), [catalog, entity]);
+  // The lineage index is built in the background (seconds on the largest catalogs): until it
+  // is ready the Lineage tab shows for objects with lineage of their own, or when asked for.
+  const flow = useFlow(catalog);
 
   if (!entity) return <NotFound catalog={catalog} id={id} />;
 
@@ -151,23 +160,24 @@ export function EntityPage() {
   const rest = Object.entries(props).filter(
     ([k]) => !(k in CODE) && !OWN_SECTION.has(k) && !(isDetection(entity) && DETECTION_KEYS.has(k)) && !(shownInStorage && STORAGE_KEYS.has(k)),
   );
-  const groups = relationGroups(catalog, entity.id);
   const relCount = groups.reduce((n, g) => n + g.entities.length, 0);
-  const fields = fieldsTable(catalog, entity);
+  const requested = params.get("tab") as Tab | null;
+  const lineage = Boolean(entity.lineage) || (flow ? Boolean(flow.up.get(entity.id)?.length || flow.down.get(entity.id)?.length) : requested === "lineage");
+  const description = effectiveDescription(entity);
   const ownerUser = entity.owner ? catalog.byId.get(`${entity.instance}:user:${entity.owner}`) : undefined;
   const instance = catalog.bundle.instances.find((i) => i.id === entity.instance);
   const a = entity.annotations;
 
   const tabs: [Tab, string][] = [
     ["overview", "Overview"],
-    ...(fields ? [["fields", entity.type === "dataModel" ? `Datasets (${fields.rows.length})` : `Fields (${fields.rows.length})`] as [Tab, string]] : []),
+    ...(fieldRows ? [["fields", entity.type === "dataModel" ? `Datasets (${fieldRows})` : `Fields (${fieldRows})`] as [Tab, string]] : []),
     ...(entity.quality
       ? [["quality", entity.quality.failed ? `Data quality ✕ ${entity.quality.failed}` : "Data quality"] as [Tab, string]]
       : []),
     ...(entity.lineage?.fields && entity.type !== "field"
       ? [["fieldsUsed", `Fields used (${entity.lineage.fields.used.length})`] as [Tab, string]]
       : []),
-    ...(hasLineage(catalog, entity.id) || entity.lineage
+    ...(lineage
       ? [["lineage", entity.lineage?.unresolved?.length ? "Lineage ⚠" : "Lineage"] as [Tab, string]]
       : []),
     ["relationships", `Relationships (${relCount})`],
@@ -175,7 +185,6 @@ export function EntityPage() {
     ["raw", "Raw"],
   ];
   const relView = params.get("view") === "list" ? "list" : "graph";
-  const requested = params.get("tab") as Tab | null;
   const tab: Tab = tabs.some(([t]) => t === requested) ? requested! : "overview";
   const selectTab = (t: Tab) => {
     const next = new URLSearchParams(params);
@@ -219,10 +228,8 @@ export function EntityPage() {
           </div>
         </div>
         <SameMachineLine entity={entity} />
-        {a?.description ? (
-          <p className="lede">{a.description}</p>
-        ) : entity.description ? (
-          <p className="lede">{entity.description}</p>
+        {description ? (
+          <p className="lede">{description}</p>
         ) : (
           <p className="muted">
             No description.{" "}
@@ -248,7 +255,8 @@ export function EntityPage() {
         ))}
       </div>
 
-      <div role="tabpanel" id="entity-tabpanel" aria-labelledby={`tab-${tab}`}>
+      {/* Keyed by the object: what is open or shown in full starts afresh on another one. */}
+      <div role="tabpanel" id="entity-tabpanel" aria-labelledby={`tab-${tab}`} key={entity.id}>
       {tab === "overview" && (
         <PropContext.Provider value={{ catalog, entity }}>
         <SectionNav deps={entity.id} />
@@ -317,7 +325,6 @@ export function EntityPage() {
           ) : null}
 
           {(() => {
-            const history = objectHistory(catalog, entity.id);
             if (!history.length) return null;
             const [latest, ...earlier] = history;
             const isLatest = latest.generatedAt === catalog.bundle.generatedAt;
@@ -328,7 +335,7 @@ export function EntityPage() {
                 {isLatest && latest.kind === "added" && <p className="small">New in the last build.</p>}
                 {(isLatest ? earlier : history).length > 0 && (
                   <>
-                    <p className="small">{isLatest ? "Earlier: " : ""}{(isLatest ? earlier : history).length} change{(isLatest ? earlier : history).length === 1 ? "" : "s"} in the builds kept.</p>
+                    <p className="small">{isLatest ? "Earlier: " : ""}{plural((isLatest ? earlier : history).length, "change")} in the builds kept.</p>
                     <ul className="plain-list small">
                       {(isLatest ? earlier : history).map((h) => (
                         <li key={h.generatedAt}>
@@ -406,7 +413,7 @@ export function EntityPage() {
       {tab === "fields" && (entity.type === "sourcetype" ? <SchemaTab key={entity.id} catalog={catalog} entity={entity} />
         : (entity.type === "lookup" || entity.type === "kvCollection") && lookupColumns(entity).length ? <LookupFieldsTab key={entity.id} catalog={catalog} entity={entity} />
         : entity.type === "dataModel" ? <DataModelTab key={entity.id} catalog={catalog} entity={entity} />
-        : fields && <FieldsTab key={entity.id} table={fields} />)}
+        : <FieldsTab key={entity.id} catalog={catalog} entity={entity} />)}
 
       {tab === "fieldsUsed" && <SearchFieldsTab catalog={catalog} entity={entity} />}
 
@@ -458,7 +465,7 @@ function PivotSource({ entity, pivot }: { entity: Entity; pivot: { dataModel: st
       <h2>Pivot</h2>
       <p>
         Built in Pivot on data model{" "}
-        {model ? <Link to={`/entity/${encodeURIComponent(model.id)}`}>{model.displayName ?? model.name}</Link> : <code>{pivot.dataModel}</code>}
+        {model ? <Link to={entityPath(model.id)}>{model.displayName ?? model.name}</Link> : <code>{pivot.dataModel}</code>}
         , dataset <code>{pivot.dataset}</code>.
       </p>
     </section>
@@ -495,7 +502,7 @@ function EmailRecipients({ recipients, title = "Email recipients" }: { recipient
                   ) : !a.includes("@") ? (
                     <span title="Splunk adds the server's host name">{a}</span>
                   ) : (
-                    <a href={`#/search?q=${encodeURIComponent(a)}`} title="Other alerts that email this address">{a}</a>
+                    <Link to={searchPath({ q: a })} title="Other alerts that email this address">{a}</Link>
                   )}
                 </span>
               ))}

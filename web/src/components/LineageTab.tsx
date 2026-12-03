@@ -9,8 +9,11 @@ import { downloadText, toCsv } from "../lib/health";
 import { dependents, reach, reliers } from "../lib/lineage";
 import { entityPath } from "../lib/routes";
 import { LineageGraph } from "./LineageGraph";
+import { useFlow } from "../lib/useFlow";
 
 const SUMMARY_LIMIT = 12;
+/** Objects added to the list at a time when it is shown in full (there can be tens of thousands). */
+const LIST_PAGE = 200;
 
 const MAX_DEPTH_OPTIONS = [1, 2, 3, 5, 20];
 
@@ -18,14 +21,19 @@ const MAX_DEPTH_OPTIONS = [1, 2, 3, 5, 20];
 function ReachList({ title, entity, direction, catalog, empty }: {
   title: string; entity: Entity; direction: "up" | "down"; catalog: Catalog; empty: string;
 }) {
-  const [open, setOpen] = useState(false);
+  // How many are listed: a few, or (Show all) a page at a time.
+  const [limit, setLimit] = useState(SUMMARY_LIMIT);
   const [type, setType] = useState("");
   const [depth, setDepth] = useState(20);
   const all = useMemo(() => reach(catalog, entity.id, direction), [catalog, entity.id, direction]);
-  const shown = all.filter((r) => (!type || r.entity.type === type) && r.depth <= depth);
-  const counts = new Map<EntityType, number>();
-  shown.forEach((r) => counts.set(r.entity.type, (counts.get(r.entity.type) ?? 0) + 1));
-  const types = [...new Set(all.map((r) => r.entity.type))].sort();
+  const types = useMemo(() => [...new Set(all.map((r) => r.entity.type))].sort(), [all]);
+  const { shown, counts } = useMemo(() => {
+    const shown = all.filter((r) => (!type || r.entity.type === type) && r.depth <= depth);
+    const counts = new Map<EntityType, number>();
+    shown.forEach((r) => counts.set(r.entity.type, (counts.get(r.entity.type) ?? 0) + 1));
+    return { shown, counts };
+  }, [all, type, depth]);
+  const next = limit === SUMMARY_LIMIT ? LIST_PAGE : limit + LIST_PAGE;
 
   const exportCsv = () => {
     const rows = shown.map((r) => [
@@ -66,7 +74,7 @@ function ReachList({ title, entity, direction, catalog, empty }: {
             {[...counts.entries()].map(([t, n]) => `${n} ${n === 1 ? typeLabel(t) : pluralTypeLabel(t)}`).join(", ")}
           </p>
           <ul className="plain-list">
-            {(open ? shown : shown.slice(0, SUMMARY_LIMIT)).map((r) => (
+            {shown.slice(0, limit).map((r) => (
               <li key={r.entity.id}>
                 <span className="muted rel-type">{typeLabel(r.entity.type)}</span>{" "}
                 <Link to={`${entityPath(r.entity.id)}?tab=lineage`}>{r.entity.displayName ?? r.entity.name}</Link>
@@ -74,10 +82,15 @@ function ReachList({ title, entity, direction, catalog, empty }: {
               </li>
             ))}
           </ul>
-          {shown.length > SUMMARY_LIMIT && (
-            <button type="button" className="link-btn" onClick={() => setOpen(!open)}>
-              {open ? "Show fewer" : `Show all ${shown.length}`}
+          {shown.length > limit && (
+            <button type="button" className="link-btn" onClick={() => setLimit(next)}>
+              {shown.length <= next
+                ? `Show all ${shown.length.toLocaleString()}`
+                : `Show ${(next - limit).toLocaleString()} more of ${shown.length.toLocaleString()}`}
             </button>
+          )}
+          {limit > SUMMARY_LIMIT && shown.length > SUMMARY_LIMIT && (
+            <>{shown.length > limit ? " · " : ""}<button type="button" className="link-btn" onClick={() => setLimit(SUMMARY_LIMIT)}>Show fewer</button></>
           )}
         </>
       )}
@@ -101,11 +114,24 @@ function Depth({ label, value, onChange }: { label: string; value: number; onCha
  * even for an index thousands of objects depend on. Objects that rely on it without data
  * flowing (roles importing a role, users holding it, searches reading a field) count too. */
 export function UsedBy({ catalog, entity, onShow }: { catalog: Catalog; entity: Entity; onShow: (tab: "lineage" | "relationships") => void }) {
-  const { direct, total, capped } = useMemo(() => dependents(catalog, entity.id), [catalog, entity.id]);
+  // Counted once the lineage index is ready: it is built after the page has drawn (on the
+  // first object opened it can take a while on large catalogs).
+  const ready = useFlow(catalog);
+  const deps = useMemo(() => (ready ? dependents(catalog, entity.id) : undefined), [catalog, entity.id, ready]);
   const rely = useMemo(() => {
-    const flowing = new Set(direct.map((e) => e.id));
+    if (!deps) return [];
+    const flowing = new Set(deps.direct.map((e) => e.id));
     return reliers(catalog, entity.id).filter((r) => !flowing.has(r.entity.id));
-  }, [catalog, entity.id, direct]);
+  }, [catalog, entity.id, deps]);
+  if (!deps) {
+    return (
+      <section>
+        <h2>Used by</h2>
+        <p className="muted small" role="status">Working it out…</p>
+      </section>
+    );
+  }
+  const { direct, total, capped } = deps;
   const counts = new Map<EntityType, number>();
   [...direct, ...rely.map((r) => r.entity)].forEach((e) => counts.set(e.type, (counts.get(e.type) ?? 0) + 1));
   const more = total - direct.length;

@@ -1,19 +1,24 @@
+import { useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { Entity, EntityType } from "../generated/catalog";
 import { EntityRow } from "../components/EntityBits";
 import { RollupTiles } from "../components/Rollup";
-import { riskMap } from "../lib/risk";
+import { useRiskMap } from "../lib/risk";
 import { useCatalog } from "../lib/CatalogContext";
 import { boundary, dataProducts, productAssets, rollup } from "../lib/domains";
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import { domainPath, entityPath, searchPath } from "../lib/routes";
 import { safeHref } from "../lib/safeHref";
+import { useFlow } from "../lib/useFlow";
 
-function Boundary({ title, items, empty }: { title: string; items: Entity[]; empty: string }) {
+/** Assets listed per type before "See all". */
+const ASSET_LIMIT = 100;
+
+function Boundary({ title, items, empty }: { title: string; items: Entity[] | undefined; empty: string }) {
   return (
     <div className="rel-group">
-      <h3>{title} <span className="muted">({items.length})</span></h3>
-      {items.length === 0 ? <p className="muted small">{empty}</p> : (
+      <h3>{title} {items && <span className="muted">({items.length.toLocaleString()})</span>}</h3>
+      {!items ? <p className="muted small" role="status">Working it out…</p> : items.length === 0 ? <p className="muted small">{empty}</p> : (
         <ul className="plain-list">
           {items.map((e) => (
             <li key={e.id}>
@@ -31,12 +36,24 @@ export function DataProductPage() {
   const { name = "" } = useParams();
   const { catalog } = useCatalog();
   const product = dataProducts(catalog).find((p) => p.name === name);
+  const risk = useRiskMap(catalog); // in the background: counted without it until it is ready
+  // The lineage index is built after the page has drawn (it can take a while on large catalogs).
+  const flow = useFlow(catalog);
+  const assets = useMemo(() => (product ? productAssets(catalog, product) : []), [catalog, product]);
+  const byType = useMemo(() => {
+    const m = new Map<string, Entity[]>();
+    for (const a of assets) {
+      const list = m.get(a.type);
+      if (list) list.push(a);
+      else m.set(a.type, [a]);
+    }
+    return [...m.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  }, [assets]);
+  const edges = useMemo(() => (product && flow ? boundary(catalog, product, flow) : undefined), [catalog, product, flow]);
+  const r = useMemo(() => rollup(assets, risk), [assets, risk]);
   if (!product) {
     return <div className="stack"><h1>Not found</h1><p>No data product named <code>{name}</code> is in this bundle.</p></div>;
   }
-  const assets = productAssets(catalog, product);
-  const { inputs, consumers } = boundary(catalog, product);
-  const types = [...new Set(assets.map((a) => a.type))].sort();
   return (
     <div className="stack">
       <div>
@@ -49,20 +66,20 @@ export function DataProductPage() {
           <ul className="plain-list small">{product.links.map((l) => <li key={l.url}><a href={safeHref(l.url)} target="_blank" rel="noreferrer">{l.title ?? l.url}</a></li>)}</ul>
         ) : null}
       </div>
-      <RollupTiles r={rollup(assets, riskMap(catalog))} browse={searchPath({ dataProduct: product.name })} />
+      <RollupTiles r={r} browse={searchPath({ dataProduct: product.name })} />
       <section className="rel-grid">
-        <Boundary title="Depends on (outside the product)" items={inputs} empty="Nothing outside the product feeds it." />
-        <Boundary title="Used by (outside the product)" items={consumers} empty="Nothing outside the product uses it." />
+        <Boundary title="Depends on (outside the product)" items={edges?.inputs} empty="Nothing outside the product feeds it." />
+        <Boundary title="Used by (outside the product)" items={edges?.consumers} empty="Nothing outside the product uses it." />
       </section>
-      {types.map((t) => {
-        const ofType = assets.filter((a) => a.type === t);
-        return (
-          <section key={t}>
-            <h2>{pluralTypeLabel(t as EntityType)} <span className="muted">({ofType.length})</span></h2>
-            <ul className="entity-list">{ofType.map((e) => <EntityRow key={e.id} entity={e} />)}</ul>
-          </section>
-        );
-      })}
+      {byType.map(([t, ofType]) => (
+        <section key={t}>
+          <h2>{pluralTypeLabel(t as EntityType)} <span className="muted">({ofType.length.toLocaleString()})</span></h2>
+          <ul className="entity-list">{ofType.slice(0, ASSET_LIMIT).map((e) => <EntityRow key={e.id} entity={e} />)}</ul>
+          {ofType.length > ASSET_LIMIT && (
+            <p className="small"><Link to={searchPath({ dataProduct: product.name, type: t })}>See all {ofType.length.toLocaleString()}</Link></p>
+          )}
+        </section>
+      ))}
       {product.source && <p className="muted small">Defined in <code>{product.source}</code></p>}
     </div>
   );

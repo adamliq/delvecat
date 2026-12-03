@@ -56,11 +56,29 @@ export function deploymentNeighbours(
       : undefined;
   const down = new Set<string>();
   for (const i of b.instances) if (i.id !== id && tierFacts(i)?.upstreamInstance === id) down.add(i.id);
-  for (const e of b.entities) {
-    const ds = (e.properties as { deploymentServerInstance?: unknown } | undefined)?.deploymentServerInstance;
-    if (e.type === "deploymentClient" && e.instance === id && typeof ds === "string" && ds !== id) down.add(ds);
-  }
+  for (const ds of clientServers(b).get(id) ?? []) down.add(ds);
   return { upstream, downstream: [...down].sort().map((d) => ({ id: d, name: name(d) })) };
+}
+
+const clientServersCache = new WeakMap<object, Map<string, Set<string>>>();
+
+/** Per instance, the other deployment servers its deployment clients are (a deployment client
+ * on a server that is itself a deployment server): one pass over the objects, once per bundle. */
+function clientServers(b: Pick<CatalogBundle, "entities">): Map<string, Set<string>> {
+  let m = clientServersCache.get(b.entities);
+  if (!m) {
+    m = new Map();
+    for (const e of b.entities) {
+      if (e.type !== "deploymentClient") continue;
+      const ds = (e.properties as { deploymentServerInstance?: unknown } | undefined)?.deploymentServerInstance;
+      if (typeof ds !== "string" || ds === e.instance) continue;
+      let s = m.get(e.instance);
+      if (!s) m.set(e.instance, (s = new Set()));
+      s.add(ds);
+    }
+    clientServersCache.set(b.entities, m);
+  }
+  return m;
 }
 
 export const instName = (catalog: Catalog, id: string) =>

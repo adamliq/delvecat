@@ -214,10 +214,12 @@ const INDEX_STEP = 1000;
 /** The objects a text query matches, in order, and why each matched. */
 type Matched = { list: Entity[]; matches: Map<string, Match>; partial?: boolean };
 
-const byDisplayName = (a: Entity, b: Entity) => (a.displayName ?? a.name).localeCompare(b.displayName ?? b.name);
+/** The order of localeCompare, with one collator rather than one per comparison. */
+const compare = new Intl.Collator().compare;
+const byDisplayName = (a: Entity, b: Entity) => compare(a.displayName ?? a.name, b.displayName ?? b.name);
 function sortedFacets(names: Facet[], counts: Map<Facet, Map<string, number>>): Record<Facet, Map<string, number>> {
   const facets = {} as Record<Facet, Map<string, number>>;
-  for (const f of names) facets[f] = new Map([...counts.get(f)!.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
+  for (const f of names) facets[f] = new Map([...counts.get(f)!.entries()].sort((a, b) => b[1] - a[1] || compare(a[0], b[0])));
   return facets;
 }
 
@@ -474,8 +476,8 @@ export class EntitySearch {
     if (effective === "name") results.sort(byDisplayName);
     // Browsing everything: kept, so the next visit (or another sort back) is quick.
     if (everything && !matched.partial) this.browse.set(hide, { results: results.slice(), facets, hidden });
-    if (effective === "type") results.sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
-    if (effective === "updated") results.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+    if (effective === "type") results.sort((a, b) => compare(a.type, b.type) || compare(a.name, b.name));
+    if (effective === "updated") results.sort((a, b) => compare(b.updatedAt ?? "", a.updatedAt ?? ""));
     return { results, facets, matches, hidden, ...(matched.partial ? { partial: true } : {}) };
   }
 

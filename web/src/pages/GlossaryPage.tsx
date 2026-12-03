@@ -1,8 +1,7 @@
 import { memo } from "react";
 import { Link, useParams } from "react-router-dom";
 import { flag, useUrlState } from "../lib/urlState";
-
-const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+import { plural } from "../lib/labels";
 import type { GlossaryTerm } from "../generated/catalog";
 import { EntityRow } from "../components/EntityBits";
 import { parseSource } from "../lib/annotate";
@@ -11,9 +10,13 @@ import type { Catalog } from "../lib/catalog";
 import { fieldName } from "../lib/fieldLineage";
 import { glossaryRows, sourcetypeNamed, termFields, termUsage } from "../lib/glossaryFields";
 import { effectiveClassifications } from "../lib/governance";
-import { entityPath, glossaryPath } from "../lib/routes";
+import { entityPath, glossaryPath, searchPath } from "../lib/routes";
 import { fieldType, nullRate } from "../lib/schema";
 import { safeHref } from "../lib/safeHref";
+
+/** Objects listed on a term's page before "See all". */
+const OBJECT_LIMIT = 100;
+const collator = new Intl.Collator();
 
 /** Resolve a term or one of its synonyms (case-insensitive). */
 function findTerm(glossary: GlossaryTerm[], name: string): GlossaryTerm | undefined {
@@ -35,6 +38,8 @@ export function GlossaryPage() {
     const def = findTerm(glossary, term);
     const names = [def?.term ?? term, ...(def?.synonyms ?? [])].map((n) => n.toLowerCase());
     const entities = [...new Set(names.flatMap((n) => used.get(n) ?? []))];
+    // The term as written on the objects (the Browse filter matches it exactly), synonyms too.
+    const labels = entities.length <= OBJECT_LIMIT ? [] : [...new Set(entities.flatMap((e) => (e.annotations?.glossaryTerms ?? []).filter((t) => names.includes(t.toLowerCase()))))];
     const src = catalog.bundle.annotationSource;
     const file = def?.source ? parseSource(def.source) : undefined;
     return (
@@ -62,8 +67,9 @@ export function GlossaryPage() {
         </div>
         {def && <TermFields catalog={catalog} def={def} />}
         <section>
-          <h2>Objects using this term ({entities.length})</h2>
-          <ul className="entity-list">{entities.map((e) => <EntityRow key={e.id} entity={e} />)}</ul>
+          <h2>Objects using this term ({entities.length.toLocaleString()})</h2>
+          <ul className="entity-list">{entities.slice(0, OBJECT_LIMIT).map((e) => <EntityRow key={e.id} entity={e} />)}</ul>
+          {entities.length > OBJECT_LIMIT && <p className="small"><Link to={searchPath({ term: labels })}>See all {entities.length.toLocaleString()}</Link></p>}
         </section>
         <p><Link to={glossaryPath()}>← All terms</Link></p>
       </div>
@@ -77,8 +83,8 @@ export function GlossaryPage() {
     .filter(({ t, objects, tf }) => (!unusedOnly || (!objects && !tf.fields.length))
       && (!text || `${t.term} ${(t.synonyms ?? []).join(" ")} ${t.description ?? ""} ${t.owner ?? ""}`.toLowerCase().includes(text)))
     .sort((a, b) => (sort === "used" ? b.objects + b.tf.fields.length - (a.objects + a.tf.fields.length) : 0)
-      || (sort === "owner" ? (a.t.owner ?? "~").localeCompare(b.t.owner ?? "~") : 0)
-      || a.t.term.localeCompare(b.t.term));
+      || (sort === "owner" ? collator.compare(a.t.owner ?? "~", b.t.owner ?? "~") : 0)
+      || collator.compare(a.t.term, b.t.term));
 
   return (
     <div className="stack">
@@ -154,7 +160,7 @@ function TermFields({ catalog, def }: { catalog: Catalog; def: GlossaryTerm }) {
   if (!fields.length && !def.fields?.length) return null;
   return (
     <section>
-      <h2>Fields ({fields.length} in {sourcetypes.size} sourcetypes)</h2>
+      <h2>Fields ({fields.length.toLocaleString()} in {plural(sourcetypes.size, "sourcetype")})</h2>
       {def.fields?.length ? <p className="muted small">Field names that carry this term: {def.fields.map((n, i) => <span key={n}>{i > 0 && ", "}<code>{n}</code></span>)}</p> : null}
       {inconsistent.length > 0 && (
         <p><span className="status-label status-warning">! Inconsistent type</span> {inconsistent.map((n, i) => <span key={n}>{i > 0 && ", "}<code>{n}</code></span>)}{" "}

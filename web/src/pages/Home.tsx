@@ -51,9 +51,29 @@ function ChangeList({ ids, label }: { ids: string[]; label: string }) {
             </li>
           );
         })}
-        {ids.length > CHANGE_LIMIT && <li className="muted">…and {ids.length - CHANGE_LIMIT} more</li>}
+        <MoreChanges n={ids.length} />
       </ul>
     </div>
+  );
+}
+
+/** The last line of a cut change list: how many more, and where they all are. */
+function MoreChanges({ n }: { n: number }) {
+  if (n <= CHANGE_LIMIT) return null;
+  return <li className="muted">…and <Link to="/changes">{(n - CHANGE_LIMIT).toLocaleString()} more</Link></li>;
+}
+
+/** An instance's objects with health findings, with the parts that are not zero. */
+function InstanceFindings({ counts, id }: { counts?: { critical: number; warning: number }; id: string }) {
+  if (!counts || (!counts.critical && !counts.warning)) return null;
+  const parts = [
+    counts.critical ? `${counts.critical.toLocaleString()} critical` : "",
+    counts.warning ? `${counts.warning.toLocaleString()} with warnings` : "",
+  ].filter(Boolean);
+  return (
+    <> · <Link to={`/health?instance=${encodeURIComponent(id)}`} className={counts.critical ? "status-label status-critical" : "status-label status-warning"}>
+      {parts.join(", ")}
+    </Link></>
   );
 }
 
@@ -173,11 +193,7 @@ export function Home() {
               <DeploymentTiers bundle={bundle} id={i.id} />
               <p className="small stack-counts">
                 <Link to={searchPath({ instance: i.id })}>{(perInstance.get(i.id)?.objects ?? 0).toLocaleString()} objects</Link>
-                {healthReport && (perInstance.get(i.id)?.critical || perInstance.get(i.id)?.warning) ? (
-                  <> · <Link to={`/health?instance=${encodeURIComponent(i.id)}`} className={perInstance.get(i.id)!.critical ? "status-label status-critical" : "status-label status-warning"}>
-                    {perInstance.get(i.id)!.critical ? `${perInstance.get(i.id)!.critical} critical, ` : ""}{perInstance.get(i.id)!.warning} with warnings
-                  </Link></>
-                ) : null}
+                <InstanceFindings counts={healthReport ? perInstance.get(i.id) : undefined} id={i.id} />
               </p>
               <p className="small muted">
                 {i.imported
@@ -271,11 +287,12 @@ export function Home() {
               <ChangeList ids={changes.modified} label="Modified" />
               {changes.removed.length > 0 && (
                 <div>
-                  <h3>Removed <span className="muted">({changes.removed.length})</span></h3>
+                  <h3>Removed <span className="muted">({changes.removed.length.toLocaleString()})</span></h3>
                   <ul className="plain-list">
                     {changes.removed.slice(0, CHANGE_LIMIT).map((r) => (
                       <li key={r.id}><span className="muted rel-type">{typeLabel(r.type)}</span> {r.name}</li>
                     ))}
+                    <MoreChanges n={changes.removed.length} />
                   </ul>
                 </div>
               )}

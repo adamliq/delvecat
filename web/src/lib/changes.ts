@@ -94,10 +94,20 @@ export interface ObjectChange {
 export function objectHistory(catalog: Catalog, id: string): ObjectChange[] {
   const out: ObjectChange[] = [];
   for (const c of buildChanges(catalog)) {
-    if (c.modified.includes(id)) out.push({ generatedAt: c.generatedAt, kind: "modified", rows: c.details[id] ?? [] });
-    else if (c.added.includes(id)) out.push({ generatedAt: c.generatedAt, kind: "added", rows: [] });
+    if (idSet(c.modified).has(id)) out.push({ generatedAt: c.generatedAt, kind: "modified", rows: c.details[id] ?? [] });
+    else if (idSet(c.added).has(id)) out.push({ generatedAt: c.generatedAt, kind: "added", rows: [] });
   }
   return out;
+}
+
+const idSets = new WeakMap<string[], Set<string>>();
+
+/** A build's added or modified ids as a set, made once per list (they are the catalog's own,
+ * kept as long as it is): looking an object up is then quick however many changed. */
+function idSet(ids: string[]): Set<string> {
+  let s = idSets.get(ids);
+  if (!s) idSets.set(ids, (s = new Set(ids)));
+  return s;
 }
 
 /** The times a catalog can be compared at, newest first: each build kept, and the one before

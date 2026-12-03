@@ -6,30 +6,82 @@ import { fieldType } from "./schema";
 /** Glossary terms of a field: annotated on it, or a term that lists its name. */
 export function termsOfField(catalog: Catalog, f: Entity): string[] {
   const out = new Set(f.annotations?.glossaryTerms ?? []);
-  const name = fieldName(f);
-  for (const t of catalog.bundle.glossary ?? []) if (t.fields?.includes(name)) out.add(t.term);
+  for (const t of fieldIndex(catalog).termsByName.get(fieldName(f)) ?? []) out.add(t);
   return [...out];
 }
 
-/** Every field in the catalog that carries a term. */
-export function fieldsOfTerm(catalog: Catalog, term: GlossaryTerm): Entity[] {
-  const names = new Set(term.fields ?? []);
-  const labels = [term.term, ...(term.synonyms ?? [])].map((n) => n.toLowerCase());
-  return catalog.ofType("field").filter((e) => (
-    names.has(fieldName(e)) || (e.annotations?.glossaryTerms ?? []).some((t) => labels.includes(t.toLowerCase()))
-  ));
+interface FieldIndex {
+  /** Field objects by field name. */
+  byName: Map<string, Entity[]>;
+  /** Field objects by a glossary term annotated on them, in lower case. */
+  byTerm: Map<string, Entity[]>;
+  /** Each field object's place in the catalog, to list them in catalog order. */
+  order: Map<Entity, number>;
+  /** Glossary terms by a field name they list. */
+  termsByName: Map<string, string[]>;
 }
 
-/** Fields that carry a term, with the field names typed differently across sourcetypes. */
-export function termFields(catalog: Catalog, def: GlossaryTerm) {
-  const fields = fieldsOfTerm(catalog, def).sort((a, b) => fieldName(a).localeCompare(fieldName(b)) || a.name.localeCompare(b.name));
+const fieldIndexes = new WeakMap<Catalog, FieldIndex>();
+
+/** The catalog's fields by name and by annotated term, and the glossary's terms by field
+ * name: one pass, once per catalog. */
+export function fieldIndex(catalog: Catalog): FieldIndex {
+  let idx = fieldIndexes.get(catalog);
+  if (!idx) {
+    idx = { byName: new Map(), byTerm: new Map(), order: new Map(), termsByName: new Map() };
+    const push = <T,>(m: Map<string, T[]>, k: string, v: T) => {
+      const list = m.get(k);
+      if (!list) m.set(k, [v]);
+      else if (list[list.length - 1] !== v) list.push(v); // the same one again comes straight after
+    };
+    for (const e of catalog.ofType("field")) {
+      idx.order.set(e, idx.order.size);
+      push(idx.byName, fieldName(e), e);
+      for (const t of e.annotations?.glossaryTerms ?? []) push(idx.byTerm, t.toLowerCase(), e);
+    }
+    for (const t of catalog.bundle.glossary ?? []) for (const n of t.fields ?? []) push(idx.termsByName, n, t.term);
+    fieldIndexes.set(catalog, idx);
+  }
+  return idx;
+}
+
+/** Every field in the catalog that carries a term (in catalog order). */
+export function fieldsOfTerm(catalog: Catalog, term: GlossaryTerm): Entity[] {
+  const idx = fieldIndex(catalog);
+  const found = new Set<Entity>();
+  for (const n of term.fields ?? []) for (const e of idx.byName.get(n) ?? []) found.add(e);
+  for (const n of [term.term, ...(term.synonyms ?? [])]) for (const e of idx.byTerm.get(n.toLowerCase()) ?? []) found.add(e);
+  return [...found].sort((a, b) => idx.order.get(a)! - idx.order.get(b)!);
+}
+
+const names = new Intl.Collator();
+
+export interface TermFields {
+  fields: Entity[];
+  /** Field names typed differently across sourcetypes. */
+  inconsistent: string[];
+  sourcetypes: Set<string>;
+}
+
+const termFieldsCache = new WeakMap<Catalog, WeakMap<GlossaryTerm, TermFields>>();
+
+/** Fields that carry a term, with the field names typed differently across sourcetypes;
+ * worked out once per term and catalog (the Glossary and the term's page share it). */
+export function termFields(catalog: Catalog, def: GlossaryTerm): TermFields {
+  let byTerm = termFieldsCache.get(catalog);
+  if (!byTerm) termFieldsCache.set(catalog, (byTerm = new WeakMap()));
+  const had = byTerm.get(def);
+  if (had) return had;
+  const fields = fieldsOfTerm(catalog, def).sort((a, b) => names.compare(fieldName(a), fieldName(b)) || names.compare(a.name, b.name));
   const types = new Map<string, Set<string>>();
   for (const f of fields) {
     const t = fieldType(f);
     if (t !== "unknown") types.set(fieldName(f), (types.get(fieldName(f)) ?? new Set()).add(t));
   }
   const inconsistent = [...types.entries()].filter(([, t]) => t.size > 1).map(([n]) => n);
-  return { fields, inconsistent, sourcetypes: new Set(fields.map((f) => String((f.properties as { sourcetype?: string })?.sourcetype))) };
+  const out = { fields, inconsistent, sourcetypes: new Set(fields.map((f) => String((f.properties as { sourcetype?: string })?.sourcetype))) };
+  byTerm.set(def, out);
+  return out;
 }
 
 const usage = new WeakMap<Catalog, Map<string, Entity[]>>();
@@ -69,7 +121,7 @@ export interface TermRow {
   t: GlossaryTerm;
   /** Objects annotated with the term or a synonym. */
   objects: number;
-  tf: ReturnType<typeof termFields>;
+  tf: TermFields;
 }
 
 const rowsCache = new WeakMap<Catalog, TermRow[]>();

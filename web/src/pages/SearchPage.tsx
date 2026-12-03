@@ -7,13 +7,15 @@ import { effectiveDescription, owners } from "../lib/annotate";
 import { entityPath } from "../lib/routes";
 import { StatusLabel } from "./HealthPage";
 import { useCatalog } from "../lib/CatalogContext";
-import { PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, splTitleClass, typeGroup, typeLabel } from "../lib/labels";
+import { plural, PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, splTitleClass, typeGroup, typeLabel } from "../lib/labels";
 import { isBuiltinSetting, SETTING_TYPES, type Facet, type Filters, type Sort, useSearchReady } from "../lib/search";
 import { exportFileName, resultRows } from "../lib/exportResults";
 import { downloadText, toCsv } from "../lib/health";
 import { riskMap } from "../lib/risk";
 import { label, propertyDefs } from "../lib/structured";
 import { useHistoryParams } from "../lib/urlState";
+import type { Catalog } from "../lib/catalog";
+import { useNarrow } from "../components/NavParts";
 
 const PAGE = 50;
 const FACET_PREVIEW = 8;
@@ -54,25 +56,33 @@ const FACET_TITLES: Record<string, string> = {
   capability: "Has capability",
 };
 
-/** Input type -> its modular input's title ("mscs_azure_event_hub" -> "Azure Event Hub"). */
-function inputTypeTitles(entities: Entity[]): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const e of entities) {
-    const p = e.type === "input" ? (e.properties as { kind?: string; modularInputTitle?: string } | undefined) : undefined;
-    if (p?.kind && p.modularInputTitle && !out[p.kind]) out[p.kind] = p.modularInputTitle;
-  }
-  return out;
+/** Names the facets and their values are shown with: worked out once per catalog. */
+interface Names {
+  instances: Record<string, string>;
+  properties: Record<string, string>;
+  /** Input type -> its modular input's title ("mscs_azure_event_hub" -> "Azure Event Hub"). */
+  inputs: Record<string, string>;
 }
 
-let instanceNames: Record<string, string> = {};
-let propertyNames: Record<string, string> = {};
-let inputTitles: Record<string, string> = {};
-const facetTitle = (f: Facet): string => FACET_TITLES[f] ?? propertyNames[f.replace(/^p\./, "")] ?? f;
+function namesOf(catalog: Catalog): Names {
+  const inputs: Record<string, string> = {};
+  for (const e of catalog.ofType("input")) {
+    const p = e.properties as { kind?: string; modularInputTitle?: string } | undefined;
+    if (p?.kind && p.modularInputTitle && !inputs[p.kind]) inputs[p.kind] = p.modularInputTitle;
+  }
+  return {
+    instances: Object.fromEntries(catalog.bundle.instances.map((i) => [i.id, i.name])),
+    properties: Object.fromEntries(propertyDefs(catalog.bundle).map((d) => [d.id, label(d)])),
+    inputs,
+  };
+}
 
-function valueLabel(facet: Facet, value: string): string {
-  if (facet === "instance") return instanceNames[value] ?? value;
-  if (facet === "missing") return propertyNames[value] ?? value;
-  if (facet === "inputType") return inputTitles[value] ? `${inputTitles[value]} (${value})` : value;
+const facetTitle = (names: Names, f: Facet): string => FACET_TITLES[f] ?? names.properties[f.replace(/^p\./, "")] ?? f;
+
+function valueLabel(names: Names, facet: Facet, value: string): string {
+  if (facet === "instance") return names.instances[value] ?? value;
+  if (facet === "missing") return names.properties[value] ?? value;
+  if (facet === "inputType") return names.inputs[value] ? `${names.inputs[value]} (${value})` : value;
   if (facet === "risk") return value === "critical" ? "Critical" : "Warning";
   if (facet === "type") return pluralTypeLabel(value as EntityType);
   if (facet === "product") return PRODUCT_LABELS[value as Product] ?? value;
@@ -90,36 +100,43 @@ function groupTypes(entries: [string, number][]): [string, [string, number][]][]
   return order.filter((g) => groups.has(g)).map((g) => [g, groups.get(g)!]);
 }
 
-function FacetBox({ facet, counts, selected, onToggle }: {
+function FacetBox({ facet, counts, selected, names, onToggle }: {
   facet: Facet;
   counts: Map<string, number>;
   selected: string[];
+  names: Names;
   onToggle: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const entries = [...counts.entries()];
   // Keep selected values visible even when their count drops to zero.
-  for (const s of selected) if (!counts.has(s)) entries.push([s, 0]);
-  if (!entries.length) return null;
-  const shown = open ? entries : entries.slice(0, FACET_PREVIEW);
+  const gone = selected.filter((s) => !counts.has(s));
+  const total = counts.size + gone.length;
+  if (!total) return null;
+  // Closed, only the first few are shown: take those without copying every value.
+  const entries: [string, number][] = [];
+  for (const e of counts) {
+    if (!open && entries.length >= FACET_PREVIEW) break;
+    entries.push(e);
+  }
+  for (const s of gone) if (open || entries.length < FACET_PREVIEW) entries.push([s, 0]);
   return (
     <fieldset className="facet">
-      <legend>{facetTitle(facet)}</legend>
-      {(facet === "type" && open ? groupTypes(entries) : [["", shown] as [string, [string, number][]]]).map(([group, items]) => (
+      <legend>{facetTitle(names, facet)}</legend>
+      {(facet === "type" && open ? groupTypes(entries) : [["", entries] as [string, [string, number][]]]).map(([group, items]) => (
         <div key={group || "all"} className={group ? "facet-group" : undefined}>
           {group && <div className="facet-group-title">{group}</div>}
           {items.map(([value, n]) => (
             <label key={value} className="facet-option">
               <input type="checkbox" checked={selected.includes(value)} onChange={() => onToggle(value)} />
-              <span className="facet-label">{valueLabel(facet, value)}</span>
+              <span className="facet-label">{valueLabel(names, facet, value)}</span>
               <span className="facet-count">{n.toLocaleString()}</span>
             </label>
           ))}
         </div>
       ))}
-      {entries.length > FACET_PREVIEW && (
+      {total > FACET_PREVIEW && (
         <button type="button" className="link-btn" onClick={() => setOpen(!open)}>
-          {open ? "Show fewer" : `Show all ${entries.length}`}
+          {open ? "Show fewer" : `Show all ${total.toLocaleString()}`}
         </button>
       )}
     </fieldset>
@@ -151,9 +168,9 @@ function ResultTable({ results, instances }: { results: Entity[]; instances: Rec
 
 export function SearchPage() {
   const { search, catalog } = useCatalog();
-  instanceNames = Object.fromEntries(catalog.bundle.instances.map((i) => [i.id, i.name]));
-  propertyNames = Object.fromEntries(propertyDefs(catalog.bundle).map((d) => [d.id, label(d)]));
-  inputTitles = inputTypeTitles(catalog.bundle.entities);
+  const names = useMemo(() => namesOf(catalog), [catalog]);
+  // One filter panel: in the sidebar on wide screens, folded above the results on narrow ones.
+  const narrow = useNarrow("(max-width: 800px)");
   const FACET_NAMES = search.facetNames;
   const [params, setParams] = useHistoryParams();
   const [limit, setLimit] = useState(PAGE);
@@ -197,14 +214,14 @@ export function SearchPage() {
       updated.forEach((v) => next.append(facet, v));
     });
   const exportCsv = () => downloadText(exportFileName(q), toCsv(resultRows(results, {
-    instanceNames, defs: propertyDefs(catalog.bundle), risk: riskMap(catalog), baseUrl: window.location.href.split("#")[0],
+    instanceNames: names.instances, defs: propertyDefs(catalog.bundle), risk: riskMap(catalog), baseUrl: window.location.href.split("#")[0],
   })));
   const clearAll = () => update((next) => FACET_NAMES.forEach((f) => next.delete(f)));
 
   const facetPanel = (
     <div className="facets">
       {FACET_NAMES.map((f) => (
-        <FacetBox key={f} facet={f} counts={facets[f]} selected={filters[f] ?? []} onToggle={(v) => toggle(f, v)} />
+        <FacetBox key={f} facet={f} counts={facets[f]} selected={filters[f] ?? []} names={names} onToggle={(v) => toggle(f, v)} />
       ))}
     </div>
   );
@@ -212,6 +229,7 @@ export function SearchPage() {
   return (
     <div className="search-layout">
       <aside className="search-sidebar">
+        {narrow ? (
         <details className="facets-mobile" ref={mobileFilters}>
           <summary>Filters{activeCount ? ` (${activeCount})` : ""}</summary>
           {facetPanel}
@@ -224,11 +242,11 @@ export function SearchPage() {
               h1?.scrollIntoView({ block: "start" });
               h1?.focus({ preventScroll: true });
             }}>
-              Show {results.length.toLocaleString()} result{results.length === 1 ? "" : "s"}
+              Show {plural(results.length, "result")}
             </button>
           </div>
         </details>
-        <div className="facets-desktop">{facetPanel}</div>
+        ) : <div className="facets-desktop">{facetPanel}</div>}
       </aside>
       <div className="stack search-main">
         <h1>{q ? <>Results for “{q}”</> : "Browse the catalog"}</h1>
@@ -244,8 +262,8 @@ export function SearchPage() {
             {FACET_NAMES.flatMap((f) =>
               (filters[f] ?? []).map((v) => (
                 <button key={`${f}:${v}`} type="button" className="chip chip-remove" onClick={() => toggle(f, v)}
-                  aria-label={`Remove filter ${facetTitle(f)}: ${valueLabel(f, v)}`}>
-                  {facetTitle(f)}: {valueLabel(f, v)} ×
+                  aria-label={`Remove filter ${facetTitle(names, f)}: ${valueLabel(names, f, v)}`}>
+                  {facetTitle(names, f)}: {valueLabel(names, f, v)} ×
                 </button>
               )),
             )}
@@ -254,7 +272,7 @@ export function SearchPage() {
         )}
         <div className="results-bar">
           <span className="muted">
-            {results.length.toLocaleString()} result{results.length === 1 ? "" : "s"}
+            {plural(results.length, "result")}
             {partial && <span className="muted small" role="status"> · full-text search is still being prepared: these match names, apps and descriptions; the list updates when it is ready</span>}
           </span>
           <div className="results-actions">
@@ -282,7 +300,13 @@ export function SearchPage() {
           </div>
         </div>
         {view === "table" ? (
-          <ResultTable results={results} instances={instanceNames} />
+          <ResultTable results={results} instances={names.instances} />
+        ) : results.length === 0 ? (
+          <p className="muted" role="status">
+            No objects match{q ? <> “{q}”</> : null}{activeCount ? " with these filters" : ""}.
+            {activeCount > 0 && <>{" "}<button type="button" className="link-btn" onClick={clearAll}>Clear all filters</button></>}
+            {hiddenSettings > 0 && <>{" "}<button type="button" className="link-btn" onClick={() => update((n) => n.set("settings", "1"))}>Show built-in settings</button></>}
+          </p>
         ) : (
           <ul className="entity-list">
             {results.slice(0, limit).map((e) => <EntityRow key={e.id} entity={e} match={matches.get(e.id)} />)}

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
 import { typeLabel } from "../lib/labels";
@@ -15,10 +15,13 @@ const MAX_PER_COLUMN = 30;
 /** Room above and below the cards for links that skip a column, so they pass round cards
  * instead of under them. */
 const LANE_STEP = 5;
+const collator = new Intl.Collator();
 
 export function LineageGraph({ catalog, id, up, down }: { catalog: Catalog; id: string; up: number; down: number }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const graph = lineageGraph(catalog, id, up, down);
+  // Unique per graph: two graphs on a page must not share the arrow marker's id.
+  const arrow = `lineage-arrow-${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
+  const layout = useMemo(() => layOut(catalog, id, up, down), [catalog, id, up, down]);
   useLayoutEffect(() => {
     // Keep the focused object in view when the graph is wider or taller than its box.
     const box = scroller.current;
@@ -27,11 +30,83 @@ export function LineageGraph({ catalog, id, up, down }: { catalog: Catalog; id: 
     box.scrollLeft = Math.max(0, focus.offsetLeft - (box.clientWidth - focus.offsetWidth) / 2);
     box.scrollTop = Math.max(0, focus.offsetTop - (box.clientHeight - focus.offsetHeight) / 2);
   }, [id, up, down]);
+  const { graph, columns, pos, hidden, width, fullHeight, paths: drawn, byId } = layout;
+  const paths = drawn.map(({ key, d, touches, type }) => (
+    <path key={key} d={d} className={`lineage-edge${touches ? " lineage-edge-focus" : ""}`} markerEnd={`url(#${arrow})`}>
+      <title>{type}</title>
+    </path>
+  ));
+
+  if (graph.nodes.length <= 1) return <p className="muted">No lineage found for this object.</p>;
+
+  return (
+    <>
+    <div ref={scroller} className="lineage-scroll" role="group" aria-label="Lineage graph: upstream sources on the left, downstream consumers on the right. Each object is a link; the links between them are listed after the graph.">
+      <div className="lineage-canvas" style={{ width, height: fullHeight }}>
+        <svg width={width} height={fullHeight} className="lineage-svg" aria-hidden>
+          <defs>
+            <marker id={arrow} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" className="lineage-arrow" />
+            </marker>
+          </defs>
+          {paths}
+        </svg>
+        {graph.nodes.map(({ entity }) => {
+          const p = pos.get(entity.id);
+          if (!p) return null;
+          const broken = Boolean(entity.lineage?.unresolved?.length);
+          const marks = badges(catalog, entity);
+          const label = [`${typeLabel(entity.type)}: ${entity.displayName ?? entity.name}${entity.app ? ` (${entity.app})` : ""}`, ...marks.map((m) => m.title)].join("\n");
+          return (
+            <Link key={entity.id} to={`${entityPath(entity.id)}?tab=lineage`}
+              className={`lineage-node${entity.id === id ? " lineage-node-focus" : ""}${broken ? " lineage-node-broken" : ""}`}
+              style={{ left: p.x, top: p.y, width: NODE_W, height: NODE_H }}
+              title={label} aria-label={label}>
+              <span className="lineage-node-head">
+                <span className="lineage-node-type">{typeLabel(entity.type)}{broken ? " · broken ref" : ""}</span>
+                {marks.length > 0 && <span className="node-badges" aria-hidden>{marks.map((m) => <NodeBadge key={m.kind} b={m} />)}</span>}
+              </span>
+              <span className="lineage-node-name">{entity.displayName ?? entity.name}</span>
+            </Link>
+          );
+        })}
+        {[...hidden.entries()].map(([ci, n]) => (
+          <div key={ci} className="lineage-more" style={{
+            left: PAD + ci * (NODE_W + COL_GAP),
+            top: (pos.get(columns[ci][MAX_PER_COLUMN - 1].entity.id)?.y ?? 0) + NODE_H + ROW_GAP,
+            width: NODE_W, height: NODE_H }}>
+            +{n} more
+          </div>
+        ))}
+      </div>
+    </div>
+      <LinkKinds edges={graph.edges.filter((e) => pos.has(e.from) && pos.has(e.to))} name={(eid) => {
+        const n = byId.get(eid);
+        return n ? `${typeLabel(n.type)} ${n.displayName ?? n.name}` : eid;
+      }} />
+      <ul className="legend lineage-legend" aria-label="Badges">
+        {BADGE_LEGEND.map((l) => (
+          <li key={l.kind}><span className={`node-badge node-badge-${l.kind}`}>{l.text}</span>{l.label}</li>
+        ))}
+      </ul>
+      {(graph.hasMoreUp || graph.hasMoreDown) && (
+        <p className="muted small">
+          {graph.hasMoreUp && "More upstream objects beyond this depth. "}
+          {graph.hasMoreDown && "More downstream objects beyond this depth."}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Where each object and link of the lineage graph goes: worked out once per object and depth. */
+function layOut(catalog: Catalog, id: string, up: number, down: number) {
+  const graph = lineageGraph(catalog, id, up, down);
   const levels = [...new Set(graph.nodes.map((n) => n.level))].sort((a, b) => a - b);
   const columns = levels.map((level) =>
     graph.nodes
       .filter((n) => n.level === level)
-      .sort((a, b) => a.entity.type.localeCompare(b.entity.type) || a.entity.name.localeCompare(b.entity.name)),
+      .sort((a, b) => collator.compare(a.entity.type, b.entity.type) || collator.compare(a.entity.name, b.entity.name)),
   );
   const pos = new Map<string, { x: number; y: number }>();
   const hidden = new Map<number, number>();
@@ -100,75 +175,11 @@ export function LineageGraph({ catalog, id, up, down }: { catalog: Catalog; id: 
       const dx = Math.max(40, (x2 - x1) / 2);
       d = `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
     }
-    const touches = e.from === id || e.to === id;
-    return [
-      <path key={`${e.from}|${e.to}|${e.type}`} d={d}
-        className={`lineage-edge${touches ? " lineage-edge-focus" : ""}`} markerEnd="url(#arrow)">
-        <title>{e.type}</title>
-      </path>,
-    ];
+    return [{ key: `${e.from}|${e.to}|${e.type}`, d, touches: e.from === id || e.to === id, type: e.type }];
   });
 
-  if (graph.nodes.length <= 1) return <p className="muted">No lineage found for this object.</p>;
-
-  return (
-    <>
-    <div ref={scroller} className="lineage-scroll" role="group" aria-label="Lineage graph: upstream sources on the left, downstream consumers on the right. Each object is a link; the links between them are listed after the graph.">
-      <div className="lineage-canvas" style={{ width, height: fullHeight }}>
-        <svg width={width} height={fullHeight} className="lineage-svg" aria-hidden>
-          <defs>
-            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0,0 L10,5 L0,10 z" className="lineage-arrow" />
-            </marker>
-          </defs>
-          {paths}
-        </svg>
-        {graph.nodes.map(({ entity }) => {
-          const p = pos.get(entity.id);
-          if (!p) return null;
-          const broken = Boolean(entity.lineage?.unresolved?.length);
-          const marks = badges(catalog, entity);
-          const label = [`${typeLabel(entity.type)}: ${entity.displayName ?? entity.name}${entity.app ? ` (${entity.app})` : ""}`, ...marks.map((m) => m.title)].join("\n");
-          return (
-            <Link key={entity.id} to={`${entityPath(entity.id)}?tab=lineage`}
-              className={`lineage-node${entity.id === id ? " lineage-node-focus" : ""}${broken ? " lineage-node-broken" : ""}`}
-              style={{ left: p.x, top: p.y, width: NODE_W, height: NODE_H }}
-              title={label} aria-label={label}>
-              <span className="lineage-node-head">
-                <span className="lineage-node-type">{typeLabel(entity.type)}{broken ? " · broken ref" : ""}</span>
-                {marks.length > 0 && <span className="node-badges" aria-hidden>{marks.map((m) => <NodeBadge key={m.kind} b={m} />)}</span>}
-              </span>
-              <span className="lineage-node-name">{entity.displayName ?? entity.name}</span>
-            </Link>
-          );
-        })}
-        {[...hidden.entries()].map(([ci, n]) => (
-          <div key={ci} className="lineage-more" style={{
-            left: PAD + ci * (NODE_W + COL_GAP),
-            top: (pos.get(columns[ci][MAX_PER_COLUMN - 1].entity.id)?.y ?? 0) + NODE_H + ROW_GAP,
-            width: NODE_W, height: NODE_H }}>
-            +{n} more
-          </div>
-        ))}
-      </div>
-    </div>
-      <LinkKinds edges={graph.edges.filter((e) => pos.has(e.from) && pos.has(e.to))} name={(eid) => {
-        const n = graph.nodes.find((x) => x.entity.id === eid)?.entity;
-        return n ? `${typeLabel(n.type)} ${n.displayName ?? n.name}` : eid;
-      }} />
-      <ul className="legend lineage-legend" aria-label="Badges">
-        {BADGE_LEGEND.map((l) => (
-          <li key={l.kind}><span className={`node-badge node-badge-${l.kind}`}>{l.text}</span>{l.label}</li>
-        ))}
-      </ul>
-      {(graph.hasMoreUp || graph.hasMoreDown) && (
-        <p className="muted small">
-          {graph.hasMoreUp && "More upstream objects beyond this depth. "}
-          {graph.hasMoreDown && "More downstream objects beyond this depth."}
-        </p>
-      )}
-    </>
-  );
+  const byId = new Map(graph.nodes.map((n) => [n.entity.id, n.entity]));
+  return { graph, columns, pos, hidden, width, fullHeight, paths, byId };
 }
 
 /** The kinds of link drawn, with counts, and every link in a list a screen reader can read. */
