@@ -363,7 +363,7 @@ export function HealthPage() {
         )}
         <details className="health-thresholds">
           <summary className="small">Thresholds</summary>
-          <p className="muted small">{thresholdText(report.thresholds)}.</p>
+          <p className="muted small">{thresholdText(report.thresholds)}. <Link to="/checks">Every check, with its thresholds and when it is critical</Link>.</p>
         </details>
       </div>
 

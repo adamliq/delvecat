@@ -606,20 +606,35 @@ export function groupRows(list: Item[], by: "owner" | "app"): GroupRow[] {
 
 // --- thresholds ---------------------------------------------------------------------------
 
-const DEFAULT_THRESHOLDS: Record<string, number> = {
+/** The thresholds a build uses unless told otherwise (ingestion health.py thresholds()). */
+export const DEFAULT_THRESHOLDS: Record<string, number> = {
   staleWarningHours: 24,
   staleCriticalHours: 168,
   volumeLowRatio: 0.3,
-  volumeHighRatio: 3,
+  volumeHighRatio: 3.0,
   delayWarningSecs: 600,
+  delayCriticalSecs: 3600,
   skipWarningRatio: 0.1,
+  skipCriticalRatio: 0.5,
+  runtimeWarningSecs: 300,
   lagWarningSecs: 60,
+  lagMaxWarningSecs: 300,
+  deferredWarningRatio: 0.1,
   busyMinuteMin: 10,
-  alertNoisyPerDay: 24,
+  neverFindsMinRuns: 7,
+  forwarderSilentHours: 1,
   tokenExpiryWarningDays: 14,
   tokenStaleDays: 90,
+  summaryUnusedDays: 30,
+  retentionSizeRatio: 0.9,
+  alertNoisyPerDay: 24,
+  splunkbaseStaleDays: 3,
   inactiveUserDays: 90,
+  futureCriticalSecs: 86400,
+  summaryBehindHours: 6,
+  summaryCompleteWarning: 95,
   lookupLargeMB: 25,
+  licenseWarningRatio: 0.9,
 };
 
 const hours = (h: number) => (h % 24 === 0 && h >= 48 ? `${h / 24} days` : h === 1 ? "1 hour" : `${h} hours`);

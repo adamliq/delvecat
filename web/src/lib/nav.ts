@@ -37,6 +37,7 @@ export const MENUS: NavMenu[] = [
     items: [
       { to: "/findings", label: "Findings", hint: "Problems to fix, by severity" },
       { to: "/health", label: "Health", hint: "Data, searches, forwarders and tokens" },
+      { to: "/checks", label: "Health checks", hint: "Every check: when it warns, thresholds, what it needs" },
       { to: "/coverage", label: "Coverage", hint: "Detections against MITRE ATT&CK" },
       { to: "/governance", label: "Governance", hint: "Sensitive data and who can reach it" },
       { to: "/changes", label: "Changes", hint: "What changed since earlier builds" },

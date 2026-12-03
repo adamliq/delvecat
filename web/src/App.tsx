@@ -27,6 +27,7 @@ const ChangesPage = page(() => import("./pages/ChangesPage"), "ChangesPage");
 const TestingPage = page(() => import("./pages/TestingPage"), "TestingPage");
 const HelpPage = page(() => import("./pages/HelpPage"), "HelpPage");
 const FindingsPage = page(() => import("./pages/FindingsPage"), "FindingsPage");
+const ChecksPage = page(() => import("./pages/ChecksPage"), "ChecksPage");
 const ComparePage = page(() => import("./pages/ComparePage"), "ComparePage");
 const StacksPage = page(() => import("./pages/StacksPage"), "StacksPage");
 const DeploymentPage = page(() => import("./pages/DeploymentPage"), "DeploymentPage");
@@ -85,6 +86,7 @@ function Body() {
       <Route path="/coverage" element={<CoveragePage />} />
       <Route path="/health" element={<HealthPage />} />
       <Route path="/findings" element={<FindingsPage />} />
+      <Route path="/checks" element={<ChecksPage />} />
       <Route path="/testing" element={<TestingPage />} />
       <Route path="/help" element={<HelpPage />} />
       <Route path="/governance" element={<GovernancePage />} />
