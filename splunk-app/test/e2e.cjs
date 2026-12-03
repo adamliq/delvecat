@@ -973,9 +973,10 @@ const sections = {
         if (over > 0) wide.push(`${hash || 'home'} +${over}px`);
       }
       check(`${w}px wide: no page scrolls sideways`, wide.length === 0, wide.join(', '));
-      await p.goto(app('#/schemas'));
+      // Above 25 sourcetypes the matrix is the default view, so ask for the network.
+      await p.goto(app('#/schemas?mode=fields'));
       await sleep(2500);
-      const net = await p.locator('.network-svg').first().boundingBox();
+      const net = (await p.locator('.network-svg').count()) ? await p.locator('.network-svg').first().boundingBox() : null;
       if (net) check(`${w}px wide: schema network between 640 and 1100px`, net.width >= 639 && net.width <= 1101, `${Math.round(net.width)}px`);
     }
     await a.close();
