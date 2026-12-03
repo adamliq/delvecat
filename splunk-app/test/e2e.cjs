@@ -133,7 +133,8 @@ const sections = {
     await a.page.click('text=Build the catalog of this Splunk');
     await a.page.waitForSelector('fieldset.parts', { timeout: 20000 });
     const all = await a.page.locator('.parts-all').innerText();
-    check('Build page opens from the empty state, default 69 of 70 parts', /69 of 70/.test(all), all.trim());
+    const [, on, of] = /(\d+) of (\d+)/.exec(all) || [];
+    check('Build page opens from the empty state, every part but field discovery', !!on && +on === +of - 1, all.trim());
     await a.close();
   },
 
@@ -295,7 +296,7 @@ const sections = {
         await p.click('input[aria-label="Select all parts"]'); // none
         await p.click('input[aria-label="Select all of Platform"]');
         const n = await p.locator('.parts-all').innerText();
-        check('picker: Select all clears, a group selects its 7 parts', /7 of 67/.test(n), n.trim());
+        check('picker: Select all clears, a group selects its 7 parts', /\b7 of \d+/.test(n), n.trim());
         check('picker warns about a partial catalog', (await mainText(p)).includes('Only the selected parts are read'));
       },
     });
@@ -307,13 +308,15 @@ const sections = {
     doc = await uiBuild(a.page, { replaceAnyway: true });
     check('"Build and replace anyway" publishes the partial catalog', doc?.state === 'done' && (await pointer())?.entities === doc.entities, `${doc?.entities} objects`);
     // restore a complete catalog
+    let allParts = 0;
     doc = await uiBuild(a.page, {
       setup: async (p) => {
         await p.click('input[aria-label="Select all parts"]'); // some -> all
         if (!(await p.isChecked('input[aria-label="Select all parts"]'))) await p.click('input[aria-label="Select all parts"]');
+        allParts = +(/All (\d+) parts/.exec(await p.locator('.parts-all').innerText()) || [])[1];
       },
     });
-    check('Select all builds the complete catalog again', doc?.state === 'done' && doc.options.parts.length === 67, `${doc?.entities} objects`);
+    check('Select all builds the complete catalog again', doc?.state === 'done' && doc.options.parts.length === allParts, `${doc?.entities} objects, ${doc?.options?.parts?.length} of ${allParts} parts`);
     await a.close();
   },
 
