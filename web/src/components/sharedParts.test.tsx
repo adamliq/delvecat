@@ -44,7 +44,7 @@ describe("HealthTrend", () => {
       { at: "2026-11-01T00:00:00Z", critical: 3, warning: 5 },
       { at: "2026-11-02T00:00:00Z", critical: 1, warning: 4, findings: 9 },
     ] as never} />);
-    expect(html).toContain('<table class="visually-hidden">');
+    expect(html).toContain('<div class="visually-hidden"><table>');
     expect(html.match(/<tr>/g)?.length).toBe(3);
     expect(html).not.toContain('role="status"');
   });

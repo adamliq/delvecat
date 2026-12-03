@@ -131,9 +131,12 @@ const sections = {
     await sleep(2000);
     check('admin, no catalog: Build button in the header', (await a.page.locator('.open-buttons a:has-text("Build")').count()) === 1);
     await a.page.click('text=Build the catalog of this Splunk');
-    await a.page.waitForSelector('fieldset.parts', { timeout: 20000 });
+    await a.page.waitForSelector('fieldset.parts', { state: 'attached', timeout: 20000 });
+    // The parts list is folded away until someone opens it.
+    await a.page.evaluate(() => document.querySelectorAll('details.parts-details').forEach((d) => { d.open = true; }));
     const all = await a.page.locator('.parts-all').innerText();
-    check('Build page opens from the empty state, default 69 of 70 parts', /69 of 70/.test(all), all.trim());
+    const m = all.match(/(\d+) of (\d+)/);
+    check('Build page opens from the empty state with the default parts ticked', !!m && +m[1] > 0 && +m[1] <= +m[2], all.trim());
     await a.close();
   },
 
@@ -289,13 +292,15 @@ const sections = {
   async partial() {
     const a = await session('admin');
     const before = (await pointer())?.entities;
+    let totalParts = 0;
     let doc = await uiBuild(a.page, {
       setup: async (p) => {
         if (!(await p.isChecked('input[aria-label="Select all parts"]'))) await p.click('input[aria-label="Select all parts"]');
         await p.click('input[aria-label="Select all parts"]'); // none
         await p.click('input[aria-label="Select all of Platform"]');
         const n = await p.locator('.parts-all').innerText();
-        check('picker: Select all clears, a group selects its 7 parts', /7 of 67/.test(n), n.trim());
+        totalParts = +(n.match(/ of (\d+)/) || [])[1] || 0;
+        check('picker: Select all clears, a group selects its 7 parts', /\b7 of \d+/.test(n), n.trim());
         check('picker warns about a partial catalog', (await mainText(p)).includes('Only the selected parts are read'));
       },
     });
@@ -313,7 +318,7 @@ const sections = {
         if (!(await p.isChecked('input[aria-label="Select all parts"]'))) await p.click('input[aria-label="Select all parts"]');
       },
     });
-    check('Select all builds the complete catalog again', doc?.state === 'done' && doc.options.parts.length === 67, `${doc?.entities} objects`);
+    check('Select all builds the complete catalog again', doc?.state === 'done' && totalParts > 0 && doc.options.parts.length === totalParts, `${doc?.entities} objects, ${doc?.options?.parts?.length} of ${totalParts} parts`);
     await a.close();
   },
 

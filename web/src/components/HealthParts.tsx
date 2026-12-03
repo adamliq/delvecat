@@ -84,22 +84,25 @@ export function HealthTrend({ history }: { history: Point[] }) {
         )}
       </div>
       {/* The points as a table, for reading the trend without a mouse (screen readers). */}
-      <table className="visually-hidden">
-        <caption>Objects with findings at each build</caption>
-        <thead>
-          <tr><th scope="col">Build</th><th scope="col">Critical</th><th scope="col">Warning</th>{history.some((h) => h.findings !== undefined) && <th scope="col">Findings</th>}</tr>
-        </thead>
-        <tbody>
-          {history.map((h, i) => (
-            <tr key={i}>
-              <th scope="row">{new Date(h.at).toLocaleString()}</th>
-              <td>{h.critical.toLocaleString()}</td>
-              <td>{h.warning.toLocaleString()}</td>
-              {history.some((p) => p.findings !== undefined) && <td>{h.findings?.toLocaleString() ?? ""}</td>}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {/* A table sizes to its content whatever its width, so the hiding goes on a wrapper. */}
+      <div className="visually-hidden">
+        <table>
+          <caption>Objects with findings at each build</caption>
+          <thead>
+            <tr><th scope="col">Build</th><th scope="col">Critical</th><th scope="col">Warning</th>{history.some((h) => h.findings !== undefined) && <th scope="col">Findings</th>}</tr>
+          </thead>
+          <tbody>
+            {history.map((h, i) => (
+              <tr key={i}>
+                <th scope="row">{new Date(h.at).toLocaleString()}</th>
+                <td>{h.critical.toLocaleString()}</td>
+                <td>{h.warning.toLocaleString()}</td>
+                {history.some((p) => p.findings !== undefined) && <td>{h.findings?.toLocaleString() ?? ""}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 }
