@@ -94,9 +94,9 @@ export function PartsPicker({
                       // A part comes with what it needs (field discovery needs the inventory),
                       // and leaving a part out leaves out the parts that need it.
                       const value = e.target.checked;
-                      const needers = groups.flatMap((x) => x.parts).filter((q) => q.needs === p.id);
+                      const needers = groups.flatMap((x) => x.parts).filter((q) => q.needs?.includes(p.id));
                       set(
-                        value ? [p.id, ...(p.needs ? [p.needs] : [])] : [p.id, ...needers.map((q) => q.id)],
+                        value ? [p.id, ...(p.needs ?? [])] : [p.id, ...needers.map((q) => q.id)],
                         value,
                       );
                     }}

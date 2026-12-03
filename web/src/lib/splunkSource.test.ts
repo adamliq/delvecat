@@ -117,6 +117,7 @@ describe("build search", () => {
   it("lists every part once, adds what parts need, and leaves field discovery out by default", () => {
     expect(new Set(ALL_PARTS).size).toBe(ALL_PARTS.length);
     expect(withNeeds(["fields"])).toEqual(["inventory", "fields"]);
+    expect(withNeeds(["hostSourcetypes"])).toEqual(["inventory", "hosts", "hostSourcetypes"]);
     expect(DEFAULT_PARTS).not.toContain("fields");
     expect(DEFAULT_PARTS.length).toBe(ALL_PARTS.length - 1);
   });

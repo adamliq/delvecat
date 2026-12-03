@@ -272,3 +272,12 @@ def test_field_sampling_failures_are_partial_not_fatal():
     assert report["status"] == "partial"
     assert report["counts"]["entities"] > 0
     assert "could not be sampled" in report["message"]
+
+
+def test_hosts_link_to_the_sourcetypes_they_send(bundle, by_id):
+    feeds = edges(bundle, type_="feeds")
+    assert ("dev:host:web01", "feeds", "dev:sourcetype:access_combined") in feeds
+    assert ("dev:host:uf-linux-01", "feeds", "dev:sourcetype:splunkd") in feeds
+    found = by_id
+    assert found["dev:sourcetype:splunkd"]["properties"]["observed"]["hostCount"] == 3
+    assert found["dev:host:splunk"]["properties"]["observed"]["sourcetypeCount"] == 3

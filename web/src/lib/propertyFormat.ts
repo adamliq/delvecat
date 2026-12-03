@@ -104,6 +104,8 @@ const LABELS: Record<string, string> = {
   glueDatabase: "AWS Glue database",
   glueTablesAllowed: "AWS Glue tables allowed",
   s3PathsAllowed: "S3 paths allowed",
+  hostCount: "Hosts sending it",
+  sourcetypeCount: "Sourcetypes it sends",
 };
 
 const ACRONYMS: Record<string, string> = {

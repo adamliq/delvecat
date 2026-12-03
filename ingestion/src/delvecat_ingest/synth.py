@@ -188,12 +188,33 @@ def generate(
         for idx in st_index[name]:
             edges.append(edge(sid, fqn(INST, "index", idx), "feeds"))
 
+    host_idx: dict[str, list[str]] = {}
     for i in range(n(20000)):
         h = f"host-{i:05d}.corp.example"
         ents.append(entity(id=fqn(INST, "host", h), type="host", name=h, instance=INST))
         k = 1 if host_indexes <= 1 else rnd.randint(1, 2 * host_indexes - 1)
         for idx in rnd.sample(indexes, min(k, len(indexes))) if k > 1 else [rnd.choice(indexes)]:
             edges.append(edge(fqn(INST, "host", h), fqn(INST, "index", idx), "feeds"))
+            host_idx.setdefault(h, []).append(idx)
+    # Which hosts send which sourcetypes (the hostSourcetypes part): one to three of the
+    # sourcetypes in a host's indexes, at most 500 hosts linked per sourcetype as a build
+    # keeps. Its own random numbers, so the rest of the catalog is as before.
+    pair_rnd = random.Random(seed + 1)
+    st_by_index: dict[str, list[str]] = {}
+    for name, idxs in st_index.items():
+        for idx in idxs:
+            st_by_index.setdefault(idx, []).append(name)
+    senders: dict[str, int] = {}
+    for h, idxs in host_idx.items():
+        pool = sorted({st for idx in idxs for st in st_by_index.get(idx, [])})
+        for st in pair_rnd.sample(pool, min(len(pool), pair_rnd.randint(1, 3))):
+            senders[st] = senders.get(st, 0) + 1
+            if senders[st] <= 500:
+                edges.append(edge(fqn(INST, "host", h), fqn(INST, "sourcetype", st), "feeds"))
+    for e in ents:
+        if e["type"] == "sourcetype" and e["name"] in senders:
+            obs = e.setdefault("properties", {}).setdefault("observed", {})
+            obs["hostCount"] = senders[e["name"]]
 
     tags = [f"tag_{i}" for i in range(n(300))] + list(CIM_MODELS.values())
     for t in tags:

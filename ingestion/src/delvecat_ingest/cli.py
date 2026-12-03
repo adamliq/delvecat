@@ -126,6 +126,7 @@ def _build(args: argparse.Namespace) -> int:
         inventory_window=args.inventory_window,
         max_hosts=args.max_hosts,
         max_sources=args.max_sources,
+        max_hosts_per_sourcetype=args.max_hosts_per_sourcetype,
         fields=args.fields,
         field_indexes=field_indexes,
         max_field_sourcetypes=args.max_field_sourcetypes,
@@ -533,6 +534,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     inv.add_argument("--max-hosts", type=int, default=5000)
     inv.add_argument("--max-sources", type=int, default=5000)
+    inv.add_argument(
+        "--max-hosts-per-sourcetype",
+        type=int,
+        default=500,
+        help="hosts linked to each sourcetype, those that sent it the most events "
+        "(default 500; 0 for no host to sourcetype links)",
+    )
     inv.add_argument(
         "--fields",
         action="store_true",

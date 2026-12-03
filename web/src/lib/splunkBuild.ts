@@ -13,8 +13,8 @@ export interface Part {
   searches?: boolean;
   /** Slow on a large Splunk. */
   slow?: boolean;
-  /** Another part it needs, selected with it. */
-  needs?: string;
+  /** Other parts it needs, selected with it. */
+  needs?: string[];
 }
 
 export interface PartGroup {
@@ -35,7 +35,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "users", label: "Users" },
       { id: "roles", label: "Roles" },
       { id: "authGroups", label: "LDAP strategies, SAML configuration, and their group mappings to roles" },
-      { id: "capabilities", label: "Capabilities (what roles may do)", needs: "roles" },
+      { id: "capabilities", label: "Capabilities (what roles may do)", needs: ["roles"] },
       { id: "authTokens", label: "Authentication tokens (never their values)" },
     ],
   },
@@ -46,6 +46,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "sourcetypes", label: "Sourcetype definitions" },
       { id: "inventory", label: "Data inventory (sourcetypes per index)", searches: true },
       { id: "hosts", label: "Hosts", searches: true },
+      { id: "hostSourcetypes", label: "Which hosts send which sourcetypes", searches: true, needs: ["inventory", "hosts"] },
       { id: "sources", label: "Sources", searches: true },
       { id: "inputs", label: "Inputs" },
       { id: "otherInputs", label: "Batch, Windows and other inputs (inputs.conf)" },
@@ -54,7 +55,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "forwarders", label: "Forwarders", searches: true },
       { id: "outputs", label: "Forwarding outputs (outputs.conf)" },
       { id: "federated", label: "Federated search (providers, federated indexes)" },
-      { id: "fields", label: "Discover fields by sampling events", searches: true, slow: true, needs: "inventory" },
+      { id: "fields", label: "Discover fields by sampling events", searches: true, slow: true, needs: ["inventory"] },
     ],
   },
   {
@@ -72,7 +73,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "calculatedFields", label: "Calculated fields" },
       { id: "automaticLookups", label: "Automatic lookups" },
       { id: "transforms", label: "Transforms" },
-      { id: "indexTimeRules", label: "Index-time routing, filtering and masking (incl. Ingest Actions rulesets)", needs: "transforms" },
+      { id: "indexTimeRules", label: "Index-time routing, filtering and masking (incl. Ingest Actions rulesets)", needs: ["transforms"] },
       { id: "sourcetypeRenames", label: "Sourcetype renames" },
       { id: "fieldFilters", label: "Field filters (Splunk 9.4+)" },
       { id: "fieldDefinitions", label: "Indexed field settings (fields.conf)" },
@@ -137,7 +138,7 @@ export const DEFAULT_SEARCH_TIMEOUT = 300;
 export function withNeeds(parts: string[]): string[] {
   const all = PART_GROUPS.flatMap((g) => g.parts);
   const out = new Set(parts);
-  for (const p of all) if (out.has(p.id) && p.needs) out.add(p.needs);
+  for (const p of all) if (out.has(p.id)) for (const n of p.needs ?? []) out.add(n);
   return ALL_PARTS.filter((id) => out.has(id));
 }
 

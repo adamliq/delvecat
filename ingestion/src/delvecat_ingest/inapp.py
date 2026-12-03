@@ -42,7 +42,12 @@ INSTANCE_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 # Every part a build can run: the Splunk platform extractors, then the products.
 PARTS = [*splunk.EXTRACTORS, *PRODUCTS]
 # Parts that need another one's results.
-NEEDS = {"fields": "inventory", "indexTimeRules": "transforms", "capabilities": "roles"}
+NEEDS: dict[str, tuple[str, ...]] = {
+    "fields": ("inventory",),
+    "indexTimeRules": ("transforms",),
+    "capabilities": ("roles",),
+    "hostSourcetypes": ("inventory", "hosts"),
+}
 
 
 def resolve_parts(parts: set[str] | None) -> set[str]:
@@ -51,7 +56,7 @@ def resolve_parts(parts: set[str] | None) -> set[str]:
         return set(PARTS)
     if unknown := parts - set(PARTS):
         raise ValueError(f"unknown part(s): {', '.join(sorted(unknown))}")
-    return parts | {NEEDS[p] for p in parts if p in NEEDS}
+    return parts | {n for p in parts for n in NEEDS.get(p, ())}
 
 
 def default_instance_id(transport: Any) -> str:

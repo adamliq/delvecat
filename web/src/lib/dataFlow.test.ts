@@ -97,3 +97,27 @@ describe("overview counts", () => {
     expect([o.own.length, o.unread.length, o.empty.length]).toEqual([3, 1, 1]);
   });
 });
+
+describe("hosts linked to the sourcetypes they send", () => {
+  const linked = new Catalog({
+    ...bundle,
+    edges: [...(bundle.edges as unknown[]), { from: "s:host:web01", to: "s:sourcetype:linux_secure", type: "feeds" }],
+  } as unknown as CatalogBundle);
+  const m = dataFlow(linked);
+
+  it("leave the index view as it was", () => {
+    const os = m.indexes[0];
+    expect(os.sourcetypes.map((s) => [s.st.name, s.perDay, s.collect])).toEqual([["syslog", 700, "hec"], ["linux_secure", 300, "files"]]);
+    expect(os.hosts).toBe(1);
+  });
+
+  it("trace a host to its sourcetypes and what reads them, and a sourcetype to its hosts", () => {
+    const host = trace(linked, m, linked.byId.get("s:host:web01")!);
+    expect(host.downstream.map((g) => [g.label, g.items.map((x) => x.name).sort()])).toEqual(expect.arrayContaining([
+      ["Sourcetypes", ["linux_secure"]],
+      ["Saved searches and reports", ["failed_logins"]],
+    ]));
+    const st = trace(linked, m, linked.byId.get("s:sourcetype:linux_secure")!);
+    expect(st.upstream.find((g) => g.label === "Hosts")?.items.map((x) => x.name)).toEqual(["web01"]);
+  });
+});

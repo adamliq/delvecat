@@ -1,0 +1,104 @@
+{
+ "earliest": "-7d",
+ "note": "Written by hand from this recording's hosts and sourcetypes (the search was added after it was recorded).",
+ "results": [
+  {
+   "host": "dc01",
+   "sourcetype": "WinEventLog:Security",
+   "count": "40",
+   "hostCount": "1",
+   "sourcetypeCount": "1"
+  },
+  {
+   "host": "web01",
+   "sourcetype": "access_combined",
+   "count": "80",
+   "hostCount": "1",
+   "sourcetypeCount": "1"
+  },
+  {
+   "host": "splunk",
+   "sourcetype": "acme:app",
+   "count": "170",
+   "hostCount": "1",
+   "sourcetypeCount": "3"
+  },
+  {
+   "host": "fw-edge-1",
+   "sourcetype": "acme:fw",
+   "count": "60",
+   "hostCount": "1",
+   "sourcetypeCount": "1"
+  },
+  {
+   "host": "uf-linux-01",
+   "sourcetype": "acme:uf:splunkd",
+   "count": "2762",
+   "hostCount": "1",
+   "sourcetypeCount": "2"
+  },
+  {
+   "host": "splunk",
+   "sourcetype": "audittrail",
+   "count": "9000",
+   "hostCount": "2",
+   "sourcetypeCount": "3"
+  },
+  {
+   "host": "9306d2af8296",
+   "sourcetype": "audittrail",
+   "count": "6570",
+   "hostCount": "2",
+   "sourcetypeCount": "3"
+  },
+  {
+   "host": "dbx-hf-01",
+   "sourcetype": "mysql:orders",
+   "count": "15",
+   "hostCount": "1",
+   "sourcetypeCount": "1"
+  },
+  {
+   "host": "splunk",
+   "sourcetype": "splunkd",
+   "count": "20000",
+   "hostCount": "3",
+   "sourcetypeCount": "3"
+  },
+  {
+   "host": "9306d2af8296",
+   "sourcetype": "splunkd",
+   "count": "16000",
+   "hostCount": "3",
+   "sourcetypeCount": "3"
+  },
+  {
+   "host": "uf-linux-01",
+   "sourcetype": "splunkd",
+   "count": "2291",
+   "hostCount": "3",
+   "sourcetypeCount": "2"
+  },
+  {
+   "host": "9306d2af8296",
+   "sourcetype": "stash",
+   "count": "2",
+   "hostCount": "1",
+   "sourcetypeCount": "3"
+  },
+  {
+   "host": "streamfwd-dmz-01",
+   "sourcetype": "stream:dns",
+   "count": "10",
+   "hostCount": "1",
+   "sourcetypeCount": "2"
+  },
+  {
+   "host": "streamfwd-dmz-01",
+   "sourcetype": "stream:http",
+   "count": "12",
+   "hostCount": "1",
+   "sourcetypeCount": "2"
+  }
+ ]
+}

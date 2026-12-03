@@ -24,6 +24,7 @@ import { isDetection } from "../lib/coverage";
 import { AnnotationChips, TypeBadge } from "../components/EntityBits";
 import { FieldPanel, SearchFieldsTab } from "../components/FieldLineage";
 import { FieldsTab, fieldsCount } from "../components/FieldsTab";
+import { HostSourcetypes } from "../components/HostSourcetypes";
 import { LookupFieldsTab } from "../components/LookupFieldsTab";
 import { DataModelTab } from "../components/DataModelTab";
 import { CommandList } from "../components/CommandList";
@@ -396,6 +397,8 @@ export function EntityPage() {
               </dl>
             </section>
           )}
+
+          <HostSourcetypes catalog={catalog} entity={entity} onAll={() => selectTab("relationships")} />
 
           {observed !== undefined && (
             <section>

@@ -289,7 +289,14 @@ export function trace(catalog: Catalog, model: DataFlowModel, e: Entity): Trace 
   if (e.type === "host") {
     const up = into(e.id, "feeds");
     const idx = from(e.id, "feeds").filter((x) => x.type === "index");
-    const down = [...idx, ...idx.flatMap((i) => [...(model.indexes.find((m) => m.index.id === i.id)?.readers.values() ?? [])].flat())];
+    // The sourcetypes it sends (a build's hostSourcetypes part) and what reads them.
+    const sts = from(e.id, "feeds").filter((x) => x.type === "sourcetype");
+    const down = [
+      ...sts,
+      ...idx,
+      ...sts.flatMap((st) => into(st.id, "reads")),
+      ...idx.flatMap((i) => [...(model.indexes.find((m) => m.index.id === i.id)?.readers.values() ?? [])].flat()),
+    ];
     return { upstream: group(up, typeName), downstream: group(down, typeName) };
   }
   return { upstream: group(into(e.id), typeName), downstream: group(from(e.id), typeName) };

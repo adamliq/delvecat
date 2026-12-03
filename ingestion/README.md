@@ -29,6 +29,8 @@ Useful options:
 | | Catalog files (single file, shards, published copies, exports) store relationships compactly as an `edgeTable` (schema 0.2.0): each object id once, four numbers per relationship. Every reader expands it back to `edges`; older versions refuse 0.2 files instead of showing a catalog without relationships |
 | `--fields` | sample events per sourcetype to discover fields (`--max-field-sourcetypes`) |
 | `--inventory-window` | time range for observed sourcetypes/hosts/sources (default `-7d`) |
+| `--max-hosts`, `--max-sources` | hosts and sources kept, those with the most events (default 5,000 each; the build says when the limit was reached) |
+| `--max-hosts-per-sourcetype` | hosts linked to each sourcetype, those that sent it the most events (default 500; `0` for none) |
 | `--only a,b` | run selected platform extractors (product connectors are skipped unless `--products` is given) |
 | `--products` | `deploymentServer,dbConnect,stream,enterpriseSecurity,splunkbase`, `all` (default) or `none`; each is skipped when not installed. `splunkbase` reads the Splunkbase Version Catalog app's `splunkbase_catalog` collection and matches it to installed apps by folder name |
 | `--deployment-apps-dir` | the Deployment Server's deployment-apps folder, to catalogue the inputs and output groups each app pushes (every input kind, add-on inputs by setting name only with the account they name, never a HEC token; inputs feed the groups their `_TCP_ROUTING` names, else their app's default group). Built in Splunk on a Deployment Server, its own folder is read without this (`repositoryLocation` in serverclass.conf, else `$SPLUNK_HOME/etc/deployment-apps`). The instance records the repository location and the folder read (`deploymentServer`) |
@@ -655,6 +657,24 @@ config file ([example](../scripts/catalog.example.psd1)) and merges them as
 above, with annotations, redaction, `--previous` and `--shard` applied to the
 merge. Tokens are read from environment variables (or asked for without
 echoing) and passed to `delvecat-ingest` only through its environment.
+
+## Which hosts send which sourcetypes
+
+Part `hostSourcetypes` (it needs `inventory` and `hosts`) links each host to the
+sourcetypes it sent in the inventory window: `host feeds sourcetype`, from one
+search of index metadata (`| tstats count by host, sourcetype`, no events read).
+A sourcetype links to the hosts that sent it the most events, up to
+`--max-hosts-per-sourcetype` (500), cut in the search itself so a sourcetype
+from 40,000 hosts returns 500 rows. How many hosts sent it in all is kept as
+`observed.hostCount`, and on each host how many sourcetypes it sent
+(`observed.sourcetypeCount`); the build reports the sourcetypes over the limit.
+Links go only to hosts the build kept (`--max-hosts`), so the quietest hosts of a
+large environment are counted but not linked.
+
+Without this part, hosts and sourcetypes meet only through an index they both
+feed, which says nothing about which hosts send what when an index holds several
+kinds of data. In Cypher:
+`MATCH (h:host)-[:feeds]->(s:sourcetype {name: "pan:traffic"}) RETURN h.name`.
 
 ## Field discovery
 

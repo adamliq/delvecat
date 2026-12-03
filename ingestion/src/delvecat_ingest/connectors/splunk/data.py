@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from ...fingerprint import fingerprint
-from ...model import ExtractResult
+from ...model import ExtractResult, edge, fqn
 from ...splunk_rest import as_bool, iter_entries
 from ...transport import EndpointForbidden, EndpointNotFound, SearchError
 from .common import NS, Ctx, add_global, add_ko, content, epoch_to_iso, ref, split_list, to_int
@@ -385,6 +385,67 @@ def extract_hosts(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
 
 def extract_sources(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     return _observed_dimension(ctx, out, "source", ctx.options.max_sources)
+
+
+def extract_host_sourcetypes(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
+    """Which hosts send which sourcetypes: ``host feeds sourcetype``, from one tstats search
+    over the inventory window (index metadata only, no events read).
+
+    A sourcetype keeps links to the hosts that sent it the most events, up to
+    ``max_hosts_per_sourcetype``; how many hosts sent it in all is kept as
+    ``observed.hostCount``, and on each host how many sourcetypes it sent
+    (``observed.sourcetypeCount``). Links go only to hosts and sourcetypes this build kept
+    (the hosts and inventory parts), so a host left out by the host limit gets none.
+    """
+    limit = ctx.options.max_hosts_per_sourcetype
+    if limit <= 0:
+        return 0
+    rows = ctx.transport.search(
+        "inventory_host_sourcetypes",
+        f"| tstats count where {ALL_INDEXES} by host, sourcetype "
+        "| eventstats dc(host) as hostCount by sourcetype "
+        "| eventstats dc(sourcetype) as sourcetypeCount by host "
+        "| sort 0 +sourcetype -count +host "
+        "| streamstats count as rank by sourcetype "
+        f"| where rank <= {int(limit)} "
+        "| fields host, sourcetype, count, hostCount, sourcetypeCount",
+        earliest=ctx.options.inventory_window,
+    )
+    observed_of: dict[tuple[str, str], dict[str, Any]] = {}
+    for e in out.entities:
+        if e["type"] in ("host", "sourcetype") and e.get("instance") == ctx.instance:
+            obs = (e.get("properties") or {}).get("observed")
+            if isinstance(obs, dict):
+                observed_of[(e["type"], e["name"])] = obs
+    links = 0
+    cut: set[str] = set()
+    seen_st: set[str] = set()
+    for r in rows:
+        host, st = r.get("host"), r.get("sourcetype")
+        if not host or not st:
+            continue
+        st_obs, host_obs = observed_of.get(("sourcetype", st)), observed_of.get(("host", host))
+        if st_obs is not None and st not in seen_st:
+            seen_st.add(st)
+            if (n := to_int(r.get("hostCount"))) is not None:
+                st_obs["hostCount"] = n
+                if n > limit:
+                    cut.add(st)
+        if host_obs is not None and (n := to_int(r.get("sourcetypeCount"))) is not None:
+            host_obs["sourcetypeCount"] = n
+        if st_obs is None or host_obs is None:
+            continue  # one of them was not kept (a limit, or its part did not run)
+        out.edges.append(
+            edge(fqn(ctx.instance, "host", host), fqn(ctx.instance, "sourcetype", st), "feeds")
+        )
+        links += 1
+    if cut:
+        return links, (
+            f"{len(cut):,} sourcetypes were sent by more than {limit:,} hosts; each links to "
+            f"the {limit:,} that sent it the most events (raise --max-hosts-per-sourcetype "
+            "to keep more)"
+        )
+    return links
 
 
 # Input endpoints on this instance (search heads usually have few; heavy forwarders many).
