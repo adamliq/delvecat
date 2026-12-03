@@ -6,6 +6,8 @@
  * few MB of items at a time, so no single string comes near the cap.
  */
 
+import { throwIfAborted } from "./limited";
+
 const QUOTE = 0x22;
 const BACKSLASH = 0x5c;
 const OPEN_OBJ = 0x7b;
@@ -148,7 +150,13 @@ const pause = () => new Promise<void>((r) => setTimeout(r, 0));
 
 /** Like parseJsonBytes, a few MB at a time with a pause between, so a large catalog file
  * is read without freezing the page (no single task of more than tens of milliseconds). */
-export async function parseJsonBytesAsync(bytes: Uint8Array, limit = ASYNC_LIMIT): Promise<unknown> {
+export async function parseJsonBytesAsync(bytes: Uint8Array, limit = ASYNC_LIMIT, signal?: AbortSignal): Promise<unknown> {
   const run = parseAll(bytes, limit);
-  for (;;) { const r = run.next(); if (r.done) return r.value; await pause(); }
+  for (;;) {
+    const r = run.next();
+    if (r.done) return r.value;
+    await pause();
+    // A newer load replaced this one: stop reading.
+    throwIfAborted(signal);
+  }
 }

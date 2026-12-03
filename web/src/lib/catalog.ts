@@ -1,5 +1,6 @@
 import type { CatalogBundle, Edge, Entity, EntityType, Product } from "../generated/catalog";
 import { parseJsonBytes, parseJsonBytesAsync, TooLargeJson } from "./bigJson";
+import { mapLimited, throwIfAborted } from "./limited";
 
 export class BundleError extends Error {}
 
@@ -110,6 +111,20 @@ export function parseBundleBytes(bytes: Uint8Array): CatalogBundle {
   try {
     data = parseJsonBytes(bytes);
   } catch (e) {
+    throw new BundleError(e instanceof TooLargeJson ? e.message : "File is not valid JSON.");
+  }
+  return checkBundle(data);
+}
+
+/** parseBundleBytes a few MB at a time with pauses between (parseJsonBytesAsync), so a large
+ * single-file catalog does not freeze the page while it is read, and stops once ``signal``
+ * is aborted. */
+export async function parseBundleBytesAsync(bytes: Uint8Array, signal?: AbortSignal): Promise<CatalogBundle> {
+  let data: unknown;
+  try {
+    data = await parseJsonBytesAsync(bytes, undefined, signal);
+  } catch (e) {
+    if (signal?.aborted) throw e;
     throw new BundleError(e instanceof TooLargeJson ? e.message : "File is not valid JSON.");
   }
   return checkBundle(data);
@@ -339,22 +354,27 @@ async function sha256Hex(data: ArrayBuffer): Promise<string | null> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Inline a manifest's shards. `read` returns a shard's bytes given its relative path. */
+/** Shards read at once: enough to keep the network busy, few enough that a catalog of
+ * hundreds of shards does not hold them all in memory (and in flight) together. */
+export const SHARD_CONCURRENCY = 3;
+
+/** Inline a manifest's shards. `read` returns a shard's bytes given its relative path. They
+ * are read a few at a time, and no more once ``signal`` is aborted. */
 export async function inlineShards(
   manifest: CatalogBundle,
   read: (shard: Shard) => Promise<ArrayBuffer>,
+  signal?: AbortSignal,
 ): Promise<CatalogBundle> {
   if (!manifest.shards?.length) return manifest;
   const entities = [...manifest.entities];
   const edges = [...manifest.edges];
-  const parts = await Promise.all(
-    manifest.shards.map(async (shard) => {
-      const data = await read(shard);
-      const hash = await sha256Hex(data);
-      if (hash && hash !== shard.sha256) throw new BundleError(`Shard ${shard.path} is corrupt (sha256 mismatch).`);
-      return { shard, body: (await parseJsonBytesAsync(new Uint8Array(data))) as Record<string, unknown> };
-    }),
-  );
+  const parts = await mapLimited(manifest.shards, SHARD_CONCURRENCY, async (shard) => {
+    const data = await read(shard);
+    throwIfAborted(signal);
+    const hash = await sha256Hex(data);
+    if (hash && hash !== shard.sha256) throw new BundleError(`Shard ${shard.path} is corrupt (sha256 mismatch).`);
+    return { shard, body: (await parseJsonBytesAsync(new Uint8Array(data), undefined, signal)) as Record<string, unknown> };
+  }, signal);
   for (const { shard, body } of parts) {
     if (shard.kind === "edges" && body.edgeTable) {
       expandEdges(body.edgeTable as EdgeTable, edges);
@@ -372,19 +392,22 @@ export async function inlineShards(
   return { ...rest, entities, edges };
 }
 
-export async function fetchBundle(url: string, onStage?: (stage: string) => void): Promise<CatalogBundle> {
+/** Download a catalog (and its shards). Aborting ``signal`` (a newer load) stops the
+ * downloads and the reading. */
+export async function fetchBundle(url: string, onStage?: (stage: string) => void, signal?: AbortSignal): Promise<CatalogBundle> {
   onStage?.("Downloading the catalog…");
-  const resp = await fetch(url, { cache: "no-cache" });
+  const resp = await fetch(url, { cache: "no-cache", signal });
   if (!resp.ok) throw new BundleError(`Could not load ${url} (HTTP ${resp.status}).`);
   const bytes = new Uint8Array(await resp.arrayBuffer());
-  const manifest = parseBundleBytes(bytes);
+  onStage?.("Reading the catalog…");
+  const manifest = await parseBundleBytesAsync(bytes, signal);
   if (manifest.shards?.length) onStage?.(`Downloading and reading ${manifest.shards.length} catalog files…`);
   const base = new URL(url, window.location.href);
   const bundle = await inlineShards(manifest, async (shard) => {
-    const r = await fetch(new URL(shard.path, base), { cache: "no-cache" });
+    const r = await fetch(new URL(shard.path, base), { cache: "no-cache", signal });
     if (!r.ok) throw new BundleError(`Could not load shard ${shard.path} (HTTP ${r.status}).`);
     return r.arrayBuffer();
-  });
+  }, signal);
   // A manifest lists its shards' sha256 (checked as they are read): its fingerprint covers them.
   return withContentKey(bundle, fingerprint(bytes));
 }
@@ -393,15 +416,22 @@ export async function fetchBundle(url: string, onStage?: (stage: string) => void
  * Open a bundle from local files (never uploaded). Accepts a single-file bundle, or a
  * sharded bundle selected as a folder / several files (matched by relative path or name).
  */
-export async function openLocalFiles(files: File[]): Promise<{ bundle: CatalogBundle; label: string }> {
+export async function openLocalFiles(
+  files: File[],
+  onStage?: (stage: string) => void,
+  signal?: AbortSignal,
+): Promise<{ bundle: CatalogBundle; label: string }> {
   if (!files.length) throw new BundleError("No file selected.");
   const pathOf = (f: File) => (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
   const manifestFile =
     files.find((f) => /(^|\/)catalog\.json$/.test(pathOf(f)) && !/\/entities\//.test(pathOf(f))) ??
     (files.length === 1 ? files[0] : undefined);
   if (!manifestFile) throw new BundleError("Select catalog.json (and its shard files), or the bundle folder.");
+  onStage?.(`Reading ${manifestFile.name}…`);
   const bytes = new Uint8Array(await manifestFile.arrayBuffer());
-  const manifest = parseBundleBytes(bytes);
+  throwIfAborted(signal);
+  const manifest = await parseBundleBytesAsync(bytes, signal);
+  if (manifest.shards?.length) onStage?.(`Reading ${manifest.shards.length} catalog files…`);
   const root = pathOf(manifestFile).replace(/catalog\.json$/, "");
   const bundle = await inlineShards(manifest, async (shard) => {
     const exact = files.find((f) => pathOf(f) === root + shard.path);
@@ -409,6 +439,6 @@ export async function openLocalFiles(files: File[]): Promise<{ bundle: CatalogBu
     const file = exact ?? (byName.length === 1 ? byName[0] : undefined);
     if (!file) throw new BundleError(`Missing shard file ${shard.path}. Open the whole bundle folder.`);
     return file.arrayBuffer();
-  });
+  }, signal);
   return { bundle: withContentKey(bundle, fingerprint(bytes)), label: `local ${manifest.shards?.length ? "folder" : "file"}: ${pathOf(manifestFile)}` };
 }

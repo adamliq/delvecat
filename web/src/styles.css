@@ -1112,7 +1112,7 @@ main.content:focus { outline: none; }
 }
 
 /* A page heading takes focus on arriving (for keyboards and screen readers): no ring then. */
-main h1[tabindex="-1"]:focus { outline: none; }
+main h1[tabindex="-1"]:focus, main h2[tabindex="-1"]:focus { outline: none; }
 
 /* Tabs on phones: one row that scrolls sideways (two or three wrapped rows took a quarter of
    the screen); the right edge fades while more tabs are off to the side. */
@@ -1401,6 +1401,7 @@ a mark { color: var(--text); }
 /* Catalog-source banner (R-19). */
 .banner { margin: 0 0 16px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); }
 .banner-warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--bg)); }
+.banner-error { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--bg)); }
 
 /* Filter bar (R-43): components/FilterBar. */
 .filter-bar { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }

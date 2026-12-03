@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { bundleOverride, Catalog, contentKey, defaultBundleUrl, fetchBundle, openLocalFiles, withContentKey } from "./catalog";
 import { latest } from "./latest";
@@ -27,7 +27,15 @@ interface Ctx {
   /** The stack every page is limited to, or "" for all of them. */
   scope: string;
   setScope: (instance: string) => void;
-  openFiles: (files: File[]) => Promise<void>;
+  /** The stack chosen while the pages still show the previous one (its view is being
+   * prepared), else "". */
+  switching?: string;
+  /** Open a catalog from local files: true once it shows; false or undefined when it failed
+   * (``openError`` says why, the catalog shown before stays) or a newer load replaced it. */
+  openFiles: (files: File[]) => Promise<boolean | undefined>;
+  /** Why the last catalog opened from files could not be read (the previous one stayed). */
+  openError?: string | null;
+  dismissOpenError?: () => void;
   /** Load the catalog again (after a build in the Splunk app). */
   reload: () => Promise<void>;
 }
@@ -46,8 +54,12 @@ function ready(bundle: CatalogBundle, origin: string, built?: Catalog, parentSea
   const search = new EntitySearch(bundle.entities, {
     ...propertyFacets(propertyDefs(bundle)),
     // Roles and users by what they may do (their own and inherited capabilities).
-    capability: (e) => (e.type === "role" ? [...roleCapabilities(e).own, ...roleCapabilities(e).inherited]
-      : e.type === "user" ? [...userCapabilities(catalog, e).keys()] : []),
+    capability: (e) => {
+      if (e.type === "user") return [...userCapabilities(catalog, e).keys()];
+      if (e.type !== "role") return [];
+      const caps = roleCapabilities(e);
+      return [...caps.own, ...caps.inherited];
+    },
     // Shipped with Splunk or a vendor app, or made here.
     origin: (e) => [isVendor(catalog, e) || (e.properties as { builtin?: boolean } | undefined)?.builtin === true ? "built-in" : "custom"],
     // Sourcetypes by the fields found on them; lookups, collections and data models by theirs.
@@ -93,64 +105,101 @@ export function scopedBundle(b: CatalogBundle, instance: string): CatalogBundle 
   return withContentKey(cutFrom(scoped, b), contentKey(b));
 }
 
+/** The stack's name, for the message shown while its view is prepared. */
+const stackName = (b: CatalogBundle, id: string) => b.instances.find((i) => i.id === id)?.name ?? id;
+
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 export function CatalogProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>({ status: "loading" });
+  const stateRef = useRef(state);
+  useEffect(() => { stateRef.current = state; }, [state]);
   // Loads can overlap (a slow default catalog and one opened from files, reloads): only the
-  // one started last may show its result.
+  // one started last may show its result, and starting one stops the downloads and reading
+  // of the one before.
   const [startLoad] = useState(() => latest());
+  const controller = useRef<AbortController | null>(null);
+  const begin = useCallback(() => {
+    controller.current?.abort();
+    const c = new AbortController();
+    controller.current = c;
+    return { current: startLoad(), signal: c.signal };
+  }, [startLoad]);
+  useEffect(() => () => controller.current?.abort(), []);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const dismissOpenError = useCallback(() => setOpenError(null), []);
+
+  /** Make a catalog that has been read ready, a part at a time (the page stays responsive
+   * on large ones); true once it shows. */
+  const prepareAndShow = useCallback(async (b: CatalogBundle, origin: string, current: () => boolean) => {
+    if (!current()) return false;
+    // Show "Preparing" before the set-up (seconds on large catalogs).
+    setState({ status: "loading", stage: `Preparing ${b.entities.length.toLocaleString()} objects and ${b.edges.length.toLocaleString()} relationships…` });
+    await pause(30);
+    if (!current()) return false;
+    const c = await Catalog.load(b);
+    if (!current()) return false;
+    setState(ready(b, origin, c));
+    setOpenError(null);
+    return true;
+  }, []);
 
   // In the Splunk app: the catalog published to this Splunk's KV store; elsewhere a URL.
   const load = useCallback(() => {
-    const current = startLoad();
+    const { current, signal } = begin();
     const show = (s: State) => {
       if (current()) setState(s);
     };
     const fail = (err: Error) => show({ status: "error", message: err.message });
     const stage = (s: string) => show({ status: "loading", stage: s });
-    // Show "Preparing" before the synchronous set-up (seconds on large catalogs).
-    const prepare = (b: CatalogBundle, origin: string) => {
-      stage(`Preparing ${b.entities.length.toLocaleString()} objects and ${b.edges.length.toLocaleString()} relationships…`);
-      return new Promise<void>((r) => setTimeout(r, 30)).then(() => {
-        // Built a part at a time, so the page stays responsive on large catalogs.
-        if (current()) return Catalog.load(b).then((c) => { if (current()) setState(ready(b, origin, c)); });
-      });
-    };
     const override = bundleOverride().url;
     if (IN_SPLUNK && !override) {
       return fetchSplunkCatalog(undefined, stage)
-        .then((r) =>
-          r
-            ? prepare(r.bundle, `published to Splunk ${r.pointer.publishedAt ?? ""}`.trim())
-            : fail(
-                new Error(
-                  "No catalog found. Either none has been published to this Splunk yet " +
-                    "(build it on the Build page, or see the app's README), or you need the delvecat_user role.",
-                ),
-              ),
-        )
+        .then((r) => {
+          if (r) return prepareAndShow(r.bundle, `published to Splunk ${r.pointer.publishedAt ?? ""}`.trim(), current).then(() => undefined);
+          fail(
+            new Error(
+              "No catalog found. Either none has been published to this Splunk yet " +
+                "(build it on the Build page, or see the app's README), or you need the delvecat_user role.",
+            ),
+          );
+        })
         .catch(fail);
     }
     const url = defaultBundleUrl();
-    return fetchBundle(url, stage)
-      .then((b) => prepare(b, url))
+    return fetchBundle(url, stage, signal)
+      .then((b) => prepareAndShow(b, url, current).then(() => undefined))
       .catch(fail);
-  }, [startLoad]);
+  }, [begin, prepareAndShow]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  // Local files are parsed in the browser and never uploaded anywhere.
+  // Local files are parsed in the browser and never uploaded anywhere. While they are read
+  // the page says so; if they cannot be read, the catalog shown before stays (with an error
+  // banner), and with none before, the error is the page.
   const openFiles = useCallback(async (files: File[]) => {
-    const current = startLoad();
+    const before = stateRef.current;
+    const { current, signal } = begin();
+    setOpenError(null);
     try {
-      const { bundle, label } = await openLocalFiles(files);
-      const built = current() ? await Catalog.load(bundle) : undefined;
-      if (built && current()) setState(ready(bundle, label, built));
+      setState({ status: "loading", stage: "Opening the catalog…" });
+      const stage = (s: string) => { if (current()) setState({ status: "loading", stage: s }); };
+      const { bundle, label } = await openLocalFiles(files, stage, signal);
+      return await prepareAndShow(bundle, label, current);
     } catch (err) {
-      if (current()) setState({ status: "error", message: (err as Error).message });
+      if (!current()) return false;
+      const message = (err as Error).message;
+      if (before.status === "ready") {
+        setState(before);
+        setOpenError(message);
+      } else {
+        setState({ status: "error", message });
+      }
+      return false;
     }
-  }, [startLoad]);
+  }, [begin, prepareAndShow]);
 
   // Limit every page to one stack (catalogs of several stacks); remembered per browser.
   const [scope, setScopeState] = useState<string>(() => {
@@ -160,17 +209,52 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     setScopeState(instance);
     try { if (instance) localStorage.setItem(SCOPE_KEY, instance); else localStorage.removeItem(SCOPE_KEY); } catch { /* private mode */ }
   }, []);
-  const scoped = useMemo<State>(() => {
-    if (state.status !== "ready" || !scope) return state;
-    const b = state.catalog.bundle;
-    if (b.instances.length < 2 || !b.instances.some((i) => i.id === scope)) return state;
-    return ready(scopedBundle(b, scope), state.origin, undefined, state.search);
-  }, [state, scope]);
-  const effectiveScope = scoped === state ? "" : scope;
+  // The view of one stack is built after rendering, a part at a time (filtering millions of
+  // relationships and preparing the result takes a while): until it is ready the pages keep
+  // the previous stack's view ("switching"), or, with none, say what is being prepared.
+  const applies = state.status === "ready" && !!scope && state.catalog.bundle.instances.length >= 2
+    && state.catalog.bundle.instances.some((i) => i.id === scope);
+  const [view, setView] = useState<{ from: State; scope: string; state: State } | null>(null);
+  const [startScope] = useState(() => latest());
+  useEffect(() => {
+    const current = startScope();
+    if (!applies || state.status !== "ready") return;
+    let gone = false;
+    const live = () => !gone && current();
+    void (async () => {
+      await pause(0); // the message first
+      if (!live()) return;
+      const b = scopedBundle(state.catalog.bundle, scope);
+      await pause(0);
+      if (!live()) return;
+      const built = await Catalog.load(b);
+      if (!live()) return;
+      setView({ from: state, scope, state: ready(b, state.origin, built, state.search) });
+    })();
+    return () => { gone = true; };
+  }, [applies, state, scope, startScope]);
+  const preparing = useMemo<State | null>(
+    () => (applies && state.status === "ready" ? { status: "loading", stage: `Preparing the stack ${stackName(state.catalog.bundle, scope)}…` } : null),
+    [applies, state, scope],
+  );
+  let scoped: State = state;
+  let effectiveScope = "";
+  let switching = "";
+  if (applies && preparing) {
+    const kept = view && view.from === state ? view : null;
+    if (kept) {
+      scoped = kept.state;
+      effectiveScope = kept.scope;
+      switching = kept.scope !== scope ? scope : "";
+    } else {
+      scoped = preparing;
+      effectiveScope = scope;
+    }
+  }
 
   const value = useMemo(
-    () => ({ state: scoped, full: state, scope: effectiveScope, setScope, openFiles, reload: load }),
-    [scoped, state, effectiveScope, setScope, openFiles, load],
+    () => ({ state: scoped, full: state, scope: effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, reload: load }),
+    [scoped, state, effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, load],
   );
   return <CatalogCtx.Provider value={value}>{children}</CatalogCtx.Provider>;
 }

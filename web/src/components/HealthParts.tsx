@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { CopyStatus, useCopy } from "./CopyButton";
 import { LazyDetails } from "./LazyDetails";
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { ackLabel, type Ack, type AckState } from "../lib/acks";
@@ -76,12 +77,29 @@ export function HealthTrend({ history }: { history: Point[] }) {
           )}
         </svg>
         {hover !== null && (
-          <div className="chart-tip" role="status" style={{ left: `${(x(hover) / width) * 100}%`, right: "auto", top: 0 }}>
+          <div className="chart-tip" style={{ left: `${(x(hover) / width) * 100}%`, right: "auto", top: 0 }}>
             <strong>{new Date(history[hover].at).toLocaleString()}</strong>: {history[hover].critical} critical, {history[hover].warning} warning
             {history[hover].findings !== undefined && <> · {history[hover].findings} findings</>}
           </div>
         )}
       </div>
+      {/* The points as a table, for reading the trend without a mouse (screen readers). */}
+      <table className="visually-hidden">
+        <caption>Objects with findings at each build</caption>
+        <thead>
+          <tr><th scope="col">Build</th><th scope="col">Critical</th><th scope="col">Warning</th>{history.some((h) => h.findings !== undefined) && <th scope="col">Findings</th>}</tr>
+        </thead>
+        <tbody>
+          {history.map((h, i) => (
+            <tr key={i}>
+              <th scope="row">{new Date(h.at).toLocaleString()}</th>
+              <td>{h.critical.toLocaleString()}</td>
+              <td>{h.warning.toLocaleString()}</td>
+              {history.some((p) => p.findings !== undefined) && <td>{h.findings?.toLocaleString() ?? ""}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </figure>
   );
 }
@@ -133,19 +151,9 @@ export function RemedyBox({ item, webUrl, inSplunk, prefix }: { item: Item; webU
 
 function RemedyBody({ item, webUrl, inSplunk, prefix }: { item: Item; webUrl?: string; inSplunk: boolean; prefix: string }) {
   const r = remedy(item.check)!;
-  const [copied, setCopied] = useState(false);
+  const { copied, copy, status } = useCopy(2000);
   const spl = r.spl?.(item.entity);
   const link = spl ? searchLink(spl, webUrl, inSplunk, prefix) : undefined;
-  const copy = async () => {
-    if (!spl) return;
-    try {
-      await navigator.clipboard.writeText(spl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      window.prompt("Copy this search", spl);
-    }
-  };
   return (
     <>
       <p><strong>Why it matters.</strong> {r.why}</p>
@@ -155,7 +163,8 @@ function RemedyBody({ item, webUrl, inSplunk, prefix }: { item: Item; webUrl?: s
           <code>{spl}</code>
           <div>
             {link && <a className="btn btn-small" href={link} target="_blank" rel="noreferrer">Open in Splunk search</a>}{" "}
-            <button type="button" className="btn btn-small" onClick={() => void copy()}>{copied ? "Copied" : "Copy search"}</button>
+            <button type="button" className="btn btn-small" onClick={() => void copy(spl, "Copy this search")}>{copied ? "Copied" : "Copy search"}</button>
+            <CopyStatus text={status} />
           </div>
         </div>
       )}
@@ -180,15 +189,21 @@ export function AckControl({ item, canWrite, onSave, onRemove, compact }: {
   const [done, setDone] = useState<"saved" | "undone" | null>(null);
   const undoRef = useRef<HTMLButtonElement>(null);
   const acceptRef = useRef<HTMLButtonElement>(null);
+  // Focus moves once, after an action here, to the button that undoes it (or redoes it) as
+  // soon as that button is there; later changes of the acknowledgement leave focus alone.
+  const focusNext = useRef<"saved" | "undone" | null>(null);
   useEffect(() => {
-    if (done === "saved") undoRef.current?.focus();
-    if (done === "undone") acceptRef.current?.focus();
-  }, [done, item.ack]);
+    const target = focusNext.current === "saved" ? undoRef.current : focusNext.current === "undone" ? acceptRef.current : null;
+    if (!target) return;
+    focusNext.current = null;
+    target.focus();
+  });
   const act = async (fn: () => Promise<void>, after: "saved" | "undone") => {
     setBusy(true);
     setError(null);
     try {
       await fn();
+      focusNext.current = after;
       setDone(after);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -197,20 +212,21 @@ export function AckControl({ item, canWrite, onSave, onRemove, compact }: {
     }
   };
   const what = `${checkTitle(item.check)} on ${item.entity.displayName ?? item.entity.name}`;
-  const announce = done && (
+  // Always there (empty until something is done), so the text is announced when it changes.
+  const announce = (
     <span role="status" className="visually-hidden">
-      {done === "saved" && item.ack ? `${ackLabel(item.ack)}: ${what}` : done === "undone" ? `Open again: ${what}` : ""}
+      {done === "saved" && item.ack ? `${ackLabel(item.ack)}: ${what}` : done === "undone" && !item.ack ? `Open again: ${what}` : ""}
     </span>
   );
   if (item.ack) {
-    return (
+    const state = (
       <div className={`ack-state${item.handled ? "" : " ack-lapsed"}${done === "saved" ? " ack-just" : ""}`}>
         <span className={done === "saved" ? "small" : "muted small"}>{ackLabel(item.ack)}{item.ack.note ? `: ${item.ack.note}` : ""}{!item.handled && item.ack.state === "accepted" ? " (it has got worse since)" : ""}</span>
         {canWrite && <button ref={undoRef} type="button" className="link-btn small" disabled={busy} onClick={() => void act(() => onRemove(item.ack!), "undone")}>Undo</button>}
         {error && <div className="error small">{error}</div>}
-        {announce}
       </div>
     );
+    return canWrite ? <>{state}{announce}</> : state;
   }
   if (!canWrite) return null;
   const save = (days?: number) => void act(() => onSave(days ? "snoozed" : "accepted", days, note.trim()), "saved");
@@ -230,10 +246,9 @@ export function AckControl({ item, canWrite, onSave, onRemove, compact }: {
       <button type="button" className="btn btn-small" disabled={busy} onClick={() => save(30)}
         title="Hidden for 30 days, or until it gets worse">Snooze 30 days</button>
       {error && <div className="error small">{error}</div>}
-      {announce}
     </div>
   );
-  return compact ? <details className="ack-compact" open={done === "undone" || undefined}><summary>Acknowledge</summary>{buttons}</details> : buttons;
+  return <>{compact ? <details className="ack-compact" open={done === "undone" || undefined}><summary>Acknowledge</summary>{buttons}</details> : buttons}{announce}</>;
 }
 
 export function NewBadge() {

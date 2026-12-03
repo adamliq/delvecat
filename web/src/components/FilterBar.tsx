@@ -37,14 +37,22 @@ export function chipsOf(fields: FilterField[]): FilterChip[] {
   return out;
 }
 
+/** "12 of 23 findings", or "23 findings" when all are shown. */
+export function countText(count: NonNullable<FilterBarProps["count"]>): string {
+  const noun = count.total === 1 || !count.nouns ? count.noun : count.nouns;
+  return count.shown === count.total
+    ? `${count.total.toLocaleString()} ${noun}`
+    : `${count.shown.toLocaleString()} of ${count.total.toLocaleString()} ${noun}`;
+}
+
 export function FilterBar({ fields, chips: more = [], count, onClearAll, extra, label = "Filters" }: FilterBarProps) {
   const [open, setOpen] = useState(false);
   const chips = [...more, ...chipsOf(fields)];
-  const noun = (n: number) => (n === 1 || !count?.nouns ? count?.noun : count.nouns);
+  const shown = count ? countText(count) : "";
   return (
     <div className="filter-bar" role="search" aria-label={label}>
       <div className="fb-toggle">
-        {count && <strong>{count.shown === count.total ? `${count.total.toLocaleString()} ${noun(count.total)}` : `${count.shown.toLocaleString()} of ${count.total.toLocaleString()} ${noun(count.total)}`}</strong>}
+        {count && <strong>{shown}</strong>}
         <button type="button" className="btn btn-small" aria-expanded={open} onClick={() => setOpen(!open)}>
           Filters{chips.length ? ` (${chips.length})` : ""} {open ? "▴" : "▾"}
         </button>
@@ -65,18 +73,17 @@ export function FilterBar({ fields, chips: more = [], count, onClearAll, extra, 
         ))}
         {extra}
       </div>
-      {(chips.length > 0 || count) && (
-        <div className="fb-chips" aria-live="polite">
-          {count && <span className="fb-count">{count.shown === count.total ? `${count.total.toLocaleString()} ${noun(count.total)}` : `${count.shown.toLocaleString()} of ${count.total.toLocaleString()} ${noun(count.total)}`}</span>}
-          {chips.map((c) => (
-            <span key={c.key} className="fb-chip">
-              {c.label}: <b>{c.value}</b>
-              <button type="button" aria-label={`Remove the filter ${c.label}: ${c.value}`} onClick={c.onRemove}>×</button>
-            </span>
-          ))}
-          {chips.length > 1 && onClearAll && <button type="button" className="link-btn fb-clear" onClick={onClearAll}>Clear all</button>}
-        </div>
-      )}
+      {/* Always there (empty with no count and no filter), so changes to it are announced. */}
+      <div className={chips.length > 0 || count ? "fb-chips" : "fb-live-empty"} aria-live="polite">
+        {count && <span className="fb-count">{shown}</span>}
+        {chips.map((c) => (
+          <span key={c.key} className="fb-chip">
+            {c.label}: <b>{c.value}</b>
+            <button type="button" aria-label={`Remove the filter ${c.label}: ${c.value}`} onClick={c.onRemove}>×</button>
+          </span>
+        ))}
+        {chips.length > 1 && onClearAll && <button type="button" className="link-btn fb-clear" onClick={onClearAll}>Clear all</button>}
+      </div>
     </div>
   );
 }

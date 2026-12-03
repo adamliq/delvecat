@@ -7,6 +7,12 @@ import { ALL_PAGES, type NavItem } from "../lib/nav";
 import { recentIds } from "../lib/recent";
 import { entityPath, searchPath } from "../lib/routes";
 import { chooseTheme, THEME_COMMANDS } from "../lib/theme";
+import { isPaletteKey, isSearchKey } from "../lib/keys";
+
+/** An entry of a Menu that is an action (a button), not a page. */
+export interface MenuAction { key: string; label: string; hint: string; onSelect: () => void }
+type MenuEntry = (NavItem & { badge?: ReactNode }) | MenuAction;
+const isAction = (i: MenuEntry): i is MenuAction => "onSelect" in i;
 
 /** Whether the screen is narrow (the bar folds behind a Menu button). */
 export function useNarrow(query = "(max-width: 900px)"): boolean {
@@ -27,14 +33,20 @@ export function useNarrow(query = "(max-width: 900px)"): boolean {
  * closes it and returns to the button; Tab moves on and closes it. Closes on an outside
  * click or navigation. On narrow screens (inside the Menu sheet) its pages are listed
  * under its name instead, one tap away. */
-export function Menu({ label, items, active, badge, align = "left", flat = false }: {
+export function Menu({ label, items, active, badge, align = "left", flat = false, buttonClassName, busy = false }: {
   label: string;
-  items: (NavItem & { badge?: ReactNode })[];
+  /** Pages (links), or actions (buttons, e.g. Load catalog). */
+  items: MenuEntry[];
   active?: boolean;
   badge?: ReactNode;
   align?: "left" | "right";
   /** List the pages under the label (no button): the small-screen Menu sheet. */
   flat?: boolean;
+  /** The button's class instead of the bar's menu button (a button such as Load catalog). */
+  buttonClassName?: string;
+  /** Waiting for what it started (Load catalog opening files): the button does nothing,
+   * and keeps focus. */
+  busy?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [focusAt, setFocusAt] = useState<"first" | "last" | null>(null);
@@ -43,6 +55,7 @@ export function Menu({ label, items, active, badge, align = "left", flat = false
   const location = useLocation();
   // Any navigation closes it, also to the page already open (same path: a new location key).
   useEffect(() => setOpen(false), [location.key]);
+  useEffect(() => { if (busy) setOpen(false); }, [busy]);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
@@ -61,7 +74,12 @@ export function Menu({ label, items, active, badge, align = "left", flat = false
     return (
       <div className={`menu menu-flat${active ? " active" : ""}`} role="group" aria-labelledby={id}>
         <div className="menu-flat-label" id={id}>{label}{badge}</div>
-        {items.map((i) => (
+        {items.map((i) => isAction(i) ? (
+          <button key={i.key} type="button" className="menu-item" onClick={i.onSelect}>
+            <span className="menu-item-label">{i.label}</span>
+            <span className="menu-item-hint">{i.hint}</span>
+          </button>
+        ) : (
           <NavLink key={i.to} to={i.to} className="menu-item">
             <span className="menu-item-label">{i.label}{i.badge}</span>
             <span className="menu-item-hint">{i.hint}</span>
@@ -70,7 +88,11 @@ export function Menu({ label, items, active, badge, align = "left", flat = false
       </div>
     );
   }
+  // An action: the menu closes and focus goes back to its button first (the item goes away),
+  // then it runs (a file picker that opens returns focus there).
+  const run = (i: MenuAction) => { setOpen(false); button.current?.focus(); i.onSelect(); };
   const onButtonKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (busy) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       setOpen(true);
@@ -90,14 +112,19 @@ export function Menu({ label, items, active, badge, align = "left", flat = false
   return (
     <div className={`menu${active ? " active" : ""}`} ref={ref}
       onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); button.current?.focus(); } }}>
-      <button ref={button} type="button" className="menu-button" aria-haspopup="menu" aria-expanded={open}
-        onClick={() => { setOpen(!open); if (!open) setFocusAt("first"); }} onKeyDown={onButtonKey}>
-        {label}{badge}<span className="menu-caret" aria-hidden>▾</span>
+      <button ref={button} type="button" className={buttonClassName ?? "menu-button"} aria-haspopup="menu" aria-expanded={open}
+        aria-disabled={busy || undefined} onClick={() => { if (busy) return; setOpen(!open); if (!open) setFocusAt("first"); }} onKeyDown={onButtonKey}>
+        {label}{badge}{buttonClassName ? <span aria-hidden> ▾</span> : <span className="menu-caret" aria-hidden>▾</span>}
       </button>
       {open && (
         <div className={`menu-panel menu-${align}`} role="menu" aria-label={label} onKeyDown={onPanelKey}
           onClick={(e) => { if ((e.target as Element).closest("a")) setOpen(false); }}>
-          {items.map((i) => (
+          {items.map((i) => isAction(i) ? (
+            <button key={i.key} type="button" role="menuitem" className="menu-item" onClick={() => run(i)}>
+              <span className="menu-item-label">{i.label}</span>
+              <span className="menu-item-hint">{i.hint}</span>
+            </button>
+          ) : (
             <NavLink key={i.to} to={i.to} role="menuitem" className="menu-item">
               <span className="menu-item-label">{i.label}{i.badge}</span>
               <span className="menu-item-hint">{i.hint}</span>
@@ -147,7 +174,7 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
     const onKey = (e: globalThis.KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
-      if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey) {
+      if (isSearchKey(e, !!typing)) {
         e.preventDefault();
         input.current?.focus();
       }
@@ -240,7 +267,7 @@ export function CommandPalette({ open, setOpen, search, byId }: {
   useEffect(() => {
     const show = () => { opener.current = document.activeElement; setQ(""); setSel(0); setOpen(true); };
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      if (isPaletteKey(e)) {
         e.preventDefault();
         if (isOpen.current) setOpen(false);
         else show();
@@ -276,13 +303,22 @@ export function CommandPalette({ open, setOpen, search, byId }: {
   };
   // Worked out again each time it opens: the objects viewed since then come first.
   const rows = useMemo(() => rowsFor(typed), [typed, search, byId, indexReady, open]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The choice stays on a row when the rows get fewer (more typed, the index ready).
+  const cur = clampIndex(sel, rows.length);
+  const dialog = useRef<HTMLDivElement>(null);
+  // The chosen row stays in view while the arrows move past the rows shown.
+  useEffect(() => {
+    if (!open) return;
+    dialog.current?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [open, cur, rows]);
   if (!open) return null;
   const pending = typed !== q.trim().toLowerCase();
   const go = (r: PaletteRow) => { setOpen(false); if (r.run) r.run(); else if (r.to) navigate(r.to); };
   const optionId = (i: number) => `${listId}-${i}`;
   return (
     <div className="palette-backdrop" onMouseDown={() => setOpen(false)}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Go to" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="palette" role="dialog" aria-modal="true" aria-label="Go to" ref={dialog} onMouseDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { if (e.key === "Tab" && dialog.current) trapTab(e, dialog.current); }}>
         <input
           autoFocus
           type="text"
@@ -293,24 +329,27 @@ export function CommandPalette({ open, setOpen, search, byId }: {
           aria-autocomplete="list"
           aria-expanded={rows.length > 0}
           aria-controls={rows.length ? listId : undefined}
-          aria-activedescendant={rows[sel] ? optionId(sel) : undefined}
+          aria-activedescendant={rows[cur] ? optionId(cur) : undefined}
           onChange={(e) => { setQ(e.target.value); setSel(0); }}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               if (pending) { flush(); setSel(0); return; }
-              setSel((s) => (e.key === "ArrowDown" ? Math.min(s + 1, rows.length - 1) : Math.max(s - 1, 0)));
+              setSel((s) => {
+                const at = clampIndex(s, rows.length);
+                return e.key === "ArrowDown" ? Math.min(at + 1, rows.length - 1) : Math.max(at - 1, 0);
+              });
             } else if (e.key === "Enter") {
               // Typed faster than the pause: go where the text typed now leads.
               const now = pending ? rowsFor(q.trim().toLowerCase()) : rows;
-              if (now[pending ? 0 : sel]) go(now[pending ? 0 : sel]);
+              if (now[pending ? 0 : cur]) go(now[pending ? 0 : cur]);
             }
           }}
         />
         {rows.length ? (
           <ul className="palette-list" role="listbox" id={listId} aria-label="Pages and objects">
             {rows.map((r, i) => (
-              <li key={r.key} id={optionId(i)} role="option" aria-selected={i === sel} className={i === sel ? "selected" : undefined}
+              <li key={r.key} id={optionId(i)} role="option" aria-selected={i === cur} className={i === cur ? "selected" : undefined}
                 onMouseEnter={() => setSel(i)} onMouseDown={(e) => { e.preventDefault(); go(r); }}>
                 <span className="type-tag">{r.kind}</span> {r.label}
               </li>
@@ -323,4 +362,20 @@ export function CommandPalette({ open, setOpen, search, byId }: {
       </div>
     </div>
   );
+}
+
+/** An index kept within a list of ``n`` items (0 for an empty one). */
+export const clampIndex = (i: number, n: number) => Math.max(0, Math.min(i, n - 1));
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Tab and Shift+Tab go round the elements of a dialog instead of leaving it. */
+export function trapTab(e: { shiftKey: boolean; preventDefault: () => void }, box: HTMLElement) {
+  const els = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.hidden);
+  if (!els.length) return;
+  const first = els[0];
+  const last = els[els.length - 1];
+  const at = document.activeElement;
+  if (e.shiftKey && (at === first || !box.contains(at))) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && (at === last || !box.contains(at))) { e.preventDefault(); first.focus(); }
 }

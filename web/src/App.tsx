@@ -48,7 +48,7 @@ function Body() {
     return (
       <div className="stack">
         <h1>No catalog loaded</h1>
-        <p className="error">{state.message}</p>
+        <p className="error" role="alert">{state.message}</p>
         {IN_SPLUNK ? (
           <p>
             <Link to="/build">Build the catalog of this Splunk</Link> (needs the <code>delvecat_publisher</code>{" "}
@@ -56,7 +56,7 @@ function Body() {
           </p>
         ) : (
           <p>
-            Use <strong>Open bundle</strong> to load a <code>catalog.json</code> produced by{" "}
+            Use <strong>Load catalog</strong> to open a <code>catalog.json</code> produced by{" "}
             <code>delvecat-ingest</code>. The file is read in your browser and is not uploaded.
           </p>
         )}

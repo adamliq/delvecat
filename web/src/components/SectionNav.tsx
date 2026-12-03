@@ -37,7 +37,14 @@ export function SectionNav({ deps }: { deps: string }) {
       <span className="muted small">On this page:</span>
       {items.map((i) => (
         <button key={i.id} type="button" className="link-btn small"
-          onClick={() => document.getElementById(i.id)?.scrollIntoView({ behavior: scrollBehavior(), block: "start" })}>
+          onClick={() => {
+            const h = document.getElementById(i.id);
+            if (!h) return;
+            h.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+            // Keyboard and screen reader users carry on from the section, not from this nav.
+            if (!h.hasAttribute("tabindex")) h.setAttribute("tabindex", "-1");
+            h.focus({ preventScroll: true });
+          }}>
           {i.title}
         </button>
       ))}

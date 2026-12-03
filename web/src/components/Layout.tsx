@@ -9,6 +9,8 @@ import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { bundleOverride } from "../lib/catalog";
 import { delvecatIdentity } from "../lib/delvecatIdentity";
 import { applyTheme, chooseTheme, savedTheme, type ThemeChoice } from "../lib/theme";
+import { isMac, paletteKeyLabel } from "../lib/keys";
+import { titleFor, useNow, whenHeading } from "../lib/pageHeading";
 
 export function Layout({ children }: { children: ReactNode }) {
   const header = useRef<HTMLElement>(null);
@@ -30,7 +32,7 @@ export function Layout({ children }: { children: ReactNode }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const { state, openFiles, full, scope, setScope } = useCatalogState();
+  const { state, openFiles, full, scope, setScope, switching, openError, dismissOpenError } = useCatalogState();
   const navigate = useNavigate();
   const location = useLocation();
   const ready = state.status === "ready" ? state : null;
@@ -76,43 +78,74 @@ export function Layout({ children }: { children: ReactNode }) {
   useScrollRegions(main);
 
   // The tab title follows the page's heading: browser tabs, history and bookmarks name the
-  // page, and screen readers announce it.
+  // page, and screen readers announce it. Looked up when the page or the catalog changes
+  // (once the heading is there), then only the heading itself is watched for its text.
   useEffect(() => {
     const el = main.current;
     if (!el) return;
-    const sync = () => {
-      const h1 = el.querySelector("h1")?.textContent?.trim();
-      const title = h1 ? `${h1} · Licoryx Delvecat` : "Licoryx Delvecat";
+    const sync = (h1: Element | null) => {
+      const title = titleFor(h1?.textContent);
       if (document.title !== title) document.title = title;
     };
-    sync();
-    const watch = new MutationObserver(sync);
-    watch.observe(el, { childList: true, subtree: true, characterData: true });
-    return () => watch.disconnect();
-  }, []);
+    let stopWait = () => {};
+    let h1Watch: MutationObserver | null = null;
+    const follow = () => {
+      h1Watch?.disconnect();
+      h1Watch = null;
+      sync(el.querySelector("h1"));
+      stopWait = whenHeading(el, (h1) => {
+        sync(h1);
+        if (typeof MutationObserver === "undefined") return;
+        h1Watch = new MutationObserver(() => {
+          // The heading replaced by another (its parent's children changed): follow that one.
+          if (!h1.isConnected || el.querySelector("h1") !== h1) follow();
+          else sync(h1);
+        });
+        h1Watch.observe(h1, { childList: true, subtree: true, characterData: true });
+        if (h1.parentElement) h1Watch.observe(h1.parentElement, { childList: true });
+      });
+    };
+    follow();
+    // Once more after the frame is drawn: a page that sets its heading in an effect.
+    const frame = requestAnimationFrame(() => sync(el.querySelector("h1")));
+    return () => { stopWait(); h1Watch?.disconnect(); cancelAnimationFrame(frame); };
+  }, [location.pathname, location.search, state]);
   // On going to another page (not on a filter change, which keeps the query's path), focus
   // its heading, so keyboard and screen reader users start there instead of at the top.
+  // Only while focus is nowhere in particular (the page) or still on what was used to go
+  // there: never taken from the search box or anything else chosen while the page loads.
   const firstPath = useRef(true);
   useEffect(() => {
     if (firstPath.current) { firstPath.current = false; return; }
-    let tries = 0;
-    const go = () => {
-      const h1 = main.current?.querySelector<HTMLElement>("h1");
-      if (!h1) { if (++tries < 40) setTimeout(go, 50); return; }
-      // Something on the new page already took focus (a search box with autofocus): keep it.
-      if (document.activeElement && document.activeElement !== document.body && main.current?.contains(document.activeElement)) return;
+    const el = main.current;
+    if (!el) return;
+    const from = document.activeElement;
+    const typingIn = (a: Element | null) => !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || (a as HTMLElement).isContentEditable);
+    return whenHeading(el, (h1) => {
+      const a = document.activeElement;
+      const free = !a || a === document.body || a === el || (a === from && !typingIn(a));
+      if (!free) return;
       if (!h1.hasAttribute("tabindex")) h1.setAttribute("tabindex", "-1");
       h1.focus({ preventScroll: true });
-    };
-    go();
+    });
   }, [location.pathname]);
+  // "Built 3 min ago" stays true while the page stays open.
+  const now = useNow(60_000);
+  const mac = useMemo(() => isMac(), []);
 
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
+  // While files are read, Load catalog waits (no second pick on top); the home page shows
+  // only once the catalog opened, not after a failure or a newer load.
+  const [opening, setOpening] = useState(false);
   const onPick = (e: ChangeEvent<HTMLInputElement>) => {
     const files = [...(e.target.files ?? [])];
     e.target.value = "";
-    if (files.length) void openFiles(files).then(() => navigate("/"));
+    if (!files.length) return;
+    setOpening(true);
+    void openFiles(files)
+      .then((ok) => { if (ok) navigate("/"); })
+      .finally(() => setOpening(false));
   };
 
   // The Build button is for those who may build (delvecat_publisher, admins).
@@ -169,16 +202,17 @@ export function Layout({ children }: { children: ReactNode }) {
           <NavLink to={HELP.to} className="nav-link">{HELP.label}</NavLink>
         </nav>
         <SearchBox search={ready?.search} />
-        <button type="button" className="btn btn-small palette-button" title="Go to a page or object by name (Ctrl+K)" aria-label="Go to a page or object (Ctrl+K)" onClick={() => window.dispatchEvent(new Event("delvecat:palette"))}>
-          Go to… <kbd>Ctrl K</kbd>
+        <button type="button" className="btn btn-small palette-button" title={`Go to a page or object by name (${paletteKeyLabel(mac)})`} aria-label={`Go to a page or object (${paletteKeyLabel(mac)})`} onClick={() => window.dispatchEvent(new Event("delvecat:palette"))}>
+          Go to… <kbd>{mac ? "⌘ K" : "Ctrl K"}</kbd>
         </button>
         {allInstances.length > 1 && (
           <label className="stack-pick">
             <span className="visually-hidden">Stack</span>
-            <select value={scope} aria-label="Show one stack" title={`${allInstances.length} stacks in this catalog`} onChange={(e) => setScope(e.target.value)}>
+            <select value={switching || scope} aria-label="Show one stack" title={`${allInstances.length} stacks in this catalog`} onChange={(e) => setScope(e.target.value)}>
               <option value="">All stacks</option>
               {allInstances.map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
             </select>
+            <span className="muted small" role="status">{switching ? "Switching stack…" : ""}</span>
           </label>
         )}
         {(() => {
@@ -193,14 +227,14 @@ export function Layout({ children }: { children: ReactNode }) {
         })()}
         {bundle && (
           <Link to="/changes" className={`freshness${newBuild ? " is-new" : ""}`} title={`Built ${new Date(bundle.generatedAt).toLocaleString()}${newBuild ? ": new since you last looked at Changes" : ""}`}>
-            {newBuild && <span className="dot" aria-hidden />}Built {ago(bundle.generatedAt)}
+            {newBuild && <span className="dot" aria-hidden />}Built {ago(bundle.generatedAt, now)}
           </Link>
         )}
         {bundle && (() => {
           const old = oldestMeasured(bundle);
           return old && (
             <span className={`freshness${old.days > STALE_DAYS ? " is-stale" : ""}`} title={`${old.stack} was measured on ${new Date(old.at).toLocaleString()}, ${old.days} days before this build: its figures are that old.`}>
-              {old.days > STALE_DAYS && <span aria-hidden>⚠ </span>}measured {ago(old.at)}
+              {old.days > STALE_DAYS && <span aria-hidden>⚠ </span>}measured {ago(old.at, now)}
             </span>
           );
         })()}
@@ -222,16 +256,25 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         ) : (
           <div className="open-buttons">
-            <LoadMenu onFile={() => fileInput.current?.click()} onFolder={() => folderInput.current?.click()} />
+            <LoadMenu busy={opening} onFile={() => fileInput.current?.click()} onFolder={() => folderInput.current?.click()} />
           </div>
         )}
         <input ref={fileInput} type="file" accept="application/json,.json" multiple hidden onChange={onPick} />
         <input ref={folderInput} type="file" hidden onChange={onPick} />
       </header>
       <CommandPalette open={paletteOpen} setOpen={setPaletteOpen} search={ready?.search} byId={ready?.catalog.byId} />
-      <main className="content" id="main" ref={main} tabIndex={-1} inert={sheet || paletteOpen}><BundleBanner />{children}</main>
+      <main className="content" id="main" ref={main} tabIndex={-1} inert={sheet || paletteOpen}>
+        <BundleBanner />
+        {openError && (
+          <div className="banner banner-error" role="alert">
+            <strong>Could not open that catalog.</strong> {openError} The catalog shown before is still open.{" "}
+            <button type="button" className="link-btn" onClick={dismissOpenError}>Dismiss</button>
+          </div>
+        )}
+        {children}
+      </main>
       <footer className="footer" inert={sheet || paletteOpen}>
-        <label className="theme-pick" title="Also in Go to (Ctrl+K): type theme">
+        <label className="theme-pick" title={`Also in Go to (${paletteKeyLabel(mac)}): type theme`}>
           Theme{" "}
           <select value={theme} aria-label="Theme" onChange={(e) => { const t = e.target.value as ThemeChoice; setTheme(t); chooseTheme(t); }}>
             <option value="auto">{IN_SPLUNK ? "Automatic (as Splunk)" : "Automatic (as the system)"}</option>
@@ -254,35 +297,14 @@ export function Layout({ children }: { children: ReactNode }) {
   );
 }
 
-/** Outside Splunk: open a catalog from this computer (read in the browser, never uploaded). */
-function LoadMenu({ onFile, onFolder }: { onFile: () => void; onFolder: () => void }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [open]);
-  const pick = (fn: () => void) => { setOpen(false); fn(); };
-  // Escape closes it and returns to the button, as the bar's menus do (not to the page).
+/** Outside Splunk: open a catalog from this computer (read in the browser, never uploaded).
+ * A menu like the bar's (arrows, Home, End, Escape); while a catalog is being opened it waits. */
+function LoadMenu({ onFile, onFolder, busy }: { onFile: () => void; onFolder: () => void; busy: boolean }) {
   return (
-    <div className="menu" ref={ref} onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); button.current?.focus(); } }}>
-      <button ref={button} type="button" className="btn" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)}>Load catalog ▾</button>
-      {open && (
-        <div className="menu-panel menu-right" role="menu">
-          <button type="button" role="menuitem" className="menu-item" onClick={() => pick(onFile)}>
-            <span className="menu-item-label">Open file</span>
-            <span className="menu-item-hint">A catalog.json bundle from your computer. Read in the browser, never uploaded.</span>
-          </button>
-          <button type="button" role="menuitem" className="menu-item" onClick={() => pick(onFolder)}>
-            <span className="menu-item-label">Open folder</span>
-            <span className="menu-item-hint">A sharded bundle folder (catalog.json, entities/, edges.json).</span>
-          </button>
-        </div>
-      )}
-    </div>
+    <Menu label={busy ? "Opening…" : "Load catalog"} busy={busy} buttonClassName="btn" align="right" items={[
+      { key: "file", label: "Open file", hint: "A catalog.json bundle from your computer. Read in the browser, never uploaded.", onSelect: onFile },
+      { key: "folder", label: "Open folder", hint: "A sharded bundle folder (catalog.json, entities/, edges.json).", onSelect: onFolder },
+    ]} />
   );
 }
 
@@ -298,56 +320,106 @@ function BundleBanner() {
 /** Tables and other boxes that scroll sideways (on a phone, most wide tables) can be reached
  * and scrolled from the keyboard: each one that overflows gets a tab stop and a name, and
  * loses them again when it no longer overflows. Watched in one place rather than in each of
- * the thirty-odd tables. */
+ * the thirty-odd tables: the boxes are collected again a moment after the page changes, and
+ * each is measured only when it or its content changes size (a ResizeObserver), not on
+ * every scroll. */
 function useScrollRegions(root: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const el = root.current;
     if (!el || typeof MutationObserver === "undefined") return;
-    let frame = 0;
-    const check = () => {
-      frame = 0;
-      const names = new Map<string, number>();
-      for (const box of el.querySelectorAll<HTMLElement>("[data-scroll-stop]")) names.set(box.getAttribute("aria-label") ?? "", 1);
-      for (const box of el.querySelectorAll<HTMLElement>(".table-wrap, .access-scroll")) {
-        const scrolls = box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1;
-        const ours = box.dataset.scrollStop === "1";
-        if (scrolls && !box.hasAttribute("tabindex")) {
-          box.tabIndex = 0;
-          box.setAttribute("role", "region");
-          // Named by its caption, else the heading of its section; each name once on the page.
-          const caption = box.querySelector("caption")?.textContent?.trim();
-          const heading = box.closest("section, [role=tabpanel], .card")?.querySelector("h2, h3, h4")?.textContent?.trim();
-          let name = caption || (heading ? `${heading}: table` : "Table");
-          const n = names.get(name);
-          names.set(name, (n ?? 0) + 1);
-          if (n) name = `${name} ${n + 1}`;
-          box.setAttribute("aria-label", name);
-          box.dataset.scrollStop = "1";
-        } else if (!scrolls && ours) {
-          box.removeAttribute("tabindex");
-          box.removeAttribute("role");
-          box.removeAttribute("aria-label");
-          delete box.dataset.scrollStop;
-        }
-      }
-      // A row of tabs that scrolls (on phones): the chosen tab in view when it changes, and a
-      // fade at the right edge while more tabs are off to the side.
-      for (const row of el.querySelectorAll<HTMLElement>(".tabs")) {
-        const active = row.querySelector<HTMLElement>('[aria-selected="true"]');
-        if (active && row.dataset.shown !== active.id + active.textContent) {
-          row.dataset.shown = active.id + active.textContent;
-          const left = active.offsetLeft - row.offsetLeft;
-          if (left < row.scrollLeft || left + active.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = Math.max(0, left - 24);
-        }
-        row.classList.toggle("more-right", row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
+    const boxes = new Map<HTMLElement, Element | null>(); // box → the content observed in it
+    const rows = new Set<HTMLElement>();
+    const owner = new Map<Element, HTMLElement>(); // observed element → its box or row
+
+    const checkBox = (box: HTMLElement) => {
+      const scrolls = box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1;
+      const ours = box.dataset.scrollStop === "1";
+      if (scrolls && !box.hasAttribute("tabindex")) {
+        const names = new Set([...el.querySelectorAll<HTMLElement>("[data-scroll-stop]")].map((b) => b.getAttribute("aria-label") ?? ""));
+        box.tabIndex = 0;
+        box.setAttribute("role", "region");
+        // Named by its caption, else the heading of its section; each name once on the page.
+        const caption = box.querySelector("caption")?.textContent?.trim();
+        const heading = box.closest("section, [role=tabpanel], .card")?.querySelector("h2, h3, h4")?.textContent?.trim();
+        const base = caption || (heading ? `${heading}: table` : "Table");
+        let name = base;
+        for (let k = 2; names.has(name); k++) name = `${base} ${k}`;
+        box.setAttribute("aria-label", name);
+        box.dataset.scrollStop = "1";
+      } else if (!scrolls && ours) {
+        box.removeAttribute("tabindex");
+        box.removeAttribute("role");
+        box.removeAttribute("aria-label");
+        delete box.dataset.scrollStop;
       }
     };
-    const soon = () => { if (!frame) frame = requestAnimationFrame(check); };
+    // A row of tabs that scrolls (on phones): a fade at the right edge while more tabs are
+    // off to the side, and the chosen tab in view when it changes.
+    const fade = (row: HTMLElement) => row.classList.toggle("more-right", row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
+    const onRowScroll = (e: Event) => fade(e.currentTarget as HTMLElement);
+    const showActive = (row: HTMLElement) => {
+      const active = row.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!active || row.dataset.shown === active.id + active.textContent) return;
+      row.dataset.shown = active.id + active.textContent;
+      const left = active.offsetLeft - row.offsetLeft;
+      if (left < row.scrollLeft || left + active.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = Math.max(0, left - 24);
+      fade(row);
+    };
+
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver((entries) => {
+      const seen = new Set<HTMLElement>();
+      for (const entry of entries) {
+        const it = owner.get(entry.target);
+        if (!it || seen.has(it)) continue;
+        seen.add(it);
+        if (rows.has(it)) fade(it);
+        else checkBox(it);
+      }
+    });
+    const watch = (target: Element, it: HTMLElement) => { owner.set(target, it); ro?.observe(target); };
+    const unwatch = (target: Element | null) => { if (target) { owner.delete(target); ro?.unobserve(target); } };
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const collect = () => {
+      timer = undefined;
+      const nowBoxes = new Set(el.querySelectorAll<HTMLElement>(".table-wrap, .access-scroll"));
+      for (const [box, inner] of boxes) {
+        if (!nowBoxes.has(box)) { unwatch(box); unwatch(inner); boxes.delete(box); }
+      }
+      for (const box of nowBoxes) {
+        const inner = box.firstElementChild;
+        if (!boxes.has(box)) watch(box, box);
+        if (boxes.get(box) !== inner) {
+          unwatch(boxes.get(box) ?? null);
+          if (inner) watch(inner, box); // the content growing inside a box of the same size
+          boxes.set(box, inner);
+        }
+        if (!ro) checkBox(box);
+      }
+      const nowRows = new Set(el.querySelectorAll<HTMLElement>(".tabs"));
+      for (const row of rows) {
+        if (!nowRows.has(row)) { unwatch(row); row.removeEventListener("scroll", onRowScroll); rows.delete(row); }
+      }
+      for (const row of nowRows) {
+        if (!rows.has(row)) {
+          rows.add(row);
+          watch(row, row);
+          row.addEventListener("scroll", onRowScroll, { passive: true });
+        }
+        showActive(row);
+        if (!ro) fade(row);
+      }
+    };
+    // After the page has changed (rendering adds many nodes at once): one collection.
+    const soon = () => { if (timer === undefined) timer = setTimeout(collect, 80); };
     const mo = new MutationObserver(soon);
     mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
-    window.addEventListener("resize", soon);
-    el.addEventListener("scroll", soon, true);
-    soon();
-    return () => { mo.disconnect(); window.removeEventListener("resize", soon); el.removeEventListener("scroll", soon, true); if (frame) cancelAnimationFrame(frame); };
+    collect();
+    return () => {
+      mo.disconnect();
+      ro?.disconnect();
+      clearTimeout(timer);
+      for (const row of rows) row.removeEventListener("scroll", onRowScroll);
+    };
   }, [root]);
 }

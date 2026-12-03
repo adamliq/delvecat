@@ -1,27 +1,13 @@
-import { useState } from "react";
 import type { AnnotationSource, Entity } from "../generated/catalog";
 import { annotationSnippet, editLinks } from "../lib/annotate";
 import { safeHref } from "../lib/safeHref";
+import { useCopy } from "./CopyButton";
 
 export function AnnotationsTab({ entity, source }: { entity: Entity; source?: AnnotationSource }) {
-  const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
+  // No clipboard (Splunk Web over plain HTTP, or not allowed): copy it from a prompt.
+  const { state: copied, copy, status } = useCopy(2000);
   const snippet = annotationSnippet(entity);
   const links = source ? editLinks(entity, source) : undefined;
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(snippet);
-      setCopied("copied");
-      setTimeout(() => setCopied(null), 2000);
-    } catch {
-      // No clipboard (Splunk Web over plain HTTP, or not allowed): copy it from a prompt.
-      try {
-        window.prompt("Copy this entry", snippet);
-        setCopied(null);
-      } catch {
-        setCopied("failed");
-      }
-    }
-  };
 
   return (
     <div className="stack">
@@ -74,8 +60,11 @@ export function AnnotationsTab({ entity, source }: { entity: Entity; source?: An
         <div className="snippet-head">
           <span className="muted small">YAML entry</span>
           <span>
-            <span className="error small" role="status">{copied === "failed" ? "Could not copy: select the entry below and copy it. " : ""}</span>
-            <button type="button" className="btn btn-small" onClick={() => void copy()}>{copied === "copied" ? "Copied" : "Copy"}</button>
+            <span className="error small" role="status">
+              {copied === "failed" ? "Could not copy: select the entry below and copy it. " : ""}
+              <span className="visually-hidden">{status}</span>
+            </span>
+            <button type="button" className="btn btn-small" onClick={() => void copy(snippet, "Copy this entry")}>{copied === "copied" ? "Copied" : "Copy"}</button>
           </span>
         </div>
         <pre className="code">{snippet}</pre>
