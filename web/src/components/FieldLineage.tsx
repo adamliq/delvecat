@@ -172,7 +172,7 @@ export function FieldPanel({ catalog, entity }: { catalog: Catalog; entity: Enti
 
       {impact.length > 0 && (
         <section>
-          <h2>If this field changes or disappears <span className="muted">({impact.length})</span></h2>
+          <h2>If this field changes or disappears <span className="muted">({impact.length.toLocaleString()})</span></h2>
           <p className="muted small">
             Objects that read it, fields derived from it and what reads them, and everything downstream of those.
           </p>
