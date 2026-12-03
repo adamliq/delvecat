@@ -96,11 +96,12 @@ export function riskLater(catalog: Catalog): Promise<Map<string, Risk>> {
 }
 
 /** The risk map once it is ready (undefined until then); re-renders when it is. */
-export function useRiskMap(catalog: Catalog): Map<string, Risk> | undefined {
-  const [map, setMap] = useState(() => cache.get(catalog));
+export function useRiskMap(catalog: Catalog | null): Map<string, Risk> | undefined {
+  const [map, setMap] = useState(() => (catalog ? cache.get(catalog) : undefined));
   useEffect(() => {
     let live = true;
-    setMap(cache.get(catalog));
+    setMap(catalog ? cache.get(catalog) : undefined);
+    if (!catalog) return;
     void riskLater(catalog).then((m) => live && setMap(m));
     return () => {
       live = false;

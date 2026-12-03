@@ -113,3 +113,12 @@ export const typeGroup = (type: string): string => GROUP_OF.get(type) ?? "Other"
 
 /** Objects named by their SPL (ad-hoc searches): their titles are shown as code. */
 export const splTitleClass = (e: { type: string }): string | undefined => (e.type === "adhocSearch" ? "spl-title" : undefined);
+
+/** "1 index", "2 indexes", "1,204 rows". */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n.toLocaleString()} ${n === 1 ? one : many}`;
+}
+
+/** A property of an object, typed by the caller. */
+export const prop = <T,>(e: { properties?: unknown }, k: string): T | undefined =>
+  (e.properties as Record<string, unknown> | undefined)?.[k] as T | undefined;

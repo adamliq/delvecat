@@ -80,7 +80,9 @@ export function menuOf(pathname: string): string | undefined {
 
 /** "2 h ago", "3 days ago": how long ago a time was. */
 export function ago(iso: string, now = Date.now()): string {
-  const s = Math.max(0, (now - new Date(iso).getTime()) / 1000);
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return "at an unknown time";
+  const s = Math.max(0, (now - t) / 1000);
   if (s < 90) return "just now";
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400 * 1.5) return `${Math.round(s / 3600)} h ago`;

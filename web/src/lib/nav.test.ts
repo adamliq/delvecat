@@ -41,3 +41,10 @@ describe("menu bar", () => {
     expect(s.edges).toHaveLength(1);
   });
 });
+
+describe("ago with a missing time", () => {
+  it("says the time is unknown rather than NaN", () => {
+    expect(ago("")).toBe("at an unknown time");
+    expect(ago("not a date")).toBe("at an unknown time");
+  });
+});

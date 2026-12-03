@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { downloadCsvRows } from "../lib/health";
 import { usePrinting } from "../lib/printing";
 
@@ -20,11 +20,8 @@ type Dir = "ascending" | "descending";
 // which made sorting a column of 160,000 rows take over a second.
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
+/** Compares two non-empty values (sortRows keeps empty ones last). */
 function compare(a: unknown, b: unknown): number {
-  const empty = (v: unknown) => v === null || v === undefined || v === "";
-  if (empty(a) && empty(b)) return 0;
-  if (empty(a)) return 1; // empty values last, whichever the direction
-  if (empty(b)) return -1;
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (typeof a === "boolean" && typeof b === "boolean") return Number(a) - Number(b);
   return collator.compare(String(a), String(b));
@@ -59,6 +56,7 @@ export function DataTable<T>({
   initialSort,
   className = "mini-table",
   empty,
+  label,
 }: {
   rows: T[];
   columns: Column<T>[];
@@ -72,18 +70,32 @@ export function DataTable<T>({
   initialSort?: { column: number; dir?: Dir };
   className?: string;
   empty?: ReactNode;
+  /** Accessible name of the table (a visually hidden caption). */
+  label?: string;
 }) {
   // Large tables show a page at a time: rendering thousands of rows can exhaust the browser.
   const [paged, setShown] = useState(limit);
+  // A new list (another filter) starts again at one page.
+  const firstRows = useRef(rows);
+  useEffect(() => {
+    if (firstRows.current !== rows) setShown(limit);
+    firstRows.current = rows;
+  }, [rows, limit]);
   // Printing shows every row (up to a cap), then the page goes back to its page size.
   const printing = usePrinting();
   const shown = printing ? Math.max(paged, Math.min(rows.length, printMax)) : paged;
   const [sort, setSort] = useState<{ column: number; dir: Dir } | null>(
     initialSort ? { column: initialSort.column, dir: initialSort.dir ?? "ascending" } : null,
   );
+  // Callers often build `columns` inline, so the sort is keyed on the rows, the sort and the
+  // sorted column's label, not on the columns array: otherwise every parent render re-sorted.
+  const columnsRef = useRef(columns);
+  columnsRef.current = columns;
+  const sortLabel = sort ? columns[sort.column]?.label : undefined;
   const sorted = useMemo(
-    () => (sort ? sortRows(rows, columns[sort.column], sort.dir) : rows),
-    [rows, columns, sort],
+    () => (sort ? sortRows(rows, columnsRef.current[sort.column], sort.dir) : rows),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, sort, sortLabel],
   );
   const toggle = (i: number) =>
     setSort((s) => (s?.column === i ? { column: i, dir: s.dir === "ascending" ? "descending" : "ascending" } : { column: i, dir: "ascending" }));
@@ -106,6 +118,7 @@ export function DataTable<T>({
       )}
       <div className="table-wrap">
         <table className={className}>
+          {label && <caption className="visually-hidden">{label}</caption>}
           {/* Cells are keyed by position: labels can repeat (SELECT a.name AS name, b.name AS name). */}
           <thead>
             <tr>

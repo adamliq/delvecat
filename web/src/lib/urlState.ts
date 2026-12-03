@@ -46,8 +46,10 @@ export function useHistoryParams(): [URLSearchParams, (next: Next, options?: Nav
   const set = useCallback((next: Next, options?: NavigateOptions) => {
     const prev = current.current;
     const value = typeof next === "function" ? next(new URLSearchParams(prev)) : next;
+    // Nothing changed: no navigation (a new history key would reset the page's error
+    // boundary and close open menus), also for replace.
+    if (!changedKeys(prev, value).length && !options?.state) return;
     const mode = options?.replace ? "replace" : historyMode(prev, value, pagePath());
-    if (mode === "none" && !options?.state) return;
     current.current = value; // two changes in one event build on each other
     setParams(value, { ...options, replace: mode !== "push" });
   }, [setParams]);

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { bundleOverride, Catalog, contentKey, defaultBundleUrl, fetchBundle, openLocalFiles, withContentKey } from "./catalog";
 import { latest } from "./latest";
-import { riskLater, riskMap, type Risk } from "./risk";
+import { riskLater, riskMap, useRiskMap, type Risk } from "./risk";
 import { cutFrom, historyOn } from "./stacks";
 import { IN_SPLUNK, fetchSplunkCatalog } from "./splunkSource";
 import { lookupColumns } from "./lookups";
@@ -196,6 +196,11 @@ export function usePropertyDefs() {
 
 /** What puts an object at risk, or undefined (also when no catalog is loaded). */
 export function useRisk(id: string): Risk | undefined {
+  // Worked out in the background (riskLater), not in the first render of a deep link.
+  return useRiskMap(useCatalogOrNull())?.get(id);
+}
+
+function useCatalogOrNull(): Catalog | null {
   const ctx = useContext(CatalogCtx);
-  return ctx?.state.status === "ready" ? riskMap(ctx.state.catalog).get(id) : undefined;
+  return ctx?.state.status === "ready" ? ctx.state.catalog : null;
 }

@@ -4,8 +4,10 @@
   --text: #1a1d23;
   --muted: #5d6573;
   --border: #dde1e8;
+  /* Borders of inputs and selects: 3:1 against the page (WCAG 1.4.11). */
+  --control-border: #848d9c;
   --accent: #2563eb;
-  --accent-soft: #e8efff;
+  --accent-soft: #eef3ff;
   --code-bg: #f1f3f6;
   --danger: #b42318;
   --warn: #9a6700;
@@ -31,6 +33,7 @@
     --text: #e6e8ec;
     --muted: #9aa3b2;
     --border: #2a2f38;
+    --control-border: #6b7483;
     --accent: #7aa2ff;
     --accent-soft: #1d2a48;
     --code-bg: #1d2129;
@@ -54,6 +57,7 @@
     --text: #e6e8ec;
     --muted: #9aa3b2;
     --border: #2a2f38;
+    --control-border: #6b7483;
     --accent: #7aa2ff;
     --accent-soft: #1d2a48;
     --code-bg: #1d2129;
@@ -98,7 +102,7 @@ h2 { font-size: 1.1rem; margin: 0 0 0.6rem; }
 }
 .search-box { flex: 1 1 260px; }
 .search-box input, select {
-  width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px;
+  width: 100%; padding: 7px 10px; border: 1px solid var(--control-border); border-radius: 6px;
   background: var(--bg); color: var(--text); font: inherit;
 }
 .btn {
@@ -509,7 +513,7 @@ span.seg { display: flex; align-items: center; padding-left: 8px; border-radius:
 /* The same, when dark is chosen on the page (not only by the system). */
 :root[data-theme="dark"] { --viz-slot-1: #3987e5; --viz-slot-2: #d95926; --viz-slot-3: #199e70; --viz-neutral: #6b7380; }
 
-.schema-filters input[type="search"] { padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; min-width: min(100%, 260px); }
+.schema-filters input[type="search"] { padding: 7px 10px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; min-width: min(100%, 260px); }
 .schema-filters input[type="range"] { width: 110px; }
 .hit { margin-right: 4px; background: var(--accent-soft); border-radius: 3px; padding: 0 3px; }
 /* The network scales with the window between a readable minimum (narrow windows
@@ -723,7 +727,7 @@ button.tile { font: inherit; color: inherit; text-align: left; cursor: pointer; 
 .stack-tight { display: grid; gap: 2px; }
 .fb-check { white-space: nowrap; font-size: 0.9rem; }
 .check-bars-more { justify-self: start; margin: 4px 6px; }
-.ack-form select, .ack-form input[type="text"] { width: auto; margin: 0; padding: 3px 6px; font: inherit; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); }
+.ack-form select, .ack-form input[type="text"] { width: auto; margin: 0; padding: 3px 6px; font: inherit; border: 1px solid var(--control-border); border-radius: 4px; background: var(--surface); color: var(--text); }
 .ack-form input[type="text"] { min-width: 200px; }
 .health-trend { margin-top: 8px; }
 
@@ -1404,7 +1408,7 @@ a mark { color: var(--text); }
 .fb-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
 .fb-field { display: flex; flex-direction: column; gap: 3px; min-width: 150px; flex: 0 1 200px; }
 .fb-label { font-size: 0.78rem; font-weight: 600; color: var(--muted); }
-.fb-field select, .fb-field input { font: inherit; font-size: 0.9rem; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+.fb-field select, .fb-field input { font: inherit; font-size: 0.9rem; color: var(--text); background: var(--bg); border: 1px solid var(--control-border);
   border-radius: 6px; padding: 5px 8px; height: 34px; box-sizing: border-box; width: 100%; }
 .fb-field.on select, .fb-field.on input { border-color: var(--accent); background: var(--accent-soft); }
 .fb-search { flex: 1 1 240px; }
