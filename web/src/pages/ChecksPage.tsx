@@ -140,9 +140,9 @@ export function ChecksPage() {
   return (
     <div className="stack">
       <div>
-        <h1>Health checks</h1>
+        <h1>Test library</h1>
         <p className="lede">
-          Every check a build runs against Splunk: what it applies to, when it warns and when it is critical, the thresholds
+          Every check a build runs against Splunk, numbered (type a number in Contains to find that check): what it applies to, when it warns and when it is critical, the thresholds
           it uses, what data it needs, and how many objects it flags in this catalog. Findings from these checks are on the{" "}
           <Link to="/findings">Findings</Link> and <Link to="/health">Health</Link> pages.
         </p>
@@ -175,7 +175,7 @@ export function ChecksPage() {
         columns={columns}
         rowKey={(r) => r.id}
         limit={200}
-        csvName="delvecat-health-checks.csv"
+        csvName="delvecat-test-library.csv"
         empty={<p className="muted">No check matches these filters.</p>}
       />
     </div>

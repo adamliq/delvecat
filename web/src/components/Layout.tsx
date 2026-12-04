@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { CommandPalette, Menu, SearchBox, useNarrow } from "./NavParts";
-import { ADMIN, ago, changesSeen, HELP, markChangesSeen, menuOf, MENUS, oldestMeasured, STALE_DAYS } from "../lib/nav";
+import { ADMIN, ago, changesSeen, HELP_MENU, markChangesSeen, menuOf, MENUS, oldestMeasured, STALE_DAYS } from "../lib/nav";
 import { useCatalogState } from "../lib/CatalogContext";
 import { countFindings } from "../lib/findings";
 import { canBuild } from "../lib/splunkBuild";
@@ -199,7 +199,7 @@ export function Layout({ children }: { children: ReactNode }) {
               }))}
             />
           ))}
-          <NavLink to={HELP.to} className="nav-link">{HELP.label}</NavLink>
+          <Menu label={HELP_MENU.label} flat={narrow} active={section === HELP_MENU.id} items={HELP_MENU.items} />
         </nav>
         <SearchBox search={ready?.search} />
         <button type="button" className="btn btn-small palette-button" title={`Go to a page or object by name (${paletteKeyLabel(mac)})`} aria-label={`Go to a page or object (${paletteKeyLabel(mac)})`} onClick={() => window.dispatchEvent(new Event("delvecat:palette"))}>

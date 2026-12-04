@@ -1,5 +1,5 @@
 /**
- * What each health check looks at and when it fires, for the Health checks page. Written from
+ * What each health check looks at and when it fires, for the Test library page. Written from
  * the ingestion code that emits them (delvecat_ingest/health.py and the connectors): keep it
  * in step when a check changes. Threshold names are the keys of the build's health report.
  */

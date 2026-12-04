@@ -13,7 +13,9 @@ describe("menu bar", () => {
     expect(menuOf("/health")).toBe("quality");
     expect(menuOf("/build")).toBe("admin");
     expect(menuOf("/")).toBeUndefined();
-    expect(ALL_PAGES.map((p) => p.label)).toContain("Help");
+    expect(ALL_PAGES.map((p) => p.label)).toEqual(expect.arrayContaining(["Help", "Test library"]));
+    expect(menuOf("/test-library")).toBe("help");
+    expect(menuOf("/help")).toBe("help");
   });
 
   it("says how long ago a build was", () => {

@@ -37,7 +37,6 @@ export const MENUS: NavMenu[] = [
     items: [
       { to: "/findings", label: "Findings", hint: "Problems to fix, by severity" },
       { to: "/health", label: "Health", hint: "Data, searches, forwarders and tokens" },
-      { to: "/checks", label: "Health checks", hint: "Every check: when it warns, thresholds, what it needs" },
       { to: "/coverage", label: "Coverage", hint: "Detections against MITRE ATT&CK" },
       { to: "/governance", label: "Governance", hint: "Sensitive data and who can reach it" },
       { to: "/changes", label: "Changes", hint: "What changed since earlier builds" },
@@ -56,6 +55,9 @@ export const MENUS: NavMenu[] = [
 ];
 
 export const HELP: NavItem = { to: "/help", label: "Help", hint: "How to use Licoryx Delvecat" };
+export const TEST_LIBRARY: NavItem = { to: "/test-library", label: "Test library", hint: "Every numbered check a build runs against Splunk: when it warns, thresholds, what it needs" };
+/** The Help menu, at the end of the bar. */
+export const HELP_MENU: NavMenu = { id: "help", label: "Help", items: [HELP, TEST_LIBRARY], also: ["/checks"] };
 export const ADMIN: NavItem[] = [
   { to: "/build", label: "Build", hint: "Build, schedule, export and import the catalog" },
   { to: "/testing", label: "Testing", hint: "Connectivity to other stacks; what limited the build" },
@@ -65,12 +67,12 @@ export const ADMIN: NavItem[] = [
 export const ALL_PAGES: NavItem[] = [
   { to: "/", label: "Home", hint: "Overview of the catalog" },
   ...MENUS.flatMap((m) => m.items),
-  HELP,
+  ...HELP_MENU.items,
 ];
 
 /** The menu a path belongs to (for highlighting), or undefined. */
 export function menuOf(pathname: string): string | undefined {
-  for (const m of MENUS) {
+  for (const m of [...MENUS, HELP_MENU]) {
     if (m.items.some((i) => pathname === i.to || pathname.startsWith(`${i.to}/`))) return m.id;
     if (m.also.some((p) => pathname === p || pathname.startsWith(p))) return m.id;
   }

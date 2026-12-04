@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ComponentType } from "react";
-import { HashRouter, Link, Route, Routes, useLocation } from "react-router-dom";
+import { HashRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { useCatalogState } from "./lib/CatalogContext";
@@ -86,7 +86,8 @@ function Body() {
       <Route path="/coverage" element={<CoveragePage />} />
       <Route path="/health" element={<HealthPage />} />
       <Route path="/findings" element={<FindingsPage />} />
-      <Route path="/checks" element={<ChecksPage />} />
+      <Route path="/test-library" element={<ChecksPage />} />
+      <Route path="/checks" element={<ChecksMoved />} />
       <Route path="/testing" element={<TestingPage />} />
       <Route path="/help" element={<HelpPage />} />
       <Route path="/governance" element={<GovernancePage />} />
@@ -97,6 +98,12 @@ function Body() {
     </Routes>
     </Suspense>
   );
+}
+
+/** The checks page moved to /test-library (under Help): old links keep their filters. */
+function ChecksMoved() {
+  const { search } = useLocation();
+  return <Navigate to={`/test-library${search}`} replace />;
 }
 
 /** The page: when it fails to render it says so, and the header stays usable to go elsewhere. */
