@@ -1,0 +1,1738 @@
+{
+ "parts": {
+  "accelerationSummaries": {
+   "instanceFacts": [],
+   "links": [
+    "accelerationSummary accelerates dataModel",
+    "accelerationSummary accelerates savedSearch"
+   ],
+   "measures": [],
+   "objects": [
+    "accelerationSummary"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/admin/summarization"
+    }
+   ]
+  },
+  "alertActions": {
+   "instanceFacts": [],
+   "links": [
+    "app contains adaptiveResponseAction"
+   ],
+   "measures": [],
+   "objects": [
+    "adaptiveResponseAction"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/alerts/alert_actions"
+    }
+   ]
+  },
+  "apps": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [],
+   "objects": [
+    "app"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/apps/local"
+    }
+   ]
+  },
+  "authGroups": {
+   "instanceFacts": [
+    "properties"
+   ],
+   "links": [
+    "authGroup memberOf role",
+    "authStrategy contains authGroup"
+   ],
+   "measures": [],
+   "objects": [
+    "authGroup",
+    "authStrategy"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/admin/{name}"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/authentication/providers/{name}"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-authentication"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-authentication/authentication"
+    }
+   ]
+  },
+  "authTokens": {
+   "instanceFacts": [],
+   "links": [
+    "user contains authToken"
+   ],
+   "measures": [],
+   "objects": [
+    "authToken"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/authorization/tokens"
+    }
+   ]
+  },
+  "automaticLookups": {
+   "instanceFacts": [],
+   "links": [
+    "app contains automaticLookup",
+    "automaticLookup uses lookup",
+    "sourcetype uses automaticLookup"
+   ],
+   "measures": [],
+   "objects": [
+    "automaticLookup"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/props/lookups"
+    }
+   ]
+  },
+  "calculatedFields": {
+   "instanceFacts": [],
+   "links": [
+    "app contains calculatedField",
+    "sourcetype uses calculatedField"
+   ],
+   "measures": [],
+   "objects": [
+    "calculatedField"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/props/calcfields"
+    }
+   ]
+  },
+  "capabilities": {
+   "instanceFacts": [],
+   "links": [
+    "app contains capability",
+    "role grantsAccess capability"
+   ],
+   "measures": [],
+   "objects": [
+    "capability"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-authorize"
+    }
+   ]
+  },
+  "dashboards": {
+   "instanceFacts": [],
+   "links": [
+    "app contains dashboard"
+   ],
+   "measures": [],
+   "objects": [
+    "dashboard"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/ui/views"
+    }
+   ]
+  },
+  "dataManagement": {
+   "instanceFacts": [],
+   "links": [
+    "dmEdgeProcessor deploys dmPipeline",
+    "dmEdgeProcessor feeds dmDestination",
+    "dmPipeline feeds dmDestination",
+    "dmPipeline reads sourcetype"
+   ],
+   "measures": [],
+   "objects": [
+    "dmDestination",
+    "dmEdgeProcessor",
+    "dmPipeline"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/authentication/current-context"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/data/destinations"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/data/edge-processors"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/data/edge-processors/{name}"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/data/pipelines"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/data/pipelines/{name}"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/data/pipelines/{name}/status"
+    }
+   ]
+  },
+  "dataManagementCatalog": {
+   "instanceFacts": [],
+   "links": [
+    "dmCatalogObject mapsTo index"
+   ],
+   "measures": [],
+   "objects": [
+    "dmCatalogObject",
+    "splunkCloudTenant"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/authentication/current-context"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/mdc/v1alpha2/catalog-objects"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/mdc/v1alpha2/catalog-objects/{name}"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/server/scs/tenantinfo"
+    }
+   ]
+  },
+  "dataModels": {
+   "instanceFacts": [],
+   "links": [
+    "app contains dataModel"
+   ],
+   "measures": [],
+   "objects": [
+    "dataModel"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/datamodel/model"
+    }
+   ]
+  },
+  "dbConnect": {
+   "instanceFacts": [],
+   "links": [
+    "app contains dbConnection",
+    "app contains dbIdentity",
+    "app contains dbInput",
+    "app contains dbLookup",
+    "app contains dbOutput",
+    "dbConnection contains externalTable",
+    "dbConnection uses dbIdentity",
+    "dbInput feeds index",
+    "dbInput feeds sourcetype",
+    "dbInput reads externalTable",
+    "dbInput uses dbConnection",
+    "dbLookup reads externalTable",
+    "dbLookup uses dbConnection",
+    "dbOutput uses dbConnection",
+    "dbOutput writes externalTable"
+   ],
+   "measures": [],
+   "objects": [
+    "dbConnection",
+    "dbIdentity",
+    "dbInput",
+    "dbLookup",
+    "dbOutput",
+    "externalTable"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-db_connections"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-db_inputs"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-db_lookups"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-db_outputs"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-identities"
+    },
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "dbx_job_metrics",
+     "spl": "index=_internal sourcetype=dbx_job_metrics | eval job=coalesce(input_name, output_name, name), failed=if(upper(status)=\"COMPLETED\" OR upper(status)=\"SUCCESS\", 0, 1) | stats count as runs sum(failed) as failed sum(read_count) as rows_read sum(write_count) as rows_written sum(error_count) as errors latest(status) as last_status max(_time) as last by job"
+    }
+   ]
+  },
+  "deploymentServer": {
+   "instanceFacts": [
+    "properties"
+   ],
+   "links": [
+    "deploymentApp deploys deploymentClient",
+    "deploymentClient memberOf serverClass",
+    "serverClass deploys deploymentApp"
+   ],
+   "measures": [],
+   "objects": [
+    "deploymentApp",
+    "deploymentClient",
+    "serverClass"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/deployment/client"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/deployment/server/applications"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/deployment/server/clients"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/deployment/server/serverclasses"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-serverclass"
+    }
+   ]
+  },
+  "enterpriseSecurity": {
+   "instanceFacts": [],
+   "links": [
+    "app contains analyticStory",
+    "app contains assetIdentitySource",
+    "app contains esReviewStatus",
+    "app contains esSuppression",
+    "app contains threatIntelSource",
+    "assetIdentitySource reads lookup",
+    "esAggregationRule uses correlationSearch",
+    "esAutomationRule uses correlationSearch",
+    "esAutomationRule uses esAggregationRule",
+    "esAutomationRule uses soarAsset",
+    "esAutomationRule uses soarPlaybook",
+    "esSuppression uses correlationSearch",
+    "responseTemplate uses responseTemplate",
+    "responseTemplate uses savedSearch",
+    "responseTemplate uses soarPlaybook",
+    "threatIntelSource feeds lookup"
+   ],
+   "measures": [],
+   "objects": [
+    "analyticStory",
+    "assetIdentitySource",
+    "esAggregationRule",
+    "esAutomationRule",
+    "esQueue",
+    "esReviewStatus",
+    "esSuppression",
+    "responseTemplate",
+    "threatIntelSource"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/alerts/reviewstatuses"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/alerts/suppressions"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-analyticstories"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-inputs"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/public/v2/queues"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/public/v2/responseplans"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/public/v2/responseplans/splunk-owned"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/public/v2/responseplans/{name}"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/automation_rule"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v2/finding_aggregation"
+    },
+    {
+     "earliest": "0",
+     "kind": "search",
+     "latest": "now",
+     "name": "tim_iocs_summary",
+     "spl": "| inputlookup tim_iocs | eval threat_key=coalesce(threat_key, source, \"(no feed)\"), indicator_type=coalesce(indicator_type, type, \"unknown\") | stats count as indicators, dc(indicator) as unique by threat_key, indicator_type"
+    }
+   ]
+  },
+  "eventtypes": {
+   "instanceFacts": [],
+   "links": [
+    "app contains eventtype"
+   ],
+   "measures": [],
+   "objects": [
+    "eventtype"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/saved/eventtypes"
+    }
+   ]
+  },
+  "exposureAnalytics": {
+   "instanceFacts": [],
+   "links": [
+    "ariSource uses eventtype"
+   ],
+   "measures": [],
+   "objects": [
+    "ariSource"
+   ],
+   "steps": [
+    {
+     "earliest": "0",
+     "kind": "search",
+     "latest": "now",
+     "name": "exposure_analytics_sources",
+     "spl": "| inputlookup ea_priority | search id!=\"RESERVED\" | sort id | eval max_sources=`ea_max_datasources` | eval passive=if(active=1,\"\",\"1\") | eval eventtype=\"ea_source_\".id | eval tagStanza=\"eventtype=\".eventtype | join type=outer tagStanza [ | rest `ea_splunk_server` /servicesNS/-/exposure-analytics/configs/conf-tags/ | table title ea_* | search title=eventtype\\=ea_source_* | rename title AS tagStanza | eval status=if(isnull(ea_disabled),\"Active\",\"Inactive\") ] | join type=outer id [ | inputlookup ea_overwrite | stats count as field_priorities by id ] | fillnull value=\"Active\" status | fillnull value=\"Other\" vendor | eval actions=id+\"|\"+type | eval asset=ea_network.\"|\".if(isnull(ea_priority_nw) OR ea_priority_nw==\"\",\"default\",ea_priority_nw) | eval ip=ea_ip.\"|\".if(isnull(ea_priority_ip) OR ea_priority_ip==\"\",\"default\",ea_priority_ip) | eval user=ea_user.\"|\".if(isnull(ea_priority_usr) OR ea_priority_usr==\"\",\"default\",ea_priority_usr) | eval mac=ea_mac.\"|\".if(isnull(ea_priority_mac) OR ea_priority_mac==\"\",\"default\",ea_priority_mac) | eval software=ea_software.\"|\".if(isnull(ea_priority_sw) OR ea_priority_sw==\"\",\"default\",ea_priority_sw) | eval cloudapp=ea_cloudapp.\"|\".if(isnull(ea_priority_ca) OR ea_priority_ca==\"\",\"default\",ea_priority_ca) | eval vulnerability=ea_vulnerability.\"|\".if(isnull(ea_priority_vln) OR ea_priority_vln==\"\",\"default\",ea_priority_vln) | lookup ea_sources_lastseen id OUTPUT lastseen | eval health=if(isnull(lastseen),\"--\",if(now()-lastseen<=compliance_window,\"Pass\",\"Fail\"))"
+    }
+   ]
+  },
+  "federated": {
+   "instanceFacts": [],
+   "links": [
+    "app contains federatedIndex",
+    "federatedIndex uses federatedProvider"
+   ],
+   "measures": [],
+   "objects": [
+    "federatedIndex",
+    "federatedProvider"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/federated/index"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/federated/provider"
+    }
+   ]
+  },
+  "fieldAliases": {
+   "instanceFacts": [],
+   "links": [
+    "app contains fieldAlias",
+    "sourcetype uses fieldAlias"
+   ],
+   "measures": [],
+   "objects": [
+    "fieldAlias"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/props/fieldaliases"
+    }
+   ]
+  },
+  "fieldDefinitions": {
+   "instanceFacts": [],
+   "links": [
+    "app contains fieldDefinition"
+   ],
+   "measures": [],
+   "objects": [
+    "fieldDefinition"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-fields"
+    }
+   ]
+  },
+  "fieldExtractions": {
+   "instanceFacts": [],
+   "links": [
+    "app contains fieldExtraction",
+    "fieldExtraction uses transform",
+    "sourcetype uses fieldExtraction"
+   ],
+   "measures": [],
+   "objects": [
+    "fieldExtraction"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/props/extractions"
+    }
+   ]
+  },
+  "fieldFilters": {
+   "instanceFacts": [],
+   "links": [
+    "fieldFilter uses index",
+    "fieldFilter uses sourcetype"
+   ],
+   "measures": [],
+   "objects": [
+    "fieldFilter"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/authentication/current-context"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/authorization/fieldfilters"
+    }
+   ]
+  },
+  "fields": {
+   "instanceFacts": [],
+   "links": [
+    "sourcetype contains field"
+   ],
+   "measures": [],
+   "objects": [
+    "field"
+   ],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "fieldsummary/{name}",
+     "spl": "(index=\"os\") sourcetype=\"acme:uf:splunkd\" | head 1000 | fieldsummary maxvals=0 | fields field count distinct_count numeric_count"
+    }
+   ]
+  },
+  "forwarders": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [],
+   "objects": [
+    "forwarder"
+   ],
+   "steps": [
+    {
+     "earliest": "-24h",
+     "kind": "search",
+     "latest": "now",
+     "name": "forwarderDestinations",
+     "spl": "index=_internal sourcetype=splunkd group=tcpout_connections | stats latest(_time) as lastSeen sum(kb) as kb latest(name) as name by host destIp destPort | head 200000"
+    },
+    {
+     "earliest": "-24h",
+     "kind": "search",
+     "latest": "now",
+     "name": "forwarderReceivers",
+     "spl": "index=_internal sourcetype=splunkd group=tcpin_connections | stats latest(_time) as lastSeen sum(kb) as kb latest(sourceIp) as sourceIp latest(destPort) as destPort latest(ssl) as ssl latest(ack) as ack by hostname host | sort 0 - kb | head 200000"
+    },
+    {
+     "earliest": "-24h",
+     "kind": "search",
+     "latest": "now",
+     "name": "forwarders",
+     "spl": "index=_internal sourcetype=splunkd group=tcpin_connections | stats latest(_time) as lastSeen latest(fwdType) as fwdType latest(version) as version latest(os) as os latest(arch) as arch sum(kb) as kb by hostname | sort 0 - kb | head 10000"
+    }
+   ]
+  },
+  "healthAlertActions": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [
+    "actionFailedSearches (of adaptiveResponseAction)",
+    "actionFailures (of adaptiveResponseAction)",
+    "alertActionFailures (of correlationSearch or savedSearch)",
+    "alertActionWindow (of adaptiveResponseAction)",
+    "alertActionWindow (of correlationSearch or savedSearch)"
+   ],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_alert_actions",
+     "spl": "index=_internal ((sourcetype=splunkd component=sendmodalert) OR (sourcetype=splunk_python sendemail ERROR)) | rex \"\\[\\d+ (?<thread>[^\\]]+)\\]\" | rex \"Invoking modular alert action=\\S+ for search=\\\"(?<ssname>[^\\\"]+)\\\".*? in app=\\\"(?<ssapp>[^\\\"]+)\\\"\" | rex \"action=(?<alertAction>[\\w:.-]+)\" | rex \"completed in duration=\\S+ ms with exit code=(?<code>-?\\d+)\" | eval alertAction=if(sourcetype=\"splunk_python\", \"email\", alertAction) | fillnull value=\"\" thread | sort 0 _time | streamstats last(ssname) as ssname last(ssapp) as ssapp by host, thread | eval failed=if(sourcetype=\"splunk_python\" OR (isnotnull(code) AND code!=0), 1, 0) | fillnull value=\"\" ssname ssapp | stats sum(failed) as failed by alertAction, ssname, ssapp | where failed>0"
+    }
+   ]
+  },
+  "healthDailyVolume": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [],
+   "objects": [
+    "index",
+    "sourcetype"
+   ],
+   "steps": [
+    {
+     "earliest": "-14d@d",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_daily_volume",
+     "spl": "| tstats count where (index=* OR index=_*) by _time span=1d, index, sourcetype"
+    }
+   ]
+  },
+  "healthDataGaps": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [],
+   "objects": [
+    "sourcetype"
+   ],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_hourly_gaps",
+     "spl": "| tstats count where index=* by _time span=1h, sourcetype | sort 0 sourcetype _time | streamstats current=f last(_time) as prev by sourcetype | eval gap=if(isnull(prev), 0, round((_time-prev)/3600)-1) | eventstats count as activeHours min(_time) as first max(_time) as last by sourcetype | where gap>=2 | stats count as gaps by sourcetype, gap, activeHours, first, last"
+    }
+   ]
+  },
+  "healthIngestDelay": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [],
+   "objects": [
+    "sourcetype"
+   ],
+   "steps": [
+    {
+     "earliest": "+5m",
+     "kind": "search",
+     "latest": "+10y",
+     "name": "health_future_events",
+     "spl": "| tstats count max(_time) as newest where (index=* OR index=_*) by sourcetype | eval ahead=round(newest-now())"
+    },
+    {
+     "earliest": "-24h",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_ingest_delay",
+     "spl": "| tstats max(_indextime) as indexed max(_time) as newest where (index=* OR index=_*) by index, sourcetype"
+    }
+   ]
+  },
+  "healthLicense": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [],
+   "objects": [
+    "index",
+    "sourcetype"
+   ],
+   "steps": [
+    {
+     "earliest": "-30d",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_license",
+     "spl": "index=_internal source=*license_usage.log* type=Usage | stats sum(b) as bytes min(_time) as first max(_time) as last by idx, st"
+    }
+   ]
+  },
+  "healthParsing": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [],
+   "objects": [
+    "sourcetype"
+   ],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_parsing",
+     "spl": "index=_internal sourcetype=splunkd log_level=WARN (component=DateParserVerbose OR component=LineBreakingProcessor OR component=AggregatorMiningProcessor) data_sourcetype=* | eval kind=case(component=\"LineBreakingProcessor\" AND match(_raw, \"Truncating line\"), \"truncated\", component=\"DateParserVerbose\", \"timestamp\", component=\"AggregatorMiningProcessor\" AND match(_raw, \"Breaking event because limit of|MAX_EVENTS\"), \"eventBreaking\", true(), \"other\") | stats count by component, kind, data_sourcetype"
+    }
+   ]
+  },
+  "healthPlatform": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [],
+   "objects": [
+    "instance"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/kvstore/status"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/licenser/groups"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/licenser/messages"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/licenser/pools"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/server/health/splunkd/details"
+    }
+   ]
+  },
+  "healthQueues": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [
+    "queueBlocked (of forwarder or host)",
+    "queueWindow (of forwarder or host)"
+   ],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_queue_blocked",
+     "spl": "index=_internal source=*metrics.log* group=queue blocked=true | stats count as blocked by host, name"
+    }
+   ]
+  },
+  "healthScheduler": {
+   "instanceFacts": [
+    "properties"
+   ],
+   "links": [],
+   "measures": [
+    "scheduler (of correlationSearch or savedSearch or scheduledView)"
+   ],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_scheduler",
+     "spl": "index=_internal sourcetype=scheduler savedsearch_name=* | eval lag=if(isnum(dispatch_time) AND isnum(scheduled_time), dispatch_time-scheduled_time, null()) | bin _time span=1d | stats count(eval(status=\"success\")) as success count(eval(status=\"skipped\")) as skipped count(eval(status=\"continued\")) as continued count(eval(like(status, \"%fail%\") OR status=\"abandoned\")) as failed count as total avg(run_time) as avgRuntime max(run_time) as maxRuntime min(_time) as first max(_time) as last avg(lag) as avgLag max(lag) as maxLag count(lag) as lagRuns count(eval(status=\"success\" AND result_count>0)) as withResults count(eval(status=\"delegated_remote_error\")) as remoteErrors latest(reason) as lastReason by app, savedsearch_name, user, _time"
+    },
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_scheduler_skips",
+     "spl": "index=_internal sourcetype=scheduler savedsearch_name=* status=skipped | stats count by app, savedsearch_name, user, reason"
+    }
+   ]
+  },
+  "hostSourcetypes": {
+   "instanceFacts": [],
+   "links": [
+    "host feeds sourcetype"
+   ],
+   "measures": [],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "inventory_host_sourcetypes",
+     "spl": "| tstats count where (index=* OR index=_*) by host, sourcetype | eventstats dc(host) as hostCount by sourcetype | eventstats dc(sourcetype) as sourcetypeCount by host | sort 0 +sourcetype -count +host | streamstats count as rank by sourcetype | where rank <= 500 | fields host, sourcetype, count, hostCount, sourcetypeCount"
+    }
+   ]
+  },
+  "hosts": {
+   "instanceFacts": [],
+   "links": [
+    "host feeds index"
+   ],
+   "measures": [],
+   "objects": [
+    "host"
+   ],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "inventory_hosts",
+     "spl": "| tstats count max(_time) as lastSeen where (index=* OR index=_*) by host, index | stats sum(count) as count max(lastSeen) as lastSeen values(index) as indexes by host | sort 0 - count | head 5000"
+    }
+   ]
+  },
+  "indexTimeRules": {
+   "instanceFacts": [],
+   "links": [
+    "sourcetype feeds index",
+    "sourcetype uses transform"
+   ],
+   "measures": [],
+   "objects": [],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-props"
+    }
+   ]
+  },
+  "indexes": {
+   "instanceFacts": [],
+   "links": [
+    "app contains index"
+   ],
+   "measures": [],
+   "objects": [
+    "index"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/catalog/metricstore/metrics"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/data/indexes"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/data/indexes-extended"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-indexes"
+    }
+   ]
+  },
+  "inputs": {
+   "instanceFacts": [],
+   "links": [
+    "app contains input",
+    "input feeds index",
+    "input feeds sourcetype"
+   ],
+   "measures": [],
+   "objects": [
+    "input"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/data/inputs/http/http"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/http"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/monitor"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/script"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/tcp/cooked"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/tcp/raw"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/udp"
+    }
+   ]
+  },
+  "inventory": {
+   "instanceFacts": [],
+   "links": [
+    "sourcetype feeds index"
+   ],
+   "measures": [],
+   "objects": [
+    "sourcetype"
+   ],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "inventory_sourcetypes",
+     "spl": "| tstats count min(_time) as firstSeen max(_time) as lastSeen where (index=* OR index=_*) by index, sourcetype"
+    }
+   ]
+  },
+  "kvCollections": {
+   "instanceFacts": [],
+   "links": [
+    "app contains kvCollection"
+   ],
+   "measures": [],
+   "objects": [
+    "kvCollection"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/storage/collections/config"
+    }
+   ]
+  },
+  "lookupDefinitions": {
+   "instanceFacts": [],
+   "links": [
+    "app contains lookup",
+    "lookup uses kvCollection",
+    "lookup uses lookup"
+   ],
+   "measures": [],
+   "objects": [
+    "lookup"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/transforms/lookups"
+    }
+   ]
+  },
+  "lookupFiles": {
+   "instanceFacts": [],
+   "links": [
+    "app contains lookup"
+   ],
+   "measures": [],
+   "objects": [
+    "lookup"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/admin/file-explorer/{name}"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/lookup-table-files"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/transforms/lookups"
+    },
+    {
+     "earliest": "0",
+     "kind": "search",
+     "latest": "now",
+     "name": "lookup_header/{name}",
+     "spl": "| inputlookup \"web_status_codes.csv\" max=20 | fieldsummary | fields field"
+    }
+   ]
+  },
+  "macros": {
+   "instanceFacts": [],
+   "links": [
+    "app contains macro"
+   ],
+   "measures": [],
+   "objects": [
+    "macro"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/admin/macros"
+    }
+   ]
+  },
+  "microsoftAccounts": {
+   "instanceFacts": [],
+   "links": [
+    "app contains addOnAccount"
+   ],
+   "measures": [],
+   "objects": [
+    "addOnAccount"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/splunk_ta_mscs_azureaccount"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/splunk_ta_o365_tenants"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/{name}"
+    }
+   ]
+  },
+  "modularInputs": {
+   "instanceFacts": [],
+   "links": [
+    "app contains addOnAccount",
+    "app contains input",
+    "input feeds index",
+    "input feeds sourcetype",
+    "input uses addOnAccount"
+   ],
+   "measures": [],
+   "objects": [
+    "addOnAccount",
+    "input"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/data/modular-inputs"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-ivanti_neurons_mdm_account"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-ivanti_neurons_mdm_settings"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-splunk_ta_aws_account"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-splunk_ta_cisco_meraki_account"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-splunk_ta_cisco_meraki_settings"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/aws_cloudtrail"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/checkapp"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/journald"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/microsoft_365_defender_endpoint_incidents"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/mscs_azure_event_hub"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/splunk_ta_o365_management_activity"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/{name}"
+    }
+   ]
+  },
+  "multikv": {
+   "instanceFacts": [],
+   "links": [
+    "app contains multikvTable"
+   ],
+   "measures": [],
+   "objects": [
+    "multikvTable"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-multikv"
+    }
+   ]
+  },
+  "navigation": {
+   "instanceFacts": [],
+   "links": [
+    "app contains navMenu",
+    "navMenu uses dashboard",
+    "navMenu uses savedSearch"
+   ],
+   "measures": [],
+   "objects": [
+    "navMenu"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/ui/nav"
+    }
+   ]
+  },
+  "otherInputs": {
+   "instanceFacts": [],
+   "links": [
+    "app contains input",
+    "input feeds index",
+    "input feeds sourcetype"
+   ],
+   "measures": [],
+   "objects": [
+    "input"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-inputs"
+    }
+   ]
+  },
+  "outputs": {
+   "instanceFacts": [
+    "properties"
+   ],
+   "links": [
+    "app contains outputGroup"
+   ],
+   "measures": [],
+   "objects": [
+    "outputGroup"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-outputs"
+    }
+   ]
+  },
+  "panels": {
+   "instanceFacts": [],
+   "links": [
+    "app contains panel"
+   ],
+   "measures": [],
+   "objects": [
+    "panel"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/ui/panels"
+    }
+   ]
+  },
+  "roles": {
+   "instanceFacts": [],
+   "links": [
+    "role grantsAccess index",
+    "role inherits role"
+   ],
+   "measures": [],
+   "objects": [
+    "role"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/authorization/roles"
+    }
+   ]
+  },
+  "savedSearches": {
+   "instanceFacts": [],
+   "links": [
+    "analyticStory contains correlationSearch",
+    "app contains correlationSearch",
+    "app contains savedSearch",
+    "correlationSearch triggers adaptiveResponseAction",
+    "correlationSearch triggers soarLabel",
+    "correlationSearch writes index",
+    "savedSearch triggers adaptiveResponseAction",
+    "savedSearch writes index"
+   ],
+   "measures": [],
+   "objects": [
+    "analyticStory",
+    "correlationSearch",
+    "savedSearch"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/saved/searches"
+    }
+   ]
+  },
+  "scheduledViews": {
+   "instanceFacts": [],
+   "links": [
+    "app contains scheduledView",
+    "scheduledView reads dashboard"
+   ],
+   "measures": [],
+   "objects": [
+    "scheduledView"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/scheduled/views"
+    }
+   ]
+  },
+  "searchCommands": {
+   "instanceFacts": [],
+   "links": [
+    "app contains searchCommand"
+   ],
+   "measures": [],
+   "objects": [
+    "searchCommand"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-commands"
+    }
+   ]
+  },
+  "segmenters": {
+   "instanceFacts": [],
+   "links": [
+    "app contains segmenter"
+   ],
+   "measures": [],
+   "objects": [
+    "segmenter"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-segmenters"
+    }
+   ]
+  },
+  "serverInfo": {
+   "instanceFacts": [
+    "kind",
+    "properties",
+    "roles",
+    "version"
+   ],
+   "links": [],
+   "measures": [],
+   "objects": [],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/server/info"
+    }
+   ]
+  },
+  "soar": {
+   "instanceFacts": [],
+   "links": [
+    "soarAsset uses soarApp",
+    "soarPlaybook uses soarApp",
+    "soarPlaybook uses soarAsset",
+    "soarPlaybook uses soarPlaybook"
+   ],
+   "measures": [],
+   "objects": [
+    "soarApp",
+    "soarAsset",
+    "soarPlaybook"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/soar/app"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/soar/asset"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/soar/playbook"
+    }
+   ]
+  },
+  "sources": {
+   "instanceFacts": [],
+   "links": [
+    "source feeds index"
+   ],
+   "measures": [],
+   "objects": [
+    "source"
+   ],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "inventory_sources",
+     "spl": "| tstats count max(_time) as lastSeen where (index=* OR index=_*) by source, index | stats sum(count) as count max(lastSeen) as lastSeen values(index) as indexes by source | sort 0 - count | head 5000"
+    }
+   ]
+  },
+  "sourcetypeRenames": {
+   "instanceFacts": [],
+   "links": [
+    "sourcetype mapsTo sourcetype"
+   ],
+   "measures": [],
+   "objects": [
+    "sourcetype"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/props/sourcetype-rename"
+    }
+   ]
+  },
+  "sourcetypes": {
+   "instanceFacts": [],
+   "links": [
+    "app contains sourcetype"
+   ],
+   "measures": [],
+   "objects": [
+    "sourcetype"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/saved/sourcetypes"
+    }
+   ]
+  },
+  "spl2": {
+   "instanceFacts": [],
+   "links": [
+    "app contains spl2Dataset",
+    "app contains spl2Module",
+    "spl2Dataset uses spl2Connection",
+    "spl2Module reads index",
+    "spl2Module reads lookup"
+   ],
+   "measures": [],
+   "objects": [
+    "spl2Connection",
+    "spl2Dataset",
+    "spl2Module"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/orchestrator/v1/connections"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/orchestrator/v1/datasets"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/orchestrator/v1/datasets/{name}"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/orchestrator/v1/spl2/modules"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/orchestrator/v1/spl2/modules/permissions"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/orchestrator/v1/spl2/modules/{name}"
+    }
+   ]
+  },
+  "splunkbase": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [],
+   "objects": [
+    "app"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/apps/local"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/server/info"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/storage/collections/data/splunkbase_catalog"
+    }
+   ]
+  },
+  "stream": {
+   "instanceFacts": [],
+   "links": [
+    "app contains streamDefinition",
+    "app contains streamGroup",
+    "streamDefinition feeds index",
+    "streamDefinition feeds sourcetype",
+    "streamGroup deploys streamDefinition",
+    "streamGroup deploys streamForwarder"
+   ],
+   "measures": [],
+   "objects": [
+    "streamDefinition",
+    "streamForwarder",
+    "streamGroup"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/storage/collections/data/streamforwardergroups"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/storage/collections/data/streams"
+    },
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "stream_forwarders",
+     "spl": "| tstats count max(_time) as lastSeen where (index=* OR index=_*) sourcetype=stream:* by host, sourcetype, index"
+    }
+   ]
+  },
+  "tags": {
+   "instanceFacts": [],
+   "links": [
+    "tag mapsTo eventtype",
+    "tag mapsTo sourcetype"
+   ],
+   "measures": [],
+   "objects": [
+    "tag"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/saved/fvtags"
+    }
+   ]
+  },
+  "timeRanges": {
+   "instanceFacts": [],
+   "links": [
+    "app contains timeRange"
+   ],
+   "measures": [],
+   "objects": [
+    "timeRange"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/ui/times"
+    }
+   ]
+  },
+  "transforms": {
+   "instanceFacts": [],
+   "links": [
+    "app contains transform",
+    "transform writes index",
+    "transform writes outputGroup"
+   ],
+   "measures": [],
+   "objects": [
+    "transform"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-transforms"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/transforms/extractions"
+    }
+   ]
+  },
+  "usageAdhocSearches": {
+   "instanceFacts": [],
+   "links": [
+    "app contains adhocSearch"
+   ],
+   "measures": [],
+   "objects": [
+    "adhocSearch"
+   ],
+   "steps": [
+    {
+     "earliest": "-30d",
+     "kind": "search",
+     "latest": "now",
+     "name": "usage_adhoc_searches",
+     "spl": "index=_audit action=search info=completed (savedsearch_name=\"\" OR NOT savedsearch_name=*) | eval search=if(match(_raw, \"(?s)^.*?, search='(.*)'(, [a-z_]+=[^],']*)*] *$\"), replace(_raw, \"(?s)^.*?, search='(.*)'(, [a-z_]+=[^],']*)*] *$\", \"\\1\"), search) | where NOT like(search, \"%delvecat-ingest%\") | stats count as runs dc(user) as users max(_time) as last by app, provenance, search | sort 0 - runs | head 5000"
+    }
+   ]
+  },
+  "usageAlerts": {
+   "instanceFacts": [
+    "properties"
+   ],
+   "links": [],
+   "measures": [
+    "alertDaily (of correlationSearch or savedSearch)",
+    "alertFires (of correlationSearch or savedSearch)",
+    "alertWindow (of correlationSearch or savedSearch)",
+    "alertsSuppressed (of correlationSearch or savedSearch)",
+    "lastFired (of correlationSearch or savedSearch)"
+   ],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-30d",
+     "kind": "search",
+     "latest": "now",
+     "name": "usage_alert_fires",
+     "spl": "(index=_internal sourcetype=scheduler savedsearch_name=* status=success) OR (index=_audit action=alert_fired) | eval name=coalesce(ss_name, savedsearch_name), ssApp=coalesce(ss_app, app) | eval sched=if(sourcetype==\"scheduler\" AND alert_actions!=\"\" AND suppressed!=\"1\", 1, 0), supp=if(sourcetype==\"scheduler\" AND suppressed==\"1\", 1, 0), audit=if(action==\"alert_fired\", 1, 0), firedAt=if(sched==1 OR audit==1, _time, null()) | bin _time span=1d | stats sum(sched) as schedFired sum(supp) as suppressed sum(audit) as auditFired max(firedAt) as last by ssApp, name, _time | where schedFired>0 OR suppressed>0 OR auditFired>0"
+    }
+   ]
+  },
+  "usageDashboardViews": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-30d",
+     "kind": "search",
+     "latest": "now",
+     "name": "usage_dashboard_views",
+     "spl": "index=_internal sourcetype=splunk_web_access uri_path=\"*/app/*/*\" status<400 | rex field=uri_path \"/app/(?<app>[^/]+)/(?<view>[^/?]+)\" | stats count as views dc(user) as users max(_time) as last by app, view"
+    }
+   ]
+  },
+  "usageHec": {
+   "instanceFacts": [
+    "properties"
+   ],
+   "links": [],
+   "measures": [
+    "hecBytes (of input)",
+    "hecErrors (of input)",
+    "hecEvents (of input)",
+    "hecRejectionWindow (of input)",
+    "hecRejections (of input)",
+    "hecRequests (of input)",
+    "hecRequestsToDisabled (of input)",
+    "hecWindow (of input)",
+    "lastUsed (of input)"
+   ],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-30d",
+     "kind": "search",
+     "latest": "now",
+     "name": "usage_hec",
+     "spl": "index=_introspection sourcetype=http_event_collector_metrics data.series=http_event_collector_token | rename data.token_name as token | eval used=if('data.num_of_events'>0, _time, null()) | stats sum(data.num_of_events) as events sum(data.total_bytes_received) as bytes sum(data.num_of_requests) as requests sum(data.num_of_errors) as errors sum(data.num_of_parser_errors) as parserErrors sum(data.num_of_requests_to_disabled_token) as toDisabled max(used) as last by token"
+    },
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "usage_hec_rejections",
+     "spl": "index=_internal sourcetype=splunkd component=HttpInputDataHandler log_level=ERROR | rex \"token name=(?<token>[^,]+)\" | rex \"status_message=\\\"(?<reason>[^\\\"]+)\\\"\" | rex \"invalid_index='(?<badIndex>[^']+)'\" | fillnull value=\"\" badIndex | stats count max(_time) as last by token, reason, badIndex"
+    }
+   ]
+  },
+  "usageRestApi": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [],
+   "objects": [
+    "restEndpoint"
+   ],
+   "steps": [
+    {
+     "earliest": "-30d",
+     "kind": "search",
+     "latest": "now",
+     "name": "usage_rest_api",
+     "spl": "index=_internal sourcetype=splunkd_access (uri_path=\"/services/*\" OR uri_path=\"/servicesNS/*\") user!=\"-\" user!=\"splunk-system-user\" user!=\"sidecar*\" user!=\"nobody\" useragent!=\"delvecat-ingest*\" | eval path=mvjoin(mvindex(split(uri_path, \"/\"), 0, 6), \"/\") | eval write=if(method=\"POST\" OR method=\"PUT\" OR method=\"DELETE\", 1, 0), failed=if(status>=400, 1, 0) | stats count as calls sum(write) as writes sum(failed) as failures max(_time) as last by path, useragent | sort 0 - calls | head 20000"
+    }
+   ]
+  },
+  "usageSavedSearches": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [
+    "lastUsed (of correlationSearch or savedSearch or scheduledView)",
+    "runs (of correlationSearch or savedSearch or scheduledView)",
+    "runtimeSecs (of correlationSearch or savedSearch or scheduledView)",
+    "users (of correlationSearch or savedSearch or scheduledView)"
+   ],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-30d",
+     "kind": "search",
+     "latest": "now",
+     "name": "usage_saved_searches",
+     "spl": "index=_audit action=search info=completed savedsearch_name=* savedsearch_name!=\"\" NOT search=\"*delvecat-ingest*\" | stats count as runs dc(user) as users max(_time) as last sum(total_run_time) as runtime by app, savedsearch_name"
+    }
+   ]
+  },
+  "usageUsers": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [
+    "lastUsed (of user)",
+    "searches (of user)"
+   ],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-30d",
+     "kind": "search",
+     "latest": "now",
+     "name": "usage_users",
+     "spl": "index=_audit action=search info=completed NOT search=\"*delvecat-ingest*\" | stats count as searches max(_time) as last by user"
+    }
+   ]
+  },
+  "users": {
+   "instanceFacts": [],
+   "links": [
+    "user memberOf role"
+   ],
+   "measures": [],
+   "objects": [
+    "user"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/authentication/users"
+    }
+   ]
+  },
+  "visualizations": {
+   "instanceFacts": [],
+   "links": [
+    "app contains visualization"
+   ],
+   "measures": [],
+   "objects": [
+    "visualization"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/ui/visualizations"
+    }
+   ]
+  },
+  "workflowActions": {
+   "instanceFacts": [],
+   "links": [
+    "app contains workflowAction"
+   ],
+   "measures": [],
+   "objects": [
+    "workflowAction"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/ui/workflow-actions"
+    }
+   ]
+  }
+ }
+}
