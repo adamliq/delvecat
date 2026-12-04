@@ -9,6 +9,111 @@ one thing it stores (in that app's own KV store collection).
 
 See [docs/PLAN.md](docs/PLAN.md) for the architecture and roadmap.
 
+## Screenshots
+
+From the demo catalog (`make dev`): four instances, merged.
+
+<img src="docs/screenshots/readme/home.png" alt="Catalog overview: instances, findings at a glance and documentation coverage" width="100%">
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Search**<br>Every object of every stack, with facets by type, product, app, domain and owner.
+
+<a href="docs/screenshots/readme/search.png"><img src="docs/screenshots/readme/search.png" alt="Search" width="100%"></a>
+
+</td>
+<td width="50%" valign="top">
+
+**Lineage**<br>Sources on the left, consumers on the right, badged with health, risk and sensitive data.
+
+<a href="docs/screenshots/readme/lineage.png"><img src="docs/screenshots/readme/lineage.png" alt="Lineage" width="100%"></a>
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Detection coverage**<br>MITRE ATT&amp;CK and CIM coverage, and the detections that cannot fire.
+
+<a href="docs/screenshots/readme/coverage.png"><img src="docs/screenshots/readme/coverage.png" alt="Detection coverage" width="100%"></a>
+
+</td>
+<td width="50%" valign="top">
+
+**Health**<br>Stale data, ingestion and scheduler problems, with a fix for each finding.
+
+<a href="docs/screenshots/readme/health.png"><img src="docs/screenshots/readme/health.png" alt="Health" width="100%"></a>
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Governance**<br>Where sensitive data lives, how it spreads, and who can reach it.
+
+<a href="docs/screenshots/readme/governance.png"><img src="docs/screenshots/readme/governance.png" alt="Governance" width="100%"></a>
+
+</td>
+<td width="50%" valign="top">
+
+**Object graph**<br>Every link one hop out, expandable, with Cypher-style queries.
+
+<a href="docs/screenshots/readme/graph.png"><img src="docs/screenshots/readme/graph.png" alt="Object graph" width="100%"></a>
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Data flow**<br>From inputs through forwarding and routing to indexes and what reads them.
+
+<a href="docs/screenshots/readme/dataflow.png"><img src="docs/screenshots/readme/dataflow.png" alt="Data flow" width="100%"></a>
+
+</td>
+<td width="50%" valign="top">
+
+**Data size**<br>Disk, licence and events by stack, index and sourcetype.
+
+<a href="docs/screenshots/readme/datasize.png"><img src="docs/screenshots/readme/datasize.png" alt="Data size" width="100%"></a>
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Deployment topology**<br>Deployment servers by tier, apps by server with versions and drift.
+
+<a href="docs/screenshots/readme/deployment.png"><img src="docs/screenshots/readme/deployment.png" alt="Deployment topology" width="100%"></a>
+
+</td>
+<td width="50%" valign="top">
+
+**Schemas**<br>Field schemas per sourcetype, lookup and KV store collection, with CIM mapping.
+
+<a href="docs/screenshots/readme/schemas.png"><img src="docs/screenshots/readme/schemas.png" alt="Schemas" width="100%"></a>
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Insights**<br>Documentation, ownership and classification coverage against targets.
+
+<a href="docs/screenshots/readme/insights.png"><img src="docs/screenshots/readme/insights.png" alt="Insights" width="100%"></a>
+
+</td>
+<td width="50%" valign="top">
+
+**SQL console**<br>Read-only SQLite over the whole catalog, in the browser.
+
+<a href="docs/screenshots/readme/sql.png"><img src="docs/screenshots/readme/sql.png" alt="SQL console" width="100%"></a>
+
+</td>
+</tr>
+</table>
+
 ## How it works
 
 1. `delvecat-ingest` (Python, `ingestion/`) reads metadata from Splunk with a
@@ -18,52 +123,13 @@ See [docs/PLAN.md](docs/PLAN.md) for the architecture and roadmap.
    and provides search, browsing, entity pages and relationships entirely in
    the browser. **Open file** / **Open folder** load a local bundle without
    uploading it; `?bundle=<path>` loads another bundle from the same site (links to other sites are ignored, and inside Splunk a banner says the catalog is not the published one).
-
-3. A **Coverage** page grades your detections against MITRE ATT&CK and the
-   CIM data models, and lists detections that cannot fire. Risk-based alerting
-   is read from every search with the risk action (risk objects with type and
-   score, threat objects, the risk message) and ES risk factors
-   (`risk_factors.conf`: add or multiply, the factor, the object type and the
-   fields the conditions test; email addresses in conditions are left out). A
-   risk action with no risk object, or a risk object with no score, is a finding.
-   Each search gets an RBA role: a risk rule (risk only, or risk and findings) or
-   an incident rule (it reads the risk index or the Risk data model and makes
-   findings; its thresholds and window are shown). Each risk rule links to the
-   incident rules its risk reaches. The Build page part *Risk events per search*
-   counts risk events and total score by search name only (never risk or threat
-   object values). Checks: risk fields the search does not output, risk no
-   enabled incident rule reads, the Risk data model not accelerated, the risk
-   index kept less than incident rules look back, silent and noisy risk rules,
-   and risk factors with no asset or identity source, for an object type no
-   search makes, or overlapping another.
-   ES drilldown searches are read from searches that make findings (the ES 7.3+
-   list and the older single drilldown): name, SPL and time offsets, with the
-   adaptive response actions named in next steps and the number of
-   investigation profiles (next-step text is not kept). What a drilldown's SPL
-   reads is linked as *drills into*, kept apart from what the search reads.
-   Checks: drilldown tokens the search does not output, drilldowns using
-   something missing or disabled, and drilldowns with no time range.
-   ES 8: each detection's type (event-based or finding-based, from
-   `action.correlationsearch.detection_type`), what an event-based one makes
-   (findings or intermediate findings) and, with detection versioning on, its
-   version and parent version (from `action.correlationsearch.metadata`; hashes
-   are not kept). Finding-based detections are linked to the detections whose
-   risk events or findings they read. App menus and workflow actions that link
-   to pages no app has (such as the retired ES 7 investigation pages) are a
-   finding. The Splunk MCP Server app is marked, with whether ES (8.7+, with
-   MCP Server 1.3+) registers its read-only `es_` tools there.
-   Splunk 10.6: a KV store still on MongoDB after the move to PostgreSQL is a
-   finding, and the Build page part *Hosts on Splunk's default certificate*
-   lists Splunk instances that logged a certificate from Splunk's default
-   certificate authority (host names and counts only), to replace by 1 March
-   2027. Versions with four parts (10.6.0.5) are compared correctly.
-4. A **Health** page shows stale or anomalous data, ingestion and scheduler
+3. A **Health** page shows stale or anomalous data, ingestion and scheduler
    problems, and a cleanup report of objects nobody uses.
-5. A **Governance** page answers "who can see PII?": classifications spread
+4. A **Governance** page answers "who can see PII?": classifications spread
    through lineage to derived data, and roles and users are traced to the
    sensitive data they can search or read. Bundles can be redacted
    (`--redact-profile public`) before publishing.
-6. **Domains** and **data products** group objects by business area, with
+5. **Domains** and **data products** group objects by business area, with
    roll-ups of health, sensitivity and documentation per domain and product.
    Upstream and impact lists, and any search result set, can be exported to CSV.
    **Structured properties** add typed, validated fields (retention tier,
@@ -90,14 +156,58 @@ See [docs/PLAN.md](docs/PLAN.md) for the architecture and roadmap.
    problem puts at risk.
    An in-browser **SQL console** (SQLite, read-only) queries the whole catalog:
    objects, relationships, settings, access, health and annotations.
-7. Descriptions, owners, tags, classifications, domains and the glossary live in
+6. Descriptions, owners, tags, classifications, domains and the glossary live in
    [`annotations/`](annotations/README.md) as YAML and change through pull
    requests. Each entity page links to "suggest an edit" on GitHub.
-
 
 Tested at the size of a large estate (88,000 objects, 292,000 relationships):
 first load in about 3 seconds, every page under a second except the SQL
 console. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and `make perf`.
+
+## Detection coverage, risk and ES
+
+A **Coverage** page grades your detections against MITRE ATT&CK and the
+CIM data models, and lists detections that cannot fire.
+
+**Risk-based alerting** is read from every search with the risk action (risk objects with type and
+score, threat objects, the risk message) and ES risk factors
+(`risk_factors.conf`: add or multiply, the factor, the object type and the
+fields the conditions test; email addresses in conditions are left out). A
+risk action with no risk object, or a risk object with no score, is a finding.
+Each search gets an RBA role: a risk rule (risk only, or risk and findings) or
+an incident rule (it reads the risk index or the Risk data model and makes
+findings; its thresholds and window are shown). Each risk rule links to the
+incident rules its risk reaches. The Build page part *Risk events per search*
+counts risk events and total score by search name only (never risk or threat
+object values). Checks: risk fields the search does not output, risk no
+enabled incident rule reads, the Risk data model not accelerated, the risk
+index kept less than incident rules look back, silent and noisy risk rules,
+and risk factors with no asset or identity source, for an object type no
+search makes, or overlapping another.
+
+**Drilldowns**: ES drilldown searches are read from searches that make findings (the ES 7.3+
+list and the older single drilldown): name, SPL and time offsets, with the
+adaptive response actions named in next steps and the number of
+investigation profiles (next-step text is not kept). What a drilldown's SPL
+reads is linked as *drills into*, kept apart from what the search reads.
+Checks: drilldown tokens the search does not output, drilldowns using
+something missing or disabled, and drilldowns with no time range.
+
+**ES 8**: each detection's type (event-based or finding-based, from
+`action.correlationsearch.detection_type`), what an event-based one makes
+(findings or intermediate findings) and, with detection versioning on, its
+version and parent version (from `action.correlationsearch.metadata`; hashes
+are not kept). Finding-based detections are linked to the detections whose
+risk events or findings they read. App menus and workflow actions that link
+to pages no app has (such as the retired ES 7 investigation pages) are a
+finding. The Splunk MCP Server app is marked, with whether ES (8.7+, with
+MCP Server 1.3+) registers its read-only `es_` tools there.
+
+**Splunk 10.6**: a KV store still on MongoDB after the move to PostgreSQL is a
+finding, and the Build page part *Hosts on Splunk's default certificate*
+lists Splunk instances that logged a certificate from Splunk's default
+certificate authority (host names and counts only), to replace by 1 March
+2027. Versions with four parts (10.6.0.5) are compared correctly.
 
 ## Quick start
 
