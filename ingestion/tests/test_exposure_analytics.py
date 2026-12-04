@@ -62,3 +62,40 @@ def test_runs_in_the_app_and_is_skipped_without_it():
         "| inputlookup ea_priority"
     )
     assert out.reports[0]["status"] == "skipped" and not out.entities
+
+
+def test_a_source_as_the_app_returns_it():
+    """A row as Exposure Analytics returned it: ``enabled`` tags, nickname and label, category,
+    and empty joined columns for inventories without a tag."""
+    b = build_here(FixtureTransport(FIXTURE), "acme")
+    e = {x["id"]: x for x in b["entities"]}["acme:ariSource:01"]
+    p = e["properties"]
+    assert e["displayName"] == "Identities_EntraID" and "label" not in p  # same as nickname
+    assert (p["sourceType"], p["category"], p["vendor"]) == (
+        "scheduled",
+        "identity_management",
+        "Microsoft",
+    )
+    assert p["inventories"] == {"user": {"feeds": True, "priority": "4"}} and p["feeds"] == ["user"]
+    assert (p["active"], p["status"], p["healthVerdict"], p["appMaxSources"]) == (
+        True,
+        "Active",
+        "Pass",
+        50,
+    )
+    assert p["complianceWindowSecs"] == 172800 and not e.get("disabled")
+
+
+def test_tags_and_priorities_read_when_the_joined_column_is_empty():
+    from delvecat_ingest.connectors.exposure_analytics import _inventory
+
+    row = {"asset": "", "ea_network": "enabled", "ea_priority_nw": "7", "ip": "disabled|default"}
+    assert _inventory(row, "asset", "ea_network", "ea_priority_nw") == {
+        "feeds": True,
+        "priority": "7",
+    }
+    assert _inventory(row, "ip", "ea_ip", "ea_priority_ip") == {
+        "feeds": False,
+        "priority": "default",
+    }
+    assert _inventory(row, "mac", "ea_mac", "ea_priority_mac") is None

@@ -8,11 +8,13 @@ lookups ``ea_priority``, ``ea_overwrite`` and ``ea_sources_lastseen``, its macro
 app (``exposure-analytics``), the search is refused and the part is skipped.
 
 Each data source becomes an ``ariSource`` object (product ``assetRiskIntelligence``):
-its id, type and vendor, whether it is active or passive, its status (an ``ea_disabled`` tag makes it
+its id, name (the app's ``nickname``, else its ``label``), type, category and vendor, whether it is active or passive, its status (an ``ea_disabled`` tag makes it
 inactive), the inventories it feeds (network, IP, user, MAC, software, cloud app,
 vulnerability) each with its priority, how many field priorities overwrite the defaults,
-its compliance window, when data last arrived and the app's health verdict (Pass: within
-the compliance window, Fail: not). It ``uses`` its eventtype (``ea_source_<id>``).
+its compliance window, when data last arrived, the app's health verdict (Pass: within
+the compliance window, Fail: not) and the app's limit on data sources (``max_sources``).
+The app writes an inventory's tag as ``enabled`` (older releases ``1``); when a column the
+search joins is empty, the tag and priority columns it was made from are read instead. It ``uses`` its eventtype (``ea_source_<id>``).
 A source that fails is reported as ``eaSourceStale``.
 """
 
@@ -62,16 +64,18 @@ SPL = r"""| inputlookup ea_priority
 | lookup ea_sources_lastseen id OUTPUT lastseen
 | eval health=if(isnull(lastseen),"--",if(now()-lastseen<=compliance_window,"Pass","Fail"))"""
 
-# The inventories a source can feed: the search's column, and the name kept.
+# The inventories a source can feed: the search's column, the name kept, and the tag and
+# priority columns the search builds that column from.
 INVENTORIES = (
-    ("asset", "network"),
-    ("ip", "ip"),
-    ("user", "user"),
-    ("mac", "mac"),
-    ("software", "software"),
-    ("cloudapp", "cloudApp"),
-    ("vulnerability", "vulnerability"),
+    ("asset", "network", "ea_network", "ea_priority_nw"),
+    ("ip", "ip", "ea_ip", "ea_priority_ip"),
+    ("user", "user", "ea_user", "ea_priority_usr"),
+    ("mac", "mac", "ea_mac", "ea_priority_mac"),
+    ("software", "software", "ea_software", "ea_priority_sw"),
+    ("cloudapp", "cloudApp", "ea_cloudapp", "ea_priority_ca"),
+    ("vulnerability", "vulnerability", "ea_vulnerability", "ea_priority_vln"),
 )
+ON = ("enabled", "enable", "1", "true", "yes", "on")
 
 
 def _text(v: Any) -> str | None:
@@ -80,15 +84,17 @@ def _text(v: Any) -> str | None:
     return str(v).strip() if v not in (None, "") and str(v).strip() else None
 
 
-def _inventory(value: Any) -> dict[str, Any] | None:
-    """``"<flag>|<priority>"`` as {feeds, priority}; None when the source does not say."""
-    text = _text(value)
-    if not text or "|" not in text:
-        return None
-    flag, _, priority = text.partition("|")
+def _inventory(r: dict[str, Any], col: str, tag: str, prio: str) -> dict[str, Any] | None:
+    """``"<tag>|<priority>"`` as {feeds, priority}; None when the source does not say.
+    Splunk leaves the joined column empty when the tag is missing; the tag and priority
+    columns themselves are read when it is."""
+    text = _text(r.get(col))
+    flag, _, priority = text.partition("|") if text and "|" in text else ("", "", "")
+    if not flag.strip():
+        flag, priority = _text(r.get(tag)) or "", _text(r.get(prio)) or ""
     if not flag.strip():
         return None  # no ea_<inventory> tag: not set for this source
-    return {"feeds": as_bool(flag.strip()), "priority": priority.strip() or "default"}
+    return {"feeds": flag.strip().lower() in ON, "priority": priority.strip() or "default"}
 
 
 def extract_sources(ctx: Ctx, out: ExtractResult) -> int:
@@ -99,8 +105,12 @@ def extract_sources(ctx: Ctx, out: ExtractResult) -> int:
         if not sid:
             continue
         inventories = {
-            name: inv for col, name in INVENTORIES if (inv := _inventory(r.get(col))) is not None
+            name: inv
+            for col, name, tag, prio in INVENTORIES
+            if (inv := _inventory(r, col, tag, prio)) is not None
         }
+        label = _text(r.get("label"))
+        name = _text(r.get("nickname")) or label or _text(r.get("name")) or _text(r.get("title"))
         status = _text(r.get("status"))
         active = _text(r.get("active"))
         last = to_int(_text(r.get("lastseen")))
@@ -111,13 +121,16 @@ def extract_sources(ctx: Ctx, out: ExtractResult) -> int:
             "ariSource",
             sid,
             product=PRODUCT,
-            displayName=_text(r.get("name")) or _text(r.get("title")) or None,
+            displayName=name,
             description=_text(r.get("description")),
             # Inactive: its ea_disabled tag. active=0 is a passive source, still used.
             disabled=status == "Inactive",
             properties={
                 "sourceType": _text(r.get("type")),
+                "category": _text(r.get("category")),
                 "vendor": _text(r.get("vendor")),
+                # The source's own label, when it has been given another name.
+                "label": label if label and label != name else None,
                 "active": as_bool(active) if active is not None else None,
                 "status": status,
                 "inventories": inventories or None,
@@ -127,6 +140,8 @@ def extract_sources(ctx: Ctx, out: ExtractResult) -> int:
                 "lastSeen": epoch_to_iso(last) if last else None,
                 "healthVerdict": None if health in (None, "--") else health,
                 "eventtype": _text(r.get("eventtype")),
+                # The app's limit on data sources (its ea_max_datasources macro).
+                "appMaxSources": to_int(_text(r.get("max_sources"))),
             },
         )
         if et := _text(r.get("eventtype")):

@@ -342,13 +342,17 @@ Part `exposureAnalytics` (Build page: Products) runs, in the `exposure-analytics
 app's context, the search its Data sources page runs (`inputlookup ea_priority`,
 the `ea_source_<id>` eventtype tags from `conf-tags` through `rest`, the
 `ea_overwrite` field priorities and `ea_sources_lastseen`; read-only). Each data
-source becomes an `ariSource` (product `assetRiskIntelligence`): id, name,
-source type, vendor, active or passive, status (an `ea_disabled` tag makes it
+source becomes an `ariSource` (product `assetRiskIntelligence`): id, name (the
+app's `nickname`, else its `label`; `label` is kept when it differs), source
+type (`scheduled`, ...), `category` (`identity_management`, ...), vendor, active or passive, status (an `ea_disabled` tag makes it
 inactive and disabled), the inventories it feeds with their priorities
 (`inventories`: network, ip, user, mac, software, cloudApp, vulnerability;
-`feeds` lists those it feeds), how many field priorities overwrite the defaults,
+`feeds` lists those it feeds; the app writes a tag as `enabled`, older releases
+`1`, and when the joined column is empty the `ea_<inventory>` and
+`ea_priority_<x>` columns are read instead), how many field priorities overwrite the defaults,
 its compliance window, when data last arrived, and the app's verdict
-(`healthVerdict`: Pass or Fail); it `uses` its eventtype. A source that fails
+(`healthVerdict`: Pass or Fail), and the app's limit on data sources
+(`appMaxSources`, from `max_sources`); it `uses` its eventtype. A source that fails
 gets `eaSourceStale` (warning). Without the app the part is skipped.
 
 ### Data Management catalog
