@@ -156,7 +156,7 @@ export function EntityPage() {
 
   const { observed, ...props } = (entity.properties ?? {}) as Record<string, unknown>;
   const code = Object.entries(props).filter(([k, v]) => k in CODE && typeof v === "string" && v);
-  const DETECTION_KEYS = new Set(["mitreAttack", "killChainPhases", "analyticStories", "securityDomain", "severity", "dataModels"]);
+  const DETECTION_KEYS = new Set(["mitreAttack", "killChainPhases", "analyticStories", "securityDomain", "severity", "dataModels", "detectionType", "outputType", "detectionVersion", "parentVersion", "detectionId", "findingRules"]);
   // Shown in their own section (EmailRecipients).
   const OWN_SECTION = new Set(["alertRecipients", "defaultRecipients", "sender", "pivot", "storage", "indexTime", "appliesTo", "createdBy", "capabilities", "importedCapabilities", "deploymentServerInstance", "receivedFrom", "movedTo", "splunkServerOf", "ambiguousMachineName", "machineGroupTooLarge", "splunkbase", "splunkbaseCatalog"]);
   const shownInStorage = entity.type === "index" && !!props.storage;

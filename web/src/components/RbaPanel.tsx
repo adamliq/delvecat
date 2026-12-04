@@ -10,13 +10,13 @@ interface Factor { operation?: string | null; factor?: number | string | null; r
 /** Property keys this panel shows, left out of the object's general properties. */
 export const RBA_KEYS = new Set([
   "createsRisk", "riskObjects", "threatObjects", "riskMessage",
-  "rbaRole", "incidentRules", "incidentThresholds", "incidentWindow", "riskRuleCount",
+  "rbaRole", "incidentRules", "incidentThresholds", "incidentWindow", "riskRuleCount", "readsFindings",
 ]);
 
 export const ROLE_LABELS: Record<string, string> = {
   riskOnly: "Risk rule (risk only)",
   riskAndFinding: "Risk rule that also makes findings",
-  incidentRule: "Incident rule (turns risk into findings)",
+  incidentRule: "Finding-based detection (incident rule: turns risk or findings into findings)",
 };
 
 interface RbaProps {
@@ -139,11 +139,29 @@ export function RbaPanel({ catalog, entity }: { catalog: Catalog; entity: Entity
 /** An incident rule: the thresholds and window it applies to risk, and the risk rules
  * whose events it reads. */
 function IncidentRulePanel({ catalog, entity, p }: { catalog: Catalog; entity: Entity; p: RbaProps }) {
-  const feeders = ["savedSearch", "correlationSearch"]
-    .flatMap((t) => catalog.ofType(t))
-    .filter((e) => ((e.properties as RbaProps | undefined)?.incidentRules ?? []).includes(entity.id))
-    .sort((a, b) => (a.displayName ?? a.name).localeCompare(b.displayName ?? b.name));
-  const shown = feeders.slice(0, 50);
+  const searches = ["savedSearch", "correlationSearch"].flatMap((t) => catalog.ofType(t));
+  const byName = (a: Entity, b: Entity) => (a.displayName ?? a.name).localeCompare(b.displayName ?? b.name);
+  const riskFeeders = searches.filter((e) => ((e.properties as RbaProps | undefined)?.incidentRules ?? []).includes(entity.id)).sort(byName);
+  const findingFeeders = searches
+    .filter((e) => (((e.properties as { findingRules?: string[] } | undefined)?.findingRules) ?? []).includes(entity.id))
+    .sort(byName);
+  const readsFindings = (p as { readsFindings?: boolean }).readsFindings === true;
+  const list = (feeders: Entity[], none: string) => {
+    const shown = feeders.slice(0, 50);
+    return shown.length ? (
+      <ul className="plain-list">
+        {shown.map((f) => (
+          <li key={f.id}>
+            <Link to={entityPath(f.id)}>{f.displayName ?? f.name}</Link>
+            {f.disabled && <span className="muted small"> · disabled</span>}
+          </li>
+        ))}
+        {feeders.length > shown.length && <li className="muted small">and {feeders.length - shown.length} more</li>}
+      </ul>
+    ) : (
+      <p className="muted small">{none}</p>
+    );
+  };
   return (
     <section className="rba-panel">
       <h2>Risk-based alerting</h2>
@@ -152,21 +170,19 @@ function IncidentRulePanel({ catalog, entity, p }: { catalog: Catalog; entity: E
         <dt>Thresholds</dt>
         <dd>{p.incidentThresholds?.length ? p.incidentThresholds.map((t, i) => <span key={t}>{i > 0 && " and "}<code>{t}</code></span>) : <span className="muted">None found in its SPL</span>}</dd>
         <dt>Window</dt><dd>{p.incidentWindow ? <code>{p.incidentWindow}</code> : <span className="muted">Not set</span>}</dd>
-        <dt>Enabled risk rules on this stack</dt><dd>{(p.riskRuleCount ?? 0).toLocaleString()}</dd>
+        {p.riskRuleCount != null && (<><dt>Enabled risk rules on this stack</dt><dd>{p.riskRuleCount.toLocaleString()}</dd></>)}
       </dl>
-      <h3>Risk rules whose events it reads <span className="muted small">({feeders.length})</span></h3>
-      {shown.length ? (
-        <ul className="plain-list">
-          {shown.map((f) => (
-            <li key={f.id}>
-              <Link to={entityPath(f.id)}>{f.displayName ?? f.name}</Link>
-              {f.disabled && <span className="muted small"> · disabled</span>}
-            </li>
-          ))}
-          {feeders.length > shown.length && <li className="muted small">and {feeders.length - shown.length} more</li>}
-        </ul>
-      ) : (
-        <p className="muted small">No search on this stack writes risk this rule reads.</p>
+      {(riskFeeders.length > 0 || !readsFindings) && (
+        <>
+          <h3>Risk rules whose events it reads <span className="muted small">({riskFeeders.length})</span></h3>
+          {list(riskFeeders, "No search on this stack writes risk this rule reads.")}
+        </>
+      )}
+      {readsFindings && (
+        <>
+          <h3>Detections whose findings it reads <span className="muted small">({findingFeeders.length})</span></h3>
+          {list(findingFeeders, "No other search on this stack makes findings it reads.")}
+        </>
       )}
     </section>
   );

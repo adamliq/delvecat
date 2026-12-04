@@ -262,7 +262,9 @@ def test_the_build_records_the_platform():
     obs = inst["properties"]["observed"]
     # The active licence only (the forwarder pool is left out), its messages by category.
     assert obs["licenseQuotaMB"] == 5120.0 and obs["licenseMessages"] == {"WARN pool_over_quota": 2}
-    assert ids(inst) == {"splunkdHealth", "license"}
+    assert ids(inst) == {"splunkdHealth", "license", "defaultCertificate"}
+    assert obs["kvStoreEngine"] == "wiredTiger"
+    assert inst["usage"]["defaultCertHosts"] == ["acme-idx01", "acme-sh01"]
     text = json.dumps(bundle)
     assert "exceeded its configured poolsize" not in text and "tracker.log" not in text
 

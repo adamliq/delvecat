@@ -24,3 +24,18 @@ describe("ES drilldowns", () => {
     }
   });
 });
+
+describe("ES 8 and Splunk 10.6 checks", () => {
+  it("describes each check everywhere a check must be", () => {
+    for (const c of ["linksToMissingPage", "kvStoreNotMigrated", "defaultCertificate"]) {
+      expect(CHECK_TITLES[c as keyof typeof CHECK_TITLES], c).toBeTruthy();
+      expect(CHECK_RULES[c], c).toBeTruthy();
+      expect(REMEDIES[c], c).toBeTruthy();
+      expect(SECTIONS.some((s) => s.checks.includes(c)), c).toBe(true);
+    }
+  });
+  it("filters detections by type", () => {
+    expect(FACETS.detectionType(search({ detectionType: "findingBased" }))).toEqual(["Finding-based"]);
+    expect(FACETS.detectionType(search({}))).toEqual([]);
+  });
+});

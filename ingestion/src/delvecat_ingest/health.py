@@ -25,6 +25,7 @@ from .compat import parse_iso
 from .connectors.splunk.capabilities import risk_of
 from .cron import runs_per_day
 from .drilldown import evaluate_drilldowns
+from .es8 import evaluate_es8
 from .lineage import (
     KNOWLEDGE_TYPES,
     MacroLibrary,
@@ -1476,6 +1477,14 @@ def _future_checks(e: dict[str, Any], obs: dict[str, Any], checks: list[dict[str
     )
 
 
+MONGO_ENGINES = ("wiredtiger", "mmapv1")
+
+
+def _splunk_version(v: Any) -> tuple[int, ...]:
+    """Splunk's version as numbers: 9.4.1, or 10.6.0.5 (four parts from 10.6)."""
+    return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))[:4])
+
+
 def _platform_checks(
     e: dict[str, Any], obs: dict[str, Any], kv_collections: int, checks: list[dict[str, str]]
 ) -> None:
@@ -1534,6 +1543,28 @@ def _platform_checks(
                 f"The KV store is {kv}, not ready: KV store lookups, and apps that keep their "
                 "state there, fail until it is",
             )
+    engine = str(obs.get("kvStoreEngine") or "").lower()
+    if engine in MONGO_ENGINES and _splunk_version(obs.get("splunkVersion")) >= (10, 6):
+        _check(
+            checks,
+            "kvStoreNotMigrated",
+            "warning",
+            f"Splunk {obs.get('splunkVersion')} but the KV store still runs on MongoDB "
+            f"({obs.get('kvStoreEngine')}): its move to PostgreSQL was postponed or failed",
+        )
+    usage = e.get("usage") or {}
+    certs = usage.get("defaultCertHostCount") or 0
+    if certs:
+        hosts = usage.get("defaultCertHosts") or []
+        shown = ", ".join(hosts[:5]) + (f" and {certs - 5} more" if certs > 5 else "")
+        _check(
+            checks,
+            "defaultCertificate",
+            "warning",
+            f"{certs} Splunk instance{'s' if certs != 1 else ''} ({shown}) "
+            f"{'use' if certs != 1 else 'uses'} a certificate from Splunk's default "
+            "certificate authority: replace it with your own before 1 March 2027",
+        )
 
 
 def _lookup_size_checks(
@@ -2183,6 +2214,7 @@ def evaluate_health(
     as_of = _parse(as_of_iso) or datetime.now().astimezone()
     rba_found = evaluate_rba(entities, edges or [], available)
     drill_found = evaluate_drilldowns(entities, edges or [])
+    es8_found = evaluate_es8(entities, edges or [])
     searches_counted = bool(available and {"usageSavedSearches", "usageAdhocSearches"} & available)
     busy = busy_minutes(entities)
     # Ingest delay of the sourcetypes each search reads (directly, or in the indexes it reads).
@@ -2620,6 +2652,7 @@ def evaluate_health(
             )
         checks.extend(rba_found.get(e["id"], []))
         checks.extend(drill_found.get(e["id"], []))
+        checks.extend(es8_found.get(e["id"], []))
         if checks:
             worst = max(checks, key=lambda c: SEVERITY[c["status"]])["status"]
             e["health"] = {"status": worst, "checks": checks}

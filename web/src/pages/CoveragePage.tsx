@@ -136,7 +136,7 @@ export function CoveragePage() {
         <StatTile value={ready.length.toLocaleString()} label="can fire" />
         <StatTile value={blocked.length.toLocaleString()} label="cannot fire" severity={blocked.length ? "warning" : undefined} />
         <StatTile value={riskOnly.length.toLocaleString()} label="risk rules (risk only)" title="Detections that only create risk events: they make findings through an incident rule" to={searchPath({ rbaRole: "Risk rule (risk only)" })} />
-        <StatTile value={incidentRules.length.toLocaleString()} label="incident rules" title="Detections that read risk events and turn them into findings" to={searchPath({ rbaRole: "Incident rule" })} />
+        <StatTile value={incidentRules.length.toLocaleString()} label="finding-based detections" title="Detections that read risk events or findings and turn them into findings (incident rules)" to={searchPath({ rbaRole: "Finding-based detection (incident rule)" })} />
         <StatTile value={noDrilldown.length.toLocaleString()} label="findings with no drilldown" title="Enabled detections that make findings but give the analyst no drilldown search" to={searchPath({ drilldown: "no drilldown" })} />
         <StatTile value={cov.topLevelCovered.toLocaleString()} of={cov.topLevelTotal.toLocaleString()} label="techniques covered" />
         <StatTile value={emptyTactics.length.toLocaleString()} of={cov.columns.length.toLocaleString()} label="tactics with no working detection" severity={emptyTactics.length ? "warning" : undefined} />

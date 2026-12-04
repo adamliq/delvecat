@@ -2030,6 +2030,57 @@
    },
    "name": "splunkbase_version_catalog",
    "updated": "2026-11-02T09:12:44+00:00"
+  },
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "*"
+     ]
+    },
+    "removable": false,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "author": "",
+    "check_for_updates": true,
+    "configured": false,
+    "core": false,
+    "description": "MCP server for the Splunk platform",
+    "disabled": false,
+    "eai:acl": null,
+    "label": "Splunk MCP Server",
+    "managed_by_deployment_client": false,
+    "show_in_nav": true,
+    "state_change_requires_restart": false,
+    "version": "1.3.0",
+    "visible": true
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/apps/local/Splunk_MCP_Server",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/apps/local/SplunkEnterpriseSecuritySuite/_reload",
+    "alternate": "/servicesNS/nobody/system/apps/local/SplunkEnterpriseSecuritySuite",
+    "disable": "/servicesNS/nobody/system/apps/local/SplunkEnterpriseSecuritySuite/disable",
+    "edit": "/servicesNS/nobody/system/apps/local/SplunkEnterpriseSecuritySuite",
+    "list": "/servicesNS/nobody/system/apps/local/SplunkEnterpriseSecuritySuite",
+    "package": "/servicesNS/nobody/system/apps/local/SplunkEnterpriseSecuritySuite/package",
+    "remove": "/servicesNS/nobody/system/apps/local/SplunkEnterpriseSecuritySuite"
+   },
+   "name": "Splunk_MCP_Server",
+   "updated": "1970-01-01T00:00:00+00:00"
   }
  ],
  "generator": {

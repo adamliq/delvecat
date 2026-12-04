@@ -23,7 +23,7 @@ export interface Section {
 export const SECTIONS: Section[] = [
   { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "indexUnwritten", "indexUnread", "eaSourceStale"], empty: "Every index, sourcetype and input looks healthy." },
   { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
-  { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "python2"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
+  { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "relay", "deploymentAppUnused"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
   { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider", "catalogDatasetUnhealthy"], empty: "Every federated provider is reachable, every federated index has one, and every catalogued dataset is found." },
@@ -35,7 +35,7 @@ export const SECTIONS: Section[] = [
   { id: "ownership", title: "Owners no longer here", checks: ["orphaned"], empty: "Every object's owner still exists." },
   { id: "commands", title: "Risky commands and REST endpoints", checks: ["riskyCommand", "sensitiveRestEndpoint"], empty: "No search runs a command that deletes data, runs programs or sends data out, or reads a sensitive REST endpoint." },
   { id: "rba", title: "Risk-based alerting", checks: ["riskNoObject", "riskNoScore", "riskFieldNotOutput", "riskNotSurfaced", "riskModelUnaccelerated", "riskRetentionShort", "riskRuleSilent", "riskRuleNoisy", "riskFactorNoSource", "riskFactorTypeUnused", "riskFactorOverlap"], empty: "Every risk rule names objects it outputs, makes risk at a sensible rate and reaches an incident rule; the risk data and risk factors fit." },
-  { id: "es", title: "Enterprise Security", checks: ["suppressionExpired", "suppressesWholeDetection", "drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime"], empty: "No suppression or drilldown problems." },
+  { id: "es", title: "Enterprise Security", checks: ["suppressionExpired", "suppressesWholeDetection", "linksToMissingPage", "drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime"], empty: "No suppression or drilldown problems." },
   { id: "apps", title: "Apps and Splunkbase", checks: ["appUpdate", "appArchived", "splunkbaseStale"], empty: "Every app found on Splunkbase is current and maintained." },
   { id: "other", title: "Other", checks: [], empty: "Nothing else." },
 ];
@@ -340,6 +340,21 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "Licence warnings turn into violations; with too many violations in the window, searching is blocked (Enterprise) until the licence is fixed.",
     fix: "Find the indexes and sourcetypes using most licence (License Usage report), reduce noisy data or buy more, and clear the cause of each message.",
     spl: () => `index=_internal source=*license_usage.log type=Usage earliest=-1d@d | stats sum(b) as bytes by idx, st | eval GB=round(bytes/1024/1024/1024,2) | sort - GB`,
+  },
+  linksToMissingPage: {
+    why: "A menu entry or workflow action that leads to a page that is not there shows an error to whoever uses it. After an ES 8 upgrade this is often a link to the retired Investigation Workbench or investigation dashboards, now replaced by Mission Control pages.",
+    fix: "Point the link at the page that replaced it (in ES 8, the Mission Control finding and investigation pages), install the app that has the page, or remove the entry.",
+    spl: () => `| rest splunk_server=local /servicesNS/-/-/data/ui/nav | table title eai:acl.app eai:data`,
+  },
+  kvStoreNotMigrated: {
+    why: "Splunk 10.6 moves the KV store from MongoDB to PostgreSQL when it upgrades. A KV store still on MongoDB means the move was postponed or failed; postponing does not delete data, but the move is still to come.",
+    fix: "Run splunk show kvstore-postgres-migration-status on the instance, read splunkd.log for the migration's errors, and plan the move (ITSI 5.0 and older needs it postponed).",
+    spl: () => `| rest splunk_server=local /services/kvstore/status | table current.status current.storageEngine`,
+  },
+  defaultCertificate: {
+    why: "Certificates from Splunk's default certificate authority are the same in every installation, and Splunk asks for them to be replaced by 1 March 2027 (the default authority expires). Connections using them can be intercepted.",
+    fix: "Issue certificates from your own certificate authority for splunkd, Splunk Web and forwarding, configure them in server.conf, web.conf, inputs.conf and outputs.conf, and restart each instance.",
+    spl: () => `index=_internal sourcetype=splunkd component=X509Verify "default Certificate Authority" earliest=-7d | stats count latest(_time) as last by host`,
   },
   kvStore: {
     why: "With the KV store not ready, KV store lookups fail and apps that keep their state there (Enterprise Security, this app's acknowledgements) stop working.",

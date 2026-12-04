@@ -43,6 +43,20 @@ See [docs/PLAN.md](docs/PLAN.md) for the architecture and roadmap.
    reads is linked as *drills into*, kept apart from what the search reads.
    Checks: drilldown tokens the search does not output, drilldowns using
    something missing or disabled, and drilldowns with no time range.
+   ES 8: each detection's type (event-based or finding-based, from
+   `action.correlationsearch.detection_type`), what an event-based one makes
+   (findings or intermediate findings) and, with detection versioning on, its
+   version and parent version (from `action.correlationsearch.metadata`; hashes
+   are not kept). Finding-based detections are linked to the detections whose
+   risk events or findings they read. App menus and workflow actions that link
+   to pages no app has (such as the retired ES 7 investigation pages) are a
+   finding. The Splunk MCP Server app is marked, with whether ES (8.7+, with
+   MCP Server 1.3+) registers its read-only `es_` tools there.
+   Splunk 10.6: a KV store still on MongoDB after the move to PostgreSQL is a
+   finding, and the Build page part *Hosts on Splunk's default certificate*
+   lists Splunk instances that logged a certificate from Splunk's default
+   certificate authority (host names and counts only), to replace by 1 March
+   2027. Versions with four parts (10.6.0.5) are compared correctly.
 4. A **Health** page shows stale or anomalous data, ingestion and scheduler
    problems, and a cleanup report of objects nobody uses.
 5. A **Governance** page answers "who can see PII?": classifications spread

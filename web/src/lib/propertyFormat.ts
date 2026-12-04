@@ -7,6 +7,10 @@
 
 /** Names whose label is not just the words of the key. */
 const LABELS: Record<string, string> = {
+  mcpServer: "MCP server app",
+  esTools: "ES tools registered (es_*)",
+  riskIndex: "Risk index written",
+  findingIndex: "Finding index written",
   currentDBSizeMB: "Current size",
   licenseMBPerDay: "Licence use per day",
   totalEventCount: "Events",

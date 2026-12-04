@@ -37,8 +37,10 @@ def _items(value: Any) -> list[Any]:
 
 
 def is_detection(c: dict[str, Any]) -> bool:
-    return as_bool(c.get("action.correlationsearch.enabled", False)) or any(
-        k.startswith("action.escu.") for k in c
+    return (
+        as_bool(c.get("action.correlationsearch.enabled", False))
+        or bool(c.get("action.correlationsearch.detection_type"))
+        or any(k.startswith("action.escu.") for k in c)
     )
 
 
@@ -118,6 +120,7 @@ def detection_properties(c: dict[str, Any]) -> dict[str, Any]:
             stories.append(s)
     mitre = [t.upper() for t in merged("mitre_attack") if _MITRE.match(t.upper())]
     return {
+        **detection_version(c),
         "detectionLabel": c.get("action.correlationsearch.label") or None,
         "mitreAttack": mitre,
         "killChainPhases": merged("kill_chain_phases"),
@@ -190,6 +193,36 @@ def drilldown_properties(c: dict[str, Any]) -> dict[str, Any]:
         "drilldowns": drilldowns,
         "nextStepActions": actions,
         "investigationProfiles": profile_ids,
+    }
+
+
+# ES 8 detection types (action.correlationsearch.detection_type): "ebd" is documented for
+# event-based detections; "fbd" for finding-based ones is assumed by analogy, and anything
+# else is kept as written.
+_DETECTION_TYPES = {"ebd": "eventBased", "fbd": "findingBased"}
+
+
+def detection_version(c: dict[str, Any]) -> dict[str, Any]:
+    """An ES 8 detection's type and, with detection versioning on, its version: from
+    ``action.correlationsearch.detection_type`` and the JSON in
+    ``action.correlationsearch.metadata`` (detection id, version, parent version). The
+    rest of the metadata (hashes, app version) is not kept."""
+    raw = str(c.get("action.correlationsearch.detection_type") or "").strip().lower()
+    meta = _json(c.get("action.correlationsearch.metadata"))
+    meta = meta if isinstance(meta, dict) else {}
+
+    def text(*keys: str) -> str | None:
+        for k in keys:
+            v = meta.get(k)
+            if v not in (None, ""):
+                return str(v)
+        return None
+
+    return {
+        "detectionType": _DETECTION_TYPES.get(raw, raw) or None,
+        "detectionId": text("detection_id"),
+        "detectionVersion": text("version", "detection_version"),
+        "parentVersion": text("parent_detection_version"),
     }
 
 

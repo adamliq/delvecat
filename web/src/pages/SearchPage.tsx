@@ -49,6 +49,7 @@ const FACET_TITLES: Record<string, string> = {
   riskScore: "Risk score",
   rbaRole: "RBA role",
   drilldown: "Drilldown",
+  detectionType: "Detection type",
   runFrom: "Ad-hoc search run from",
   inputType: "Input type",
   authMethod: "Authentication method",

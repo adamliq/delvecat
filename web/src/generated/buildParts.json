@@ -758,6 +758,10 @@
     {
      "kind": "rest",
      "name": "/services/server/health/splunkd/details"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/server/info"
     }
    ]
   },
@@ -1585,6 +1589,25 @@
      "latest": "now",
      "name": "usage_alert_fires",
      "spl": "(index=_internal sourcetype=scheduler savedsearch_name=* status=success) OR (index=_audit action=alert_fired) | eval name=coalesce(ss_name, savedsearch_name), ssApp=coalesce(ss_app, app) | eval sched=if(sourcetype==\"scheduler\" AND alert_actions!=\"\" AND suppressed!=\"1\", 1, 0), supp=if(sourcetype==\"scheduler\" AND suppressed==\"1\", 1, 0), audit=if(action==\"alert_fired\", 1, 0), firedAt=if(sched==1 OR audit==1, _time, null()) | bin _time span=1d | stats sum(sched) as schedFired sum(supp) as suppressed sum(audit) as auditFired max(firedAt) as last by ssApp, name, _time | where schedFired>0 OR suppressed>0 OR auditFired>0"
+    }
+   ]
+  },
+  "usageCertificates": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [
+    "defaultCertHostCount (of instance)",
+    "defaultCertHosts (of instance)",
+    "defaultCertWindow (of instance)"
+   ],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "usage_default_certs",
+     "spl": "index=_internal sourcetype=splunkd component=X509Verify \"default Certificate Authority\" | stats count latest(_time) as last by host"
     }
    ]
   },

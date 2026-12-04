@@ -122,12 +122,28 @@ def evaluate_rba(
         elif x["type"] == "reads":
             reads[x["from"]].add(x["to"])
     risk_targets: dict[Any, set[str]] = defaultdict(set)  # instance -> index / model ids
+
+    def written(e: dict[str, Any], key: str, default: str) -> set[str]:
+        """The index a search's risk or notable action writes (named in its settings)."""
+        name = (e.get("properties") or {}).get(key) or default
+        return {
+            t
+            for t in writes.get(e["id"], ())
+            if by_id.get(t, {}).get("type") == "index" and by_id[t]["name"] == name
+        }
+
     for e in risk_searches:
-        for t in writes.get(e["id"], ()):
-            if by_id.get(t, {}).get("type") == "index":
-                risk_targets[e.get("instance")].add(t)
+        risk_targets[e.get("instance")] |= written(e, "riskIndex", "risk")
     risk_models: dict[Any, set[str]] = defaultdict(set)
+    # Where findings (notables) land: the indexes searches making findings write, and any
+    # index named notable.
+    finding_targets: dict[Any, set[str]] = defaultdict(set)
+    finding_makers = [e for e in searches if (e.get("properties") or {}).get("createsNotable")]
+    for e in finding_makers:
+        finding_targets[e.get("instance")] |= written(e, "findingIndex", "notable")
     for e in entities:
+        if e["type"] == "index" and e["name"] == "notable":
+            finding_targets[e.get("instance")].add(e["id"])
         if e["type"] == "index" and e["name"] == "risk":
             risk_targets[e.get("instance")].add(e["id"])
         if e["type"] == "dataModel" and e["name"] == "Risk":
@@ -140,16 +156,42 @@ def evaluate_rba(
         unresolved = (e.get("lineage") or {}).get("unresolved") or []
         return any(str(u).lower() in ("datamodel:risk", "index:risk") for u in unresolved)
 
-    # Incident rules: detections (or searches making findings) that read risk events.
+    def reads_findings(e: dict[str, Any]) -> bool:
+        if reads.get(e["id"], set()) & finding_targets[e.get("instance")]:
+            return True
+        unresolved = (e.get("lineage") or {}).get("unresolved") or []
+        return any(str(u).lower() == "index:notable" for u in unresolved)
+
+    # Incident rules (ES 8: finding-based detections): detections, or searches making
+    # findings, that read risk events or findings and turn them into findings.
     incident: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    on_findings: dict[Any, list[dict[str, Any]]] = defaultdict(list)
     for e in searches:
         p = e.setdefault("properties", {})
-        if (p.get("createsNotable") or e["type"] == "correlationSearch") and reads_risk(e):
+        if p.get("detectionType") == "eventBased":
+            # ES 8.1+: an event-based detection makes findings or intermediate findings
+            # (risk events an analyst does not see on their own).
+            p["outputType"] = (
+                "finding"
+                if p.get("createsNotable")
+                else "intermediateFinding"
+                if p.get("createsRisk")
+                else None
+            )
+        risky, finding = reads_risk(e), reads_findings(e)
+        fbd = p.get("detectionType") == "findingBased"
+        if (p.get("createsNotable") or e["type"] == "correlationSearch") and (
+            risky or finding or fbd
+        ):
             p["rbaRole"] = "incidentRule"
+            p["readsFindings"] = finding or None
             p["incidentThresholds"] = incident_thresholds(p.get("search"))
             p["incidentWindow"] = p.get("earliestTime") or None
             if not e.get("disabled"):
-                incident[e.get("instance")].append(e)
+                if risky or (fbd and not finding):
+                    incident[e.get("instance")].append(e)
+                if finding:
+                    on_findings[e.get("instance")].append(e)
         elif p.get("createsRisk"):
             p["rbaRole"] = "riskOnly" if not p.get("createsNotable") else "riskAndFinding"
     for inst, rules in incident.items():
@@ -158,14 +200,19 @@ def evaluate_rba(
                 1 for e in risk_searches if e.get("instance") == inst and not e.get("disabled")
             )
 
-    # Each risk rule: the incident rules its events reach.
+    # Each risk rule: the incident rules its events reach; each search making findings:
+    # the finding-based detections that read them.
+    for e in finding_makers:
+        readers = [r for r in on_findings.get(e.get("instance"), []) if r is not e]
+        if readers:
+            e["properties"]["findingRules"] = sorted(r["id"] for r in readers)
     unsurfaced: dict[str, list[dict[str, Any]]] = defaultdict(list)  # target -> rules
     for e in risk_searches:
         p = e["properties"]
-        rules = incident.get(e.get("instance"), [])
+        rules = [r for r in incident.get(e.get("instance"), []) if r is not e]
         p["incidentRules"] = sorted(r["id"] for r in rules)
         if _scheduled(e) and not rules:
-            targets = [t for t in writes.get(e["id"], ()) if t in by_id]
+            targets = sorted(written(e, "riskIndex", "risk"))
             for t in targets or [e["id"]]:
                 unsurfaced[t].append(e)
         missing = fields_not_output(e) if _scheduled(e) else []

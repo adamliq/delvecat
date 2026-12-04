@@ -939,6 +939,32 @@ def extract_risk_events(ctx: Ctx, out: ExtractResult) -> int:
     return n
 
 
+def extract_default_certificates(ctx: Ctx, out: ExtractResult) -> int:
+    """Splunk instances still using a certificate issued by Splunk's own default
+    certificate authority, from splunkd's X509Verify warnings over the health window
+    (Splunk asks for certificates to be replaced by 1 March 2027). Host names and counts
+    only: no certificate subject, issuer or message text leaves Splunk."""
+    rows = ctx.transport.search(
+        "usage_default_certs",
+        'index=_internal sourcetype=splunkd component=X509Verify "default Certificate Authority"'
+        " | stats count latest(_time) as last by host",
+        earliest=ctx.options.health_window,
+    )
+    hosts = sorted({str(r["host"]) for r in rows if r.get("host")})
+    out.usage.append(
+        {
+            "types": ["instance"],
+            "name": ctx.instance,
+            "usage": {
+                "defaultCertHosts": hosts[:50],
+                "defaultCertHostCount": len(hosts),
+                "defaultCertWindow": ctx.options.health_window,
+            },
+        }
+    )
+    return len(hosts)
+
+
 USAGE_EXTRACTORS = {
     "usageSavedSearches": extract_saved_search_runs,
     "usageAdhocSearches": extract_adhoc_searches,
@@ -956,6 +982,7 @@ USAGE_EXTRACTORS = {
     "usageRestApi": extract_rest_api_calls,
     "usageAlerts": extract_alert_fires,
     "usageRisk": extract_risk_events,
+    "usageCertificates": extract_default_certificates,
 }
 
 

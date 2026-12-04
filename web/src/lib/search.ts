@@ -33,7 +33,7 @@ function soarPlaybookProp(e: Entity, key: string): string[] {
   return typeof v === "string" && v ? [v] : [];
 }
 
-const RBA_ROLE_NAMES: Record<string, string> = { riskOnly: "Risk rule (risk only)", riskAndFinding: "Risk rule and finding", incidentRule: "Incident rule" };
+const RBA_ROLE_NAMES: Record<string, string> = { riskOnly: "Risk rule (risk only)", riskAndFinding: "Risk rule and finding", incidentRule: "Finding-based detection (incident rule)" };
 interface RiskProps { createsRisk?: boolean; riskObjects?: { type?: string | null; score?: number | null }[]; threatObjects?: { type?: string | null }[] }
 const riskOf = (e: Entity) => (e.properties ?? {}) as RiskProps;
 
@@ -75,6 +75,10 @@ export const FACETS = {
     return objects.length ? [...new Set(objects.map((o) => o.type || "(no type)"))] : ["no risk object"];
   },
   threatObject: (e: Entity) => (riskOf(e).createsRisk ? [...new Set((riskOf(e).threatObjects ?? []).map((o) => o.type || "(no type)"))] : []),
+  detectionType: (e: Entity) => {
+    const t = (e.properties as { detectionType?: string } | undefined)?.detectionType;
+    return t ? [t === "eventBased" ? "Event-based" : t === "findingBased" ? "Finding-based" : t] : [];
+  },
   drilldown: (e: Entity) => {
     const p = e.properties as { createsNotable?: boolean; drilldowns?: unknown[] } | undefined;
     if (!p?.createsNotable || e.disabled) return [];

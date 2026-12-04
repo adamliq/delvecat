@@ -198,10 +198,12 @@ def _action_lineage(
             ref(ent["id"], "index", c.get("action.notable.param.index") or "notable", "writes")
         )
         ent.setdefault("properties", {}).update(security.drilldown_properties(c))
+        ent["properties"]["findingIndex"] = c.get("action.notable.param.index") or "notable"
     if "risk" in actions or as_bool(c.get("action.risk", False)):
         out.refs.append(
             ref(ent["id"], "index", c.get("action.risk.param.index") or "risk", "writes")
         )
+        ent.setdefault("properties", {})["riskIndex"] = c.get("action.risk.param.index") or "risk"
     labels, playbooks = security.soar_targets(c, actions)
     out.refs.extend(ref(ent["id"], "soarLabel", label, "triggers") for label in labels)
     out.refs.extend(ref(ent["id"], "soarPlaybook", p, "triggers") for p in playbooks)

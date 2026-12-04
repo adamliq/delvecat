@@ -24,7 +24,7 @@ describe("risk-based alerting filters", () => {
     expect(FACETS.riskObject(search({ createsRisk: false, riskObjects: [{ type: "user" }] }))).toEqual([]);
   });
   it("names the RBA role", () => {
-    expect(FACETS.rbaRole(search({ rbaRole: "incidentRule" }))).toEqual(["Incident rule"]);
+    expect(FACETS.rbaRole(search({ rbaRole: "incidentRule" }))).toEqual(["Finding-based detection (incident rule)"]);
     expect(FACETS.rbaRole(search({ rbaRole: "riskOnly" }))).toEqual(["Risk rule (risk only)"]);
     expect(FACETS.rbaRole(search({}))).toEqual([]);
   });

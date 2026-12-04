@@ -100,6 +100,7 @@ export const PART_GROUPS: PartGroup[] = [
     parts: [
       { id: "usageSavedSearches", label: "Scheduled search runs", searches: true },
       { id: "usageRisk", label: "Risk events per search (counts and scores only)", searches: true },
+      { id: "usageCertificates", label: "Hosts on Splunk's default certificate (host names and counts only)", searches: true },
       { id: "usageAdhocSearches", label: "Ad-hoc searches", searches: true, slow: true },
       { id: "usageUsers", label: "User activity", searches: true },
       { id: "usageDashboardViews", label: "Dashboard views", searches: true },

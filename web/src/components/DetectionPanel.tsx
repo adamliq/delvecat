@@ -6,6 +6,9 @@ import { typeLabel } from "../lib/labels";
 import { impact } from "../lib/lineage";
 import { entityPath } from "../lib/routes";
 
+const DETECTION_TYPE_LABELS: Record<string, string> = { eventBased: "Event-based", findingBased: "Finding-based" };
+const OUTPUT_LABELS: Record<string, string> = { finding: "Findings", intermediateFinding: "Intermediate findings (risk events, seen through finding-based detections)" };
+
 const RESPONSE_TYPES = new Set(["adaptiveResponseAction", "soarLabel", "soarPlaybook", "uebaOutputConnector"]);
 
 export function DetectionPanel({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
@@ -18,6 +21,7 @@ export function DetectionPanel({ catalog, entity }: { catalog: Catalog; entity: 
   const order = ["index", "adaptiveResponseAction", "soarLabel", "soarPlaybook", "uebaOutputConnector"];
   response.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.name.localeCompare(b.name));
   const stories = list("analyticStories");
+  const readers = list("findingRules").map((id) => catalog.byId.get(id)).filter((x): x is Entity => !!x);
 
   return (
     <section className="detection">
@@ -54,6 +58,17 @@ export function DetectionPanel({ catalog, entity }: { catalog: Catalog; entity: 
           </>
         )}
         {status.dataModels.length > 0 && (<><dt>Data models</dt><dd>{status.dataModels.join(", ")}</dd></>)}
+        {p.detectionType ? (<><dt>Detection type</dt><dd>{DETECTION_TYPE_LABELS[String(p.detectionType)] ?? String(p.detectionType)}</dd></>) : null}
+        {p.outputType ? (<><dt>Makes</dt><dd>{OUTPUT_LABELS[String(p.outputType)] ?? String(p.outputType)}</dd></>) : null}
+        {p.detectionVersion ? (
+          <><dt>Version</dt><dd>{String(p.detectionVersion)}{p.parentVersion ? <span className="muted small"> · from {String(p.parentVersion)}</span> : null}</dd></>
+        ) : null}
+        {readers.length > 0 && (
+          <>
+            <dt>Finding-based detections reading its findings</dt>
+            <dd>{readers.map((r, i) => <span key={r.id}>{i > 0 && ", "}<Link to={entityPath(r.id)}>{r.displayName ?? r.name}</Link></span>)}</dd>
+          </>
+        )}
       </dl>
       <h3>Response chain</h3>
       {response.length ? (

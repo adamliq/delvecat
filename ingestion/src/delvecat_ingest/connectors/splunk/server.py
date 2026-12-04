@@ -117,6 +117,11 @@ def extract_platform_health(ctx: Ctx, out: ExtractResult) -> int:
         status = str(current.get("status") or "").lower() or None
         off = as_bool(current.get("disabled", False))
         observed["kvStoreStatus"] = "disabled" if off else status
+        # wiredTiger (or mmapv1): MongoDB. Splunk 10.6 moves the KV store to PostgreSQL;
+        # the engine's name is kept as Splunk reports it.
+        observed["kvStoreEngine"] = str(current.get("storageEngine") or "").strip() or None
+    if (body := _optional(ctx, "/services/server/info")) is not None:
+        observed["splunkVersion"] = content((body.get("entry") or [{}])[0]).get("version")
     if not read:
         raise EndpointNotFound("no platform health endpoint was readable")
     add_global(
