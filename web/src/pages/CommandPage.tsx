@@ -51,6 +51,45 @@ export function CommandPage() {
         />
       )}
       <p className="small"><Link to={searchPath({ command: name })}>Open these in Browse</Link> to filter them further.</p>
+      {name === "rest" && <RestEndpoints />}
     </div>
+  );
+}
+
+/** The REST endpoints searches call with | rest, and those called over splunkd's API. */
+function RestEndpoints() {
+  const { catalog } = useCatalog();
+  const rows = catalog.ofType("restEndpoint").map((e) => {
+    const p = (e.properties ?? {}) as { exposes?: string; sensitivity?: string };
+    const readers = catalog.edgesTo(e.id).filter((x) => x.type === "reads").length;
+    const u = (e.usage ?? {}) as { apiCalls?: number; adhocSearches?: number };
+    return { e, exposes: p.exposes ?? "", sensitivity: p.sensitivity ?? "", readers, api: u.apiCalls ?? 0, adhoc: u.adhocSearches ?? 0 };
+  }).sort((a, b) => (b.sensitivity === "critical" ? 1 : 0) - (a.sensitivity === "critical" ? 1 : 0) || b.readers - a.readers || b.api - a.api || a.e.name.localeCompare(b.e.name));
+  const multi = catalog.bundle.instances.length > 1;
+  return (
+    <section aria-labelledby="rest-eps">
+      <h2 id="rest-eps">Endpoints <span className="muted small">({rows.length.toLocaleString()})</span></h2>
+      <p className="muted small">
+        Each endpoint by its collection (owner, app and object names left out): the searches that read it with <code>| rest</code>,
+        the ad-hoc searches that did, and calls to splunkd&apos;s REST API (when the build read them; counts only, never who called).
+      </p>
+      {rows.length === 0 ? <p className="muted">No endpoint in the catalog.</p> : (
+        <DataTable
+          rows={rows}
+          rowKey={(r) => r.e.id}
+          csvName="delvecat-rest-endpoints.csv"
+          columns={[
+            { label: "Endpoint", value: (r) => r.e.name, render: (r) => <Link to={entityPath(r.e.id)}><code>{r.e.name}</code></Link> },
+            ...(multi ? [{ label: "Stack", value: (r: (typeof rows)[number]) => catalog.bundle.instances.find((i) => i.id === r.e.instance)?.name ?? r.e.instance }] : []),
+            { label: "Exposes", value: (r) => r.exposes, render: (r) => r.exposes
+              ? <span className={r.sensitivity === "critical" ? "status-critical" : undefined}>{r.exposes}</span>
+              : <span className="muted">—</span> },
+            { label: "Searches reading it", value: (r) => r.readers },
+            { label: "Ad-hoc runs", value: (r) => r.adhoc },
+            { label: "API calls", value: (r) => r.api },
+          ]}
+        />
+      )}
+    </section>
   );
 }

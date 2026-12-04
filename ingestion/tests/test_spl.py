@@ -130,7 +130,10 @@ def test_eval_and_where_fields_named_index_are_not_reads():
             "| mstats avg(cpu) WHERE index=infra_metrics span=1m",
             [R("reads", "index", "infra_metrics")],
         ),
-        ("| rest /services/server/info | table version", []),
+        (
+            "| rest /services/server/info | table version",
+            [R("reads", "restEndpoint", "/services/server/info")],
+        ),
     ],
 )
 def test_commands(spl, expected):

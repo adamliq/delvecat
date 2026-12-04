@@ -98,6 +98,7 @@ export const CHECK_TITLES: Record<string, string> = {
   kvStore: "KV store not ready",
   lookupLarge: "Lookup file too large",
   riskyCommand: "Runs a risky command",
+  sensitiveRestEndpoint: "Reads a sensitive REST endpoint",
   fieldFilterOnBuilder: "Field filter limits the catalog build",
   riskyCapability: "Role grants high-risk capabilities",
   orphaned: "Owner no longer exists",

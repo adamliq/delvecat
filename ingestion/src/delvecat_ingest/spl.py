@@ -42,6 +42,8 @@ class SplAnalysis:
     datasets: set[str] = field(default_factory=set)
     # Data models searched for their accelerated summaries only (summariesonly=true).
     summaries_only: set[str] = field(default_factory=set)
+    # Splunk REST endpoints called with | rest, as /services/<collection>.
+    rest_endpoints: set[str] = field(default_factory=set)
 
     def merge(self, other: SplAnalysis) -> None:
         if other.fields is not None:
@@ -55,6 +57,7 @@ class SplAnalysis:
         self.commands |= other.commands
         self.datasets |= other.datasets
         self.summaries_only |= other.summaries_only
+        self.rest_endpoints |= other.rest_endpoints
         for m in other.unresolved_macros:
             if m not in self.unresolved_macros:
                 self.unresolved_macros.append(m)
@@ -422,6 +425,26 @@ GENERATING = {
 }
 
 
+def _rest_endpoint(args: str, out: SplAnalysis) -> None:
+    """``| rest <path> [options]``: the endpoint it reads (the path may carry a query
+    string, so it is not told apart from options by "=" alone)."""
+    from .rest_endpoints import endpoint_key
+
+    for t in _tokens(args):
+        value = _unquote(t)
+        if not (value.startswith("/") or "=" not in value.split("?", 1)[0]):
+            continue
+        if value in ("(", ")"):
+            continue
+        if "$" in value or "`" in value:
+            out.dynamic = True
+            return
+        if key := endpoint_key(value):
+            out.rest_endpoints.add(key)
+            out.refs.add(("reads", "restEndpoint", key, False))
+        return
+
+
 def _positional(args: str) -> list[str]:
     """Arguments that are not ``key=value`` options."""
     return [_unquote(t) for t in _tokens(args) if "=" not in t and t not in ("(", ")")]
@@ -484,6 +507,8 @@ def _command(name: str, args: str, out: SplAnalysis) -> None:
             index = _options(args).get("index")
             if index and not any(c in index for c in "*?"):
                 ref("reads", "index", index)
+    elif name == "rest":
+        _rest_endpoint(args, out)
     elif name in ("datamodel", "pivot"):
         pos = _positional(args)
         second = pos[1] if len(pos) > 1 else None

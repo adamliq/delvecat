@@ -299,6 +299,7 @@
         "kvCollection",
         "savedSearch",
         "adhocSearch",
+        "restEndpoint",
         "macro",
         "searchCommand",
         "eventtype",
@@ -621,6 +622,13 @@
             },
             "commands": {
               "description": "Search commands the search runs after a pipe (built-in and custom), by name.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "restEndpoints": {
+              "description": "Splunk REST endpoints the search calls with | rest, as /services/<collection> (owner, app and object names left out).",
               "type": "array",
               "items": {
                 "type": "string"

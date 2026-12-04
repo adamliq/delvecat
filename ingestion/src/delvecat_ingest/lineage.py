@@ -214,6 +214,8 @@ def _derive_one(
         lineage["summariesOnly"] = sorted(combined.summaries_only)
     if combined.commands and not all(fragment for _, fragment, _ in sources):
         lineage["commands"] = sorted(combined.commands)
+    if combined.rest_endpoints:
+        lineage["restEndpoints"] = sorted(combined.rest_endpoints)
     if combined.fields is not None and (combined.fields.used or combined.fields.outputs):
         lineage["fields"] = combined.fields.to_json()
     return lineage, refs
@@ -285,7 +287,39 @@ def derive(entities: list[dict[str, Any]]) -> list[Ref]:
         else:
             e.pop("lineage", None)
     _tables_for_dbxquery(entities, refs)
+    rest_endpoints_called(entities, refs)
     return refs
+
+
+def rest_endpoints_called(entities: list[dict[str, Any]], refs: list[Ref]) -> None:
+    """Catalogue each REST endpoint a search calls with ``| rest`` on its stack (one object
+    per endpoint), unless the build already has it (from the API calls part)."""
+    from .rest_endpoints import sensitivity
+
+    ids = {e["id"] for e in entities}
+    for r in refs:
+        if r.target.type != "restEndpoint":
+            continue
+        instance = r.known.split(":", 1)[0]
+        eid = f"{instance}:restEndpoint:{r.target.name}"
+        if eid not in ids:
+            entities.append(rest_endpoint_entity(instance, r.target.name, sensitivity))
+            ids.add(eid)
+
+
+def rest_endpoint_entity(instance: str, key: str, sensitivity: Any) -> dict[str, Any]:
+    sens = sensitivity(key)
+    props: dict[str, Any] = {"path": key}
+    if sens:
+        props["exposes"], props["sensitivity"] = sens
+    return {
+        "id": f"{instance}:restEndpoint:{key}",
+        "type": "restEndpoint",
+        "name": key,
+        "product": "splunk",
+        "instance": instance,
+        "properties": props,
+    }
 
 
 def _tables_for_dbxquery(entities: list[dict[str, Any]], refs: list[Ref]) -> None:

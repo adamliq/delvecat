@@ -688,6 +688,81 @@ def extract_alert_action_failures(ctx: Ctx, out: ExtractResult) -> int:
     return len(actions)
 
 
+# splunkd's own callers: internal services authenticate as these users.
+_INTERNAL_CALLERS = 'user!="-" user!="splunk-system-user" user!="sidecar*" user!="nobody"'
+
+
+def extract_rest_api_calls(ctx: Ctx, out: ExtractResult) -> int:
+    """Calls to splunkd's REST API per endpoint, from its access log (_internal
+    splunkd_access): how many, how many changed something (POST, PUT, DELETE), how many
+    failed, when last, and from what kind of client. Splunk's own internal callers and this
+    build's calls are left out. Counts and endpoint names only: never who called, from
+    where, the query string, or the object a call named (see rest_endpoints)."""
+    from ...rest_endpoints import client_kind, endpoint_key, sensitivity
+    from ...transport import USER_AGENT
+
+    rows = ctx.transport.search(
+        "usage_rest_api",
+        'index=_internal sourcetype=splunkd_access (uri_path="/services/*" OR '
+        f'uri_path="/servicesNS/*") {_INTERNAL_CALLERS} useragent!="{USER_AGENT}*" '
+        # The collection is within the first six segments; deeper ones name objects.
+        '| eval path=mvjoin(mvindex(split(uri_path, "/"), 0, 6), "/") '
+        '| eval write=if(method="POST" OR method="PUT" OR method="DELETE", 1, 0), '
+        "failed=if(status>=400, 1, 0) "
+        "| stats count as calls sum(write) as writes sum(failed) as failures "
+        "max(_time) as last by path, useragent "
+        f"| sort 0 - calls | head {REST_API_ROWS}",
+        earliest=ctx.options.usage_window,
+    )
+    by_key: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        key = endpoint_key(r.get("path"))
+        if not key:
+            continue
+        u = by_key.setdefault(
+            key, {"apiCalls": 0, "apiWrites": 0, "apiFailures": 0, "lastUsed": None, "by": {}}
+        )
+        calls = to_int(r.get("calls")) or 0
+        u["apiCalls"] += calls
+        u["apiWrites"] += to_int(r.get("writes")) or 0
+        u["apiFailures"] += to_int(r.get("failures")) or 0
+        kind = client_kind(r.get("useragent"))
+        u["by"][kind] = u["by"].get(kind, 0) + calls
+        last = epoch_to_iso(r.get("last"))
+        u["lastUsed"] = max(filter(None, (u["lastUsed"], last)), default=None)
+    for key, u in by_key.items():
+        sens = sensitivity(key)
+        add_global(
+            ctx,
+            out,
+            "restEndpoint",
+            key,
+            product="splunk",
+            properties={
+                "path": key,
+                "exposes": sens[0] if sens else None,
+                "sensitivity": sens[1] if sens else None,
+            },
+            usage={
+                "apiCalls": u["apiCalls"],
+                "apiWrites": u["apiWrites"],
+                "apiFailures": u["apiFailures"],
+                "apiClients": dict(sorted(u["by"].items())),
+                "lastUsed": u["lastUsed"],
+                "apiWindow": ctx.options.usage_window,
+            },
+        )
+    if len(rows) >= REST_API_ROWS:
+        return len(by_key), (
+            f"the {REST_API_ROWS:,} busiest endpoint and client pairs were read; "
+            "less-called ones are not counted"
+        )
+    return len(by_key)
+
+
+REST_API_ROWS = 20000
+
+
 def extract_hec_usage(ctx: Ctx, out: ExtractResult) -> int:
     """HTTP Event Collector use per token: events, bytes and errors from HEC's metrics
     (_introspection), and why requests were rejected (_internal).
@@ -848,6 +923,7 @@ USAGE_EXTRACTORS = {
     "healthDataGaps": extract_hourly_gaps,
     "healthAlertActions": extract_alert_action_failures,
     "usageHec": extract_hec_usage,
+    "usageRestApi": extract_rest_api_calls,
     "usageAlerts": extract_alert_fires,
 }
 

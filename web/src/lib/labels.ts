@@ -37,6 +37,7 @@ const SPECIAL: Partial<Record<EntityType, string>> = {
   kvCollection: "KV Store Collection",
   correlationSearch: "Detection",
   adhocSearch: "Ad-hoc Search",
+  restEndpoint: "REST Endpoint",
   fieldFilter: "Field Filter",
   capability: "Capability",
   fieldDefinition: "Field Definition",
@@ -96,7 +97,7 @@ export const RESERVED_TYPES: ReadonlySet<string> = new Set([
 export const TYPE_GROUPS: [string, string[]][] = ([
   ["Data", ["index", "sourcetype", "source", "host", "field", "dataModel", "lookup", "automaticLookup", "kvCollection", "federatedIndex", "federatedProvider", "accelerationSummary"]],
   ["Inputs and forwarding", ["input", "forwarder", "outputGroup", "addOnAccount", "serverClass", "deploymentApp", "deploymentClient", "streamForwarder", "streamGroup", "streamDefinition", "dmEdgeProcessor", "dmPipeline", "dmDestination"]],
-  ["Searches, alerts and dashboards", ["savedSearch", "adhocSearch", "dashboard", "panel", "visualization", "navMenu", "timeRange", "scheduledView", "adaptiveResponseAction"]],
+  ["Searches, alerts and dashboards", ["savedSearch", "adhocSearch", "restEndpoint", "dashboard", "panel", "visualization", "navMenu", "timeRange", "scheduledView", "adaptiveResponseAction"]],
   ["Knowledge objects", ["macro", "eventtype", "tag", "fieldAlias", "calculatedField", "fieldExtraction", "transform", "workflowAction", "searchCommand", "fieldDefinition", "multikvTable", "segmenter"]],
   ["Platform and access", ["instance", "splunkCloudTenant", "app", "user", "role", "authGroup", "authStrategy", "authToken", "capability", "fieldFilter"]],
   ["Enterprise Security", ["correlationSearch", "findingType", "riskRule", "threatIntelSource", "assetIdentitySource", "analyticStory", "responseTemplate", "esReviewStatus", "esSuppression", "esAggregationRule", "esAutomationRule", "esQueue"]],

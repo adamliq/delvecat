@@ -1017,6 +1017,23 @@ def _command_checks(
         _check(checks, "riskyCommand", "warning", "Runs " + "; ".join(found))
 
 
+def _rest_checks(e: dict[str, Any], splunk_apps: set[tuple[Any, str]], checks) -> None:
+    """Searches that read REST endpoints exposing credentials, who may do what or server
+    settings (| rest): anyone who can run or see the search sees what the endpoint returns
+    to its owner. Not for Splunk's own apps, which read them by design."""
+    from .rest_endpoints import sensitivity
+
+    called = (e.get("lineage") or {}).get("restEndpoints") or []
+    if not called or (e.get("instance"), e.get("app")) in splunk_apps:
+        return
+    found = [(k, s) for k in called if (s := sensitivity(k))]
+    if not found:
+        return
+    level = "critical" if any(s[1] == "critical" for _, s in found) else "warning"
+    what = "; ".join(f"{k} ({s[0]})" for k, s in found)
+    _check(checks, "sensitiveRestEndpoint", level, f"Reads {what} with | rest")
+
+
 def _auth_checks(e: dict[str, Any], roles: set[tuple] | None, checks: list[dict[str, str]]) -> None:
     """LDAP strategies without TLS or certificate checks; group mappings to roles that do
     not exist, or of groups the directory does not have."""
@@ -2268,6 +2285,16 @@ def evaluate_health(
         if e["type"] == "searchCommand"
         and ((p := e.get("properties") or {}).get("risky") or p.get("passAuth"))
     }
+    # Apps Splunk wrote (Monitoring Console and the like read REST endpoints by design).
+    splunk_apps = {
+        (e.get("instance"), e["name"])
+        for e in entities
+        if e["type"] == "app"
+        and (
+            "splunk" in str((e.get("properties") or {}).get("author", "")).lower()
+            or (e.get("properties") or {}).get("builtin")
+        )
+    }
     # DB Connect: identities and connections per instance, and which connections are off.
     providers = {
         (e.get("instance"), e["name"]): e for e in entities if e["type"] == "federatedProvider"
@@ -2534,6 +2561,7 @@ def evaluate_health(
         if e["type"] == "app":
             _splunkbase_checks(e, as_of, checks)
         _command_checks(e, risky_custom, checks)
+        _rest_checks(e, splunk_apps, checks)
         _orphan_checks(e, user_names if e.get("instance") in with_users else None, checks)
         if e["type"] == "role" and e["name"] not in SPLUNK_ROLES:
             risky = [c for c in (e.get("properties") or {}).get("capabilities") or [] if risk_of(c)]

@@ -19,6 +19,9 @@ const fmtWindow = (w: string) => {
 const fmtBytes = (n: number) =>
   n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`;
 
+/** Kinds of client calling the REST API, from their user agent (the agent is not kept). */
+const API_CLIENTS: Record<string, string> = { script: "scripts and tools", browser: "browsers", splunk: "Splunk", unknown: "unknown clients" };
+
 export function UsagePanel({ entity }: { entity: Entity }) {
   const { catalog } = useCatalog();
   const u = entity.usage;
@@ -49,6 +52,17 @@ export function UsagePanel({ entity }: { entity: Entity }) {
       "Rejected requests",
       rejections.map((r) => `${r.count.toLocaleString()} × ${r.reason}${r.index ? ` (index ${r.index})` : ""}`).join("; "),
     ]);
+  }
+  // REST endpoints: calls to splunkd's API (counts only; never who called).
+  if (typeof hec?.apiCalls === "number") {
+    const clients = Object.entries((hec.apiClients as Record<string, number> | undefined) ?? {})
+      .sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n.toLocaleString()} from ${API_CLIENTS[k] ?? k}`).join(", ");
+    facts.push([
+      "API calls",
+      `${hec.apiCalls.toLocaleString()}${hec.apiWindow ? ` in ${fmtWindow(String(hec.apiWindow))}` : ""}${clients ? ` (${clients})` : ""}`,
+    ]);
+    const writes = Number(hec.apiWrites ?? 0), failures = Number(hec.apiFailures ?? 0);
+    if (writes || failures) facts.push(["Of which", [writes && `${writes.toLocaleString()} changed something (POST, PUT, DELETE)`, failures && `${failures.toLocaleString()} failed`].filter(Boolean).join("; ")]);
   }
   // Alerts and detections: how often they triggered, not just ran.
   if (typeof hec?.alertFires === "number") {

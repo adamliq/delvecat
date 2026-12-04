@@ -32,6 +32,7 @@ _POST_ALLOWLIST = (
 
 
 SEARCH_MARKER = "```delvecat-ingest```"
+USER_AGENT = "delvecat-ingest"
 
 
 class WriteAttemptError(RuntimeError):
@@ -246,7 +247,8 @@ class HttpTransport:
         self._auth = (auth_header, auth_prefix)
         self._client = httpx.Client(
             base_url=base_url.rstrip("/"),
-            headers={auth_header: f"{auth_prefix}{token}"},
+            # The build's own calls say who they are, so the REST API part leaves them out.
+            headers={auth_header: f"{auth_prefix}{token}", "User-Agent": USER_AGENT},
             verify=verify,
             timeout=timeout,
             transport=http_transport,

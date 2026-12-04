@@ -41,8 +41,8 @@ def field_edges(bundle, frm):
 
 def problems(entity):
     """Lineage diagnostics, without what every search has (field lineage, commands run,
-    data model datasets named)."""
-    facts = ("fields", "commands", "dataModelDatasets")
+    data model datasets named, REST endpoints called)."""
+    facts = ("fields", "commands", "dataModelDatasets", "restEndpoints")
     return {k: v for k, v in (entity.get("lineage") or {}).items() if k not in facts}
 
 

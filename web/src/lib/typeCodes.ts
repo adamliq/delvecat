@@ -8,7 +8,7 @@ import type { EntityType } from "../generated/catalog";
 export const TYPE_CODES: Record<EntityType, string> = {
   instance: "IN", splunkCloudTenant: "TN", app: "A", user: "U", role: "R", authGroup: "AG", authStrategy: "AS", authToken: "AT",
   index: "I", sourcetype: "ST", source: "S", host: "H", field: "F", dataModel: "DM", lookup: "L",
-  automaticLookup: "AL", kvCollection: "KV", savedSearch: "SS", adhocSearch: "AH", macro: "M", searchCommand: "SC",
+  automaticLookup: "AL", kvCollection: "KV", savedSearch: "SS", adhocSearch: "AH", restEndpoint: "RE", macro: "M", searchCommand: "SC",
   eventtype: "ET", tag: "TG", fieldAlias: "FA", calculatedField: "CF", fieldExtraction: "FX", transform: "TR",
   workflowAction: "WA", dashboard: "D", scheduledView: "SV", input: "IP", forwarder: "FW",
   correlationSearch: "CS", findingType: "FT", riskRule: "RR", threatIntelSource: "TI", assetIdentitySource: "AI",

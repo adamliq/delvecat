@@ -763,6 +763,40 @@ deletes data, runs a program, runs a search per result or sends data out (`delet
 commands.conf, gets a `riskyCommand` health warning. Commands that only write to a
 lookup or index (`outputlookup`, `collect`) are shown as writes in lineage instead.
 
+### REST endpoints
+
+A search that calls `| rest <path>` records the endpoint (`lineage.restEndpoints`) and
+`reads` a **REST Endpoint** object (`restEndpoint`), one per endpoint and stack. An
+endpoint is named by its collection, `/services/<collection>`: the owner and app of
+`/servicesNS/<owner>/<app>/...`, the object a path names (a user, a search, a token),
+query strings and the host of a full URL are left out, so
+`/servicesNS/nobody/search/saved/searches/Web%20-%20Errors` and
+`| rest /services/saved/searches` are both `/services/saved/searches`. Collections one
+level deeper keep three parts (`data/inputs/monitor`, `deployment/server/clients`,
+`storage/collections/data`...). A path made at run time (`$token$`, a macro) is not
+followed. Ad-hoc searches that call an endpoint count as its use (`adhocSearches`).
+
+Endpoints that expose credentials, who may do what or server settings carry
+`exposes` and `sensitivity`: `storage/passwords` (critical), `authorization/tokens`,
+`data/inputs/http` (HEC tokens), `authentication/users`, `authentication/providers`,
+`authorization/roles`, `server/settings`, the admin handlers for credentials and
+authentication (`admin/passwords`, `admin/LDAP-groups`, `admin/SAML-groups`...), and `configs/conf-<file>` or
+`properties/<file>` for authentication, authorize, server, outputs, web, passwords and
+alert_actions. A search, dashboard, panel, workflow action or macro reading one gets a
+`sensitiveRestEndpoint` finding (critical for stored credentials, else a warning),
+except in apps Splunk wrote (the Monitoring Console reads them by design).
+
+Part `usageRestApi` counts calls to splunkd's REST API per endpoint from its access
+log (`_internal`, `sourcetype=splunkd_access`, over the usage window): calls, those that
+changed something (POST, PUT, DELETE: `apiWrites`), those that failed (status 400 or
+more: `apiFailures`), the last call, and calls by kind of client (`apiClients`: scripts
+and tools, browsers, Splunk, from the user agent). Splunk's internal callers
+(`splunk-system-user`, `sidecar*`, `nobody`, anonymous) and this build's own calls (user
+agent `delvecat-ingest`) are left out. Counts and endpoint names only: who called, from
+where, the user agent, the query string and the object a call named are never kept.
+The 20,000 busiest endpoint and client pairs are read; the part says so when there
+were more.
+
 ### Capabilities
 
 Every capability (`authorize.conf` `capability::<name>`, built-in or from an app) is

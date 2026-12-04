@@ -33,7 +33,7 @@ export const SECTIONS: Section[] = [
   { id: "storage", title: "Storage, routing and acceleration", checks: ["retentionBySize", "routeToMissingIndex", "summaryError", "summaryBehind", "summaryUnused", "lookupLarge"], empty: "No storage, routing, acceleration or lookup size problems." },
   { id: "access", title: "Access: tokens, LDAP, field filters, capabilities", checks: ["tokenExpired", "tokenExpiring", "tokenNoExpiry", "tokenStale", "tokenNoOwner", "fieldFilterOnBuilder", "riskyCapability", "inactivePrivileged", "ldapTls", "authGroupRole", "authGroupNotFound", "soarWebhookOpen"], empty: "No token, LDAP, field filter, capability or SOAR webhook problems." },
   { id: "ownership", title: "Owners no longer here", checks: ["orphaned"], empty: "Every object's owner still exists." },
-  { id: "commands", title: "Risky commands", checks: ["riskyCommand"], empty: "No search runs a command that deletes data, runs programs or sends data out." },
+  { id: "commands", title: "Risky commands and REST endpoints", checks: ["riskyCommand", "sensitiveRestEndpoint"], empty: "No search runs a command that deletes data, runs programs or sends data out, or reads a sensitive REST endpoint." },
   { id: "es", title: "Enterprise Security", checks: ["suppressionExpired", "suppressesWholeDetection"], empty: "No suppression problems." },
   { id: "apps", title: "Apps and Splunkbase", checks: ["appUpdate", "appArchived", "splunkbaseStale"], empty: "Every app found on Splunkbase is current and maintained." },
   { id: "other", title: "Other", checks: [], empty: "Nothing else." },
@@ -294,6 +294,11 @@ export const REMEDIES: Record<string, Remedy> = {
   riskyCommand: {
     why: "The search deletes events, runs a program or script on the search head, runs a search for every result, or sends data out of Splunk. A mistake, or a change by someone who can edit it, has effects beyond its results.",
     fix: "Check the search is still wanted and that only the right roles can edit and run it; for delete, run it by hand rather than on a schedule. Splunk asks users to confirm risky commands unless it is turned off.",
+  },
+  sensitiveRestEndpoint: {
+    why: "The search reads a REST endpoint that returns credentials, tokens, users and roles, or server and authentication settings. Anyone who can see its results (a shared report, a dashboard panel, a scheduled email) sees what the endpoint returns to the search's owner, who may be allowed far more.",
+    fix: "Check the search is still wanted, keep it private or limit who can read it, and table only the fields it needs. For stored credentials, read them in a script or alert action that holds list_storage_passwords, never in a search's results.",
+    spl: () => `| rest /servicesNS/-/-/saved/searches splunk_server=local count=0 | search search="*| rest *" | table title eai:acl.app eai:acl.owner eai:acl.sharing search`,
   },
   blindSearch: {
     why: "A detection or scheduled search that names a data model, index, macro or lookup the stack does not have, or data that never arrives, runs without error and finds nothing: it stays quiet exactly when it should fire.",

@@ -39,6 +39,7 @@ ENTITY_TYPES = frozenset(
         "adhocSearch",
         "macro",
         "searchCommand",
+        "restEndpoint",
         "eventtype",
         "tag",
         "fieldAlias",

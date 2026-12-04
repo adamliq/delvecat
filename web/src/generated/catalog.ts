@@ -43,6 +43,7 @@ export type EntityType =
   | "kvCollection"
   | "savedSearch"
   | "adhocSearch"
+  | "restEndpoint"
   | "macro"
   | "searchCommand"
   | "eventtype"
@@ -410,6 +411,10 @@ export interface Entity {
      * Search commands the search runs after a pipe (built-in and custom), by name.
      */
     commands?: string[];
+    /**
+     * Splunk REST endpoints the search calls with | rest, as /services/<collection> (owner, app and object names left out).
+     */
+    restEndpoints?: string[];
   };
   /**
    * Data quality check results (derived; never changes the catalog version).
