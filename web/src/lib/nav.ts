@@ -55,7 +55,7 @@ export const MENUS: NavMenu[] = [
 ];
 
 export const HELP: NavItem = { to: "/help", label: "Help", hint: "How to use Licoryx Delvecat" };
-export const TEST_LIBRARY: NavItem = { to: "/test-library", label: "Test library", hint: "Every numbered check a build runs against Splunk: when it warns, thresholds, what it needs" };
+export const TEST_LIBRARY: NavItem = { to: "/test-library", label: "Test library", hint: "Every numbered check a build runs, and every part a build collects from the Build page" };
 /** The Help menu, at the end of the bar. */
 export const HELP_MENU: NavMenu = { id: "help", label: "Help", items: [HELP, TEST_LIBRARY], also: ["/checks"] };
 export const ADMIN: NavItem[] = [
