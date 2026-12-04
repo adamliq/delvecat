@@ -91,6 +91,7 @@ export function AppMatrix({ servers }: { servers: TopoServer[] }) {
   const [onlyDiff, setOnlyDiff] = useState(false);
   const all = useMemo(() => appMatrix(servers), [servers]);
   const rows = all.filter((r) => (!q || r.name.toLowerCase().includes(q.toLowerCase())) && (!onlyDiff || r.differs));
+  const unknown = useMemo(() => all.some((r) => [...r.cells.values()].some((c) => !c.version)), [all]);
   return (
     <div>
       <div className="topo-toolbar">
@@ -112,7 +113,7 @@ export function AppMatrix({ servers }: { servers: TopoServer[] }) {
                   const what = state === "failed" ? `failed on ${c.failed}` : state === "drift" ? `differs from ${r.reference ?? "the top tier"}` : state === "unused" ? "no class deploys it" : "";
                   return (
                     <td key={s.id} className={`topo-cell ${STATE_CLASS[state]}`}>
-                      <Link to={entityPath(c.entity.id)} title={[c.served ? `on ${plural(c.clients, "client")}` : "", what].filter(Boolean).join(", ")}>{c.version ?? "?"}</Link>
+                      <Link to={entityPath(c.entity.id)} title={[c.served ? `on ${plural(c.clients, "client")}` : "", what, c.version ? "" : "version not known"].filter(Boolean).join(", ")}>{c.version ?? "?"}</Link>
                       {state === "drift" && <span className="warn-text" aria-label={what}> ≠</span>}
                       <div className="small muted">{c.served ? c.clients.toLocaleString() : "unused"}{c.failed ? <span className="critical-text"> ✖{c.failed}</span> : null}</div>
                     </td>
@@ -125,6 +126,13 @@ export function AppMatrix({ servers }: { servers: TopoServer[] }) {
       </div>
       {rows.length > ROWS && <p className="small muted">The first {ROWS} shown; filter to narrow.</p>}
       <p className="small muted">Each cell: the version that server serves, and on how many clients. <span className="topo-key warn">≠ amber</span> a version other than the top tier's; <span className="topo-key critical">✖ red</span> failed installs; <span className="topo-key idle">grey</span> on the server but no class deploys it; · not on that server.</p>
+      {unknown && (
+        <p className="small muted">
+          <strong>?</strong> version not known: Splunk&apos;s REST API does not give deployment app versions, only each app&apos;s
+          <code> app.conf</code> in the deployment apps folder does. Build in the Licoryx Delvecat app on that deployment server (and send its
+          catalog here), or with <code>--deployment-apps-dir</code> on the command line; an app whose app.conf sets no version stays unknown.
+        </p>
+      )}
     </div>
   );
 }

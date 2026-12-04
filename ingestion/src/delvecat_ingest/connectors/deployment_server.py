@@ -533,7 +533,56 @@ def extract(
     extractors["clientConfig"] = extract_client_config  # last: it marks the apps' origin
     run_extractors(ctx, extractors, "deploymentServer", out)
     _mark_use(ctx, out)
+    if report := _versions_report(out, apps_dir):
+        out.reports.append(report)
     return out
+
+
+def _versions_report(out: ExtractResult, apps_dir: Path | None) -> dict[str, Any] | None:
+    """Whether this build has the deployment apps' versions, and how to get them when not:
+    Splunk's REST API does not give them (deployment/server/applications has a checksum
+    and a size, no version); only each app's app.conf in the deployment apps folder does."""
+    apps = [e for e in out.entities if e["type"] == "deploymentApp"]
+    if not apps:
+        return None  # not a deployment server
+    names = {e["name"] for e in apps}
+    versioned = {e["name"] for e in apps if (e.get("properties") or {}).get("version")}
+    on_disk = {e["name"] for e in apps if (e.get("properties") or {}).get("onDisk")}
+    where = ((out.instance_facts.get("properties") or {}).get("deploymentServer") or {}).get(
+        "repositoryLocation"
+    ) or DEFAULT_REPOSITORY
+    r: dict[str, Any] = {"connector": "deploymentServer.appVersions"}
+    if apps_dir is None or not on_disk:
+        return {
+            **r,
+            "status": "skipped",
+            "message": f"versions of the {len(names)} deployment apps not read: Splunk's REST "
+            "API does not give them, only each app's app.conf in the deployment apps folder "
+            f"({where}) does. Build in the Licoryx Delvecat app on the deployment server "
+            "(and send its catalog to the main stack), or give the command line "
+            "--deployment-apps-dir with that folder (or a copy of it)",
+        }
+    counts = {"withVersion": len(versioned), "withoutVersion": len(names - versioned)}
+    missing = sorted(on_disk - versioned)
+    if missing:
+        more = f" and {len(missing) - 5} more" if len(missing) > 5 else ""
+        shown = ", ".join(missing[:5]) + more
+        return {
+            **r,
+            "status": "partial",
+            "counts": counts,
+            "message": f"{len(missing)} deployment app(s) set no version in app.conf "
+            f"([launcher] or [id] version): {shown}",
+        }
+    if not_there := sorted(names - on_disk):
+        return {
+            **r,
+            "status": "partial",
+            "counts": counts,
+            "message": f"{len(not_there)} deployment app(s) the deployment server lists are "
+            f"not in {apps_dir}: {', '.join(not_there[:5])}",
+        }
+    return {**r, "status": "ok", "counts": counts}
 
 
 def _mark_use(ctx: Ctx, out: ExtractResult) -> None:

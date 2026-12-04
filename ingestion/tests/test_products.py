@@ -315,3 +315,35 @@ def test_host_linking_uses_the_same_machine_rules():
     assert [(e["from"], e["to"]) for e in link_hosts(ents, [{"id": "i"}])] == [
         ("i:forwarder:f", "i:host:w")
     ]
+
+
+def test_deployment_app_versions_and_where_they_come_from(bundle, by_id):
+    """Splunk's REST API gives no deployment app versions: only app.conf on disk does."""
+    report = next(
+        r for r in bundle["ingestionReport"] if r["connector"] == "deploymentServer.appVersions"
+    )
+    assert report["status"] == "ok"
+    assert report["counts"] == {"withVersion": 3, "withoutVersion": 0}
+    assert by_id["dev:deploymentApp:acme_linux_inputs"]["properties"]["version"] == "2.3.0"
+    # Over REST alone (a build from elsewhere): no versions, and the report says how.
+    rest = deployment_server.extract(FixtureTransport(RECORDED), "dev")
+    [r] = [x for x in rest.reports if x["connector"] == "deploymentServer.appVersions"]
+    assert r["status"] == "skipped" and "--deployment-apps-dir" in r["message"]
+    assert "Build in the Licoryx Delvecat app on the deployment server" in r["message"]
+    assert not any(
+        (e.get("properties") or {}).get("version")
+        for e in rest.entities
+        if e["type"] == "deploymentApp"
+    )
+
+
+def test_deployment_apps_without_a_version_in_app_conf(tmp_path):
+    for name in ("acme_all_outputs", "acme_linux_inputs", "acme_web_inputs"):
+        (tmp_path / name / "default").mkdir(parents=True)
+    (tmp_path / "acme_all_outputs" / "default" / "app.conf").write_text(
+        "[launcher]\nversion = 1.0.0\n"
+    )
+    out = deployment_server.extract(FixtureTransport(RECORDED), "dev", tmp_path)
+    [r] = [x for x in out.reports if x["connector"] == "deploymentServer.appVersions"]
+    assert r["status"] == "partial" and r["counts"] == {"withVersion": 1, "withoutVersion": 2}
+    assert "acme_linux_inputs, acme_web_inputs" in r["message"]
