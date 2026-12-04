@@ -18,6 +18,7 @@ const OUTGOING: Record<EdgeType, string> = {
   readsField: "Reads fields",
   definesField: "Defines fields",
   sameMachine: "Same machine (by name)",
+  drillsInto: "Drilldown searches read",
 };
 
 const INCOMING: Record<EdgeType, string> = {
@@ -37,6 +38,7 @@ const INCOMING: Record<EdgeType, string> = {
   readsField: "Fields read by",
   definesField: "Defined by",
   sameMachine: "Same machine (by name)",
+  drillsInto: "Read by drilldown searches of",
 };
 
 export interface RelationGroup {

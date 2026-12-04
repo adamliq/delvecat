@@ -197,6 +197,7 @@ def _action_lineage(
         out.refs.append(
             ref(ent["id"], "index", c.get("action.notable.param.index") or "notable", "writes")
         )
+        ent.setdefault("properties", {}).update(security.drilldown_properties(c))
     if "risk" in actions or as_bool(c.get("action.risk", False)):
         out.refs.append(
             ref(ent["id"], "index", c.get("action.risk.param.index") or "risk", "writes")

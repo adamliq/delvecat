@@ -1,7 +1,7 @@
 /* Generated from schemas/catalog.schema.json by npm run gen:types. Do not edit. */
 
 /**
- * Direction conventions: app contains object; sourcetype/host/source/input feeds index; role grantsAccess index; user memberOf role; role inherits importedRole; object uses dependency (transform, lookup file, KV collection, field alias...); search (or field alias, calculated field, automatic lookup) readsField field; field extraction, alias, calculated field or automatic lookup definesField field; forwarder, deployment client or Stream forwarder sameMachine host (or each other): one machine by name.
+ * Direction conventions: app contains object; sourcetype/host/source/input feeds index; role grantsAccess index; user memberOf role; role inherits importedRole; object uses dependency (transform, lookup file, KV collection, field alias...); search (or field alias, calculated field, automatic lookup) readsField field; field extraction, alias, calculated field or automatic lookup definesField field; forwarder, deployment client or Stream forwarder sameMachine host (or each other): one machine by name; search drillsInto what its ES drilldown searches read (index, sourcetype, data model, lookup, macro, saved search).
  */
 export type EdgeType =
   | "reads"
@@ -19,7 +19,8 @@ export type EdgeType =
   | "inherits"
   | "readsField"
   | "definesField"
-  | "sameMachine";
+  | "sameMachine"
+  | "drillsInto";
 /**
  * Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariAssetType, ariMetric, ariExposure.
  */
@@ -396,6 +397,10 @@ export interface Entity {
      * Data models the search reads with summariesonly=true (tstats, or | datamodel ... summariesonly): it finds only what the data model's acceleration summary holds.
      */
     summariesOnly?: string[];
+    /**
+     * What the search's ES drilldown searches name that is not here (type:name): the drilldown breaks, not the search. Not counted as broken references of the search.
+     */
+    drilldownUnresolved?: string[];
     /**
      * Indexes the search names that are not here, on an instance with a transparent federated provider: they may be on the remote deployment. Noted, not counted as broken references.
      */

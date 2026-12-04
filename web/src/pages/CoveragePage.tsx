@@ -110,6 +110,10 @@ export function CoveragePage() {
   const roleOf = (e: Entity) => (e.properties as { rbaRole?: string } | undefined)?.rbaRole;
   const riskOnly = cov.detections.filter((d) => roleOf(d.entity) === "riskOnly");
   const incidentRules = cov.detections.filter((d) => roleOf(d.entity) === "incidentRule");
+  const noDrilldown = cov.detections.filter((d) => {
+    const p = d.entity.properties as { createsNotable?: boolean; drilldowns?: unknown[] } | undefined;
+    return !d.entity.disabled && p?.createsNotable && !p.drilldowns?.length;
+  });
   const emptyTactics = cov.columns.filter((c) => !c.cells.some((x) => x.state === "covered"));
   const setShow = (v: string) => setParam({ show: v === "summary" && !highlight ? null : v });
   const visible = (c: TechniqueCell) =>
@@ -133,6 +137,7 @@ export function CoveragePage() {
         <StatTile value={blocked.length.toLocaleString()} label="cannot fire" severity={blocked.length ? "warning" : undefined} />
         <StatTile value={riskOnly.length.toLocaleString()} label="risk rules (risk only)" title="Detections that only create risk events: they make findings through an incident rule" to={searchPath({ rbaRole: "Risk rule (risk only)" })} />
         <StatTile value={incidentRules.length.toLocaleString()} label="incident rules" title="Detections that read risk events and turn them into findings" to={searchPath({ rbaRole: "Incident rule" })} />
+        <StatTile value={noDrilldown.length.toLocaleString()} label="findings with no drilldown" title="Enabled detections that make findings but give the analyst no drilldown search" to={searchPath({ drilldown: "no drilldown" })} />
         <StatTile value={cov.topLevelCovered.toLocaleString()} of={cov.topLevelTotal.toLocaleString()} label="techniques covered" />
         <StatTile value={emptyTactics.length.toLocaleString()} of={cov.columns.length.toLocaleString()} label="tactics with no working detection" severity={emptyTactics.length ? "warning" : undefined} />
       </StatTiles>

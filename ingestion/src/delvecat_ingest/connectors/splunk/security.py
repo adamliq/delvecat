@@ -136,6 +136,63 @@ def detection_properties(c: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_NEXT_STEP_ACTION = re.compile(r"\[\[action\|([^\]|]+)\]\]")
+
+
+def _offset(value: Any) -> str | None:
+    v = str(value).strip() if value is not None else ""
+    return v or None
+
+
+def drilldown_properties(c: dict[str, Any]) -> dict[str, Any]:
+    """What ES shows an analyst on a finding (notable): its drilldown searches (name, SPL
+    and time offsets each: ES 7.3+ keeps a list in ``drilldown_searches``, older versions
+    one in ``drilldown_name``/``drilldown_search``), the adaptive response actions named
+    in its next steps, and the ids of its investigation profiles. Next-step text is not
+    kept."""
+    p = "action.notable.param."
+    drilldowns: list[dict[str, Any]] = []
+    listed = _json(c.get(p + "drilldown_searches"))
+    for d in listed if isinstance(listed, list) else []:
+        if isinstance(d, dict) and str(d.get("search") or "").strip():
+            drilldowns.append(
+                {
+                    "name": str(d.get("name") or "").strip() or None,
+                    "search": str(d["search"]).strip(),
+                    "earliestOffset": _offset(d.get("earliest_offset")),
+                    "latestOffset": _offset(d.get("latest_offset")),
+                }
+            )
+    single = str(c.get(p + "drilldown_search") or "").strip()
+    if single and not any(d["search"] == single for d in drilldowns):
+        drilldowns.append(
+            {
+                "name": str(c.get(p + "drilldown_name") or "").strip() or None,
+                "search": single,
+                "earliestOffset": _offset(c.get(p + "drilldown_earliest_offset")),
+                "latestOffset": _offset(c.get(p + "drilldown_latest_offset")),
+            }
+        )
+    steps = _json(c.get(p + "next_steps"))
+    text = steps.get("data") if isinstance(steps, dict) else steps
+    actions: list[str] = []
+    for m in _NEXT_STEP_ACTION.finditer(text if isinstance(text, str) else ""):
+        name = m.group(1).strip()
+        if name and name not in actions:
+            actions.append(name)
+    profiles = _json(c.get(p + "investigation_profiles"))
+    profile_ids = [
+        str(k).removeprefix("profile://")
+        for k in (profiles if isinstance(profiles, dict) else {})
+        if str(k).strip()
+    ]
+    return {
+        "drilldowns": drilldowns,
+        "nextStepActions": actions,
+        "investigationProfiles": profile_ids,
+    }
+
+
 def soar_targets(c: dict[str, Any], actions: list[str]) -> tuple[list[str], list[str]]:
     """(SOAR labels, SOAR playbooks) named by enabled SOAR-bound alert actions."""
     labels: list[str] = []

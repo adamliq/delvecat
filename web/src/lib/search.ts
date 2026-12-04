@@ -75,6 +75,11 @@ export const FACETS = {
     return objects.length ? [...new Set(objects.map((o) => o.type || "(no type)"))] : ["no risk object"];
   },
   threatObject: (e: Entity) => (riskOf(e).createsRisk ? [...new Set((riskOf(e).threatObjects ?? []).map((o) => o.type || "(no type)"))] : []),
+  drilldown: (e: Entity) => {
+    const p = e.properties as { createsNotable?: boolean; drilldowns?: unknown[] } | undefined;
+    if (!p?.createsNotable || e.disabled) return [];
+    return [p.drilldowns?.length ? "has drilldown" : "no drilldown"];
+  },
   rbaRole: (e: Entity) => {
     const r = (e.properties as { rbaRole?: string } | undefined)?.rbaRole;
     return r ? [RBA_ROLE_NAMES[r] ?? r] : [];

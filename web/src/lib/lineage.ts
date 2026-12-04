@@ -16,6 +16,7 @@ const FLOW: Partial<Record<EdgeType, "forward" | "reverse">> = {
   reads: "reverse",
   uses: "reverse",
   mapsTo: "reverse",
+  drillsInto: "reverse",
 };
 
 export interface FlowEdge {

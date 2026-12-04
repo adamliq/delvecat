@@ -24,6 +24,7 @@ from typing import Any
 from .compat import parse_iso
 from .connectors.splunk.capabilities import risk_of
 from .cron import runs_per_day
+from .drilldown import evaluate_drilldowns
 from .lineage import (
     KNOWLEDGE_TYPES,
     MacroLibrary,
@@ -132,7 +133,7 @@ KO_TYPES = (
     "tag",
     "searchCommand",
 )
-CONSUMER_EDGES = ("uses", "reads")
+CONSUMER_EDGES = ("uses", "reads", "drillsInto")
 SEVERITY = {"ok": 0, "warning": 1, "critical": 2}
 
 
@@ -2181,6 +2182,7 @@ def evaluate_health(
     searches is idle only where searches were counted."""
     as_of = _parse(as_of_iso) or datetime.now().astimezone()
     rba_found = evaluate_rba(entities, edges or [], available)
+    drill_found = evaluate_drilldowns(entities, edges or [])
     searches_counted = bool(available and {"usageSavedSearches", "usageAdhocSearches"} & available)
     busy = busy_minutes(entities)
     # Ingest delay of the sourcetypes each search reads (directly, or in the indexes it reads).
@@ -2617,6 +2619,7 @@ def evaluate_health(
                 "data and Splunk restricts some commands for it, so the catalog may miss data",
             )
         checks.extend(rba_found.get(e["id"], []))
+        checks.extend(drill_found.get(e["id"], []))
         if checks:
             worst = max(checks, key=lambda c: SEVERITY[c["status"]])["status"]
             e["health"] = {"status": worst, "checks": checks}

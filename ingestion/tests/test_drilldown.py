@@ -1,0 +1,122 @@
+"""ES drilldown searches, next steps and investigation profiles (drilldown.py)."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from delvecat_ingest.bundle import assemble
+from delvecat_ingest.connectors import enterprise_security, splunk
+from delvecat_ingest.connectors.splunk.security import drilldown_properties
+from delvecat_ingest.drilldown import drilldown_tokens, evaluate_drilldowns
+from delvecat_ingest.transport import FixtureTransport
+
+HERE = Path(__file__).parent
+DET = "dev:correlationSearch:"
+BRUTE = DET + "DA-ESS-ContentUpdate/ESCU - Brute Force Access Behavior Detected"
+RULE = DET + "SA-ThreatIntelligence/Risk - 24 Hour Risk Threshold Exceeded - Rule"
+P = "action.notable.param."
+
+
+def test_drilldown_properties_both_forms():
+    c = {
+        P + "drilldown_searches": json.dumps(
+            [
+                {"name": "A", "search": "index=a", "earliest_offset": "86400"},
+                {"name": "empty", "search": "  "},
+            ]
+        ),
+        P + "drilldown_name": "Old",
+        P + "drilldown_search": "index=b src=$src$",
+        P + "drilldown_earliest_offset": "$info_min_time$",
+        P + "next_steps": json.dumps(
+            {"version": 1, "data": "1. [[action|ping]] 2. [[action|ping]] text"}
+        ),
+        P + "investigation_profiles": json.dumps({"profile://abc": {}, "profile://def": {}}),
+    }
+    p = drilldown_properties(c)
+    assert p["drilldowns"] == [
+        {"name": "A", "search": "index=a", "earliestOffset": "86400", "latestOffset": None},
+        {
+            "name": "Old",
+            "search": "index=b src=$src$",
+            "earliestOffset": "$info_min_time$",
+            "latestOffset": None,
+        },
+    ]
+    assert p["nextStepActions"] == ["ping"]
+    assert p["investigationProfiles"] == ["abc", "def"]
+    assert drilldown_properties({}) == {
+        "drilldowns": [],
+        "nextStepActions": [],
+        "investigationProfiles": [],
+    }
+
+
+def test_tokens_leave_out_finding_fields():
+    d = {"name": "For $user|s$", "search": "src=$src$ $info_min_time$ $@field_value$ $orig_sid$"}
+    assert drilldown_tokens(d) == ["user", "src"]
+
+
+def _search(**props):
+    return {
+        "id": "s",
+        "type": "correlationSearch",
+        "name": "s",
+        "instance": "dev",
+        "properties": {"createsNotable": True, **props},
+        "lineage": {"fields": {"outputs": [{"name": "Authentication.src"}]}},
+    }
+
+
+def test_checks():
+    e = _search(
+        drilldowns=[
+            {"name": "x", "search": "index=a src=$src$ user=$user$", "earliestOffset": "1h"},
+            {"name": "y", "search": "index=a earliest=-1d", "earliestOffset": None},
+            {"name": "z", "search": "index=a", "earliestOffset": None},
+        ]
+    )
+    off = {"id": "ix", "type": "index", "name": "a", "instance": "dev", "disabled": True}
+    found = evaluate_drilldowns([e, off], [{"from": "s", "to": "ix", "type": "drillsInto"}])
+    checks = {c["check"]: c["message"] for c in found["s"]}
+    assert set(checks) == {"drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime"}
+    assert '"x" needs user' in checks["drilldownTokenNotOutput"]
+    assert "index:a (disabled)" in checks["drilldownBroken"]
+    assert '"z"' in checks["drilldownNoTime"] and '"y"' not in checks["drilldownNoTime"]
+    # Not judged: disabled searches, and searches that make no findings.
+    e["disabled"] = True
+    assert not evaluate_drilldowns([e], [])
+    e["disabled"] = False
+    e["properties"]["createsNotable"] = False
+    assert not evaluate_drilldowns([e], [])
+
+
+@pytest.fixture(scope="module")
+def bundle():
+    t = FixtureTransport(HERE / "fixtures" / "splunk-9.4-dev")
+    r = splunk.extract(t, "dev")
+    r.extend(enterprise_security.extract(t, "dev"))
+    return assemble([{"id": "dev", "name": "dev", "kind": "splunkEnterprise"}], r)
+
+
+def test_fixture_drilldowns_lineage_and_checks(bundle):
+    by_id = {e["id"]: e for e in bundle["entities"]}
+    b = by_id[BRUTE]
+    assert [d["name"] for d in b["properties"]["drilldowns"]] == [
+        "View failed logins from $src$",
+        "Accounts targeted by $src$",
+    ]
+    assert b["properties"]["nextStepActions"] == ["ping", "nbtstat"]
+    drills = {(x["from"], x["to"]) for x in bundle["edges"] if x["type"] == "drillsInto"}
+    assert (BRUTE, "dev:index:wineventlog") in drills
+    assert (RULE, "dev:dataModel:SA-ThreatIntelligence/Risk") in drills
+    # What a drilldown reads is not what the detection reads.
+    reads = {(x["from"], x["to"]) for x in bundle["edges"] if x["type"] == "reads"}
+    assert (BRUTE, "dev:index:wineventlog") not in reads
+    rule = by_id[RULE]
+    assert rule["lineage"]["drilldownUnresolved"] == ["macro:risk_drilldown_details"]
+    assert "macro:risk_drilldown_details" not in rule["lineage"].get("unresolved", [])
+    checks = {c["check"] for c in b["health"]["checks"]}
+    assert {"drilldownTokenNotOutput", "drilldownNoTime"} <= checks
+    assert "drilldownBroken" in {c["check"] for c in rule["health"]["checks"]}

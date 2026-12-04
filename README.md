@@ -36,6 +36,13 @@ See [docs/PLAN.md](docs/PLAN.md) for the architecture and roadmap.
    index kept less than incident rules look back, silent and noisy risk rules,
    and risk factors with no asset or identity source, for an object type no
    search makes, or overlapping another.
+   ES drilldown searches are read from searches that make findings (the ES 7.3+
+   list and the older single drilldown): name, SPL and time offsets, with the
+   adaptive response actions named in next steps and the number of
+   investigation profiles (next-step text is not kept). What a drilldown's SPL
+   reads is linked as *drills into*, kept apart from what the search reads.
+   Checks: drilldown tokens the search does not output, drilldowns using
+   something missing or disabled, and drilldowns with no time range.
 4. A **Health** page shows stale or anomalous data, ingestion and scheduler
    problems, and a cleanup report of objects nobody uses.
 5. A **Governance** page answers "who can see PII?": classifications spread

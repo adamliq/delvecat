@@ -1779,7 +1779,10 @@
     "search": "| tstats summariesonly=true count from datamodel=Authentication.Authentication where Authentication.action=failure by Authentication.src | where count > 10",
     "skip_scheduled_realtime_idxc": "0",
     "vsid": "",
-    "workload_pool": ""
+    "workload_pool": "",
+    "action.notable.param.drilldown_searches": "[{\"name\": \"View failed logins from $src$\", \"search\": \"| from datamodel:\\\"Authentication\\\".\\\"Failed_Authentication\\\" | search src=\\\"$src$\\\"\", \"earliest_offset\": \"$info_min_time$\", \"latest_offset\": \"$info_max_time$\"}, {\"name\": \"Accounts targeted by $src$\", \"search\": \"index=wineventlog EventCode=4625 src=\\\"$src$\\\" user=\\\"$user$\\\" | stats count by user\", \"earliest_offset\": \"\", \"latest_offset\": \"\"}]",
+    "action.notable.param.next_steps": "{\"version\": 1, \"data\": \"Recommended following steps:\\n1. [[action|ping]]: check the source responds.\\n2. [[action|nbtstat]]: find its name.\\n3. Reset the targeted accounts.\"}",
+    "action.notable.param.investigation_profiles": "{\"profile://4a1b2c3d4e5f60718293a4b5c6d7e8f9\": {}}"
    },
    "id": "https://localhost:8089/servicesNS/nobody/DA-ESS-ContentUpdate/saved/searches/ESCU%20-%20Brute%20Force%20Access%20Behavior%20Detected",
    "links": {
@@ -8465,7 +8468,11 @@
     "search": "| tstats summariesonly=true sum(All_Risk.calculated_risk_score) as risk_score dc(source) as source_count from datamodel=Risk.All_Risk by All_Risk.risk_object All_Risk.risk_object_type | where risk_score > 100 AND source_count >= 2",
     "skip_scheduled_realtime_idxc": "0",
     "vsid": "",
-    "workload_pool": ""
+    "workload_pool": "",
+    "action.notable.param.drilldown_name": "View the risk behind $risk_object$",
+    "action.notable.param.drilldown_search": "| from datamodel:\"Risk\".\"All_Risk\" | search risk_object=\"$risk_object$\" | `risk_drilldown_details`",
+    "action.notable.param.drilldown_earliest_offset": "$info_min_time$",
+    "action.notable.param.drilldown_latest_offset": "$info_max_time$"
    },
    "id": "https://localhost:8089/servicesNS/nobody/SA-ThreatIntelligence/saved/searches/Risk%20-%2024%20Hour%20Risk%20Threshold%20Exceeded%20-%20Rule",
    "links": {},

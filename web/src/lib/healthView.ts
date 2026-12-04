@@ -35,7 +35,7 @@ export const SECTIONS: Section[] = [
   { id: "ownership", title: "Owners no longer here", checks: ["orphaned"], empty: "Every object's owner still exists." },
   { id: "commands", title: "Risky commands and REST endpoints", checks: ["riskyCommand", "sensitiveRestEndpoint"], empty: "No search runs a command that deletes data, runs programs or sends data out, or reads a sensitive REST endpoint." },
   { id: "rba", title: "Risk-based alerting", checks: ["riskNoObject", "riskNoScore", "riskFieldNotOutput", "riskNotSurfaced", "riskModelUnaccelerated", "riskRetentionShort", "riskRuleSilent", "riskRuleNoisy", "riskFactorNoSource", "riskFactorTypeUnused", "riskFactorOverlap"], empty: "Every risk rule names objects it outputs, makes risk at a sensible rate and reaches an incident rule; the risk data and risk factors fit." },
-  { id: "es", title: "Enterprise Security", checks: ["suppressionExpired", "suppressesWholeDetection"], empty: "No suppression problems." },
+  { id: "es", title: "Enterprise Security", checks: ["suppressionExpired", "suppressesWholeDetection", "drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime"], empty: "No suppression or drilldown problems." },
   { id: "apps", title: "Apps and Splunkbase", checks: ["appUpdate", "appArchived", "splunkbaseStale"], empty: "Every app found on Splunkbase is current and maintained." },
   { id: "other", title: "Other", checks: [], empty: "Nothing else." },
 ];
@@ -517,6 +517,21 @@ export const REMEDIES: Record<string, Remedy> = {
     fix: "Merge the factors into one, or make their conditions exclusive.",
     spl: () => `| rest splunk_server=local /servicesNS/-/-/configs/conf-risk_factors | table title disabled conditions`,
   },
+  drilldownTokenNotOutput: {
+    why: "ES fills a drilldown's $tokens$ from the finding, which holds the fields the search outputs. A token for a field it does not output stays empty, so the drilldown finds the wrong events or none, just when an analyst needs them.",
+    fix: "Add the field to the search's output (the stats by clause, or drop_dm_object_name for data model fields), or change the drilldown to use a field the search does output.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title search action.notable.param.drilldown_searches action.notable.param.drilldown_search`,
+  },
+  drilldownBroken: {
+    why: "A drilldown that names a missing or disabled index, macro, lookup or data model fails, or finds nothing, when an analyst opens it from a finding.",
+    fix: "Create, enable or share what the drilldown names (a macro must be shared with the detection's app), or change the drilldown's SPL.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app action.notable.param.drilldown_searches action.notable.param.drilldown_search`,
+  },
+  drilldownNoTime: {
+    why: "With no earliest offset and no time in its SPL, a drilldown may search all time: slow, and it mixes old events with those behind the finding.",
+    fix: "Set the drilldown's earliest and latest offsets ($info_min_time$ and $info_max_time$ keep it to the finding's window), or add earliest= to its SPL.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title action.notable.param.drilldown_searches action.notable.param.drilldown_earliest_offset action.notable.param.drilldown_latest_offset`,
+  },
   alertActionFailed: {
     why: "The alert fired, but its action failed: the email, webhook or ticket never went out, so those who should act do not know.",
     fix: "Read the action's errors in splunkd.log (component sendmodalert) or python.log (sendemail): often a mail server, proxy or certificate setting, an expired account or token, or an endpoint that moved. Test the action again from the alert.",
@@ -844,7 +859,7 @@ export function alertSeries(e: Entity): DailySeries | null {
 // --- cleanup --------------------------------------------------------------------------
 
 /** Objects that refer to this one (dependents), from the catalog's edges. */
-export const DEPENDENT_EDGES = new Set(["uses", "reads", "feeds", "writes"]);
+export const DEPENDENT_EDGES = new Set(["uses", "reads", "feeds", "writes", "drillsInto"]);
 
 /** Size on disk an unused index would free, in MB. */
 export function reclaimableMB(e: Entity): number | undefined {

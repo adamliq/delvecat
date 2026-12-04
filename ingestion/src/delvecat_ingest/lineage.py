@@ -124,6 +124,42 @@ def _spl_sources(e: dict[str, Any]) -> list[tuple[str, bool, str]]:
     return []
 
 
+# What a drilldown's SPL refers to that matters for it: not what it would write, nor the
+# commands and REST endpoints it runs (the detection's own lineage covers those).
+_DRILLDOWN_TARGETS = ("index", "sourcetype", "dataModel", "lookup", "macro", "savedSearch")
+
+
+def _drilldown_refs(
+    e: dict[str, Any], macros: MacroLibrary, app: str | None, owner: str | None
+) -> tuple[list[Ref], list[str]]:
+    """``drillsInto`` references from the ES drilldown searches of a detection: kept apart
+    from what the detection itself reads, so a drilldown never makes it look like the
+    detection depends on that data. Also returns the macros the drilldowns name that cannot
+    be found (``lineage.drilldownUnresolved``)."""
+    drilldowns = (e.get("properties") or {}).get("drilldowns") or []
+    if e["type"] not in ("savedSearch", "correlationSearch") or not drilldowns:
+        return [], []
+    out: set[tuple[str, str, bool]] = set()
+    missing: list[str] = []
+    for d in drilldowns:
+        a = analyze(str(d.get("search") or ""), macros.resolver(app, owner))
+        for edge_type, target, name, pattern in federated_refs(a.refs):
+            if edge_type != "writes" and target in _DRILLDOWN_TARGETS and "$" not in name:
+                out.add((target, name, pattern))
+        for m in a.unresolved_macros:
+            if not m.startswith("(") and f"macro:{m}" not in missing:
+                missing.append(f"macro:{m}")
+    return [
+        Ref(
+            e["id"],
+            Target(t, n, app, pattern, visible_only=t in KNOWLEDGE_TYPES, owner=owner),
+            "drillsInto",
+            origin="spl",
+        )
+        for t, n, pattern in sorted(out)
+    ], missing
+
+
 def _derive_one(
     e: dict[str, Any], macros: MacroLibrary, commands: frozenset[str]
 ) -> tuple[dict[str, Any], list[Ref]] | None:
@@ -175,6 +211,8 @@ def _derive_one(
                 origin="spl",
             )
         )
+    drill_refs, drill_missing = _drilldown_refs(e, macros, app, owner)
+    refs.extend(drill_refs)
     unresolved = [f"macro:{m}" for m in combined.unresolved_macros if not m.startswith("(")]
     for m in combined.unresolved_macros:
         if m.startswith("("):
@@ -196,6 +234,8 @@ def _derive_one(
         lineage["dynamic"] = True
     if unresolved:
         lineage["unresolved"] = unresolved
+    if drill_missing:
+        lineage["drilldownUnresolved"] = drill_missing
     warnings = [
         w
         for w in combined.warnings
@@ -441,6 +481,15 @@ def record_unresolved(entities_by_id: dict[str, dict[str, Any]], unresolved: lis
             continue
         label = f"{ref.target.type}:{ref.target.name}"
         lin = e.setdefault("lineage", {})
+        if ref.edge_type == "drillsInto":
+            # A drilldown's missing target: the drilldown breaks, not the detection.
+            if ref.target.type != "sourcetype" and not (
+                ref.target.type == "index" and transparent.get(e.get("instance") or "")
+            ):
+                lin.setdefault("drilldownUnresolved", [])
+                if label not in lin["drilldownUnresolved"]:
+                    lin["drilldownUnresolved"].append(label)
+            continue
         if ref.target.type == "sourcetype":
             # A sourcetype with no data seen (and no definition): worth knowing, not broken.
             lin.setdefault("noData", [])

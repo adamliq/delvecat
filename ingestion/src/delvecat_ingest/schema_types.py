@@ -134,5 +134,6 @@ EDGE_TYPES = frozenset(
         "readsField",
         "definesField",
         "sameMachine",
+        "drillsInto",
     }
 )

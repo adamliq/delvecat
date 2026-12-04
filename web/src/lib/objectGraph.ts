@@ -23,11 +23,11 @@ export const objectStage = (e: Entity): string => (isServer(e) ? "inputs" : area
 const DEPLOYMENT = new Set(["serverClass", "deploymentApp", "deploymentClient"]);
 
 /** Kinds whose data goes against the relationship (the search reads the index). */
-const REVERSED = new Set(["reads", "uses", "reads field"]);
+const REVERSED = new Set(["reads", "uses", "reads field", "drills into"]);
 
 /** A link's kind, as words. */
 const KIND: Record<string, string> = {
-  mapsTo: "maps to", grantsAccess: "grants access to", memberOf: "member of", owns: "owns", readsField: "reads field", definesField: "defines field", sameMachine: "same machine",
+  mapsTo: "maps to", grantsAccess: "grants access to", memberOf: "member of", owns: "owns", readsField: "reads field", definesField: "defines field", sameMachine: "same machine", drillsInto: "drills into",
 };
 
 /** Every object linked to this one, either way, by any relationship. */
