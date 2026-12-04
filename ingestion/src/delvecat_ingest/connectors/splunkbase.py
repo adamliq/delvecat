@@ -153,6 +153,15 @@ def _instance_versions(entities: list[dict[str, Any]]) -> dict[Any, str]:
     return out
 
 
+def _deployed_facts(catalogue: Catalogue, e: dict[str, Any], splunk: str | None):
+    """A deployment app matched by its Splunkbase package id (app.conf [package] id),
+    when its folder is named otherwise, else by its folder name."""
+    p = e.get("properties") or {}
+    pid = p.get("packageId")
+    found = catalogue.facts(str(pid), p.get("version"), splunk) if pid else None
+    return found or catalogue.facts(e["name"], p.get("version"), splunk)
+
+
 def annotate_deployment_apps(entities: list[dict[str, Any]], catalogue: Catalogue) -> int:
     """Deployment apps whose version was read (their folder on the deployment server) gain
     ``properties.splunkbase``, as installed apps do. What forwarders run is not a Splunk
@@ -162,7 +171,7 @@ def annotate_deployment_apps(entities: list[dict[str, Any]], catalogue: Catalogu
         p = e.get("properties") or {}
         if e["type"] != "deploymentApp" or not p.get("version"):
             continue
-        facts = catalogue.facts(e["name"], p["version"], None)
+        facts = _deployed_facts(catalogue, e, None)
         if facts:
             p["splunkbase"] = facts
             n += 1
@@ -212,7 +221,11 @@ def recheck_catalog(bundle: dict[str, Any], catalogue: Catalogue) -> dict[str, i
             if e["type"] == "deploymentApp"
             else (splunk.get(e.get("instance")) or had.get("splunkVersion"))
         )
-        facts = catalogue.facts(e["name"], p.get("version"), here)
+        facts = (
+            _deployed_facts(catalogue, e, None)
+            if e["type"] == "deploymentApp"
+            else catalogue.facts(e["name"], p.get("version"), here)
+        )
         if not facts:
             continue
         p["splunkbase"] = facts

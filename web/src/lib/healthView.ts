@@ -24,7 +24,7 @@ export const SECTIONS: Section[] = [
   { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "indexUnwritten", "indexUnread", "eaSourceStale"], empty: "Every index, sourcetype and input looks healthy." },
   { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
-  { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused"], empty: "Every forwarder and client reported recently." },
+  { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
   { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider", "catalogDatasetUnhealthy"], empty: "Every federated provider is reachable, every federated index has one, and every catalogued dataset is found." },
   { id: "pipelines", title: "Edge and Ingest Processor", checks: ["pipelineNotApplied", "pipelineNotRunning"], empty: "Every pipeline is applied and running." },
@@ -169,6 +169,15 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "The client still runs an older copy of an app than the deployment server has: it has not taken the change yet (it may be waiting for its next phone home or a restart), or someone changed the app on the client.",
     fix: "Check the client phones home and reloads (Forwarder Management shows when it last did), and that the app is not edited locally on it; reload the deployment server if the app changed on disk.",
     spl: (e) => `index=_internal sourcetype=splunkd component=DeployedApplication host=${q(e.displayName ?? e.name)} | table _time log_level message | sort - _time`,
+  },
+  deploymentAppWorkload: {
+    why: "The app's own manifest says it is built for other Splunk roles (search heads, indexers), yet forwarders get it: it may do nothing there, or run searches, scripts or settings meant for elsewhere.",
+    fix: "Take it out of the server classes that reach forwarders, or use the add-on built for forwarders (many apps ship a separate TA for them).",
+  },
+  scriptMissing: {
+    why: "The input runs a script the app does not contain, so it fails on every client it reaches and collects nothing.",
+    fix: "Add the script to the app's bin folder on the deployment server and reload it, or disable or remove the input.",
+    spl: (e) => `index=_internal sourcetype=splunkd component=ExecProcessor ${q(String((e.properties as Record<string, unknown> | undefined)?.scriptMissing ?? e.name).split("/").pop() ?? "")} | stats count latest(_time) as last by host`,
   },
   deploymentAppUnused: {
     why: "The app is on the deployment server but in no server class and on no forwarder: it is left over, or a server class was removed by mistake.",

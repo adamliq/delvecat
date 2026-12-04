@@ -2638,6 +2638,28 @@ def evaluate_health(
                     "In no server class and on no client: nothing deploys it (remove it, or "
                     "add it to a server class)",
                 )
+            workloads = (dp.get("manifest") or {}).get("targetWorkloads")
+            if (
+                workloads
+                and dp.get("clientCount")
+                and not {"_forwarders", "*"} & {str(w) for w in workloads}
+            ):
+                _check(
+                    checks,
+                    "deploymentAppWorkload",
+                    "warning",
+                    f"Its app.manifest says it is for {', '.join(workloads)}, not forwarders, "
+                    f"yet it goes to {dp['clientCount']} deployment client"
+                    f"{'s' if dp['clientCount'] != 1 else ''}",
+                )
+        if e["type"] == "input" and (e.get("properties") or {}).get("scriptMissing"):
+            _check(
+                checks,
+                "scriptMissing",
+                "warning",
+                f"Runs {e['properties']['scriptMissing']}, which its deployment app does not "
+                "have: the input fails on every client",
+            )
         if e["type"] in ("streamDefinition", "streamGroup", "streamForwarder"):
             _stream_checks(e, checks)
         if e["type"] in ("dbConnection", "dbInput", "dbOutput", "dbLookup"):

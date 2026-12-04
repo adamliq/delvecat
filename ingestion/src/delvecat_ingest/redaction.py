@@ -368,6 +368,15 @@ def redact_bundle(
             for k in USER_PROPS:
                 if props.get(k) and props[k] not in ("nobody", "system"):
                     props[k] = rename("user", str(props[k]))
+        if profile.users == "pseudonymize" and e["type"] == "deploymentApp":
+            # Who wrote a deployment app (app.conf, app.manifest) can be a person.
+            if props.get("author"):
+                props["author"] = rename("user", str(props["author"]))
+            mf = props.get("manifest") or {}
+            if mf.get("authors"):
+                mf["authors"] = [rename("user", str(a)) for a in mf["authors"]]
+        if profile.urls == "drop" and e["type"] == "deploymentApp":
+            props.pop("redirectsClientsTo", None)  # another deployment server's address
         if profile.users == "pseudonymize" and e["type"] == "authToken":
             for k in ("user", "issuedBy"):
                 if props.get(k):

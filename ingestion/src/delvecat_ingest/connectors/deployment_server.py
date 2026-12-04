@@ -17,6 +17,7 @@ upstream); ``tiers.link_deployment_tiers`` joins the tiers when their builds are
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -374,25 +375,177 @@ def extract_app_inputs(ctx: Ctx, out: ExtractResult, apps_dir: Path) -> int | tu
     return n
 
 
+_EMAIL = re.compile(r"<?[^\s<>@,;]+@[^\s<>@,;]+>?")
+_LISTED = 50  # names kept of props and transforms stanzas, scripts
+
+
+def _no_email(text: Any) -> str | None:
+    """A name as written, without any email address in it (none are kept)."""
+    out = _EMAIL.sub("", str(text or "")).strip(" ,;:()[]")
+    return " ".join(out.split()) or None
+
+
+def _manifest_details(app_dir: Path) -> dict[str, Any]:
+    """What an app's app.manifest (packaging toolkit, JSON) says: its id and version, title,
+    description, authors (names only), licence, release date, the Splunk versions,
+    deployments and workloads it is for, and the apps it needs. Nothing else is kept."""
+    file = app_dir / "app.manifest"
+    if not file.is_file():
+        return {}
+    try:
+        m = json.loads(file.read_text(encoding="utf-8", errors="replace"))
+    except ValueError:
+        return {"manifestUnreadable": True}
+    if not isinstance(m, dict):
+        return {"manifestUnreadable": True}
+    info = m.get("info") if isinstance(m.get("info"), dict) else {}
+    ident = info.get("id") if isinstance(info.get("id"), dict) else {}
+    authors = info.get("author") if isinstance(info.get("author"), list) else []
+    names = [_no_email(a.get("name")) for a in authors if isinstance(a, dict)]
+    lic = info.get("license") if isinstance(info.get("license"), dict) else {}
+    platform = (
+        m.get("platformRequirements") if isinstance(m.get("platformRequirements"), dict) else {}
+    )
+    deps = m.get("dependencies") if isinstance(m.get("dependencies"), dict) else {}
+
+    def strings(v: Any) -> list[str] | None:
+        return (
+            [str(x) for x in v if isinstance(x, (str, int, float))] or None
+            if isinstance(v, list)
+            else None
+        )
+
+    details = {
+        "id": ident.get("name") or None,
+        "group": ident.get("group") or None,
+        "version": ident.get("version") or None,
+        "title": info.get("title") or None,
+        "description": str(info.get("description") or "")[:500] or None,
+        "authors": [n for n in names if n] or None,
+        "license": lic.get("name") or None,
+        "releaseDate": info.get("releaseDate") or None,
+        "splunk": {str(k): str(v) for k, v in (platform.get("splunk") or {}).items()}
+        if isinstance(platform.get("splunk"), dict)
+        else None,
+        "supportedDeployments": strings(m.get("supportedDeployments")),
+        "targetWorkloads": strings(m.get("targetWorkloads")),
+        "dependencies": {
+            str(k): str((v or {}).get("version") or "*") if isinstance(v, dict) else "*"
+            for k, v in deps.items()
+        }
+        or None,
+        "schemaVersion": m.get("schemaVersion") or None,
+    }
+    return {"manifest": {k: v for k, v in details.items() if v is not None}}
+
+
+def _files(folder: Path, limit: int = _LISTED) -> list[str]:
+    """Files under ``folder`` (two levels), as paths relative to it."""
+    if not folder.is_dir():
+        return []
+    found = sorted(
+        str(f.relative_to(folder)).replace("\\", "/")
+        for f in [*folder.glob("*"), *folder.glob("*/*")]
+        if f.is_file() and not f.name.startswith(".") and "__pycache__" not in f.parts
+    )
+    return found[:limit]
+
+
+def _app_details(app_dir: Path) -> dict[str, Any]:
+    """What a deployment app tells about itself, beyond its inputs and outputs: app.conf
+    (version, label, description, author with no email, Splunkbase package id, build,
+    whether clients install it enabled, visible, reload triggers), app.manifest, which
+    .conf files it has (and which in local/, changed from the app as shipped), its scripts
+    and lookup files by name, and from its own configuration: a deployment server it sends
+    clients to (deploymentclient.conf), a throughput limit (limits.conf), the sourcetypes it
+    parses on the forwarder (props.conf, event breakers) and its transforms. Never values of
+    other settings (server.conf and outputs.conf can hold keys and passwords)."""
+    conf = read_app_conf(app_dir, "app")
+    launcher = conf.get("launcher") or {}
+    ui = conf.get("ui") or {}
+    install = conf.get("install") or {}
+    ident = conf.get("id") or {}
+    package = conf.get("package") or {}
+    manifest = _manifest_details(app_dir)
+    mf = manifest.get("manifest") or {}
+    conf_files = sorted(
+        {f.stem for layer in ("default", "local") for f in (app_dir / layer).glob("*.conf")}
+    )
+    local_files = sorted(f.stem for f in (app_dir / "local").glob("*.conf"))
+    client = read_app_conf(app_dir, "deploymentclient") if "deploymentclient" in conf_files else {}
+    broker = client.get("target-broker:deploymentServer") or {}
+    limits = read_app_conf(app_dir, "limits") if "limits" in conf_files else {}
+    props = read_app_conf(app_dir, "props") if "props" in conf_files else {}
+    transforms = read_app_conf(app_dir, "transforms") if "transforms" in conf_files else {}
+    breakers = sorted(
+        st
+        for st, k in props.items()
+        if st != "default" and as_bool(k.get("EVENT_BREAKER_ENABLE", False))
+    )
+    reload = {
+        k.removeprefix("reload."): v
+        for k, v in (conf.get("triggers") or {}).items()
+        if k.startswith("reload.")
+    }
+    details = {
+        "onDisk": True,
+        # What forwarders get: the app's own version (launcher, else id, else manifest).
+        "version": launcher.get("version") or ident.get("version") or mf.get("version") or None,
+        "label": ui.get("label") or mf.get("title") or None,
+        "description": (launcher.get("description") or mf.get("description") or "")[:500] or None,
+        "author": _no_email(launcher.get("author"))
+        or (", ".join(mf["authors"]) if mf.get("authors") else None),
+        # The Splunkbase app id, when the folder is named otherwise.
+        "packageId": package.get("id") or ident.get("name") or mf.get("id") or None,
+        "build": install.get("build") or None,
+        # disabled: clients install it disabled (unless the server class says otherwise).
+        "installState": install.get("state") or None,
+        "isConfigured": as_bool(install["is_configured"]) if "is_configured" in install else None,
+        "visible": as_bool(ui["is_visible"]) if "is_visible" in ui else None,
+        "reloadTriggers": reload or None,
+        "confFiles": conf_files or None,
+        "localConfFiles": local_files or None,
+        "scripts": _files(app_dir / "bin") or None,
+        "lookupFiles": _files(app_dir / "lookups") or None,
+        "hasReadme": any((app_dir / n).is_file() for n in ("README", "README.md", "README.txt"))
+        or None,
+        "redirectsClientsTo": broker.get("targetUri") or None,
+        "phoneHomeIntervalSecs": to_int(
+            (client.get("deployment-client") or {}).get("phoneHomeIntervalInSecs")
+        ),
+        "maxKBps": to_int((limits.get("thruput") or {}).get("maxKBps")),
+        "parsesSourcetypes": sorted(st for st in props if st != "default")[:_LISTED] or None,
+        "eventBreakers": breakers[:_LISTED] or None,
+        "transforms": sorted(t for t in transforms if t != "default")[:_LISTED] or None,
+        **manifest,
+    }
+    return {k: v for k, v in details.items() if v is not None}
+
+
+def _script_missing(app_dir: Path, stanza: str) -> str | None:
+    """The script a scripted input of this app runs, when it is not in the app's bin
+    folder (relative paths and $SPLUNK_HOME/etc/apps/<app>/bin only)."""
+    path = stanza.partition("://")[2].replace("\\", "/").strip()
+    for prefix in ("./bin/", "bin/", f"$SPLUNK_HOME/etc/apps/{app_dir.name}/bin/"):
+        if path.startswith(prefix):
+            rel = path[len(prefix) :]
+            return None if (app_dir / "bin" / rel).is_file() else f"bin/{rel}"
+    return None
+
+
 def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
     app = app_dir.name
     app_id = fqn(ctx.instance, "deploymentApp", app)
-    conf = read_app_conf(app_dir, "app")
+    details = _app_details(app_dir)
     add_global(
         ctx,
         out,
         "deploymentApp",
         app,
         product=PRODUCT,
-        displayName=(conf.get("ui") or {}).get("label") or None,
-        properties={
-            "onDisk": True,
-            # What forwarders get: the app's own version (launcher, else id stanza).
-            "version": (conf.get("launcher") or {}).get("version")
-            or (conf.get("id") or {}).get("version")
-            or None,
-            "label": (conf.get("ui") or {}).get("label") or None,
-        },
+        displayName=details.get("label"),
+        description=details.get("description"),
+        properties=details,
     )
     own_groups, defaults = _app_outputs(ctx, out, app_dir, app_id)
     for g, gid in own_groups.items():
@@ -445,6 +598,7 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
                 "settingNames": own or None if not builtin else None,
                 "account": named[0] if len(named) == 1 else None,
                 "accounts": named if len(named) > 1 else None,
+                "scriptMissing": _script_missing(app_dir, stanza) if kind == "script" else None,
             },
         )
         out.edges.append(edge(app_id, ent["id"], "deploys"))

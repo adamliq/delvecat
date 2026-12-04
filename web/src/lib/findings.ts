@@ -69,6 +69,8 @@ export const CHECK_TITLES: Record<string, string> = {
   clientAppOutdated: "Client runs an older copy of a deployment app",
   deployment: "App deployment failed",
   deploymentAppUnused: "Deployment app nothing deploys",
+  deploymentAppWorkload: "Deployment app not meant for forwarders",
+  scriptMissing: "Scripted input whose script is missing",
   relay: "Second-tier deployment server sent apps to enable",
   ldapTls: "LDAP without SSL or certificate check",
   authGroupRole: "Group mapped to a missing role",
