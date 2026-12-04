@@ -1,0 +1,129 @@
+{
+ "entry": [
+  {
+   "acl": {
+    "app": "SA-ThreatIntelligence",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "admin",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "admin",
+   "content": {
+    "conditions": "[{\"field\": \"user_category\", \"comparator\": \"=\", \"value\": \"privileged\"}]",
+    "description": "Raise the score of risk events about privileged users.",
+    "disabled": false,
+    "eai:acl": null,
+    "factor": "1.5",
+    "operation": "multiplication",
+    "risk_object_type": "user"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/SA-ThreatIntelligence/configs/conf-risk_factors/privileged_user",
+   "links": {},
+   "name": "privileged_user",
+   "updated": "2026-11-06T07:33:09+00:00"
+  },
+  {
+   "acl": {
+    "app": "SA-ThreatIntelligence",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "admin",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "admin",
+   "content": {
+    "description": "Add to the score of risk events about critical assets.",
+    "disabled": false,
+    "eai:acl": null,
+    "factor": "20",
+    "factor_expression": "if(dest_priority==\"critical\" AND like(dest_bunit, \"fin%\"), 20, 0)",
+    "operation": "addition",
+    "risk_object_type": "system"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/SA-ThreatIntelligence/configs/conf-risk_factors/critical_asset",
+   "links": {},
+   "name": "critical_asset",
+   "updated": "2026-11-06T07:33:09+00:00"
+  },
+  {
+   "acl": {
+    "app": "SA-ThreatIntelligence",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "admin",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "admin",
+   "content": {
+    "conditions": "[{\"field\": \"user\", \"comparator\": \"=\", \"value\": \"svc_test@acme.example\"}]",
+    "description": "Lower the score for test accounts.",
+    "disabled": true,
+    "eai:acl": null,
+    "factor": "0.5",
+    "operation": "multiplication",
+    "risk_object_type": "user"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/SA-ThreatIntelligence/configs/conf-risk_factors/test_accounts",
+   "links": {},
+   "name": "test_accounts",
+   "updated": "2026-11-06T07:33:09+00:00"
+  }
+ ],
+ "generator": {
+  "build": "1b0c587000b8",
+  "version": "9.4.17"
+ },
+ "messages": [],
+ "paging": {
+  "offset": 0,
+  "perPage": 30,
+  "total": 3
+ },
+ "updated": "2026-11-06T07:34:41+00:00"
+}

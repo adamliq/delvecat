@@ -223,6 +223,7 @@ def test_recorded_instance_is_judged_as_of_its_recording(tmp_path):
     assert sorted(checks(blind)) == [
         ("blindSearch", "critical"),
         ("notRunning", "warning"),
+        ("riskNoObject", "warning"),  # its risk action names no risk object
         ("windowOverlap", "warning"),  # every 30 minutes over the last 24 hours
     ]
     rare = by["dev:savedSearch:acme_secops/Firewall - Denied Outbound to Rare Ports"]

@@ -358,6 +358,7 @@
         "esAggregationRule",
         "esAutomationRule",
         "esQueue",
+        "riskFactor",
         "dmCatalogObject",
         "dmEdgeProcessor",
         "dmPipeline",

@@ -1970,6 +1970,38 @@ def _alert_no_action_checks(
     )
 
 
+def _risk_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """Risk-based alerting that cannot add to anyone's risk: a risk action naming no risk
+    object, or a risk object with no score (or 0)."""
+    p = e.get("properties") or {}
+    if not p.get("createsRisk"):
+        return
+    objects = [r for r in p.get("riskObjects") or [] if isinstance(r, dict)]
+    if not objects:
+        _check(
+            checks,
+            "riskNoObject",
+            "warning",
+            "Creates risk events but names no risk object: the events are not attributed to "
+            "any user or system, so no risk score builds up and no risk incident rule fires",
+        )
+        return
+    unscored = [
+        f"{r.get('field')}" + (f" ({r['type']})" if r.get("type") else "")
+        for r in objects
+        if not r.get("score")
+    ]
+    if unscored:
+        _check(
+            checks,
+            "riskNoScore",
+            "warning",
+            "Risk object with no score (or 0): "
+            + ", ".join(unscored)
+            + "; its risk events add nothing to the object's risk score",
+        )
+
+
 def _action_failure_checks(
     e: dict[str, Any], u: dict[str, Any], checks: list[dict[str, str]]
 ) -> None:
@@ -2429,6 +2461,7 @@ def evaluate_health(
                 _schedule_checks(e, interval, delays_of(e), busy.get(e.get("instance"), {}), checks)
                 _blind_checks(e, empty, index_reads.get(e["id"], []), models, by_id, checks)
                 _alert_no_action_checks(e, e["id"] in consumed, checks)
+                _risk_checks(e, checks)
                 _duplicate_checks(duplicates.get(e["id"], []), checks)
                 _dispatch_ttl_checks(e, interval, checks)
                 if e["type"] != "scheduledView":

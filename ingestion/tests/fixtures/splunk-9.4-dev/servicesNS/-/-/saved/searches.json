@@ -1564,7 +1564,8 @@
     "action.notable.param.severity": "high",
     "action.populate_lookup": false,
     "action.risk": "1",
-    "action.risk.param._risk": "[{\"risk_object_field\": \"src\", \"risk_object_type\": \"system\", \"risk_score\": 40}]",
+    "action.risk.param._risk": "[{\"risk_object_field\": \"src\", \"risk_object_type\": \"system\", \"risk_score\": 40}, {\"risk_object_field\": \"user\", \"risk_object_type\": \"user\", \"risk_score\": 0}, {\"threat_object_field\": \"dest_ip\", \"threat_object_type\": \"ip_address\"}]",
+    "action.risk.param._risk_message": "Brute force from $src$ against $user$",
     "action.rss": false,
     "action.script": false,
     "action.sendtophantom": "1",
@@ -1837,7 +1838,8 @@
     "action.notable.param.severity": "medium",
     "action.populate_lookup": false,
     "action.risk": "1",
-    "action.risk.param._risk": "[{\"risk_object_field\": \"src\", \"risk_object_type\": \"system\", \"risk_score\": 40}]",
+    "action.risk.param._risk": "[{\"risk_object_field\": \"src\", \"risk_object_type\": \"system\", \"risk_score\": 40}, {\"threat_object_field\": \"dest_port\", \"threat_object_type\": \"port\"}]",
+    "action.risk.param._risk_message": "Rare outbound port $dest_port$ from $src$",
     "action.rss": false,
     "action.script": false,
     "action.summary_index": false,
@@ -2107,7 +2109,7 @@
     "action.notable.param.severity": "high",
     "action.populate_lookup": false,
     "action.risk": "1",
-    "action.risk.param._risk": "[{\"risk_object_field\": \"src\", \"risk_object_type\": \"system\", \"risk_score\": 40}]",
+    "action.risk.param._risk": "[]",
     "action.rss": false,
     "action.script": false,
     "action.sendtophantom": "1",
@@ -2370,6 +2372,11 @@
    },
    "author": "admin",
    "content": {
+    "action.email": "1",
+    "action.email.cc": "$result.owner$",
+    "action.email.from": "splunk-alerts@acme.example",
+    "action.email.subject": "Splunk Alert: $name$",
+    "action.email.to": "secops-oncall@acme.example, jane.doe@acme.example",
     "action.populate_lookup": false,
     "action.rss": false,
     "action.script": false,
@@ -2581,12 +2588,7 @@
     "search": "index=firewall sourcetype=acme:fw action=blocked NOT dest_port IN (80,443,53) | `rare_port_threshold(5)`",
     "skip_scheduled_realtime_idxc": "0",
     "vsid": "",
-    "workload_pool": "",
-    "action.email": "1",
-    "action.email.to": "secops-oncall@acme.example, jane.doe@acme.example",
-    "action.email.cc": "$result.owner$",
-    "action.email.from": "splunk-alerts@acme.example",
-    "action.email.subject": "Splunk Alert: $name$"
+    "workload_pool": ""
    },
    "id": "https://localhost:8089/servicesNS/nobody/acme_secops/saved/searches/Firewall%20-%20Denied%20Outbound%20to%20Rare%20Ports",
    "links": {
@@ -6950,6 +6952,7 @@
    },
    "author": "admin",
    "content": {
+    "action.email": false,
     "action.populate_lookup": false,
     "action.rss": false,
     "action.script": false,
@@ -7161,8 +7164,7 @@
     "search": "index=os sourcetype=acme:uf:splunkd \"No space left on device\" | stats count by host",
     "skip_scheduled_realtime_idxc": "0",
     "vsid": "",
-    "workload_pool": "",
-    "action.email": false
+    "workload_pool": ""
    },
    "id": "https://localhost:8089/servicesNS/nobody/acme_secops/saved/searches/Ops%20-%20Disk%20Full",
    "links": {
@@ -7211,6 +7213,7 @@
    },
    "author": "admin",
    "content": {
+    "action.email": false,
     "action.populate_lookup": false,
     "action.rss": false,
     "action.script": false,
@@ -7422,8 +7425,7 @@
     "search": "index=os sourcetype=acme:uf:splunkd \"No space left on device\" | stats count by host",
     "skip_scheduled_realtime_idxc": "0",
     "vsid": "",
-    "workload_pool": "",
-    "action.email": false
+    "workload_pool": ""
    },
    "id": "https://localhost:8089/servicesNS/nobody/acme_secops/saved/searches/Ops%20-%20Disk%20Full%20%28copy%29",
    "links": {
@@ -7472,6 +7474,7 @@
    },
    "author": "admin",
    "content": {
+    "action.email": false,
     "action.populate_lookup": false,
     "action.rss": false,
     "action.script": false,
@@ -7683,8 +7686,7 @@
     "search": "index=web *timeout* | search status=500 | dedup host | stats count by host | collect index=summary",
     "skip_scheduled_realtime_idxc": "0",
     "vsid": "",
-    "workload_pool": "",
-    "action.email": false
+    "workload_pool": ""
    },
    "id": "https://localhost:8089/servicesNS/nobody/acme_web/saved/searches/Web%20-%20Slow%20Pages",
    "links": {

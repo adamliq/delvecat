@@ -1,7 +1,7 @@
 """Enterprise Security connector: threat intelligence sources, asset & identity sources,
-analytic stories, review statuses and suppressions, and (ES 8, Mission Control) finding
-aggregation and suppression rules, automation rules, queues and the SOAR apps configured
-for ES. Detections themselves come from the saved-search extractor.
+analytic stories, risk factors, review statuses and suppressions, and (ES 8, Mission
+Control) finding aggregation and suppression rules, automation rules, queues and the
+SOAR apps configured for ES. Detections themselves come from the saved-search extractor.
 
 All three are ordinary Splunk configuration (``inputs.conf`` modular inputs
 ``threatlist://`` and ``identity_manager://``, ESCU's ``analyticstories.conf``),
@@ -10,6 +10,7 @@ read through the generic ``configs/conf-*`` endpoints.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -197,6 +198,104 @@ def extract_analytic_stories(ctx: Ctx, out: ExtractResult) -> int:
                 "category": split_list(c.get("category")),
                 "narrative": c.get("narrative") or None,
                 "references": split_list(c.get("references")),
+            },
+        )
+        n += 1
+    return n
+
+
+# --- risk factors (risk-based alerting) -------------------------------------------------
+
+_ADDRESS = re.compile(r"[^\s\"'=@]+@[^\s\"'@]+\.[A-Za-z]{2,}")
+# Field names in a condition written as an expression: user_category="privileged",
+# like(src, "10.%"), match(dest, "..."), isnotnull(user_bunit).
+_COND_FIELD = re.compile(
+    r"\b([A-Za-z_][A-Za-z0-9_.]*)\s*(?:==?|!=|<=?|>=?|\s+(?:IN|LIKE)\b(?!\s*\())"
+    r"|\b(?:like|match|isnull|isnotnull|cidrmatch|searchmatch)\(\s*(?:\"[^\"]*\"\s*,\s*)?"
+    r"([A-Za-z_][A-Za-z0-9_.]*)",
+    re.I,
+)
+_NOT_FIELDS = {"if", "case", "and", "or", "not", "true", "false", "null"}
+
+
+def _number(value: Any) -> float | int | None:
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return None
+    return int(n) if n.is_integer() else n
+
+
+def _condition_fields(conditions: Any, text: str) -> list[str]:
+    """The fields a risk factor's conditions test: from a list of {field, comparator,
+    value} conditions, or from an expression."""
+    found: list[str] = []
+
+    def walk(x: Any) -> None:
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k.lower() in ("field", "field_name", "fieldname") and isinstance(v, str):
+                    found.append(v)
+                else:
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+
+    walk(conditions)
+    for m in _COND_FIELD.finditer(re.sub(r'"[^"]*"', '""', text)):
+        name = m.group(1) or m.group(2)
+        if name and name.lower() not in _NOT_FIELDS:
+            found.append(name)
+    return sorted({f for f in found if f})
+
+
+def extract_risk_factors(ctx: Ctx, out: ExtractResult) -> int:
+    """ES risk factors (risk_factors.conf): rules that add to or multiply the score of a
+    risk event when its conditions hold (a privileged user, a critical asset...). Kept:
+    the operation, the factor, the fields the conditions test and the conditions as
+    written (email addresses taken out), whether it is on."""
+    n = 0
+    for e in iter_entries(ctx.transport, f"{NS}/configs/conf-risk_factors"):
+        name = e["name"]
+        if name == "default":
+            continue
+        c = content(e)
+        raw_conditions = c.get("conditions") or c.get("condition")
+        conditions = raw_conditions
+        if isinstance(raw_conditions, str) and raw_conditions.strip()[:1] in "[{":
+            try:
+                conditions = json.loads(raw_conditions)
+            except ValueError:
+                conditions = raw_conditions
+        expression = next(
+            (
+                str(c[k])
+                for k in ("factor_expression", "expression", "calculation", "search")
+                if c.get(k)
+            ),
+            raw_conditions if isinstance(conditions, str) else "",
+        )
+        op = str(c.get("operation") or c.get("factor_operation") or c.get("type") or "").lower()
+        operation = "multiply" if op.startswith("mult") else "add" if op.startswith("add") else None
+        factor = c.get("factor", c.get("value"))
+        text = expression or (json.dumps(conditions) if conditions else "")
+        add_global(
+            ctx,
+            out,
+            "riskFactor",
+            name,
+            product=PRODUCT,
+            app=acl(e)[0],
+            displayName=c.get("label") or c.get("title") or None,
+            description=c.get("description") or None,
+            disabled=as_bool(c.get("disabled", False)),
+            properties={
+                "operation": operation,
+                "factor": _number(factor) if _number(factor) is not None else (factor or None),
+                "riskObjectType": c.get("risk_object_type") or None,
+                "conditionFields": _condition_fields(conditions, expression),
+                "conditions": _ADDRESS.sub("<address>", text)[:2000] or None,
             },
         )
         n += 1
@@ -874,6 +973,7 @@ EXTRACTORS = {
     "timCloud": extract_tim_cloud,
     "assetIdentity": extract_asset_identity,
     "analyticStories": extract_analytic_stories,
+    "riskFactors": extract_risk_factors,
     "reviewStatuses": extract_review_statuses,
     "suppressions": extract_suppressions,
     "aggregationRules": extract_aggregation_rules,

@@ -102,6 +102,7 @@ export type EntityType =
   | "esAggregationRule"
   | "esAutomationRule"
   | "esQueue"
+  | "riskFactor"
   | "dmCatalogObject"
   | "dmEdgeProcessor"
   | "dmPipeline"

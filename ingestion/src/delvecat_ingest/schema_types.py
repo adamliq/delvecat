@@ -96,6 +96,7 @@ ENTITY_TYPES = frozenset(
         "esAggregationRule",
         "esAutomationRule",
         "esQueue",
+        "riskFactor",
         "dmCatalogObject",
         "dmEdgeProcessor",
         "dmPipeline",

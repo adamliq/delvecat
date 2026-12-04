@@ -33,6 +33,17 @@ function soarPlaybookProp(e: Entity, key: string): string[] {
   return typeof v === "string" && v ? [v] : [];
 }
 
+interface RiskProps { createsRisk?: boolean; riskObjects?: { type?: string | null; score?: number | null }[]; threatObjects?: { type?: string | null }[] }
+const riskOf = (e: Entity) => (e.properties ?? {}) as RiskProps;
+
+/** A risk score's band, for the Risk score filter. */
+export function scoreBand(score: number | null | undefined): string {
+  if (!score) return "0 or no score";
+  if (score < 40) return "1 to 39";
+  if (score < 80) return "40 to 79";
+  return "80 and over";
+}
+
 export const FACETS = {
   type: (e: Entity) => [e.type],
   product: (e: Entity) => [e.product],
@@ -54,6 +65,16 @@ export const FACETS = {
     return [cs.some((c) => !c.derived) ? "sensitive" : "sensitive (derived)"];
   },
   command: (e: Entity) => e.lineage?.commands ?? [],
+  // Risk-based alerting: the kinds of risk and threat objects a search's risk action names,
+  // and its risk scores.
+  riskObject: (e: Entity) => {
+    const p = riskOf(e);
+    if (!p.createsRisk) return [];
+    const objects = p.riskObjects ?? [];
+    return objects.length ? [...new Set(objects.map((o) => o.type || "(no type)"))] : ["no risk object"];
+  },
+  threatObject: (e: Entity) => (riskOf(e).createsRisk ? [...new Set((riskOf(e).threatObjects ?? []).map((o) => o.type || "(no type)"))] : []),
+  riskScore: (e: Entity) => (riskOf(e).createsRisk ? [...new Set((riskOf(e).riskObjects ?? []).map((o) => scoreBand(o.score)))] : []),
   runFrom: (e: Entity) => (e.type === "adhocSearch" ? ((e.properties as { runFrom?: string[] } | undefined)?.runFrom ?? []) : []),
   inputType: (e: Entity) => {
     const k = e.type === "input" ? (e.properties as { kind?: string } | undefined)?.kind : undefined;

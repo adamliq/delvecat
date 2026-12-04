@@ -44,6 +44,8 @@ export const CHECK_TITLES: Record<string, string> = {
   notRunning: "Scheduled but not running",
   windowOverlap: "Time range many times the schedule",
   alertNoAction: "Alert with no action",
+  riskNoObject: "Risk action with no risk object",
+  riskNoScore: "Risk object with no score",
   alertActionFailed: "Alert action failed",
   duplicateScheduled: "Duplicate scheduled search",
   costlySpl: "Costly SPL",

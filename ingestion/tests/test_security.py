@@ -83,7 +83,12 @@ def test_detections_carry_es_metadata(by_id):
     assert p["analyticStories"] == ["Credential Access via Brute Force"]
     assert p["securityDomain"] == "access" and p["severity"] == "high"
     assert p["createsNotable"] and p["createsRisk"]
-    assert p["riskObjects"] == [{"field": "src", "type": "system", "score": 40}]
+    assert p["riskObjects"] == [
+        {"field": "src", "type": "system", "score": 40},
+        {"field": "user", "type": "user", "score": 0},
+    ]
+    assert p["threatObjects"] == [{"field": "dest_ip", "type": "ip_address"}]
+    assert p["riskMessage"] == "Brute force from $src$ against $user$"
     assert p["soarLabels"] == ["brute_force"]
     disabled = by_id[DET + "SplunkEnterpriseSecuritySuite/Access - Excessive Failed Logins - Rule"]
     assert disabled["disabled"] is True
@@ -254,3 +259,54 @@ def test_escu_style_keys_and_soar_params():
         ["sendtophantom", "runplaybook", "email"],
     )
     assert labels == ["a", "b"] and playbooks == ["p1"]
+
+
+def test_risk_factors_are_read_with_the_fields_they_test(by_id):
+    rf = "dev:riskFactor:"
+    priv = by_id[rf + "privileged_user"]
+    assert priv["product"] == "enterpriseSecurity" and not priv.get("disabled")
+    assert priv["properties"]["operation"] == "multiply"
+    assert priv["properties"]["factor"] == 1.5
+    assert priv["properties"]["riskObjectType"] == "user"
+    assert priv["properties"]["conditionFields"] == ["user_category"]
+    crit = by_id[rf + "critical_asset"]["properties"]
+    assert crit["operation"] == "add" and crit["factor"] == 20
+    assert crit["conditionFields"] == ["dest_bunit", "dest_priority"]
+    test = by_id[rf + "test_accounts"]
+    assert test["disabled"] is True
+    assert "@" not in test["properties"]["conditions"]  # addresses are not kept
+
+
+def test_risk_checks():
+    from delvecat_ingest.health import _risk_checks
+
+    def run(props):
+        found: list = []
+        _risk_checks({"properties": props}, found)
+        return [c["check"] for c in found]
+
+    assert run({"createsRisk": False}) == []
+    assert run({"createsRisk": True, "riskObjects": []}) == ["riskNoObject"]
+    assert run({"createsRisk": True, "riskObjects": [{"field": "src", "score": 0}]}) == [
+        "riskNoScore"
+    ]
+    assert run({"createsRisk": True, "riskObjects": [{"field": "src", "score": None}]}) == [
+        "riskNoScore"
+    ]
+    assert run({"createsRisk": True, "riskObjects": [{"field": "src", "score": 40}]}) == []
+
+
+def test_risk_properties_on_any_search():
+    from delvecat_ingest.connectors.splunk.security import risk_properties
+
+    old = risk_properties(
+        {
+            "action.risk": "1",
+            "action.risk.param._risk_object": "user",
+            "action.risk.param._risk_object_type": "user",
+            "action.risk.param._risk_score": "60",
+        }
+    )
+    assert old["riskObjects"] == [{"field": "user", "type": "user", "score": 60}]
+    assert risk_properties({}, ["risk"])["createsRisk"] is True
+    assert risk_properties({"action.risk.param._risk_message": "x"})["riskMessage"] is None

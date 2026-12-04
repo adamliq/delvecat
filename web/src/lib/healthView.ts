@@ -22,7 +22,7 @@ export interface Section {
 /** Every check belongs to one section; a check not listed goes to "Other". */
 export const SECTIONS: Section[] = [
   { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "indexUnwritten", "indexUnread", "eaSourceStale"], empty: "Every index, sourcetype and input looks healthy." },
-  { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
+  { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "riskNoObject", "riskNoScore", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "python2"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "relay", "deploymentAppUnused"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
@@ -460,6 +460,16 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "The alert has nothing to do when it fires (no email, webhook, script or other action) and its firings are not listed in Triggered Alerts: nobody learns it fired.",
     fix: "Give it an action (email, a ticket, a webhook, a risk or notable event) or turn on alert.track; if only the results matter, make it a report.",
     spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app eai:acl.owner actions alert.track alert_type alert_comparator alert_threshold`,
+  },
+  riskNoObject: {
+    why: "The search's risk action is on but names no risk object (the field holding the user or system at risk), so its risk events belong to nobody: no risk score builds up and no risk incident rule fires from them.",
+    fix: "In the search's Risk Analysis action, add a risk object: the field (src, dest, user...), its type (system, user or other) and a score. Or turn the risk action off if the search should not create risk.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app action.risk action.risk.param._risk action.risk.param._risk_object action.risk.param._risk_score action.risk.param._risk_message`,
+  },
+  riskNoScore: {
+    why: "A risk object has no score, or a score of 0: each risk event for it adds nothing to that user's or system's risk score, so risk incident rules never count it.",
+    fix: "Give the risk object a score that reflects how much the finding matters (ES content often uses 10 to 100), or remove the risk object if it is only a threat object (then name it as a threat object).",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app action.risk.param._risk action.risk.param._risk_score`,
   },
   alertActionFailed: {
     why: "The alert fired, but its action failed: the email, webhook or ticket never went out, so those who should act do not know.",

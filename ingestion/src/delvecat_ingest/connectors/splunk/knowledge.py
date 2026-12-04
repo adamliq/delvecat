@@ -205,6 +205,12 @@ def _action_lineage(
     out.refs.extend(ref(ent["id"], "soarLabel", label, "triggers") for label in labels)
     out.refs.extend(ref(ent["id"], "soarPlaybook", p, "triggers") for p in playbooks)
     props = ent.setdefault("properties", {})
+    # Risk-based alerting on any search, not only ES detections.
+    risk = security.risk_properties(c, actions)
+    if risk["createsRisk"]:
+        props.update(risk)
+    elif "createsRisk" in props:
+        props["createsRisk"] = False
     if labels:
         props["soarLabels"] = labels
     if playbooks:

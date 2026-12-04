@@ -42,6 +42,59 @@ def is_detection(c: dict[str, Any]) -> bool:
     )
 
 
+def _score(value: Any) -> float | int | None:
+    """A risk score as a number (Splunk keeps it as text); None when unset or not a number."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return None
+    return int(n) if n.is_integer() else n
+
+
+def risk_properties(c: dict[str, Any], actions: list[str] | None = None) -> dict[str, Any]:
+    """What a search's risk action (risk-based alerting) records: whether it creates risk
+    events, the risk objects (field, type and score each), the threat objects (field and
+    type) and the risk message. ``action.risk.param._risk`` holds both kinds of object
+    (Splunk 9 and ES 7+); older searches name one risk object in separate settings."""
+    risk = _json(c.get("action.risk.param._risk")) or []
+    if isinstance(risk, dict):
+        risk = [risk]
+    if not isinstance(risk, list):
+        risk = []
+    if not risk and c.get("action.risk.param._risk_object"):
+        risk = [
+            {
+                "risk_object_field": c.get("action.risk.param._risk_object"),
+                "risk_object_type": c.get("action.risk.param._risk_object_type"),
+                "risk_score": c.get("action.risk.param._risk_score"),
+            }
+        ]
+    entries = [r for r in risk if isinstance(r, dict)]
+    risk_objects = [
+        {
+            "field": r.get("risk_object_field"),
+            "type": r.get("risk_object_type") or None,
+            "score": _score(r.get("risk_score")),
+        }
+        for r in entries
+        if r.get("risk_object_field")
+    ]
+    threat_objects = [
+        {"field": r.get("threat_object_field"), "type": r.get("threat_object_type") or None}
+        for r in entries
+        if r.get("threat_object_field")
+    ]
+    creates = as_bool(c.get("action.risk", False)) or "risk" in (actions or [])
+    return {
+        "createsRisk": creates,
+        "riskObjects": risk_objects,
+        "threatObjects": threat_objects,
+        "riskMessage": (c.get("action.risk.param._risk_message") or None) if creates else None,
+    }
+
+
 def detection_properties(c: dict[str, Any]) -> dict[str, Any]:
     ann = _json(c.get("action.correlationsearch.annotations")) or {}
     escu_map = _json(c.get("action.escu.mappings")) or {}
@@ -63,17 +116,6 @@ def detection_properties(c: dict[str, Any]) -> dict[str, Any]:
     for s in _items(_json(c.get("action.escu.analytic_story"))):
         if isinstance(s, str) and s not in stories:
             stories.append(s)
-    risk = _json(c.get("action.risk.param._risk")) or []
-    if isinstance(risk, dict):
-        risk = [risk]
-    if not risk and c.get("action.risk.param._risk_object"):
-        risk = [
-            {
-                "risk_object_field": c.get("action.risk.param._risk_object"),
-                "risk_object_type": c.get("action.risk.param._risk_object_type"),
-                "risk_score": c.get("action.risk.param._risk_score"),
-            }
-        ]
     mitre = [t.upper() for t in merged("mitre_attack") if _MITRE.match(t.upper())]
     return {
         "detectionLabel": c.get("action.correlationsearch.label") or None,
@@ -89,16 +131,7 @@ def detection_properties(c: dict[str, Any]) -> dict[str, Any]:
         "severity": c.get("action.notable.param.severity") or None,
         "notableTitle": c.get("action.notable.param.rule_title") or None,
         "createsNotable": as_bool(c.get("action.notable", False)),
-        "createsRisk": as_bool(c.get("action.risk", False)),
-        "riskObjects": [
-            {
-                "field": r.get("risk_object_field"),
-                "type": r.get("risk_object_type"),
-                "score": r.get("risk_score"),
-            }
-            for r in risk
-            if isinstance(r, dict)
-        ],
+        **risk_properties(c),
         "recommendedActions": split_list(c.get("action.notable.param.recommended_actions")),
     }
 

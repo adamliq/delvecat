@@ -20,7 +20,12 @@ See [docs/PLAN.md](docs/PLAN.md) for the architecture and roadmap.
    uploading it; `?bundle=<path>` loads another bundle from the same site (links to other sites are ignored, and inside Splunk a banner says the catalog is not the published one).
 
 3. A **Coverage** page grades your detections against MITRE ATT&CK and the
-   CIM data models, and lists detections that cannot fire.
+   CIM data models, and lists detections that cannot fire. Risk-based alerting
+   is read from every search with the risk action (risk objects with type and
+   score, threat objects, the risk message) and ES risk factors
+   (`risk_factors.conf`: add or multiply, the factor, the object type and the
+   fields the conditions test; email addresses in conditions are left out). A
+   risk action with no risk object, or a risk object with no score, is a finding.
 4. A **Health** page shows stale or anomalous data, ingestion and scheduler
    problems, and a cleanup report of objects nobody uses.
 5. A **Governance** page answers "who can see PII?": classifications spread
