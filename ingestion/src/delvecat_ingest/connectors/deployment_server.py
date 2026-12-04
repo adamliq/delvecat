@@ -216,6 +216,13 @@ def extract_clients(ctx: Ctx, out: ExtractResult) -> int:
                 "lastPhoneHome": epoch_to_iso(c.get("lastPhoneHomeTime")),
                 "phoneHomeIntervalSecs": to_int(c.get("averagePhoneHomeInterval")),
                 "apps": {a: (v or {}).get("result") for a, v in apps.items()},
+                # The checksum of each app as the client last took it ("0": not known).
+                "appChecksums": {
+                    a: str(v["checksum"])
+                    for a, v in apps.items()
+                    if isinstance(v, dict) and v.get("checksum") not in (None, "", "0", 0)
+                }
+                or None,
                 "appFailures": _failures(apps) or None,
             },
         )

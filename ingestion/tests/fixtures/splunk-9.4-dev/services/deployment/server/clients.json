@@ -26,7 +26,7 @@
      "acme_all_outputs": {
       "action": "Unknown",
       "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_all_outputs-1793950385.bundle",
-      "checksum": "0",
+      "checksum": "16194101533353802738",
       "excludeFromUpdate": "",
       "failedReason": "",
       "issueReload": false,
@@ -43,7 +43,7 @@
      "acme_linux_inputs": {
       "action": "Unknown",
       "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_linux_inputs-1793950385.bundle",
-      "checksum": "0",
+      "checksum": "9000000000000000001",
       "excludeFromUpdate": "",
       "failedReason": "",
       "issueReload": false,

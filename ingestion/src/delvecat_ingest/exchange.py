@@ -198,6 +198,88 @@ def _number(value: Any) -> int | None:
     return int(n) if math.isfinite(n) and n >= 1 and n == int(n) else None
 
 
+def _offer(m: dict[str, Any], host: str, counted: int, top: int) -> dict[str, Any]:
+    """What the page and the build know of one copy: its manifest, and its parts here."""
+    complete = counted == m["parts"] and top == m["parts"]
+    return {
+        "generation": m["generation"],
+        "host": host,
+        "instances": [{"id": i["id"], "name": i.get("name") or i["id"]} for i in m["instances"]],
+        "generatedAt": m.get("generatedAt"),
+        "sentAt": m.get("sentAt"),
+        "objects": m.get("objects"),
+        "relationships": m.get("relationships"),
+        "bytes": m.get("bytes"),
+        "parts": m["parts"],
+        # Never all of them for a copy that is not complete (stray numbers count too).
+        "received": min(counted, m["parts"] if complete else m["parts"] - 1),
+        "sha256": m.get("sha256"),
+        "schemaVersion": m.get("schemaVersion"),
+        # A copy from a newer Licoryx Delvecat that this one cannot read: listed, not taken.
+        "readable": supported_version(m.get("schemaVersion")),
+        "complete": complete,
+    }
+
+
+def _manifests(
+    transport: Any, index: str, earliest: str, generation: str | None = None
+) -> list[tuple[dict[str, Any], str]]:
+    """The manifests in ``index`` (of one copy only, given ``generation``), each once per
+    host, as (manifest, host)."""
+    only = f' {GEN}="{generation}"' if generation else ""
+    rows = _search(
+        transport,
+        "exchange manifests",
+        f'search index="{index}" {KIND}=manifest{only} '
+        f"| fields host {GEN} {MANIFEST} | fields - _raw",
+        earliest,
+    )
+    seen: set[tuple[str, str]] = set()
+    out = []
+    for r in rows:
+        m = _manifest(r)
+        host = str(r.get("host") or "")
+        if m is None or (m["generation"], host) in seen:
+            continue  # not a manifest of ours, or the same copy sent twice
+        if generation and m["generation"] != generation:
+            continue
+        seen.add((m["generation"], host))
+        out.append((m, host))
+    return out
+
+
+def _part_counts(
+    transport: Any, index: str, generations: set[str], earliest: str
+) -> dict[tuple[str, str], tuple[int, int]]:
+    """(parts counted, highest part) of the copies named, by (generation, host). Only these
+    copies' parts are read, not every copy of the last 30 days, and only their numbers
+    (``fields`` first: the 64 KB each part holds is not extracted). Only whole numbers from
+    1 count, so a stray number never stands in for a part that is missing."""
+    if not generations:
+        return {}
+    named = ", ".join(f'"{g}"' for g in sorted(generations))  # each checked: x<time>-<hex>
+    have: dict[tuple[str, str], tuple[int, int]] = {}
+    for r in _search(
+        transport,
+        "exchange parts",
+        f'search index="{index}" {KIND}=part {GEN} IN ({named}) '
+        f"| fields {GEN} {PART} host | eval p=tonumber({PART}) "
+        f"| where p>=1 AND p=floor(p) | stats dc(p) as parts max(p) as top by {GEN} host",
+        earliest,
+    ):
+        counted, top = _number(r.get("parts")), _number(r.get("top"))
+        if counted and top and str(r.get(GEN)) in generations:
+            have[(str(r.get(GEN)), str(r.get("host") or ""))] = (counted, top)
+    return have
+
+
+def _complete(m: dict[str, Any], counts: tuple[int, int] | None) -> bool:
+    return counts is not None and counts == (m["parts"], m["parts"])
+
+
+ROUNDS = 3  # parts searches, newest copies first, before the rest are counted at once
+
+
 def offers(
     transport: Any, index: str = DEFAULT_INDEX, earliest: str = LOOK_BACK
 ) -> list[dict[str, Any]]:
@@ -205,63 +287,46 @@ def offers(
     with what is known about a newer copy still incomplete. Per host: a copy of a stack
     from somewhere else neither hides nor replaces the one from the host it came from."""
     check_index(index)
-    rows = _search(
-        transport,
-        "exchange manifests",
-        f'search index="{index}" {KIND}=manifest | fields host {GEN} {MANIFEST} | fields - _raw',
-        earliest,
-    )
     # Copies are told apart by host too: the same copy sent again from another host is
-    # listed as that host's, and neither hides the first nor mixes its parts in. Only
-    # whole numbers from 1 count as parts, and a copy is complete when it has as many as
-    # its manifest says, the highest being the last: a stray number (a part sent twice
-    # under another one, or junk) never stands in for a part that is missing.
-    have: dict[tuple[str, str], tuple[int, int]] = {}
-    for r in _search(
-        transport,
-        "exchange parts",
-        f'search index="{index}" {KIND}=part | eval p=tonumber({PART}) '
-        f"| where p>=1 AND p=floor(p) | stats dc(p) as parts max(p) as top by {GEN} host",
-        earliest,
-    ):
-        counted, top = _number(r.get("parts")), _number(r.get("top"))
-        if counted and top:
-            have[(str(r.get(GEN)), str(r.get("host") or ""))] = (counted, top)
-    seen: set[tuple[str, str]] = set()
-    by_stack: dict[tuple[tuple[str, ...], str], list[dict[str, Any]]] = {}
-    for r in rows:
-        m = _manifest(r)
-        host = str(r.get("host") or "")
-        if m is None or (m["generation"], host) in seen:
-            continue  # not a manifest of ours, or the same copy sent twice
-        seen.add((m["generation"], host))
+    # listed as that host's, and neither hides the first nor mixes its parts in.
+    by_stack: dict[tuple[tuple[str, ...], str], list[tuple[dict[str, Any], str]]] = {}
+    for m, host in _manifests(transport, index, earliest):
         key = (tuple(sorted(i["id"] for i in m["instances"])), host)
-        counted, top = have.get((m["generation"], host), (0, 0))
-        complete = counted == m["parts"] and top == m["parts"]
-        offer = {
-            "generation": m["generation"],
-            "host": host,
-            "instances": [
-                {"id": i["id"], "name": i.get("name") or i["id"]} for i in m["instances"]
-            ],
-            "generatedAt": m.get("generatedAt"),
-            "sentAt": m.get("sentAt"),
-            "objects": m.get("objects"),
-            "relationships": m.get("relationships"),
-            "bytes": m.get("bytes"),
-            "parts": m["parts"],
-            # Never all of them for a copy that is not complete (stray numbers count too).
-            "received": min(counted, m["parts"] if complete else m["parts"] - 1),
-            "sha256": m.get("sha256"),
-            "schemaVersion": m.get("schemaVersion"),
-            "complete": complete,
-        }
-        by_stack.setdefault(key, []).append(offer)
+        by_stack.setdefault(key, []).append((m, host))
+    for copies in by_stack.values():
+        copies.sort(key=lambda c: str(c[0].get("sentAt") or ""), reverse=True)
+    # Parts are counted newest copy first: usually it is complete and no older copy is
+    # read at all. A stack whose newest copy is still arriving goes on to the one before.
+    have: dict[tuple[str, str], tuple[int, int]] = {}
+    done: set[tuple[tuple[str, ...], str]] = set()
+    depth = 0
+    while len(done) < len(by_stack):
+        last = depth >= ROUNDS - 1
+        ask: set[str] = set()
+        for key, copies in by_stack.items():
+            if key not in done:
+                ask.update(m["generation"] for m, _ in copies[depth : None if last else depth + 1])
+        have.update(_part_counts(transport, index, ask, earliest))
+        for key, copies in by_stack.items():
+            if key in done:
+                continue
+            seen = copies[: depth + 1]
+            if (
+                last
+                or len(seen) == len(copies)
+                or any(_complete(m, have.get((m["generation"], h))) for m, h in seen)
+            ):
+                done.add(key)
+        depth += 1
     out = []
     for copies in by_stack.values():
-        copies.sort(key=lambda o: str(o.get("sentAt") or ""), reverse=True)
-        best = next((o for o in copies if o["complete"]), None)
-        newest = copies[0]
+        listed = [
+            _offer(m, h, *have.get((m["generation"], h), (0, 0)))
+            for n, (m, h) in enumerate(copies)
+            if n == 0 or (m["generation"], h) in have
+        ]
+        best = next((o for o in listed if o["complete"]), None)
+        newest = listed[0]
         if best is None:
             out.append({**newest, "importable": False})
             continue
@@ -272,6 +337,62 @@ def offers(
             }
         out.append(entry)
     return sorted(out, key=lambda o: str(o.get("sentAt") or ""), reverse=True)
+
+
+def index_events(transport: Any, index: str) -> int | None:
+    """How many events ``index`` holds, from its metadata (no events are read); None when
+    the index is not there or you may not search it (Splunk does not say which). For the
+    page, when it finds no catalog there: an empty index, or one it cannot see."""
+    check_index(index)
+    rows = _search(
+        transport,
+        "exchange index",
+        f'| eventcount summarize=false index="{index}" | stats sum(count) as count by index',
+        "0",
+    )
+    counts = [_count(r.get("count")) for r in rows if str(r.get("index") or "") == index]
+    return sum(c for c in counts if c is not None) if counts else None
+
+
+def _count(value: Any) -> int | None:
+    try:
+        n = float(str(value).strip())
+    except ValueError:
+        return None
+    return int(n) if math.isfinite(n) and n >= 0 else None
+
+
+def find_offer(
+    transport: Any,
+    index: str,
+    generation: str,
+    host: str | None = None,
+    earliest: str = LOOK_BACK,
+) -> dict[str, Any]:
+    """One copy the page listed, looked up again on its own: its manifest and its parts
+    only, not every copy in the index."""
+    check_index(index)
+    if not GENERATION.match(str(generation or "")):
+        raise ExchangeError(f"Not a copy sent by Licoryx Delvecat: {generation!r}.")
+    found = [
+        (m, h)
+        for m, h in _manifests(transport, index, earliest, generation)
+        if host is None or h == host
+    ]
+    if not found:
+        raise ExchangeError(
+            f"No copy {generation} in index {index} (it may have aged out of the index: "
+            "look again)."
+        )
+    if len(found) > 1:
+        raise ExchangeError(
+            f"The copy {generation} was sent from several hosts "
+            f"({', '.join(sorted(h for _, h in found))}): choose one."
+        )
+    m, h = found[0]
+    have = _part_counts(transport, index, {generation}, earliest)
+    offer = _offer(m, h, *have.get((generation, h), (0, 0)))
+    return {**offer, "importable": offer["complete"]}
 
 
 def fetch(
@@ -361,24 +482,18 @@ def import_offer(
 ) -> dict[str, Any]:
     """Import one copy from the index (a person's choice: the Build page) and publish.
     ``host``: the host that sent it, as listed (the same copy can come from several)."""
-    matches = [
-        o
-        for o in offers(local, index)
-        if o["generation"] == generation and (host is None or o["host"] == host)
-    ]
-    if not matches:
+    offer = find_offer(local, index, generation, host)
+    if not offer["readable"]:
         raise ExchangeError(
-            f"No complete copy {generation} in index {index} (it may have been replaced by a "
-            "newer one: look again)."
+            f"The copy {generation} is a catalog of schema version "
+            f"{offer.get('schemaVersion')}, which this version of Licoryx Delvecat cannot "
+            "read: upgrade the app here."
         )
-    if len(matches) > 1:
+    if not offer["importable"]:
         raise ExchangeError(
-            f"The copy {generation} was sent from several hosts "
-            f"({', '.join(sorted(o['host'] for o in matches))}): choose one."
+            f"The copy {generation} is still incomplete ({offer['received']} of "
+            f"{offer['parts']} parts here): try again later."
         )
-    offer = matches[0]
-    if not offer.get("importable"):
-        raise ExchangeError(f"The copy {generation} is still incomplete: try again later.")
     current = read_published(local, app, collection)
     if clash := {i["id"] for i in offer["instances"]} & own_instances(current or {}):
         raise ExchangeError(

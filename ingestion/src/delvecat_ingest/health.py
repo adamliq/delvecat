@@ -1230,7 +1230,16 @@ def _soar_asset_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
         )
 
 
-def _splunkbase_checks(e: dict[str, Any], as_of: datetime, checks: list[dict[str, str]]) -> None:
+def splunkbase_app_checks(e: dict[str, Any]) -> list[dict[str, str]]:
+    """An app's (or deployment app's) findings from its Splunkbase facts alone."""
+    checks: list[dict[str, str]] = []
+    _splunkbase_checks(e, None, checks)
+    return checks
+
+
+def _splunkbase_checks(
+    e: dict[str, Any], as_of: datetime | None, checks: list[dict[str, str]]
+) -> None:
     """Splunkbase (from the Splunkbase Version Catalog app): a newer version, an app archived
     upstream, and a catalogue that stopped refreshing."""
     p = e.get("properties") or {}
@@ -1253,6 +1262,8 @@ def _splunkbase_checks(e: dict[str, Any], as_of: datetime, checks: list[dict[str
             f"this is {p.get('version') or 'an unknown version'}",
         )
     cat = p.get("splunkbaseCatalog") or {}
+    if as_of is None:
+        return
     age = _age_hours(as_of, cat.get("lastChecked"))
     if age is not None and age > SPLUNKBASE_STALE_DAYS * 24:
         _check(
@@ -2344,6 +2355,13 @@ def evaluate_health(
     with_indexes = {i for i, _ in index_names}
     with_users = {i for i, _ in user_names}
     role_names = {(e.get("instance"), e["name"]) for e in entities if e["type"] == "role"}
+    # What each deployment app is now, by its checksum on the deployment server.
+    app_sums = {
+        (e.get("instance"), e["name"]): str(dep_sum)
+        for e in entities
+        if e["type"] == "deploymentApp"
+        and (dep_sum := ((e.get("properties") or {}).get("observed") or {}).get("checksum"))
+    }
     with_roles = {i for i, _ in role_names}
     # Custom commands commands.conf marks risky, or that run with the user's session.
     risky_custom = {
@@ -2555,6 +2573,25 @@ def evaluate_health(
                     for a in failed
                 ]
                 _check(checks, "deployment", "warning", f"Apps not installed: {', '.join(parts)}")
+            behind = sorted(
+                a
+                for a, got in (obs.get("appChecksums") or {}).items()
+                if a not in failed
+                and (app_now := app_sums.get((e.get("instance"), a))) is not None
+                and app_now != got
+            )
+            if behind:
+                shown = ", ".join(behind[:8]) + (
+                    f" and {len(behind) - 8} more" if len(behind) > 8 else ""
+                )
+                _check(
+                    checks,
+                    "clientAppOutdated",
+                    "warning",
+                    f"Runs an older copy of {len(behind)} app{'s' if len(behind) != 1 else ''} "
+                    f"than the deployment server has: {shown} (its checksum differs: not yet "
+                    "taken, or changed on the client)",
+                )
         elif e["type"] in ("dashboard", "panel"):
             _uses_disabled_checks(loads_disabled.get(e["id"], []), checks)
         elif e["type"] == "instance":
@@ -2628,7 +2665,7 @@ def evaluate_health(
             )
         if e["type"] in ("federatedProvider", "federatedIndex"):
             _federated_checks(e, providers, checks)
-        if e["type"] == "app":
+        if e["type"] in ("app", "deploymentApp"):
             _splunkbase_checks(e, as_of, checks)
         _command_checks(e, risky_custom, checks)
         _rest_checks(e, splunk_apps, checks)

@@ -42,13 +42,14 @@ const SUPPORT: Record<string, string> = {
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
-/** For an app: its latest Splunkbase release against the installed version, whether it is
+/** For an app (or a deployment app): its latest Splunkbase release against the installed version, whether it is
  * archived, the Splunk versions it lists; for the catalogue app, the catalogue's numbers. */
 export function SplunkbasePanel({ entity }: { entity: Entity }) {
   const p = (entity.properties ?? {}) as Record<string, unknown>;
   const sb = p.splunkbase as SplunkbaseFacts | undefined;
   const cat = p.splunkbaseCatalog as SplunkbaseCatalog | undefined;
-  if (entity.type !== "app" || (!sb && !cat)) return null;
+  if ((entity.type !== "app" && entity.type !== "deploymentApp") || (!sb && !cat)) return null;
+  const deployed = entity.type === "deploymentApp";
   const installed = typeof p.version === "string" ? p.version : undefined;
   return (
     <section>
@@ -67,7 +68,7 @@ export function SplunkbasePanel({ entity }: { entity: Entity }) {
             )}
           </p>
           <dl className="facts">
-            <dt>Installed version</dt>
+            <dt>{deployed ? "Version on the deployment server" : "Installed version"}</dt>
             <dd>{installed ?? <span className="muted">not known</span>}</dd>
             <dt>Latest on Splunkbase</dt>
             <dd>

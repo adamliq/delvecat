@@ -176,6 +176,8 @@ def build_here(
                 )
                 continue
             result.extend(extract(transport, instance_id))
+    if "splunkbase" in chosen:  # the deployment apps read above, compared too
+        splunkbase.annotate_build(transport, result.entities)
     if platform and options.parser_assist:
         say("asking Splunk to parse searches the analyser cannot follow")
         result.reports.append(

@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { CatalogBundle } from "../generated/catalog";
 import {
-  bytesToBase64, DEFAULT_EXCHANGE_INDEX, exportCatalog, importAgeDays, importCatalog, importedFromOtherHost, isIndexName, listIndexOffers, offerState,
-  removeImported, STALE_IMPORT_DAYS, type ImportMode, type ImportSummary, type IndexOffer, type OfferState,
+  bytesToBase64, DEFAULT_EXCHANGE_INDEX, emptyIndexText, exportCatalog, importAgeDays, importCatalog, importedFromOtherHost, isIndexName, lookInIndex, newOffers, offerState,
+  removeImported, scheduledImportIndex, STALE_IMPORT_DAYS, type ImportMode, type ImportSummary, type IndexOffer, type OfferState,
 } from "../lib/transfer";
+import { readSchedule } from "../lib/schedule";
 
 const STATE_WORDS: Record<OfferState, string> = {
   own: "Sent from this stack",
@@ -14,6 +15,7 @@ const STATE_WORDS: Record<OfferState, string> = {
   older: "Older than the copy imported",
   new: "Not imported yet",
   incomplete: "Still arriving",
+  unreadable: "From a newer Licoryx Delvecat: upgrade the app here to import it",
 };
 /** One copy in the index: a generation sent by a host. */
 const offerKey = (o: IndexOffer) => `${o.generation}|${o.host}`;
@@ -29,7 +31,11 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
 }) {
   const [from, setFrom] = useState<"stack" | "file" | "index">("stack");
   const [index, setIndex] = useState(DEFAULT_EXCHANGE_INDEX);
-  const [found, setFound] = useState<{ index: string; offers: IndexOffer[] } | null>(null);
+  const [found, setFound] = useState<{ index: string; offers: IndexOffer[]; indexEvents?: number | null } | null>(null);
+  // The index scheduled builds refresh imported stacks from (undefined: none, or unknown).
+  const [refreshIndex, setRefreshIndex] = useState<string | undefined>(undefined);
+  const [scheduleKnown, setScheduleKnown] = useState(false);
+  const [bulk, setBulk] = useState<{ done: number; of: number } | null>(null);
   const [looking, setLooking] = useState(false);
   const [mode, setMode] = useState<ImportMode>("combine");
   const [file, setFile] = useState<File | null>(null);
@@ -45,6 +51,27 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
   const [done, setDone] = useState<ImportSummary | null>(null);
 
   const imported = (bundle?.instances ?? []).filter((i) => i.imported);
+  const fromIndex = imported.some((i) => i.imported?.index);
+
+  // Look as soon as the index tab opens (and again for another index name, by the button).
+  useEffect(() => {
+    if (from === "index" && inSplunk && canImport && !found && isIndexName(index)) void look();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [from, inSplunk, canImport]);
+
+  // Whether scheduled builds refresh the stacks imported from an index.
+  useEffect(() => {
+    if (!inSplunk || !fromIndex) return;
+    let live = true;
+    readSchedule()
+      .then((sch) => {
+        if (!live) return;
+        setRefreshIndex(sch?.enabled ? scheduledImportIndex(sch.search) : undefined);
+        setScheduleKnown(true);
+      })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [inSplunk, fromIndex]);
   const doRemove = async (id: string, name: string) => {
     if (!window.confirm(`Remove ${name} from this stack's catalog? Import it again to bring it back.`)) return;
     setBusy("import");
@@ -78,8 +105,8 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
     setLooking(true);
     setError(null);
     try {
-      const offers = await listIndexOffers(name);
-      if (seq === lookups.current) setFound({ index: name, offers });
+      const got = await lookInIndex(name);
+      if (seq === lookups.current) setFound({ index: name, ...got });
     } catch (e) {
       if (seq === lookups.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -101,6 +128,31 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
     } finally {
       setBusy(null);
       setImporting(null);
+    }
+  };
+
+  // Every stack with a copy not imported yet, or newer than the one imported, one by one.
+  const importAll = async (list: IndexOffer[], name: string) => {
+    setBusy("import");
+    setError(null);
+    setDone(null);
+    let last: ImportSummary | null = null;
+    try {
+      for (const [n, offer] of list.entries()) {
+        setBulk({ done: n, of: list.length });
+        setImporting(offerKey(offer));
+        last = await importCatalog({ source: "index", index: name, generation: offer.generation, host: offer.host, mode: "combine" });
+      }
+      setDone(last);
+      onImported();
+      await look(name);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      if (last) onImported();
+    } finally {
+      setBusy(null);
+      setImporting(null);
+      setBulk(null);
     }
   };
 
@@ -128,6 +180,14 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
     }
   };
 
+  // Imported stacks with a newer complete copy from the host they were imported from.
+  const waiting = new Set<string>(
+    (found?.offers ?? [])
+      .filter((o) => offerState(o, bundle) === "newer")
+      .flatMap((o) => o.instances.map((x) => x.id).filter((id) => imported.some((i) => i.id === id && i.imported?.index === found?.index && (i.imported?.host ?? "") === o.host))),
+  );
+  const toTake = found && found.index === index ? newOffers(found.offers, bundle) : [];
+
   return (
     <section className="card transfer">
       <h2>Export and import</h2>
@@ -154,6 +214,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
                     {i.imported?.by && <> by {i.imported.by}</>}
                   </span>
                   {stale && <> <span className="status-label status-warning" title={`Imported stacks change only when imported again; this one is over ${STALE_IMPORT_DAYS} days old`}>! Not refreshed for {days} days</span></>}
+                  {waiting.has(i.id) && <> <span className="status-label status-partial" title={`A newer copy from ${i.imported?.host ?? "the same host"} is complete in index ${found?.index}`}>Newer copy waiting in index {found?.index}</span></>}
                   {inSplunk && canImport && (
                     <> <button type="button" className="link-btn small" disabled={busy !== null} onClick={() => void doRemove(i.id, i.name ?? i.id)}>Remove</button></>
                   )}
@@ -161,7 +222,17 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
               );
             })}
           </ul>
-          <p className="muted small">They change only when imported again: import them regularly (below) to keep them current.</p>
+          <p className="muted small">
+            {fromIndex && scheduleKnown ? (
+              refreshIndex ? (
+                <>Scheduled builds refresh the stacks imported from index <code>{refreshIndex}</code> with their newest copy.{imported.some((i) => i.imported?.index && i.imported.index !== refreshIndex) && " Stacks imported from another index change only when imported again."}</>
+              ) : (
+                <>Scheduled builds do not refresh them: turn on <em>Refresh stacks imported from index</em> in Options and save the schedule, or import them again (below).</>
+              )
+            ) : (
+              "They change only when imported again: import them regularly (below) to keep them current."
+            )}
+          </p>
         </>
       )}
 
@@ -201,7 +272,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
                 </span>
               </label>
               {found && found.index === index && (found.offers.length === 0 ? (
-                <p className="muted">No catalog in index {found.index} from the last 30 days (or you cannot search that index).</p>
+                <p className="muted">{emptyIndexText(found.index, found.indexEvents)}</p>
               ) : (
                 <div className="table-wrap">
                   <table className="data-table offers">
@@ -224,7 +295,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
                               {o.newerIncomplete && <div className="muted small">A newer copy is arriving ({o.newerIncomplete.received} of {o.newerIncomplete.parts} parts)</div>}
                             </td>
                             <td>
-                              {state !== "own" && state !== "current" && state !== "incomplete" && (
+                              {state !== "own" && state !== "current" && state !== "incomplete" && state !== "unreadable" && (
                                 <button type="button" className="btn btn-small" disabled={busy !== null} onClick={() => void importOffer(o, found.index)}>
                                   {importing === offerKey(o) ? "Importing…" : state === "new" ? "Import" : "Import this copy"}
                                 </button>
@@ -237,6 +308,15 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
                   </table>
                 </div>
               ))}
+              {toTake.length > 1 && (
+                <p>
+                  <button type="button" className="btn" disabled={busy !== null || mode !== "combine"} onClick={() => void importAll(toTake, found!.index)}
+                    title={mode !== "combine" ? "Combine only: replacing with several stacks would keep just the last" : undefined}>
+                    {bulk ? `Importing ${bulk.done + 1} of ${bulk.of}…` : `Import all new (${toTake.length})`}
+                  </button>{" "}
+                  <span className="muted small">Each stack not imported yet, or newer than the copy imported, one after the other (combined).</span>
+                </p>
+              )}
               <p className="muted small">
                 Importing records the host that sent the copy: builds that refresh from this index (Options: <em>Refresh stacks imported
                 from index</em>) take newer copies of that stack from that host only.
@@ -283,6 +363,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
         <p className="notice" role="status">
           Imported from {done.source}: {done.before.toLocaleString()} → {done.after.toLocaleString()} objects, now {done.instances.map((i) => i.name).join(", ")}.
           {done.replacedInstances?.length ? ` Replaced the earlier copy of ${done.replacedInstances.join(", ")}.` : ""}
+          {done.splunkbase && ` Its apps compared with Splunkbase here: ${done.splunkbase.updatesAvailable.toLocaleString()} with a newer version, ${done.splunkbase.archived.toLocaleString()} archived.`}
         </p>
       )}
     </section>

@@ -303,10 +303,12 @@ def rebuild(
     imported: set[str],
     refresh: Callable[[dict[str, Any]], tuple[dict[str, Any], list[dict[str, Any]]]] | None = None,
     now: datetime | None = None,
+    adjust: Callable[[dict[str, Any]], list[dict[str, Any]]] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """What a build on this stack publishes: its new ``bundle`` with the ``imported``
     instances of the ``previous`` catalog (``refresh`` may first replace them with newer
-    copies, returning them and its reports). Compared with the whole previous catalog,
+    copies, returning them and its reports; ``adjust`` may then change them in place,
+    returning reports: the app versions checked here). Compared with the whole previous catalog,
     this stack's part included: its objects keep their versions and first-seen dates, its
     findings when they were first seen, and the history of changes goes on. Returns the
     catalog and the reports."""
@@ -316,6 +318,8 @@ def rebuild(
     reports: list[dict[str, Any]] = []
     if refresh is not None:
         kept, reports = refresh(kept)
+    if adjust is not None:
+        reports.extend(adjust(kept))
     # This stack first, as an import combines them.
     return _merge([("this stack", bundle), ("imported stacks", kept)], now, previous), reports
 
@@ -362,7 +366,10 @@ def import_catalog(
             current = _read_here(
                 local, app, collection, "Or choose Replace to publish the imported catalog alone."
             )
+        checked = check_versions(local, imported)  # with this stack's Splunkbase catalogue
         result, summary = combine(current, imported, mode)
+        if checked is not None:
+            summary["splunkbase"] = checked
         pointer = publish_bundle(
             result,
             local,
@@ -375,6 +382,43 @@ def import_catalog(
     summary["generation"] = pointer.get("generation")
     summary["source"] = source
     return summary
+
+
+def check_versions(local: Any, bundle: dict[str, Any]) -> dict[str, int] | None:
+    """The apps and deployment apps of ``bundle`` (other stacks') compared with this stack's
+    Splunkbase catalogue (the Splunkbase Version Catalog app), in place; None when this
+    stack has no catalogue (or it cannot be read): they keep what their stack found."""
+    from .connectors.splunkbase import read_catalogue, recheck_catalog
+
+    try:
+        catalogue = read_catalogue(local)
+    except Exception:  # noqa: BLE001 - not installed here, or not readable by this person
+        return None
+    if not catalogue.records:
+        return None
+    return recheck_catalog(bundle, catalogue)
+
+
+def versions_report(counts: dict[str, int] | None, own: str | None = None) -> dict[str, Any]:
+    """The build report's line for ``check_versions`` on the stacks imported here."""
+    r: dict[str, Any] = {"connector": "splunkbase.imported"}
+    if own:
+        r["instance"] = own
+    if counts is None:
+        return {
+            **r,
+            "status": "skipped",
+            "message": "the imported stacks' apps were not compared with Splunkbase: no "
+            "Splunkbase Version Catalog here (or it cannot be read)",
+        }
+    return {
+        **r,
+        "status": "ok",
+        "counts": counts,
+        "message": f"compared {counts['apps']} apps and {counts['deploymentApps']} deployment "
+        f"apps of the imported stacks with Splunkbase: {counts['updatesAvailable']} with a "
+        f"newer version, {counts['archived']} archived",
+    }
 
 
 def mark_imported(

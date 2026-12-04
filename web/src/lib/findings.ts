@@ -66,6 +66,7 @@ export const CHECK_TITLES: Record<string, string> = {
   dispatchTtlLong: "Results kept long",
   silent: "Forwarder silent",
   phoneHome: "Deployment client not phoning home",
+  clientAppOutdated: "Client runs an older copy of a deployment app",
   deployment: "App deployment failed",
   deploymentAppUnused: "Deployment app nothing deploys",
   relay: "Second-tier deployment server sent apps to enable",

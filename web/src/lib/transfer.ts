@@ -21,6 +21,8 @@ export interface ImportSummary {
   keptInstances?: string[];
   instances: { id: string; name: string }[];
   source: string;
+  /** The imported stacks' apps compared with this stack's Splunkbase catalogue. */
+  splunkbase?: { apps: number; deploymentApps: number; updatesAvailable: number; archived: number };
 }
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -167,16 +169,54 @@ export interface IndexOffer {
   received: number;
   complete: boolean;
   importable: boolean;
+  schemaVersion?: string;
+  /** False: a catalog from a newer Licoryx Delvecat, which this one cannot read. */
+  readable?: boolean;
   newerIncomplete?: { generation: string; host: string; sentAt?: string; parts: number; received: number };
+}
+
+/** What other stacks sent to ``index`` (read with your own session), and, when there is
+ * none, how many events the index holds (null: not there, or you cannot search it). */
+export async function lookInIndex(index: string, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<{ offers: IndexOffer[]; indexEvents?: number | null }> {
+  const data = (await post({ source: "index", index, action: "list" }, fetchFn)) as { offers?: IndexOffer[]; indexEvents?: number | null };
+  return { offers: data.offers ?? [], ...("indexEvents" in data ? { indexEvents: data.indexEvents ?? null } : {}) };
 }
 
 /** What other stacks sent to ``index`` (read with your own session). */
 export async function listIndexOffers(index: string, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<IndexOffer[]> {
-  const data = (await post({ source: "index", index, action: "list" }, fetchFn)) as { offers?: IndexOffer[] };
-  return data.offers ?? [];
+  return (await lookInIndex(index, fetchFn)).offers;
 }
 
-export type OfferState = "own" | "current" | "resent" | "newer" | "older" | "new" | "incomplete";
+/** Why the index has no catalog to show, from how many events it holds. */
+export function emptyIndexText(index: string, events: number | null | undefined): string {
+  if (events === undefined) return `No catalog in index ${index} from the last 30 days (or you cannot search that index).`;
+  if (events === null) return `Index ${index} is not there, or your roles cannot search it: create it (on the indexers too), or ask for search access to it.`;
+  if (events === 0) return `Index ${index} is empty: no stack has sent its catalog here yet (or its forwarding does not reach this stack).`;
+  return `Index ${index} holds ${events.toLocaleString()} events, but no catalog sent in the last 30 days.`;
+}
+
+/** The copies "Import all new" takes: complete, readable, of stacks not imported yet or
+ * newer than the copy imported from the same host (each stack once). */
+export function newOffers(offers: IndexOffer[], bundle: Pick<CatalogBundle, "instances"> | null): IndexOffer[] {
+  const seen = new Set<string>();
+  return offers.filter((o) => {
+    const state = offerState(o, bundle);
+    if (state !== "new" && state !== "newer") return false;
+    if (importedFromOtherHost(o, bundle) !== undefined) return false; // its host is a person's call
+    const key = o.instances.map((i) => i.id).sort().join(",");
+    if (seen.has(key)) return false; // one copy per stack (offers come newest first)
+    seen.add(key);
+    return true;
+  });
+}
+
+/** The index the scheduled build refreshes imported stacks from (its importindex=). */
+export function scheduledImportIndex(search: string | undefined): string | undefined {
+  const m = /\bimportindex=("?)([A-Za-z0-9_][A-Za-z0-9_-]{0,79})\1(?=\s|\||$)/.exec(search ?? "");
+  return m?.[2];
+}
+
+export type OfferState = "own" | "current" | "resent" | "newer" | "older" | "new" | "incomplete" | "unreadable";
 
 const time = (iso?: string) => Date.parse(iso ?? "") || 0;
 
@@ -186,6 +226,7 @@ const time = (iso?: string) => Date.parse(iso ?? "") || 0;
  * or a stack), a stack not imported yet, or still arriving. */
 export function offerState(offer: IndexOffer, bundle: Pick<CatalogBundle, "instances"> | null): OfferState {
   if (!offer.importable) return "incomplete";
+  if (offer.readable === false) return "unreadable";
   const mine = new Map((bundle?.instances ?? []).map((i) => [i.id, i]));
   const here = offer.instances.map((i) => mine.get(i.id)).filter((i) => !!i);
   if (here.some((i) => !i.imported)) return "own";

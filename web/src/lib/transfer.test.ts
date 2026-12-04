@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle } from "../generated/catalog";
-import { bytesToBase64, exportName, gzipBundle, importCatalog, importedFromOtherHost, isIndexName, jsonPieces, listIndexOffers, offerState, sendSearch, type IndexOffer } from "./transfer";
+import { bytesToBase64, emptyIndexText, exportName, gzipBundle, importCatalog, importedFromOtherHost, isIndexName, jsonPieces, listIndexOffers, lookInIndex, newOffers, offerState, scheduledImportIndex, sendSearch, type IndexOffer } from "./transfer";
 import { sentTo } from "../components/SchedulePanel";
 import { buildSearch } from "./splunkBuild";
 
@@ -85,6 +85,38 @@ describe("catalogs through an index", () => {
     expect(offerState(sent, fromFile("2026-11-21T10:00:00+00:00"))).toBe("older");
     expect(importedFromOtherHost(sent, fromFile("2026-11-19T10:00:00+00:00"))).toBeUndefined();
     expect(offerState(offer({ importable: false, complete: false, received: 1 }), null)).toBe("incomplete");
+  });
+
+  it("marks copies from a newer version, and picks what Import all new takes", () => {
+    expect(offerState(offer({ readable: false }), null)).toBe("unreadable");
+    const hub = offer({ generation: "x20261121T030000Z-aaaaaaaaaaaa", instances: [{ id: "hub", name: "Hub" }], sentAt: "2026-11-21T03:00:00Z" });
+    const esNew = offer({ generation: "x20261122T030000Z-bbbbbbbbbbbb", sentAt: "2026-11-22T03:00:00Z" });
+    const esOther = offer({ generation: "x20261121T030000Z-cccccccccccc", host: "es-sh2", sentAt: "2026-11-21T03:00:00Z" });
+    const later = offer({ generation: "x20261122T030000Z-dddddddddddd", instances: [{ id: "far", name: "Far" }], readable: false });
+    const here = bundle([
+      { id: "main" },
+      { id: "es", imported: { from: "index", generation: "x20261120T030000Z-0123456789ab", host: "es-sh", sentAt: "2026-11-20T03:00:00Z" } },
+    ] as CatalogBundle["instances"]);
+    // Each stack once (newest first), never this stack's own, nor one this version cannot read.
+    expect(newOffers([esNew, esOther, hub, later, offer({ instances: [{ id: "main", name: "M" }] })], here)).toEqual([esNew, hub]);
+    // A copy of a stack from another host than it was imported from: only by hand.
+    expect(newOffers([esOther], here)).toEqual([]);
+  });
+
+  it("says why an index shows no catalog", () => {
+    expect(emptyIndexText("x", null)).toMatch(/not there, or your roles cannot search it/);
+    expect(emptyIndexText("x", 0)).toMatch(/is empty/);
+    expect(emptyIndexText("x", 1200)).toMatch(/holds 1,200 events, but no catalog/);
+    expect(emptyIndexText("x", undefined)).toMatch(/No catalog in index x/);
+    expect(scheduledImportIndex('| delvecatbuild parts="apps" importindex=hub_exchange send=true')).toBe("hub_exchange");
+    expect(scheduledImportIndex('| delvecatbuild importindex="delvecat_exchange"')).toBe("delvecat_exchange");
+    expect(scheduledImportIndex("| delvecatbuild parts=apps")).toBeUndefined();
+  });
+
+  it("reads how many events an empty index holds", async () => {
+    const reply = (body: unknown) => async () => new Response(JSON.stringify(body), { status: 200 });
+    expect(await lookInIndex("x", reply({ offers: [], indexEvents: null }))).toEqual({ offers: [], indexEvents: null });
+    expect(await lookInIndex("x", reply({ offers: [] }))).toEqual({ offers: [] });
   });
 
   it("writes the searches that send a catalog, and reads the index back from a schedule", () => {

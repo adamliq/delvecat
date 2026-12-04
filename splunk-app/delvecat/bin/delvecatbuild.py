@@ -38,7 +38,13 @@ from delvecat_ingest.publish import (  # noqa: E402
     read_status,
     save_doc,
 )
-from delvecat_ingest.transfer import imports_kept, rebuild, without_instances  # noqa: E402
+from delvecat_ingest.transfer import (  # noqa: E402
+    check_versions,
+    imports_kept,
+    rebuild,
+    versions_report,
+    without_instances,
+)
 from delvecat_ingest.transport import EndpointNotFound, HttpTransport, publish_allowlist  # noqa: E402
 
 APP = "delvecat"
@@ -310,8 +316,17 @@ class DelveCatBuild(GeneratingCommand):
 
                 # Compared with the whole previous catalog: this stack's objects keep their
                 # versions, first-seen dates and findings, and the history goes on.
+                def versions(kept):
+                    # The other stacks' apps, with this stack's Splunkbase catalogue.
+                    progress("comparing the imported stacks' apps with Splunkbase")
+                    return [versions_report(check_versions(transport, kept), sorted(own)[0])]
+
                 bundle, refreshed = rebuild(
-                    previous, bundle, imported, refresh if self.importindex else None
+                    previous,
+                    bundle,
+                    imported,
+                    refresh if self.importindex else None,
+                    adjust=versions,
                 )
             elif self.importindex:
                 _, refreshed = refresh_from_index(

@@ -24,7 +24,7 @@ export const SECTIONS: Section[] = [
   { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "indexUnwritten", "indexUnread", "eaSourceStale"], empty: "Every index, sourcetype and input looks healthy." },
   { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
-  { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "relay", "deploymentAppUnused"], empty: "Every forwarder and client reported recently." },
+  { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
   { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider", "catalogDatasetUnhealthy"], empty: "Every federated provider is reachable, every federated index has one, and every catalogued dataset is found." },
   { id: "pipelines", title: "Edge and Ingest Processor", checks: ["pipelineNotApplied", "pipelineNotRunning"], empty: "Every pipeline is applied and running." },
@@ -164,6 +164,11 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "Apps the deployment server sends did not install, so this client runs old or missing configuration.",
     fix: "Look at the client's splunkd.log for the install error (often permissions, disk space or a bad app).",
     spl: (e) => `index=_internal sourcetype=splunkd component=DeployedApplication host=${q(e.name)} log_level!=INFO | table _time log_level message | sort - _time`,
+  },
+  clientAppOutdated: {
+    why: "The client still runs an older copy of an app than the deployment server has: it has not taken the change yet (it may be waiting for its next phone home or a restart), or someone changed the app on the client.",
+    fix: "Check the client phones home and reloads (Forwarder Management shows when it last did), and that the app is not edited locally on it; reload the deployment server if the app changed on disk.",
+    spl: (e) => `index=_internal sourcetype=splunkd component=DeployedApplication host=${q(e.displayName ?? e.name)} | table _time log_level message | sort - _time`,
   },
   deploymentAppUnused: {
     why: "The app is on the deployment server but in no server class and on no forwarder: it is left over, or a server class was removed by mistake.",

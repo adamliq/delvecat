@@ -112,15 +112,129 @@ def _facts(rec: dict[str, Any], installed: str | None, splunk: str | None) -> di
     return {k: v for k, v in facts.items() if v is not None}
 
 
+class Catalogue:
+    """The catalogue's records by Splunkbase app id, matched to app folder names the way the
+    Splunkbase Version Catalog app does: exactly, then ignoring case when only one fits."""
+
+    def __init__(self, records: list[dict[str, Any]]):
+        self.records = records
+        self.by_id: dict[str, list[dict[str, Any]]] = {}
+        for r in records:
+            if r.get("appid"):
+                self.by_id.setdefault(str(r["appid"]), []).append(r)
+        self.by_lower: dict[str, list[str]] = {}
+        for appid in self.by_id:
+            self.by_lower.setdefault(appid.lower(), []).append(appid)
+
+    def record(self, name: str) -> dict[str, Any] | None:
+        appid = name if name in self.by_id else None
+        if appid is None and len(same := self.by_lower.get(name.lower(), [])) == 1:
+            appid = same[0]
+        return _pick(self.by_id[appid]) if appid is not None else None
+
+    def facts(self, name: str, installed: Any, splunk: str | None) -> dict[str, Any] | None:
+        rec = self.record(name)
+        return _facts(rec, installed, splunk) if rec is not None else None
+
+
+def read_catalogue(transport: Any) -> Catalogue:
+    """The catalogue on this stack (EndpointNotFound when the app is not installed)."""
+    return Catalogue(_records(Ctx(transport, "")))
+
+
+def _instance_versions(entities: list[dict[str, Any]]) -> dict[Any, str]:
+    """Each stack's Splunk version, where its catalog has it (its platform part)."""
+    out = {}
+    for e in entities:
+        if e["type"] == "instance":
+            v = ((e.get("properties") or {}).get("observed") or {}).get("splunkVersion")
+            if v:
+                out[e.get("instance")] = str(v)
+    return out
+
+
+def annotate_deployment_apps(entities: list[dict[str, Any]], catalogue: Catalogue) -> int:
+    """Deployment apps whose version was read (their folder on the deployment server) gain
+    ``properties.splunkbase``, as installed apps do. What forwarders run is not a Splunk
+    version Splunkbase lists, so whether it is compatible is not said."""
+    n = 0
+    for e in entities:
+        p = e.get("properties") or {}
+        if e["type"] != "deploymentApp" or not p.get("version"):
+            continue
+        facts = catalogue.facts(e["name"], p["version"], None)
+        if facts:
+            p["splunkbase"] = facts
+            n += 1
+    return n
+
+
+def annotate_build(transport: Any, entities: list[dict[str, Any]]) -> None:
+    """After a build's parts: its deployment apps compared with the catalogue too (read
+    again only when there are deployment apps with a version)."""
+    if not any(
+        e["type"] == "deploymentApp" and (e.get("properties") or {}).get("version")
+        for e in entities
+    ):
+        return
+    try:
+        catalogue = read_catalogue(transport)
+    except Exception:  # noqa: BLE001 - the versions part reports why it could not read it
+        return
+    annotate_deployment_apps(entities, catalogue)
+
+
+APP_CHECKS = ("appArchived", "appUpdate")
+
+
+def recheck_catalog(bundle: dict[str, Any], catalogue: Catalogue) -> dict[str, int]:
+    """Compare the apps and deployment apps of every stack in ``bundle`` (imported ones
+    too) with this stack's catalogue: their Splunkbase facts are replaced by this
+    catalogue's (compatibility judged against each stack's own Splunk version, where its
+    catalog has it, else the one its own catalogue used) and their findings for a newer
+    version or an app archived on Splunkbase follow. Apps the catalogue does not have keep
+    what their own stack found. Returns counts for the build report."""
+    from ..health import SEVERITY, splunkbase_app_checks
+
+    splunk = _instance_versions(bundle.get("entities", []))
+    counts = {"apps": 0, "deploymentApps": 0, "updatesAvailable": 0, "archived": 0}
+    for e in bundle.get("entities", []):
+        if e["type"] not in ("app", "deploymentApp"):
+            continue
+        p = e.setdefault("properties", {})
+        if e["type"] == "deploymentApp" and not p.get("version"):
+            continue
+        if e["name"] == APP:
+            continue
+        had = p.get("splunkbase") or {}
+        here = (
+            None
+            if e["type"] == "deploymentApp"
+            else (splunk.get(e.get("instance")) or had.get("splunkVersion"))
+        )
+        facts = catalogue.facts(e["name"], p.get("version"), here)
+        if not facts:
+            continue
+        p["splunkbase"] = facts
+        counts["apps" if e["type"] == "app" else "deploymentApps"] += 1
+        counts["updatesAvailable"] += bool(facts.get("updateAvailable"))
+        counts["archived"] += bool(facts.get("archived"))
+        health = e.get("health") or {"status": "ok", "checks": []}
+        old = {c["check"]: c for c in health.get("checks", []) if c["check"] in APP_CHECKS}
+        checks = [c for c in health.get("checks", []) if c["check"] not in APP_CHECKS]
+        for c in splunkbase_app_checks(e):
+            if c["check"] in old and old[c["check"]].get("since"):
+                c["since"] = old[c["check"]]["since"]  # the merge carries it on otherwise
+            checks.append(c)
+        if checks or e.get("health"):
+            status = max((c["status"] for c in checks), key=SEVERITY.get, default="ok")
+            e["health"] = {**health, "status": status, "checks": checks}
+    return counts
+
+
 def extract_versions(ctx: Ctx, out: ExtractResult) -> int:
     records = _records(ctx)  # not installed: the collection is not there (skipped)
-    by_id: dict[str, list[dict[str, Any]]] = {}
-    for r in records:
-        if r.get("appid"):
-            by_id.setdefault(str(r["appid"]), []).append(r)
-    by_lower: dict[str, list[str]] = {}
-    for appid in by_id:
-        by_lower.setdefault(appid.lower(), []).append(appid)
+    catalogue = Catalogue(records)
     info = ctx.transport.get("/services/server/info")
     splunk = (
         content((info.get("entry") or [{}])[0]).get("version") if isinstance(info, dict) else None
@@ -133,12 +247,9 @@ def extract_versions(ctx: Ctx, out: ExtractResult) -> int:
         name = e["name"]
         if name == APP:
             catalog_app = c
-        appid = name if name in by_id else None
-        if appid is None and len(same := by_lower.get(name.lower(), [])) == 1:
-            appid = same[0]
-        if appid is None:
+        facts = catalogue.facts(name, c.get("version"), splunk)
+        if facts is None:
             continue
-        facts = _facts(_pick(by_id[appid]), c.get("version"), splunk)
         add_global(
             ctx,
             out,

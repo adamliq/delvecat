@@ -92,6 +92,14 @@ def test_server_classes_apps_and_clients(bundle, by_id):
         "acme_all_outputs": "Ok",
         "acme_linux_inputs": "Ok",
     }
+    # The checksum of each app as the client took it: one is older than the server's.
+    assert client["properties"]["observed"]["appChecksums"] == {
+        "acme_all_outputs": "16194101533353802738",
+        "acme_linux_inputs": "9000000000000000001",
+    }
+    found = {c["check"]: c["message"] for c in client["health"]["checks"]}
+    assert "acme_linux_inputs" in found["clientAppOutdated"]
+    assert "acme_all_outputs" not in found["clientAppOutdated"]
     # the web_servers class matches no client, so its app is deployed nowhere
     assert not any(
         e["from"] == "dev:deploymentApp:acme_web_inputs"

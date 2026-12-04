@@ -129,7 +129,12 @@ With the [Splunkbase Version Catalog](https://github.com/adamliq/App_Splunkbase-
 app installed, a build also reads its catalogue (a KV store collection) and shows, on
 each installed app it lists, the latest Splunkbase release, the Splunk versions it
 supports and whether it is archived; apps with a newer version or archived on
-Splunkbase are findings.
+Splunkbase are findings. Deployment apps whose version the build reads (on the
+deployment server, from its deployment apps folder) are compared too, and so are the
+apps of every stack imported into a stack that has the catalogue: when they are
+imported, and when its builds keep or refresh them (each judged against its own
+Splunk version). Deployment clients running an older copy of an app than the
+deployment server has (another checksum) are a finding.
 See [ingestion/README.md](ingestion/README.md) for all options.
 
 On Windows, `scripts/Build-Catalog.ps1` does the same from PowerShell (5.1 or

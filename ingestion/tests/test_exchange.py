@@ -56,6 +56,7 @@ class FakeIndex:
 
     def __init__(self):
         self.events: list[dict] = []
+        self.searches: list[str] = []
 
     def send(self, rows, host):
         # As Splunk keeps them: empty fields left out, and field extraction drops the
@@ -66,18 +67,23 @@ class FakeIndex:
 
     def search(self, name, spl, earliest="-24h", latest="now"):
         assert re.search(r'index="delvecat_exchange"', spl)
+        self.searches.append(name)
+        only = re.search(r'delvecat_generation="([^"]+)"', spl)
+        named = re.search(r"delvecat_generation IN \(([^)]*)\)", spl)
+        gens = {only[1]} if only else set(re.findall(r'"([^"]+)"', named[1])) if named else None
         if name == "exchange manifests":
             return [
                 {"host": e["host"], GEN: e[GEN], MANIFEST: e[MANIFEST]}
                 for e in self.events
-                if e.get(KIND) == "manifest"
+                if e.get(KIND) == "manifest" and (gens is None or e[GEN] in gens)
             ]
         if name == "exchange parts":  # whole part numbers from 1: dc and max by generation host
+            assert gens, "parts are counted only for the copies named"
             assert "p=tonumber(delvecat_part)" in spl and "where p>=1 AND p=floor(p)" in spl
             assert "stats dc(p) as parts max(p) as top by delvecat_generation host" in spl
             seen: dict[tuple, set] = {}
             for e in self.events:
-                if e.get(KIND) == "part":
+                if e.get(KIND) == "part" and e[GEN] in gens:
                     try:
                         p = float(e.get(PART))
                     except (TypeError, ValueError):
@@ -222,7 +228,7 @@ def test_the_same_copy_sent_again_from_another_host_neither_hides_nor_spoils_it(
         import_offer(Local(kv, index), "delvecat_exchange", gen, "alice")
     summary = import_offer(Local(kv, index), "delvecat_exchange", gen, "alice", host="es-sh")
     assert summary["host"] == "es-sh"
-    with pytest.raises(ExchangeError, match="No complete copy"):
+    with pytest.raises(ExchangeError, match="No copy"):
         import_offer(Local(kv, index), "delvecat_exchange", gen, "alice", host="nowhere")
 
 
@@ -249,7 +255,7 @@ def test_refuses_this_stacks_own_catalog_and_copies_not_there(hub):
     gen = offers(index)[0]["generation"]
     with pytest.raises(ExchangeError, match="this stack's own catalog"):
         import_offer(Local(kv, index), "delvecat_exchange", gen, "alice")
-    with pytest.raises(ExchangeError, match="No complete copy"):
+    with pytest.raises(ExchangeError, match="No copy"):
         import_offer(Local(kv, index), "delvecat_exchange", "x20260101T000000Z-000000000000", "a")
 
 
@@ -485,3 +491,78 @@ def test_the_build_command_checks_the_index_name_as_the_exchange_does():
 def test_the_sending_stacks_whole_history_stays_there(hub):
     rows = export_rows({**hub, "changeHistory": [{"previousGeneratedAt": "x"}]}, now=T1)
     assert "changeHistory" not in unpack(rows)[1]
+
+
+def _parts_asked(index):
+    return [n for n in index.searches if n == "exchange parts"]
+
+
+def test_parts_are_counted_newest_copy_first(es):
+    index = FakeIndex()
+    for t in (T1, T2, T3):
+        index.send(export_rows(es, now=t), "es-sh")
+    index.searches.clear()
+    [offer] = offers(index)
+    assert offer["sentAt"] == "2026-11-22T03:00:00Z" and offer["importable"]
+    assert len(_parts_asked(index)) == 1  # the older copies' parts were never read
+    # The newest still arriving: the one before is counted next, and taken.
+    gen = offer["generation"]
+    index.events = [e for e in index.events if not (e[GEN] == gen and e.get(PART) == "1")]
+    index.searches.clear()
+    [offer] = offers(index)
+    assert offer["sentAt"] == "2026-11-21T03:00:00Z" and offer["importable"]
+    assert offer["newerIncomplete"]["generation"] == gen
+    assert len(_parts_asked(index)) == 2
+
+
+def test_after_some_rounds_the_rest_are_counted_at_once(es):
+    index = FakeIndex()
+    times = [datetime(2026, 11, d, 3, 0, tzinfo=timezone.utc) for d in range(1, 7)]
+    for t in times:
+        index.send(export_rows(es, now=t), "es-sh")
+    oldest = export_rows(es, now=times[0])[0][GEN]
+    index.events = [e for e in index.events if e[GEN] == oldest or e.get(KIND) == "manifest"]
+    index.searches.clear()
+    [offer] = offers(index)
+    assert offer["generation"] == oldest and offer["importable"]
+    assert len(_parts_asked(index)) == exchange.ROUNDS
+
+
+def test_a_copy_from_a_newer_version_is_listed_but_not_imported(hub, es):
+    index = FakeIndex()
+    rows = export_rows(es, now=T1)
+    m = json.loads(base64.b64decode(rows[0][MANIFEST] + "=" * (-len(rows[0][MANIFEST]) % 4)))
+    m["schemaVersion"] = "9.0.0"
+    rows[0][MANIFEST] = base64.b64encode(json.dumps(m).encode()).decode().rstrip("=")
+    index.send(rows, "es-sh")
+    [offer] = offers(index)
+    assert offer["readable"] is False and offer["importable"]
+    kv = FakeKV()
+    publish_bundle(hub, transport(kv), log=lambda _m: None)
+    with pytest.raises(ExchangeError, match="cannot read: upgrade"):
+        import_offer(Local(kv, index), INDEX, offer["generation"], "alice", host="es-sh")
+
+
+def test_importing_looks_up_that_copy_alone(hub, es):
+    kv, index = FakeKV(), FakeIndex()
+    publish_bundle(hub, transport(kv), log=lambda _m: None)
+    for t in (T1, T2):
+        index.send(export_rows(es, now=t), "es-sh")
+    gen = offers(index)[0]["generation"]
+    index.searches.clear()
+    import_offer(Local(kv, index), INDEX, gen, "alice", host="es-sh")
+    assert index.searches == ["exchange manifests", "exchange parts", "exchange fetch"]
+
+
+def test_how_many_events_an_index_holds():
+    class Counts:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def search(self, name, spl, earliest="-24h", latest="now"):
+            assert name == "exchange index" and 'eventcount summarize=false index="x"' in spl
+            return self.rows
+
+    assert exchange.index_events(Counts([]), "x") is None  # not there, or not yours
+    assert exchange.index_events(Counts([{"index": "x", "count": "0"}]), "x") == 0
+    assert exchange.index_events(Counts([{"index": "x", "count": "12"}]), "x") == 12

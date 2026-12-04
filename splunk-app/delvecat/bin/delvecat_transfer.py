@@ -16,6 +16,7 @@ for that and never stored, logged or returned. An import or a removal is refused
 (409) while a build runs or another import holds the catalog.
 """
 
+import contextlib
 import json
 import os
 import sys
@@ -28,7 +29,13 @@ from delvecat_connectivity import ALLOWED_ROLES, _reply, _roles  # noqa: E402
 from splunk.persistconn.application import PersistentServerConnectionApplication  # noqa: E402
 
 from delvecat_ingest.connectivity import parse_target  # noqa: E402
-from delvecat_ingest.exchange import DEFAULT_INDEX, check_index, import_offer, offers  # noqa: E402
+from delvecat_ingest.exchange import (  # noqa: E402
+    DEFAULT_INDEX,
+    check_index,
+    import_offer,
+    index_events,
+    offers,
+)
 from delvecat_ingest.publish import Busy, holder, read_status  # noqa: E402
 from delvecat_ingest.transfer import (  # noqa: E402
     TransferError,
@@ -94,7 +101,12 @@ class TransferHandler(PersistentServerConnectionApplication):
             if body.get("source") == "index" and body.get("action") == "list":
                 # What other stacks sent to the index (read-only, with your session).
                 index = check_index(str(body.get("index") or DEFAULT_INDEX))
-                return _reply(200, {"index": index, "offers": offers(local, index)})
+                found = offers(local, index)
+                reply: dict = {"index": index, "offers": found}
+                if not found:  # an empty index, or one this person cannot see
+                    with contextlib.suppress(Exception):  # only to explain an empty list
+                        reply["indexEvents"] = index_events(local, index)
+                return _reply(200, reply)
             # Before reading another stack or a big file: refused at once while a build runs
             # (its search still running) or another import holds the catalog, as a build
             # refuses; one that died does not hold it. The import holds it itself, below.

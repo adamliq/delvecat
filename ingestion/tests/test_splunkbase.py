@@ -223,3 +223,85 @@ def test_version_comparison(latest, installed, newer):
 
 def test_a_build_part():
     assert "splunkbase" in resolve_parts({"splunkbase"})
+
+
+# --- the stacks imported here, and deployment apps ------------------------------------------
+
+
+def _other_stack():
+    """A stack imported here, built without a Splunkbase catalogue of its own."""
+
+    def ent(type_, name, **props):
+        return {
+            "id": f"far:{type_}:{name}",
+            "type": type_,
+            "name": name,
+            "instance": "far",
+            "properties": props,
+        }
+
+    return {
+        "instances": [{"id": "far", "name": "far", "kind": "splunkEnterprise"}],
+        "entities": [
+            ent("instance", "far", observed={"splunkVersion": "8.2.12"}),
+            ent("app", "Splunk_SA_CIM", version="5.3.1"),
+            ent("app", "splunk_ta_o365", version="4.6.0"),
+            ent("app", "Splunk_TA_microsoft-cloudservices", version="5.4.0"),
+            ent("app", "not_on_splunkbase", version="1.0"),
+            ent("deploymentApp", "Splunk_TA_aws", version="7.1.0"),
+            ent("deploymentApp", "acme_outputs"),  # no version read: left alone
+        ],
+        "edges": [],
+    }
+
+
+def test_the_stacks_imported_here_are_compared_with_this_catalogue():
+    other = _other_stack()
+    counts = splunkbase.recheck_catalog(other, splunkbase.read_catalogue(Mem()))
+    assert counts == {"apps": 3, "deploymentApps": 1, "updatesAvailable": 2, "archived": 1}
+    by = {e["name"]: e for e in other["entities"]}
+    cim = by["Splunk_SA_CIM"]
+    assert cim["properties"]["splunkbase"]["updateAvailable"] is True
+    assert set(checks(cim)) == {"appUpdate"} and cim["health"]["status"] == "warning"
+    # Compatibility against that stack's own Splunk (8.2), not this one's (9.4).
+    o365 = by["splunk_ta_o365"]["properties"]["splunkbase"]
+    assert o365["splunkVersion"] == "8.2" and o365["compatible"] is True
+    assert "appArchived" in checks(by["Splunk_TA_microsoft-cloudservices"])
+    aws = by["Splunk_TA_aws"]["properties"]["splunkbase"]
+    assert aws["updateAvailable"] is True and "compatible" not in aws
+    assert "appUpdate" in checks(by["Splunk_TA_aws"])
+    assert "splunkbase" not in by["not_on_splunkbase"]["properties"]
+    assert "health" not in by["acme_outputs"]
+    # Again, once the app is up to date: the finding goes, its first-seen time with it.
+    by["Splunk_SA_CIM"]["properties"]["version"] = "6.2.0"
+    by["Splunk_SA_CIM"]["health"]["checks"][0]["since"] = "2026-11-01T00:00:00Z"
+    splunkbase.recheck_catalog(other, splunkbase.read_catalogue(Mem()))
+    assert checks(cim) == {} and cim["health"]["status"] == "ok"
+
+
+def test_a_finding_keeps_when_it_was_first_seen():
+    other = _other_stack()
+    cat = splunkbase.read_catalogue(Mem())
+    splunkbase.recheck_catalog(other, cat)
+    cim = next(e for e in other["entities"] if e["name"] == "Splunk_SA_CIM")
+    cim["health"]["checks"][0]["since"] = "2026-11-01T00:00:00Z"
+    splunkbase.recheck_catalog(other, cat)
+    assert cim["health"]["checks"][0]["since"] == "2026-11-01T00:00:00Z"
+
+
+def test_an_import_compares_the_other_stacks_apps_here():
+    from delvecat_ingest.transfer import check_versions, versions_report
+
+    other = _other_stack()
+    assert check_versions(Mem(installed=False), other) is None  # no catalogue here
+    assert versions_report(None)["status"] == "skipped"
+    counts = check_versions(Mem(), other)
+    assert counts["apps"] == 3 and "2 with a newer version" in versions_report(counts)["message"]
+
+
+def test_deployment_apps_of_this_build_are_compared_too():
+    entities = _other_stack()["entities"]
+    splunkbase.annotate_build(Mem(), entities)
+    by = {e["name"]: e for e in entities}
+    assert by["Splunk_TA_aws"]["properties"]["splunkbase"]["latestVersion"] == "7.9.0"
+    assert "splunkbase" not in by["Splunk_SA_CIM"]["properties"]  # apps: the part does them

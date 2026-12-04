@@ -178,6 +178,7 @@ def _build(args: argparse.Namespace) -> int:
         result.extend(exposure_analytics.extract(transport, args.instance))
     if "splunkbase" in products:
         result.extend(splunkbase.extract(transport, args.instance))
+        splunkbase.annotate_build(transport, result.entities)
 
     # SOAR and UBA are separate servers: each becomes its own instance in the bundle.
     extra_instances: list[dict[str, Any]] = []
