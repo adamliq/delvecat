@@ -191,3 +191,34 @@ def test_long_searches_are_kept_whole_for_lineage():
     assert props["search"] == long and not props.get("truncated")
     writes = {x["to"] for x in bundle["edges"] if x["from"] == oid and x["type"] == "writes"}
     assert any("web_errors.csv" in w for w in writes), writes
+
+
+class Spl(Rows):
+    def search(self, name, spl, earliest="-24h", latest="now"):
+        if name == "usage_adhoc_searches":
+            self.spl = spl
+        return super().search(name, spl, earliest, latest)
+
+
+def test_text_is_read_from_the_audit_event_and_the_cap_is_reported():
+    """Splunk's search field is cut at a quote inside the search and past 10,240 characters;
+    the text is taken from the event itself, as a real _audit event writes it."""
+    import re
+
+    from delvecat_ingest.connectors.splunk.usage import _AUDIT_TEXT_RE
+
+    t = Spl([row(WEB), row("search index=main")])
+    n = extract_adhoc_searches(Ctx(t, "acme", Options(max_adhoc_searches=2)), ExtractResult())
+    assert "replace(_raw," in t.spl and 'where NOT like(search, "%delvecat-ingest%")' in t.spl
+    assert n[0] == 2 and "2 most-run" in n[1]  # partial: there may be more
+    assert extract_adhoc_searches(Ctx(t, "acme", Options()), ExtractResult()) == 2
+    text = "search index=main user=\"o'brien\" msg='x' | eval a=\"it's\" | stats count"
+    raw = (
+        "Audit:[timestamp=12-04-2026 04:03:26.698, user=admin, action=search, info=completed, "
+        f"roles='admin+power+user', search='{text}', is_federated_search=0, "
+        "is_fsh_remote_search=0]"
+    )
+    pattern = _AUDIT_TEXT_RE.replace("(?s)", "")
+    assert re.match(pattern, raw, re.S).group(1) == text
+    older = f"Audit:[user=admin, action=search, info=completed, search='{text}']"
+    assert re.match(pattern, older, re.S).group(1) == text

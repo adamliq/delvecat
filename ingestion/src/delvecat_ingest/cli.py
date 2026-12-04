@@ -133,6 +133,7 @@ def _build(args: argparse.Namespace) -> int:
         usage=not args.no_usage,
         usage_window=args.usage_window,
         health_window=args.health_window,
+        max_adhoc_searches=args.max_adhoc_searches,
         adhoc_objects=args.adhoc_objects,
         adhoc_splunk_apps=args.adhoc_splunk_apps,
         lookup_headers=args.lookup_headers,
@@ -575,6 +576,14 @@ def main(argv: list[str] | None = None) -> int:
         "--no-usage",
         action="store_true",
         help="skip usage and health searches over _audit and _internal",
+    )
+    use.add_argument(
+        "--max-adhoc-searches",
+        type=int,
+        default=5000,
+        metavar="N",
+        help="read the N most-run distinct ad-hoc and dashboard searches from _audit for "
+        "usage and lineage (default 5000); the build reports when there were more",
     )
     use.add_argument(
         "--adhoc-objects",

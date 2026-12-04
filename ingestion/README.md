@@ -75,8 +75,10 @@ several instances into one bundle is on the roadmap.
 
 Usage comes from `_audit` and `_internal`, so the service account needs to
 search them. Licoryx Delvecat's own searches carry the comment ```` ```delvecat-ingest``` ````
-and are excluded. Every ad-hoc search is analyzed for the objects it uses, and the
-most-run ones (`--adhoc-objects`, default 1000; `0` for none) become **Ad-hoc
+and are excluded. The distinct ad-hoc and dashboard searches of the usage window
+(`--usage-window`, default 30 days), up to the most-run 5,000
+(`--max-adhoc-searches`; the build says so when there were more), are analyzed for
+the objects they use, and the most-run ones (`--adhoc-objects`, default 1000; `0` for none) become **Ad-hoc
 Search** objects (`adhocSearch`): the SPL, runs, number of people who ran it,
 last run, where it was run from (search bar, REST API...), and `reads` edges to
 the indexes, sourcetypes, lookups and macros it uses. Dashboard panel searches
@@ -87,7 +89,28 @@ changes either. The same
 text in the same app is one object across builds; they are left out of "changes
 since the last build", since they come and go with what people type. The
 `public` redaction profile drops the SPL (`adhocSearches: drop`); the objects,
-counts and edges stay. A `--record`ing contains every search, so never commit
+counts and edges stay.
+
+Limits on collecting ad-hoc searches:
+
+- Only what `_audit` holds: searches older than its retention, or run on another
+  search head than the one read, are not seen; the account needs to search `_audit`
+  (others' searches need a role that may read it, such as admin).
+- Distinct texts: the same search with other values (another IP, user or time) is
+  another search, so busy environments reach the 5,000 cap; the less-run are not
+  counted. In a Splunk build the caps (5,000 searches, 1,000 objects, 30 days) are
+  fixed; outside Splunk they are `--max-adhoc-searches`, `--adhoc-objects` and
+  `--usage-window`.
+- The text is read from the audit event itself, not Splunk's `search` field, which is
+  cut at the first quote inside a search (the audit log does not escape them) and is
+  only `'search` past 10,240 characters (`limits.conf` `[kv] maxchars`). Searches up to
+  100,000 characters are kept whole, longer ones cut and marked `truncated`.
+- Delvecat's own work on them (not the search in Splunk): 5,000 searches take about 1 s of build time at
+  typical lengths (10 s and 250 MB when a fifth are pasted lists of thousands of
+  terms); 50,000 searches with 5,000 objects 28 s and 290 MB; 200,000 with 10,000
+  objects 60 s and 610 MB.
+
+A `--record`ing contains every search, so never commit
 recordings taken from production.
 
 ### Health over time

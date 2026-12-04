@@ -64,12 +64,14 @@ def extract_saved_search_runs(ctx: Ctx, out: ExtractResult) -> int:
 def extract_adhoc_searches(ctx: Ctx, out: ExtractResult) -> int:
     """Distinct ad-hoc and dashboard searches: analyzed for the objects they use, and the
     most-run ad-hoc ones (not dashboard panels) become catalog objects of their own."""
+    limit = ctx.options.max_adhoc_searches
     rows = ctx.transport.search(
         "usage_adhoc_searches",
         "index=_audit action=search info=completed "
         f'(savedsearch_name="" OR NOT savedsearch_name=*) '
-        f"{NOT_US} | stats count as runs dc(user) as users max(_time) as last "
-        f"by app, provenance, search | sort 0 - runs | head {ctx.options.max_adhoc_searches}",
+        f"{AUDIT_SEARCH_TEXT} | where NOT like(search, {MARKER_LIKE}) "
+        "| stats count as runs dc(user) as users max(_time) as last "
+        f"by app, provenance, search | sort 0 - runs | head {limit}",
         earliest=ctx.options.usage_window,
     )
     objects: dict[tuple[str, str], dict[str, Any]] = {}
@@ -116,7 +118,27 @@ def extract_adhoc_searches(ctx: Ctx, out: ExtractResult) -> int:
             },
             usage={"runs": o["runs"], "users": o["users"], "lastUsed": o["lastUsed"]},
         )
+    if limit and len(rows) >= limit:
+        return len(rows), (
+            f"the {limit:,} most-run ad-hoc and dashboard searches were read; less-run ones "
+            "are not counted (raise --max-adhoc-searches to read more)"
+        )
     return len(rows)
+
+
+# The search text as _audit wrote it. Splunk's own ``search`` field is cut at the first
+# quote inside the search (the audit log does not escape them), goes wrong when the search
+# itself contains "search=", and is only "'search" past the first 10,240 characters of the
+# event (limits.conf [kv] maxchars). The text is the last quoted value of the completed
+# event: ``..., search='<text>', is_federated_search=0, is_fsh_remote_search=0]``, followed
+# only by unquoted key=value pairs (none in older versions).
+_AUDIT_TEXT_RE = "(?s)^.*?, search='(.*)'(, [a-z_]+=[^],']*)*] *$"
+AUDIT_SEARCH_TEXT = (
+    f'| eval search=if(match(_raw, "{_AUDIT_TEXT_RE}"), '
+    f'replace(_raw, "{_AUDIT_TEXT_RE}", "\\1"), search)'
+)
+# This build's own searches carry the marker comment; told apart on the whole text.
+MARKER_LIKE = f'"%{SEARCH_MARKER.strip("`")}%"'
 
 
 # Kept whole so lineage reads all of it (what it reads and writes is often at the end);
