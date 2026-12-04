@@ -288,6 +288,61 @@
    },
    "name": "Network_Traffic",
    "updated": "2026-11-06T07:33:09+00:00"
+  },
+  {
+   "acl": {
+    "app": "SA-ThreatIntelligence",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "global"
+   },
+   "author": "nobody",
+   "content": {
+    "acceleration": "{\"enabled\":false,\"earliest_time\":\"\",\"cron_schedule\":\"*/5 * * * *\",\"max_time\":3600,\"backfill_time\":\"\",\"source_guid\":\"\",\"manual_rebuilds\":false,\"poll_buckets_until_maxtime\":false,\"max_concurrent\":3,\"allow_skew\":\"0\",\"schedule_priority\":\"default\",\"allow_old_summaries\":false,\"hunk.file_format\":\"\",\"hunk.dfs_block_size\":0,\"hunk.compression_codec\":\"\",\"workload_pool\":\"\"}",
+    "acceleration.allowed": true,
+    "acceleration.hunk.compression_codec": "",
+    "dataset.commands": "",
+    "dataset.description": "",
+    "dataset.display.currentCommand": "",
+    "dataset.display.datasummary.earliestTime": "",
+    "dataset.display.datasummary.latestTime": "",
+    "dataset.display.diversity": "latest",
+    "dataset.display.limiting": "100000",
+    "dataset.display.mode": "table",
+    "dataset.display.sample_ratio": "1",
+    "dataset.fields": "",
+    "dataset.type": "",
+    "description": "{\"modelName\": \"Risk\", \"displayName\": \"Risk\", \"description\": \"Risk events (dev stand-in)\", \"objectSummary\": {\"Event-Based\": 1, \"Transaction-Based\": 0, \"Search-Based\": 0}, \"objects\": [{\"objectName\": \"All_Risk\", \"displayName\": \"All Risk\", \"parentName\": \"BaseEvent\", \"comment\": \"\", \"fields\": [{\"fieldName\": \"_time\", \"owner\": \"BaseEvent\", \"type\": \"timestamp\", \"fieldSearch\": \"\", \"required\": false, \"multivalue\": false, \"hidden\": false, \"editable\": false, \"displayName\": \"_time\", \"comment\": \"\"}, {\"fieldName\": \"host\", \"owner\": \"BaseEvent\", \"type\": \"string\", \"fieldSearch\": \"\", \"required\": false, \"multivalue\": false, \"hidden\": false, \"editable\": false, \"displayName\": \"host\", \"comment\": \"\"}, {\"fieldName\": \"source\", \"owner\": \"BaseEvent\", \"type\": \"string\", \"fieldSearch\": \"\", \"required\": false, \"multivalue\": false, \"hidden\": false, \"editable\": false, \"displayName\": \"source\", \"comment\": \"\"}, {\"fieldName\": \"sourcetype\", \"owner\": \"BaseEvent\", \"type\": \"string\", \"fieldSearch\": \"\", \"required\": false, \"multivalue\": false, \"hidden\": false, \"editable\": false, \"displayName\": \"sourcetype\", \"comment\": \"\"}, {\"fieldName\": \"risk_object\", \"owner\": \"All_Risk\", \"type\": \"string\", \"fieldSearch\": \"\", \"required\": false, \"multivalue\": false, \"hidden\": false, \"editable\": false, \"displayName\": \"risk_object\", \"comment\": \"\"}, {\"fieldName\": \"risk_object_type\", \"owner\": \"All_Risk\", \"type\": \"string\", \"fieldSearch\": \"\", \"required\": false, \"multivalue\": false, \"hidden\": false, \"editable\": false, \"displayName\": \"risk_object_type\", \"comment\": \"\"}, {\"fieldName\": \"risk_score\", \"owner\": \"All_Risk\", \"type\": \"number\", \"fieldSearch\": \"\", \"required\": false, \"multivalue\": false, \"hidden\": false, \"editable\": false, \"displayName\": \"risk_score\", \"comment\": \"\"}, {\"fieldName\": \"calculated_risk_score\", \"owner\": \"All_Risk\", \"type\": \"number\", \"fieldSearch\": \"\", \"required\": false, \"multivalue\": false, \"hidden\": false, \"editable\": false, \"displayName\": \"calculated_risk_score\", \"comment\": \"\"}, {\"fieldName\": \"threat_object\", \"owner\": \"All_Risk\", \"type\": \"string\", \"fieldSearch\": \"\", \"required\": false, \"multivalue\": false, \"hidden\": false, \"editable\": false, \"displayName\": \"threat_object\", \"comment\": \"\"}], \"calculations\": [], \"constraints\": [{\"search\": \"index=risk\", \"owner\": \"All_Risk\"}], \"lineage\": \"Risk\", \"objectSearchNoFields\": \"| search (index=* OR index=_*) (tag=authentication)  | fields \\\"_time\\\" \\\"host\\\" \\\"source\\\" \\\"sourcetype\\\"\", \"objectSearch\": \"| search (index=* OR index=_*) (tag=authentication)  | fields \\\"_time\\\" \\\"host\\\" \\\"source\\\" \\\"sourcetype\\\" | fields _time, host, source, sourcetype, Risk\", \"autoextractSearch\": \"| search (index=* OR index=_*) (tag=authentication)\", \"previewSearch\": \"| search (index=* OR index=_*) (tag=authentication)  | fields \\\"_time\\\" \\\"host\\\" \\\"source\\\" \\\"sourcetype\\\"\", \"objectAccelerationSearch\": \"| search (index=* OR index=_*) (tag=authentication) | eval nodename = \\\"Risk\\\" | fields nodename, _time, host, source, sourcetype\", \"indexScopeWarning\": true, \"tsidxNamespace\": \"\"}], \"objectNameList\": [\"Risk\"]}",
+    "disabled": false,
+    "displayName": "Risk",
+    "eai:acl": null,
+    "eai:appName": "Splunk_SA_CIM",
+    "eai:digest": "697c9bbf873b421727e4702c7535a175",
+    "eai:type": "datamodel",
+    "eai:userName": "nobody",
+    "strict_fields": "true",
+    "tags_whitelist": null
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/Splunk_SA_CIM/datamodel/model/Risk",
+   "links": {},
+   "name": "Risk",
+   "updated": "2026-11-06T07:33:09+00:00"
   }
  ],
  "generator": {
@@ -297,7 +352,7 @@
  "messages": [],
  "paging": {
   "offset": 0,
-  "total": 5
+  "total": 6
  },
  "updated": "2026-11-06T07:34:37+00:00"
 }

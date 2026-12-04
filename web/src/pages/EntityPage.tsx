@@ -160,7 +160,7 @@ export function EntityPage() {
   const OWN_SECTION = new Set(["alertRecipients", "defaultRecipients", "sender", "pivot", "storage", "indexTime", "appliesTo", "createdBy", "capabilities", "importedCapabilities", "deploymentServerInstance", "receivedFrom", "movedTo", "splunkServerOf", "ambiguousMachineName", "machineGroupTooLarge", "splunkbase", "splunkbaseCatalog"]);
   const shownInStorage = entity.type === "index" && !!props.storage;
   const rest = Object.entries(props).filter(
-    ([k]) => !(k in CODE) && !OWN_SECTION.has(k) && !(isDetection(entity) && DETECTION_KEYS.has(k)) && !(props.createsRisk === true && RBA_KEYS.has(k)) && !(shownInStorage && STORAGE_KEYS.has(k)),
+    ([k]) => !(k in CODE) && !OWN_SECTION.has(k) && !(isDetection(entity) && DETECTION_KEYS.has(k)) && !((props.createsRisk === true || props.rbaRole != null) && RBA_KEYS.has(k)) && !(shownInStorage && STORAGE_KEYS.has(k)),
   );
   const relCount = groups.reduce((n, g) => n + g.entities.length, 0);
   const requested = params.get("tab") as Tab | null;

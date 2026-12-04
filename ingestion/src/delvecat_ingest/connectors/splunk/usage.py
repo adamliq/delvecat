@@ -909,6 +909,36 @@ def extract_alert_fires(ctx: Ctx, out: ExtractResult) -> int:
     return len(alerts)
 
 
+def extract_risk_events(ctx: Ctx, out: ExtractResult) -> int:
+    """Risk events each search made (risk-based alerting): how many and their total score,
+    over the health window. Counts and search names only: no risk object (user or
+    system), threat object or message leaves Splunk."""
+    rows = ctx.transport.search(
+        "usage_risk_events",
+        "index=risk | stats count sum(risk_score) as score latest(_time) as last by source",
+        earliest=ctx.options.health_window,
+    )
+    n = 0
+    for r in rows:
+        name = r.get("source")
+        if not name:
+            continue
+        out.usage.append(
+            {
+                "types": ["savedSearch", "correlationSearch"],
+                "name": name,
+                "usage": {
+                    "riskEvents": to_int(r.get("count")) or 0,
+                    "riskScoreTotal": _float(r.get("score")) or 0,
+                    "lastRisk": epoch_to_iso(_float(r.get("last"))),
+                    "riskWindow": ctx.options.health_window,
+                },
+            }
+        )
+        n += 1
+    return n
+
+
 USAGE_EXTRACTORS = {
     "usageSavedSearches": extract_saved_search_runs,
     "usageAdhocSearches": extract_adhoc_searches,
@@ -925,6 +955,7 @@ USAGE_EXTRACTORS = {
     "usageHec": extract_hec_usage,
     "usageRestApi": extract_rest_api_calls,
     "usageAlerts": extract_alert_fires,
+    "usageRisk": extract_risk_events,
 }
 
 

@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DataTable } from "../components/DataTable";
 import { Link } from "react-router-dom";
 import { useCatalog } from "../lib/CatalogContext";
+import type { Entity } from "../generated/catalog";
 import {
   coverage, dataModelCoverage, isDetection, loadAttack, STATE_LABELS,
   type AttackData, type CellState, type DetectionStatus, type TechniqueCell,
 } from "../lib/coverage";
-import { entityPath } from "../lib/routes";
+import { entityPath, searchPath } from "../lib/routes";
 import { howToFix } from "../lib/coverageAdvice";
 import { Meter } from "../components/Meter";
 import { useUrlState } from "../lib/urlState";
@@ -106,6 +107,9 @@ export function CoveragePage() {
   const ready = cov.detections.filter((d) => d.state === "ready");
   const blocked = cov.detections.filter((d) => d.state !== "ready");
   const fixes = new Map(blocked.map((d) => [d, howToFix(catalog, d)]));
+  const roleOf = (e: Entity) => (e.properties as { rbaRole?: string } | undefined)?.rbaRole;
+  const riskOnly = cov.detections.filter((d) => roleOf(d.entity) === "riskOnly");
+  const incidentRules = cov.detections.filter((d) => roleOf(d.entity) === "incidentRule");
   const emptyTactics = cov.columns.filter((c) => !c.cells.some((x) => x.state === "covered"));
   const setShow = (v: string) => setParam({ show: v === "summary" && !highlight ? null : v });
   const visible = (c: TechniqueCell) =>
@@ -127,6 +131,8 @@ export function CoveragePage() {
         <StatTile value={cov.detections.length.toLocaleString()} label="detections" />
         <StatTile value={ready.length.toLocaleString()} label="can fire" />
         <StatTile value={blocked.length.toLocaleString()} label="cannot fire" severity={blocked.length ? "warning" : undefined} />
+        <StatTile value={riskOnly.length.toLocaleString()} label="risk rules (risk only)" title="Detections that only create risk events: they make findings through an incident rule" to={searchPath({ rbaRole: "Risk rule (risk only)" })} />
+        <StatTile value={incidentRules.length.toLocaleString()} label="incident rules" title="Detections that read risk events and turn them into findings" to={searchPath({ rbaRole: "Incident rule" })} />
         <StatTile value={cov.topLevelCovered.toLocaleString()} of={cov.topLevelTotal.toLocaleString()} label="techniques covered" />
         <StatTile value={emptyTactics.length.toLocaleString()} of={cov.columns.length.toLocaleString()} label="tactics with no working detection" severity={emptyTactics.length ? "warning" : undefined} />
       </StatTiles>

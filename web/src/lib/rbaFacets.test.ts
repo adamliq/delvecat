@@ -23,13 +23,21 @@ describe("risk-based alerting filters", () => {
     expect(FACETS.riskObject(search({ createsRisk: true, riskObjects: [] }))).toEqual(["no risk object"]);
     expect(FACETS.riskObject(search({ createsRisk: false, riskObjects: [{ type: "user" }] }))).toEqual([]);
   });
+  it("names the RBA role", () => {
+    expect(FACETS.rbaRole(search({ rbaRole: "incidentRule" }))).toEqual(["Incident rule"]);
+    expect(FACETS.rbaRole(search({ rbaRole: "riskOnly" }))).toEqual(["Risk rule (risk only)"]);
+    expect(FACETS.rbaRole(search({}))).toEqual([]);
+  });
   it("bands scores", () => {
     expect([null, 0, 1, 39, 40, 79, 80, 100].map(scoreBand)).toEqual([
       "0 or no score", "0 or no score", "1 to 39", "1 to 39", "40 to 79", "40 to 79", "80 and over", "80 and over",
     ]);
   });
   it("the risk checks are described everywhere a check must be", () => {
-    for (const c of ["riskNoObject", "riskNoScore"]) {
+    for (const c of [
+      "riskNoObject", "riskNoScore", "riskFieldNotOutput", "riskNotSurfaced", "riskModelUnaccelerated", "riskRetentionShort",
+      "riskRuleSilent", "riskRuleNoisy", "riskFactorNoSource", "riskFactorTypeUnused", "riskFactorOverlap",
+    ]) {
       expect(CHECK_TITLES[c as keyof typeof CHECK_TITLES], c).toBeTruthy();
       expect(CHECK_RULES[c], c).toBeTruthy();
       expect(REMEDIES[c], c).toBeTruthy();

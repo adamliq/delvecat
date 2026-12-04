@@ -33,6 +33,7 @@ function soarPlaybookProp(e: Entity, key: string): string[] {
   return typeof v === "string" && v ? [v] : [];
 }
 
+const RBA_ROLE_NAMES: Record<string, string> = { riskOnly: "Risk rule (risk only)", riskAndFinding: "Risk rule and finding", incidentRule: "Incident rule" };
 interface RiskProps { createsRisk?: boolean; riskObjects?: { type?: string | null; score?: number | null }[]; threatObjects?: { type?: string | null }[] }
 const riskOf = (e: Entity) => (e.properties ?? {}) as RiskProps;
 
@@ -74,6 +75,10 @@ export const FACETS = {
     return objects.length ? [...new Set(objects.map((o) => o.type || "(no type)"))] : ["no risk object"];
   },
   threatObject: (e: Entity) => (riskOf(e).createsRisk ? [...new Set((riskOf(e).threatObjects ?? []).map((o) => o.type || "(no type)"))] : []),
+  rbaRole: (e: Entity) => {
+    const r = (e.properties as { rbaRole?: string } | undefined)?.rbaRole;
+    return r ? [RBA_ROLE_NAMES[r] ?? r] : [];
+  },
   riskScore: (e: Entity) => (riskOf(e).createsRisk ? [...new Set((riskOf(e).riskObjects ?? []).map((o) => scoreBand(o.score)))] : []),
   runFrom: (e: Entity) => (e.type === "adhocSearch" ? ((e.properties as { runFrom?: string[] } | undefined)?.runFrom ?? []) : []),
   inputType: (e: Entity) => {

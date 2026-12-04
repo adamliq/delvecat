@@ -26,6 +26,16 @@ See [docs/PLAN.md](docs/PLAN.md) for the architecture and roadmap.
    (`risk_factors.conf`: add or multiply, the factor, the object type and the
    fields the conditions test; email addresses in conditions are left out). A
    risk action with no risk object, or a risk object with no score, is a finding.
+   Each search gets an RBA role: a risk rule (risk only, or risk and findings) or
+   an incident rule (it reads the risk index or the Risk data model and makes
+   findings; its thresholds and window are shown). Each risk rule links to the
+   incident rules its risk reaches. The Build page part *Risk events per search*
+   counts risk events and total score by search name only (never risk or threat
+   object values). Checks: risk fields the search does not output, risk no
+   enabled incident rule reads, the Risk data model not accelerated, the risk
+   index kept less than incident rules look back, silent and noisy risk rules,
+   and risk factors with no asset or identity source, for an object type no
+   search makes, or overlapping another.
 4. A **Health** page shows stale or anomalous data, ingestion and scheduler
    problems, and a cleanup report of objects nobody uses.
 5. A **Governance** page answers "who can see PII?": classifications spread

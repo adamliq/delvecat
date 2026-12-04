@@ -22,7 +22,7 @@ export interface Section {
 /** Every check belongs to one section; a check not listed goes to "Other". */
 export const SECTIONS: Section[] = [
   { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "indexUnwritten", "indexUnread", "eaSourceStale"], empty: "Every index, sourcetype and input looks healthy." },
-  { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "riskNoObject", "riskNoScore", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
+  { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "python2"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "relay", "deploymentAppUnused"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
@@ -34,6 +34,7 @@ export const SECTIONS: Section[] = [
   { id: "access", title: "Access: tokens, LDAP, field filters, capabilities", checks: ["tokenExpired", "tokenExpiring", "tokenNoExpiry", "tokenStale", "tokenNoOwner", "fieldFilterOnBuilder", "riskyCapability", "inactivePrivileged", "ldapTls", "authGroupRole", "authGroupNotFound", "soarWebhookOpen"], empty: "No token, LDAP, field filter, capability or SOAR webhook problems." },
   { id: "ownership", title: "Owners no longer here", checks: ["orphaned"], empty: "Every object's owner still exists." },
   { id: "commands", title: "Risky commands and REST endpoints", checks: ["riskyCommand", "sensitiveRestEndpoint"], empty: "No search runs a command that deletes data, runs programs or sends data out, or reads a sensitive REST endpoint." },
+  { id: "rba", title: "Risk-based alerting", checks: ["riskNoObject", "riskNoScore", "riskFieldNotOutput", "riskNotSurfaced", "riskModelUnaccelerated", "riskRetentionShort", "riskRuleSilent", "riskRuleNoisy", "riskFactorNoSource", "riskFactorTypeUnused", "riskFactorOverlap"], empty: "Every risk rule names objects it outputs, makes risk at a sensible rate and reaches an incident rule; the risk data and risk factors fit." },
   { id: "es", title: "Enterprise Security", checks: ["suppressionExpired", "suppressesWholeDetection"], empty: "No suppression problems." },
   { id: "apps", title: "Apps and Splunkbase", checks: ["appUpdate", "appArchived", "splunkbaseStale"], empty: "Every app found on Splunkbase is current and maintained." },
   { id: "other", title: "Other", checks: [], empty: "Nothing else." },
@@ -471,6 +472,51 @@ export const REMEDIES: Record<string, Remedy> = {
     fix: "Give the risk object a score that reflects how much the finding matters (ES content often uses 10 to 100), or remove the risk object if it is only a threat object (then name it as a threat object).",
     spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app action.risk.param._risk action.risk.param._risk_score`,
   },
+  riskFieldNotOutput: {
+    why: "The risk action reads its risk and threat objects, and the $tokens$ of its risk message, from each result. A field the results do not have gives a risk event with an empty object, or a message with a gap, so the risk lands on nobody.",
+    fix: "Make the search output the field (add it to the stats by clause, rename a data model field with drop_dm_object_name or rename), or change the risk action to name a field it does output.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title search action.risk.param._risk action.risk.param._risk_message`,
+  },
+  riskNotSurfaced: {
+    why: "Risk events only help when an incident rule (such as Risk Threshold Exceeded) reads them and turns enough risk into a finding. With no enabled incident rule reading this risk, it builds up where no analyst sees it.",
+    fix: "Enable an incident rule that reads the risk index or the Risk data model (ES ships several), or point the searches' risk action at the index the incident rules read.",
+    spl: () => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="action.notable=1" | search search="*Risk*" OR search="*index=risk*" | table title eai:acl.app disabled search`,
+  },
+  riskModelUnaccelerated: {
+    why: "Incident rules mostly read risk with tstats summariesonly=true: with no acceleration they find nothing. Those without summariesonly search raw risk events on every run, which is slow.",
+    fix: "Turn on acceleration for the Risk data model (Settings, Data models, Risk, Edit acceleration), with a summary range at least as long as the incident rules look back.",
+    spl: () => `| rest splunk_server=local /servicesNS/-/-/data/models/Risk | table title acceleration acceleration.earliest_time`,
+  },
+  riskRetentionShort: {
+    why: "Incident rules count risk over their look-back (often 7 days). Events older than the index keeps are gone, so a slow build-up of risk never crosses the threshold.",
+    fix: "Keep the risk index at least as long as the longest incident rule looks back (frozenTimePeriodInSecs in indexes.conf), or shorten the rules' window.",
+    spl: (e) => `| rest splunk_server=local /services/data/indexes/${encodeURIComponent(e.name)} | eval days=frozenTimePeriodInSecs/86400 | table title days currentDBSizeMB`,
+  },
+  riskRuleSilent: {
+    why: "The search runs but its risk action never made an event: either it never has results, or its results lack the risk object field, so it adds nothing to anyone's risk.",
+    fix: "Run the search over the window to see if it has results; if it does, check the risk object field is in them. If it never finds anything, review whether it still fits the data.",
+    spl: (e) => `index=risk search_name=${q(e.name)} earliest=-7d | stats count`,
+  },
+  riskRuleNoisy: {
+    why: "A search making thousands of risk events a day pushes common users and systems over incident thresholds on volume alone, burying real build-ups.",
+    fix: "Tune the search (narrow it, exclude known good), lower its score, or deduplicate risk with a throttle or stats before the risk action.",
+    spl: (e) => `index=risk search_name=${q(e.name)} earliest=-7d | stats count sum(risk_score) as score by risk_object | sort - count | head 20`,
+  },
+  riskFactorNoSource: {
+    why: "Asset and identity fields (user_category, dest_priority...) come from the asset and identity lookups. With no enabled source of that kind, the field is always empty and the factor never applies.",
+    fix: "Add and enable an asset or identity source that fills the field (Configure, Data enrichment, Asset and Identity Management), or change the factor to test a field that exists.",
+    spl: () => `| rest splunk_server=local /servicesNS/-/-/configs/conf-risk_factors | table title disabled conditions`,
+  },
+  riskFactorTypeUnused: {
+    why: "A risk factor only changes risk events about its object type. When no search makes risk about that type, the factor never applies.",
+    fix: "Change the factor's risk object type to one the searches make, or remove it if it is not needed.",
+    spl: () => `index=risk earliest=-7d | stats count by risk_object_type`,
+  },
+  riskFactorOverlap: {
+    why: "Two factors testing the same fields for the same objects both apply to the same risk events, so their effects add up or multiply, giving larger scores than either factor was meant to.",
+    fix: "Merge the factors into one, or make their conditions exclusive.",
+    spl: () => `| rest splunk_server=local /servicesNS/-/-/configs/conf-risk_factors | table title disabled conditions`,
+  },
   alertActionFailed: {
     why: "The alert fired, but its action failed: the email, webhook or ticket never went out, so those who should act do not know.",
     fix: "Read the action's errors in splunkd.log (component sendmodalert) or python.log (sendemail): often a mail server, proxy or certificate setting, an expired account or token, or an endpoint that moved. Test the action again from the alert.",
@@ -742,6 +788,7 @@ export const DEFAULT_THRESHOLDS: Record<string, number> = {
   summaryUnusedDays: 30,
   retentionSizeRatio: 0.9,
   alertNoisyPerDay: 24,
+  riskNoisyPerDay: 1000,
   splunkbaseStaleDays: 3,
   inactiveUserDays: 90,
   futureCriticalSecs: 86400,

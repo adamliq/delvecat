@@ -1654,6 +1654,26 @@
     }
    ]
   },
+  "usageRisk": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [
+    "lastRisk (of correlationSearch or savedSearch)",
+    "riskEvents (of correlationSearch or savedSearch)",
+    "riskScoreTotal (of correlationSearch or savedSearch)",
+    "riskWindow (of correlationSearch or savedSearch)"
+   ],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "usage_risk_events",
+     "spl": "index=risk | stats count sum(risk_score) as score latest(_time) as last by source"
+    }
+   ]
+  },
   "usageSavedSearches": {
    "instanceFacts": [],
    "links": [],
