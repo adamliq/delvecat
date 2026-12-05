@@ -146,7 +146,7 @@ export function ColumnLineage({ catalog, entity }: { catalog: Catalog; entity: E
         Each result column and the source fields it is computed from{targets.length ? ", and the columns it writes" : ""}.
         Hover or focus a column to follow it. Sensitive columns carry their classification; counts and hashes pass none on.
       </p>
-      <div className="lineage-scroll col-lineage" role="img" aria-label={`Column lineage of ${entity.displayName ?? entity.name}`}>
+      <div className="lineage-scroll col-lineage" role="group" aria-label={`Column lineage of ${entity.displayName ?? entity.name}`}>
         <div className="lineage-canvas" style={{ width, height }}>
           <svg width={width} height={height} className="lineage-svg" aria-hidden>
             {edges.map((e) => (
@@ -160,8 +160,8 @@ export function ColumnLineage({ catalog, entity }: { catalog: Catalog; entity: E
           {mid.map(box)}
           {right.map((r, ti) => (
             <div key={r.target.id}>
-              <div className="col-head" style={{ left: PAD + 2 * (COL_W + GAP), width: COL_W, top: ti === 0 ? 0 : r.nodes[0].y - HEAD_H + 6 }}>
-                Writes to {typeLabel(r.target.type).toLowerCase()} <Link to={entityPath(r.target.id)}>{r.target.displayName ?? r.target.name}</Link>
+              <div className="col-head" style={{ left: PAD + 2 * (COL_W + GAP), width: COL_W, top: ti === 0 ? 0 : r.nodes[0].y - HEAD_H + 6 }} title={`Writes to ${typeLabel(r.target.type).toLowerCase()} ${r.target.displayName ?? r.target.name}`}>
+                Writes to {typeLabel(r.target.type).toLowerCase()} <Link to={entityPath(r.target.id)} title={r.target.displayName ?? r.target.name}>{r.target.displayName ?? r.target.name}</Link>
               </div>
               {r.nodes.map(box)}
             </div>

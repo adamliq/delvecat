@@ -153,6 +153,19 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       el.setAttribute("x", String(p.x)); el.setAttribute("y", String(p.y)); el.setAttribute("text-anchor", p.anchor);
       el.classList.toggle("bloom-label-off", p.off);
     }
+    // Link labels give way: to object names, then to each other (the selected object's
+    // links first). A link's type is still in its tooltip.
+    const taken: DOMRect[] = [];
+    for (const el of labelEls.current.values()) if (!el.classList.contains("bloom-label-off")) taken.push(el.getBoundingClientRect());
+    const hits = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
+    const linkLabels = [...linkLabelEls.current.values()].sort((x, y) => Number(y.classList.contains("on")) - Number(x.classList.contains("on")));
+    for (const el of linkLabels) {
+      el.classList.remove("bloom-label-off");
+      const box = el.getBoundingClientRect();
+      const off = box.width > 0 && taken.some((t) => hits(box, t));
+      el.classList.toggle("bloom-label-off", off);
+      if (!off) taken.push(box);
+    }
   }, []);
   const paint = useCallback(() => {
     // A cluster sits at the centre of its members (which the layout keeps moving).
@@ -499,8 +512,12 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     if (!b) return;
     const [x0, y0, x1, y1] = b;
     // Up to 1.7: a small graph fills the space, still at a size that reads as a graph.
-    const k = Math.min(1.7, Math.max(0.25, Math.min(W / (x1 - x0), H / (y1 - y0))));
-    setView({ k, x: W / 2 - ((x0 + x1) / 2) * k, y: H / 2 - ((y0 + y1) / 2) * k });
+    // Below the toolbar where it floats over the drawing, so nothing is fitted under it.
+    const bar = canvasRef.current?.querySelector(".bloom-float-bar")?.getBoundingClientRect();
+    const frame = svg.current?.getBoundingClientRect();
+    const top = bar && frame?.height ? Math.min(H * 0.4, Math.max(0, ((bar.bottom - frame.top) * H) / frame.height)) : 0;
+    const k = Math.min(1.7, Math.max(0.25, Math.min(W / (x1 - x0), (H - top) / (y1 - y0))));
+    setView({ k, x: W / 2 - ((x0 + x1) / 2) * k, y: top + (H - top) / 2 - ((y0 + y1) / 2) * k });
   };
   fitRef.current = fit;
 

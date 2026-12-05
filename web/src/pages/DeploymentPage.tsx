@@ -70,6 +70,7 @@ export function DeploymentPage() {
       {view === "matrix" && <AppMatrix servers={servers} />}
       {view === "flow" && <FlowView servers={servers} />}
       {view === "tree" && <TopoTree servers={servers} />}
+      {view === "graph" && <h2 className="visually-hidden">Graph</h2>}
       {view === "graph" && <BloomGraph model={graphModel} catalog={catalog} start={params.get("start") ?? undefined}
         setStart={(id) => setParam({ start: id })} />}
       {view === "host" && <HostPath catalog={catalog} servers={servers} hostId={params.get("host") ?? undefined} setHostId={(id) => setParam({ host: id })} />}

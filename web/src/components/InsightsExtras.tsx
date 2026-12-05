@@ -180,7 +180,7 @@ export function PropertyDistributions({ catalog, includeVendor }: { catalog: Cat
             <ol className="rank-list">
               {counts.map(({ v, n }) => (
                 <li key={v} className="rank-row" title={`${d.label} ${v}: ${n}`}>
-                  {n ? <Link className="rank-name" to={searchPath({ [`p.${d.id}`]: v })}>{v}</Link> : <span className="rank-name muted">{v}</span>}
+                  {n ? <Link className="rank-name" title={v} to={searchPath({ [`p.${d.id}`]: v })}>{v}</Link> : <span className="rank-name muted" title={v}>{v}</span>}
                   <span className="rank-bar-track">
                     <span className="rank-bar" style={{ width: `calc((100% - 4em) * ${n / max})` }} />
                     <span className="rank-value">{n}</span>
@@ -206,7 +206,7 @@ export function OwnersChart({ catalog, includeVendor }: { catalog: Catalog; incl
       <ol className="rank-list">
         {rows.map(([o, c]) => (
           <li key={o} className="rank-row" title={`${o}: ${c.n} objects, ${Math.round((100 * c.healthy) / c.n)}% healthy`}>
-            <Link className="rank-name" to={searchPath({ owner: o })}>{o}</Link>
+            <Link className="rank-name" title={o} to={searchPath({ owner: o })}>{o}</Link>
             <span className="rank-bar-track">
               <span className="rank-bar" style={{ width: `calc((100% - 7.5em) * ${c.n / max})` }} />
               <span className="rank-value">{c.n} · {Math.round((100 * c.healthy) / c.n)}% ok</span>

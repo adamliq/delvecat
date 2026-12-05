@@ -75,8 +75,8 @@ export const StackedTrend = memo(function StackedTrend({ data: given, width, hei
               <text x={pad.l - 6} y={y(t) + 4} className="size-tick" textAnchor="end">{compact.format(t)}</text>
             </g>
           ))}
-          {Array.from({ length: n }, (_, i) => i).filter((i) => i % every === 0 || i === n - 1).map((i) => (
-            <text key={i} x={x(i)} y={height - 6} className="size-tick" textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"}>{dayLabel(data.start, i)}</text>
+          {Array.from({ length: n }, (_, i) => i).filter((i) => (i % every === 0 && n - 1 - i >= every / 2) || i === n - 1).map((i) => (
+            <text key={i} x={x(i)} y={height - 6} className="size-tick" textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"}>{dayLabel(data.start, i).slice(5)}</text>
           ))}
           {layers.map((l, i) => (
             <g key={l.s.id}>

@@ -39,6 +39,8 @@ const LABELLED_FIELDS = 20;
 /** In overlap mode keep each sourcetype's strongest links only. */
 const LINKS_PER_NODE = 3;
 const H = 560;
+/** The narrowest cut of the drawing shown (in its own units): a small network is not blown up. */
+const MIN_VIEW_W = 820;
 const LAYOUT_TICKS = 320;
 const truncate = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -114,6 +116,7 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
   // The layout runs a fixed number of steps a few at a time, one batch a frame, so the page
   // never freezes and the result is the same each time.
   const [laidOut, setLaidOut] = useState<object | null>(null);
+  const box = useRef<[number, number, number, number]>([0, 0, W, H]);
   useEffect(() => {
     if (mode === "matrix" || !nodes.length) return;
     for (const n of nodes) { n.x = n.y = n.vx = n.vy = undefined; n.labelAt = undefined; } // start afresh each run
@@ -132,6 +135,20 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
           n.y = Math.max(n.r + 4, Math.min(H - n.r - 4, n.y ?? H / 2));
         }
         placeLabels(nodes);
+        // The drawing is cut to what was laid out (names included), so a small network fills
+        // its box; never zoomed in beyond a readable size.
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (const n of nodes) {
+          const x = n.x ?? 0, y = n.y ?? 0;
+          x0 = Math.min(x0, x - n.r); x1 = Math.max(x1, x + n.r); y0 = Math.min(y0, y - n.r); y1 = Math.max(y1, y + n.r);
+          if ((n.kind === "st" || n.labelled) && n.labelAt) {
+            const w = Math.min(n.label.length, 24) * 7.2, lx = x + n.labelAt.dx;
+            const l = n.labelAt.anchor === "end" ? lx - w : n.labelAt.anchor === "middle" ? lx - w / 2 : lx;
+            x0 = Math.min(x0, l); x1 = Math.max(x1, l + w); y0 = Math.min(y0, y + n.labelAt.dy - 12); y1 = Math.max(y1, y + n.labelAt.dy + 4);
+          }
+        }
+        const bw = Math.max(x1 - x0 + 40, MIN_VIEW_W), bh = Math.max(y1 - y0 + 40, MIN_VIEW_W * 0.3);
+        box.current = [(x0 + x1) / 2 - bw / 2, (y0 + y1) / 2 - bh / 2, bw, bh];
         setLaidOut(nodes);
       },
     });
@@ -165,7 +182,7 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
       )}
       {mode === "matrix" ? <SchemaMatrix catalog={catalog} sourcetypes={sourcetypes} minShared={minShared} /> : <>
       {!ready ? <div className="network-box network-pending" role="status" style={{ aspectRatio: `${W} / ${H}` }}><p className="muted small">Laying out {nodes.length} objects…</p></div> : <div className="network-box">
-        <svg viewBox={`0 0 ${W} ${H}`} className="network-svg" role="group" aria-label={mode === "fields" ? "Network of sourcetypes and the field names they share" : "Network of sourcetypes linked by shared fields"}>
+        <svg viewBox={box.current.join(" ")} className="network-svg" role="group" aria-label={mode === "fields" ? "Network of sourcetypes and the field names they share" : "Network of sourcetypes linked by shared fields"}>
           {edges.map((e, i) => {
             const a = node(e, "source"), b = node(e, "target");
             const lit = focus && (a.id === focus || b.id === focus);

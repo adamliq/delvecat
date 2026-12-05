@@ -106,12 +106,12 @@ export function SourcetypeFieldLineage({ catalog, entity }: { catalog: Catalog; 
         Fields of this sourcetype, the data model fields they provide, and the searches, dashboards and configuration that read them (directly or through the data model).
         Hover or focus a field to trace it.
       </p>
-      <div className="lineage-scroll col-lineage" role="img" aria-label={`Field lineage of ${entity.name}`}>
+      <div className="lineage-scroll col-lineage" role="group" aria-label={`Field lineage of ${entity.name}`}>
         <div className="lineage-canvas" style={{ width, height }}>
           <svg width={width} height={height} className="lineage-svg" aria-hidden>
             {edges.map((e) => <path key={e.key} d={e.d} className={`col-edge${active ? (lit.has(e.key) ? " col-edge-lit" : " col-edge-dim") : ""}`} />)}
           </svg>
-          <div className="col-head" style={{ left: x1, width: COL_W }}>Sourcetype {entity.name}</div>
+          <div className="col-head" style={{ left: x1, width: COL_W }} title={`Sourcetype ${entity.name}`}>Sourcetype {entity.name}</div>
           {dmRows.length > 0 && <div className="col-head" style={{ left: x2, width: COL_W }}>Data model fields</div>}
           <div className="col-head" style={{ left: x3, width: COL_W }}>Read by ({consumerList.length})</div>
           {left.map((l) => (

@@ -203,7 +203,8 @@ summary { cursor: pointer; color: var(--accent); }
 .mini-table th, .mini-table td { overflow-wrap: normal; word-break: normal; text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .mini-table th { color: var(--muted); font-weight: 600; }
 .mini-table .num { text-align: right; font-variant-numeric: tabular-nums; }
-.facts.nested { grid-template-columns: max-content 1fr; gap: 2px 12px; }
+.facts.nested { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 2px 12px; }
+.facts.nested dt, .facts.nested dd { overflow-wrap: anywhere; }
 .facts dd, .facts dt { min-width: 0; }
 /* In a narrow card (an instance's details): each label above its value, nested ones
    indented, so long values (paths, GUIDs) get the card's whole width. */
@@ -312,6 +313,7 @@ a.chip:hover { text-decoration: none; border-color: var(--accent); }
 .attack-cell-meta { display: flex; justify-content: space-between; gap: 4px; font-size: 0.7rem; }
 .attack-count { font-weight: 700; font-variant-numeric: tabular-nums; }
 .status-label { font-weight: 600; font-size: 0.85rem; white-space: nowrap; }
+p.status-label { white-space: normal; }
 .status-label::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
 .status-label.status-good::before { background: var(--status-good); }
 .status-label.status-warning::before { background: var(--status-warning); }
@@ -321,7 +323,8 @@ a.chip:hover { text-decoration: none; border-color: var(--accent); }
 
 /* Phase 6: health */
 .status-label.status-critical::before { background: var(--status-critical); }
-.spark { display: inline-flex; align-items: center; gap: 6px; }
+.spark { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.spark svg { flex: none; }
 .spark-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .spark-base { stroke: var(--border); stroke-width: 1; }
 .spark-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
@@ -947,9 +950,11 @@ main.content:focus { outline: none; }
 /* Touch targets: at least 24px everywhere, 44px on touch screens. */
 .link-btn, .section-nav a, .btn-small { min-height: 24px; }
 .link-btn { display: inline-flex; align-items: center; }
+.link-btn[aria-label^="Remove"] { min-width: 24px; min-height: 24px; justify-content: center; }
 @media (pointer: coarse) {
   .link-btn, .section-nav a, .btn, .btn-small, summary, .menu-item, .nav-link, .menu-button, .th-sort { min-height: 44px; }
   .section-nav a, .link-btn { display: inline-flex; align-items: center; }
+.link-btn[aria-label^="Remove"] { min-width: 24px; min-height: 24px; justify-content: center; }
 }
 
 
@@ -1267,6 +1272,8 @@ a mark { color: var(--text); }
 .size-crumbs { margin: 6px 0 8px; }
 .size-full { display: inline-flex; gap: 6px; align-items: center; }
 .size-table { margin-top: 14px; }
+.stacks-page .chips { margin: 10px 0 16px; }
+.stacks-page section + section { margin-top: 20px; }
 @media (max-width: 900px) { .size-view .bloom-body { grid-template-columns: minmax(0, 1fr); } }
 .size-rect.size-other { fill: var(--surface); stroke: var(--muted); stroke-dasharray: 4 3; stroke-width: 1; }
 .size-ink-other { fill: var(--text); }
@@ -1663,3 +1670,5 @@ span.seg .seg-label { color: var(--text); background: var(--surface); padding: 0
   .build-parts-table td:not([data-label="Part"]):not(.checks-no)::before { content: attr(data-label) ": "; color: var(--muted); font-size: 0.85rem; }
   .build-steps-table td.checks-no::before, .build-parts-table td.checks-no::before { content: "No. "; }
 }
+.size-table caption { text-align: left; padding-bottom: 4px; }
+button.chip { min-height: 24px; }

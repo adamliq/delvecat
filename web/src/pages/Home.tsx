@@ -258,7 +258,7 @@ export function Home() {
             <h3>{group} <span className="muted small">{types.reduce((n, [, c]) => n + c, 0).toLocaleString()}</span></h3>
             <StatTiles compact>
               {types.map(([type, n]) => (
-                <StatTile key={type} value={n.toLocaleString()} label={pluralTypeLabel(type as EntityType)} note={OBSERVED_TYPES.has(type) ? "seen in the data" : undefined} to={searchPath({ type })} />
+                <StatTile key={type} value={n.toLocaleString()} label={n === 1 ? typeLabel(type as EntityType) : pluralTypeLabel(type as EntityType)} note={OBSERVED_TYPES.has(type) ? "seen in the data" : undefined} to={searchPath({ type })} />
               ))}
             </StatTiles>
           </div>

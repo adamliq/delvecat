@@ -458,7 +458,7 @@ export function EntityPage() {
 
       {tab === "annotations" && <AnnotationsTab entity={entity} source={catalog.bundle.annotationSource} />}
 
-      {tab === "raw" && <pre className="code raw">{JSON.stringify(entity, null, 2)}</pre>}
+      {tab === "raw" && <pre className="code raw" tabIndex={0} aria-label="This object as JSON">{JSON.stringify(entity, null, 2)}</pre>}
       </div>
     </div>
   );

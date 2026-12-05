@@ -14,7 +14,7 @@ import { StatTile, StatTiles } from "./StatTile";
 const HEAD = 18; // the header strip of a tile holding smaller tiles
 
 const pct = (v: number) => (v > 0 && v < 0.001 ? "under 0.1%" : `${v >= 0.995 ? Math.round(v * 100).toLocaleString() : (v * 100).toFixed(v < 0.1 ? 1 : 0)}%`);
-const days = (d: number) => (d >= 730 ? `${(d / 365).toFixed(1)} years` : d >= 1.5 ? `${Math.round(d).toLocaleString()} days` : `${Math.max(1, Math.round(d * 24))} hours`);
+const days = (d: number) => (d >= 730 ? `${(d / 365).toFixed(1)} years` : d >= 1.5 ? `${Math.round(d).toLocaleString()} days` : ((h) => `${h} hour${h === 1 ? "" : "s"}`)(Math.max(1, Math.round(d * 24))));
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 
 export type ColourBy = "cap" | "read";
@@ -281,7 +281,8 @@ const SizeTable = memo(function SizeTable({ listed, here, measure, label, zoom }
   const about = { label };
   return (
         <>
-        <table className="data-table size-table">
+        <div className="table-wrap">
+        <table className="mini-table size-table">
           <caption className="small muted">{here.name}: {listed.length > rows ? `the largest ${rows.toLocaleString()} of ${listed.length.toLocaleString()}` : `all ${listed.length.toLocaleString()}`}, largest first</caption>
           <thead><tr><th scope="col">Name</th><th scope="col">{about.label}</th><th scope="col">Share</th><th scope="col">Size cap used</th><th scope="col">Read</th><th scope="col">Events a day, by day</th></tr></thead>
           <tbody>
@@ -297,6 +298,7 @@ const SizeTable = memo(function SizeTable({ listed, here, measure, label, zoom }
             ))}
           </tbody>
         </table>
+        </div>
         {listed.length > rows && (
           <p><button type="button" onClick={() => setRows(rows + 50)}>Show 50 more</button> {listed.length - rows <= 500
             ? <button type="button" className="link-btn" onClick={() => setRows(listed.length)}>Show all {listed.length.toLocaleString()}</button>
