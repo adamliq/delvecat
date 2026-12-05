@@ -92,6 +92,11 @@ function linkedCount(catalog: Catalog, id: string): number {
 }
 
 
+/** No fewer than degree(): the relationships of an object outside a deployment, each
+ * linking at most one other object; unbounded for deployment objects. */
+const maxDegree = (catalog: Catalog, e: Entity) =>
+  isServer(e) || DEPLOYMENT.has(e.type) ? Infinity : catalog.edgesFrom(e.id).length + catalog.edgesTo(e.id).length;
+
 /** A name the build could not tell apart: several machines of the stack have it. */
 function ambiguity(e: Entity): string | undefined {
   const many = prop(e, "machineGroupTooLarge");
@@ -121,13 +126,20 @@ export function objectModel(catalog: Catalog): GraphModel {
     // connected object of a few common kinds.
     startObject: (c) => {
       for (const type of ["index", "app", "role", "savedSearch"] as const) {
-        let best: Entity | undefined, most = -1;
-        for (const e of c.ofType(type)) {
-          if (e.name.startsWith("_")) continue;
-          const w = weightOf(e);
-          if (w > most) { best = e; most = w; }
+        // The first of the most connected. An object's relationships bound how many objects it
+        // links to, so those taken most-related first stop once none left can do better.
+        const pool = c.ofType(type).map((e, at) => ({ e, at, bound: maxDegree(c, e) })).filter((x) => !x.e.name.startsWith("_"))
+          .sort((a, b) => b.bound - a.bound || a.at - b.at);
+        let best: (typeof pool)[number] | undefined, most = -1;
+        for (const x of pool) {
+          if (x.bound < most || (x.bound === most && best && x.at > best.at)) {
+            if (x.bound < most) break;
+            continue;
+          }
+          const w = weightOf(x.e);
+          if (w > most || (w === most && best && x.at < best.at)) { best = x; most = w; }
         }
-        if (best && most > 0) return best;
+        if (best && most > 0) return best.e;
       }
       // A deployment-only catalog: the deployment server with the most links.
       const ds = serverInstances(c).map((i) => server(c, i)!).filter(Boolean).sort((a, b) => weightOf(b) - weightOf(a))[0];

@@ -61,6 +61,59 @@ per object. Tried and not kept: maintaining the relationship indexes while the S
 console fills edges in the background avoids the one pause on the first join (29 s
 at a million), but made the fill take 170 s instead of 34 s.
 
+## Stress iterations after 0.83.0 (300,000 and 600,000 objects)
+
+Three rounds of measure, profile, fix and measure again, on synthetic catalogs of
+301,000 objects (scale 3.4) and 603,000 objects (scale 6.8, 4 million relationships).
+Every change keeps the output the same: build output hashes were compared before and
+after, and new tests check the web results against the old way of working them out.
+
+**Ingestion**
+
+| | Before | After |
+|---|---:|---:|
+| Build, 300k (synth: assemble, governance, write) | 84.3 s | 61.8 s (same 2.1 GB peak) |
+| Redaction (public profile) of the 300k catalog | 24.8 s | 18.5 s |
+| Build, 600k | — | 135 s, 4.2 GB peak |
+
+- The garbage collector is paused during the bulk steps (assemble, validate, write, load,
+  governance, quality, merge, redact, combine, publish): they make millions of objects
+  that live to the end, and the collector kept scanning them for nothing.
+- Health checks read the relationships in one pass instead of one per check.
+- Redaction caches which keys it keeps and runs the IP address patterns only on text that
+  can hold one.
+
+**Web app at 600k objects** (time until the page shows; longest task the page was frozen)
+
+| Page | Before | After |
+|---|---:|---:|
+| Object graph | 0.81 s (task 585 ms) | 0.25 s (no long task) |
+| Governance | 0.81 s (task 626 ms) | 0.34 s (task 180 ms) |
+| Data flow | 1.4 s task | 0.36 s (task 78 ms) |
+| Data size | frozen while working out flows | 2.5 s (task 55 ms) |
+| Index lineage, reaching most of the catalog | 2.2 s (task 1.27 s) | 1.4–2.2 s (task 0.85–1.0 s) |
+
+At 300k, the object graph went from 1.86 s to 0.4 s and the longest Search task from
+1.16 s to 0.39 s.
+
+- Object graph: the first object shown is the most connected index. Each index's
+  relationship count bounds how many objects it links, so indexes are taken in that order
+  and counting stops once none left can do better (the same object is chosen, ties
+  included).
+- Data flow and Data size: on catalogs over 50,000 objects the flow model is built in
+  30 ms slices ("Working out how data flows through N indexes…") instead of in one go.
+- Governance: users and identity groups are checked through their roles without building
+  each user's list of reachable data; lists are sorted with a collator (the same order as
+  `localeCompare`, many times faster).
+- Lineage lists: objects are grouped by hops and type as the walk meets them, so only
+  names within a group are sorted.
+- Search: Browse counts for the filters are finished in 40 ms slices when the page needs
+  them ("Counting N objects for the filters…").
+
+Left as they are: loading 600k objects takes 15–18 s (reading 460 MB of JSON; the parse
+already runs in slices), and the first text search finishes the word index at once
+(0.6–0.8 s) so its results are never partial.
+
 ## 0.48.2: object pages and search as you type
 
 Measured in headless Chromium at 301,405 objects and 2 million relationships, 0.48.1 and
