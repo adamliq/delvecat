@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 884" width="1280" height="884" role="img" aria-labelledby="ct-title ct-desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1076" width="1280" height="1076" role="img" aria-labelledby="ct-title ct-desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
 <title id="ct-title">How Licoryx Delvecat collects its catalog</title>
-<desc id="ct-desc">A build reads a Splunk search head and the products on it and the Splunkbase Version Catalog app's catalogue, read-only, inside Splunk or outside it, and writes the catalog to the app's KV store or to a JSON bundle; the web app shows it in Splunk Web or as a static site. Other stacks send their catalogs to a main stack through an index, by a direct read, or as a file.</desc>
+<desc id="ct-desc">A build reads a Splunk search head and the products on it and the Splunkbase Version Catalog app's catalogue, read-only, inside Splunk or outside it, and writes the catalog to the app's KV store or to a JSON bundle; the web app shows it in Splunk Web or as a static site. Other stacks send their catalogs to a main stack through an index, by a direct read, or as a file. For an offline Delvecat, the Splunkbase Version Catalog app on an online Splunk server exports the version catalogue to a file, the app on the offline Splunk server imports it, and the offline Delvecat reads it there.</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4b5563"/></marker></defs>
 <style>
 .title{font-size:22px;font-weight:700;fill:#1f2937}
@@ -14,7 +14,7 @@
 .l{font-size:12px;fill:#4b5563}
 .c{font-size:12px;fill:#1f2937;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 </style>
-<rect x="0.5" y="0.5" width="1279" height="883" rx="12" fill="#ffffff" stroke="#e5e7eb"/>
+<rect x="0.5" y="0.5" width="1279" height="1075" rx="12" fill="#ffffff" stroke="#e5e7eb"/>
 <text x="30" y="40" class="title">How Licoryx Delvecat collects its catalog</text>
 <text x="30" y="62" class="b">Read-only to Splunk: a build only reads. The only place it writes is the app's own KV store.</text>
 <circle cx="42" cy="99" r="12" fill="#1f2937"/><text x="42" y="104" class="n" text-anchor="middle">1</text>
@@ -38,7 +38,7 @@
 <text x="44" y="382" class="t">Splunkbase Version Catalog app</text>
 <text x="44" y="404" class="b">Its KV store collection splunkbase_catalog:</text>
 <text x="44" y="422" class="b">latest Splunkbase release of each installed</text>
-<text x="44" y="440" class="b">app, compatibility, archived apps.</text>
+<text x="44" y="440" class="b">app. Offline, filled from a file: see 3.</text>
 <rect x="30" y="456" width="300" height="68" rx="8" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.5"/>
 <text x="44" y="480" class="t">annotations/ (YAML in git)</text>
 <text x="44" y="502" class="b">Owners, descriptions, tags,</text>
@@ -133,5 +133,44 @@
 <text x="364" y="803" class="s">then Import the file on the main stack.</text>
 <line x1="310" y1="783" x2="346" y2="783" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
 <line x1="930" y1="783" x2="966" y2="783" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
-<text x="30" y="850" class="b">Outside Splunk, delvecat-ingest merge joins bundles the same way. Tokens come from the environment or the Splunk session, are used once, and are never stored.</text>
+<line x1="30" y1="842" x2="1250" y2="842" stroke="#e5e7eb" stroke-width="1"/>
+<circle cx="42" cy="871" r="12" fill="#1f2937"/><text x="42" y="876" class="n" text-anchor="middle">3</text>
+<text x="64" y="876" class="h">Splunkbase versions for an offline Delvecat: exported online, imported offline</text>
+<text x="30" y="906" class="k">ONLINE</text>
+<text x="795" y="906" class="k">OFFLINE (NO INTERNET ACCESS)</text>
+<rect x="30" y="916" width="200" height="104" rx="8" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.5"/>
+<text x="44" y="940" class="t">Splunkbase</text>
+<text x="44" y="962" class="b">The public app store,</text>
+<text x="44" y="980" class="b">on the internet.</text>
+<rect x="285" y="916" width="200" height="104" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+<text x="299" y="940" class="t">Online Splunk server</text>
+<text x="299" y="962" class="b">Splunkbase Version Catalog</text>
+<text x="299" y="980" class="b">app: gets the latest</text>
+<text x="299" y="998" class="b">releases and exports</text>
+<text x="299" y="1016" class="b">the version catalogue.</text>
+<rect x="540" y="916" width="200" height="104" rx="8" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.5"/>
+<text x="554" y="940" class="t">Catalogue file</text>
+<text x="554" y="962" class="b">The exported version</text>
+<text x="554" y="980" class="b">catalogue, carried to</text>
+<text x="554" y="998" class="b">the offline network.</text>
+<rect x="795" y="916" width="200" height="104" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+<text x="809" y="940" class="t">Offline Splunk server</text>
+<text x="809" y="962" class="b">Splunkbase Version Catalog</text>
+<text x="809" y="980" class="b">app: imports the file</text>
+<text x="809" y="998" class="b">into its KV store</text>
+<text x="809" y="1016" class="b">collection.</text>
+<rect x="1050" y="916" width="200" height="104" rx="8" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
+<text x="1064" y="940" class="t">Offline Delvecat</text>
+<text x="1064" y="962" class="b">Its build reads that</text>
+<text x="1064" y="980" class="b">collection, read-only:</text>
+<text x="1064" y="998" class="b">newer versions, archived</text>
+<text x="1064" y="1016" class="b">apps, compatibility.</text>
+<line x1="230" y1="968" x2="281" y2="968" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="485" y1="968" x2="536" y2="968" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="511" y="960" class="l" text-anchor="middle">export</text>
+<line x1="740" y1="968" x2="791" y2="968" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="766" y="960" class="l" text-anchor="middle">import</text>
+<line x1="995" y1="968" x2="1046" y2="968" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="1021" y="960" class="l" text-anchor="middle">serves</text>
+<text x="30" y="1052" class="b">Outside Splunk, delvecat-ingest merge joins bundles the same way. Tokens come from the environment or the Splunk session, are used once, and are never stored.</text>
 </svg>
