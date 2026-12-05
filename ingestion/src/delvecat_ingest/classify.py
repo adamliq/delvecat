@@ -122,22 +122,20 @@ def propagate(
     (derived: node -> class -> {"columns", "via"}, readers: node -> classes it
     reads, stopped: node -> classes it stops).
     """
-    preds: dict[str, list[str]] = defaultdict(list)
     succs: dict[str, list[str]] = defaultdict(list)
-    for x in edges:
-        if x["type"] in FLOW_FORWARD:
+    defines: dict[str, list[str]] = defaultdict(list)
+    for x in edges:  # one pass over the relationships for both
+        kind = x["type"]
+        if kind in FLOW_FORWARD:
             a, b = x["from"], x["to"]
-        elif x["type"] in FLOW_REVERSE:
+        elif kind in FLOW_REVERSE:
             a, b = x["to"], x["from"]
         else:
+            if kind == "definesField" and x["to"] in by_id:
+                defines[x["from"]].append(_field_name(by_id[x["to"]]))
             continue
         if a != b and a in by_id and b in by_id:
-            preds[b].append(a)
             succs[a].append(b)
-    defines: dict[str, list[str]] = defaultdict(list)
-    for x in edges:
-        if x["type"] == "definesField" and x["to"] in by_id:
-            defines[x["from"]].append(_field_name(by_id[x["to"]]))
 
     # Objects with stop annotations, so the hot loop does not read annotations each time.
     stoppers = {

@@ -32,6 +32,12 @@ describe("parseJsonBytes", () => {
     expect(parseJsonBytes(enc(src), limit)).toEqual(JSON.parse(src));
   });
 
+  it("ends strings at the right quote whatever backslashes come before it", () => {
+    const names = ["ends in a backslash \\", "\\\\", "two \\\\ then a quote \\\"", "\"", "\\\"\\", ""];
+    const src = JSON.stringify(Array.from({ length: 60 }, (_, i) => ({ n: names[i % names.length], i })));
+    expect(parseJsonBytes(enc(src), 30)).toEqual(JSON.parse(src));
+  });
+
   it("reads a list whose single item is larger than the limit", () => {
     const big = { entities: [{ id: "x", blob: "y".repeat(30), tags: Array(40).fill("t") }, 1, { id: "z", more: Array(200).fill("w") }] };
     const src = JSON.stringify(big);

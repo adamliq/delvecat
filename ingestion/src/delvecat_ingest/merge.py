@@ -36,6 +36,7 @@ from pathlib import PurePath
 from typing import Any
 
 from . import SCHEMA_VERSION, __version__
+from .bulk import bulk
 from .bundle import (
     apply_versions,
     change_history,
@@ -275,6 +276,7 @@ def _recount_unresolved(
             counts["objectsWithIssues"] = with_issues.get(inst, 0)
 
 
+@bulk
 def merge_bundles(
     bundles: list[tuple[str, dict[str, Any]]],
     generated_at: datetime | None = None,

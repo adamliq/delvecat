@@ -24,6 +24,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from .bulk import bulk
 from .classify import ALL, derived_fields, propagate
 
 STORE_TYPES = frozenset(
@@ -127,6 +128,7 @@ def _apply_field_filters(
     return masked
 
 
+@bulk
 def apply_governance(bundle: dict[str, Any]) -> dict[str, Any]:
     entities = bundle["entities"]
     edges = bundle["edges"]
@@ -175,10 +177,10 @@ def apply_governance(bundle: dict[str, Any]) -> dict[str, Any]:
     for edge in edges:
         t = edge["type"]
         if t == "feeds":
-            if edge["to"].split(":")[1] == "index":
+            if edge["to"].split(":", 2)[1] == "index":
                 feeds_index[edge["from"]].append(edge["to"])
         elif t == "contains":
-            if edge["to"].split(":")[1] == "field":
+            if edge["to"].split(":", 2)[1] == "field":
                 contains_field[edge["to"]] = edge["from"]
         elif t == "readsField":
             reads_field.append((edge["from"], edge["to"]))

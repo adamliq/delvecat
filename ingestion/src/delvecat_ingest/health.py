@@ -2127,10 +2127,11 @@ def duplicate_scheduled(entities: list[dict[str, Any]]) -> dict[str, list[dict[s
     and time range on one stack: search id -> the others."""
     groups: dict[tuple[Any, ...], list[dict[str, Any]]] = defaultdict(list)
     for e in entities:
+        if e["type"] != "savedSearch" and e["type"] != "correlationSearch":
+            continue
         p = e.get("properties") or {}
         if (
-            e["type"] not in ("savedSearch", "correlationSearch")
-            or e.get("disabled")
+            e.get("disabled")
             or not p.get("isScheduled")
             or not (spl := _normal_spl(p.get("search") or ""))
         ):
@@ -2238,16 +2239,62 @@ def evaluate_health(
             ) or {}:
                 in_index[(e.get("instance"), ix)].append(e["id"])
     reads: dict[str, set[str]] = defaultdict(set)
+    # Indexes with no events; what each search reads of them; who feeds and reads them.
+    index_reads: dict[str, list[str]] = defaultdict(list)
+    feeders: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    readers: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    uses: dict[str, list[str]] = defaultdict(list)  # to -> from, for lookups
+    # What each data model reads, for how far its acceleration summary is behind its data.
+    model_reads: dict[str, list[str]] = defaultdict(list)
+    accelerates: dict[str, str] = {}
+    # Lookups linked to each other (a definition and its file); disabled saved searches
+    # others load; searches dashboards show.
+    linked: dict[str, set[str]] = defaultdict(set)
+    loads_disabled: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    consumed: set[str] = set()
+    loaders = ("dashboard", "panel", "savedSearch", "correlationSearch", "scheduledView")
+    # One pass over the relationships (millions in a large catalog) for all of these.
+    find = by_id.get
     for x in edges or []:
-        if x["type"] != "reads":
+        kind = x["type"]
+        if kind == "accelerates":
+            accelerates[x["from"]] = x["to"]
             continue
-        t = by_id.get(x["to"])
-        if not t:
+        if kind != "reads" and kind != "uses" and kind != "feeds":
             continue
-        if t["type"] == "sourcetype":
-            reads[x["from"]].add(t["id"])
-        elif t["type"] == "index":
-            reads[x["from"]].update(in_index.get((t.get("instance"), t["name"]), []))
+        src, dst = find(x["from"]), find(x["to"])
+        if not dst:
+            continue
+        dtype = dst["type"]
+        if kind == "reads":
+            if dtype == "sourcetype":
+                reads[x["from"]].add(dst["id"])
+            elif dtype == "index":
+                reads[x["from"]].update(in_index.get((dst.get("instance"), dst["name"]), ()))
+            if src and src["type"] == "dataModel":
+                model_reads[x["from"]].append(x["to"])
+        if not src:
+            continue
+        stype = src["type"]
+        if kind == "uses" and stype == dtype == "lookup":
+            linked[src["id"]].add(dst["id"])
+            linked[dst["id"]].add(src["id"])
+        if src.get("disabled"):
+            continue
+        if kind == "uses" and dtype == "lookup":
+            uses[dst["id"]].append(src["id"])
+        if dtype == "index":
+            if kind == "reads":
+                index_reads[src["id"]].append(dst["id"])
+                if (src.get("properties") or {}).get("isScheduled"):
+                    readers[dst["id"]].append(src)
+            elif kind == "feeds" and stype == "input":
+                feeders[dst["id"]].append(src)
+        elif dtype == "savedSearch" and kind != "feeds":
+            if stype in ("dashboard", "panel", "scheduledView"):
+                consumed.add(dst["id"])
+            if dst.get("disabled") and stype in loaders:
+                loads_disabled[src["id"]].append(dst)
 
     def delays_of(e: dict[str, Any]) -> list[tuple[str, float]]:
         out = []
@@ -2258,7 +2305,6 @@ def evaluate_health(
                 out.append((st["name"], float(d)))
         return out
 
-    # Indexes with no events; what each search reads of them; who feeds and reads them.
     empty = {
         e["id"]
         for e in entities
@@ -2266,24 +2312,6 @@ def evaluate_health(
         and not e.get("disabled")
         and ((e.get("properties") or {}).get("observed") or {}).get("totalEventCount") == 0
     }
-    index_reads: dict[str, list[str]] = defaultdict(list)
-    feeders: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    readers: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    uses: dict[str, list[str]] = defaultdict(list)  # to -> from, for lookups
-    for x in edges or []:
-        src, dst = by_id.get(x["from"]), by_id.get(x["to"])
-        if not src or not dst or src.get("disabled"):
-            continue
-        if x["type"] == "uses" and dst["type"] == "lookup":
-            uses[dst["id"]].append(src["id"])
-        if dst["type"] != "index":
-            continue
-        if x["type"] == "reads":
-            index_reads[src["id"]].append(dst["id"])
-            if (src.get("properties") or {}).get("isScheduled"):
-                readers[dst["id"]].append(src)
-        elif x["type"] == "feeds" and src["type"] == "input":
-            feeders[dst["id"]].append(src)
     # Data models: accelerated (its setting, or a summary Splunk keeps for it) or not.
     summarised = {
         (e.get("instance"), (e.get("properties") or {}).get("dataModel"))
@@ -2330,15 +2358,6 @@ def evaluate_health(
                     if st:
                         out.add(str(st))
         return sorted(out)
-
-    # What each data model reads, for how far its acceleration summary is behind its data.
-    model_reads: dict[str, list[str]] = defaultdict(list)
-    accelerates: dict[str, str] = {}
-    for x in edges or []:
-        if x["type"] == "reads" and x["from"] in by_id and by_id[x["from"]]["type"] == "dataModel":
-            model_reads[x["from"]].append(x["to"])
-        elif x["type"] == "accelerates":
-            accelerates[x["from"]] = x["to"]
 
     def newest_source(summary_id: str) -> datetime | None:
         times = []
@@ -2420,30 +2439,8 @@ def evaluate_health(
     sourcetypes_in: dict[tuple[Any, str], list[str]] = defaultdict(list)
     for (inst, ix), sts in in_index.items():
         sourcetypes_in[(inst, ix)].extend(sts)
-    # Scheduled searches: duplicates; lookups linked to each other (a definition and its
-    # file); disabled saved searches others load.
+    # Scheduled searches with the same search, schedule and time range.
     duplicates = duplicate_scheduled(entities)
-    linked: dict[str, set[str]] = defaultdict(set)
-    for x in edges or []:
-        f, t = by_id.get(x["from"]), by_id.get(x["to"])
-        if f and t and x["type"] == "uses" and f["type"] == t["type"] == "lookup":
-            linked[f["id"]].add(t["id"])
-            linked[t["id"]].add(f["id"])
-    loads_disabled: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    consumed: set[str] = set()  # searches dashboards show
-    for x in edges or []:
-        f, t = by_id.get(x["from"]), by_id.get(x["to"])
-        if not f or not t or x["type"] not in ("reads", "uses") or f.get("disabled"):
-            continue
-        if t["type"] == "savedSearch" and f["type"] in ("dashboard", "panel", "scheduledView"):
-            consumed.add(t["id"])
-        if (
-            t["type"] == "savedSearch"
-            and t.get("disabled")
-            and f["type"]
-            in ("dashboard", "panel", "savedSearch", "correlationSearch", "scheduledView")
-        ):
-            loads_disabled[f["id"]].append(t)
 
     def unread_targets(search: dict[str, Any]) -> list[dict[str, Any]]:
         """Indexes and lookups this scheduled search writes that nothing reads: no reads or

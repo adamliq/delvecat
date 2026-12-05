@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from .bulk import bulk
 from .bundle import compact_bundle, expand_bundle, load_bundle, write_json
 from .compat import UTC
 from .transport import EndpointForbidden, EndpointNotFound
@@ -376,6 +377,7 @@ def publish(
         claim.release()
 
 
+@bulk
 def publish_bundle(
     bundle: dict[str, Any],
     transport: Any,

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Entity, EntityType, Product } from "../generated/catalog";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
@@ -8,7 +8,7 @@ import { entityPath } from "../lib/routes";
 import { StatusLabel } from "../components/StatusLabel";
 import { useCatalog } from "../lib/CatalogContext";
 import { plural, PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, splTitleClass, typeGroup, typeLabel } from "../lib/labels";
-import { isBuiltinSetting, SETTING_TYPES, type Facet, type Filters, type Sort, useSearchReady } from "../lib/search";
+import { isBuiltinSetting, SETTING_TYPES, type Facet, type Filters, type SearchResult, type Sort, useSearchReady } from "../lib/search";
 import { exportFileName, resultRows } from "../lib/exportResults";
 import { downloadText, toCsv } from "../lib/health";
 import { riskMap } from "../lib/risk";
@@ -197,11 +197,24 @@ export function SearchPage() {
   const showSettings = params.has("settings") || Boolean(filters.origin?.length) || (filters.type ?? []).some((t) => SETTING_TYPES.has(t));
   const indexReady = useSearchReady(search); // search again once full-text search is ready
   // One pass: the results, their counts, and how many built-in settings were left out.
+  const hide = showSettings ? undefined : isBuiltinSetting;
+  // Everything, before it has been counted in the background (Search opened right after
+  // loading a large catalog): count it in short slices, the page responding, then list it.
+  const counting = search.isEverything(q, filters, sort) && !search.browseReady(hide);
+  const [, setCounted] = useState(0);
+  useEffect(() => {
+    if (!counting) return;
+    let live = true;
+    void search.browseInBackground(hide, true).then(() => live && setCounted((n) => n + 1));
+    return () => { live = false; };
+  }, [search, hide, counting]);
   const { results, facets, matches, partial, hidden: hiddenSettings } = useMemo(
-    () => search.query(q, filters, sort, showSettings ? undefined : isBuiltinSetting),
+    (): SearchResult => (counting
+      ? { results: [], facets: Object.fromEntries(search.facetNames.map((f) => [f, new Map()])) as SearchResult["facets"], matches: new Map(), hidden: 0 }
+      : search.query(q, filters, sort, hide)),
     // indexReady: search again once the full-text index has been built.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [search, q, filters, sort, showSettings, indexReady],
+    [search, q, filters, sort, hide, indexReady, counting],
   );
   const view = params.get("view") === "table" ? "table" : "list";
   const activeCount = Object.values(filters).reduce((n, v) => n + (v?.length ?? 0), 0);
@@ -305,7 +318,9 @@ export function SearchPage() {
             </label>
           </div>
         </div>
-        {view === "table" ? (
+        {counting ? (
+          <p className="muted" role="status">Counting {catalog.entities.length.toLocaleString()} objects for the filters…</p>
+        ) : view === "table" ? (
           <ResultTable results={results} instances={names.instances} />
         ) : results.length === 0 ? (
           <p className="muted" role="status">

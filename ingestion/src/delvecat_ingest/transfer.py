@@ -20,6 +20,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from .bulk import bulk
 from .bundle import (
     apply_versions,
     change_history,
@@ -218,6 +219,7 @@ def without_instances(bundle: dict[str, Any], ids: set[str]) -> dict[str, Any]:
     return fold(out)
 
 
+@bulk
 def combine(
     current: dict[str, Any] | None,
     imported: dict[str, Any],

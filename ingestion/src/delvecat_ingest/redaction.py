@@ -41,6 +41,8 @@ from typing import Any
 
 import yaml
 
+from .bulk import bulk
+
 HOST_TYPES = ("host", "forwarder", "deploymentClient", "streamForwarder")
 HOST_PROPS = ("hostname", "dns", "host", "serverName")
 URL_PROPS = ("url", "webUrl", "linkUri")
@@ -307,6 +309,7 @@ def match_previous(
     return {**previous, "entities": matched, "edges": edges}, kept
 
 
+@bulk
 def redact_bundle(
     bundle: dict[str, Any],
     profile: Profile,

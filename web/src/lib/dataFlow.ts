@@ -159,15 +159,24 @@ function buildDataFlow(catalog: Catalog): DataFlowModel {
 
   const indexes: FlowIndex[] = [];
   for (const index of catalog.ofType("index")) {
-    const feeders = into(index.id, "feeds");
-    const writers = into(index.id, "writes");
     const series = dailySeries(index);
     const perDay = perDayOf(series, observed(index).totalEventCount as number | undefined);
     const collectors = new Map<CollectKind, Entity[]>();
     const routedBy: Entity[] = [];
     let hosts = 0;
     const sts: Entity[] = [];
-    for (const f of [...feeders, ...writers]) {
+    // What feeds it, then what writes it, read off its links directly: a busy index has tens
+    // of thousands of hosts, only counted.
+    const writes: string[] = [];
+    const sources: string[] = [];
+    for (const x of catalog.edgesTo(index.id)) {
+      if (x.type === "feeds") sources.push(x.from);
+      else if (x.type === "writes") writes.push(x.from);
+    }
+    for (const id of writes) sources.push(id);
+    for (const id of sources) {
+      const f = catalog.byId.get(id);
+      if (!f) continue;
       if (f.type === "host") hosts++;
       else if (f.type === "sourcetype") sts.push(f);
       else if (f.type === "transform") routedBy.push(f);

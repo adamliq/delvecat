@@ -30,6 +30,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Any
 
+from .bulk import bulk
 from .bundle import assemble
 from .compat import UTC
 from .governance import apply_governance
@@ -454,6 +455,7 @@ def _topology(ents, edges, rnd, n, at: str) -> list[dict[str, Any]]:
     ]
 
 
+@bulk
 def build(
     scale: float = 1.0, seed: int = 7, log=print, host_indexes: int = 1, topology: bool = False
 ) -> dict[str, Any]:

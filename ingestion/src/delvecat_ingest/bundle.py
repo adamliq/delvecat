@@ -11,6 +11,7 @@ from typing import Any
 
 from . import SCHEMA_VERSION, __version__
 from .attribute import attribute_products
+from .bulk import bulk
 from .compat import UTC
 from .connectors.splunk.access import drop_disallowed
 from .federated import link_federated
@@ -344,6 +345,7 @@ def relationship_changes(
 # --- assembly -------------------------------------------------------------------------
 
 
+@bulk
 def assemble(
     instances: list[dict[str, Any]],
     result: ExtractResult,
@@ -552,6 +554,7 @@ def _entity_job(args: tuple[dict[str, Any], dict[str, Any], int]) -> list[str]:
     return _schema_errors(shell, schema, offset)
 
 
+@bulk
 def validate(bundle: dict[str, Any], schema_path: Path | None = None) -> list[str]:
     """Return a list of human-readable problems (empty when valid).
 
@@ -750,6 +753,7 @@ def _dump(data: Any, pretty: bool) -> bytes:
     return (text + "\n").encode()
 
 
+@bulk
 def write_bundle(
     bundle: dict[str, Any], out: Path, *, shard: bool = False, pretty: bool = False
 ) -> list[Path]:
@@ -798,6 +802,7 @@ def write_bundle(
     return [out / "catalog.json", *written]
 
 
+@bulk
 def load_bundle(path: Path) -> dict[str, Any]:
     """Read a bundle file, a manifest file, or a directory containing ``catalog.json``.
     Shards are inlined so callers always see the full bundle."""

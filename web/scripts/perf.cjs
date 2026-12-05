@@ -72,6 +72,16 @@ const ids = {
     ["health", () => nav("/health", "h1")],
     ["governance", () => nav("/governance", "h1")],
     ["insights", () => nav("/insights", ".kpi")],
+    ["data size", () => nav("/datasize", "h1")],
+    ["data flow", () => nav("/dataflow", "h1")],
+    ["object graph", () => nav("/graph", "h1")],
+    ["deployment", () => nav("/deployment", "h1")],
+    ["stacks", () => nav("/stacks", "h1")],
+    ["changes", () => nav("/changes", "h1")],
+    ["compare", () => nav("/compare", "h1")],
+    ["properties", () => nav("/properties", "h1")],
+    ["checks", () => nav("/checks", "h1")],
+    ["help", () => nav("/help", "h1")],
     // Typing in the header search until suggestions show (includes 5 keys x 60 ms of typing),
     // once the word index is built (here, well after loading).
     ["header search typing", async () => {

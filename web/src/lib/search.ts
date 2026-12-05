@@ -423,10 +423,26 @@ export class EntitySearch {
     return query.trim() ? this.matching(query).list.slice(0, limit) : [];
   }
 
+  /** Whether query() would list everything (no text, no filter, by name): what
+   * browseInBackground counts ahead. */
+  isEverything(query: string, filters: Filters = {}, sort: Sort = "relevance"): boolean {
+    return !query.trim() && !this.facetNames.some((f) => filters[f]?.length) && (sort === "relevance" || sort === "name");
+  }
+
+  /** Whether browsing everything has been counted (query() answers it at once). */
+  browseReady(hide?: (e: Entity) => boolean): boolean {
+    return this.browse.has(hide);
+  }
+
+  private readonly hurried = new Set<((e: Entity) => boolean) | undefined>();
+
   /** Count browsing everything ahead of time, a slice at a time while the browser is idle,
-   * so opening Search with no query is quick on large catalogs. */
-  browseInBackground(hide?: (e: Entity) => boolean): Promise<void> {
+   * so opening Search with no query is quick on large catalogs. ``hurry``: someone is
+   * waiting for it (Search opened first): count in slices of about 40 ms one after the
+   * other instead of only when idle, so the page still responds. */
+  browseInBackground(hide?: (e: Entity) => boolean, hurry = false): Promise<void> {
     if (this.browse.has(hide)) return Promise.resolve();
+    if (hurry) this.hurried.add(hide);
     let running = this.browsing.get(hide);
     if (running) return running;
     const counts = new Map<Facet, Map<string, number>>(this.facetNames.map((f) => [f, new Map()]));
@@ -437,6 +453,8 @@ export class EntitySearch {
     running = new Promise<void>((resolve) => {
       const step = (deadline?: { timeRemaining(): number }) => {
         if (this.browse.has(hide)) return resolve(); // counted meanwhile by a query
+        const hurry = this.hurried.has(hide);
+        const until = performance.now() + 40;
         do {
           const end = Math.min(this.entities.length, i + INDEX_BATCH * 4);
           for (; i < end; i++) {
@@ -445,10 +463,14 @@ export class EntitySearch {
             results.push(e);
             for (const f of this.facetNames) this.addCount(counts, f, e);
           }
-        } while (deadline && deadline.timeRemaining() > 8 && i < this.entities.length);
-        if (i < this.entities.length) { if (idle) idle(step, { timeout: 2000 }); else setTimeout(step, 10); return; }
+        } while (i < this.entities.length && (hurry ? performance.now() < until : deadline && deadline.timeRemaining() > 8));
+        if (i < this.entities.length) {
+          if (hurry || !idle) setTimeout(step, hurry ? 0 : 10); else idle(step, { timeout: 2000 });
+          return;
+        }
         results.sort(byDisplayName);
         this.browse.set(hide, { results, facets: sortedFacets(this.facetNames, counts), hidden });
+        this.hurried.delete(hide);
         resolve();
       };
       if (idle) idle(step, { timeout: 2000 }); else setTimeout(step, 10);
@@ -467,7 +489,7 @@ export class EntitySearch {
   /** ``hide`` leaves objects out entirely (counts included), e.g. built-in settings; how
    * many matched but were left out is ``hidden``. */
   query(query: string, filters: Filters = {}, sort: Sort = "relevance", hide?: (e: Entity) => boolean): SearchResult {
-    const everything = !query.trim() && !this.facetNames.some((f) => filters[f]?.length) && (sort === "relevance" || sort === "name");
+    const everything = this.isEverything(query, filters, sort);
     const ahead = everything ? this.browse.get(hide) : undefined;
     if (ahead) return { results: ahead.results.slice(), facets: ahead.facets, matches: new Map(), hidden: ahead.hidden };
     const matched = this.matching(query);

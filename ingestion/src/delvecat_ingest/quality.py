@@ -23,6 +23,8 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from .bulk import bulk
+
 DEFAULT_NOT_NULL = 0.95
 HEALTH_TESTS = {"fresh": "freshness", "volume": "volume"}
 DESCRIPTIONS = {
@@ -87,6 +89,7 @@ def _field_tests(spec: dict[str, Any], fields: list[dict[str, Any]]) -> tuple[st
     )
 
 
+@bulk
 def apply_quality(bundle: dict[str, Any]) -> dict[str, int]:
     """(Re)compute ``quality`` on every entity that has checks; return counts."""
     entities = bundle["entities"]

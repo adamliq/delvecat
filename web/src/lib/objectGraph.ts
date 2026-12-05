@@ -69,7 +69,27 @@ function neighbours(catalog: Catalog, id: string): Neighbour[] {
 
 /** How connected an object is: the objects it links to, either way (as its neighbours list
  * them: two links to one object count once). */
-const degree = (catalog: Catalog, e: Entity) => (isServer(e) ? deploymentLinks(catalog, e.id).length : neighbours(catalog, e.id).length);
+const degree = (catalog: Catalog, e: Entity) =>
+  isServer(e) ? deploymentLinks(catalog, e.id).length : DEPLOYMENT.has(e.type) ? neighbours(catalog, e.id).length : linkedCount(catalog, e.id);
+
+/** neighbours(catalog, id).length for an object that is not part of a deployment, counted
+ * without making a link for each (an index can have tens of thousands, and the first
+ * object shown is the most connected of every index). */
+function linkedCount(catalog: Catalog, id: string): number {
+  const from = catalog.edgesFrom(id), to = catalog.edgesTo(id);
+  let same = false;
+  for (const x of from) if (x.type === "sameMachine") { same = true; break; }
+  if (!same) for (const x of to) if (x.type === "sameMachine") { same = true; break; }
+  const joined = new Set<string>();
+  if (same) {
+    for (const x of from) if (x.type !== "sameMachine") joined.add(x.to);
+    for (const x of to) if (x.type !== "sameMachine") joined.add(x.from);
+  }
+  const out = new Set<string>(), into = new Set<string>();
+  for (const x of from) if (x.to !== id && (x.type !== "sameMachine" || !joined.has(x.to)) && catalog.byId.has(x.to)) out.add(x.to);
+  for (const x of to) if (x.from !== id && (x.type !== "sameMachine" || !joined.has(x.from)) && catalog.byId.has(x.from)) into.add(x.from);
+  return out.size + into.size;
+}
 
 
 /** A name the build could not tell apart: several machines of the stack have it. */
