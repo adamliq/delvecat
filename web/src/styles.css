@@ -870,6 +870,9 @@ a.spl-link:hover { text-decoration-style: solid; }
 .help-body { display: grid; gap: 8px; max-width: 860px; }
 .help-section { scroll-margin-top: 72px; }
 .help-section h2 { margin-top: 8px; }
+.help-figure { margin: 12px 0 16px; }
+.help-figure img { display: block; width: 100%; height: auto; border-radius: 8px; }
+.help-figure figcaption { margin-top: 6px; font-size: 13px; color: var(--muted); }
 .help-defs dt { font-weight: 600; margin-top: 10px; }
 .help-defs dd { margin: 2px 0 0; }
 @media (max-width: 760px) { .help-layout { grid-template-columns: 1fr; } .help-toc { position: static; } }

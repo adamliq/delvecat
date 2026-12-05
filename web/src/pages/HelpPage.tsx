@@ -3,6 +3,8 @@ import { Link, useLocation } from "react-router-dom";
 import { useCatalog } from "../lib/CatalogContext";
 import { IN_SPLUNK } from "../lib/splunkSource";
 import { scrollBehavior } from "../lib/motion";
+import collectionTopology from "../../../docs/collection-topology.svg";
+import onlineOfflineTopology from "../../../docs/online-offline-topology.svg";
 
 interface Section {
   id: string;
@@ -178,6 +180,33 @@ const SECTIONS: Section[] = [
           <li><strong>From an index</strong>: other stacks send their catalog into an index their forwarding carries here (<code>| delvecatexport | collect index=delvecat_exchange</code>, or <em>Then send</em> in their schedule); the page looks as soon as you open it (<em>Look for catalogs</em> looks again) and lists the newest complete copy of each from each host, and <em>Import</em> takes one and records that host; <em>Import all new</em> takes every stack not imported yet, or newer than its copy from the same host, one after the other. A copy from a newer Licoryx Delvecat is listed but cannot be imported until the app here is upgraded, and with no copy there the page says whether the index is empty or not there (or not searchable by you). With <em>Refresh stacks imported from index</em> (Options), every build takes newer copies of them, from that host only; the list of imported stacks says whether the schedule does, and when a newer copy is waiting. Only the newest copies' parts are counted, and an import reads that copy alone. No token is needed or stored; a host name is what the sender says, so let only the stacks meant to send forward here.</li>
           <li>With several stacks, Health and Findings filter by stack, Insights groups by stack, each object page shows its stack and how its copies on the others compare, and <L to="/stacks">Stacks</L> lists what differs between two of them.</li>
         </ul>
+      </>
+    ),
+  },
+  {
+    id: "topology",
+    title: "How the catalog is collected (diagrams)",
+    keywords: "topology diagram collection architecture master slave online offline air gap splunkbase version catalog catalogue file transfer stacks",
+    body: (
+      <>
+        <p>
+          What a build reads (read-only), where the catalog is kept and seen, how slave stacks send their catalogs to the
+          master, and how Splunkbase versions reach an offline Delvecat. Select a diagram to open it full size.
+        </p>
+        <figure className="help-figure">
+          <a href={collectionTopology} target="_blank" rel="noreferrer">
+            <img src={collectionTopology} loading="lazy" width={1280} height={1076}
+              alt="How Licoryx Delvecat collects its catalog: one stack is read, built, published and viewed; slave stacks send their catalogs to the master through an index, by a direct read or as a file; the Splunkbase version catalogue is exported online and imported offline." />
+          </a>
+          <figcaption>How Delvecat collects its catalog.</figcaption>
+        </figure>
+        <figure className="help-figure">
+          <a href={onlineOfflineTopology} target="_blank" rel="noreferrer">
+            <img src={onlineOfflineTopology} loading="lazy" width={1280} height={750}
+              alt="Online and offline Delvecat, each a master stack with slave stacks and the Splunkbase Version Catalog app; the version catalogue file is exported online, carried by hand across the air gap and imported offline." />
+          </a>
+          <figcaption>Online and offline Delvecat, each with several stacks, linked by a file carried by hand.</figcaption>
+        </figure>
       </>
     ),
   },
