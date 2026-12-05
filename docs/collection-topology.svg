@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" width="1280" height="800" role="img" aria-labelledby="ct-title ct-desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 884" width="1280" height="884" role="img" aria-labelledby="ct-title ct-desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
 <title id="ct-title">How Licoryx Delvecat collects its catalog</title>
-<desc id="ct-desc">A build reads a Splunk search head and the products on it, read-only, inside Splunk or outside it, and writes the catalog to the app's KV store or to a JSON bundle; the web app shows it in Splunk Web or as a static site. Other stacks send their catalogs to a main stack through an index, by a direct read, or as a file.</desc>
+<desc id="ct-desc">A build reads a Splunk search head and the products on it and the Splunkbase Version Catalog app's catalogue, read-only, inside Splunk or outside it, and writes the catalog to the app's KV store or to a JSON bundle; the web app shows it in Splunk Web or as a static site. Other stacks send their catalogs to a main stack through an index, by a direct read, or as a file.</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4b5563"/></marker></defs>
 <style>
 .title{font-size:22px;font-weight:700;fill:#1f2937}
@@ -14,7 +14,7 @@
 .l{font-size:12px;fill:#4b5563}
 .c{font-size:12px;fill:#1f2937;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 </style>
-<rect x="0.5" y="0.5" width="1279" height="799" rx="12" fill="#ffffff" stroke="#e5e7eb"/>
+<rect x="0.5" y="0.5" width="1279" height="883" rx="12" fill="#ffffff" stroke="#e5e7eb"/>
 <text x="30" y="40" class="title">How Licoryx Delvecat collects its catalog</text>
 <text x="30" y="62" class="b">Read-only to Splunk: a build only reads. The only place it writes is the app's own KV store.</text>
 <circle cx="42" cy="99" r="12" fill="#1f2937"/><text x="42" y="104" class="n" text-anchor="middle">1</text>
@@ -33,11 +33,16 @@
 <text x="44" y="284" class="t">Products on or beside it</text>
 <text x="44" y="306" class="b">Enterprise Security, DB Connect, Stream,</text>
 <text x="44" y="324" class="b">Deployment Server, SOAR, UEBA,</text>
-<text x="44" y="342" class="b">Splunk Cloud ACS, Splunkbase catalogue.</text>
-<rect x="30" y="358" width="300" height="68" rx="8" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.5"/>
-<text x="44" y="382" class="t">annotations/ (YAML in git)</text>
-<text x="44" y="404" class="b">Owners, descriptions, tags,</text>
-<text x="44" y="422" class="b">classifications, domains, glossary.</text>
+<text x="44" y="342" class="b">Splunk Cloud ACS.</text>
+<rect x="30" y="358" width="300" height="86" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+<text x="44" y="382" class="t">Splunkbase Version Catalog app</text>
+<text x="44" y="404" class="b">Its KV store collection splunkbase_catalog:</text>
+<text x="44" y="422" class="b">latest Splunkbase release of each installed</text>
+<text x="44" y="440" class="b">app, compatibility, archived apps.</text>
+<rect x="30" y="456" width="300" height="68" rx="8" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.5"/>
+<text x="44" y="480" class="t">annotations/ (YAML in git)</text>
+<text x="44" y="502" class="b">Owners, descriptions, tags,</text>
+<text x="44" y="520" class="b">classifications, domains, glossary.</text>
 <rect x="390" y="144" width="300" height="86" rx="8" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
 <text x="404" y="168" class="t">Build inside Splunk</text>
 <text x="404" y="190" class="b">The app's Build page, the scheduled</text>
@@ -75,7 +80,8 @@
 <line x1="330" y1="187" x2="386" y2="187" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
 <text x="360" y="174" class="l" text-anchor="middle">read-only</text>
 <line x1="330" y1="290" x2="386" y2="285" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
-<line x1="330" y1="392" x2="386" y2="300" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)" stroke-dasharray="5 4"/>
+<line x1="330" y1="396" x2="386" y2="300" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="330" y1="490" x2="386" y2="315" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)" stroke-dasharray="5 4"/>
 <line x1="690" y1="187" x2="746" y2="187" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
 <line x1="690" y1="285" x2="746" y2="285" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
 <line x1="875" y1="242" x2="875" y2="234" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
@@ -84,48 +90,48 @@
 <line x1="1000" y1="285" x2="1046" y2="285" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
 <text x="750" y="350" class="l">↑ delvecat-ingest publish puts a bundle</text>
 <text x="750" y="366" class="l">built outside into the KV store.</text>
-<line x1="30" y1="452" x2="1250" y2="452" stroke="#e5e7eb" stroke-width="1"/>
-<circle cx="42" cy="481" r="12" fill="#1f2937"/><text x="42" y="486" class="n" text-anchor="middle">2</text>
-<text x="64" y="486" class="h">Several stacks in one catalog: each stack builds its own, the main stack imports them</text>
-<rect x="30" y="506" width="280" height="224" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
-<text x="44" y="530" class="t">Other stacks with the app</text>
-<text x="44" y="552" class="b">Other search heads, such as the</text>
-<text x="44" y="570" class="b">Enterprise Security search head.</text>
-<text x="44" y="588" class="b"></text>
-<text x="44" y="606" class="b">Heavy forwarders with no web</text>
-<text x="44" y="624" class="b">interface, built from the</text>
-<text x="44" y="642" class="b">command line.</text>
-<text x="44" y="660" class="b"></text>
-<text x="44" y="678" class="b">Each builds and keeps its own</text>
-<text x="44" y="696" class="b">catalog, as in 1.</text>
-<rect x="970" y="506" width="280" height="224" rx="8" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.5"/>
-<text x="984" y="530" class="t">Main stack</text>
-<text x="984" y="552" class="b">Build page, Import.</text>
-<text x="984" y="570" class="b"></text>
-<text x="984" y="588" class="b">Combine keeps this stack's</text>
-<text x="984" y="606" class="b">catalog and adds the other</text>
-<text x="984" y="624" class="b">stack's; importing it again</text>
-<text x="984" y="642" class="b">replaces the earlier copy.</text>
-<text x="984" y="660" class="b"></text>
-<text x="984" y="678" class="b">Later builds here keep the</text>
-<text x="984" y="696" class="b">imported stacks.</text>
-<rect x="350" y="510" width="580" height="66" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.2"/>
-<text x="364" y="529" class="t2">Through an index: no token anywhere, can run on a schedule</text>
-<text x="364" y="547" class="c">| delvecatexport | collect index=delvecat_exchange</text>
-<text x="364" y="563" class="s">→ the stack's normal forwarding → main stack's indexers → Import, From an index</text>
-<line x1="310" y1="543" x2="346" y2="543" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
-<line x1="930" y1="543" x2="966" y2="543" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
-<rect x="350" y="588" width="580" height="66" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.2"/>
-<text x="364" y="607" class="t2">Read directly from the other stack</text>
-<text x="364" y="625" class="s">The main stack reads the other stack's management port,</text>
-<text x="364" y="641" class="s">read-only, with a token that is used once and not stored.</text>
-<line x1="310" y1="621" x2="346" y2="621" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
-<line x1="930" y1="621" x2="966" y2="621" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
-<rect x="350" y="666" width="580" height="66" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.2"/>
-<text x="364" y="685" class="t2">As a file</text>
-<text x="364" y="703" class="s">Download this catalog (.json.gz) on the other stack,</text>
-<text x="364" y="719" class="s">then Import the file on the main stack.</text>
-<line x1="310" y1="699" x2="346" y2="699" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
-<line x1="930" y1="699" x2="966" y2="699" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
-<text x="30" y="766" class="b">Outside Splunk, delvecat-ingest merge joins bundles the same way. Tokens come from the environment or the Splunk session, are used once, and are never stored.</text>
+<line x1="30" y1="536" x2="1250" y2="536" stroke="#e5e7eb" stroke-width="1"/>
+<circle cx="42" cy="565" r="12" fill="#1f2937"/><text x="42" y="570" class="n" text-anchor="middle">2</text>
+<text x="64" y="570" class="h">Several stacks in one catalog: each stack builds its own, the main stack imports them</text>
+<rect x="30" y="590" width="280" height="224" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+<text x="44" y="614" class="t">Other stacks with the app</text>
+<text x="44" y="636" class="b">Other search heads, such as the</text>
+<text x="44" y="654" class="b">Enterprise Security search head.</text>
+<text x="44" y="672" class="b"></text>
+<text x="44" y="690" class="b">Heavy forwarders with no web</text>
+<text x="44" y="708" class="b">interface, built from the</text>
+<text x="44" y="726" class="b">command line.</text>
+<text x="44" y="744" class="b"></text>
+<text x="44" y="762" class="b">Each builds and keeps its own</text>
+<text x="44" y="780" class="b">catalog, as in 1.</text>
+<rect x="970" y="590" width="280" height="224" rx="8" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.5"/>
+<text x="984" y="614" class="t">Main stack</text>
+<text x="984" y="636" class="b">Build page, Import.</text>
+<text x="984" y="654" class="b"></text>
+<text x="984" y="672" class="b">Combine keeps this stack's</text>
+<text x="984" y="690" class="b">catalog and adds the other</text>
+<text x="984" y="708" class="b">stack's; importing it again</text>
+<text x="984" y="726" class="b">replaces the earlier copy.</text>
+<text x="984" y="744" class="b"></text>
+<text x="984" y="762" class="b">Later builds here keep the</text>
+<text x="984" y="780" class="b">imported stacks.</text>
+<rect x="350" y="594" width="580" height="66" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.2"/>
+<text x="364" y="613" class="t2">Through an index: no token anywhere, can run on a schedule</text>
+<text x="364" y="631" class="c">| delvecatexport | collect index=delvecat_exchange</text>
+<text x="364" y="647" class="s">→ the stack's normal forwarding → main stack's indexers → Import, From an index</text>
+<line x1="310" y1="627" x2="346" y2="627" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="930" y1="627" x2="966" y2="627" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="350" y="672" width="580" height="66" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.2"/>
+<text x="364" y="691" class="t2">Read directly from the other stack</text>
+<text x="364" y="709" class="s">The main stack reads the other stack's management port,</text>
+<text x="364" y="725" class="s">read-only, with a token that is used once and not stored.</text>
+<line x1="310" y1="705" x2="346" y2="705" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="930" y1="705" x2="966" y2="705" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="350" y="750" width="580" height="66" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.2"/>
+<text x="364" y="769" class="t2">As a file</text>
+<text x="364" y="787" class="s">Download this catalog (.json.gz) on the other stack,</text>
+<text x="364" y="803" class="s">then Import the file on the main stack.</text>
+<line x1="310" y1="783" x2="346" y2="783" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="930" y1="783" x2="966" y2="783" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="30" y="850" class="b">Outside Splunk, delvecat-ingest merge joins bundles the same way. Tokens come from the environment or the Splunk session, are used once, and are never stored.</text>
 </svg>
