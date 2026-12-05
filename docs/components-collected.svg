@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 726" width="1280" height="726" role="img" aria-labelledby="cc-title cc-desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<title id="cc-title">What a Delvecat build collects</title>
+<desc id="cc-desc">The 78 parts a build reads, in five groups: Platform (7): Server information, Apps, Users, Roles, Capabilities, LDAP, SAML group mappings, Authentication tokens ¹; Data (14): Indexes, Sourcetype definitions, Data inventory, Hosts, Hosts to sourcetypes, Sources, Inputs, Batch, Windows, other inputs, Modular inputs (add-ons), Microsoft add-on accounts ¹, Forwarders, Forwarding outputs, Federated search, Fields, by sampling events ²; Knowledge objects (32): Saved searches and alerts, Dashboards, Scheduled views, Macros, Custom search commands, Event types, Tags, Field extractions, Field aliases, Calculated fields, Automatic lookups, Transforms, Index-time rules, Sourcetype renames, Field filters, Indexed field settings, Lookup files, Lookup definitions, KV store collections, Data models, Acceleration summaries, Alert actions, Workflow actions, Navigation menus, Time range presets, Dashboard panels, Visualizations, Multikv rules, Segmenters, SPL2 modules and datasets, Data Management catalog, Edge and Ingest Processor; Usage and health (18): Scheduled search runs, Ad-hoc searches, User activity, Dashboard views, Fired alerts, Risk events per search ³, HEC token use, REST API calls ³, Default certificates ³, Platform health, Scheduler health, License usage, Daily volume, Ingestion delay, Parsing warnings, Blocked queues, Gaps in data, Failed alert actions; Products (7): Enterprise Security, SOAR, through ES, DB Connect, Stream, Deployment Server, Exposure Analytics, Splunkbase versions. They make one catalog of objects, relationships, lineage, usage, health and access. Secret values, email addresses and who called what are never collected.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4b5563"/></marker></defs>
+<rect x="0.5" y="0.5" width="1279" height="725" rx="12" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="30" y="40" font-size="22px" font-weight="700" fill="#1f2937">What a Delvecat build collects</text>
+<text x="30" y="62" font-size="13px" fill="#1f2937">78 parts in five groups, all read-only. Each part can be switched off on the Build page; field discovery is off unless chosen.</text>
+<rect x="30" y="86" width="396" height="128" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+<text x="44" y="111" font-size="14px" font-weight="700" fill="#1f2937">Platform</text>
+<text x="412" y="111" font-size="12px" fill="#4b5563" text-anchor="end">7 parts</text>
+<text x="44" y="136" font-size="12.5px" fill="#1f2937">Server information</text>
+<text x="44" y="154" font-size="12.5px" fill="#1f2937">Apps</text>
+<text x="44" y="172" font-size="12.5px" fill="#1f2937">Users</text>
+<text x="44" y="190" font-size="12.5px" fill="#1f2937">Roles</text>
+<text x="234" y="136" font-size="12.5px" fill="#1f2937">Capabilities</text>
+<text x="234" y="154" font-size="12.5px" fill="#1f2937">LDAP, SAML group mappings</text>
+<text x="234" y="172" font-size="12.5px" fill="#1f2937">Authentication tokens ¹</text>
+<rect x="30" y="230" width="396" height="210" rx="8" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.5"/>
+<text x="44" y="255" font-size="14px" font-weight="700" fill="#1f2937">Data</text>
+<text x="412" y="255" font-size="12px" fill="#4b5563" text-anchor="end">14 parts</text>
+<text x="44" y="280" font-size="12.5px" fill="#1f2937">Indexes</text>
+<text x="44" y="298" font-size="12.5px" fill="#1f2937">Sourcetype definitions</text>
+<text x="44" y="316" font-size="12.5px" fill="#1f2937">Data inventory</text>
+<text x="44" y="334" font-size="12.5px" fill="#1f2937">Hosts</text>
+<text x="44" y="352" font-size="12.5px" fill="#1f2937">Hosts to sourcetypes</text>
+<text x="44" y="370" font-size="12.5px" fill="#1f2937">Sources</text>
+<text x="44" y="388" font-size="12.5px" fill="#1f2937">Inputs</text>
+<text x="234" y="280" font-size="12.5px" fill="#1f2937">Batch, Windows, other inputs</text>
+<text x="234" y="298" font-size="12.5px" fill="#1f2937">Modular inputs (add-ons)</text>
+<text x="234" y="316" font-size="12.5px" fill="#1f2937">Microsoft add-on accounts ¹</text>
+<text x="234" y="334" font-size="12.5px" fill="#1f2937">Forwarders</text>
+<text x="234" y="352" font-size="12.5px" fill="#1f2937">Forwarding outputs</text>
+<text x="234" y="370" font-size="12.5px" fill="#1f2937">Federated search</text>
+<text x="234" y="388" font-size="12.5px" fill="#1f2937">Fields, by sampling events ²</text>
+<rect x="442" y="86" width="396" height="354" rx="8" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
+<text x="456" y="111" font-size="14px" font-weight="700" fill="#1f2937">Knowledge objects</text>
+<text x="824" y="111" font-size="12px" fill="#4b5563" text-anchor="end">32 parts</text>
+<text x="456" y="136" font-size="12.5px" fill="#1f2937">Saved searches and alerts</text>
+<text x="456" y="154" font-size="12.5px" fill="#1f2937">Dashboards</text>
+<text x="456" y="172" font-size="12.5px" fill="#1f2937">Scheduled views</text>
+<text x="456" y="190" font-size="12.5px" fill="#1f2937">Macros</text>
+<text x="456" y="208" font-size="12.5px" fill="#1f2937">Custom search commands</text>
+<text x="456" y="226" font-size="12.5px" fill="#1f2937">Event types</text>
+<text x="456" y="244" font-size="12.5px" fill="#1f2937">Tags</text>
+<text x="456" y="262" font-size="12.5px" fill="#1f2937">Field extractions</text>
+<text x="456" y="280" font-size="12.5px" fill="#1f2937">Field aliases</text>
+<text x="456" y="298" font-size="12.5px" fill="#1f2937">Calculated fields</text>
+<text x="456" y="316" font-size="12.5px" fill="#1f2937">Automatic lookups</text>
+<text x="456" y="334" font-size="12.5px" fill="#1f2937">Transforms</text>
+<text x="456" y="352" font-size="12.5px" fill="#1f2937">Index-time rules</text>
+<text x="456" y="370" font-size="12.5px" fill="#1f2937">Sourcetype renames</text>
+<text x="456" y="388" font-size="12.5px" fill="#1f2937">Field filters</text>
+<text x="456" y="406" font-size="12.5px" fill="#1f2937">Indexed field settings</text>
+<text x="646" y="136" font-size="12.5px" fill="#1f2937">Lookup files</text>
+<text x="646" y="154" font-size="12.5px" fill="#1f2937">Lookup definitions</text>
+<text x="646" y="172" font-size="12.5px" fill="#1f2937">KV store collections</text>
+<text x="646" y="190" font-size="12.5px" fill="#1f2937">Data models</text>
+<text x="646" y="208" font-size="12.5px" fill="#1f2937">Acceleration summaries</text>
+<text x="646" y="226" font-size="12.5px" fill="#1f2937">Alert actions</text>
+<text x="646" y="244" font-size="12.5px" fill="#1f2937">Workflow actions</text>
+<text x="646" y="262" font-size="12.5px" fill="#1f2937">Navigation menus</text>
+<text x="646" y="280" font-size="12.5px" fill="#1f2937">Time range presets</text>
+<text x="646" y="298" font-size="12.5px" fill="#1f2937">Dashboard panels</text>
+<text x="646" y="316" font-size="12.5px" fill="#1f2937">Visualizations</text>
+<text x="646" y="334" font-size="12.5px" fill="#1f2937">Multikv rules</text>
+<text x="646" y="352" font-size="12.5px" fill="#1f2937">Segmenters</text>
+<text x="646" y="370" font-size="12.5px" fill="#1f2937">SPL2 modules and datasets</text>
+<text x="646" y="388" font-size="12.5px" fill="#1f2937">Data Management catalog</text>
+<text x="646" y="406" font-size="12.5px" fill="#1f2937">Edge and Ingest Processor</text>
+<rect x="854" y="86" width="396" height="210" rx="8" fill="#fff7ed" stroke="#fdba74" stroke-width="1.5"/>
+<text x="868" y="111" font-size="14px" font-weight="700" fill="#1f2937">Usage and health</text>
+<text x="1236" y="111" font-size="12px" fill="#4b5563" text-anchor="end">18 parts</text>
+<text x="868" y="136" font-size="12.5px" fill="#1f2937">Scheduled search runs</text>
+<text x="868" y="154" font-size="12.5px" fill="#1f2937">Ad-hoc searches</text>
+<text x="868" y="172" font-size="12.5px" fill="#1f2937">User activity</text>
+<text x="868" y="190" font-size="12.5px" fill="#1f2937">Dashboard views</text>
+<text x="868" y="208" font-size="12.5px" fill="#1f2937">Fired alerts</text>
+<text x="868" y="226" font-size="12.5px" fill="#1f2937">Risk events per search ³</text>
+<text x="868" y="244" font-size="12.5px" fill="#1f2937">HEC token use</text>
+<text x="868" y="262" font-size="12.5px" fill="#1f2937">REST API calls ³</text>
+<text x="868" y="280" font-size="12.5px" fill="#1f2937">Default certificates ³</text>
+<text x="1058" y="136" font-size="12.5px" fill="#1f2937">Platform health</text>
+<text x="1058" y="154" font-size="12.5px" fill="#1f2937">Scheduler health</text>
+<text x="1058" y="172" font-size="12.5px" fill="#1f2937">License usage</text>
+<text x="1058" y="190" font-size="12.5px" fill="#1f2937">Daily volume</text>
+<text x="1058" y="208" font-size="12.5px" fill="#1f2937">Ingestion delay</text>
+<text x="1058" y="226" font-size="12.5px" fill="#1f2937">Parsing warnings</text>
+<text x="1058" y="244" font-size="12.5px" fill="#1f2937">Blocked queues</text>
+<text x="1058" y="262" font-size="12.5px" fill="#1f2937">Gaps in data</text>
+<text x="1058" y="280" font-size="12.5px" fill="#1f2937">Failed alert actions</text>
+<rect x="854" y="312" width="396" height="128" rx="8" fill="#fdf2f8" stroke="#f9a8d4" stroke-width="1.5"/>
+<text x="868" y="337" font-size="14px" font-weight="700" fill="#1f2937">Products</text>
+<text x="1236" y="337" font-size="12px" fill="#4b5563" text-anchor="end">7 parts</text>
+<text x="868" y="362" font-size="12.5px" fill="#1f2937">Enterprise Security</text>
+<text x="868" y="380" font-size="12.5px" fill="#1f2937">SOAR, through ES</text>
+<text x="868" y="398" font-size="12.5px" fill="#1f2937">DB Connect</text>
+<text x="868" y="416" font-size="12.5px" fill="#1f2937">Stream</text>
+<text x="1058" y="362" font-size="12.5px" fill="#1f2937">Deployment Server</text>
+<text x="1058" y="380" font-size="12.5px" fill="#1f2937">Exposure Analytics</text>
+<text x="1058" y="398" font-size="12.5px" fill="#1f2937">Splunkbase versions</text>
+<line x1="228.0" y1="444" x2="228.0" y2="474" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="640.0" y1="444" x2="640.0" y2="474" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="1052.0" y1="444" x2="1052.0" y2="474" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="30" y="478" width="1220" height="96" rx="8" fill="#f9fafb" stroke="#9ca3af" stroke-width="1.5"/>
+<text x="44" y="503" font-size="14px" font-weight="700" fill="#1f2937">The catalog</text>
+<text x="44" y="525" font-size="13px" fill="#1f2937">Objects with their settings, owners, apps and permissions · relationships between them · lineage down to fields · usage ·</text>
+<text x="44" y="543" font-size="13px" fill="#1f2937">health findings and what each puts at risk · who can reach sensitive data · what changed since the last build.</text>
+<text x="44" y="561" font-size="13px" fill="#1f2937">With your annotations added: descriptions, owners, tags, classifications, domains and glossary terms.</text>
+<rect x="30" y="590" width="1220" height="112" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="44" y="615" font-size="14px" font-weight="700" fill="#1f2937">Never collected</text>
+<text x="44" y="637" font-size="13px" fill="#1f2937">¹ Token, password and secret values: authentication tokens, HEC tokens, client secrets, certificates, pass4SymmKey, LDAP bind credentials.</text>
+<text x="44" y="655" font-size="13px" fill="#1f2937">² Field discovery keeps field names, types and statistics about the samples.</text>
+<text x="44" y="673" font-size="13px" fill="#1f2937">³ Counts and names only: never who called a REST endpoint or from where, risk object values, or certificate subjects.</text>
+<text x="44" y="691" font-size="13px" fill="#1f2937">Also never kept: users' email addresses, LDAP member names, AWS account ids, and the values of other secret settings.</text>
+</svg>

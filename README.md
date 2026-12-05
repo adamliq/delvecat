@@ -122,6 +122,10 @@ Online and offline, each side with several stacks, linked only by a file carried
 
 ![Online and offline Delvecat, each with a master stack, slave stacks and the Splunkbase Version Catalog app; the version catalogue file is exported online and imported offline](docs/online-offline-topology.svg)
 
+What a build reads, part by part, and what it never keeps:
+
+![What a Delvecat build collects: 78 parts in five groups (platform, data, knowledge objects, usage and health, products) feeding one catalog, and what is never collected](docs/components-collected.svg)
+
 1. `delvecat-ingest` (Python, `ingestion/`) reads metadata from Splunk with a
    read-only client and writes a JSON **catalog bundle** that conforms to
    [`schemas/catalog.schema.json`](schemas/catalog.schema.json).

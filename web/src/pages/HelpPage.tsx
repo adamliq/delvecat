@@ -5,6 +5,7 @@ import { IN_SPLUNK } from "../lib/splunkSource";
 import { scrollBehavior } from "../lib/motion";
 import collectionTopology from "../../../docs/collection-topology.svg";
 import onlineOfflineTopology from "../../../docs/online-offline-topology.svg";
+import componentsCollected from "../../../docs/components-collected.svg";
 
 interface Section {
   id: string;
@@ -206,6 +207,13 @@ const SECTIONS: Section[] = [
               alt="Online and offline Delvecat, each a master stack with slave stacks and the Splunkbase Version Catalog app; the version catalogue file is exported online, carried by hand across the air gap and imported offline." />
           </a>
           <figcaption>Online and offline Delvecat, each with several stacks, linked by a file carried by hand.</figcaption>
+        </figure>
+        <figure className="help-figure">
+          <a href={componentsCollected} target="_blank" rel="noreferrer">
+            <img src={componentsCollected} loading="lazy" width={1280} height={726}
+              alt="The 78 parts a build reads, in five groups: platform, data, knowledge objects, usage and health, and products. They make one catalog. Secret values, email addresses and who called what are never collected." />
+          </a>
+          <figcaption>What a build collects, and what it never keeps.</figcaption>
         </figure>
       </>
     ),
