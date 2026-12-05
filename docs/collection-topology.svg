@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1076" width="1280" height="1076" role="img" aria-labelledby="ct-title ct-desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
 <title id="ct-title">How Licoryx Delvecat collects its catalog</title>
-<desc id="ct-desc">A build reads a Splunk search head and the products on it and the Splunkbase Version Catalog app's catalogue, read-only, inside Splunk or outside it, and writes the catalog to the app's KV store or to a JSON bundle; the web app shows it in Splunk Web or as a static site. Other stacks send their catalogs to a main stack through an index, by a direct read, or as a file. For an offline Delvecat, the Splunkbase Version Catalog app on an online Splunk server exports the version catalogue to a file, the app on the offline Splunk server imports it, and the offline Delvecat reads it there.</desc>
+<desc id="ct-desc">A build reads a Splunk search head and the products on it and the Splunkbase Version Catalog app's catalogue, read-only, inside Splunk or outside it, and writes the catalog to the app's KV store or to a JSON bundle; the web app shows it in Splunk Web or as a static site. Slave stacks send their catalogs to the master stack through an index, by a direct read, or as a file. For an offline Delvecat, the Splunkbase Version Catalog app on an online Splunk server exports the version catalogue to a file, the app on the offline Splunk server imports it, and the offline Delvecat reads it there.</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4b5563"/></marker></defs>
 <style>
 .title{font-size:22px;font-weight:700;fill:#1f2937}
@@ -92,45 +92,45 @@
 <text x="750" y="366" class="l">built outside into the KV store.</text>
 <line x1="30" y1="536" x2="1250" y2="536" stroke="#e5e7eb" stroke-width="1"/>
 <circle cx="42" cy="565" r="12" fill="#1f2937"/><text x="42" y="570" class="n" text-anchor="middle">2</text>
-<text x="64" y="570" class="h">Several stacks in one catalog: each stack builds its own, the main stack imports them</text>
+<text x="64" y="570" class="h">Several stacks in one catalog: each slave builds its own, the master imports them</text>
 <rect x="30" y="590" width="280" height="224" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
-<text x="44" y="614" class="t">Other stacks with the app</text>
-<text x="44" y="636" class="b">Other search heads, such as the</text>
-<text x="44" y="654" class="b">Enterprise Security search head.</text>
-<text x="44" y="672" class="b"></text>
-<text x="44" y="690" class="b">Heavy forwarders with no web</text>
-<text x="44" y="708" class="b">interface, built from the</text>
-<text x="44" y="726" class="b">command line.</text>
-<text x="44" y="744" class="b"></text>
-<text x="44" y="762" class="b">Each builds and keeps its own</text>
-<text x="44" y="780" class="b">catalog, as in 1.</text>
+<text x="44" y="614" class="t">Slave stacks (role=slave)</text>
+<text x="44" y="636" class="b">Other search heads with the app,</text>
+<text x="44" y="654" class="b">such as the Enterprise Security</text>
+<text x="44" y="672" class="b">search head.</text>
+<text x="44" y="690" class="b"></text>
+<text x="44" y="708" class="b">Heavy forwarders with no web</text>
+<text x="44" y="726" class="b">interface, built from the</text>
+<text x="44" y="744" class="b">command line.</text>
+<text x="44" y="762" class="b"></text>
+<text x="44" y="780" class="b">Each builds its own catalog, as in 1.</text>
 <rect x="970" y="590" width="280" height="224" rx="8" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.5"/>
-<text x="984" y="614" class="t">Main stack</text>
+<text x="984" y="614" class="t">Master stack (role=master)</text>
 <text x="984" y="636" class="b">Build page, Import.</text>
 <text x="984" y="654" class="b"></text>
-<text x="984" y="672" class="b">Combine keeps this stack's</text>
-<text x="984" y="690" class="b">catalog and adds the other</text>
-<text x="984" y="708" class="b">stack's; importing it again</text>
-<text x="984" y="726" class="b">replaces the earlier copy.</text>
+<text x="984" y="672" class="b">Combine keeps the master's</text>
+<text x="984" y="690" class="b">catalog and adds the slave's;</text>
+<text x="984" y="708" class="b">importing it again replaces</text>
+<text x="984" y="726" class="b">the earlier copy.</text>
 <text x="984" y="744" class="b"></text>
 <text x="984" y="762" class="b">Later builds here keep the</text>
-<text x="984" y="780" class="b">imported stacks.</text>
+<text x="984" y="780" class="b">imported slaves.</text>
 <rect x="350" y="594" width="580" height="66" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.2"/>
 <text x="364" y="613" class="t2">Through an index: no token anywhere, can run on a schedule</text>
 <text x="364" y="631" class="c">| delvecatexport | collect index=delvecat_exchange</text>
-<text x="364" y="647" class="s">→ the stack's normal forwarding → main stack's indexers → Import, From an index</text>
+<text x="364" y="647" class="s">→ the slave's normal forwarding → the master's indexers → Import, From an index</text>
 <line x1="310" y1="627" x2="346" y2="627" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
 <line x1="930" y1="627" x2="966" y2="627" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
 <rect x="350" y="672" width="580" height="66" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.2"/>
-<text x="364" y="691" class="t2">Read directly from the other stack</text>
-<text x="364" y="709" class="s">The main stack reads the other stack's management port,</text>
+<text x="364" y="691" class="t2">Read directly from the slave</text>
+<text x="364" y="709" class="s">The master reads the slave's management port,</text>
 <text x="364" y="725" class="s">read-only, with a token that is used once and not stored.</text>
 <line x1="310" y1="705" x2="346" y2="705" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
 <line x1="930" y1="705" x2="966" y2="705" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
 <rect x="350" y="750" width="580" height="66" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.2"/>
 <text x="364" y="769" class="t2">As a file</text>
-<text x="364" y="787" class="s">Download this catalog (.json.gz) on the other stack,</text>
-<text x="364" y="803" class="s">then Import the file on the main stack.</text>
+<text x="364" y="787" class="s">Download this catalog (.json.gz) on the slave,</text>
+<text x="364" y="803" class="s">then Import the file on the master.</text>
 <line x1="310" y1="783" x2="346" y2="783" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
 <line x1="930" y1="783" x2="966" y2="783" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
 <line x1="30" y1="842" x2="1250" y2="842" stroke="#e5e7eb" stroke-width="1"/>
