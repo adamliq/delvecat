@@ -1,10 +1,11 @@
 import { onTabKeys } from "../lib/tabKeys";
 import { useMemo, useState } from "react";
+import { useDataFlow } from "../lib/useDataFlow";
 import { Link, Navigate } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
 import {
-  COLLECT_LABEL, COLLECT_NOUN, USE_LABEL, dataFlow, flowSankey, overviewIndexes, trace,
+  COLLECT_LABEL, COLLECT_NOUN, USE_LABEL, flowSankey, overviewIndexes, trace,
   type CollectKind, type DataFlowModel, type FlowIndex, type UseKind,
 } from "../lib/dataFlow";
 import { entityPath } from "../lib/routes";
@@ -44,13 +45,21 @@ const PROBLEM_LABEL = { unread: "nobody reads it", empty: "read, no data", unhea
 export function DataFlowPage() {
   const { catalog } = useCatalog();
   const [params, set] = useUrlState();
-  const model = useMemo(() => dataFlow(catalog), [catalog]);
+  const model = useDataFlow(catalog);
   const fwd = useMemo(() => forwarding(catalog), [catalog]);
-  const overview = useMemo(() => overviewIndexes(model), [model]);
+  const overview = useMemo(() => (model ? overviewIndexes(model) : undefined), [model]);
   // An unknown view (an old or mistyped link) shows the default one.
   const view: View = oneOf(params.get("view"), VIEW_IDS, "indexes");
   const narrow = useNarrow();
   if (params.get("view") === "size") return <Navigate to="/datasize" replace />;
+  if (!model || !overview) {
+    return (
+      <div className="dataflow-page">
+        <h1>Data flow</h1>
+        <p className="muted" role="status">Working out how data flows through {catalog.ofType("index").length.toLocaleString()} indexes…</p>
+      </div>
+    );
+  }
   if (!model.indexes.length && !fwd.hops.length) {
     return (
       <div className="dataflow-page">

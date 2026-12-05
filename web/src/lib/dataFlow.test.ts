@@ -121,3 +121,16 @@ describe("hosts linked to the sourcetypes they send", () => {
     expect(st.upstream.find((g) => g.label === "Hosts")?.items.map((x) => x.name)).toEqual(["web01"]);
   });
 });
+
+describe("data flow in slices", () => {
+  it("works out the same model as at once, and keeps it", async () => {
+    const { dataFlowInSlices, dataFlowReady } = await import("./dataFlow");
+    const slow = new Catalog(bundle as unknown as CatalogBundle);
+    expect(dataFlowReady(slow)).toBeUndefined();
+    const [a, b] = await Promise.all([dataFlowInSlices(slow), dataFlowInSlices(slow)]);
+    expect(a).toBe(b);
+    expect(dataFlowReady(slow)).toBe(a);
+    expect(dataFlow(slow)).toBe(a);
+    expect(a).toEqual(dataFlow(new Catalog(bundle as unknown as CatalogBundle)));
+  });
+});

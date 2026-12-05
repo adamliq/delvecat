@@ -29,6 +29,7 @@ Known limits: names inside SPL text and free-text descriptions are not rewritten
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import hmac
 import os
@@ -152,18 +153,23 @@ class _Pseudonyms:
 _VERSION_KEY = re.compile(r"(^version$|Version$|_version$)")
 
 
+@functools.lru_cache(maxsize=4096)
+def _kept_key(key: Any) -> bool:
+    """Ids are rewritten consistently elsewhere, never masked; a version (10.6.2.5) is not
+    an address. (Keys repeat: each is looked at once.)"""
+    return key == "id" or bool(_VERSION_KEY.search(str(key)))
+
+
 def _mask_ips(value: Any) -> Any:
     if isinstance(value, str):
-        return IPV6.sub("<ip>", IPV4.sub("<ip>", value))
+        # An IPv4 address has dots and an IPv6 one colons: most strings have neither.
+        if "." in value:
+            value = IPV4.sub("<ip>", value)
+        return IPV6.sub("<ip>", value) if ":" in value else value
     if isinstance(value, list):
         return [_mask_ips(v) for v in value]
     if isinstance(value, dict):
-        # Ids are rewritten consistently elsewhere, never masked; a version (10.6.2.5) is
-        # not an address.
-        return {
-            k: (v if k == "id" or _VERSION_KEY.search(str(k)) else _mask_ips(v))
-            for k, v in value.items()
-        }
+        return {k: (v if _kept_key(k) else _mask_ips(v)) for k, v in value.items()}
     return value
 
 

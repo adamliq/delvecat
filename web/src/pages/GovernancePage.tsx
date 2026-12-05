@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { holders, isHighRisk } from "../lib/capabilities";
 import { useCatalog } from "../lib/CatalogContext";
-import { access, effectiveClassifications, HOW_LABEL, isExposedToEveryone, matchesClass, readsClassified, sensitiveAccess, sensitiveStores } from "../lib/governance";
+import { access, effectiveClassifications, HOW_LABEL, isExposedToEveryone, matchesClass, reachesAnyOf, readsClassified, sensitiveAccess, sensitiveStores } from "../lib/governance";
 import { plural, typeLabel } from "../lib/labels";
 import { owners } from "../lib/annotate";
 import { entityPath } from "../lib/routes";
@@ -92,7 +92,7 @@ export function GovernancePage() {
     const roles: Entity[] = [], users: Entity[] = [], groups: Entity[] = [], consumers: Entity[] = [];
     for (const e of catalog.entities) {
       if (e.type === "role" || e.type === "user" || e.type === "authGroup") {
-        if (!sensitiveAccess(e, e.type === "role" ? undefined : catalog).some((a) => reachableIds.has(a.id))) continue;
+        if (!reachesAnyOf(e, catalog, reachableIds)) continue;
         (e.type === "role" ? roles : e.type === "user" ? users : groups).push(e);
       }
       if (readsClassified(e).some((c) => matchesClass(c, filter))) consumers.push(e);

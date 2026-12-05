@@ -218,28 +218,43 @@ export function dependents(catalog: Catalog, id: string, cap = 10000, maxDepth =
 function reachUncached(catalog: Catalog, id: string, direction: "down" | "up", maxDepth: number): Reached[] {
   const f = flow(catalog);
   const map = direction === "down" ? f.down : f.up;
-  const next = (e: FlowEdge) => (direction === "down" ? e.to : e.from);
-  const seen = new Map<string, { depth: number; via?: string }>([[id, { depth: 0 }]]);
+  const down = direction === "down";
+  // Breadth first, so objects are met in order of depth; each is put in its (depth, type)
+  // group as it is met, and only the names within a group need sorting afterwards.
+  const seen = new Set<string>([id]);
+  const groups: Map<string, Reached[]>[] = [];
   let frontier = [id];
   for (let d = 1; d <= maxDepth && frontier.length; d++) {
     const nextFrontier: string[] = [];
+    const byType = new Map<string, Reached[]>();
+    groups.push(byType);
     for (const n of frontier) {
+      const via = n === id ? undefined : catalog.byId.get(n);
       for (const e of map.get(n) ?? []) {
-        const m = next(e);
-        if (!seen.has(m)) {
-          seen.set(m, { depth: d, via: n === id ? undefined : n });
-          nextFrontier.push(m);
-        }
+        const m = down ? e.to : e.from;
+        if (seen.has(m)) continue;
+        seen.add(m);
+        nextFrontier.push(m);
+        const entity = catalog.byId.get(m);
+        if (!entity) continue;
+        let group = byType.get(entity.type);
+        if (!group) byType.set(entity.type, (group = []));
+        group.push({ entity, depth: d, via });
       }
     }
     frontier = nextFrontier;
   }
-  seen.delete(id);
-  return [...seen.entries()]
-    .map(([n, s]) => ({ entity: catalog.byId.get(n)!, depth: s.depth, via: s.via ? catalog.byId.get(s.via) : undefined }))
-    .filter((r) => r.entity)
-    .sort((a, b) => a.depth - b.depth || a.entity.type.localeCompare(b.entity.type) || a.entity.name.localeCompare(b.entity.name));
+  const out: Reached[] = [];
+  for (const byType of groups) {
+    for (const type of [...byType.keys()].sort(reachOrder)) {
+      // A collator orders as localeCompare does, many times faster on hundreds of thousands.
+      for (const r of byType.get(type)!.sort((a, b) => reachOrder(a.entity.name, b.entity.name))) out.push(r);
+    }
+  }
+  return out;
 }
+
+const reachOrder = new Intl.Collator().compare;
 
 export function upstreamOf(catalog: Catalog, id: string, maxDepth = 20): Entity[] {
   const up = walk(flow(catalog).up, id, maxDepth, (e) => e.from);

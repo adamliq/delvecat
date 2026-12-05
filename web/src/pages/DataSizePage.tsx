@@ -1,7 +1,6 @@
-import { startTransition, useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useCatalog } from "../lib/CatalogContext";
-import type { Catalog } from "../lib/catalog";
-import { dataFlow } from "../lib/dataFlow";
+import { useDataFlow } from "../lib/useDataFlow";
 import { MEASURES } from "../lib/dataSize";
 import { DataSizeView } from "../components/DataSizeView";
 import { flag, useUrlState } from "../lib/urlState";
@@ -13,17 +12,12 @@ const MEASURE_IDS = MEASURES.map((m) => m.id);
 export function DataSizePage() {
   const { catalog } = useCatalog();
   const [params, set] = useUrlState();
-  // With many indexes the sizes take a moment: the page shows first, then works them out.
-  // Decided per catalog, so a change of scope to a large one waits too.
+  // On a large catalog the sizes take a moment: the page shows first, then works them out
+  // a slice at a time (per catalog, so a change of scope to a large one waits too).
   const count = useMemo(() => catalog.ofType("index").length, [catalog]);
-  const [readyFor, setReadyFor] = useState<Catalog | null>(null);
-  const ready = count < 3000 || readyFor === catalog;
-  useEffect(() => {
-    if (ready) return;
-    const t = setTimeout(() => startTransition(() => setReadyFor(catalog)), 30);
-    return () => clearTimeout(t);
-  }, [ready, catalog]);
-  const flows = useMemo(() => (ready ? dataFlow(catalog).indexes : []), [catalog, ready]);
+  const model = useDataFlow(catalog);
+  const ready = !!model;
+  const flows = model?.indexes ?? [];
   // An unknown measure (?by=foo) is the default one.
   const measure = oneOf(params.get("by"), MEASURE_IDS, "disk");
   return (

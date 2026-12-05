@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Edge, Entity, EntityType } from "../generated/catalog";
 import { Catalog } from "./catalog";
-import { dependents, hasLineage, impact, lineageGraph, reach, reliers, upstreamOf } from "./lineage";
+import { dependents, flow, hasLineage, impact, lineageGraph, reach, reliers, upstreamOf } from "./lineage";
 import { demoBundle } from "./demoCatalog.testutil";
 
 const ent = (type: EntityType, name: string): Entity => ({ id: `i:${type}:${name}`, type, name, product: "splunk", instance: "i" });
@@ -94,6 +94,41 @@ describe("dependents (Used by)", () => {
     expect(d.direct.map((e) => e.name)).toEqual(["web"]);
     expect(d).toMatchObject({ total: 3, capped: true }); // web, then rollup and ... stops at 2 more
     expect(dependents(c, input.id).total).toBe(reach(c, input.id, "down").length);
+  });
+});
+
+describe("reach order", () => {
+  // The order reach() always had: a breadth-first walk sorted by hops, type and name.
+  const reference = (cat: Catalog, id: string, direction: "up" | "down") => {
+    const g = direction === "down" ? flow(cat).down : flow(cat).up;
+    const seen = new Map<string, { depth: number; via?: string }>([[id, { depth: 0 }]]);
+    let frontier = [id];
+    for (let d = 1; d <= 20 && frontier.length; d++) {
+      const next: string[] = [];
+      for (const n of frontier) for (const e of g.get(n) ?? []) {
+        const m = direction === "down" ? e.to : e.from;
+        if (!seen.has(m)) { seen.set(m, { depth: d, via: n === id ? undefined : n }); next.push(m); }
+      }
+      frontier = next;
+    }
+    seen.delete(id);
+    return [...seen].filter(([n]) => cat.byId.get(n))
+      .map(([n, s]) => ({ id: n, depth: s.depth, via: s.via && cat.byId.get(s.via) ? s.via : undefined }))
+      .sort((a, b) => a.depth - b.depth || cat.byId.get(a.id)!.type.localeCompare(cat.byId.get(b.id)!.type) || cat.byId.get(a.id)!.name.localeCompare(cat.byId.get(b.id)!.name));
+  };
+  it("lists by hops, then type, then name, as before", () => {
+    const demo = new Catalog(demoBundle());
+    for (const e of demo.bundle.entities.slice(0, 300)) {
+      for (const dir of ["down", "up"] as const) {
+        const got = reach(demo, e.id, dir).map((r) => ({ id: r.entity.id, depth: r.depth, via: r.via?.id }));
+        const want = reference(demo, e.id, dir);
+        expect(got.map((r) => r.id).sort()).toEqual(want.map((r) => r.id).sort());
+        // Same sort keys position by position (ties may be met in another order).
+        const key = (r: { id: string; depth: number }) => `${r.depth}|${demo.byId.get(r.id)!.type}|${demo.byId.get(r.id)!.name}`;
+        expect(got.map(key)).toEqual(want.map(key));
+        expect(new Map(got.map((r) => [r.id, r.via]))).toEqual(new Map(want.map((r) => [r.id, r.via])));
+      }
+    }
   });
 });
 

@@ -77,11 +77,28 @@ export function sensitiveAccess(e: Entity, catalog?: Catalog): SensitiveAccess[]
         }
       }
     }
-    reach = [...byStore.values()].sort((a, b) => a.id.localeCompare(b.id));
+    reach = [...byStore.values()].sort((a, b) => idOrder(a.id, b.id));
     cache.set(e.id, reach);
   }
   return reach;
 }
+const idOrder = new Intl.Collator().compare;
+
+/** Whether an object reaches any of these data stores (as sensitiveAccess(e, catalog) would
+ * show), without building a user's list: a user is checked through their roles. */
+export function reachesAnyOf(e: Entity, catalog: Catalog, ids: ReadonlySet<string>): boolean {
+  const own = gov(e).sensitiveAccess;
+  if (own || (e.type !== "user" && e.type !== "authGroup")) return (own ?? []).some((a) => ids.has(a.id));
+  const cached = userReach.get(catalog)?.get(e.id);
+  if (cached) return cached.some((a) => ids.has(a.id));
+  for (const x of catalog.edgesFrom(e.id)) {
+    if (x.type !== "memberOf") continue;
+    const role = catalog.byId.get(x.to);
+    if (role && (gov(role).sensitiveAccess ?? []).some((a) => ids.has(a.id))) return true;
+  }
+  return false;
+}
+
 export const readsClassified = (e: Entity) => gov(e).readsClassified ?? [];
 /** Classifications this object reads but does not pass on (stopsClassifications). */
 export const stoppedClassifications = (e: Entity) => gov(e).stops ?? [];
@@ -103,7 +120,7 @@ export const isExposedToEveryone = (e: Entity) => {
 /** Sensitive data stores, by store type then name (as the Governance page lists them). */
 export function sensitiveStores(entities: readonly Entity[]): Entity[] {
   return entities.filter(isSensitiveStore)
-    .sort((a, b) => STORE_ORDER.indexOf(a.type) - STORE_ORDER.indexOf(b.type) || a.name.localeCompare(b.name));
+    .sort((a, b) => STORE_ORDER.indexOf(a.type) - STORE_ORDER.indexOf(b.type) || idOrder(a.name, b.name));
 }
 
 /** The Home page's governance numbers for some objects (the whole catalog or one stack's):

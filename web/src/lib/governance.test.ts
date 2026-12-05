@@ -46,6 +46,27 @@ describe("user reach", () => {
     expect(sensitiveAccess(u)).toEqual([]); // without the catalog only stored data is read
   });
 
+  it("reachesAnyOf agrees with the user's union, without building it", async () => {
+    const { Catalog } = await import("./catalog");
+    const { reachesAnyOf, sensitiveAccess } = await import("./governance");
+    const role = (name: string, ids: string[]) => ({
+      id: `i:role:${name}`, type: "role" as const, name, product: "splunk" as const, instance: "i",
+      governance: { sensitiveAccess: ids.map((id) => ({ id, classifications: ["PII"], how: "search", filtered: false })) },
+    });
+    const u = { id: "i:user:ada", type: "user" as const, name: "ada", product: "splunk" as const, instance: "i" };
+    const c = new Catalog({
+      schemaVersion: "0.1.2", generatedAt: "2026-01-01T00:00:00Z", generator: { name: "t", version: "0" },
+      instances: [{ id: "i", name: "i", kind: "splunkEnterprise" }],
+      entities: [role("a", ["i:index:x"]), role("b", ["i:index:y"]), u],
+      edges: [{ from: u.id, to: "i:role:b", type: "memberOf" }],
+    });
+    for (const ids of [new Set(["i:index:x"]), new Set(["i:index:y"]), new Set<string>()]) {
+      const expected = sensitiveAccess(u, c).some((a) => ids.has(a.id));
+      expect(reachesAnyOf(u, c, ids)).toBe(expected);
+      expect(reachesAnyOf(c.byId.get("i:role:a")!, c, ids)).toBe(ids.has("i:index:x"));
+    }
+  });
+
   it("gives a user the widest access any of their roles has to a data store", async () => {
     const { Catalog } = await import("./catalog");
     const { sensitiveAccess } = await import("./governance");

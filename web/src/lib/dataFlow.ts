@@ -139,11 +139,54 @@ const models = new WeakMap<Catalog, DataFlowModel>();
 /** The data flow of a catalog, worked out once (the Data flow and Data size pages share it). */
 export function dataFlow(catalog: Catalog): DataFlowModel {
   let m = models.get(catalog);
-  if (!m) models.set(catalog, (m = buildDataFlow(catalog)));
+  if (!m) {
+    const steps = flowSteps(catalog);
+    let r = steps.next();
+    while (!r.done) r = steps.next();
+    models.set(catalog, (m = r.value));
+  }
   return m;
 }
 
-function buildDataFlow(catalog: Catalog): DataFlowModel {
+/** The data flow if it has been worked out already. */
+export const dataFlowReady = (catalog: Catalog): DataFlowModel | undefined => models.get(catalog);
+
+const building = new WeakMap<Catalog, Promise<DataFlowModel>>();
+
+/** dataFlow, worked out in slices of about 30 ms with the page responding in between (a
+ * large catalog has millions of links to walk). */
+export function dataFlowInSlices(catalog: Catalog): Promise<DataFlowModel> {
+  const done = models.get(catalog);
+  if (done) return Promise.resolve(done);
+  let running = building.get(catalog);
+  if (running) return running;
+  running = new Promise<DataFlowModel>((resolve, reject) => {
+    const steps = flowSteps(catalog);
+    const slice = () => {
+      try {
+        const until = performance.now() + 30;
+        let r = steps.next();
+        while (!r.done && performance.now() < until) r = steps.next();
+        if (!r.done) { setTimeout(slice, 0); return; }
+        // Worked out meanwhile by a caller that could not wait: keep that one.
+        const m = models.get(catalog) ?? r.value;
+        models.set(catalog, m);
+        building.delete(catalog);
+        resolve(m);
+      } catch (e) {
+        building.delete(catalog);
+        reject(e);
+      }
+    };
+    setTimeout(slice, 0);
+  });
+  building.set(catalog, running);
+  return running;
+}
+
+/** Works out the data flow, pausing (yield) after each slice of sourcetypes and after each
+ * index, so it can be run in one go (dataFlow) or a little at a time (dataFlowInSlices). */
+function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
   const from = (id: string, type: string) => catalog.edgesFrom(id).filter((x) => x.type === type).map((x) => catalog.byId.get(x.to)).filter((e): e is Entity => !!e);
   const into = (id: string, type: string) => catalog.edgesTo(id).filter((x) => x.type === type).map((x) => catalog.byId.get(x.from)).filter((e): e is Entity => !!e);
   const uniq = (es: Entity[]) => [...new Map(es.map((e) => [e.id, e])).values()];
@@ -152,9 +195,22 @@ function buildDataFlow(catalog: Catalog): DataFlowModel {
   const stReaders = new Map<string, Entity[]>();
   const stCollect = new Map<string, CollectKind>();
   for (const st of catalog.ofType("sourcetype")) {
-    stReaders.set(st.id, into(st.id, "reads"));
-    const fed = into(st.id, "feeds").filter((e) => e.type !== "host" && e.type !== "source");
-    if (fed.length) stCollect.set(st.id, collectKind(fed[0]));
+    // One pass over its links, nothing copied: a sourcetype can be fed by tens of
+    // thousands of hosts, and only the first other feeder tells how it is collected.
+    const readers: Entity[] = [];
+    let first: Entity | undefined;
+    for (const x of catalog.edgesTo(st.id)) {
+      if (x.type === "reads") {
+        const r = catalog.byId.get(x.from);
+        if (r) readers.push(r);
+      } else if (x.type === "feeds" && !first) {
+        const f = catalog.byId.get(x.from);
+        if (f && f.type !== "host" && f.type !== "source") first = f;
+      }
+    }
+    stReaders.set(st.id, readers);
+    if (first) stCollect.set(st.id, collectKind(first));
+    if (stReaders.size % 200 === 0) yield;
   }
 
   const indexes: FlowIndex[] = [];
@@ -218,6 +274,7 @@ function buildDataFlow(catalog: Catalog): DataFlowModel {
     if (perDay === 0 && readers.size) problems.push("empty");
     if (index.health?.status && index.health.status !== "ok") problems.push("unhealthy");
     indexes.push({ index, perDay, series, sourcetypes, hosts, collectors, routedBy, readers, internal, problems });
+    yield;
   }
   indexes.sort((a, b) => b.perDay - a.perDay || a.index.name.localeCompare(b.index.name));
 

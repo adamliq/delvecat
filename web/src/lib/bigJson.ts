@@ -35,12 +35,11 @@ function skipSpace(b: Uint8Array, i: number, end: number): number {
 
 /** The index just past the string that starts (with its quote) at i. */
 function stringEnd(b: Uint8Array, i: number, end: number): number {
-  // The next quote, found natively (most of a catalog's bytes are inside strings); it ends
-  // the string unless an odd number of backslashes escapes it.
-  for (let q = b.indexOf(QUOTE, i + 1); q >= 0 && q < end; q = b.indexOf(QUOTE, q + 1)) {
-    let k = q - 1;
-    while (b[k] === BACKSLASH) k--;
-    if ((q - 1 - k) % 2 === 0) return q + 1;
+  // A plain loop: faster in V8 than indexOf for a catalog's many short strings (measured).
+  for (i++; i < end; i++) {
+    const c = b[i];
+    if (c === BACKSLASH) i++;
+    else if (c === QUOTE) return i + 1;
   }
   throw new SyntaxError("Unterminated string in JSON");
 }
