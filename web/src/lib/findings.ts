@@ -151,15 +151,19 @@ export function countFindings(entities: Entity[]): number {
 }
 
 /** Most severe first, then by finding, then by object. Each finding's title is ranked once
- * (there are few checks), so a list of 160,000 compares numbers and names only. */
-export function sortFindings<T extends Finding>(list: T[]): T[] {
+ * (there are few checks), so a list of 160,000 compares numbers and names only.
+ * ``inNameOrder``: the list is already in object-name order (findingsByName), so findings
+ * are only put in their severity and title groups, in one pass and with no comparing. */
+export function sortFindings<T extends Finding>(list: readonly T[], inNameOrder = false): T[] {
   const titles = [...new Set(list.map((x) => x.check))].sort((a, b) => inOrder(checkTitle(a), checkTitle(b)));
   const titleRank = new Map(titles.map((c, i) => [c, i]));
-  const keyed = list.map((x) => ({
-    x,
-    k: (x.status === "critical" ? 0 : 1) * titles.length + titleRank.get(x.check)!,
-    name: x.entity.displayName ?? x.entity.name,
-  }));
+  const rank = (x: T) => (x.status === "critical" ? 0 : 1) * titles.length + titleRank.get(x.check)!;
+  if (inNameOrder) {
+    const groups: T[][] = Array.from({ length: titles.length * 2 }, () => []);
+    for (const x of list) groups[rank(x)].push(x);
+    return groups.flat();
+  }
+  const keyed = list.map((x) => ({ x, k: rank(x), name: x.entity.displayName ?? x.entity.name }));
   keyed.sort((a, b) => a.k - b.k || inOrder(a.name, b.name));
   return keyed.map((y) => y.x);
 }

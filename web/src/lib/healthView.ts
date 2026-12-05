@@ -741,6 +741,17 @@ const nameOf = (e: Entity) => e.displayName ?? e.name;
 /** Findings in the order `objectRows` lists their objects, worst aside. */
 export const byName = (list: Item[]): Item[] => [...list].sort((a, b) => inOrder(nameOf(a.entity), nameOf(b.entity)));
 
+const named = new WeakMap<Catalog, Item[]>();
+
+/** Every finding of a catalog in the order of byName, with no acknowledgements applied:
+ * worked out once per catalog and shared by Health and Findings (a list of 100,000 takes
+ * a few hundred ms to read and sort). Do not change the list. */
+export function findingsByName(catalog: Catalog): Item[] {
+  let list = named.get(catalog);
+  if (!list) named.set(catalog, (list = byName(items(catalog.entities, catalog.bundle, new Map()))));
+  return list;
+}
+
 /** Items of one section, one row per object, worst first, then by name. `sortedByName`: the
  * items are already in name order (from `byName`), so only critical objects move up. */
 export function objectRows(list: Item[], sortedByName = false): ObjectRow[] {

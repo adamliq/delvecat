@@ -63,7 +63,7 @@ at a million), but made the fill take 170 s instead of 34 s.
 
 ## Stress iterations after 0.83.0 (300,000 and 600,000 objects)
 
-Three rounds of measure, profile, fix and measure again, on synthetic catalogs of
+Five rounds of measure, profile, fix and measure again, on synthetic catalogs of
 301,000 objects (scale 3.4) and 603,000 objects (scale 6.8, 4 million relationships).
 Every change keeps the output the same: build output hashes were compared before and
 after, and new tests check the web results against the old way of working them out.
@@ -91,7 +91,10 @@ after, and new tests check the web results against the old way of working them o
 | Governance | 0.81 s (task 626 ms) | 0.34 s (task 180 ms) |
 | Data flow | 1.4 s task | 0.36 s (task 78 ms) |
 | Data size | frozen while working out flows | 2.5 s (task 55 ms) |
-| Index lineage, reaching most of the catalog | 2.2 s (task 1.27 s) | 1.4–2.2 s (task 0.85–1.0 s) |
+| Index lineage (190,000 objects upstream, 137,000 downstream) | 2.2 s (task 1.27 s) | 1.7 s (task 0.5 s) |
+| Sourcetype lineage (137,000 objects downstream) | 0.7–1.1 s (task 0.5–0.9 s) | 0.4–0.7 s (task 0.25 s) |
+| Browse with a filter | 0.66–0.95 s (task 0.5–0.74 s) | 0.5 s (task 0.4 s) |
+| Health, after Findings (or the other way round) | 0.8 s (task 0.5 s) | 0.33 s (task 0.26 s) |
 
 At 300k, the object graph went from 1.86 s to 0.4 s and the longest Search task from
 1.16 s to 0.39 s.
@@ -105,8 +108,15 @@ At 300k, the object graph went from 1.86 s to 0.4 s and the longest Search task 
 - Governance: users and identity groups are checked through their roles without building
   each user's list of reachable data; lists are sorted with a collator (the same order as
   `localeCompare`, many times faster).
-- Lineage lists: objects are grouped by hops and type as the walk meets them, so only
-  names within a group are sorted.
+- Lineage lists: objects are grouped by hops and type as the walk meets them, and only the
+  rows shown are put in name order (a few of a large group are picked out in one pass);
+  the whole list is sorted when it is downloaded or shown in full.
+- Browse with filters, by name: the list counted for "everything" is already in name
+  order, so it is filtered instead of sorted again.
+- Health and Findings read and sort the catalog's findings once between them; Findings
+  then only groups them by severity and title.
+- Sorts of long lists use one shared collator instead of `localeCompare` (the same
+  order).
 - Search: Browse counts for the filters are finished in 40 ms slices when the page needs
   them ("Counting N objects for the filters…").
 

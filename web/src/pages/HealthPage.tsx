@@ -12,7 +12,7 @@ import { checkTitle } from "../lib/findings";
 import { dailySeries, downloadCsvRows, downloadText, isBuiltin, isUnused, measuredAt, toCsv } from "../lib/health";
 import {
   SECTIONS, ago, alertSeries, builtinApps, checkCounts, CLEANUP_TYPES, DEPENDENT_EDGES, filterItems, focusFilters, groupRows, hasPrevious,
-  byName, items as allItems, NONE, withAcks, objectRows, ownerOf, problemSeries, reclaimableMB, resolvedOn, sizeText, thresholdText, type Filters, type Item,
+  findingsByName, NONE, withAcks, objectRows, ownerOf, problemSeries, reclaimableMB, resolvedOn, sizeText, thresholdText, type Filters, type Item,
 } from "../lib/healthView";
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import { riskMap } from "../lib/risk";
@@ -262,10 +262,11 @@ export function HealthPage() {
   const report = healthReports.find((r) => !!here && r.instance === here) ?? healthReports[0];
   // Findings are read from the catalog once; acknowledging one then only re-marks findings.
   // Sorted by name here, once, so each area's list only has to put critical objects first.
-  const raw = useMemo(
-    () => byName(allItems(stack ? catalog.entities.filter((e) => e.instance === stack) : catalog.entities, bundle, new Map())),
-    [catalog, bundle, stack],
-  );
+  // (The whole catalog's are kept, shared with Findings; one stack's are picked from them.)
+  const raw = useMemo(() => {
+    const every = findingsByName(catalog);
+    return stack ? every.filter((x) => x.entity.instance === stack) : every;
+  }, [catalog, stack]);
   const all = useMemo(() => withAcks(raw, ackMap), [raw, ackMap]);
   const open = useMemo(() => all.filter((x) => !x.handled), [all]);
   // One pass for the check bar (every check) and, when no check is chosen, the list too.

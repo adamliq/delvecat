@@ -5,7 +5,7 @@ import { useCatalog } from "../lib/CatalogContext";
 import { AckControl, NewBadge, RemedyBox, webUrlOf } from "../components/HealthParts";
 import { ackStore, type Ack, type AckState } from "../lib/acks";
 import { checkTitle, filterFindings, findingOwners, NO_OWNER, sortFindings } from "../lib/findings";
-import { ago, hasPrevious, items as healthItems, withAcks, type Item } from "../lib/healthView";
+import { ago, findingsByName, hasPrevious, withAcks, type Item } from "../lib/healthView";
 import { usePrinting } from "../lib/printing";
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { typeGroup, typeLabel } from "../lib/labels";
@@ -51,7 +51,7 @@ export function FindingsPage() {
   const showHandled = params.get("acked") === "1";
   // Read and sorted once (most severe first, then by finding and object); acknowledging one
   // then only re-marks findings.
-  const raw = useMemo(() => sortFindings(healthItems(catalog.entities, catalog.bundle, new Map())), [catalog]);
+  const raw = useMemo(() => sortFindings(findingsByName(catalog), true), [catalog]);
   const everything = useMemo(() => withAcks(raw, ackMap), [raw, ackMap]);
   const all = useMemo(() => everything.filter((x) => showHandled || !x.handled || kept.has(`${x.entity.id}|${x.check}`)), [everything, showHandled, kept]);
   const handled = useMemo(() => everything.filter((x) => x.handled).length, [everything]);
