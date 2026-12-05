@@ -118,6 +118,10 @@ From the demo catalog (`make dev`): four instances, merged.
 
 ![How Licoryx Delvecat collects its catalog: a read-only build of one stack, and catalogs from slave stacks imported into the master stack](docs/collection-topology.svg)
 
+Online and offline, each side with several stacks, linked only by a file carried by hand:
+
+![Online and offline Delvecat, each with a master stack, slave stacks and the Splunkbase Version Catalog app; the version catalogue file is exported online and imported offline](docs/online-offline-topology.svg)
+
 1. `delvecat-ingest` (Python, `ingestion/`) reads metadata from Splunk with a
    read-only client and writes a JSON **catalog bundle** that conforms to
    [`schemas/catalog.schema.json`](schemas/catalog.schema.json).

@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 750" width="1280" height="750" role="img" aria-labelledby="oo-title oo-desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<title id="oo-title">Online and offline Delvecat, each with several stacks</title>
+<desc id="oo-desc">On the online side, a master stack runs Delvecat and the Splunkbase Version Catalog app, which gets releases from Splunkbase and exports the version catalogue to a file; slave stacks send their catalogs to the master. The file is carried by hand across an air gap. On the offline side, the Splunkbase Version Catalog app on the master stack imports the file, the offline Delvecat reads it, and the offline slave stacks send their catalogs to that master.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4b5563"/></marker></defs>
+<style>
+.title{font-size:22px;font-weight:700;fill:#1f2937}
+.zone{font-size:14px;font-weight:700;letter-spacing:.06em;fill:#1f2937}
+.k{font-size:11px;font-weight:700;letter-spacing:.06em;fill:#4b5563}
+.t{font-size:14px;font-weight:700;fill:#1f2937}
+.b{font-size:13px;fill:#1f2937}
+.l{font-size:12px;fill:#4b5563}
+.c{font-size:12px;fill:#1f2937;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+</style>
+<rect x="0.5" y="0.5" width="1279" height="749" rx="12" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="30" y="40" class="title">Online and offline Delvecat, each with several stacks</text>
+<text x="30" y="62" class="b">The only link between the two sides is a file carried by hand: the Splunkbase version catalogue, exported online and imported offline.</text>
+<rect x="30" y="90" width="520" height="610" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="46" y="118" class="zone">ONLINE</text><text x="118" y="118" class="b">Stacks with internet access</text>
+<rect x="46" y="222" width="488" height="214" rx="10" fill="#ffffff" stroke="#9ca3af" stroke-width="1.5"/>
+<text x="60" y="247" class="t">Master stack (role=master)</text>
+<rect x="60" y="262" width="220" height="122" rx="8" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
+<text x="74" y="286" class="t">Delvecat (online)</text>
+<text x="74" y="308" class="b">Builds this stack and imports</text>
+<text x="74" y="326" class="b">the slaves' catalogs.</text>
+<text x="74" y="344" class="b">Kept in the app's KV store,</text>
+<text x="74" y="362" class="b">seen in Splunk Web.</text>
+<rect x="300" y="262" width="220" height="122" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+<text x="314" y="286" class="t">Splunkbase Version Catalog</text>
+<text x="314" y="308" class="b">Gets the latest releases</text>
+<text x="314" y="326" class="b">from Splunkbase.</text>
+<text x="314" y="344" class="b">Exports the version</text>
+<text x="314" y="362" class="b">catalogue to a file.</text>
+<line x1="300" y1="323" x2="284" y2="323" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="60" y="412" class="l">The Delvecat build reads the app's collection, read-only: newer versions,</text>
+<text x="60" y="427" class="l">apps archived on Splunkbase, compatibility with this Splunk.</text>
+<rect x="46" y="510" width="150" height="104" rx="8" fill="#ffffff" stroke="#9ca3af" stroke-width="1.5"/>
+<text x="60" y="534" class="t">Slave stack</text>
+<text x="60" y="556" class="b">Enterprise Security</text>
+<text x="60" y="574" class="b">search head.</text>
+<text x="60" y="592" class="b">Delvecat, role=slave.</text>
+<line x1="121" y1="510" x2="121" y2="440" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="215" y="510" width="150" height="104" rx="8" fill="#ffffff" stroke="#9ca3af" stroke-width="1.5"/>
+<text x="229" y="534" class="t">Slave stack</text>
+<text x="229" y="556" class="b">Another search</text>
+<text x="229" y="574" class="b">head.</text>
+<text x="229" y="592" class="b">Delvecat, role=slave.</text>
+<line x1="290" y1="510" x2="290" y2="440" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="384" y="510" width="150" height="104" rx="8" fill="#ffffff" stroke="#9ca3af" stroke-width="1.5"/>
+<text x="398" y="534" class="t">Slave</text>
+<text x="398" y="556" class="b">Heavy forwarder,</text>
+<text x="398" y="574" class="b">no web interface.</text>
+<text x="398" y="592" class="b">Built from the CLI.</text>
+<line x1="459" y1="510" x2="459" y2="440" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="90" y="456" width="400" height="36" rx="6" fill="#f8fafc"/>
+<text x="290" y="470" class="l" text-anchor="middle">Each slave builds its own catalog and sends it to the master:</text>
+<text x="290" y="486" class="l" text-anchor="middle">through an index, read directly, or as a file.</text>
+<text x="46" y="648" class="b">One catalog for the online side: the master's own stack plus</text>
+<text x="46" y="666" class="b">every slave it imported.</text>
+<rect x="730" y="90" width="520" height="610" rx="12" fill="#f9fafb" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="746" y="118" class="zone">OFFLINE</text><text x="828" y="118" class="b">Stacks with no internet access</text>
+<rect x="746" y="222" width="488" height="214" rx="10" fill="#ffffff" stroke="#9ca3af" stroke-width="1.5"/>
+<text x="760" y="247" class="t">Master stack (role=master)</text>
+<rect x="1000" y="262" width="220" height="122" rx="8" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
+<text x="1014" y="286" class="t">Delvecat (offline)</text>
+<text x="1014" y="308" class="b">Builds this stack and imports</text>
+<text x="1014" y="326" class="b">the slaves' catalogs.</text>
+<text x="1014" y="344" class="b">Kept in the app's KV store,</text>
+<text x="1014" y="362" class="b">seen in Splunk Web.</text>
+<rect x="760" y="262" width="220" height="122" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+<text x="774" y="286" class="t">Splunkbase Version Catalog</text>
+<text x="774" y="308" class="b">Imports the version</text>
+<text x="774" y="326" class="b">catalogue file into its</text>
+<text x="774" y="344" class="b">KV store collection</text>
+<text x="774" y="362" class="b">splunkbase_catalog.</text>
+<line x1="980" y1="323" x2="996" y2="323" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="760" y="412" class="l">The Delvecat build reads the app's collection, read-only: newer versions,</text>
+<text x="760" y="427" class="l">apps archived on Splunkbase, compatibility with this Splunk.</text>
+<rect x="746" y="510" width="150" height="104" rx="8" fill="#ffffff" stroke="#9ca3af" stroke-width="1.5"/>
+<text x="760" y="534" class="t">Slave stack</text>
+<text x="760" y="556" class="b">Enterprise Security</text>
+<text x="760" y="574" class="b">search head.</text>
+<text x="760" y="592" class="b">Delvecat, role=slave.</text>
+<line x1="821" y1="510" x2="821" y2="440" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="915" y="510" width="150" height="104" rx="8" fill="#ffffff" stroke="#9ca3af" stroke-width="1.5"/>
+<text x="929" y="534" class="t">Slave stack</text>
+<text x="929" y="556" class="b">Another search</text>
+<text x="929" y="574" class="b">head.</text>
+<text x="929" y="592" class="b">Delvecat, role=slave.</text>
+<line x1="990" y1="510" x2="990" y2="440" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="1084" y="510" width="150" height="104" rx="8" fill="#ffffff" stroke="#9ca3af" stroke-width="1.5"/>
+<text x="1098" y="534" class="t">Slave</text>
+<text x="1098" y="556" class="b">Heavy forwarder,</text>
+<text x="1098" y="574" class="b">no web interface.</text>
+<text x="1098" y="592" class="b">Built from the CLI.</text>
+<line x1="1159" y1="510" x2="1159" y2="440" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="790" y="456" width="400" height="36" rx="6" fill="#f9fafb"/>
+<text x="990" y="470" class="l" text-anchor="middle">Each slave builds its own catalog and sends it to the master:</text>
+<text x="990" y="486" class="l" text-anchor="middle">through an index, read directly, or as a file.</text>
+<text x="746" y="648" class="b">One catalog for the offline side: the master's own stack plus</text>
+<text x="746" y="666" class="b">every slave it imported.</text>
+<rect x="300" y="138" width="220" height="62" rx="8" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.5"/>
+<text x="314" y="162" class="t">Splunkbase</text>
+<text x="314" y="184" class="b">The public app store.</text>
+<line x1="410" y1="200" x2="410" y2="258" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="760" y="160" class="b">No access to Splunkbase: versions come from the</text>
+<text x="760" y="178" class="b">catalogue file imported from the online side.</text>
+<line x1="640" y1="90" x2="640" y2="700" stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="6 6"/>
+<rect x="596" y="96" width="88" height="22" rx="11" fill="#ffffff" stroke="#9ca3af"/><text x="640" y="111" class="k" text-anchor="middle">AIR GAP</text>
+<rect x="575" y="278" width="130" height="90" rx="8" fill="#fff7ed" stroke="#fdba74" stroke-width="1.5"/>
+<text x="589" y="302" class="t">Catalogue file</text>
+<text x="589" y="324" class="b">Version</text>
+<text x="589" y="342" class="b">catalogue,</text>
+<text x="589" y="360" class="b">carried by hand.</text>
+<line x1="520" y1="323" x2="571" y2="323" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="705" y1="323" x2="756" y2="323" stroke="#4b5563" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="585" y="254" width="110" height="20" fill="#ffffff"/><rect x="570" y="374" width="140" height="36" fill="#ffffff"/>
+<text x="640" y="268" class="l" text-anchor="middle">export → import</text>
+<text x="640" y="388" class="l" text-anchor="middle">Manual file transfer,</text>
+<text x="640" y="403" class="l" text-anchor="middle">no network link.</text>
+<text x="30" y="728" class="b">Read-only to Splunk on both sides: each Delvecat writes only its own app's KV store.</text>
+</svg>
