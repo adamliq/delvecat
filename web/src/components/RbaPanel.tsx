@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { entityPath } from "../lib/routes";
+import { inOrder } from "../lib/order";
 
 interface RiskObject { field?: string | null; type?: string | null; score?: number | null }
 interface ThreatObject { field?: string | null; type?: string | null }
@@ -140,7 +141,7 @@ export function RbaPanel({ catalog, entity }: { catalog: Catalog; entity: Entity
  * whose events it reads. */
 function IncidentRulePanel({ catalog, entity, p }: { catalog: Catalog; entity: Entity; p: RbaProps }) {
   const searches = ["savedSearch", "correlationSearch"].flatMap((t) => catalog.ofType(t));
-  const byName = (a: Entity, b: Entity) => (a.displayName ?? a.name).localeCompare(b.displayName ?? b.name);
+  const byName = (a: Entity, b: Entity) => inOrder(a.displayName ?? a.name, b.displayName ?? b.name);
   const riskFeeders = searches.filter((e) => ((e.properties as RbaProps | undefined)?.incidentRules ?? []).includes(entity.id)).sort(byName);
   const findingFeeders = searches
     .filter((e) => (((e.properties as { findingRules?: string[] } | undefined)?.findingRules) ?? []).includes(entity.id))

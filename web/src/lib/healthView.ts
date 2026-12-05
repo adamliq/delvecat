@@ -9,6 +9,7 @@ import type { Catalog } from "./catalog";
 import { checkTitle } from "./findings";
 import type { DailySeries } from "./health";
 import { stackOf, wholeCatalog } from "./stacks";
+import { inOrder } from "./order";
 
 export type Severity = "warning" | "critical";
 
@@ -738,7 +739,7 @@ export interface ObjectRow {
 const nameOf = (e: Entity) => e.displayName ?? e.name;
 
 /** Findings in the order `objectRows` lists their objects, worst aside. */
-export const byName = (list: Item[]): Item[] => [...list].sort((a, b) => nameOf(a.entity).localeCompare(nameOf(b.entity)));
+export const byName = (list: Item[]): Item[] => [...list].sort((a, b) => inOrder(nameOf(a.entity), nameOf(b.entity)));
 
 /** Items of one section, one row per object, worst first, then by name. `sortedByName`: the
  * items are already in name order (from `byName`), so only critical objects move up. */
@@ -752,7 +753,7 @@ export function objectRows(list: Item[], sortedByName = false): ObjectRow[] {
   }
   const rows = [...by.values()];
   if (sortedByName) return [...rows.filter((r) => r.status === "critical"), ...rows.filter((r) => r.status !== "critical")];
-  return rows.sort((a, b) => (a.status === b.status ? 0 : a.status === "critical" ? -1 : 1) || nameOf(a.entity).localeCompare(nameOf(b.entity)));
+  return rows.sort((a, b) => (a.status === b.status ? 0 : a.status === "critical" ? -1 : 1) || inOrder(nameOf(a.entity), nameOf(b.entity)));
 }
 
 export interface CheckCount {
@@ -771,7 +772,7 @@ export function checkCounts(list: Item[]): CheckCount[] {
     by.set(x.check, c);
   }
   // Checks with critical findings first, then by how many findings.
-  return [...by.values()].sort((a, b) => b.critical - a.critical || b.critical + b.warning - (a.critical + a.warning) || checkTitle(a.check).localeCompare(checkTitle(b.check)));
+  return [...by.values()].sort((a, b) => b.critical - a.critical || b.critical + b.warning - (a.critical + a.warning) || inOrder(checkTitle(a.check), checkTitle(b.check)));
 }
 
 export interface GroupRow {
@@ -805,7 +806,7 @@ export function groupRows(list: Item[], by: "owner" | "app"): GroupRow[] {
       newFindings: g.newFindings,
       top: [...g.checks.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, n]) => `${checkTitle(c)} (${n})`),
     }))
-    .sort((a, b) => b.critical - a.critical || b.critical + b.warning - (a.critical + a.warning) || a.key.localeCompare(b.key));
+    .sort((a, b) => b.critical - a.critical || b.critical + b.warning - (a.critical + a.warning) || inOrder(a.key, b.key));
 }
 
 // --- thresholds ---------------------------------------------------------------------------

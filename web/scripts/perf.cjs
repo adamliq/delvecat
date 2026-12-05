@@ -58,7 +58,7 @@ const ids = {
     ["search", async () => { await nav("/search", ".entity-row"); await page.fill(".search-box input", "detection"); await page.press(".search-box input", "Enter"); await page.waitForSelector(".entity-row"); }],
     ["browse with facets", () => nav("/search?type=savedSearch", ".entity-row")],
     ["index page", () => nav(`/entity/${enc(ids.index)}`, "h1")],
-    ["index lineage", () => nav(`/entity/${enc(ids.index)}?tab=lineage`, ".lineage-node, .muted")],
+    ["index lineage", () => nav(`/entity/${enc(ids.index)}?tab=lineage`, ".reach-controls, .lineage-node")],
     ["index relationships", () => nav(`/entity/${enc(ids.index)}?tab=relationships`, ".rel-head, .rel-grid")],
     ["sourcetype schema", () => nav(`/entity/${enc(ids.sourcetype)}?tab=fields`, ".schema-strip")],
     ["sourcetype lineage", () => nav(`/entity/${enc(ids.sourcetype)}?tab=lineage`, ".lineage-scroll")],

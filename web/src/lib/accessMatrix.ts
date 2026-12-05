@@ -9,6 +9,7 @@
  */
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
+import { inOrder } from "./order";
 
 export type Cell = "direct" | "inherited" | "denied";
 
@@ -81,8 +82,8 @@ export function accessMatrix(catalog: Catalog, instance?: string): AccessMatrix 
   const byIndex = new Map<string, number>();
   for (const row of cells.values()) for (const [ix, c] of row) if (c !== "denied") byIndex.set(ix, (byIndex.get(ix) ?? 0) + 1);
   return {
-    roles: roles.sort((a, b) => reach(b.id) - reach(a.id) || a.name.localeCompare(b.name)),
-    indexes: [...indexes.values()].sort((a, b) => (byIndex.get(b.id) ?? 0) - (byIndex.get(a.id) ?? 0) || a.name.localeCompare(b.name)),
+    roles: roles.sort((a, b) => reach(b.id) - reach(a.id) || inOrder(a.name, b.name)),
+    indexes: [...indexes.values()].sort((a, b) => (byIndex.get(b.id) ?? 0) - (byIndex.get(a.id) ?? 0) || inOrder(a.name, b.name)),
     cells,
     via,
   };

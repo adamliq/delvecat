@@ -1,5 +1,6 @@
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
+import { inOrder } from "./order";
 
 type Props = { fields?: unknown; fieldsFrom?: unknown; kind?: unknown };
 
@@ -41,7 +42,7 @@ const schemaCache = new WeakMap<Catalog, Entity[]>();
 export function schemaLookups(catalog: Catalog): Entity[] {
   let out = schemaCache.get(catalog);
   if (!out) {
-    out = catalog.entities.filter(isLookupSchema).sort((a, b) => a.name.localeCompare(b.name));
+    out = catalog.entities.filter(isLookupSchema).sort((a, b) => inOrder(a.name, b.name));
     schemaCache.set(catalog, out);
   }
   return out;

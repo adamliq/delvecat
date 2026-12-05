@@ -214,4 +214,24 @@ describe("browsing everything counted ahead of time (R-20)", () => {
     // A filter or a text query is still worked out on the spot.
     expect(ahead.query("", { type: ["index"] }).results.every((e) => e.type === "index")).toBe(true);
   });
+  it("filters the counted list to the same results, counts and hidden number as starting over", async () => {
+    const bundle = demoBundle();
+    for (const hide of [isBuiltinSetting, undefined]) {
+      const viaQuery = new EntitySearch(bundle.entities);
+      viaQuery.query("", {}, "relevance", hide); // counted by a query
+      const viaBackground = new EntitySearch(bundle.entities);
+      await viaBackground.browseInBackground(hide);
+      for (const filters of [{ type: ["savedSearch"] }, { type: ["index", "lookup"], app: ["acme_web"] }, { product: ["splunk"] }]) {
+        for (const sort of ["relevance", "name", "type"] as const) {
+          const want = new EntitySearch(bundle.entities).query("", filters, sort, hide);
+          for (const s of [viaQuery, viaBackground]) {
+            const got = s.query("", filters, sort, hide);
+            expect(got.results.map((e) => e.id)).toEqual(want.results.map((e) => e.id));
+            expect(got.hidden).toBe(want.hidden);
+            for (const f of Object.keys(want.facets)) expect([...got.facets[f]]).toEqual([...want.facets[f]]);
+          }
+        }
+      }
+    }
+  });
 });

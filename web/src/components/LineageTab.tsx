@@ -6,7 +6,7 @@ import type { Entity, EntityType } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import { downloadText, toCsv } from "../lib/health";
-import { dependents, reach, reliers } from "../lib/lineage";
+import { dependents, reachFirst, reachGroups, reliers } from "../lib/lineage";
 import { entityPath } from "../lib/routes";
 import { LineageGraph } from "./LineageGraph";
 import { useFlow } from "../lib/useFlow";
@@ -25,18 +25,25 @@ function ReachList({ title, entity, direction, catalog, empty }: {
   const [limit, setLimit] = useState(SUMMARY_LIMIT);
   const [type, setType] = useState("");
   const [depth, setDepth] = useState(20);
-  const all = useMemo(() => reach(catalog, entity.id, direction), [catalog, entity.id, direction]);
-  const types = useMemo(() => [...new Set(all.map((r) => r.entity.type))].sort(), [all]);
-  const { shown, counts } = useMemo(() => {
-    const shown = all.filter((r) => (!type || r.entity.type === type) && r.depth <= depth);
+  const all = useMemo(() => reachGroups(catalog, entity.id, direction), [catalog, entity.id, direction]);
+  const types = useMemo(() => [...new Set(all.groups.map((g) => g.type))].sort(), [all]);
+  // The groups the filters keep, how many objects that is, and how many of each type.
+  const { groups, total, counts } = useMemo(() => {
+    const groups = all.groups.filter((g) => (!type || g.type === type) && g.depth <= depth);
     const counts = new Map<EntityType, number>();
-    shown.forEach((r) => counts.set(r.entity.type, (counts.get(r.entity.type) ?? 0) + 1));
-    return { shown, counts };
+    let total = 0;
+    for (const g of groups) {
+      counts.set(g.type, (counts.get(g.type) ?? 0) + g.items.length);
+      total += g.items.length;
+    }
+    return { groups, total, counts };
   }, [all, type, depth]);
+  // Only the rows shown are put in order (a list can be 100,000 long).
+  const listed = useMemo(() => reachFirst(groups, limit), [groups, limit]);
   const next = limit === SUMMARY_LIMIT ? LIST_PAGE : limit + LIST_PAGE;
 
   const exportCsv = () => {
-    const rows = shown.map((r) => [
+    const rows = reachFirst(groups, Infinity).map((r) => [
       r.depth, typeLabel(r.entity.type), r.entity.displayName ?? r.entity.name, r.entity.app,
       r.entity.instance, r.entity.annotations?.domain, (r.entity.annotations?.owners ?? []).join("; "),
       r.entity.health?.status ?? "ok", r.via ? r.via.displayName ?? r.via.name : entity.displayName ?? entity.name,
@@ -49,8 +56,8 @@ function ReachList({ title, entity, direction, catalog, empty }: {
 
   return (
     <div className="rel-group">
-      <h3>{title} <span className="muted">({shown.length}{shown.length !== all.length ? ` of ${all.length}` : ""})</span></h3>
-      {all.length === 0 ? (
+      <h3>{title} <span className="muted">({total}{total !== all.total ? ` of ${all.total}` : ""})</span></h3>
+      {all.total === 0 ? (
         <p className="muted small">{empty}</p>
       ) : (
         <>
@@ -68,13 +75,13 @@ function ReachList({ title, entity, direction, catalog, empty }: {
                 {MAX_DEPTH_OPTIONS.map((d) => <option key={d} value={d}>{d === 20 ? "any distance" : `${d} hop${d > 1 ? "s" : ""}`}</option>)}
               </select>
             </label>
-            <button type="button" className="btn btn-small" onClick={exportCsv} disabled={!shown.length}>Download CSV</button>
+            <button type="button" className="btn btn-small" onClick={exportCsv} disabled={!total}>Download CSV</button>
           </div>
           <p className="small">
             {[...counts.entries()].map(([t, n]) => `${n} ${n === 1 ? typeLabel(t) : pluralTypeLabel(t)}`).join(", ")}
           </p>
           <ul className="plain-list">
-            {shown.slice(0, limit).map((r) => (
+            {listed.map((r) => (
               <li key={r.entity.id}>
                 <span className="muted rel-type">{typeLabel(r.entity.type)}</span>{" "}
                 <Link to={`${entityPath(r.entity.id)}?tab=lineage`}>{r.entity.displayName ?? r.entity.name}</Link>
@@ -82,15 +89,15 @@ function ReachList({ title, entity, direction, catalog, empty }: {
               </li>
             ))}
           </ul>
-          {shown.length > limit && (
+          {total > limit && (
             <button type="button" className="link-btn" onClick={() => setLimit(next)}>
-              {shown.length <= next
-                ? `Show all ${shown.length.toLocaleString()}`
-                : `Show ${(next - limit).toLocaleString()} more of ${shown.length.toLocaleString()}`}
+              {total <= next
+                ? `Show all ${total.toLocaleString()}`
+                : `Show ${(next - limit).toLocaleString()} more of ${total.toLocaleString()}`}
             </button>
           )}
-          {limit > SUMMARY_LIMIT && shown.length > SUMMARY_LIMIT && (
-            <>{shown.length > limit ? " · " : ""}<button type="button" className="link-btn" onClick={() => setLimit(SUMMARY_LIMIT)}>Show fewer</button></>
+          {limit > SUMMARY_LIMIT && total > SUMMARY_LIMIT && (
+            <>{total > limit ? " · " : ""}<button type="button" className="link-btn" onClick={() => setLimit(SUMMARY_LIMIT)}>Show fewer</button></>
           )}
         </>
       )}

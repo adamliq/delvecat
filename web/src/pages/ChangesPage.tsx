@@ -13,6 +13,7 @@ import { buildChanges, buildPoints, capabilityChanges, changesByType, combineCha
 export type { DiffRow };
 
 import { DiffTable, keyLabel } from "../components/DiffTable";
+import { inOrder } from "../lib/order";
 
 export { DiffTable };
 
@@ -72,9 +73,9 @@ function rangeView(catalog: Catalog, builds: BuildChanges[], to: number, from: n
   const removed = [...changes.removed];
   // By type, then name: related objects together.
   const nameOf = (r: ChangedRow) => (r.entity ? r.entity.displayName ?? r.entity.name : r.name ?? r.id);
-  const order = (a: ChangedRow, b: ChangedRow) => a.type.localeCompare(b.type) || nameOf(a).localeCompare(nameOf(b));
+  const order = (a: ChangedRow, b: ChangedRow) => inOrder(a.type, b.type) || inOrder(nameOf(a), nameOf(b));
   added.sort(order); modified.sort(order);
-  removed.sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
+  removed.sort((a, b) => inOrder(a.type, b.type) || inOrder(a.name, b.name));
   const typeOf = new Map([...added, ...modified].map((r) => [r.id, r.type]));
   const byType = changesByType(changes, (id) => typeOf.get(id) ?? "");
   const types = byType.map((t) => t.type).sort();

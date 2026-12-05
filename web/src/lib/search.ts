@@ -275,7 +275,7 @@ export class EntitySearch {
 
   /** Browsing everything (no text, no filter), by what is hidden: counted ahead of time
    * (browseInBackground), as counting every facet of every object takes the most time. */
-  private readonly browse = new Map<((e: Entity) => boolean) | undefined, { results: Entity[]; facets: Record<Facet, Map<string, number>>; hidden: number }>();
+  private readonly browse = new Map<((e: Entity) => boolean) | undefined, { results: Entity[]; facets: Record<Facet, Map<string, number>>; hidden: number; hiddenList: Entity[] }>();
   private browsing = new Map<((e: Entity) => boolean) | undefined, Promise<void>>();
 
   readonly facets: Record<Facet, FacetFn>;
@@ -447,7 +447,7 @@ export class EntitySearch {
     if (running) return running;
     const counts = new Map<Facet, Map<string, number>>(this.facetNames.map((f) => [f, new Map()]));
     const results: Entity[] = [];
-    let hidden = 0;
+    const hiddenList: Entity[] = [];
     let i = 0;
     const idle = (globalThis as { requestIdleCallback?: (cb: (d: { timeRemaining(): number }) => void, o?: { timeout: number }) => number }).requestIdleCallback;
     running = new Promise<void>((resolve) => {
@@ -459,7 +459,7 @@ export class EntitySearch {
           const end = Math.min(this.entities.length, i + INDEX_BATCH * 4);
           for (; i < end; i++) {
             const e = this.entities[i];
-            if (hide?.(e)) { hidden++; continue; }
+            if (hide?.(e)) { hiddenList.push(e); continue; }
             results.push(e);
             for (const f of this.facetNames) this.addCount(counts, f, e);
           }
@@ -469,7 +469,7 @@ export class EntitySearch {
           return;
         }
         results.sort(byDisplayName);
-        this.browse.set(hide, { results, facets: sortedFacets(this.facetNames, counts), hidden });
+        this.browse.set(hide, { results, facets: sortedFacets(this.facetNames, counts), hidden: hiddenList.length, hiddenList });
         this.hurried.delete(hide);
         resolve();
       };
@@ -507,9 +507,13 @@ export class EntitySearch {
     const counts = new Map<Facet, Map<string, number>>(this.facetNames.map((f) => [f, new Map()]));
     const add = (f: Facet, e: Entity) => this.addCount(counts, f, e);
     const results: Entity[] = [];
+    const hiddenList: Entity[] = [];
     let hidden = 0;
-    for (const e of matched.list) {
-      const isHidden = hide !== undefined && hide(e);
+    const effective = sort === "relevance" && !query.trim() ? "name" : sort;
+    // Browsing by name with filters, once everything has been counted: that list is already
+    // in name order (and says which objects are hidden), so filtering it needs no sort.
+    const sorted = effective === "name" && !query.trim() && !matched.partial ? this.browse.get(hide) : undefined;
+    const take = (e: Entity, isHidden: boolean) => {
       let failed: Facet | null = null;
       let fails = 0;
       for (const f of active) {
@@ -519,20 +523,25 @@ export class EntitySearch {
         }
       }
       if (isHidden) {
-        if (fails === 0) hidden++;
+        if (fails === 0) { hidden++; if (everything) hiddenList.push(e); }
       } else if (fails === 0) {
         results.push(e);
         for (const f of this.facetNames) add(f, e);
       } else if (fails === 1) {
         add(failed!, e);
       }
+    };
+    if (sorted) {
+      for (const e of sorted.results) take(e, false);
+      for (const e of sorted.hiddenList) take(e, true);
+    } else {
+      for (const e of matched.list) take(e, hide !== undefined && hide(e));
     }
     const facets = sortedFacets(this.facetNames, counts);
 
-    const effective = sort === "relevance" && !query.trim() ? "name" : sort;
-    if (effective === "name") results.sort(byDisplayName);
+    if (effective === "name" && !sorted) results.sort(byDisplayName);
     // Browsing everything: kept, so the next visit (or another sort back) is quick.
-    if (everything && !matched.partial) this.browse.set(hide, { results: results.slice(), facets, hidden });
+    if (everything && !matched.partial) this.browse.set(hide, { results: results.slice(), facets, hidden, hiddenList });
     if (effective === "type") results.sort((a, b) => compare(a.type, b.type) || compare(a.name, b.name));
     if (effective === "updated") results.sort((a, b) => compare(b.updatedAt ?? "", a.updatedAt ?? ""));
     return { results, facets, matches, hidden, ...(matched.partial ? { partial: true } : {}) };

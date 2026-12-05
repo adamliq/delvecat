@@ -4,6 +4,7 @@
  */
 import type { Entity } from "../generated/catalog";
 import { typeGroup } from "./labels";
+import { inOrder } from "./order";
 
 export interface Finding {
   entity: Entity;
@@ -152,14 +153,14 @@ export function countFindings(entities: Entity[]): number {
 /** Most severe first, then by finding, then by object. Each finding's title is ranked once
  * (there are few checks), so a list of 160,000 compares numbers and names only. */
 export function sortFindings<T extends Finding>(list: T[]): T[] {
-  const titles = [...new Set(list.map((x) => x.check))].sort((a, b) => checkTitle(a).localeCompare(checkTitle(b)));
+  const titles = [...new Set(list.map((x) => x.check))].sort((a, b) => inOrder(checkTitle(a), checkTitle(b)));
   const titleRank = new Map(titles.map((c, i) => [c, i]));
   const keyed = list.map((x) => ({
     x,
     k: (x.status === "critical" ? 0 : 1) * titles.length + titleRank.get(x.check)!,
     name: x.entity.displayName ?? x.entity.name,
   }));
-  keyed.sort((a, b) => a.k - b.k || a.name.localeCompare(b.name));
+  keyed.sort((a, b) => a.k - b.k || inOrder(a.name, b.name));
   return keyed.map((y) => y.x);
 }
 

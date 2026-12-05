@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Edge, Entity, EntityType } from "../generated/catalog";
 import { Catalog } from "./catalog";
-import { dependents, flow, hasLineage, impact, lineageGraph, reach, reliers, upstreamOf } from "./lineage";
+import { dependents, flow, hasLineage, impact, lineageGraph, reach, reachFirst, reachGroups, reliers, upstreamOf } from "./lineage";
 import { demoBundle } from "./demoCatalog.testutil";
 
 const ent = (type: EntityType, name: string): Entity => ({ id: `i:${type}:${name}`, type, name, product: "splunk", instance: "i" });
@@ -129,6 +129,37 @@ describe("reach order", () => {
         expect(new Map(got.map((r) => [r.id, r.via]))).toEqual(new Map(want.map((r) => [r.id, r.via])));
       }
     }
+  });
+});
+
+describe("the first few reached (lists that show a few of many)", () => {
+  it("are the start of the whole list, whatever was sorted before", () => {
+    const demo = new Catalog(demoBundle());
+    for (const e of demo.bundle.entities.slice(0, 200)) {
+      for (const n of [1, 3, 12]) {
+        const fresh = new Catalog(demo.bundle); // nothing sorted yet
+        const few = reachFirst(reachGroups(fresh, e.id, "down").groups, n).map((r) => r.entity.id);
+        expect(few).toEqual(reach(demo, e.id, "down").slice(0, n).map((r) => r.entity.id));
+      }
+    }
+  });
+  it("picks a few of a large group as a stable sort would (equal names keep their order)", () => {
+    const names = Array.from({ length: 400 }, (_, i) => `h${(i * 37) % 50}`); // many equal names
+    const hosts = names.map((name, i) => ({ id: `s:host:${i}`, type: "host", name, product: "splunk", instance: "s" }) as unknown as Entity);
+    const idx = { id: "s:index:x", type: "index", name: "x", product: "splunk", instance: "s" } as unknown as Entity;
+    const big = new Catalog({
+      schemaVersion: "0.2.0", generatedAt: "2026-01-01T00:00:00Z", generator: { name: "t", version: "0" },
+      instances: [{ id: "s", name: "s", kind: "splunkEnterprise" }],
+      entities: [idx, ...hosts], edges: hosts.map((h) => ({ from: h.id, to: idx.id, type: "feeds" })),
+    } as unknown as CatalogBundle);
+    const groups = reachGroups(big, idx.id, "up").groups;
+    expect(groups.map((g) => [g.depth, g.type, g.items.length])).toEqual([[1, "host", 400]]);
+    const few = reachFirst(groups, 12).map((r) => r.entity.id);
+    expect(groups[0].sorted).toBe(false); // picked out, not sorted
+    const whole = [...hosts].sort((a, b) => a.name.localeCompare(b.name)).map((h) => h.id);
+    expect(few).toEqual(whole.slice(0, 12));
+    expect(reach(big, idx.id, "up").map((r) => r.entity.id)).toEqual(whole);
+    expect(reachFirst(groups, 12).map((r) => r.entity.id)).toEqual(whole.slice(0, 12)); // and once sorted
   });
 });
 

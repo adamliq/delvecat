@@ -5,6 +5,7 @@ import { useCatalog } from "../lib/CatalogContext";
 import { commandsOf, customRisk, RISKY_COMMANDS } from "../lib/commands";
 import { splTitleClass, typeLabel } from "../lib/labels";
 import { entityPath, searchPath } from "../lib/routes";
+import { inOrder } from "../lib/order";
 
 /** One command, built-in or custom: what it is, whether it is risky, and every search that
  * runs it (with the stack it runs on). */
@@ -64,7 +65,7 @@ function RestEndpoints() {
     const readers = catalog.edgesTo(e.id).filter((x) => x.type === "reads").length;
     const u = (e.usage ?? {}) as { apiCalls?: number; adhocSearches?: number };
     return { e, exposes: p.exposes ?? "", sensitivity: p.sensitivity ?? "", readers, api: u.apiCalls ?? 0, adhoc: u.adhocSearches ?? 0 };
-  }).sort((a, b) => (b.sensitivity === "critical" ? 1 : 0) - (a.sensitivity === "critical" ? 1 : 0) || b.readers - a.readers || b.api - a.api || a.e.name.localeCompare(b.e.name));
+  }).sort((a, b) => (b.sensitivity === "critical" ? 1 : 0) - (a.sensitivity === "critical" ? 1 : 0) || b.readers - a.readers || b.api - a.api || inOrder(a.e.name, b.e.name));
   const multi = catalog.bundle.instances.length > 1;
   return (
     <section aria-labelledby="rest-eps">

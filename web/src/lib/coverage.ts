@@ -2,6 +2,7 @@ import type { Entity } from "../generated/catalog";
 import { staticBase } from "./splunkSource";
 import type { Catalog } from "./catalog";
 import { anyUpstream } from "./lineage";
+import { inOrder } from "./order";
 
 export interface AttackData {
   version?: string;
@@ -116,7 +117,7 @@ export function coverage(catalog: Catalog, attack: AttackData): Coverage {
   const columns = attack.tactics.map((tactic) => ({
     tactic,
     cells: top.filter((t) => t.tactics.includes(tactic.shortname)).map((t) => cells.get(t.id)!)
-      .sort((a, b) => a.name.localeCompare(b.name)),
+      .sort((a, b) => inOrder(a.name, b.name)),
   }));
   const all = [...cells.values()];
   return {
@@ -170,7 +171,7 @@ export function dataModelCoverage(catalog: Catalog, detections: DetectionStatus[
   const stacks = new Set([...rows.values()].map((r) => r.instance));
   const stackName = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
   if (stacks.size > 1) for (const r of rows.values()) r.name = `${r.model} (${stackName(r.instance)})`;
-  return [...rows.values()].sort((a, b) => (a.model < b.model ? -1 : a.model > b.model ? 1 : 0) || a.name.localeCompare(b.name));
+  return [...rows.values()].sort((a, b) => (a.model < b.model ? -1 : a.model > b.model ? 1 : 0) || inOrder(a.name, b.name));
 }
 
 let attackPromise: Promise<AttackData> | undefined;

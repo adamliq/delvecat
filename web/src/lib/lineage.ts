@@ -163,14 +163,32 @@ export interface Reached {
   via?: Entity; // the object it was reached through (undefined at depth 1)
 }
 
-// The last few reach() results (an object's Overview, Lineage tab and back again ask for
+/** Objects reached at one distance, of one type. ``items`` are in name order once
+ * ``sorted``; before that, in the order the walk met them. */
+export interface ReachGroup {
+  depth: number;
+  type: Entity["type"];
+  items: Reached[];
+  sorted: boolean;
+}
+
+/** Everything reached, in groups by hops then type (the order reach() lists them in). */
+export interface ReachGroups {
+  total: number;
+  groups: ReachGroup[];
+  /** Every group in order, once someone asked for the whole list. */
+  list?: Reached[];
+}
+
+// The last few results (an object's Overview, Lineage tab and back again ask for
 // the same lists; on large catalogs each takes a few hundred ms).
-const reached = new WeakMap<Catalog, Map<string, Reached[]>>();
+const reached = new WeakMap<Catalog, Map<string, ReachGroups>>();
 const REACH_KEEP = 8;
 
-/** Everything reachable downstream ("impact") or upstream, with hop count and path.
- * The list is shared with later callers: do not change it. */
-export function reach(catalog: Catalog, id: string, direction: "down" | "up", maxDepth = 20): Reached[] {
+/** Everything reachable downstream ("impact") or upstream, grouped by hops and type. Names
+ * within a group are sorted only when asked for (reachFirst), so a list that shows a few
+ * of 100,000 objects does not sort them all. Shared with later callers: do not change it. */
+export function reachGroups(catalog: Catalog, id: string, direction: "down" | "up", maxDepth = 20): ReachGroups {
   let kept = reached.get(catalog);
   if (!kept) reached.set(catalog, (kept = new Map()));
   const key = `${direction}|${maxDepth}|${id}`;
@@ -184,6 +202,52 @@ export function reach(catalog: Catalog, id: string, direction: "down" | "up", ma
   kept.set(key, result);
   if (kept.size > REACH_KEEP) kept.delete(kept.keys().next().value!);
   return result;
+}
+
+/** Everything reachable downstream ("impact") or upstream, with hop count and path: by
+ * hops, then type, then name. The list is shared with later callers: do not change it. */
+export function reach(catalog: Catalog, id: string, direction: "down" | "up", maxDepth = 20): Reached[] {
+  const g = reachGroups(catalog, id, direction, maxDepth);
+  return (g.list ??= reachFirst(g.groups, Infinity));
+}
+
+const byReachedName = (a: Reached, b: Reached) => reachOrder(a.entity.name, b.entity.name);
+
+/** The first ``n`` objects of these groups, in the order reach() lists them. A group is
+ * sorted in full only when most of it is wanted; for a few of many, the few are picked
+ * out in one pass. */
+export function reachFirst(groups: readonly ReachGroup[], n: number): Reached[] {
+  const out: Reached[] = [];
+  for (const g of groups) {
+    const want = n - out.length;
+    if (want <= 0) break;
+    if (!g.sorted && want * 8 < g.items.length) {
+      for (const r of firstFew(g.items, want)) out.push(r);
+      break;
+    }
+    if (!g.sorted) {
+      g.items.sort(byReachedName);
+      g.sorted = true;
+    }
+    for (let i = 0; i < g.items.length && i < want; i++) out.push(g.items[i]);
+  }
+  return out;
+}
+
+/** The ``k`` first of ``items`` by name, as a stable sort would give them. */
+function firstFew(items: readonly Reached[], k: number): Reached[] {
+  const out: Reached[] = [];
+  for (const x of items) {
+    if (out.length === k && byReachedName(x, out[k - 1]) >= 0) continue;
+    let lo = 0, hi = out.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (byReachedName(x, out[mid]) < 0) hi = mid; else lo = mid + 1;
+    }
+    out.splice(lo, 0, x);
+    if (out.length > k) out.pop();
+  }
+  return out;
 }
 
 /** What depends on an object, for a summary: the objects one step downstream, and how many
@@ -215,12 +279,12 @@ export function dependents(catalog: Catalog, id: string, cap = 10000, maxDepth =
   return { direct, total, capped: false };
 }
 
-function reachUncached(catalog: Catalog, id: string, direction: "down" | "up", maxDepth: number): Reached[] {
+function reachUncached(catalog: Catalog, id: string, direction: "down" | "up", maxDepth: number): ReachGroups {
   const f = flow(catalog);
   const map = direction === "down" ? f.down : f.up;
   const down = direction === "down";
   // Breadth first, so objects are met in order of depth; each is put in its (depth, type)
-  // group as it is met, and only the names within a group need sorting afterwards.
+  // group as it is met; the names within a group are sorted when they are listed.
   const seen = new Set<string>([id]);
   const groups: Map<string, Reached[]>[] = [];
   let frontier = [id];
@@ -244,14 +308,16 @@ function reachUncached(catalog: Catalog, id: string, direction: "down" | "up", m
     }
     frontier = nextFrontier;
   }
-  const out: Reached[] = [];
-  for (const byType of groups) {
-    for (const type of [...byType.keys()].sort(reachOrder)) {
-      // A collator orders as localeCompare does, many times faster on hundreds of thousands.
-      for (const r of byType.get(type)!.sort((a, b) => reachOrder(a.entity.name, b.entity.name))) out.push(r);
+  const out: ReachGroup[] = [];
+  let total = 0;
+  for (let i = 0; i < groups.length; i++) {
+    for (const type of [...groups[i].keys()].sort(reachOrder)) {
+      const items = groups[i].get(type)!;
+      total += items.length;
+      out.push({ depth: i + 1, type: type as Entity["type"], items, sorted: items.length < 2 });
     }
   }
-  return out;
+  return { total, groups: out };
 }
 
 const reachOrder = new Intl.Collator().compare;

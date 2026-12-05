@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { EdgeType, Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
+import { inOrder } from "./order";
 
 /**
  * "At risk" objects depend, directly or through other objects, on something
@@ -218,5 +219,5 @@ export function atRiskFrom(catalog: Catalog, rootId: string, map = riskMap(catal
     const entity = catalog.byId.get(id);
     if (cause && entity) out.push({ entity, cause });
   }
-  return out.sort((a, b) => a.cause.depth - b.cause.depth || a.entity.name.localeCompare(b.entity.name));
+  return out.sort((a, b) => a.cause.depth - b.cause.depth || inOrder(a.entity.name, b.entity.name));
 }

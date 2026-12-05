@@ -7,6 +7,7 @@ import { typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 import { cimCoverage, dataModelFields, schemaFields } from "../lib/schema";
 import { traceLines } from "./lineageTrace";
+import { inOrder } from "../lib/order";
 
 const COL_W = 220;
 const GAP = 110;
@@ -48,7 +49,7 @@ export function SourcetypeFieldLineage({ catalog, entity }: { catalog: Catalog; 
     const used = (e.lineage?.fields?.used ?? []).map((u) => u.name.slice(u.name.lastIndexOf(".") + 1));
     for (const n of used) if (fieldsOf(m).includes(n)) add(e, `${m.id}|${n}`, m.id);
   }
-  const consumerList = [...consumers.values()].sort((a, b) => a.entity.type.localeCompare(b.entity.type) || a.entity.name.localeCompare(b.entity.name));
+  const consumerList = [...consumers.values()].sort((a, b) => inOrder(a.entity.type, b.entity.type) || inOrder(a.entity.name, b.entity.name));
 
   // Columns are placed by what is drawn: the middle one only holds data models with fields
   // of this sourcetype (a mapped sourcetype may have none of their fields).

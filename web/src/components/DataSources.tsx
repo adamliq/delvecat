@@ -4,6 +4,7 @@ import type { Catalog } from "../lib/catalog";
 import { typeLabel } from "../lib/labels";
 import { upstreamOf } from "../lib/lineage";
 import { entityPath } from "../lib/routes";
+import { inOrder } from "../lib/order";
 
 const GROUPS: { title: string; types: EntityType[]; hint: string }[] = [
   { title: "Forwarders and machines", types: ["forwarder", "deploymentClient", "streamForwarder"],
@@ -19,7 +20,7 @@ export function DataSources({ catalog, entity }: { catalog: Catalog; entity: Ent
   const up = upstreamOf(catalog, entity.id, 8);
   const groups = GROUPS.map((g) => ({
     ...g,
-    items: up.filter((e) => g.types.includes(e.type)).sort((a, b) => a.name.localeCompare(b.name)),
+    items: up.filter((e) => g.types.includes(e.type)).sort((a, b) => inOrder(a.name, b.name)),
   })).filter((g) => g.items.length);
   if (!groups.length) return null;
   return (

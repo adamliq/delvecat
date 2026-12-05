@@ -6,6 +6,7 @@
  */
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { wholeCatalog } from "./stacks";
+import { inOrder } from "./order";
 
 export type Fingerprint = NonNullable<Entity["fingerprint"]>;
 /** "unknown": not compared (a stack built before fingerprints, or by other rules). */
@@ -184,7 +185,7 @@ export function compareStacks(bundle: CatalogBundle, a: string, b: string): Stac
     if (x && y) rows.push({ ...base, ...compare(x, y) });
     else rows.push({ ...base, state: x ? "onlyA" : "onlyB", parts: [], enabledDiffers: false, permissionsDiffer: false });
   }
-  return rows.sort((p, q) => p.type.localeCompare(q.type) || (p.app ?? "").localeCompare(q.app ?? "") || p.name.localeCompare(q.name));
+  return rows.sort((p, q) => inOrder(p.type, q.type) || inOrder(p.app ?? "", q.app ?? "") || inOrder(p.name, q.name));
 }
 
 /** In a sentence: how the copy elsewhere compares ("Settings differ: alert, display"). */

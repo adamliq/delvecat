@@ -10,6 +10,7 @@ import { owners } from "../lib/annotate";
 import { entityPath } from "../lib/routes";
 import { useHistoryParams } from "../lib/urlState";
 import { StatTile, StatTiles } from "../components/StatTile";
+import { inOrder } from "../lib/order";
 
 function Name({ e }: { e?: Entity }) {
   if (!e) return null;
@@ -46,7 +47,7 @@ function RiskyCapabilities() {
   const { catalog } = useCatalog();
   const rows = useMemo(() => catalog.ofType("capability").filter(isHighRisk).map((c) => ({ c, h: holders(catalog, c) }))
     .filter((r) => r.h.direct.length + r.h.inherited.length > 0)
-    .sort((a, b) => b.h.users.length - a.h.users.length || a.c.name.localeCompare(b.c.name)), [catalog]);
+    .sort((a, b) => b.h.users.length - a.h.users.length || inOrder(a.c.name, b.c.name)), [catalog]);
   if (!rows.length) return null;
   return (
     <section>
@@ -118,8 +119,8 @@ export function GovernancePage() {
       ? new Set(catalog.edgesFrom(userFilter).filter((x) => x.type === "memberOf").map((x) => x.to))
       : undefined;
     const pool = roles.filter((r) => !userRoles || userRoles.has(r.id));
-    const matrixRoles = pool.sort((a, b) => accessOf.get(b.id)!.size - accessOf.get(a.id)!.size || a.name.localeCompare(b.name)).slice(0, MATRIX_ROLES)
-      .sort((a, b) => a.name.localeCompare(b.name));
+    const matrixRoles = pool.sort((a, b) => accessOf.get(b.id)!.size - accessOf.get(a.id)!.size || inOrder(a.name, b.name)).slice(0, MATRIX_ROLES)
+      .sort((a, b) => inOrder(a.name, b.name));
     return { userRoleCount: pool.length, matrixRoles };
   }, [catalog, roles, accessOf, userFilter]);
   // The user of ?user=, which may not be in this catalog (another stack chosen, or gone since).

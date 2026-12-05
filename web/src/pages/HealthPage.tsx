@@ -23,6 +23,7 @@ import { StatTile, StatTiles } from "../components/StatTile";
 import { FilterBar } from "../components/FilterBar";
 import { scrollBehavior } from "../lib/motion";
 import { StatusLabel } from "../components/StatusLabel";
+import { inOrder } from "../lib/order";
 
 // Other pages still import it from here.
 export { StatusLabel };
@@ -75,7 +76,7 @@ function AtRisk() {
   const rows = useMemo(() => [...riskMap(catalog)].map(([id, risk]) => ({ entity: catalog.byId.get(id)!, risk }))
     .filter((r) => r.entity && (!stack || r.entity.instance === stack))
     .sort((a, b) => (a.risk.severity === b.risk.severity ? 0 : a.risk.severity === "critical" ? -1 : 1)
-      || a.entity.type.localeCompare(b.entity.type) || a.entity.name.localeCompare(b.entity.name)), [catalog, stack]);
+      || inOrder(a.entity.type, b.entity.type) || inOrder(a.entity.name, b.entity.name)), [catalog, stack]);
   const exportCsv = () => downloadCsvRows("delvecat-at-risk.csv",
     ["type", "name", "app", "risk", "caused by", "problem", "hops", "via", "partly affected", "id"],
     rows.flatMap(({ entity: e, risk }) => risk.causes.map((c) => ({ e, risk, c }))),
@@ -143,7 +144,7 @@ function Cleanup() {
   const shown = candidates.filter((r) => (builtin || !r.builtin) && (!stack || r.e.instance === stack));
   const rows = shown
     .filter((r) => (!type || r.e.type === type) && (!safeOnly || r.deps === 0))
-    .sort((a, b) => a.e.type.localeCompare(b.e.type) || a.e.name.localeCompare(b.e.name));
+    .sort((a, b) => inOrder(a.e.type, b.e.type) || inOrder(a.e.name, b.e.name));
   const types = [...new Set(shown.map((r) => r.e.type))].sort();
   const freed = rows.reduce((n, r) => n + (r.mb ?? 0), 0);
   const exportCsv = () => downloadText("delvecat-unused-objects.csv", toCsv([

@@ -1,4 +1,5 @@
 import type { Catalog } from "./catalog";
+import { inOrder } from "./order";
 
 export type DiffRow = { key: string; before?: unknown; after?: unknown; added?: unknown[]; removed?: unknown[] };
 
@@ -200,7 +201,7 @@ export function changesByType(c: { added: string[]; modified: string[]; removed:
   for (const id of c.added) row(typeOf(id)).added++;
   for (const id of c.modified) row(typeOf(id)).modified++;
   for (const r of c.removed) row(r.type).removed++;
-  return [...m.values()].sort((a, b) => b.added + b.modified + b.removed - (a.added + a.modified + a.removed) || a.type.localeCompare(b.type));
+  return [...m.values()].sort((a, b) => b.added + b.modified + b.removed - (a.added + a.modified + a.removed) || inOrder(a.type, b.type));
 }
 
 export interface CapabilityChange {
@@ -242,5 +243,5 @@ export function capabilityChanges(c: { added: string[]; modified: string[]; remo
   // Real changes first: a capability only moved between own and inherited is no change in
   // what the role can do.
   const real = (x: CapabilityChange) => x.defined || x.revoked.length || x.granted.some((g) => !g.moved);
-  return [...m.values()].sort((a, b) => Number(!real(a)) - Number(!real(b)) || a.capability.localeCompare(b.capability));
+  return [...m.values()].sort((a, b) => Number(!real(a)) - Number(!real(b)) || inOrder(a.capability, b.capability));
 }

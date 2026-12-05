@@ -1,5 +1,6 @@
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
+import { inOrder } from "./order";
 
 /** Built-in commands that delete data, run programs or a search per result, or send data
  * out of Splunk (as the ingestion's riskyCommand check names them). */
@@ -66,7 +67,7 @@ export function commandInventory(catalog: Catalog): CommandRow[] {
       if (!e.disabled) r.enabled++;
     }
   }
-  const out = [...rows.values()].sort((a, b) => b.searches - a.searches || a.name.localeCompare(b.name));
+  const out = [...rows.values()].sort((a, b) => b.searches - a.searches || inOrder(a.name, b.name));
   cache.set(catalog, out);
   return out;
 }

@@ -3,6 +3,7 @@ import type { Catalog } from "./catalog";
 import { CIM_FIELDS } from "./cimReference";
 import { fieldName } from "./fieldLineage";
 import { lookupFieldEntities, schemaLookups } from "./lookups";
+import { inOrder } from "./order";
 
 /** Fields of a sourcetype (sampled or defined in props.conf), by name; for a lookup or KV
  * Store collection, its fields as field-like objects. */
@@ -75,7 +76,7 @@ export function dataModelsOf(catalog: Catalog, st: Entity): Entity[] {
   const out = new Map<string, Entity>();
   for (const dm of idx.direct.get(st.id) ?? []) out.set(dm.id, dm);
   for (const tag of idx.tags.get(st.id) ?? []) for (const dm of idx.tagUsers.get(tag) ?? []) out.set(dm.id, dm);
-  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return [...out.values()].sort((a, b) => inOrder(a.name, b.name));
 }
 
 /** Who maps to what, from one pass over the relationships (each sourcetype's incoming
@@ -170,7 +171,7 @@ export function compareSchemas(catalog: Catalog, a: Entity, b: Entity): CompareR
 /** Sourcetypes that have at least one field. */
 export const schemaSourcetypes = (catalog: Catalog) =>
   catalog.entities.filter((e) => e.type === "sourcetype" && schemaFields(catalog, e).length > 0)
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => inOrder(a.name, b.name));
 
 /** Everything with a schema: sourcetypes with fields, then lookups and KV Store collections. */
 export const schemaObjects = (catalog: Catalog) => [...schemaSourcetypes(catalog), ...schemaLookups(catalog)];

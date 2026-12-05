@@ -1,6 +1,7 @@
 import type { Entity, FieldLineage } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import { flow } from "./lineage";
+import { inOrder } from "./order";
 
 export type FieldHow = FieldLineage["used"][number]["how"][number];
 
@@ -91,7 +92,7 @@ export function fieldReaders(catalog: Catalog, field: Entity): FieldReader[] {
       how: entity.lineage?.fields?.used.find((u) => u.name === name)?.how ?? [],
       defines: derives(catalog, entity, field),
     }))
-    .sort((a, b) => a.entity.type.localeCompare(b.entity.type) || a.entity.name.localeCompare(b.entity.name));
+    .sort((a, b) => inOrder(a.entity.type, b.entity.type) || inOrder(a.entity.name, b.entity.name));
 }
 
 /** Configuration that defines a field (extractions, aliases, calculated fields, automatic lookups). */
@@ -152,5 +153,5 @@ export function fieldImpact(catalog: Catalog, field: Entity, maxDepth = 10): Aff
     }
     frontier = nextFrontier;
   }
-  return [...seen.values()].sort((a, b) => a.depth - b.depth || a.entity.name.localeCompare(b.entity.name));
+  return [...seen.values()].sort((a, b) => a.depth - b.depth || inOrder(a.entity.name, b.entity.name));
 }

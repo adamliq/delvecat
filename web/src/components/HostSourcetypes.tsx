@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { entityPath } from "../lib/routes";
+import { inOrder } from "../lib/order";
 
 type Obj = Record<string, unknown>;
 const observed = (e: Entity) => (((e.properties ?? {}) as Obj).observed ?? {}) as Obj;
@@ -24,7 +25,7 @@ export function HostSourcetypes({ catalog, entity, onAll }: { catalog: Catalog; 
       const o = catalog.byId.get(isSt ? x.from : x.to);
       if (o?.type === other) out.push(o);
     }
-    return out.sort((a, b) => events(b) - events(a) || a.name.localeCompare(b.name));
+    return out.sort((a, b) => events(b) - events(a) || inOrder(a.name, b.name));
   }, [catalog, entity, isSt]);
   if (entity.type !== "sourcetype" && entity.type !== "host") return null;
   const total = Number(observed(entity)[isSt ? "hostCount" : "sourcetypeCount"] ?? NaN);

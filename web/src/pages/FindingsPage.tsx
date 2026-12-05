@@ -13,6 +13,7 @@ import { StatusLabel } from "../components/StatusLabel";
 import { useHistoryParams } from "../lib/urlState";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { FilterBar } from "../components/FilterBar";
+import { inOrder } from "../lib/order";
 
 // Findings printed at most, each with how to fix it; the CSV has them all.
 const PRINT_MAX_FINDINGS = 500;
@@ -83,7 +84,7 @@ export function FindingsPage() {
   }, [anyStatus, anyNew, shown]);
   // Choices for the filters, from every finding (worked out once, not on each keystroke).
   const choices = useMemo(() => {
-    const uniq = (xs: Iterable<string>) => [...new Set(xs)].sort((a, b) => a.localeCompare(b));
+    const uniq = (xs: Iterable<string>) => [...new Set(xs)].sort((a, b) => inOrder(a, b));
     const checks = new Set<string>(), types = new Set<string>(), apps = new Set<string>(), owners = new Set<string>();
     let ownerless = false;
     for (const x of all) {
@@ -95,7 +96,7 @@ export function FindingsPage() {
       for (const y of o) owners.add(y);
     }
     return {
-      checks: [...checks].sort((a, b) => checkTitle(a).localeCompare(checkTitle(b))),
+      checks: [...checks].sort((a, b) => inOrder(checkTitle(a), checkTitle(b))),
       types: uniq(types),
       apps: uniq(apps),
       owners: [...uniq(owners).map((o): [string, string] => [o, o]), ...(ownerless ? [[NO_OWNER, "No owner"] as [string, string]] : [])],
