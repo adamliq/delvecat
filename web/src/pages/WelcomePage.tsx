@@ -15,7 +15,7 @@ export function WelcomePage({ problem }: { problem?: string }) {
         src={welcomeArt}
         width={800}
         height={800}
-        alt="Delvecat: an orange cat in a caving helmet climbs down a rope into a cave, its headlamp lighting green crystals."
+        alt="Delvecat: a lilac Burmese cat named Max, in a caving helmet, climbs down a rope into a cave, its headlamp lighting green crystals."
       />
       <div className="welcome-text">
         <h1>Welcome to Delvecat</h1>
