@@ -13,6 +13,7 @@ import { EntitySearch, isBuiltinSetting } from "./search";
 import { isVendor } from "./insights";
 import { roleCapabilities, userCapabilities } from "./capabilities";
 import { propertyDefs, propertyFacets } from "./structured";
+import { azureSignature, azureStore, withAzureSettings, type AzureDiagnostic } from "./azureDiagnostics";
 
 type State =
   | { status: "loading"; stage?: string }
@@ -38,6 +39,9 @@ interface Ctx {
   dismissOpenError?: () => void;
   /** Load the catalog again (after a build in the Splunk app). */
   reload: () => Promise<void>;
+  /** Show these imported Azure diagnostic settings in the catalog (after an import or a
+   * removal on the Build page), without loading it again. */
+  showAzure?: (settings: AzureDiagnostic[]) => Promise<void>;
 }
 
 export const CatalogCtx = createContext<Ctx | null>(null);
@@ -130,6 +134,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   useEffect(() => () => controller.current?.abort(), []);
   const [openError, setOpenError] = useState<string | null>(null);
   const dismissOpenError = useCallback(() => setOpenError(null), []);
+  // The catalog as published, before the imported Azure diagnostic settings are added (Splunk app).
+  const published = useRef<{ bundle: CatalogBundle; origin: string; azure: string } | null>(null);
 
   /** Make a catalog that has been read ready, a part at a time (the page stays responsive
    * on large ones); true once it shows. */
@@ -158,7 +164,16 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     if (IN_SPLUNK && !override) {
       return fetchSplunkCatalog(undefined, stage)
         .then((r) => {
-          if (r) return prepareAndShow(r.bundle, `published to Splunk ${r.pointer.publishedAt ?? ""}`.trim(), current).then(() => undefined);
+          if (r) {
+            const origin = `published to Splunk ${r.pointer.publishedAt ?? ""}`.trim();
+            // Imported Azure diagnostic settings join the catalog (none if they cannot be read).
+            return azureStore().list().catch(() => [] as AzureDiagnostic[]).then((azure) => {
+              if (!current()) return undefined;
+              published.current = { bundle: r.bundle, origin, azure: azureSignature(azure) };
+              return prepareAndShow(withAzureSettings(r.bundle, azure), origin, current).then(() => undefined);
+            });
+          }
+          published.current = null;
           fail(
             new Error(
               "No catalog found. Either none has been published to this Splunk yet " +
@@ -178,6 +193,18 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     void load();
   }, [load]);
 
+  const showAzure = useCallback(async (settings: AzureDiagnostic[]) => {
+    const p = published.current;
+    const sig = azureSignature(settings);
+    if (!p || p.azure === sig || stateRef.current.status !== "ready") return;
+    const { current } = begin();
+    const b = withAzureSettings(p.bundle, settings);
+    const c = await Catalog.load(b);
+    if (!current()) return;
+    p.azure = sig;
+    setState(ready(b, p.origin, c));
+  }, [begin]);
+
   // Local files are parsed in the browser and never uploaded anywhere. While they are read
   // the page says so; if they cannot be read, the catalog shown before stays (with an error
   // banner), and with none before, the error is the page.
@@ -187,6 +214,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     setOpenError(null);
     try {
       setState({ status: "loading", stage: "Opening the catalog…" });
+      published.current = null;
       const stage = (s: string) => { if (current()) setState({ status: "loading", stage: s }); };
       const { bundle, label } = await openLocalFiles(files, stage, signal);
       return await prepareAndShow(bundle, label, current);
@@ -255,8 +283,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   }
 
   const value = useMemo(
-    () => ({ state: scoped, full: state, scope: effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, reload: load }),
-    [scoped, state, effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, load],
+    () => ({ state: scoped, full: state, scope: effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, reload: load, showAzure }),
+    [scoped, state, effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, load, showAzure],
   );
   return <CatalogCtx.Provider value={value}>{children}</CatalogCtx.Provider>;
 }

@@ -187,7 +187,7 @@ const SECTIONS: Section[] = [
   {
     id: "azure",
     title: "Azure diagnostic settings and Event Hub inputs",
-    keywords: "azure diagnostic settings event hub eventhub namespace microsoft cloud services add-on mscs input json import key vault entra consumer group",
+    keywords: "azure diagnostic settings event hub eventhub namespace microsoft cloud services add-on mscs input json import key vault entra consumer group lineage relationships finding",
     body: (
       <>
         <p>
@@ -203,6 +203,13 @@ const SECTIONS: Section[] = [
           <li><strong>Not sent to an event hub</strong>: the setting goes only to Log Analytics, storage or a partner.</li>
           <li>A setting with no event hub name sends each category to its own hub (<code>insights-logs-&lt;category&gt;</code>, <code>insights-metrics-pt1m</code>); each is checked.</li>
           <li>The inputs list shows the settings feeding each input, and warns when two inputs share a hub and consumer group (each would get only part of the events).</li>
+          <li>
+            They are in the catalog too, as <em>Azure Diagnostic Setting</em> objects: Search finds them by resource, setting,
+            namespace or event hub name (with <em>Azure diagnostic setting</em> and <em>Azure resource</em> filters); each
+            feeds the inputs that read its hub, so the input&apos;s Relationships, Lineage, the Object graph and the Data flow
+            graph show it upstream of the input and its index; and one no enabled input reads is a finding (<em>Azure logs no
+            Event Hub input reads</em>) on Findings and Health.
+          </li>
         </ul>
         <p>
           Kept, in the app&apos;s own KV store: the resource type, name and group, the setting&apos;s name, its log and metric

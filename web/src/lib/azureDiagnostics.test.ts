@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Entity } from "../generated/catalog";
+import { Catalog, contentKey, withContentKey } from "./catalog";
+import { EntitySearch, FACETS } from "./search";
+import { findings } from "./findings";
 import {
-  azureStore, checkInputs, checkSetting, hubInputs, hubsOf, namespaceName, parseDiagnosticSettings, parseSettingId,
+  azureEntities, azureStore, withAzureSettings, checkInputs, checkSetting, hubInputs, hubsOf, namespaceName, parseDiagnosticSettings, parseSettingId,
   resourceLabel, settingStatus, type AzureDiagnostic,
 } from "./azureDiagnostics";
 
@@ -197,5 +200,57 @@ describe("kept in the app's KV store", () => {
   it("says who may import when the write is refused", async () => {
     const store = azureStore(async (url) => (url.includes("current-context") ? new Response("{}") : new Response("", { status: 403 })));
     await expect(store.save(parseDiagnosticSettings(JSON.stringify(KEYVAULT)).settings)).rejects.toThrow(/delvecat_publisher/);
+  });
+});
+
+describe("in the catalog", () => {
+  const eh = input("prod_signins", { event_hub_namespace: "acme-eh.servicebus.windows.net", event_hub_name: "aad-signins", consumer_group: "$Default" });
+  const ENTRA = { id: "/providers/microsoft.aadiam/diagnosticSettings/to-splunk", name: "to-splunk", properties: { logs: [{ category: "SignInLogs", enabled: true }], eventHubAuthorizationRuleId: KEYVAULT.properties.eventHubAuthorizationRuleId, eventHubName: "aad-signins" } };
+  const settings = saved(JSON.stringify([KEYVAULT, ENTRA]));
+  const bundle = () => withContentKey({
+    schemaVersion: "0.2",
+    generatedAt: "2026-12-06T00:00:00Z",
+    instances: [{ id: "acme", name: "Acme", kind: "splunkEnterprise" }],
+    entities: [eh, { id: "acme:index:main", type: "index", name: "main", instance: "acme", product: "splunk" } as Entity],
+    edges: [{ from: eh.id, to: "acme:index:main", type: "feeds" }],
+  } as never, "g1:abc");
+
+  it("each setting is an object, linked to the inputs that read its hub", () => {
+    const { entities, edges } = azureEntities(bundle(), settings);
+    const rows = entities.map((e) => [e.id, e.displayName, (e.properties as { azureStatus: string }).azureStatus]);
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(expect.arrayContaining([
+      ["acme:azureDiagnosticSetting:rg-keyvaultlog/kvmgt/keyvaultlogs", "keyvaultlogs (kvmgt)", "No input reads it"],
+      ["acme:azureDiagnosticSetting:Entra ID (tenant)/to-splunk", "to-splunk (Entra ID (tenant))", "Read by Splunk"],
+    ]));
+    expect(edges).toEqual([{ from: "acme:azureDiagnosticSetting:Entra ID (tenant)/to-splunk", to: eh.id, type: "feeds", origin: "inferred" }]);
+    expect(JSON.stringify(entities)).not.toMatch(/1111-2222|subscriptions|azdiag-/);
+    const health = Object.fromEntries(entities.map((e) => [e.name, e.health?.checks.map((c) => [c.check, c.status])]));
+    expect(health).toEqual({ keyvaultlogs: [["azureEventHub", "critical"]], "to-splunk": [["azureEventHub", "ok"]] });
+    expect(findings(entities).map((f) => [f.entity.name, f.message.split(".")[0]])).toEqual([["keyvaultlogs", "No input reads it: acme-eh/keyvault-logs"]]);
+  });
+
+  it("joins the catalog: relationships, lineage to the index, search by hub name and facets", () => {
+    const b = withAzureSettings(bundle(), settings);
+    expect(contentKey(b)).toMatch(/^g1:abc:az[0-9a-f]+$/);
+    const c = new Catalog(b);
+    const entra = "acme:azureDiagnosticSetting:Entra ID (tenant)/to-splunk";
+    expect(c.edgesFrom(entra).map((x) => x.to)).toEqual([eh.id]);
+    expect(c.edgesTo(eh.id).map((x) => x.from)).toEqual([entra]);
+    const s = new EntitySearch(b.entities, { type: FACETS.type, azureStatus: FACETS.azureStatus, azureResource: FACETS.azureResource });
+    expect(s.query("keyvault-logs").results.map((e) => e.name)).toEqual(["keyvaultlogs"]);
+    expect(s.query("", { azureStatus: ["No input reads it"] }).results.map((e) => e.name)).toEqual(["keyvaultlogs"]);
+    expect(s.query("", { azureResource: ["Key Vault"] }).results.map((e) => e.name)).toEqual(["keyvaultlogs"]);
+  });
+
+  it("replaces the settings added before, and leaves a catalog with none as it was", () => {
+    const once = withAzureSettings(bundle(), settings);
+    const again = withAzureSettings(once, settings.slice(0, 1));
+    expect(again.entities.filter((e) => e.type === "azureDiagnosticSetting")).toHaveLength(1);
+    expect(again.edges.filter((x) => x.from.includes("azureDiagnosticSetting"))).toEqual([]);
+    const none = withAzureSettings(again, []);
+    expect(none.entities.some((e) => e.type === "azureDiagnosticSetting")).toBe(false);
+    const plain = bundle();
+    expect(withAzureSettings(plain, [])).toBe(plain);
   });
 });

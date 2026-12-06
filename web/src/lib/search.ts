@@ -98,6 +98,15 @@ export const FACETS = {
     const s = (e.properties as { microsoft?: { service?: string | null } } | undefined)?.microsoft?.service;
     return s ? [s] : [];
   },
+  // Azure diagnostic settings (imported on the Build page): read by Splunk or not, and of what.
+  azureStatus: (e: Entity) => {
+    const v = e.type === "azureDiagnosticSetting" ? (e.properties as { azureStatus?: string } | undefined)?.azureStatus : undefined;
+    return v ? [v] : [];
+  },
+  azureResource: (e: Entity) => {
+    const v = e.type === "azureDiagnosticSetting" ? (e.properties as { resource?: string } | undefined)?.resource : undefined;
+    return v ? [v] : [];
+  },
   microsoftAddOn: (e: Entity) => {
     const a = (e.properties as { microsoft?: { addOn?: string | null } } | undefined)?.microsoft?.addOn;
     return a ? [a] : [];

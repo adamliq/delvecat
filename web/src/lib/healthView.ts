@@ -22,7 +22,7 @@ export interface Section {
 
 /** Every check belongs to one section; a check not listed goes to "Other". */
 export const SECTIONS: Section[] = [
-  { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "indexUnwritten", "indexUnread", "eaSourceStale"], empty: "Every index, sourcetype and input looks healthy." },
+  { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub"], empty: "Every index, sourcetype and input looks healthy." },
   { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
@@ -480,6 +480,11 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "The index takes data every day, but no search, dashboard, detection or data model reads it and no one searched it: its licence and storage buy nothing.",
     fix: "Ask whoever owns the data whether it is needed. If not, stop the inputs that send it; if it must be kept (compliance), shorten its retention or move it to cheaper storage and accept the finding.",
     spl: (e) => `index=_audit action=search info=completed search="*${e.name.replace(/"/g, "")}*" | stats count latest(_time) as last by user | eval last=strftime(last, "%F %T")`,
+  },
+  azureEventHub: {
+    why: "Azure sends this resource's logs to an event hub that no enabled Event Hub input of the Splunk Add-on for Microsoft Cloud Services reads (or to no event hub at all): they never reach Splunk, and the hub keeps them only for its retention period.",
+    fix: "Add an Event Hub input for the setting's namespace and event hub (or enable the one there), or change the diagnostic setting to send to a hub an input reads. Then import the setting again on the Build page.",
+    spl: () => "| rest splunk_server=local /servicesNS/-/-/data/inputs/mscs_azure_event_hub | table title eai:acl.app disabled event_hub_namespace event_hub_name consumer_group index",
   },
   nullQueued: {
     why: "Every event of the sourcetype is sent to nullQueue at index time: it is still read, sent over the network and parsed, then thrown away.",

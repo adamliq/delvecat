@@ -277,7 +277,7 @@
       ]
     },
     "EntityType": {
-      "description": "Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariAssetType, ariMetric, ariExposure.",
+      "description": "Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariAssetType, ariMetric, ariExposure. azureDiagnosticSetting: an Azure diagnostic setting imported on the Build page of the Splunk app, added to the catalog as it loads (not by a build).",
       "type": "string",
       "enum": [
         "instance",
@@ -374,7 +374,8 @@
         "visualization",
         "multikvTable",
         "segmenter",
-        "capability"
+        "capability",
+        "azureDiagnosticSetting"
       ]
     },
     "Sharing": {

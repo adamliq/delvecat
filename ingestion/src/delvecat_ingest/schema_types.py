@@ -113,6 +113,7 @@ ENTITY_TYPES = frozenset(
         "multikvTable",
         "segmenter",
         "capability",
+        "azureDiagnosticSetting",
     }
 )
 

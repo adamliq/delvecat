@@ -30,6 +30,7 @@ export const CHECK_TITLES: Record<string, string> = {
   defaultIndex: "Data in the default index",
   duplicateMonitor: "Monitor inputs reading the same files",
   indexUnread: "Index nothing reads",
+  azureEventHub: "Azure logs no Event Hub input reads",
   skipped: "Skipped scheduled runs",
   failed: "Failed scheduled runs",
   runtime: "Long run time",

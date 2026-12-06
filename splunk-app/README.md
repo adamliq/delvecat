@@ -299,7 +299,14 @@ one. The same from a search:
   `azureDiagnosticSetting`): resource type, name and group, setting name,
   categories, namespace, hub and rule names, who imported it and when; never
   subscription ids, full resource ids or keys (text with a key or connection string
-  is refused). Builds keep them; *Remove* deletes one.
+  is refused). Builds keep them; *Remove* deletes one. They also join the catalog as
+  it loads, as *Azure Diagnostic Setting* objects linked to the inputs that read
+  them (feeds, inferred): Search finds them by resource, setting or event hub name
+  (filters *Azure diagnostic setting* and *Azure resource*); the input's
+  relationships and lineage, the Object graph and the Data flow graph show them;
+  and a setting no enabled input reads is a finding (*Azure logs no Event Hub input
+  reads*). They are not part of the published catalog, so *Download this catalog*
+  leaves them out.
 
   ![Azure diagnostic settings](../docs/screenshots/azure-diagnostic-settings.png)
 - **Catalogs from other stacks through an index**: other stacks send their catalog

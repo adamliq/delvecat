@@ -1132,6 +1132,27 @@ const sections = {
       check(`import: a setting sending to ${hub} shows the input that reads it`, t.includes('to-splunk') && t.includes('Read by Splunk'));
       const row = (await a.page.locator(`#build-azure table:has(th:has-text("Fed by imported settings")) tr:has(code:has-text("${hub}"))`).first().innerText()).replace(/\s+/g, ' ');
       check('inputs table names the setting feeding the input', row.includes('to-splunk'), row.slice(0, 120));
+      // In the catalog too: search, the input's relationships, lineage and Findings.
+      const inputId = await a.page.locator(`#build-azure table:has(th:has-text("Fed by imported settings")) tr:has(code:has-text("${hub}")) td a`).first().getAttribute('href');
+      await a.page.goto(app('#/search?q=keyvault-logs'));
+      await a.page.waitForSelector('main :text("keyvaultlogs (kvmgt)")', { timeout: 30000 }).catch(() => {});
+      t = await mainText(a.page);
+      check('search: an event hub name finds the setting that sends to it', t.includes('keyvaultlogs (kvmgt)') && t.includes('Azure Diagnostic Setting'));
+      await a.page.goto(app(`${inputId}?tab=relationships&view=list`));
+      await a.page.waitForSelector('main :text("Fed by")', { timeout: 30000 }).catch(() => {});
+      t = await mainText(a.page);
+      check('object page: the input is fed by the setting', /Fed by \(1\) AZURE DIAGNOSTIC SETTING to-splunk/i.test(t), t.slice(t.indexOf('Fed by'), t.indexOf('Fed by') + 80));
+      await a.page.goto(app(`${inputId}?tab=lineage`));
+      await a.page.waitForSelector('main :text("Depends on")', { timeout: 30000 }).catch(() => {});
+      t = await mainText(a.page);
+      check('lineage: the setting is upstream of the input', /Azure Diagnostic Setting/i.test(t));
+      await a.page.goto(app('#/findings'));
+      await a.page.waitForSelector('main :text("keyvaultlogs")', { timeout: 30000 }).catch(() => {});
+      t = await mainText(a.page);
+      check('findings: the setting no input reads', t.includes('keyvaultlogs') && t.includes('No input reads it'));
+      await a.page.goto(app('#/build'));
+      await a.page.waitForSelector('#build-azure #azure-json', { timeout: 60000 });
+      await sleep(1500);
     } else skipped.push('azure: matched input (no Event Hub input in the catalog)');
     t = await importText(JSON.stringify({ ...kv, properties: { ...kv.properties, note: 'Endpoint=sb://x/;SharedAccessKeyName=a;SharedAccessKey=abc' } }));
     check('import: text with a key is refused', /refused|key/i.test(t) && (await listed()).length === (hub ? 2 : 1));
@@ -1148,6 +1169,12 @@ const sections = {
     await sleep(2000);
     const vt = (await v.page.locator('#build-azure').innerText().catch(() => '')).replace(/\s+/g, ' ');
     const vForm = await v.page.locator('#azure-json').count();
+    await v.page.goto(app('#/search?type=azureDiagnosticSetting'));
+    await v.page.waitForSelector('main :text("keyvaultlogs (kvmgt)")', { timeout: 30000 }).catch(() => {});
+    check('viewer: finds the imported settings in search', (await mainText(v.page)).includes('keyvaultlogs (kvmgt)'));
+    await v.page.goto(app('#/build'));
+    await v.page.waitForSelector('#build-azure', { timeout: 60000 }).catch(() => {});
+    await sleep(1500);
     check('viewer: no import form or Remove button', vForm === 0 && (await v.page.locator('#build-azure button:has-text("Remove")').count()) === 0, vt ? 'sees the list' : 'no section');
     const vw = await fetch(`${MGMT}${KV}`, {
       method: 'POST',
@@ -1164,6 +1191,9 @@ const sections = {
       await sleep(1500);
     }
     check('Remove deletes the imported settings', (await listed()).length === 0);
+    await a.page.goto(app('#/search?q=keyvault-logs'));
+    await sleep(3000);
+    check('removed settings leave the catalog', !(await mainText(a.page)).includes('keyvaultlogs (kvmgt)'));
     await a.close();
   },
 };

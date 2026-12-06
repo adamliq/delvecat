@@ -2,18 +2,13 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import {
-  azureStore, checkInputs, checkSetting, hubInputs, parseDiagnosticSettings, resourceLabel, settingStatus,
+  AZURE_STATUS, azureResourceText, azureStore, checkInputs, checkSetting, hubInputs, parseDiagnosticSettings, resourceLabel, settingStatus,
   type AzureDiagnostic, type HubCheck, type HubInput, type HubStatus,
 } from "../lib/azureDiagnostics";
-import { entityPath } from "../lib/routes";
+import { entityPath, searchPath } from "../lib/routes";
+import { useCatalogState } from "../lib/CatalogContext";
 
-const STATUS: Record<HubStatus, { label: string; tone: "good" | "warning" | "critical"; fix: string }> = {
-  read: { label: "Read by Splunk", tone: "good", fix: "" },
-  disabled: { label: "Input disabled", tone: "warning", fix: "The input that reads this event hub is disabled: enable it, or the logs pile up in the hub unread." },
-  otherNamespace: { label: "Other namespace", tone: "warning", fix: "An input reads an event hub of this name in another namespace: check the namespace of the setting or of the input." },
-  unread: { label: "No input reads it", tone: "critical", fix: "No Event Hub input of the Splunk Add-on for Microsoft Cloud Services reads this event hub: add one for this namespace and event hub, or send the setting to a hub an input reads." },
-  noEventHub: { label: "Not sent to an event hub", tone: "warning", fix: "This setting does not stream to Event Hubs, so the add-on's Event Hub inputs cannot read it." },
-};
+const STATUS = AZURE_STATUS;
 
 function Status({ status, detail }: { status: HubStatus; detail?: string }) {
   const s = STATUS[status];
@@ -45,8 +40,7 @@ function HubLine({ c, children }: { c: HubCheck; children?: ReactNode }) {
   );
 }
 
-const resourceText = (s: AzureDiagnostic) =>
-  [resourceLabel(s.resourceType), s.resourceName].filter(Boolean).join(" ");
+const resourceText = azureResourceText;
 
 /** Import Azure diagnostic settings and check them against the add-on's Event Hub inputs. */
 export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entity[] | null; canImport: boolean }) {
@@ -58,10 +52,14 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const filesRef = useRef<HTMLInputElement>(null);
+  const { showAzure } = useCatalogState();
 
   const refresh = async () => {
     try {
-      setSettings(await store.list());
+      const list = await store.list();
+      setSettings(list);
+      // The rest of the app (search, object pages, graph, lineage) shows them too.
+      void showAzure?.(list);
     } catch (e) {
       setError((e as Error).message);
       setSettings([]);
@@ -70,6 +68,17 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
   useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const inputs = useMemo(() => (entities ? hubInputs(entities) : []), [entities]);
+  // Each imported setting's object in the catalog, once the catalog shows it.
+  const objects = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const e of entities ?? []) {
+      if (e.type !== "azureDiagnosticSetting") continue;
+      const p = (e.properties ?? {}) as Record<string, string | undefined>;
+      m.set([p.resourceType, p.resourceGroup ?? "", p.resourceName ?? "", e.name].join("|").toLowerCase(), e.id);
+    }
+    return m;
+  }, [entities]);
+  const objectOf = (s: AzureDiagnostic) => objects.get([s.resourceType, s.resourceGroup ?? "", s.resourceName, s.name].join("|").toLowerCase());
   const rows = useMemo(() => (settings ?? []).map((s) => {
     const checks = checkSetting(s, inputs);
     return { s, checks, status: settingStatus(checks) };
@@ -181,6 +190,12 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
       ) : (
         <>
           <h3>Imported settings <span className="muted">({settings.length.toLocaleString()})</span></h3>
+          {objects.size > 0 && (
+            <p className="muted small">
+              They are in the catalog too, linked to the inputs that read them:{" "}
+              <Link to={searchPath({ type: "azureDiagnosticSetting" })}>search them</Link>, or open one for its relationships and lineage.
+            </p>
+          )}
           <p className="small">
             {(["read", "disabled", "otherNamespace", "unread", "noEventHub"] as HubStatus[]).filter((k) => counts[k]).map((k, i) => (
               <span key={k}>{i > 0 && " · "}<Status status={k} /> {counts[k]}</span>
@@ -200,7 +215,7 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
                       <div className="muted small">{s.resourceName ? resourceLabel(s.resourceType) : ""}{s.resourceGroup ? `${s.resourceName ? " · " : ""}${s.resourceGroup}` : ""}</div>
                     </td>
                     <td>
-                      {s.name}
+                      {objectOf(s) ? <Link to={entityPath(objectOf(s)!)}>{s.name}</Link> : s.name}
                       {s.authorizationRule && <div className="muted small">rule {s.authorizationRule}</div>}
                       {s.otherDestinations.length > 0 && <div className="muted small">also to {s.otherDestinations.join(", ")}</div>}
                     </td>
@@ -247,7 +262,7 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
                     <td><code>{input.namespace}/{input.hub}</code></td>
                     <td className="small">
                       {feeding.length ? (
-                        feeding.map((s) => <div key={s._key}>{s.name} <span className="muted">({resourceText(s) || resourceLabel(s.resourceType)})</span></div>)
+                        feeding.map((s) => <div key={s._key}>{objectOf(s) ? <Link to={entityPath(objectOf(s)!)}>{s.name}</Link> : s.name} <span className="muted">({resourceText(s) || resourceLabel(s.resourceType)})</span></div>)
                       ) : (
                         <span className="muted">None imported{settings?.length ? "" : " yet"}</span>
                       )}

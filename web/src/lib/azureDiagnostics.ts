@@ -16,7 +16,8 @@
  * In the Splunk app they are kept in the app's own KV store collection `delvecat_catalog`
  * (documents of their own kind, next to the catalog's, never in the catalog itself).
  */
-import type { Entity } from "../generated/catalog";
+import type { CatalogBundle, Edge, Entity } from "../generated/catalog";
+import { contentKey, withContentKey } from "./catalog";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
 
@@ -326,6 +327,117 @@ export function checkInputs(inputs: HubInput[], settings: AzureDiagnostic[]): In
       ? []
       : inputs.filter((o) => o !== input && !o.disabled && same(o.namespace, input.namespace) && same(o.hub, input.hub) && cg(o) === cg(input)),
   }));
+}
+
+/** What each status means, and what to do about it. */
+export const AZURE_STATUS: Record<HubStatus, { label: string; tone: "good" | "warning" | "critical"; fix: string }> = {
+  read: { label: "Read by Splunk", tone: "good", fix: "" },
+  disabled: { label: "Input disabled", tone: "warning", fix: "The input that reads this event hub is disabled: enable it, or the logs pile up in the hub unread." },
+  otherNamespace: { label: "Other namespace", tone: "warning", fix: "An input reads an event hub of this name in another namespace: check the namespace of the setting or of the input." },
+  unread: { label: "No input reads it", tone: "critical", fix: "No Event Hub input of the Splunk Add-on for Microsoft Cloud Services reads this event hub: add one for this namespace and event hub, or send the setting to a hub an input reads." },
+  noEventHub: { label: "Not sent to an event hub", tone: "warning", fix: "This setting does not stream to Event Hubs, so the add-on's Event Hub inputs cannot read it." },
+};
+
+/** "Key Vault kvmgt"; "Entra ID (tenant)". */
+export const azureResourceText = (s: Pick<AzureDiagnostic, "resourceType" | "resourceName">): string =>
+  [resourceLabel(s.resourceType), s.resourceName].filter(Boolean).join(" ");
+
+// --- in the catalog -------------------------------------------------------------------------
+
+/** Imported settings as catalog objects, each linked to the Event Hub inputs that read its
+ * hubs (feeds, inferred: matched by namespace and event hub name), so search, object pages,
+ * the graph and lineage show them with everything else. A setting is put on the stack of
+ * the inputs that read it; with none, on the stack with Event Hub inputs, else this one. */
+export function azureEntities(bundle: Pick<CatalogBundle, "instances" | "entities">, settings: AzureDiagnostic[]): { entities: Entity[]; edges: Edge[] } {
+  if (!settings.length || !bundle.instances.length) return { entities: [], edges: [] };
+  const inputs = hubInputs(bundle.entities);
+  const fallback = inputs.find((i) => !i.disabled)?.instance ?? inputs[0]?.instance
+    ?? (bundle.instances.find((i) => !i.imported && /^splunk/.test(i.kind)) ?? bundle.instances.find((i) => !i.imported) ?? bundle.instances[0]).id;
+  const used = new Set<string>();
+  const entities: Entity[] = [];
+  const edges: Edge[] = [];
+  for (const s of [...settings].sort((a, b) => a._key.localeCompare(b._key))) {
+    const checks = checkSetting(s, inputs);
+    const status = settingStatus(checks);
+    const readers = checks.filter((c) => c.status === "read" || c.status === "disabled").flatMap((c) => c.inputs);
+    const instance = readers[0]?.instance ?? fallback;
+    const resource = s.resourceName || resourceLabel(s.resourceType);
+    let id = `${instance}:${AZURE_KIND}:${[s.resourceGroup, resource, s.name].filter(Boolean).join("/")}`;
+    if (used.has(id)) id = `${id}~${s._key.slice(-6)}`;
+    used.add(id);
+    const hubs = checks.filter((c) => c.hub).map((c) => `${c.namespace}/${c.hub}`);
+    const what = [...s.logs, ...s.metrics].join(", ") || "no categories";
+    const tone = AZURE_STATUS[status].tone;
+    const problems = checks.filter((c) => c.status !== "read");
+    entities.push({
+      id,
+      type: AZURE_KIND,
+      name: s.name,
+      displayName: `${s.name} (${resource})`,
+      product: "splunk",
+      instance,
+      description: `Azure diagnostic setting of ${s.resourceName ? `the ${resourceLabel(s.resourceType)} ${s.resourceName}` : resourceLabel(s.resourceType)}`
+        + `${s.resourceGroup ? ` (resource group ${s.resourceGroup})` : ""}: sends ${what} `
+        + `${hubs.length ? `to the event hub${hubs.length === 1 ? "" : "s"} ${hubs.join(", ")}` : "to no event hub"}. ${AZURE_STATUS[status].label}.`,
+      properties: {
+        azureStatus: AZURE_STATUS[status].label,
+        resourceType: s.resourceType,
+        resource: resourceLabel(s.resourceType),
+        ...(s.resourceName ? { resourceName: s.resourceName } : {}),
+        ...(s.resourceGroup ? { resourceGroup: s.resourceGroup } : {}),
+        ...(s.eventHubNamespace ? { eventHubNamespace: s.eventHubNamespace } : {}),
+        ...(s.eventHubName ? { eventHubName: s.eventHubName } : {}),
+        eventHubs: hubs,
+        ...(s.authorizationRule ? { authorizationRule: s.authorizationRule } : {}),
+        logCategories: s.logs,
+        ...(s.logsOff.length ? { logCategoriesOff: s.logsOff } : {}),
+        metricCategories: s.metrics,
+        ...(s.otherDestinations.length ? { otherDestinations: s.otherDestinations } : {}),
+        readBy: [...new Set(readers.map((i) => i.name))],
+        importedBy: s.by,
+        importedAt: s.at,
+      },
+      // A finding like the build's own, so Findings, Health and the badges show it.
+      health: {
+        status: tone === "good" ? "ok" : tone,
+        checks: [{
+          check: "azureEventHub",
+          status: tone === "good" ? "ok" : tone,
+          message: tone === "good"
+            ? `Read by ${[...new Set(readers.map((i) => i.name))].join(", ")}.`
+            : `${AZURE_STATUS[status].label}${problems.some((c) => c.hub) ? `: ${problems.filter((c) => c.hub).map((c) => `${c.namespace}/${c.hub}`).join(", ")}` : ""}. ${AZURE_STATUS[status].fix}`,
+        }],
+      },
+    } as Entity);
+    for (const i of new Set(readers.map((r) => r.id))) edges.push({ from: id, to: i, type: "feeds", origin: "inferred" });
+  }
+  return { entities, edges };
+}
+
+/** The catalog with the imported settings in it (any added before are replaced). */
+export function withAzureSettings(bundle: CatalogBundle, settings: AzureDiagnostic[]): CatalogBundle {
+  const had = bundle.entities.some((e) => e.type === AZURE_KIND);
+  if (!settings.length && !had) return bundle;
+  const base = had ? bundle.entities.filter((e) => e.type !== AZURE_KIND) : bundle.entities;
+  const { entities, edges } = azureEntities({ instances: bundle.instances, entities: base }, settings);
+  const gone = had ? new Set(bundle.entities.filter((e) => e.type === AZURE_KIND).map((e) => e.id)) : null;
+  const merged: CatalogBundle = {
+    ...bundle,
+    entities: entities.length ? [...base, ...entities] : base,
+    edges: [...(gone ? bundle.edges.filter((x) => !gone.has(x.from)) : bundle.edges), ...edges],
+  };
+  // Saved SQL tables belong to one content: these settings are part of it.
+  const key = contentKey(bundle);
+  return withContentKey(merged, key && settings.length ? `${key}:az${azureSignature(settings)}` : key);
+}
+
+/** Changes when a setting is imported again or removed. */
+export function azureSignature(settings: AzureDiagnostic[]): string {
+  let h = 0x811c9dc5;
+  for (const t of settings.map((s) => `${s._key}@${s.at}`).sort()) {
+    for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193);
+  }
+  return (h >>> 0).toString(16);
 }
 
 // --- kept in the Splunk app ---------------------------------------------------------------
