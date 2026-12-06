@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useCatalogState } from "../lib/CatalogContext";
 import { PartsPicker } from "../components/PartsPicker";
 import { TransferPanel } from "../components/TransferPanel";
+import { AzureDiagnosticsPanel } from "../components/AzureDiagnosticsPanel";
 import { DEFAULT_EXCHANGE_INDEX } from "../lib/transfer";
 import { SchedulePanel } from "../components/SchedulePanel";
 import { CoverageReport } from "../components/CoverageReport";
@@ -49,6 +50,7 @@ const sameParts = (a: string[], b: string[]) => a.length === b.length && a.every
 export function BuildPage() {
   const { full: state, reload } = useCatalogState();
   const bundle = state.status === "ready" ? state.catalog.bundle : null;
+  const entities = state.status === "ready" ? state.catalog.entities : null;
   const [allowed, setAllowed] = useState<boolean | null>(null);
   // Why it could not be checked whether this user may build (the check itself failed).
   const [allowedError, setAllowedError] = useState<string | null>(null);
@@ -581,6 +583,8 @@ export function BuildPage() {
       )}
 
       <TransferPanel bundle={bundle} canImport={!!allowed} inSplunk onImported={() => { void refresh(); reload(); }} />
+
+      <AzureDiagnosticsPanel entities={entities} canImport={!!allowed} />
     </div>
   );
 }

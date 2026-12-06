@@ -185,6 +185,35 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    id: "azure",
+    title: "Azure diagnostic settings and Event Hub inputs",
+    keywords: "azure diagnostic settings event hub eventhub namespace microsoft cloud services add-on mscs input json import key vault entra consumer group",
+    body: (
+      <>
+        <p>
+          On the Build page, <em>Azure diagnostic settings</em> checks that each Azure resource sends its logs to an event
+          hub that an Event Hub input of the Splunk Add-on for Microsoft Cloud Services reads. Paste or choose the JSON of
+          one or more diagnostic settings (<code>az monitor diagnostic-settings list --resource &lt;id&gt;</code>, or the
+          resource&apos;s <em>Diagnostic settings</em>, <em>JSON view</em>, in the Azure portal) and <em>Import</em>
+          (catalog publishers and admins). Each is compared with the catalog&apos;s inputs by event hub namespace and name:
+        </p>
+        <ul>
+          <li><strong>Read by Splunk</strong>: an enabled input reads that hub; its index and consumer group are shown.</li>
+          <li><strong>No input reads it</strong>, <strong>Input disabled</strong> or <strong>Other namespace</strong>: add or enable an input for it, or point the setting at a hub an input reads.</li>
+          <li><strong>Not sent to an event hub</strong>: the setting goes only to Log Analytics, storage or a partner.</li>
+          <li>A setting with no event hub name sends each category to its own hub (<code>insights-logs-&lt;category&gt;</code>, <code>insights-metrics-pt1m</code>); each is checked.</li>
+          <li>The inputs list shows the settings feeding each input, and warns when two inputs share a hub and consumer group (each would get only part of the events).</li>
+        </ul>
+        <p>
+          Kept, in the app&apos;s own KV store: the resource type, name and group, the setting&apos;s name, its log and metric
+          categories, the namespace, hub and authorisation rule names, who imported it and when. Not kept: subscription ids,
+          full resource ids, workspace or storage ids. Text with a key or a connection string is refused. A build keeps
+          the imported settings; <em>Remove</em> deletes one.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "topology",
     title: "How the catalog is collected (diagrams)",
     keywords: "topology diagram collection architecture master slave online offline air gap splunkbase version catalog catalogue file transfer stacks",

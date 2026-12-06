@@ -1,0 +1,269 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import type { Entity } from "../generated/catalog";
+import {
+  azureStore, checkInputs, checkSetting, hubInputs, parseDiagnosticSettings, resourceLabel, settingStatus,
+  type AzureDiagnostic, type HubCheck, type HubInput, type HubStatus,
+} from "../lib/azureDiagnostics";
+import { entityPath } from "../lib/routes";
+
+const STATUS: Record<HubStatus, { label: string; tone: "good" | "warning" | "critical"; fix: string }> = {
+  read: { label: "Read by Splunk", tone: "good", fix: "" },
+  disabled: { label: "Input disabled", tone: "warning", fix: "The input that reads this event hub is disabled: enable it, or the logs pile up in the hub unread." },
+  otherNamespace: { label: "Other namespace", tone: "warning", fix: "An input reads an event hub of this name in another namespace: check the namespace of the setting or of the input." },
+  unread: { label: "No input reads it", tone: "critical", fix: "No Event Hub input of the Splunk Add-on for Microsoft Cloud Services reads this event hub: add one for this namespace and event hub, or send the setting to a hub an input reads." },
+  noEventHub: { label: "Not sent to an event hub", tone: "warning", fix: "This setting does not stream to Event Hubs, so the add-on's Event Hub inputs cannot read it." },
+};
+
+function Status({ status, detail }: { status: HubStatus; detail?: string }) {
+  const s = STATUS[status];
+  return <span className={`status-label status-${s.tone}`} title={[s.fix, detail].filter(Boolean).join(" ")}>{s.label}</span>;
+}
+
+function InputLink({ i }: { i: HubInput }) {
+  return (
+    <span>
+      <Link to={entityPath(i.id)}>{i.name}</Link>
+      <span className="muted small">
+        {" "}· {[i.index && `index ${i.index}`, `consumer group ${i.consumerGroup ?? "$Default"}`, i.disabled && "disabled"].filter(Boolean).join(" · ")}
+      </span>
+    </span>
+  );
+}
+
+function HubLine({ c, children }: { c: HubCheck; children?: ReactNode }) {
+  return (
+    <li>
+      <code>{c.namespace}/{c.hub}</code> <Status status={c.status} detail={c.status === "otherNamespace" ? `Read in: ${c.inputs.map((i) => i.namespace).join(", ")}.` : undefined} />
+      {c.inputs.length > 0 && (
+        <ul className="plain-list small">
+          {c.inputs.map((i) => <li key={i.id}><InputLink i={i} /></li>)}
+        </ul>
+      )}
+      {children}
+    </li>
+  );
+}
+
+const resourceText = (s: AzureDiagnostic) =>
+  [resourceLabel(s.resourceType), s.resourceName].filter(Boolean).join(" ");
+
+/** Import Azure diagnostic settings and check them against the add-on's Event Hub inputs. */
+export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entity[] | null; canImport: boolean }) {
+  const store = useMemo(() => azureStore(), []);
+  const [settings, setSettings] = useState<AzureDiagnostic[] | null>(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const filesRef = useRef<HTMLInputElement>(null);
+
+  const refresh = async () => {
+    try {
+      setSettings(await store.list());
+    } catch (e) {
+      setError((e as Error).message);
+      setSettings([]);
+    }
+  };
+  useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const inputs = useMemo(() => (entities ? hubInputs(entities) : []), [entities]);
+  const rows = useMemo(() => (settings ?? []).map((s) => {
+    const checks = checkSetting(s, inputs);
+    return { s, checks, status: settingStatus(checks) };
+  }), [settings, inputs]);
+  const inputRows = useMemo(() => checkInputs(inputs, settings ?? []), [inputs, settings]);
+  const counts = rows.reduce<Record<HubStatus, number>>((n, r) => ({ ...n, [r.status]: (n[r.status] ?? 0) + 1 }), {} as Record<HubStatus, number>);
+
+  const importText = async (all: string[]) => {
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    const found = all.map((t) => parseDiagnosticSettings(t));
+    const read = found.flatMap((f) => f.settings);
+    setProblems(found.flatMap((f) => f.problems));
+    try {
+      if (read.length) {
+        await store.save(read);
+        setText("");
+        setDone(`Imported ${read.length.toLocaleString()} diagnostic setting${read.length === 1 ? "" : "s"}: ${read.slice(0, 3).map((s) => s.name).join(", ")}${read.length > 3 ? ", …" : ""}.`);
+        await refresh();
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    await importText(await Promise.all([...files].map((f) => f.text())));
+  };
+  const remove = async (s: AzureDiagnostic) => {
+    if (!window.confirm(`Remove the imported setting ${s.name} of ${resourceText(s) || resourceLabel(s.resourceType)}? Import it again to bring it back.`)) return;
+    setError(null);
+    try {
+      await store.remove(s._key);
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  return (
+    <section className="card azure-diag" id="build-azure">
+      <h2>Azure diagnostic settings</h2>
+      <p className="muted small">
+        Check that Azure sends each resource&apos;s logs to an event hub the Splunk Add-on for Microsoft Cloud Services
+        reads: import the resources&apos; diagnostic settings, and each is compared with the add-on&apos;s Event Hub
+        inputs in the catalog, by namespace and event hub name.
+      </p>
+      <details className="small">
+        <summary>Where to get them, and what is kept</summary>
+        <p>
+          In the Azure portal, a resource&apos;s <em>Diagnostic settings</em>, <em>Edit setting</em>, then <em>JSON
+          view</em>; or <code>az monitor diagnostic-settings list --resource &lt;id&gt;</code> (one resource), or the
+          REST API. One setting, a list of them, or <code>{"{ \"value\": [...] }"}</code> as the CLI writes it.
+        </p>
+        <p>
+          Kept: the resource&apos;s type, name and resource group, the setting&apos;s name, the event hub namespace and
+          name, the name of the authorization rule, and the log and metric categories. Not kept: subscription ids, the
+          full resource ids, and which workspace or storage account the setting also sends to (only that it does).
+          A diagnostic setting has no keys; text with a key or a connection string is refused. Imported settings are
+          kept in this app for everyone who uses it, not in the catalog file.
+        </p>
+      </details>
+
+      {canImport && (
+        <div className="azure-import">
+          <label htmlFor="azure-json">Diagnostic settings (JSON)</label>
+          <textarea
+            id="azure-json"
+            rows={6}
+            spellCheck={false}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder='{ "id": "/subscriptions/…/providers/microsoft.insights/diagnosticSettings/…", "name": "…", "properties": { "logs": […], "eventHubName": "…" } }'
+          />
+          <div className="actions">
+            <button type="button" className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void importText([text])}>
+              {busy ? "Importing…" : "Import"}
+            </button>
+            <button type="button" className="btn" disabled={busy} onClick={() => filesRef.current?.click()}>Import files…</button>
+            <input ref={filesRef} id="azure-files" type="file" accept=".json,application/json" multiple hidden tabIndex={-1}
+              onChange={(e) => { void onFiles(e.target.files); e.target.value = ""; }} />
+          </div>
+        </div>
+      )}
+      <div aria-live="polite">
+        {done && <p className="small">{done}</p>}
+        {problems.length > 0 && (
+          <ul className="error small">{problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
+        )}
+        {error && <p className="error small" role="alert">{error}</p>}
+      </div>
+
+      {!entities ? (
+        <p className="muted small">No catalog loaded: build it to compare the settings with the add-on&apos;s inputs.</p>
+      ) : !inputs.length ? (
+        <p className="muted small">
+          The catalog has no Event Hub inputs of the Splunk Add-on for Microsoft Cloud Services (read by the Inputs part,
+          where the add-on is installed), so every imported setting shows as not read.
+        </p>
+      ) : null}
+
+      {settings === null ? (
+        <p className="muted small" role="status">Reading the imported settings…</p>
+      ) : settings.length === 0 ? (
+        <p className="muted small">No diagnostic settings imported yet.</p>
+      ) : (
+        <>
+          <h3>Imported settings <span className="muted">({settings.length.toLocaleString()})</span></h3>
+          <p className="small">
+            {(["read", "disabled", "otherNamespace", "unread", "noEventHub"] as HubStatus[]).filter((k) => counts[k]).map((k, i) => (
+              <span key={k}>{i > 0 && " · "}<Status status={k} /> {counts[k]}</span>
+            ))}
+          </p>
+          <div className="table-wrap">
+            <table className="mini-table azure-table azure-settings">
+              <caption className="visually-hidden">Imported diagnostic settings and the inputs that read them</caption>
+              <thead>
+                <tr><th scope="col">Resource</th><th scope="col">Setting</th><th scope="col">Categories</th><th scope="col">Event hub and Splunk input</th>{canImport && <th scope="col"><span className="visually-hidden">Remove</span></th>}</tr>
+              </thead>
+              <tbody>
+                {rows.map(({ s, checks, status }) => (
+                  <tr key={s._key} className={`azure-${status}`}>
+                    <td>
+                      <strong>{s.resourceName || resourceLabel(s.resourceType)}</strong>
+                      <div className="muted small">{s.resourceName ? resourceLabel(s.resourceType) : ""}{s.resourceGroup ? `${s.resourceName ? " · " : ""}${s.resourceGroup}` : ""}</div>
+                    </td>
+                    <td>
+                      {s.name}
+                      {s.authorizationRule && <div className="muted small">rule {s.authorizationRule}</div>}
+                      {s.otherDestinations.length > 0 && <div className="muted small">also to {s.otherDestinations.join(", ")}</div>}
+                    </td>
+                    <td className="small">
+                      {s.logs.length ? s.logs.join(", ") : <span className="muted">no logs</span>}
+                      {s.metrics.length > 0 && <div>Metrics: {s.metrics.join(", ")}</div>}
+                      {s.logsOff.length > 0 && <div className="muted">Off: {s.logsOff.join(", ")}</div>}
+                    </td>
+                    <td>
+                      {status === "noEventHub" ? (
+                        <Status status="noEventHub" />
+                      ) : (
+                        <ul className="plain-list azure-hubs">
+                          {checks.map((c) => <HubLine key={c.hub} c={c} />)}
+                        </ul>
+                      )}
+                      {checks.some((c) => c.perCategory) && <div className="muted small">No event hub named: Azure sends each category to its own hub.</div>}
+                      {status !== "read" && <div className="muted small">{STATUS[status].fix}</div>}
+                    </td>
+                    {canImport && (
+                      <td><button type="button" className="link-btn small" aria-label={`Remove ${s.name} of ${s.resourceName || resourceLabel(s.resourceType)}`} onClick={() => void remove(s)}>Remove</button></td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {inputRows.length > 0 && (
+        <>
+          <h3>Event Hub inputs <span className="muted">({inputRows.length.toLocaleString()})</span></h3>
+          <div className="table-wrap">
+            <table className="mini-table azure-table">
+              <caption className="visually-hidden">Event Hub inputs of the Splunk Add-on for Microsoft Cloud Services and the imported settings that feed them</caption>
+              <thead>
+                <tr><th scope="col">Input</th><th scope="col">Namespace / event hub</th><th scope="col">Fed by imported settings</th></tr>
+              </thead>
+              <tbody>
+                {inputRows.map(({ input, settings: feeding, sharedWith }) => (
+                  <tr key={input.id}>
+                    <td><InputLink i={input} /></td>
+                    <td><code>{input.namespace}/{input.hub}</code></td>
+                    <td className="small">
+                      {feeding.length ? (
+                        feeding.map((s) => <div key={s._key}>{s.name} <span className="muted">({resourceText(s) || resourceLabel(s.resourceType)})</span></div>)
+                      ) : (
+                        <span className="muted">None imported{settings?.length ? "" : " yet"}</span>
+                      )}
+                      {sharedWith.length > 0 && (
+                        <div className="status-label status-warning" title="Inputs that read the same event hub with the same consumer group share its events: each gets only part of them. Give each input its own consumer group.">
+                          Consumer group shared with {sharedWith.map((o) => o.name).join(", ")}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

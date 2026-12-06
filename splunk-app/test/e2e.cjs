@@ -1088,6 +1088,84 @@ const sections = {
     const row = (r.results || [])[0] || {};
     check('dry run builds without publishing', row.status === 'done' && row.dry_run === '1' && (await pointer())?.generation === before, `${row.entities} objects`);
   },
+
+  async azure() {
+    // Azure diagnostic settings imported on the Build page, compared with the Event Hub
+    // inputs of the Microsoft Cloud Services add-on in the published catalog.
+    const setting = (resource, name, hub, ns = 'acme-eh', logs = ['AuditEvent']) => ({
+      id: resource === 'microsoft.aadiam' // Entra ID: a tenant setting, with no subscription
+        ? `/providers/microsoft.aadiam/diagnosticSettings/${name}`
+        : `/subscriptions/1111-2222/resourceGroups/rg-e2e/providers/${resource}/providers/microsoft.insights/diagnosticSettings/${name}`,
+      name,
+      properties: {
+        logs: logs.map((category) => ({ category, enabled: true })),
+        metrics: [{ category: 'AllMetrics', enabled: true }],
+        eventHubAuthorizationRuleId: `/subscriptions/1111-2222/resourceGroups/rg-eh/providers/Microsoft.EventHub/namespaces/${ns}/authorizationrules/RootManageSharedAccessKey`,
+        eventHubName: hub,
+      },
+    });
+    const listed = async () => (await rest('GET', `${KV}?query=${encodeURIComponent('{"kind":"azureDiagnosticSetting"}')}`)).json || [];
+    for (const d of await listed()) await rest('DELETE', `${KV}/${d._key}`); // a clean start
+    const a = await session('admin');
+    await a.page.goto(app('#/build'));
+    await a.page.waitForSelector('#build-azure #azure-json', { timeout: 60000 });
+    await sleep(1500);
+    // An input the catalog has, if any: the settings below send to its hub.
+    const hubCell = a.page.locator('#build-azure table:has(th:has-text("Fed by imported settings")) tbody tr td:nth-child(2) code').first();
+    const hub = (await hubCell.count()) ? (await hubCell.innerText()).trim() : null;
+    const importText = async (text) => {
+      await a.page.fill('#azure-json', text);
+      await a.page.click('#build-azure button:has-text("Import")');
+      await sleep(2000);
+      return (await a.page.locator('#build-azure').innerText()).replace(/\s+/g, ' ');
+    };
+    const kv = setting('Microsoft.KeyVault/vaults/kvmgt', 'keyvaultlogs', 'keyvault-logs', 'acme-eh', ['AuditEvent', 'AzurePolicyEvaluationDetails']);
+    let t = await importText(JSON.stringify(kv, null, 2));
+    check('import: the Key Vault setting is listed', /Imported 1 diagnostic setting: keyvaultlogs/.test(t) && t.includes('kvmgt') && t.includes('keyvault-logs'));
+    check('import: a hub no input reads is flagged', t.includes('No input reads it'));
+    const docs = await listed();
+    const raw = JSON.stringify(docs);
+    check('import: kept in the app\'s KV store without the subscription id', docs.length === 1 && docs[0]._key.startsWith('azdiag-') && !raw.includes('1111-2222') && !/RootManageSharedAccessKey\/|\/subscriptions\//.test(raw), docs[0]?._key);
+    if (hub) {
+      const [ns, name] = hub.split('/');
+      t = await importText(JSON.stringify({ value: [setting('microsoft.aadiam', 'to-splunk', name, ns, ['SignInLogs'])] }));
+      check(`import: a setting sending to ${hub} shows the input that reads it`, t.includes('to-splunk') && t.includes('Read by Splunk'));
+      const row = (await a.page.locator(`#build-azure table:has(th:has-text("Fed by imported settings")) tr:has(code:has-text("${hub}"))`).first().innerText()).replace(/\s+/g, ' ');
+      check('inputs table names the setting feeding the input', row.includes('to-splunk'), row.slice(0, 120));
+    } else skipped.push('azure: matched input (no Event Hub input in the catalog)');
+    t = await importText(JSON.stringify({ ...kv, properties: { ...kv.properties, note: 'Endpoint=sb://x/;SharedAccessKeyName=a;SharedAccessKey=abc' } }));
+    check('import: text with a key is refused', /refused|key/i.test(t) && (await listed()).length === (hub ? 2 : 1));
+    await a.page.reload();
+    await a.page.waitForSelector('#build-azure table.azure-table', { timeout: 60000 });
+    await sleep(1500);
+    t = (await a.page.locator('#build-azure').innerText()).replace(/\s+/g, ' ');
+    check('imported settings are still there after a reload', t.includes('keyvaultlogs'));
+    check('page errors', a.errors.length === 0, a.errors.join('; '));
+
+    const v = await session('viewer');
+    await v.page.goto(app('#/build'));
+    await v.page.waitForSelector('#build-azure', { timeout: 60000 }).catch(() => {});
+    await sleep(2000);
+    const vt = (await v.page.locator('#build-azure').innerText().catch(() => '')).replace(/\s+/g, ' ');
+    const vForm = await v.page.locator('#azure-json').count();
+    check('viewer: no import form or Remove button', vForm === 0 && (await v.page.locator('#build-azure button:has-text("Remove")').count()) === 0, vt ? 'sees the list' : 'no section');
+    const vw = await fetch(`${MGMT}${KV}`, {
+      method: 'POST',
+      headers: { Authorization: 'Basic ' + Buffer.from(`viewer:${USERS.viewer}`).toString('base64'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ _key: 'azdiag-e2e-viewer', kind: 'azureDiagnosticSetting', name: 'x' }),
+    });
+    check('viewer: the KV store refuses their writes', vw.status === 403 || vw.status === 401, `HTTP ${vw.status}`);
+    await v.close();
+
+    // Remove cleans up (the confirm dialog is accepted).
+    a.page.on('dialog', (d) => void d.accept());
+    while (await a.page.locator('#build-azure button:has-text("Remove")').count()) {
+      await a.page.locator('#build-azure button:has-text("Remove")').first().click();
+      await sleep(1500);
+    }
+    check('Remove deletes the imported settings', (await listed()).length === 0);
+    await a.close();
+  },
 };
 
 (async () => {

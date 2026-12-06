@@ -286,6 +286,22 @@ one. The same from a search:
   keepimported=false` builds this stack alone). The Build page lists imported stacks
   with where they came from and when, flags any not refreshed for over 7 days, and
   *Remove* publishes the catalog without one.
+- **Azure diagnostic settings** (Build page): check that Azure resources send their
+  logs to an event hub the Splunk Add-on for Microsoft Cloud Services reads. Paste or
+  choose the JSON of diagnostic settings (`az monitor diagnostic-settings list
+  --resource <id>`, or *JSON view* in the portal) and *Import* (publishers and
+  admins). Each is matched with the add-on's Event Hub inputs in the catalog by
+  namespace and event hub name: *Read by Splunk* (with the input, index and consumer
+  group), *No input reads it*, *Input disabled*, *Other namespace* or *Not sent to an
+  event hub*. A setting with no hub name is checked against the per-category hubs
+  Azure creates. The inputs list shows what feeds each input and warns when two
+  share a hub and consumer group. Kept in `delvecat_catalog` (kind
+  `azureDiagnosticSetting`): resource type, name and group, setting name,
+  categories, namespace, hub and rule names, who imported it and when; never
+  subscription ids, full resource ids or keys (text with a key or connection string
+  is refused). Builds keep them; *Remove* deletes one.
+
+  ![Azure diagnostic settings](../docs/screenshots/azure-diagnostic-settings.png)
 - **Catalogs from other stacks through an index**: other stacks send their catalog
   into an index their forwarding carries here, and this stack imports it from there
   (*Import*, *From an index*), on a schedule if wanted, with no token anywhere. See

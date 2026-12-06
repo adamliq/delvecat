@@ -1723,3 +1723,20 @@ button.chip { min-height: 24px; }
 .cl-xtal.cl-lit .cl-sparks path:nth-child(2) { animation-delay: -.5s; }
 .cl-xtal.cl-lit .cl-sparks path:nth-child(3) { animation-delay: -.9s; }
 @keyframes cl-twinkle { 0%, 100% { opacity: 0; transform: scale(.3) rotate(0deg); } 50% { opacity: 1; transform: scale(1) rotate(45deg); } }
+
+/* Build page: Azure diagnostic settings (AzureDiagnosticsPanel). */
+.azure-import { display: grid; gap: 6px; margin: 12px 0; }
+.azure-import textarea { width: 100%; box-sizing: border-box; font: 12px/1.45 var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); padding: 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--text); resize: vertical; }
+.azure-import .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.azure-table td { vertical-align: top; }
+.azure-table code { overflow-wrap: anywhere; }
+.azure-hubs > li + li { margin-top: 6px; }
+.azure-hubs ul { margin: 2px 0 0 14px; }
+.azure-diag details p { margin: 6px 0; }
+@media (max-width: 640px) {
+  /* Phone: each imported setting as a block instead of a wide row. */
+  .azure-settings thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .azure-settings tr, .azure-settings td { display: block; }
+  .azure-settings tr { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .azure-settings td { border: 0; padding: 2px 0; }
+}
