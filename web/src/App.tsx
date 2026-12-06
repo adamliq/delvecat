@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ComponentType } from "react";
-import { HashRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { useCatalogState } from "./lib/CatalogContext";
@@ -8,6 +8,7 @@ import { EntityPage } from "./pages/EntityPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { Home } from "./pages/Home";
 import { SearchPage } from "./pages/SearchPage";
+import { WelcomePage } from "./pages/WelcomePage";
 
 // SQLite (about 1 MB) loads only when the console is opened.
 const SqlPage = lazy(() => import("./pages/SqlPage"));
@@ -45,23 +46,7 @@ function Body() {
   if (IN_SPLUNK && pathname === "/build") return <Suspense fallback={<p className="muted" role="status">Loading the page…</p>}><BuildPage /></Suspense>;
   if (state.status === "loading") return <p className="muted" role="status">{state.stage ?? "Loading catalog…"}</p>;
   if (state.status === "error") {
-    return (
-      <div className="stack">
-        <h1>No catalog loaded</h1>
-        <p className="error" role="alert">{state.message}</p>
-        {IN_SPLUNK ? (
-          <p>
-            <Link to="/build">Build the catalog of this Splunk</Link> (needs the <code>delvecat_publisher</code>{" "}
-            role), or publish one with <code>delvecat-ingest publish</code>.
-          </p>
-        ) : (
-          <p>
-            Use <strong>Load catalog</strong> to open a <code>catalog.json</code> produced by{" "}
-            <code>delvecat-ingest</code>. The file is read in your browser and is not uploaded.
-          </p>
-        )}
-      </div>
-    );
+    return <WelcomePage problem={state.message} />;
   }
   return (
     <Suspense fallback={<p className="muted" role="status">Loading the page…</p>}>
@@ -90,6 +75,7 @@ function Body() {
       <Route path="/checks" element={<ChecksMoved />} />
       <Route path="/testing" element={<TestingPage />} />
       <Route path="/help" element={<HelpPage />} />
+      <Route path="/welcome" element={<WelcomePage />} />
       <Route path="/governance" element={<GovernancePage />} />
       <Route path="/commands/:name" element={<CommandPage />} />
       <Route path="/changes" element={<ChangesPage />} />

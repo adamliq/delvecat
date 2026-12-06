@@ -470,7 +470,7 @@ export function HelpPage() {
     <div className="stack">
       <div>
         <h1>Help</h1>
-        <p className="lede">How to use Licoryx Delvecat: the pages, roles, building the catalog, privacy and troubleshooting.</p>
+        <p className="lede">How to use Licoryx Delvecat: the pages, roles, building the catalog, privacy and troubleshooting. New here? See the <Link to="/welcome">welcome page</Link>.</p>
       </div>
       <div className="help-layout">
         <nav className="help-toc" aria-label="Help topics">
