@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import welcomeArt from "../assets/delvecat-welcome.webp";
 import { useCatalogState } from "../lib/CatalogContext";
+import { canBuild } from "../lib/splunkBuild";
 import { IN_SPLUNK } from "../lib/splunkSource";
 
 /** The first page: what Delvecat is and how to start. Shown when no catalog is loaded,
@@ -8,6 +10,11 @@ import { IN_SPLUNK } from "../lib/splunkSource";
 export function WelcomePage({ problem }: { problem?: string }) {
   const { state } = useCatalogState();
   const ready = state.status === "ready";
+  // In Splunk, only those who may build (delvecat_publisher, admins) are offered the Build page.
+  const [builder, setBuilder] = useState(false);
+  useEffect(() => {
+    if (IN_SPLUNK && !ready) void canBuild().then(setBuilder);
+  }, [ready]);
   return (
     <div className="welcome">
       <img
@@ -39,17 +46,21 @@ export function WelcomePage({ problem }: { problem?: string }) {
           <section aria-labelledby="welcome-start">
             <h2 id="welcome-start">No catalog loaded</h2>
             {problem && <p className="error" role="alert">{problem}</p>}
-            {IN_SPLUNK ? (
+            {IN_SPLUNK && builder ? (
               <>
-                <p>To start, build the catalog of this Splunk. It needs the <code>delvecat_publisher</code> role.</p>
+                <p>To start, build the catalog of this Splunk.</p>
                 <p className="welcome-actions">
                   <Link className="btn btn-primary" to="/build">Build the catalog</Link>
                 </p>
                 <p className="muted">
-                  You can also publish one from a command line with <code>delvecat-ingest publish</code>. To only
-                  read the catalog, you need the <code>delvecat_user</code> role.
+                  You can also publish one from a command line with <code>delvecat-ingest publish</code>.
                 </p>
               </>
+            ) : IN_SPLUNK ? (
+              <p>
+                Ask a Splunk admin to build the catalog: it needs someone with the <code>delvecat_publisher</code>{" "}
+                role. To read it once it is there, you need the <code>delvecat_user</code> role.
+              </p>
             ) : (
               <p>
                 To start, use <strong>Load catalog</strong> at the top to open a <code>catalog.json</code> produced

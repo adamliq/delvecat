@@ -120,6 +120,7 @@ const sections = {
     const vt = await mainText(v.page);
     check('viewer, no catalog: "No catalog loaded" shown', vt.includes('No catalog loaded'));
     check('viewer has no Build button', (await v.page.locator('.open-buttons a:has-text("Build")').count()) === 0);
+    check('viewer, no catalog: not offered Build the catalog, told who can build', (await v.page.locator('.welcome-actions a').count()) === 0 && vt.includes('Ask a Splunk admin to build the catalog'));
     await v.page.goto(app('#/build'));
     await sleep(2500);
     check('viewer on the Build page is told the role it needs', (await mainText(v.page)).includes('Building needs the delvecat_publisher role'));
@@ -130,9 +131,9 @@ const sections = {
     await a.page.waitForSelector('h1');
     await sleep(2000);
     check('admin, no catalog: Build button in the header', (await a.page.locator('.open-buttons a:has-text("Build")').count()) === 1);
-    await a.page.click('text=Build the catalog of this Splunk');
-    await a.page.waitForSelector('fieldset.parts', { timeout: 20000 });
-    const all = await a.page.locator('.parts-all').innerText();
+    await a.page.click('.welcome-actions a:has-text("Build the catalog")');
+    await a.page.waitForSelector('.parts-details summary', { timeout: 20000 });
+    const all = await a.page.locator('.parts-details summary').innerText();
     const [, on, of] = /(\d+) of (\d+)/.exec(all) || [];
     check('Build page opens from the empty state, every part but field discovery', !!on && +on === +of - 1, all.trim());
     await a.close();
