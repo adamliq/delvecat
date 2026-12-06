@@ -1156,6 +1156,16 @@ const sections = {
     } else skipped.push('azure: matched input (no Event Hub input in the catalog)');
     t = await importText(JSON.stringify({ ...kv, properties: { ...kv.properties, note: 'Endpoint=sb://x/;SharedAccessKeyName=a;SharedAccessKey=abc' } }));
     check('import: text with a key is refused', /refused|key/i.test(t) && (await listed()).length === (hub ? 2 : 1));
+    // Categories switched off are kept as off; with every one off the setting sends nothing.
+    const off = setting('Microsoft.Storage/storageAccounts/acmelogs', 'nothing-on', 'keyvault-logs', 'acme-eh', []);
+    off.properties.logs = [{ category: 'StorageRead', enabled: false }, { categoryGroup: 'allLogs', enabled: 'false' }];
+    off.properties.metrics = [{ category: 'Transaction', enabled: false }];
+    t = await importText(JSON.stringify(off));
+    const offRow = (await a.page.locator('#build-azure tr:has-text("nothing-on")').first().innerText()).replace(/\s+/g, ' ');
+    check('categories: switched-off ones are listed as off, and a setting with none on sends nothing',
+      /On: none/.test(offRow) && /Off: StorageRead, allLogs \(group\), Transaction/.test(offRow) && offRow.includes('No category enabled'), offRow.slice(0, 160));
+    const offDoc = (await listed()).find((d) => d.name === 'nothing-on');
+    check('categories: on and off are kept in the KV store', JSON.stringify(offDoc?.logsOff) === '["StorageRead","allLogs"]' && JSON.stringify(offDoc?.metricsOff) === '["Transaction"]' && offDoc?.logs?.length === 0);
     await a.page.reload();
     await a.page.waitForSelector('#build-azure table.azure-table', { timeout: 60000 });
     await sleep(1500);

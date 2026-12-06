@@ -201,6 +201,7 @@ const SECTIONS: Section[] = [
           <li><strong>Read by Splunk</strong>: an enabled input reads that hub; its index and consumer group are shown.</li>
           <li><strong>No input reads it</strong>, <strong>Input disabled</strong> or <strong>Other namespace</strong>: add or enable an input for it, or point the setting at a hub an input reads.</li>
           <li><strong>Not sent to an event hub</strong>: the setting goes only to Log Analytics, storage or a partner.</li>
+          <li><strong>No category enabled</strong>: every log and metric category of the setting is switched off, so it sends nothing. Each setting lists the categories switched on (sent) and off, as Azure has them; category groups (<code>allLogs</code>, <code>audit</code>) are marked.</li>
           <li>A setting with no event hub name sends each category to its own hub (<code>insights-logs-&lt;category&gt;</code>, <code>insights-metrics-pt1m</code>); each is checked.</li>
           <li>The inputs list shows the settings feeding each input, and warns when two inputs share a hub and consumer group (each would get only part of the events).</li>
           <li>

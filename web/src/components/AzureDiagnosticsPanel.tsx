@@ -29,7 +29,7 @@ function InputLink({ i }: { i: HubInput }) {
 function HubLine({ c, children }: { c: HubCheck; children?: ReactNode }) {
   return (
     <li>
-      <code>{c.namespace}/{c.hub}</code> <Status status={c.status} detail={c.status === "otherNamespace" ? `Read in: ${c.inputs.map((i) => i.namespace).join(", ")}.` : undefined} />
+      <code>{c.hub ? `${c.namespace}/${c.hub}` : c.namespace}</code> <Status status={c.status} detail={c.status === "otherNamespace" ? `Read in: ${c.inputs.map((i) => i.namespace).join(", ")}.` : undefined} />
       {c.inputs.length > 0 && (
         <ul className="plain-list small">
           {c.inputs.map((i) => <li key={i.id}><InputLink i={i} /></li>)}
@@ -41,6 +41,20 @@ function HubLine({ c, children }: { c: HubCheck; children?: ReactNode }) {
 }
 
 const resourceText = azureResourceText;
+
+/** The setting's categories: those switched on (sent) and those switched off. */
+function Categories({ s }: { s: AzureDiagnostic }) {
+  const groups = new Set(s.logGroups ?? []);
+  const name = (c: string) => (groups.has(c) ? <span key={c} title="A category group: every category in it">{c} (group)</span> : <span key={c}>{c}</span>);
+  const list = (cs: string[]) => cs.map((c, i) => <span key={c}>{i > 0 && ", "}{name(c)}</span>);
+  const off = [...s.logsOff, ...(s.metricsOff ?? [])];
+  return (
+    <>
+      <div><span className="azure-on">On:</span> {s.logs.length || s.metrics.length ? <>{list(s.logs)}{s.logs.length && s.metrics.length ? ", " : ""}{list(s.metrics)}</> : <span className="muted">none</span>}</div>
+      {off.length > 0 && <div className="muted"><span className="azure-off">Off:</span> {list(off)}</div>}
+    </>
+  );
+}
 
 /** Import Azure diagnostic settings and check them against the add-on's Event Hub inputs. */
 export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entity[] | null; canImport: boolean }) {
@@ -197,7 +211,7 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
             </p>
           )}
           <p className="small">
-            {(["read", "disabled", "otherNamespace", "unread", "noEventHub"] as HubStatus[]).filter((k) => counts[k]).map((k, i) => (
+            {(["read", "disabled", "otherNamespace", "unread", "nothingEnabled", "noEventHub"] as HubStatus[]).filter((k) => counts[k]).map((k, i) => (
               <span key={k}>{i > 0 && " · "}<Status status={k} /> {counts[k]}</span>
             ))}
           </p>
@@ -220,9 +234,7 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
                       {s.otherDestinations.length > 0 && <div className="muted small">also to {s.otherDestinations.join(", ")}</div>}
                     </td>
                     <td className="small">
-                      {s.logs.length ? s.logs.join(", ") : <span className="muted">no logs</span>}
-                      {s.metrics.length > 0 && <div>Metrics: {s.metrics.join(", ")}</div>}
-                      {s.logsOff.length > 0 && <div className="muted">Off: {s.logsOff.join(", ")}</div>}
+                      <Categories s={s} />
                     </td>
                     <td>
                       {status === "noEventHub" ? (
@@ -262,7 +274,7 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
                     <td><code>{input.namespace}/{input.hub}</code></td>
                     <td className="small">
                       {feeding.length ? (
-                        feeding.map((s) => <div key={s._key}>{objectOf(s) ? <Link to={entityPath(objectOf(s)!)}>{s.name}</Link> : s.name} <span className="muted">({resourceText(s) || resourceLabel(s.resourceType)})</span></div>)
+                        feeding.map((s) => <div key={s._key}>{objectOf(s) ? <Link to={entityPath(objectOf(s)!)}>{s.name}</Link> : s.name} <span className="muted">({resourceText(s) || resourceLabel(s.resourceType)}){!s.logs.length && !s.metrics.length ? " · every category off, sends nothing" : ""}</span></div>)
                       ) : (
                         <span className="muted">None imported{settings?.length ? "" : " yet"}</span>
                       )}

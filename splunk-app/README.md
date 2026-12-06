@@ -292,8 +292,10 @@ one. The same from a search:
   --resource <id>`, or *JSON view* in the portal) and *Import* (publishers and
   admins). Each is matched with the add-on's Event Hub inputs in the catalog by
   namespace and event hub name: *Read by Splunk* (with the input, index and consumer
-  group), *No input reads it*, *Input disabled*, *Other namespace* or *Not sent to an
-  event hub*. A setting with no hub name is checked against the per-category hubs
+  group), *No input reads it*, *Input disabled*, *Other namespace*, *Not sent to an
+  event hub* or *No category enabled* (every category switched off). Each setting
+  keeps which log and metric categories are switched on and which off (category
+  groups such as `allLogs` marked); only those switched on are checked. A setting with no hub name is checked against the per-category hubs
   Azure creates. The inputs list shows what feeds each input and warns when two
   share a hub and consumer group. Kept in `delvecat_catalog` (kind
   `azureDiagnosticSetting`): resource type, name and group, setting name,

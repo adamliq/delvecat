@@ -43,11 +43,14 @@ export interface AzureDiagnostic {
   eventHubName?: string;
   /** The namespace's authorization rule the setting sends with (its name only). */
   authorizationRule?: string;
-  /** Log categories (or category groups such as allLogs) sent, and those switched off. */
+  /** Log categories (or category groups such as allLogs) switched on (sent), and those switched off. */
   logs: string[];
   logsOff: string[];
-  /** Metric categories sent (AllMetrics). */
+  /** Which of those are category groups (allLogs, audit), not single categories. */
+  logGroups?: string[];
+  /** Metric categories (AllMetrics) switched on, and those switched off (absent in imports before 0.91). */
   metrics: string[];
+  metricsOff?: string[];
   /** Other destinations of the same setting, by kind only. */
   otherDestinations: string[];
   by?: string;
@@ -167,16 +170,26 @@ function readSetting(raw: Json, at: string): Omit<AzureDiagnostic, "by" | "at"> 
   if (!name) return `${at}: the setting has no name.`;
   const where = id ? parseSettingId(id) : null;
   if (!where) return `${at} (${name}): its id does not say which resource it belongs to. Use the JSON with its id (the portal's JSON view, or az monitor diagnostic-settings show).`;
+  // Each category says whether it is on ("enabled": true or false; the CLI and some
+  // exports write "true"/"false" as text). One with no "enabled" is on, as Azure takes it.
+  const off = (v: Json) => v.enabled === false || (typeof v.enabled === "string" && v.enabled.trim().toLowerCase() === "false");
   const logs: string[] = [];
   const logsOff: string[] = [];
+  const logGroups: string[] = [];
   for (const l of Array.isArray(p.logs) ? p.logs : []) {
     if (!isObj(l)) continue;
+    const group = !str(l.category) && str(l.categoryGroup);
     const c = str(l.category) ?? str(l.categoryGroup);
-    if (c) (l.enabled === false ? logsOff : logs).push(c);
+    if (!c) continue;
+    (off(l) ? logsOff : logs).push(c);
+    if (group) logGroups.push(c);
   }
-  const metrics = (Array.isArray(p.metrics) ? p.metrics : [])
-    .filter((m): m is Json => isObj(m) && m.enabled !== false)
-    .map((m) => str(m.category) ?? str(m.timeGrain) ?? "metrics");
+  const metrics: string[] = [];
+  const metricsOff: string[] = [];
+  for (const m of Array.isArray(p.metrics) ? p.metrics : []) {
+    if (!isObj(m)) continue;
+    (off(m) ? metricsOff : metrics).push(str(m.category) ?? str(m.timeGrain) ?? "metrics");
+  }
   const rule = str(p.eventHubAuthorizationRuleId);
   const hub = rule ? parseRuleId(rule) : {};
   const otherDestinations = [
@@ -194,7 +207,9 @@ function readSetting(raw: Json, at: string): Omit<AzureDiagnostic, "by" | "at"> 
     ...(hub.rule ? { authorizationRule: hub.rule } : {}),
     logs,
     logsOff,
+    ...(logGroups.length ? { logGroups } : {}),
     metrics,
+    metricsOff,
     otherDestinations,
   } as const;
   return { ...s, _key: settingKey(s) };
@@ -276,7 +291,7 @@ export function hubInputs(entities: Iterable<Entity>): HubInput[] {
   return out.sort((a, b) => a.namespace.localeCompare(b.namespace) || a.hub.localeCompare(b.hub) || a.name.localeCompare(b.name));
 }
 
-export type HubStatus = "read" | "disabled" | "otherNamespace" | "unread" | "noEventHub";
+export type HubStatus = "read" | "disabled" | "otherNamespace" | "unread" | "noEventHub" | "nothingEnabled";
 
 export interface HubCheck {
   namespace: string;
@@ -291,6 +306,11 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** For each event hub a setting sends to: which inputs read it, and how well. */
 export function checkSetting(s: AzureDiagnostic | ParseResult["settings"][number], inputs: HubInput[]): HubCheck[] {
+  if (s.eventHubNamespace && !s.logs.length && !s.metrics.length) {
+    // Every category switched off: it sends nothing, whichever input reads the hub.
+    const hub = s.eventHubName ?? "";
+    return [{ namespace: s.eventHubNamespace, hub, perCategory: !hub, status: "nothingEnabled", inputs: hub ? inputs.filter((i) => same(i.namespace, namespaceName(s.eventHubNamespace!)) && same(i.hub, hub)) : [] }];
+  }
   const hubs = hubsOf(s);
   if (!hubs.length) return [{ namespace: "", hub: "", perCategory: false, status: "noEventHub", inputs: [] }];
   return hubs.map((h) => {
@@ -305,7 +325,7 @@ export function checkSetting(s: AzureDiagnostic | ParseResult["settings"][number
 
 /** The worst of a setting's hubs, for its row. */
 export function settingStatus(checks: HubCheck[]): HubStatus {
-  const order: HubStatus[] = ["noEventHub", "unread", "otherNamespace", "disabled", "read"];
+  const order: HubStatus[] = ["noEventHub", "nothingEnabled", "unread", "otherNamespace", "disabled", "read"];
   return order.find((o) => checks.some((c) => c.status === o)) ?? "read";
 }
 
@@ -336,6 +356,7 @@ export const AZURE_STATUS: Record<HubStatus, { label: string; tone: "good" | "wa
   otherNamespace: { label: "Other namespace", tone: "warning", fix: "An input reads an event hub of this name in another namespace: check the namespace of the setting or of the input." },
   unread: { label: "No input reads it", tone: "critical", fix: "No Event Hub input of the Splunk Add-on for Microsoft Cloud Services reads this event hub: add one for this namespace and event hub, or send the setting to a hub an input reads." },
   noEventHub: { label: "Not sent to an event hub", tone: "warning", fix: "This setting does not stream to Event Hubs, so the add-on's Event Hub inputs cannot read it." },
+  nothingEnabled: { label: "No category enabled", tone: "warning", fix: "Every log and metric category of this setting is switched off, so it sends nothing to the event hub: switch on the categories Splunk needs." },
 };
 
 /** "Key Vault kvmgt"; "Entra ID (tenant)". */
@@ -360,13 +381,17 @@ export function azureEntities(bundle: Pick<CatalogBundle, "instances" | "entitie
     const checks = checkSetting(s, inputs);
     const status = settingStatus(checks);
     const readers = checks.filter((c) => c.status === "read" || c.status === "disabled").flatMap((c) => c.inputs);
+    const metricsOff = s.metricsOff ?? [];
+    const groups = new Set(s.logGroups ?? []);
+    const named = (cs: string[]) => cs.map((c) => (groups.has(c) ? `${c} (group)` : c));
     const instance = readers[0]?.instance ?? fallback;
     const resource = s.resourceName || resourceLabel(s.resourceType);
     let id = `${instance}:${AZURE_KIND}:${[s.resourceGroup, resource, s.name].filter(Boolean).join("/")}`;
     if (used.has(id)) id = `${id}~${s._key.slice(-6)}`;
     used.add(id);
     const hubs = checks.filter((c) => c.hub).map((c) => `${c.namespace}/${c.hub}`);
-    const what = [...s.logs, ...s.metrics].join(", ") || "no categories";
+    const what = [...named(s.logs), ...s.metrics].join(", ") || "no categories";
+    const offText = [...named(s.logsOff), ...metricsOff];
     const tone = AZURE_STATUS[status].tone;
     const problems = checks.filter((c) => c.status !== "read");
     entities.push({
@@ -378,7 +403,8 @@ export function azureEntities(bundle: Pick<CatalogBundle, "instances" | "entitie
       instance,
       description: `Azure diagnostic setting of ${s.resourceName ? `the ${resourceLabel(s.resourceType)} ${s.resourceName}` : resourceLabel(s.resourceType)}`
         + `${s.resourceGroup ? ` (resource group ${s.resourceGroup})` : ""}: sends ${what} `
-        + `${hubs.length ? `to the event hub${hubs.length === 1 ? "" : "s"} ${hubs.join(", ")}` : "to no event hub"}. ${AZURE_STATUS[status].label}.`,
+        + `${hubs.length ? `to the event hub${hubs.length === 1 ? "" : "s"} ${hubs.join(", ")}` : "to no event hub"}`
+        + `${offText.length ? `; switched off: ${offText.join(", ")}` : ""}. ${AZURE_STATUS[status].label}.`,
       properties: {
         azureStatus: AZURE_STATUS[status].label,
         resourceType: s.resourceType,
@@ -389,9 +415,12 @@ export function azureEntities(bundle: Pick<CatalogBundle, "instances" | "entitie
         ...(s.eventHubName ? { eventHubName: s.eventHubName } : {}),
         eventHubs: hubs,
         ...(s.authorizationRule ? { authorizationRule: s.authorizationRule } : {}),
+        // Categories switched on (sent) and off, as the setting has them.
         logCategories: s.logs,
-        ...(s.logsOff.length ? { logCategoriesOff: s.logsOff } : {}),
+        logCategoriesOff: s.logsOff,
+        ...(groups.size ? { logCategoryGroups: [...groups] } : {}),
         metricCategories: s.metrics,
+        metricCategoriesOff: metricsOff,
         ...(s.otherDestinations.length ? { otherDestinations: s.otherDestinations } : {}),
         readBy: [...new Set(readers.map((i) => i.name))],
         importedBy: s.by,

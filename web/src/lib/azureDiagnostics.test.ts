@@ -203,6 +203,62 @@ describe("kept in the app's KV store", () => {
   });
 });
 
+describe("categories switched on and off", () => {
+  const mixed = {
+    ...KEYVAULT,
+    properties: {
+      ...KEYVAULT.properties,
+      logs: [
+        { category: "AuditEvent", enabled: true },
+        { category: "AzurePolicyEvaluationDetails", enabled: false },
+        { category: null, categoryGroup: "allLogs", enabled: "false" },
+        { categoryGroup: "audit", enabled: "True" },
+        { category: "Other" },
+      ],
+      metrics: [{ category: "AllMetrics", enabled: false }],
+    },
+  };
+
+  it("keeps which log and metric categories are on and off, and which are groups", () => {
+    const [s] = parseDiagnosticSettings(JSON.stringify(mixed)).settings;
+    expect(s.logs).toEqual(["AuditEvent", "audit", "Other"]);
+    expect(s.logsOff).toEqual(["AzurePolicyEvaluationDetails", "allLogs"]);
+    expect(s.logGroups).toEqual(["allLogs", "audit"]);
+    expect(s.metrics).toEqual([]);
+    expect(s.metricsOff).toEqual(["AllMetrics"]);
+  });
+
+  it("the same setting imported again with other categories replaces the first", () => {
+    const [a] = parseDiagnosticSettings(JSON.stringify(KEYVAULT)).settings;
+    const [b] = parseDiagnosticSettings(JSON.stringify(mixed)).settings;
+    expect(b._key).toBe(a._key);
+  });
+
+  it("with every category off it sends nothing: no input reads it, whatever reads the hub", () => {
+    const allOff = { ...KEYVAULT, properties: { ...KEYVAULT.properties, eventHubName: "aad-signins", logs: KEYVAULT.properties.logs.map((l) => ({ ...l, enabled: false })), metrics: [{ category: "AllMetrics", enabled: false }] } };
+    const [s] = saved(JSON.stringify(allOff));
+    const eh = input("prod_signins", { event_hub_namespace: "acme-eh", event_hub_name: "aad-signins" });
+    const checks = checkSetting(s, hubInputs([eh]));
+    expect(settingStatus(checks)).toBe("nothingEnabled");
+    const { entities, edges } = azureEntities({ instances: [{ id: "acme", name: "Acme", kind: "splunkEnterprise" }], entities: [eh] }, [s]);
+    expect(edges).toEqual([]);
+    expect(entities[0].health?.checks[0].status).toBe("warning");
+    expect(entities[0].properties).toMatchObject({
+      azureStatus: "No category enabled",
+      logCategories: [],
+      logCategoriesOff: ["AuditEvent", "AzurePolicyEvaluationDetails"],
+      metricCategories: [],
+      metricCategoriesOff: ["AllMetrics"],
+    });
+    expect(entities[0].description).toMatch(/switched off: AuditEvent, AzurePolicyEvaluationDetails, AllMetrics/);
+  });
+
+  it("per-category hubs only for the categories switched on", () => {
+    const [s] = saved(JSON.stringify({ ...mixed, properties: { ...mixed.properties, eventHubName: undefined } }));
+    expect(hubsOf(s).map((h) => h.hub)).toEqual(["insights-logs-auditevent", "insights-logs-audit", "insights-logs-other"]);
+  });
+});
+
 describe("in the catalog", () => {
   const eh = input("prod_signins", { event_hub_namespace: "acme-eh.servicebus.windows.net", event_hub_name: "aad-signins", consumer_group: "$Default" });
   const ENTRA = { id: "/providers/microsoft.aadiam/diagnosticSettings/to-splunk", name: "to-splunk", properties: { logs: [{ category: "SignInLogs", enabled: true }], eventHubAuthorizationRuleId: KEYVAULT.properties.eventHubAuthorizationRuleId, eventHubName: "aad-signins" } };
