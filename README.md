@@ -112,6 +112,22 @@ From the demo catalog (`make dev`): four instances, merged.
 
 </td>
 </tr>
+<tr>
+<td width="50%" valign="top">
+
+**Welcome**<br>Max, the lilac Burmese, shows newcomers what Delvecat does and how to get a catalog.
+
+<a href="docs/screenshots/readme/welcome.png"><img src="docs/screenshots/readme/welcome.png" alt="Welcome page with Max climbing down into a cave of green crystals" width="100%"></a>
+
+</td>
+<td width="50%" valign="top">
+
+**Loading**<br>While the catalog loads, Max walks through the cave and lights each crystal he finds.
+
+<a href="docs/screenshots/readme/loading.png"><img src="docs/screenshots/readme/loading.png" alt="Loading screen: Max walks through a cave finding crystals" width="100%"></a>
+
+</td>
+</tr>
 </table>
 
 ## How it works
