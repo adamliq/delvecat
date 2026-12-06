@@ -219,6 +219,13 @@ const SECTIONS: Section[] = [
           full resource ids, workspace or storage ids. Text with a key or a connection string is refused. A build keeps
           the imported settings; <em>Remove</em> deletes one.
         </p>
+        <p>
+          <strong>Azure tenant names.</strong> The Microsoft add-on inputs and accounts name their tenant by id. Under
+          <em> Azure tenant names</em>, import a CSV of tenant id and tenant name (a header row is optional): each
+          <em> Azure Tenant</em> object then shows, and is found, by its name. Only the id and the name are kept (with who
+          imported it and when); a name with an email address is not imported, and text with a key, secret or password is
+          refused.
+        </p>
       </>
     ),
   },

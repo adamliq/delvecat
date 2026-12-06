@@ -1211,6 +1211,77 @@ const sections = {
     check('removed settings leave the catalog', !(await mainText(a.page)).includes('keyvaultlogs (kvmgt)'));
     await a.close();
   },
+
+  async tenants() {
+    // Azure tenant names imported as CSV on the Build page name the catalog's tenants.
+    const listed = async () => (await rest('GET', `${KV}?query=${encodeURIComponent('{"kind":"azureTenantName"}')}`)).json || [];
+    for (const d of await listed()) await rest('DELETE', `${KV}/${d._key}`); // a clean start
+    const a = await session('admin');
+    await a.page.goto(app('#/build'));
+    await a.page.waitForSelector('#build-azure-tenants #azure-tenants-csv', { timeout: 60000 });
+    await sleep(2000);
+    const tid = await a.page.locator('#build-azure-tenants p:has-text("No name yet") code').first().innerText({ timeout: 5000 }).catch(() => '');
+    const other = '99999999-8888-7777-6666-555555555555';
+    const csv = `tenant_id,tenant_name,owner\n${tid || '11111111-2222-3333-4444-555555555555'},E2E Contoso,ops\n${other},Elsewhere,ops\n22222222-3333-4444-5555-666666666666,boss@contoso.com,ops`;
+    await a.page.fill('#azure-tenants-csv', csv);
+    await a.page.click('#build-azure-tenants button:has-text("Import")');
+    await a.page.waitForSelector('#build-azure-tenants :text("Imported 2 tenant names")', { timeout: 30000 }).catch(() => {});
+    let t = (await a.page.locator('#build-azure-tenants').innerText()).replace(/\s+/g, ' ');
+    check('import: names read, the email one refused', t.includes('Imported 2 tenant names') && /email address/.test(t), t.slice(0, 300));
+    const docs = await listed();
+    check('KV: id and name only', docs.length === 2 && docs.every((d) => Object.keys(d).filter((k) => !['_key', '_user', 'kind', 'tenantId', 'name', 'by', 'at'].includes(k)).length === 0)
+      && !JSON.stringify(docs).includes('@') && !JSON.stringify(docs).includes('ops'), JSON.stringify(docs).slice(0, 200));
+    check('panel: a name for no tenant in the catalog', /Elsewhere 99999999-8888-7777-6666-555555555555 no: no input or account names it/.test(t));
+    if (tid) {
+      check('panel: the tenant in the catalog is named', new RegExp(`E2E Contoso ${tid} yes`).test(t), t.slice(0, 300));
+      await a.page.goto(app('#/search?q=E2E%20Contoso'));
+      await a.page.waitForSelector('main :text("E2E Contoso (Azure tenant)")', { timeout: 30000 }).catch(() => {});
+      t = await mainText(a.page);
+      check('search: the tenant is found by its name', t.includes('E2E Contoso (Azure tenant)') && t.includes('Azure Tenant'));
+      const href = await a.page.locator('main a:has-text("E2E Contoso (Azure tenant)")').first().getAttribute('href');
+      await a.page.goto(app(href.slice(href.indexOf('#'))));
+      await a.page.waitForSelector('main :text("Tenant name imported by")', { timeout: 30000 }).catch(() => {});
+      t = await mainText(a.page);
+      check('object page: tenant name and id', /Tenant name E2E Contoso/.test(t) && t.includes('E2E Contoso (Azure tenant)') && t.includes(tid), t.slice(0, 200));
+      const url = a.page.url();
+      await a.page.goto(url.replace(/(\?.*)?$/, '?tab=relationships&view=list'));
+      await a.page.waitForSelector('main :text("Used by")', { timeout: 30000 }).catch(() => {});
+      t = await mainText(a.page);
+      check('object page: used by its inputs or accounts', /Used by \(\d+\)/.test(t), t.slice(t.indexOf('Used by'), t.indexOf('Used by') + 160));
+      await a.page.goto(app('#/build'));
+      await a.page.waitForSelector('#build-azure-tenants #azure-tenants-csv', { timeout: 60000 });
+      await sleep(1500);
+    } else skipped.push('tenants: named tenant (no Azure tenant in the catalog)');
+    // Text with a secret is refused whole.
+    await a.page.fill('#azure-tenants-csv', `${other},Again\nclient_secret,abc`);
+    await a.page.click('#build-azure-tenants button:has-text("Import")');
+    await sleep(1500);
+    t = (await a.page.locator('#build-azure-tenants').innerText()).replace(/\s+/g, ' ');
+    check('secret text refused, nothing saved', /key, secret or password/.test(t) && (await listed()).every((d) => d.name !== 'Again'));
+
+    // A viewer sees the names, with no import form or Remove.
+    const v = await session('viewer');
+    await v.page.goto(app('#/build'));
+    await v.page.waitForSelector('#build-azure-tenants', { timeout: 60000 }).catch(() => {});
+    await sleep(2000);
+    const vt = (await v.page.locator('#build-azure-tenants').innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check('viewer: sees the names, no import form or Remove', vt.includes('Elsewhere') && (await v.page.locator('#azure-tenants-csv').count()) === 0
+      && (await v.page.locator('#build-azure-tenants button:has-text("Remove")').count()) === 0, vt.slice(0, 160));
+    await v.close();
+
+    a.page.on('dialog', (d) => void d.accept());
+    while (await a.page.locator('#build-azure-tenants button:has-text("Remove")').count()) {
+      await a.page.locator('#build-azure-tenants button:has-text("Remove")').first().click();
+      await sleep(1500);
+    }
+    check('Remove deletes the imported names', (await listed()).length === 0);
+    if (tid) {
+      await a.page.goto(app('#/search?q=E2E%20Contoso'));
+      await sleep(3000);
+      check('removed names leave the catalog', !(await mainText(a.page)).includes('E2E Contoso (Azure tenant)'));
+    }
+    await a.close();
+  },
 };
 
 (async () => {

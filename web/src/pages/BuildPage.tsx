@@ -4,6 +4,7 @@ import { useCatalogState } from "../lib/CatalogContext";
 import { PartsPicker } from "../components/PartsPicker";
 import { TransferPanel } from "../components/TransferPanel";
 import { AzureDiagnosticsPanel } from "../components/AzureDiagnosticsPanel";
+import { AzureTenantsPanel } from "../components/AzureTenantsPanel";
 import { DEFAULT_EXCHANGE_INDEX } from "../lib/transfer";
 import { SchedulePanel } from "../components/SchedulePanel";
 import { CoverageReport } from "../components/CoverageReport";
@@ -585,6 +586,7 @@ export function BuildPage() {
       <TransferPanel bundle={bundle} canImport={!!allowed} inSplunk onImported={() => { void refresh(); reload(); }} />
 
       <AzureDiagnosticsPanel entities={entities} canImport={!!allowed} />
+      <AzureTenantsPanel entities={entities} canImport={!!allowed} />
     </div>
   );
 }

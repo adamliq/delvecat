@@ -313,6 +313,19 @@ one. The same from a search:
   leaves them out.
 
   ![Azure diagnostic settings](../docs/screenshots/azure-diagnostic-settings.png)
+- **Azure tenant names** (Build page): the Microsoft add-on inputs and accounts name
+  their Azure (Entra ID) tenant by id only. Paste or choose a CSV of tenant id and
+  tenant name (header optional, such as `tenant_id,tenant_name`; columns found by
+  name in any order, other columns not read) and *Import* (publishers and admins).
+  Each *Azure Tenant* object then shows as `<name> (Azure tenant)`, with the
+  property *Tenant name*, so Search, the inputs' and accounts' relationships and the
+  graphs show and find it by name. The panel lists which tenants in the catalog have
+  no name yet and which imported names match no tenant. Kept in `delvecat_catalog`
+  (kind `azureTenantName`): the tenant id and name, who imported it and when; a
+  name holding an email address is not imported, and text with a key, secret or
+  password is refused. Importing a tenant again replaces its name; *Remove* deletes
+  one. Like the diagnostic settings they are added as the catalog loads, so
+  *Download this catalog* leaves them out.
 - **Catalogs from other stacks through an index**: other stacks send their catalog
   into an index their forwarding carries here, and this stack imports it from there
   (*Import*, *From an index*), on a schedule if wanted, with no token anywhere. See

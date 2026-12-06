@@ -14,6 +14,7 @@ import { isVendor } from "./insights";
 import { roleCapabilities, userCapabilities } from "./capabilities";
 import { propertyDefs, propertyFacets } from "./structured";
 import { azureSignature, azureStore, withAzureSettings, type AzureDiagnostic } from "./azureDiagnostics";
+import { tenantSignature, tenantStore, withTenantNames, type AzureTenantName } from "./azureTenants";
 
 type State =
   | { status: "loading"; stage?: string }
@@ -42,6 +43,8 @@ interface Ctx {
   /** Show these imported Azure diagnostic settings in the catalog (after an import or a
    * removal on the Build page), without loading it again. */
   showAzure?: (settings: AzureDiagnostic[]) => Promise<void>;
+  /** The same for imported Azure tenant names. */
+  showTenantNames?: (names: AzureTenantName[]) => Promise<void>;
 }
 
 export const CatalogCtx = createContext<Ctx | null>(null);
@@ -134,8 +137,11 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   useEffect(() => () => controller.current?.abort(), []);
   const [openError, setOpenError] = useState<string | null>(null);
   const dismissOpenError = useCallback(() => setOpenError(null), []);
-  // The catalog as published, before the imported Azure diagnostic settings are added (Splunk app).
-  const published = useRef<{ bundle: CatalogBundle; origin: string; azure: string } | null>(null);
+  // The catalog as published, before the imported Azure diagnostic settings and tenant names
+  // are added (Splunk app), with what was added.
+  const published = useRef<{
+    bundle: CatalogBundle; origin: string; azure: string; settings: AzureDiagnostic[]; tenants: string; names: AzureTenantName[];
+  } | null>(null);
 
   /** Make a catalog that has been read ready, a part at a time (the page stays responsive
    * on large ones); true once it shows. */
@@ -167,10 +173,16 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
           if (r) {
             const origin = `published to Splunk ${r.pointer.publishedAt ?? ""}`.trim();
             // Imported Azure diagnostic settings join the catalog (none if they cannot be read).
-            return azureStore().list().catch(() => [] as AzureDiagnostic[]).then((azure) => {
+            // Imported Azure tenant names name the catalog's tenants.
+            return Promise.all([
+              azureStore().list().catch(() => [] as AzureDiagnostic[]),
+              tenantStore().list().catch(() => [] as AzureTenantName[]),
+            ]).then(([azure, names]) => {
               if (!current()) return undefined;
-              published.current = { bundle: r.bundle, origin, azure: azureSignature(azure) };
-              return prepareAndShow(withAzureSettings(r.bundle, azure), origin, current).then(() => undefined);
+              published.current = {
+                bundle: r.bundle, origin, azure: azureSignature(azure), settings: azure, tenants: tenantSignature(names), names,
+              };
+              return prepareAndShow(withTenantNames(withAzureSettings(r.bundle, azure), names), origin, current).then(() => undefined);
             });
           }
           published.current = null;
@@ -193,17 +205,23 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     void load();
   }, [load]);
 
-  const showAzure = useCallback(async (settings: AzureDiagnostic[]) => {
+  const reshow = useCallback(async (settings: AzureDiagnostic[] | null, names: AzureTenantName[] | null) => {
     const p = published.current;
-    const sig = azureSignature(settings);
-    if (!p || p.azure === sig || stateRef.current.status !== "ready") return;
+    if (!p || stateRef.current.status !== "ready") return;
+    const azure = settings ? azureSignature(settings) : p.azure;
+    const tenants = names ? tenantSignature(names) : p.tenants;
+    if (azure === p.azure && tenants === p.tenants) return;
+    const nextSettings = settings ?? p.settings;
+    const nextNames = names ?? p.names;
     const { current } = begin();
-    const b = withAzureSettings(p.bundle, settings);
+    const b = withTenantNames(withAzureSettings(p.bundle, nextSettings), nextNames);
     const c = await Catalog.load(b);
     if (!current()) return;
-    p.azure = sig;
+    Object.assign(p, { azure, tenants, settings: nextSettings, names: nextNames });
     setState(ready(b, p.origin, c));
   }, [begin]);
+  const showAzure = useCallback((settings: AzureDiagnostic[]) => reshow(settings, null), [reshow]);
+  const showTenantNames = useCallback((names: AzureTenantName[]) => reshow(null, names), [reshow]);
 
   // Local files are parsed in the browser and never uploaded anywhere. While they are read
   // the page says so; if they cannot be read, the catalog shown before stays (with an error
@@ -283,8 +301,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   }
 
   const value = useMemo(
-    () => ({ state: scoped, full: state, scope: effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, reload: load, showAzure }),
-    [scoped, state, effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, load, showAzure],
+    () => ({ state: scoped, full: state, scope: effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, reload: load, showAzure, showTenantNames }),
+    [scoped, state, effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, load, showAzure, showTenantNames],
   );
   return <CatalogCtx.Provider value={value}>{children}</CatalogCtx.Provider>;
 }
