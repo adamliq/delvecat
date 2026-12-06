@@ -1,3 +1,4 @@
+import icon from "../assets/delvecat-icon.png?inline";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { CommandPalette, Menu, SearchBox, useNarrow } from "./NavParts";
@@ -177,7 +178,7 @@ export function Layout({ children }: { children: ReactNode }) {
         {/* Inside the header, so every part of the page is in a landmark. */}
         <a href="#" className="skip-link" inert={sheet} onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>Skip to content</a>
         <Link to="/" className="brand">
-          <span className="logo" aria-hidden>LD</span> Licoryx Delvecat
+          <img className="logo" src={icon} width={26} height={26} alt="" /> Licoryx Delvecat
         </Link>
         <button ref={toggle} type="button" className="menu-toggle btn" aria-expanded={menuOpen} aria-controls="main-nav" onClick={() => setMenuOpen(!menuOpen)}>
           {menuOpen ? "Close" : "Menu"}

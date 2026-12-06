@@ -96,10 +96,7 @@ h2 { font-size: 1.1rem; margin: 0 0 0.6rem; }
 }
 .brand { font-weight: 700; color: var(--text); display: flex; gap: 8px; align-items: center; }
 .brand:hover { text-decoration: none; }
-.logo {
-  background: var(--accent); color: var(--surface); border-radius: 6px;
-  font-size: 12px; padding: 3px 5px; letter-spacing: 0.5px;
-}
+.logo { display: block; width: 26px; height: 26px; flex: none; }
 .search-box { flex: 1 1 260px; }
 .search-box input, select {
   width: 100%; padding: 7px 10px; border: 1px solid var(--control-border); border-radius: 6px;
@@ -935,7 +932,7 @@ h1.spl-title { font-size: 1.35rem; overflow-wrap: anywhere; }
 .topbar .brand, .topbar .btn, .topbar .stack-pick select { white-space: nowrap; flex-shrink: 0; }
 .topbar .nav { flex-shrink: 0; }
 .topbar .search-box { flex: 1 1 200px; min-width: 150px; }
-@media (max-width: 1250px) and (min-width: 901px) { .topbar .brand { font-size: 0; gap: 0; } .topbar .brand .logo { font-size: 12px; } .stack-pick select { max-width: 130px; } }
+@media (max-width: 1250px) and (min-width: 901px) { .topbar .brand { font-size: 0; gap: 0; } .stack-pick select { max-width: 130px; } }
 @media (max-width: 1450px) { .palette-button kbd { display: none; } .stack-pick select { max-width: 140px; } }
 
 /* Skip link: hidden until focused (first Tab on a page). */
