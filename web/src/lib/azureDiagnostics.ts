@@ -372,9 +372,24 @@ export const azureResourceText = (s: Pick<AzureDiagnostic, "resourceType" | "res
  * hubs (feeds, inferred: matched by namespace and event hub name), so search, object pages,
  * the graph and lineage show them with everything else. A setting is put on the stack of
  * the inputs that read it; with none, on the stack with Event Hub inputs, else this one. */
-export function azureEntities(bundle: Pick<CatalogBundle, "instances" | "entities">, settings: AzureDiagnostic[]): { entities: Entity[]; edges: Edge[] } {
+export function azureEntities(
+  bundle: Pick<CatalogBundle, "instances" | "entities"> & { edges?: Edge[] },
+  settings: AzureDiagnostic[],
+): { entities: Entity[]; edges: Edge[] } {
   if (!settings.length || !bundle.instances.length) return { entities: [], edges: [] };
   const inputs = hubInputs(bundle.entities);
+  // The Azure tenant each input uses (directly, or through its account): the setting it reads
+  // sends from that tenant.
+  const tenantIds = new Map<string, string>();
+  for (const e of bundle.entities) {
+    if (e.type === "azureTenant") tenantIds.set(e.id, String((e.properties as { tenantId?: string } | undefined)?.tenantId ?? e.name).toLowerCase());
+  }
+  const tenantsOf = new Map<string, Set<string>>();
+  for (const x of bundle.edges ?? []) {
+    if (x.type !== "uses" || !tenantIds.has(x.to)) continue;
+    if (!tenantsOf.has(x.from)) tenantsOf.set(x.from, new Set());
+    tenantsOf.get(x.from)!.add(x.to);
+  }
   const fallback = inputs.find((i) => !i.disabled)?.instance ?? inputs[0]?.instance
     ?? (bundle.instances.find((i) => !i.imported && /^splunk/.test(i.kind)) ?? bundle.instances.find((i) => !i.imported) ?? bundle.instances[0]).id;
   const used = new Set<string>();
@@ -397,6 +412,7 @@ export function azureEntities(bundle: Pick<CatalogBundle, "instances" | "entitie
     const offText = [...named(s.logsOff), ...metricsOff];
     const tone = AZURE_STATUS[status].tone;
     const problems = checks.filter((c) => c.status !== "read");
+    const tenants = [...new Set(readers.flatMap((r) => [...(tenantsOf.get(r.id) ?? [])]))].sort();
     entities.push({
       id,
       type: AZURE_KIND,
@@ -426,6 +442,7 @@ export function azureEntities(bundle: Pick<CatalogBundle, "instances" | "entitie
         metricCategoriesOff: metricsOff,
         ...(s.otherDestinations.length ? { otherDestinations: s.otherDestinations } : {}),
         readBy: [...new Set(readers.map((i) => i.name))],
+        ...(tenants.length ? { tenantIds: tenants.map((t) => tenantIds.get(t)!) } : {}),
         importedBy: s.by,
         importedAt: s.at,
       },
@@ -442,6 +459,8 @@ export function azureEntities(bundle: Pick<CatalogBundle, "instances" | "entitie
       },
     } as Entity);
     for (const i of new Set(readers.map((r) => r.id))) edges.push({ from: id, to: i, type: "feeds", origin: "inferred" });
+    // The tenant of the inputs that read it (setting -> tenant, inferred).
+    for (const t of tenants) edges.push({ from: id, to: t, type: "uses", origin: "inferred" });
     // Each category switched on feeds the setting (category -> setting -> input), with the
     // hub it goes to (the setting's hub, or its own insights-logs-<category> hub) and
     // whether an input reads it.
@@ -484,12 +503,13 @@ export function withAzureSettings(bundle: CatalogBundle, settings: AzureDiagnost
   const had = bundle.entities.some(isAzure);
   if (!settings.length && !had) return bundle;
   const base = had ? bundle.entities.filter((e) => !isAzure(e)) : bundle.entities;
-  const { entities, edges } = azureEntities({ instances: bundle.instances, entities: base }, settings);
-  const gone = had ? new Set(bundle.entities.filter(isAzure).map((e) => e.id)) : null;
+  const gone0 = had ? new Set(bundle.entities.filter(isAzure).map((e) => e.id)) : null;
+  const kept = gone0 ? bundle.edges.filter((x) => !gone0.has(x.from)) : bundle.edges;
+  const { entities, edges } = azureEntities({ instances: bundle.instances, entities: base, edges: kept }, settings);
   const merged: CatalogBundle = {
     ...bundle,
     entities: entities.length ? [...base, ...entities] : base,
-    edges: [...(gone ? bundle.edges.filter((x) => !gone.has(x.from)) : bundle.edges), ...edges],
+    edges: [...kept, ...edges],
   };
   // Saved SQL tables belong to one content: these settings are part of it.
   const key = contentKey(bundle);

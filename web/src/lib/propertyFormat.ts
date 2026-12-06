@@ -97,6 +97,8 @@ const LABELS: Record<string, string> = {
   azureTenantId: "Azure tenant ID",
   tenantId: "Tenant ID",
   tenantName: "Tenant name",
+  tenantNames: "Azure tenant",
+  tenantIds: "Azure tenant ID",
   tenantNameImportedBy: "Tenant name imported by",
   tenantNameImportedAt: "Tenant name imported at",
   clientId: "Client (application) ID",

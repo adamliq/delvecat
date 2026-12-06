@@ -133,6 +133,7 @@ export function withTenantNames(bundle: CatalogBundle, names: AzureTenantName[])
   const byId = new Map(names.map((n) => [n.tenantId, n]));
   let changed = false;
   const entities = bundle.entities.map((e) => {
+    if (e.type === "azureDiagnosticSetting") return namedSetting(e, byId, () => { changed = true; });
     const id = tenantIdOf(e);
     if (!id) return e;
     const props = { ...(e.properties ?? {}) } as Record<string, unknown>;
@@ -153,6 +154,19 @@ export function withTenantNames(bundle: CatalogBundle, names: AzureTenantName[])
   if (!changed) return bundle;
   const key = contentKey(bundle);
   return withContentKey({ ...bundle, entities }, key && names.length ? `${key}:tn${tenantSignature(names)}` : key);
+}
+
+/** An imported diagnostic setting with the names of the tenants it sends from (found by them). */
+function namedSetting(e: Entity, byId: Map<string, AzureTenantName>, changed: () => void): Entity {
+  const props = (e.properties ?? {}) as Record<string, unknown>;
+  const ids = Array.isArray(props.tenantIds) ? (props.tenantIds as string[]) : [];
+  const names = ids.map((id) => byId.get(id)?.name).filter((n): n is string => !!n);
+  const had = Array.isArray(props.tenantNames);
+  if (!names.length && !had) return e;
+  changed();
+  const { tenantNames: _old, ...rest } = props;
+  void _old;
+  return { ...e, properties: names.length ? { ...rest, tenantNames: names } : rest };
 }
 
 /** Changes when a name is imported again or removed. */

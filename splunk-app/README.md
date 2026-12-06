@@ -319,7 +319,9 @@ one. The same from a search:
   name in any order, other columns not read) and *Import* (publishers and admins).
   Each *Azure Tenant* object then shows as `<name> (Azure tenant)`, with the
   property *Tenant name*, so Search, the inputs' and accounts' relationships and the
-  graphs show and find it by name. The panel lists which tenants in the catalog have
+  graphs show and find it by name. An imported diagnostic setting uses the tenant of
+  the inputs that read it (setting → tenant, inferred), so its relationships show
+  the tenant, and searching a tenant name finds its settings. The panel lists which tenants in the catalog have
   no name yet and which imported names match no tenant. Kept in `delvecat_catalog`
   (kind `azureTenantName`): the tenant id and name, who imported it and when; a
   name holding an email address is not imported, and text with a key, secret or

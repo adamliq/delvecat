@@ -1248,6 +1248,37 @@ const sections = {
       await a.page.waitForSelector('main :text("Used by")', { timeout: 30000 }).catch(() => {});
       t = await mainText(a.page);
       check('object page: used by its inputs or accounts', /Used by \(\d+\)/.test(t), t.slice(t.indexOf('Used by'), t.indexOf('Used by') + 160));
+      // Relationships: the input uses the tenant, shown by name; an imported diagnostic setting
+      // its input reads uses that tenant too.
+      const inputHref = await a.page.locator('main a:has-text("mscs_azure_event_hub://")').first().getAttribute('href').catch(() => null);
+      if (inputHref) {
+        await a.page.goto(app(`${inputHref.slice(inputHref.indexOf('#')).replace(/\?.*$/, '')}?tab=relationships&view=list`));
+        await a.page.waitForSelector('main :text("Uses")', { timeout: 30000 }).catch(() => {});
+        t = await mainText(a.page);
+        check('relationships: the input uses the tenant, by name', /AZURE TENANT E2E Contoso \(Azure tenant\)/.test(t), t.slice(t.indexOf('Uses'), t.indexOf('Uses') + 160));
+        const listedSettings = async () => (await rest('GET', `${KV}?query=${encodeURIComponent('{"kind":"azureDiagnosticSetting"}')}`)).json || [];
+        for (const d of await listedSettings()) await rest('DELETE', `${KV}/${d._key}`);
+        await a.page.goto(app('#/build'));
+        await a.page.waitForSelector('#build-azure #azure-json', { timeout: 60000 });
+        await sleep(1500);
+        await a.page.fill('#azure-json', JSON.stringify({
+          id: '/providers/microsoft.aadiam/diagnosticSettings/tenant-e2e', name: 'tenant-e2e',
+          properties: { logs: [{ category: 'SignInLogs', enabled: true }], eventHubAuthorizationRuleId: '/subscriptions/1111-2222/resourceGroups/rg-eh/providers/Microsoft.EventHub/namespaces/acme-eh/authorizationrules/RootManageSharedAccessKey', eventHubName: 'aad-signins' },
+        }));
+        await a.page.click('#build-azure button:has-text("Import")');
+        await a.page.waitForSelector('#build-azure :text("Imported 1 diagnostic setting")', { timeout: 30000 }).catch(() => {});
+        await sleep(2000);
+        const inst = decodeURIComponent(inputHref.replace(/^.*#\/entity\//, '').replace(/\?.*$/, '')).split(':')[0];
+        await a.page.goto(app(`#/entity/${encodeURIComponent(`${inst}:azureDiagnosticSetting:Entra ID (tenant)/tenant-e2e`)}?tab=relationships&view=list`));
+        await a.page.waitForSelector('main :text("Uses")', { timeout: 30000 }).catch(() => {});
+        t = await mainText(a.page);
+        check('relationships: the diagnostic setting uses the tenant of its input', /Uses \(1\) AZURE TENANT E2E Contoso \(Azure tenant\)/.test(t), t.slice(t.indexOf('Uses'), t.indexOf('Uses') + 160));
+        await a.page.goto(app('#/search?q=E2E%20Contoso'));
+        await a.page.waitForSelector('main :text("tenant-e2e")', { timeout: 30000 }).catch(() => {});
+        t = await mainText(a.page);
+        check('search: the tenant name finds the setting too', t.includes('tenant-e2e (Entra ID (tenant))'));
+        for (const d of await listedSettings()) await rest('DELETE', `${KV}/${d._key}`);
+      } else skipped.push('tenants: relationships (no Event Hub input uses the tenant)');
       await a.page.goto(app('#/build'));
       await a.page.waitForSelector('#build-azure-tenants #azure-tenants-csv', { timeout: 60000 });
       await sleep(1500);

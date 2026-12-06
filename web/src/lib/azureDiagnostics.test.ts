@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { Entity } from "../generated/catalog";
+import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog, contentKey, withContentKey } from "./catalog";
 import { EntitySearch, FACETS } from "./search";
 import { findings } from "./findings";
+import { withTenantNames } from "./azureTenants";
 import {
   azureEntities, azureStore, withAzureSettings, checkInputs, checkSetting, hubInputs, hubsOf, namespaceName, parseDiagnosticSettings, parseSettingId,
   resourceLabel, settingStatus, type AzureDiagnostic,
@@ -320,6 +321,29 @@ describe("in the catalog", () => {
     expect(s.query("", { type: ["azureDiagnosticSetting"], azureStatus: ["No input reads it"] }).results.map((e) => e.name)).toEqual(["keyvaultlogs"]);
     expect(s.query("", { type: ["azureDiagnosticSetting"], azureResource: ["Key Vault"] }).results.map((e) => e.name)).toEqual(["keyvaultlogs"]);
     expect(s.query("", { type: ["azureDiagnosticCategory"], azureStatus: ["Read by Splunk"] }).results.map((e) => e.name)).toEqual(["SignInLogs"]);
+  });
+
+  it("links a setting to the Azure tenant of the inputs that read it, found by the tenant's name", () => {
+    const tid = "0f1e2d3c-aaaa-bbbb-cccc-111122223333";
+    const tenant = { id: `azureTenant:${tid}`, type: "azureTenant", name: tid, displayName: `Azure tenant ${tid}`, instance: "acme", product: "splunk", properties: { tenantId: tid } } as Entity;
+    const b0 = bundle() as CatalogBundle;
+    const withTenant = { ...b0, entities: [...b0.entities, tenant], edges: [...b0.edges, { from: eh.id, to: tenant.id, type: "uses" as const }] };
+    const b = withAzureSettings(withTenant, settings);
+    const entra = "acme:azureDiagnosticSetting:Entra ID (tenant)/to-splunk";
+    const kv = "acme:azureDiagnosticSetting:rg-keyvaultlog/kvmgt/keyvaultlogs";
+    expect(b.edges.filter((x) => x.to === tenant.id && x.from !== eh.id)).toEqual([{ from: entra, to: tenant.id, type: "uses", origin: "inferred" }]);
+    expect(b.entities.find((e) => e.id === entra)!.properties).toMatchObject({ tenantIds: [tid] });
+    expect(b.entities.find((e) => e.id === kv)!.properties).not.toHaveProperty("tenantIds");
+    const named = withTenantNames(b, [{ _key: `aztenant-${tid}`, kind: "azureTenantName", tenantId: tid, name: "Contoso production", at: "2026-12-06T00:00:00Z" }]);
+    expect(named.entities.find((e) => e.id === entra)!.properties).toMatchObject({ tenantNames: ["Contoso production"] });
+    const c = new Catalog(named);
+    expect(c.edgesTo(tenant.id).map((x) => x.from).sort()).toEqual([entra, eh.id].sort());
+    const s = new EntitySearch(named.entities, { type: FACETS.type });
+    expect(s.query("contoso production").results.map((e) => e.id)).toEqual(expect.arrayContaining([tenant.id, entra]));
+    // Imported again: no link is left twice; names removed: the setting keeps no name.
+    const again = withAzureSettings(named, settings);
+    expect(again.edges.filter((x) => x.from === entra && x.to === tenant.id)).toHaveLength(1);
+    expect(withTenantNames(named, []).entities.find((e) => e.id === entra)!.properties).not.toHaveProperty("tenantNames");
   });
 
   it("replaces the settings added before, and leaves a catalog with none as it was", () => {
