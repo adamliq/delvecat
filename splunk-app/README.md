@@ -303,8 +303,10 @@ one. The same from a search:
   subscription ids, full resource ids or keys (text with a key or connection string
   is refused). Builds keep them; *Remove* deletes one. They also join the catalog as
   it loads, as *Azure Diagnostic Setting* objects linked to the inputs that read
-  them (feeds, inferred): Search finds them by resource, setting or event hub name
-  (filters *Azure diagnostic setting* and *Azure resource*); the input's
+  them (feeds, inferred), each containing an *Azure Diagnostic Category* object for
+  every category it has switched on, which feeds the input that reads that
+  category's hub: Search finds them by resource, setting, category or event hub
+  name (filters *Azure event hub status* and *Azure resource*); the input's
   relationships and lineage, the Object graph and the Data flow graph show them;
   and a setting no enabled input reads is a finding (*Azure logs no Event Hub input
   reads*). They are not part of the published catalog, so *Download this catalog*

@@ -1141,7 +1141,7 @@ const sections = {
       await a.page.goto(app(`${inputId}?tab=relationships&view=list`));
       await a.page.waitForSelector('main :text("Fed by")', { timeout: 30000 }).catch(() => {});
       t = await mainText(a.page);
-      check('object page: the input is fed by the setting', /Fed by \(1\) AZURE DIAGNOSTIC SETTING to-splunk/i.test(t), t.slice(t.indexOf('Fed by'), t.indexOf('Fed by') + 80));
+      check('object page: the input is fed by the setting and its categories switched on', /Fed by \(3\)/i.test(t) && /AZURE DIAGNOSTIC SETTING to-splunk/i.test(t) && /AZURE DIAGNOSTIC CATEGORY SignInLogs/i.test(t) && /AZURE DIAGNOSTIC CATEGORY AllMetrics/i.test(t), t.slice(t.indexOf('Fed by'), t.indexOf('Fed by') + 160));
       await a.page.goto(app(`${inputId}?tab=lineage`));
       await a.page.waitForSelector('main :text("Depends on")', { timeout: 30000 }).catch(() => {});
       t = await mainText(a.page);

@@ -114,6 +114,7 @@ ENTITY_TYPES = frozenset(
         "segmenter",
         "capability",
         "azureDiagnosticSetting",
+        "azureDiagnosticCategory",
     }
 )
 

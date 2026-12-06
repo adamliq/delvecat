@@ -205,9 +205,10 @@ const SECTIONS: Section[] = [
           <li>A setting with no event hub name sends each category to its own hub (<code>insights-logs-&lt;category&gt;</code>, <code>insights-metrics-pt1m</code>); each is checked.</li>
           <li>The inputs list shows the settings feeding each input, and warns when two inputs share a hub and consumer group (each would get only part of the events).</li>
           <li>
-            They are in the catalog too, as <em>Azure Diagnostic Setting</em> objects: Search finds them by resource, setting,
-            namespace or event hub name (with <em>Azure diagnostic setting</em> and <em>Azure resource</em> filters); each
-            feeds the inputs that read its hub, so the input&apos;s Relationships, Lineage, the Object graph and the Data flow
+            They are in the catalog too, as <em>Azure Diagnostic Setting</em> objects, each containing an <em>Azure
+            Diagnostic Category</em> object for every log and metric category it has switched on: Search finds them by
+            resource, setting, category, namespace or event hub name (with <em>Azure event hub status</em> and <em>Azure
+            resource</em> filters); a setting and each of its categories feed the inputs that read the hub they go to, so the input&apos;s Relationships, Lineage, the Object graph and the Data flow
             graph show it upstream of the input and its index; and one no enabled input reads is a finding (<em>Azure logs no
             Event Hub input reads</em>) on Findings and Health.
           </li>

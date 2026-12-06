@@ -22,6 +22,9 @@ import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
 
 export const AZURE_KIND = "azureDiagnosticSetting";
+/** A log or metric category a setting has switched on, as its own catalog object. */
+export const AZURE_CATEGORY = "azureDiagnosticCategory";
+const isAzure = (e: Entity) => e.type === AZURE_KIND || e.type === AZURE_CATEGORY;
 const COLLECTION = "delvecat_catalog";
 /** The most settings one import takes, and the largest text read. */
 export const MAX_SETTINGS = 1000;
@@ -439,17 +442,50 @@ export function azureEntities(bundle: Pick<CatalogBundle, "instances" | "entitie
       },
     } as Entity);
     for (const i of new Set(readers.map((r) => r.id))) edges.push({ from: id, to: i, type: "feeds", origin: "inferred" });
+    // Each category switched on: part of the setting, and feeding the inputs that read the
+    // hub it goes to (the setting's hub, or its own insights-logs-<category> hub).
+    const onCategories: [string, "log" | "metric"][] = [...s.logs.map((c) => [c, "log"] as [string, "log"]), ...s.metrics.map((c) => [c, "metric"] as [string, "metric"])];
+    for (const [c, kind] of onCategories) {
+      const hub = s.eventHubName ?? (kind === "metric" ? "insights-metrics-pt1m" : `insights-logs-${c.toLowerCase()}`);
+      const check = s.eventHubNamespace ? checks.find((x) => x.hub === hub) : undefined;
+      const cStatus: HubStatus = check?.status ?? "noEventHub";
+      const feeds = check && (check.status === "read" || check.status === "disabled") ? check.inputs : [];
+      const cid = `${id}/${kind}:${c}`;
+      const group = kind === "log" && groups.has(c);
+      entities.push({
+        id: cid,
+        type: AZURE_CATEGORY,
+        name: c,
+        displayName: `${c} (${resource})`,
+        product: "splunk",
+        instance,
+        description: `${kind === "metric" ? "Metric category" : group ? "Log category group" : "Log category"} ${c} of the Azure diagnostic setting ${s.name} (${resource}), switched on`
+          + `${check?.hub ? `: sent to the event hub ${check.namespace}/${check.hub}` : ": sent to no event hub"}. ${AZURE_STATUS[cStatus].label}.`,
+        properties: {
+          azureStatus: AZURE_STATUS[cStatus].label,
+          categoryKind: kind === "metric" ? "metric" : group ? "log category group" : "log",
+          enabled: true,
+          diagnosticSetting: s.name,
+          resource: resourceLabel(s.resourceType),
+          ...(s.resourceName ? { resourceName: s.resourceName } : {}),
+          ...(check?.hub ? { eventHub: `${check.namespace}/${check.hub}` } : {}),
+          readBy: [...new Set(feeds.map((i) => i.name))],
+        },
+      } as Entity);
+      edges.push({ from: id, to: cid, type: "contains" });
+      for (const i of new Set(feeds.map((r) => r.id))) edges.push({ from: cid, to: i, type: "feeds", origin: "inferred" });
+    }
   }
   return { entities, edges };
 }
 
 /** The catalog with the imported settings in it (any added before are replaced). */
 export function withAzureSettings(bundle: CatalogBundle, settings: AzureDiagnostic[]): CatalogBundle {
-  const had = bundle.entities.some((e) => e.type === AZURE_KIND);
+  const had = bundle.entities.some(isAzure);
   if (!settings.length && !had) return bundle;
-  const base = had ? bundle.entities.filter((e) => e.type !== AZURE_KIND) : bundle.entities;
+  const base = had ? bundle.entities.filter((e) => !isAzure(e)) : bundle.entities;
   const { entities, edges } = azureEntities({ instances: bundle.instances, entities: base }, settings);
-  const gone = had ? new Set(bundle.entities.filter((e) => e.type === AZURE_KIND).map((e) => e.id)) : null;
+  const gone = had ? new Set(bundle.entities.filter(isAzure).map((e) => e.id)) : null;
   const merged: CatalogBundle = {
     ...bundle,
     entities: entities.length ? [...base, ...entities] : base,

@@ -100,11 +100,11 @@ export const FACETS = {
   },
   // Azure diagnostic settings (imported on the Build page): read by Splunk or not, and of what.
   azureStatus: (e: Entity) => {
-    const v = e.type === "azureDiagnosticSetting" ? (e.properties as { azureStatus?: string } | undefined)?.azureStatus : undefined;
+    const v = e.type === "azureDiagnosticSetting" || e.type === "azureDiagnosticCategory" ? (e.properties as { azureStatus?: string } | undefined)?.azureStatus : undefined;
     return v ? [v] : [];
   },
   azureResource: (e: Entity) => {
-    const v = e.type === "azureDiagnosticSetting" ? (e.properties as { resource?: string } | undefined)?.resource : undefined;
+    const v = e.type === "azureDiagnosticSetting" || e.type === "azureDiagnosticCategory" ? (e.properties as { resource?: string } | undefined)?.resource : undefined;
     return v ? [v] : [];
   },
   microsoftAddOn: (e: Entity) => {

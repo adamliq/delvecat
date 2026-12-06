@@ -273,13 +273,29 @@ describe("in the catalog", () => {
 
   it("each setting is an object, linked to the inputs that read its hub", () => {
     const { entities, edges } = azureEntities(bundle(), settings);
-    const rows = entities.map((e) => [e.id, e.displayName, (e.properties as { azureStatus: string }).azureStatus]);
+    const rows = entities.filter((e) => e.type === "azureDiagnosticSetting").map((e) => [e.id, e.displayName, (e.properties as { azureStatus: string }).azureStatus]);
     expect(rows).toHaveLength(2);
     expect(rows).toEqual(expect.arrayContaining([
       ["acme:azureDiagnosticSetting:rg-keyvaultlog/kvmgt/keyvaultlogs", "keyvaultlogs (kvmgt)", "No input reads it"],
       ["acme:azureDiagnosticSetting:Entra ID (tenant)/to-splunk", "to-splunk (Entra ID (tenant))", "Read by Splunk"],
     ]));
-    expect(edges).toEqual([{ from: "acme:azureDiagnosticSetting:Entra ID (tenant)/to-splunk", to: eh.id, type: "feeds", origin: "inferred" }]);
+    const entra = "acme:azureDiagnosticSetting:Entra ID (tenant)/to-splunk";
+    const kv = "acme:azureDiagnosticSetting:rg-keyvaultlog/kvmgt/keyvaultlogs";
+    const own = edges.filter((x) => x.from === entra || x.from === kv);
+    expect(own).toHaveLength(5);
+    expect(own).toEqual(expect.arrayContaining([
+      { from: entra, to: eh.id, type: "feeds", origin: "inferred" },
+      { from: entra, to: `${entra}/log:SignInLogs`, type: "contains" },
+      { from: kv, to: `${kv}/log:AuditEvent`, type: "contains" },
+      { from: kv, to: `${kv}/log:AzurePolicyEvaluationDetails`, type: "contains" },
+      { from: kv, to: `${kv}/metric:AllMetrics`, type: "contains" },
+    ]));
+    // The categories switched on: each feeds the input that reads its hub, if any.
+    const cats = entities.filter((e) => e.type === "azureDiagnosticCategory");
+    expect(cats.map((e) => [e.name, (e.properties as { azureStatus: string }).azureStatus]).sort()).toEqual([
+      ["AllMetrics", "No input reads it"], ["AuditEvent", "No input reads it"], ["AzurePolicyEvaluationDetails", "No input reads it"], ["SignInLogs", "Read by Splunk"],
+    ]);
+    expect(edges.filter((x) => x.from.includes("/log:") || x.from.includes("/metric:"))).toEqual([{ from: `${entra}/log:SignInLogs`, to: eh.id, type: "feeds", origin: "inferred" }]);
     expect(JSON.stringify(entities)).not.toMatch(/1111-2222|subscriptions|azdiag-/);
     const health = Object.fromEntries(entities.map((e) => [e.name, e.health?.checks.map((c) => [c.check, c.status])]));
     expect(health).toEqual({ keyvaultlogs: [["azureEventHub", "critical"]], "to-splunk": [["azureEventHub", "ok"]] });
@@ -291,19 +307,23 @@ describe("in the catalog", () => {
     expect(contentKey(b)).toMatch(/^g1:abc:az[0-9a-f]+$/);
     const c = new Catalog(b);
     const entra = "acme:azureDiagnosticSetting:Entra ID (tenant)/to-splunk";
-    expect(c.edgesFrom(entra).map((x) => x.to)).toEqual([eh.id]);
-    expect(c.edgesTo(eh.id).map((x) => x.from)).toEqual([entra]);
+    expect(c.edgesFrom(entra).filter((x) => x.type === "feeds").map((x) => x.to)).toEqual([eh.id]);
+    expect(c.edgesTo(eh.id).map((x) => x.from).sort()).toEqual([entra, `${entra}/log:SignInLogs`]);
+    expect(c.edgesFrom(entra).filter((x) => x.type === "contains").map((x) => x.to)).toEqual([`${entra}/log:SignInLogs`]);
     const s = new EntitySearch(b.entities, { type: FACETS.type, azureStatus: FACETS.azureStatus, azureResource: FACETS.azureResource });
-    expect(s.query("keyvault-logs").results.map((e) => e.name)).toEqual(["keyvaultlogs"]);
-    expect(s.query("", { azureStatus: ["No input reads it"] }).results.map((e) => e.name)).toEqual(["keyvaultlogs"]);
-    expect(s.query("", { azureResource: ["Key Vault"] }).results.map((e) => e.name)).toEqual(["keyvaultlogs"]);
+    // The setting, and its categories that go to that hub.
+    expect(s.query("keyvault-logs").results.map((e) => e.name).sort()).toEqual(["AllMetrics", "AuditEvent", "AzurePolicyEvaluationDetails", "keyvaultlogs"]);
+    expect(s.query("", { type: ["azureDiagnosticSetting"], azureStatus: ["No input reads it"] }).results.map((e) => e.name)).toEqual(["keyvaultlogs"]);
+    expect(s.query("", { type: ["azureDiagnosticSetting"], azureResource: ["Key Vault"] }).results.map((e) => e.name)).toEqual(["keyvaultlogs"]);
+    expect(s.query("", { type: ["azureDiagnosticCategory"], azureStatus: ["Read by Splunk"] }).results.map((e) => e.name)).toEqual(["SignInLogs"]);
   });
 
   it("replaces the settings added before, and leaves a catalog with none as it was", () => {
     const once = withAzureSettings(bundle(), settings);
     const again = withAzureSettings(once, settings.slice(0, 1));
     expect(again.entities.filter((e) => e.type === "azureDiagnosticSetting")).toHaveLength(1);
-    expect(again.edges.filter((x) => x.from.includes("azureDiagnosticSetting"))).toEqual([]);
+    expect(again.edges.filter((x) => x.from.includes("azureDiagnosticSetting") && x.type === "feeds")).toEqual([]);
+    expect(again.entities.filter((e) => e.type === "azureDiagnosticCategory")).toHaveLength(3);
     const none = withAzureSettings(again, []);
     expect(none.entities.some((e) => e.type === "azureDiagnosticSetting")).toBe(false);
     const plain = bundle();

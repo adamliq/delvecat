@@ -43,14 +43,16 @@ function HubLine({ c, children }: { c: HubCheck; children?: ReactNode }) {
 const resourceText = azureResourceText;
 
 /** The setting's categories: those switched on (sent) and those switched off. */
-function Categories({ s }: { s: AzureDiagnostic }) {
+function Categories({ s, object }: { s: AzureDiagnostic; object?: string }) {
   const groups = new Set(s.logGroups ?? []);
   const name = (c: string) => (groups.has(c) ? <span key={c} title="A category group: every category in it">{c} (group)</span> : <span key={c}>{c}</span>);
-  const list = (cs: string[]) => cs.map((c, i) => <span key={c}>{i > 0 && ", "}{name(c)}</span>);
+  // Categories switched on are objects of their own (linked to the inputs that read them).
+  const on = (c: string, kind: "log" | "metric") => (object ? <Link to={entityPath(`${object}/${kind}:${c}`)}>{name(c)}</Link> : name(c));
+  const list = (cs: string[], kind?: "log" | "metric") => cs.map((c, i) => <span key={c}>{i > 0 && ", "}{kind ? on(c, kind) : name(c)}</span>);
   const off = [...s.logsOff, ...(s.metricsOff ?? [])];
   return (
     <>
-      <div><span className="azure-on">On:</span> {s.logs.length || s.metrics.length ? <>{list(s.logs)}{s.logs.length && s.metrics.length ? ", " : ""}{list(s.metrics)}</> : <span className="muted">none</span>}</div>
+      <div><span className="azure-on">On:</span> {s.logs.length || s.metrics.length ? <>{list(s.logs, "log")}{s.logs.length && s.metrics.length ? ", " : ""}{list(s.metrics, "metric")}</> : <span className="muted">none</span>}</div>
       {off.length > 0 && <div className="muted"><span className="azure-off">Off:</span> {list(off)}</div>}
     </>
   );
@@ -234,7 +236,7 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
                       {s.otherDestinations.length > 0 && <div className="muted small">also to {s.otherDestinations.join(", ")}</div>}
                     </td>
                     <td className="small">
-                      <Categories s={s} />
+                      <Categories s={s} object={objectOf(s)} />
                     </td>
                     <td>
                       {status === "noEventHub" ? (

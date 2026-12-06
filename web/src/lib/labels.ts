@@ -72,6 +72,7 @@ const SPECIAL: Partial<Record<EntityType, string>> = {
   dbOutput: "DB Output",
   dbLookup: "DB Lookup",
   azureDiagnosticSetting: "Azure Diagnostic Setting",
+  azureDiagnosticCategory: "Azure Diagnostic Category",
 };
 
 /** "savedSearch" → "Saved Search" */
@@ -98,7 +99,7 @@ export const RESERVED_TYPES: ReadonlySet<string> = new Set([
 /** Areas object types fall into (the Browse page groups its type filter by them); reserved types are left out. */
 export const TYPE_GROUPS: [string, string[]][] = ([
   ["Data", ["index", "sourcetype", "source", "host", "field", "dataModel", "lookup", "automaticLookup", "kvCollection", "federatedIndex", "federatedProvider", "accelerationSummary"]],
-  ["Inputs and forwarding", ["input", "forwarder", "outputGroup", "addOnAccount", "serverClass", "deploymentApp", "deploymentClient", "streamForwarder", "streamGroup", "streamDefinition", "dmEdgeProcessor", "dmPipeline", "dmDestination", "azureDiagnosticSetting"]],
+  ["Inputs and forwarding", ["input", "forwarder", "outputGroup", "addOnAccount", "serverClass", "deploymentApp", "deploymentClient", "streamForwarder", "streamGroup", "streamDefinition", "dmEdgeProcessor", "dmPipeline", "dmDestination", "azureDiagnosticSetting", "azureDiagnosticCategory"]],
   ["Searches, alerts and dashboards", ["savedSearch", "adhocSearch", "restEndpoint", "dashboard", "panel", "visualization", "navMenu", "timeRange", "scheduledView", "adaptiveResponseAction"]],
   ["Knowledge objects", ["macro", "eventtype", "tag", "fieldAlias", "calculatedField", "fieldExtraction", "transform", "workflowAction", "searchCommand", "fieldDefinition", "multikvTable", "segmenter"]],
   ["Platform and access", ["instance", "splunkCloudTenant", "app", "user", "role", "authGroup", "authStrategy", "authToken", "capability", "fieldFilter"]],

@@ -22,7 +22,7 @@ export type EdgeType =
   | "sameMachine"
   | "drillsInto";
 /**
- * Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariAssetType, ariMetric, ariExposure. azureDiagnosticSetting: an Azure diagnostic setting imported on the Build page of the Splunk app, added to the catalog as it loads (not by a build).
+ * Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariAssetType, ariMetric, ariExposure. azureDiagnosticSetting: an Azure diagnostic setting imported on the Build page of the Splunk app, added to the catalog as it loads (not by a build); azureDiagnosticCategory: a log or metric category such a setting has switched on.
  */
 export type EntityType =
   | "instance"
@@ -120,7 +120,8 @@ export type EntityType =
   | "multikvTable"
   | "segmenter"
   | "capability"
-  | "azureDiagnosticSetting";
+  | "azureDiagnosticSetting"
+  | "azureDiagnosticCategory";
 /**
  * The Splunk product an entity belongs to.
  */
