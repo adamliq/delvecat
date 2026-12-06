@@ -1033,11 +1033,13 @@
   "microsoftAccounts": {
    "instanceFacts": [],
    "links": [
+    "addOnAccount uses azureTenant",
     "app contains addOnAccount"
    ],
    "measures": [],
    "objects": [
-    "addOnAccount"
+    "addOnAccount",
+    "azureTenant"
    ],
    "steps": [
     {
@@ -1061,11 +1063,13 @@
     "app contains input",
     "input feeds index",
     "input feeds sourcetype",
-    "input uses addOnAccount"
+    "input uses addOnAccount",
+    "input uses azureTenant"
    ],
    "measures": [],
    "objects": [
     "addOnAccount",
+    "azureTenant",
     "input"
    ],
    "steps": [

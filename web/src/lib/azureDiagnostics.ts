@@ -442,8 +442,9 @@ export function azureEntities(bundle: Pick<CatalogBundle, "instances" | "entitie
       },
     } as Entity);
     for (const i of new Set(readers.map((r) => r.id))) edges.push({ from: id, to: i, type: "feeds", origin: "inferred" });
-    // Each category switched on: part of the setting, and feeding the inputs that read the
-    // hub it goes to (the setting's hub, or its own insights-logs-<category> hub).
+    // Each category switched on feeds the setting (category -> setting -> input), with the
+    // hub it goes to (the setting's hub, or its own insights-logs-<category> hub) and
+    // whether an input reads it.
     const onCategories: [string, "log" | "metric"][] = [...s.logs.map((c) => [c, "log"] as [string, "log"]), ...s.metrics.map((c) => [c, "metric"] as [string, "metric"])];
     for (const [c, kind] of onCategories) {
       const hub = s.eventHubName ?? (kind === "metric" ? "insights-metrics-pt1m" : `insights-logs-${c.toLowerCase()}`);
@@ -472,8 +473,7 @@ export function azureEntities(bundle: Pick<CatalogBundle, "instances" | "entitie
           readBy: [...new Set(feeds.map((i) => i.name))],
         },
       } as Entity);
-      edges.push({ from: id, to: cid, type: "contains" });
-      for (const i of new Set(feeds.map((r) => r.id))) edges.push({ from: cid, to: i, type: "feeds", origin: "inferred" });
+      edges.push({ from: cid, to: id, type: "feeds" });
     }
   }
   return { entities, edges };

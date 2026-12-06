@@ -277,7 +277,7 @@
       ]
     },
     "EntityType": {
-      "description": "Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariAssetType, ariMetric, ariExposure. azureDiagnosticSetting: an Azure diagnostic setting imported on the Build page of the Splunk app, added to the catalog as it loads (not by a build); azureDiagnosticCategory: a log or metric category such a setting has switched on.",
+      "description": "Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariAssetType, ariMetric, ariExposure. azureDiagnosticSetting: an Azure diagnostic setting imported on the Build page of the Splunk app, added to the catalog as it loads (not by a build); azureDiagnosticCategory: a log or metric category such a setting has switched on. azureTenant: a Microsoft Entra ID (Azure) tenant that Microsoft add-on inputs and accounts name by its tenant id.",
       "type": "string",
       "enum": [
         "instance",
@@ -376,7 +376,8 @@
         "segmenter",
         "capability",
         "azureDiagnosticSetting",
-        "azureDiagnosticCategory"
+        "azureDiagnosticCategory",
+        "azureTenant"
       ]
     },
     "Sharing": {

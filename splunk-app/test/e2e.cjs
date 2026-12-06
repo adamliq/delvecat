@@ -1141,7 +1141,12 @@ const sections = {
       await a.page.goto(app(`${inputId}?tab=relationships&view=list`));
       await a.page.waitForSelector('main :text("Fed by")', { timeout: 30000 }).catch(() => {});
       t = await mainText(a.page);
-      check('object page: the input is fed by the setting and its categories switched on', /Fed by \(3\)/i.test(t) && /AZURE DIAGNOSTIC SETTING to-splunk/i.test(t) && /AZURE DIAGNOSTIC CATEGORY SignInLogs/i.test(t) && /AZURE DIAGNOSTIC CATEGORY AllMetrics/i.test(t), t.slice(t.indexOf('Fed by'), t.indexOf('Fed by') + 160));
+      check('object page: the input is fed by the setting, and uses its Entra tenant', /Fed by \(1\) AZURE DIAGNOSTIC SETTING to-splunk/i.test(t) && /AZURE TENANT/i.test(t), t.slice(t.indexOf('Fed by'), t.indexOf('Fed by') + 160));
+      const inst = decodeURIComponent(inputId.replace(/^#\/entity\//, '')).split(':')[0];
+      await a.page.goto(app(`#/entity/${encodeURIComponent(`${inst}:azureDiagnosticSetting:Entra ID (tenant)/to-splunk`)}?tab=relationships&view=list`));
+      await a.page.waitForSelector('main :text("Fed by")', { timeout: 30000 }).catch(() => {});
+      t = await mainText(a.page);
+      check('object page: the setting is fed by its categories switched on', /Fed by \(2\)/.test(t) && /AZURE DIAGNOSTIC CATEGORY SignInLogs/i.test(t) && /AZURE DIAGNOSTIC CATEGORY AllMetrics/i.test(t), t.slice(t.indexOf('Fed by'), t.indexOf('Fed by') + 160));
       await a.page.goto(app(`${inputId}?tab=lineage`));
       await a.page.waitForSelector('main :text("Depends on")', { timeout: 30000 }).catch(() => {});
       t = await mainText(a.page);

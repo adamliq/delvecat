@@ -229,6 +229,8 @@ def _new_id(id_: str, profile: Profile, rename: Callable[[str, str], str]) -> st
         rest = rename("source", rest)
     elif type_ == "splunkCloudTenant" and profile.urls == "drop":
         rest = rename("host", rest)
+    elif type_ == "azureTenant" and profile.urls == "drop":
+        rest = rename("tenant", rest)
     elif profile.users == "pseudonymize" and "/@" in rest:  # private knowledge object
         app, _, tail = rest.partition("/@")
         owner, _, name = tail.partition("/")
@@ -437,6 +439,12 @@ def redact_bundle(
             for k in ("tenant", "tenantHostname", "cloudStack"):
                 if props.pop(k, None):
                     counts["urls"] += 1
+        if e["type"] == "azureTenant" and profile.urls == "drop":
+            # A tenant id identifies the customer: a pseudonym, as its account's is dropped.
+            e["name"] = rename("tenant", e["name"])
+            e.pop("displayName", None)
+            if props.pop("tenantId", None):
+                counts["urls"] += 1
         if e["type"] == "dmCatalogObject" and profile.urls == "drop":
             # Where a Data Management dataset's files are: the customer's bucket or
             # container and its folder.

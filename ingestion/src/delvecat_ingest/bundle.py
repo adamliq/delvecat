@@ -14,6 +14,7 @@ from .attribute import attribute_products
 from .bulk import bulk
 from .compat import UTC
 from .connectors.splunk.access import drop_disallowed
+from .connectors.splunk.microsoft import tenant_via_account
 from .federated import link_federated
 from .fields import define_fields, fill_lookup_fields, link_fields
 from .health import (
@@ -386,6 +387,11 @@ def assemble(
         if edge["from"] not in ids or edge["to"] not in ids:
             dangling += 1
         elif key not in seen:
+            seen.add(key)
+            edges.append(edge)
+    for edge in tenant_via_account(entities, edges):
+        key = (edge["from"], edge["to"], edge["type"])
+        if key not in seen:
             seen.add(key)
             edges.append(edge)
     field_edges = 0

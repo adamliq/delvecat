@@ -24,7 +24,7 @@ export const TYPE_CODES: Record<EntityType, string> = {
   esReviewStatus: "ES", esSuppression: "EP", esAggregationRule: "EA", esAutomationRule: "EU", esQueue: "EQ", riskFactor: "RF",
   dmCatalogObject: "DK", dmEdgeProcessor: "EX", dmPipeline: "PI", dmDestination: "DS", addOnAccount: "AC", outputGroup: "OG", accelerationSummary: "AX",
   fieldFilter: "FF", fieldDefinition: "FD", navMenu: "NV", timeRange: "TM", panel: "P", visualization: "V",
-  multikvTable: "MK", segmenter: "SE", capability: "CA", azureDiagnosticSetting: "AZ", azureDiagnosticCategory: "ZC",
+  multikvTable: "MK", segmenter: "SE", capability: "CA", azureDiagnosticSetting: "AZ", azureDiagnosticCategory: "ZC", azureTenant: "ZT",
 };
 
 /** A type's code; a type the catalogue invents (a deployment server) gets its initials. */

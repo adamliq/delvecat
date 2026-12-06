@@ -282,20 +282,24 @@ describe("in the catalog", () => {
     const entra = "acme:azureDiagnosticSetting:Entra ID (tenant)/to-splunk";
     const kv = "acme:azureDiagnosticSetting:rg-keyvaultlog/kvmgt/keyvaultlogs";
     const own = edges.filter((x) => x.from === entra || x.from === kv);
-    expect(own).toHaveLength(5);
+    expect(own).toHaveLength(1);
     expect(own).toEqual(expect.arrayContaining([
       { from: entra, to: eh.id, type: "feeds", origin: "inferred" },
-      { from: entra, to: `${entra}/log:SignInLogs`, type: "contains" },
-      { from: kv, to: `${kv}/log:AuditEvent`, type: "contains" },
-      { from: kv, to: `${kv}/log:AzurePolicyEvaluationDetails`, type: "contains" },
-      { from: kv, to: `${kv}/metric:AllMetrics`, type: "contains" },
     ]));
+    // Each category switched on feeds its setting: category -> setting -> input.
+    expect(edges.filter((x) => x.to === entra || x.to === kv)).toEqual(expect.arrayContaining([
+      { from: `${entra}/log:SignInLogs`, to: entra, type: "feeds" },
+      { from: `${kv}/log:AuditEvent`, to: kv, type: "feeds" },
+      { from: `${kv}/log:AzurePolicyEvaluationDetails`, to: kv, type: "feeds" },
+      { from: `${kv}/metric:AllMetrics`, to: kv, type: "feeds" },
+    ]));
+    expect(edges.filter((x) => x.to === entra || x.to === kv)).toHaveLength(4);
     // The categories switched on: each feeds the input that reads its hub, if any.
     const cats = entities.filter((e) => e.type === "azureDiagnosticCategory");
     expect(cats.map((e) => [e.name, (e.properties as { azureStatus: string }).azureStatus]).sort()).toEqual([
       ["AllMetrics", "No input reads it"], ["AuditEvent", "No input reads it"], ["AzurePolicyEvaluationDetails", "No input reads it"], ["SignInLogs", "Read by Splunk"],
     ]);
-    expect(edges.filter((x) => x.from.includes("/log:") || x.from.includes("/metric:"))).toEqual([{ from: `${entra}/log:SignInLogs`, to: eh.id, type: "feeds", origin: "inferred" }]);
+    expect(edges.filter((x) => (x.from.includes("/log:") || x.from.includes("/metric:")) && x.to === eh.id)).toEqual([]);
     expect(JSON.stringify(entities)).not.toMatch(/1111-2222|subscriptions|azdiag-/);
     const health = Object.fromEntries(entities.map((e) => [e.name, e.health?.checks.map((c) => [c.check, c.status])]));
     expect(health).toEqual({ keyvaultlogs: [["azureEventHub", "critical"]], "to-splunk": [["azureEventHub", "ok"]] });
@@ -308,8 +312,8 @@ describe("in the catalog", () => {
     const c = new Catalog(b);
     const entra = "acme:azureDiagnosticSetting:Entra ID (tenant)/to-splunk";
     expect(c.edgesFrom(entra).filter((x) => x.type === "feeds").map((x) => x.to)).toEqual([eh.id]);
-    expect(c.edgesTo(eh.id).map((x) => x.from).sort()).toEqual([entra, `${entra}/log:SignInLogs`]);
-    expect(c.edgesFrom(entra).filter((x) => x.type === "contains").map((x) => x.to)).toEqual([`${entra}/log:SignInLogs`]);
+    expect(c.edgesTo(eh.id).map((x) => x.from)).toEqual([entra]);
+    expect(c.edgesTo(entra).map((x) => x.from)).toEqual([`${entra}/log:SignInLogs`]);
     const s = new EntitySearch(b.entities, { type: FACETS.type, azureStatus: FACETS.azureStatus, azureResource: FACETS.azureResource });
     // The setting, and its categories that go to that hub.
     expect(s.query("keyvault-logs").results.map((e) => e.name).sort()).toEqual(["AllMetrics", "AuditEvent", "AzurePolicyEvaluationDetails", "keyvaultlogs"]);
@@ -322,7 +326,7 @@ describe("in the catalog", () => {
     const once = withAzureSettings(bundle(), settings);
     const again = withAzureSettings(once, settings.slice(0, 1));
     expect(again.entities.filter((e) => e.type === "azureDiagnosticSetting")).toHaveLength(1);
-    expect(again.edges.filter((x) => x.from.includes("azureDiagnosticSetting") && x.type === "feeds")).toEqual([]);
+    expect(again.edges.filter((x) => x.from.includes("azureDiagnosticSetting") && x.to === eh.id)).toEqual([]);
     expect(again.entities.filter((e) => e.type === "azureDiagnosticCategory")).toHaveLength(3);
     const none = withAzureSettings(again, []);
     expect(none.entities.some((e) => e.type === "azureDiagnosticSetting")).toBe(false);

@@ -127,3 +127,48 @@ def test_accounts_hash_only_the_values_the_catalog_stores():
     assert fingerprint("addOnAccount", base, values=stored) == same
     other = fingerprint("addOnAccount", {**base, "tenant_id": "t2"}, values=stored)
     assert stored and other != same
+
+
+def test_inputs_and_accounts_use_their_entra_tenant():
+    bundle, by_id, edges = _build()
+    tenant = f"acme:azureTenant:{TENANT}"
+    t = by_id[tenant]
+    assert t["type"] == "azureTenant" and t["name"] == TENANT
+    assert t["properties"]["tenantId"] == TENANT
+    assert "Splunk Add-on for Microsoft Cloud Services" in t["properties"]["addOns"]
+    account = "acme:addOnAccount:Splunk_TA_microsoft-cloudservices/prod_app"
+    assert (account, tenant, "uses") in edges
+    # The Event Hub input names its tenant itself; and every input reading with the
+    # account uses the account's tenant (inferred), so each Microsoft Cloud Services
+    # input is linked to its tenant.
+    eh = "acme:input:Splunk_TA_microsoft-cloudservices/mscs_azure_event_hub://prod_signins"
+    assert (eh, tenant, "uses") in edges
+    for x in bundle["edges"]:
+        if x["type"] == "uses" and x["to"] == account and by_id[x["from"]]["type"] == "input":
+            assert (x["from"], tenant, "uses") in edges
+    # A public catalog names no tenant: a pseudonym instead.
+    public = copy.deepcopy(bundle)
+    redact_bundle(public, load_profile("public"), salt="t")
+    tenants = [e for e in public["entities"] if e["type"] == "azureTenant"]
+    assert tenants and all(e["name"].startswith("tenant-") for e in tenants)
+    assert TENANT not in json.dumps(public)
+
+
+def test_tenant_via_account_only_adds_missing_links():
+    from delvecat_ingest.connectors.splunk.microsoft import tenant_via_account
+
+    ents = [
+        {"id": "i1", "type": "input"},
+        {"id": "i2", "type": "input"},
+        {"id": "a", "type": "addOnAccount"},
+        {"id": "t", "type": "azureTenant"},
+    ]
+    edges = [
+        {"from": "i1", "to": "a", "type": "uses"},
+        {"from": "i2", "to": "a", "type": "uses"},
+        {"from": "i2", "to": "t", "type": "uses"},
+        {"from": "a", "to": "t", "type": "uses"},
+    ]
+    assert tenant_via_account(ents, edges) == [
+        {"from": "i1", "to": "t", "type": "uses", "origin": "inferred"}
+    ]

@@ -115,6 +115,7 @@ ENTITY_TYPES = frozenset(
         "capability",
         "azureDiagnosticSetting",
         "azureDiagnosticCategory",
+        "azureTenant",
     }
 )
 

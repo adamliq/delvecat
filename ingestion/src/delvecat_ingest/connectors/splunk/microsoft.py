@@ -7,6 +7,8 @@ Microsoft Azure and Microsoft Security.
 - Their accounts and tenants (the add-ons' Configuration pages) are catalogued as
   ``addOnAccount``: tenant id, client (application) id, cloud environment. Client
   secrets, passwords, certificates and tokens are never read.
+- The Entra ID (Azure) tenants they name, by tenant id, are ``azureTenant`` objects: the
+  inputs and accounts that name one use it, and an input uses the tenant of its account.
 
 Endpoints are the add-ons' own REST handlers (UCC), as their setup pages use them.
 """
@@ -17,10 +19,10 @@ import re
 from typing import Any
 
 from ...fingerprint import fingerprint
-from ...model import ExtractResult
+from ...model import ExtractResult, edge
 from ...splunk_rest import iter_entries
 from ...transport import EndpointForbidden, EndpointNotFound
-from .common import Ctx, add_ko, content
+from .common import Ctx, add_global, add_ko, content
 
 # app -> (add-on name, its account/tenant configuration endpoint, what it calls one)
 ADD_ONS: dict[str, tuple[str, str, str]] = {
@@ -136,6 +138,72 @@ _SECRET = re.compile(r"(secret|password|passwd|token|key|certificate|cert_|priva
 _MSCS_CLASS = {"1": "Azure Public Cloud", "2": "Azure Government", "3": "Azure China"}
 
 
+# A tenant id: a GUID, or the tenant's domain (contoso.onmicrosoft.com).
+_TENANT = re.compile(r"^[a-z0-9][a-z0-9.-]{1,252}$")
+
+
+def add_azure_tenant(
+    ctx: Ctx,
+    out: ExtractResult,
+    tenant_id: Any,
+    *,
+    add_on: str | None = None,
+    cloud: str | None = None,
+) -> str | None:
+    """The ``azureTenant`` a Microsoft add-on input or account names (its tenant id), once
+    per id (the build merges the copies); its id, or None for a value that is no tenant id."""
+    tid = str(tenant_id or "").strip().lower()
+    if not _TENANT.match(tid):
+        return None
+    ent = add_global(
+        ctx,
+        out,
+        "azureTenant",
+        tid,
+        displayName=f"Azure tenant {tid}",
+        properties={
+            "tenantId": tid,
+            "addOns": [add_on] if add_on else None,
+            "cloudEnvironment": cloud or None,
+        },
+    )
+    return str(ent["id"])
+
+
+def link_tenant(
+    ctx: Ctx, out: ExtractResult, from_id: str, tenant_id: Any, **kw: str | None
+) -> None:
+    """``from_id`` (an input or account) uses the tenant it names."""
+    if tid := add_azure_tenant(ctx, out, tenant_id, **kw):
+        out.edges.append(edge(from_id, tid, "uses"))
+
+
+def tenant_via_account(
+    entities: list[dict[str, Any]], edges: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Inputs that read with an add-on account use that account's tenant too (inferred):
+    an input of the Microsoft Cloud Services add-on names its account, not its tenant."""
+    types = {e["id"]: e["type"] for e in entities}
+    tenant_of: dict[str, set[str]] = {}
+    for x in edges:
+        if (
+            x["type"] == "uses"
+            and types.get(x["from"]) == "addOnAccount"
+            and types.get(x["to"]) == "azureTenant"
+        ):
+            tenant_of.setdefault(x["from"], set()).add(x["to"])
+    have = {(x["from"], x["to"]) for x in edges if x["type"] == "uses"}
+    out: list[dict[str, Any]] = []
+    for x in edges:
+        if x["type"] != "uses" or types.get(x["from"]) != "input":
+            continue
+        for t in sorted(tenant_of.get(x["to"], ())):
+            if (x["from"], t) not in have:
+                have.add((x["from"], t))
+                out.append(edge(x["from"], t, "uses", "inferred"))
+    return out
+
+
 def microsoft_input(kind: str, app: str | None, c: dict[str, Any]) -> dict[str, Any] | None:
     """A Microsoft add-on input: the add-on, the service it reads, the account it uses,
     and the values of settings that only name things."""
@@ -195,6 +263,14 @@ def extract_microsoft_accounts(ctx: Ctx, out: ExtractResult) -> int:
             stored = {k for k, prop in ACCOUNT_KEEP.items() if prop in props}
             if fp := fingerprint("addOnAccount", content(e), values=stored):
                 ent["fingerprint"] = fp
+            link_tenant(
+                ctx,
+                out,
+                ent["id"],
+                props.get("tenantId"),
+                add_on=ADD_ONS[app][0],
+                cloud=props.get("cloudEnvironment"),
+            )
             n += 1
     if not found:
         raise EndpointNotFound("no Microsoft add-on (Cloud Services, Office 365, Azure, Security)")
