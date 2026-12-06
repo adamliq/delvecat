@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ComponentType } from "react";
 import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { CatalogLoader } from "./components/CatalogLoader";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { useCatalogState } from "./lib/CatalogContext";
@@ -44,7 +45,7 @@ function Body() {
   const { pathname } = useLocation();
   // In the Splunk app the Build page works with or without a catalog.
   if (IN_SPLUNK && pathname === "/build") return <Suspense fallback={<p className="muted" role="status">Loading the page…</p>}><BuildPage /></Suspense>;
-  if (state.status === "loading") return <p className="muted" role="status">{state.stage ?? "Loading catalog…"}</p>;
+  if (state.status === "loading") return <CatalogLoader stage={state.stage ?? "Loading catalog…"} />;
   if (state.status === "error") {
     return <WelcomePage problem={state.message} />;
   }

@@ -1683,3 +1683,43 @@ button.chip { min-height: 24px; }
   .welcome { grid-template-columns: 1fr; gap: 20px; }
   .welcome-art { max-width: 320px; margin: 0 auto; }
 }
+
+/* Loading screen: Max in the cave (CatalogLoader). The cave keeps its own colours in both themes. */
+.cat-loader { max-width: 640px; margin: 8vh auto 0; text-align: center; }
+.cat-loader svg { display: block; width: 100%; height: auto; border-radius: 14px; background: #171447; }
+.cat-loader p { margin-top: 14px; }
+.cl-leg > rect { transform-box: fill-box; transform-origin: 50% 8%; animation: cl-swing .56s ease-in-out infinite; }
+.cl-leg.cl-b > rect { animation-delay: -.28s; }
+.cl-cat-bob { animation: cl-bob .28s ease-in-out infinite alternate; }
+.cl-tail { transform-box: fill-box; transform-origin: 100% 100%; animation: cl-wag 1.1s ease-in-out infinite alternate; }
+.cl-head { transform-box: fill-box; transform-origin: 50% 90%; animation: cl-nod .56s ease-in-out infinite alternate; }
+.cl-beam { animation: cl-flicker 2.3s ease-in-out infinite alternate; }
+.cl-beam-wrap { transition: opacity .3s ease; }
+.cl-found .cl-beam-wrap { opacity: 0; }
+/* Two faces: side-on while walking, turned to the viewer for a moment after a find. */
+/* The turn: one face narrows a little and fades as the other widens in, so it reads as a head turning, not a card flipping. */
+.cl-face { transform-box: fill-box; transform-origin: 50% 50%; transition: transform .36s cubic-bezier(.4, 0, .2, 1), opacity .24s ease; }
+.cl-face-side { opacity: 1; transform: none; transition-delay: .06s; }
+.cl-face-front { opacity: 0; transform: translateX(7px) scaleX(.72); }
+.cl-found .cl-face-side { opacity: 0; transform: translateX(-7px) scaleX(.72); transition-delay: 0s; }
+.cl-found .cl-face-front { opacity: 1; transform: none; transition-delay: .06s; }
+.cl-hop.cl-go { animation: cl-hop .45s cubic-bezier(.3,.7,.4,1); }
+.cl-still .cl-leg > rect, .cl-still .cl-cat-bob, .cl-still .cl-tail, .cl-still .cl-head, .cl-still .cl-beam, .cl-still .cl-sparks path { animation-play-state: paused; }
+@keyframes cl-swing { 0%, 100% { transform: rotate(26deg); } 50% { transform: rotate(-26deg); } }
+@keyframes cl-bob { from { transform: translateY(0); } to { transform: translateY(-2.5px); } }
+@keyframes cl-wag { from { transform: rotate(-9deg); } to { transform: rotate(12deg); } }
+@keyframes cl-nod { from { transform: rotate(-2.5deg); } to { transform: rotate(2.5deg); } }
+@keyframes cl-hop { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-16px); } }
+@keyframes cl-flicker { from { opacity: .85; } to { opacity: 1; } }
+
+/* Crystals: dull until the lamp finds them */
+.cl-xtal polygon { fill: #2b3157; stroke: #0d1030; stroke-width: 2.5; stroke-linejoin: round; transition: fill .3s; }
+.cl-xtal .cl-facet { stroke: #0d1030; stroke-width: 1.5; opacity: .35; fill: none; }
+.cl-xtal.cl-lit .cl-c1 { fill: #a6ff3d; }
+.cl-xtal.cl-lit .cl-c2 { fill: #6fdc2a; }
+.cl-xtal.cl-lit .cl-shards { filter: drop-shadow(0 0 7px #a6ff3d); }
+.cl-sparks path { fill: #f4ffd6; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.cl-xtal.cl-lit .cl-sparks path { animation: cl-twinkle 1.4s ease-in-out infinite; }
+.cl-xtal.cl-lit .cl-sparks path:nth-child(2) { animation-delay: -.5s; }
+.cl-xtal.cl-lit .cl-sparks path:nth-child(3) { animation-delay: -.9s; }
+@keyframes cl-twinkle { 0%, 100% { opacity: 0; transform: scale(.3) rotate(0deg); } 50% { opacity: 1; transform: scale(1) rotate(45deg); } }
