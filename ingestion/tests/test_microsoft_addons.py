@@ -141,6 +141,47 @@ def test_activity_log_input_start_time_and_no_author_address():
     )
 
 
+def test_azure_subscriptions_are_objects_with_their_inputs_and_tenant():
+    bundle, by_id, edges = _build()
+    rg_sub, audit_sub = SUB, "7a6b5c4d-2222-3333-4444-555566667777"
+    audit = "acme:input:Splunk_TA_microsoft-cloudservices/mscs_azure_audit://ACME_Audit_Production"
+    for sub_id, inp in ((rg_sub, RG), (audit_sub, audit)):
+        sid = f"acme:azureSubscription:{sub_id}"
+        s = by_id[sid]
+        assert s["displayName"] == f"Azure subscription {sub_id}"
+        assert s["properties"]["subscriptionId"] == sub_id
+        assert s["properties"]["addOns"] == ["Splunk Add-on for Microsoft Cloud Services"]
+        assert (inp, sid, "uses") in edges
+        # The tenant of the inputs' account.
+        assert (sid, f"acme:azureTenant:{TENANT}", "memberOf") in edges
+    inferred = {
+        (x["from"], x["to"]): x.get("origin") for x in bundle["edges"] if x["type"] == "memberOf"
+    }
+    assert inferred[(f"acme:azureSubscription:{rg_sub}", f"acme:azureTenant:{TENANT}")] == (
+        "inferred"
+    )
+    public = copy.deepcopy(bundle)
+    redact_bundle(public, load_profile("public"), salt="t")
+    text = json.dumps(public)
+    assert rg_sub not in text and audit_sub not in text
+    subs = [e for e in public["entities"] if e["type"] == "azureSubscription"]
+    assert len(subs) == 2 and all("subscriptionId" not in e["properties"] for e in subs)
+    # Its relationships survive with the pseudonyms.
+    ids = {e["id"] for e in subs}
+    assert sum(1 for x in public["edges"] if x["to"] in ids and x["type"] == "uses") == 2
+
+
+def test_subscription_ids_that_are_not_ids_make_no_object():
+    from delvecat_ingest.connectors.splunk.common import Ctx
+    from delvecat_ingest.connectors.splunk.microsoft import link_subscriptions
+    from delvecat_ingest.model import ExtractResult
+
+    out = ExtractResult()
+    ctx = Ctx(FixtureTransport(FIXTURE), "acme")
+    n = link_subscriptions(ctx, out, "x", "$sub$, AAAAAAAA-1111-2222-3333-444444444444,,x")
+    assert n == 1 and out.entities[0]["name"] == "aaaaaaaa-1111-2222-3333-444444444444"
+
+
 def test_resource_graph_query_text_and_tables():
     q = resource_graph_query(
         "Resources | where id =~ '/subscriptions/abc/resourceGroups/rg1/providers/x' "

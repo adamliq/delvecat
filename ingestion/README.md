@@ -546,6 +546,11 @@ Microsoft Azure (`TA-MS-AAD`) and Microsoft Security (`Splunk_TA_MS_Security`):
   addresses, credential-like values and full Azure resource ids
   (`/subscriptions/...`) are replaced; the public profile also replaces ids
   (GUIDs) and links in it. Who wrote the input (`author`) is a setting name only.
+- Each Azure subscription an input names (`subscription_id`, a GUID; several
+  separated by commas) is an `azureSubscription` object: the inputs that name it
+  *use* it, and it is a *member of* the Entra ID tenant those inputs use, directly
+  or through their account (inferred). The public profile gives it a pseudonym and
+  drops its id, as it drops the inputs' `subscription_id`.
 - Where an activity log, metrics or cost input starts reading (`start_time`, a
   date) is kept as `microsoft.startTime`.
 - Part `microsoftAccounts` reads their accounts and tenants from the add-ons' own

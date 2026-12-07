@@ -14,7 +14,7 @@ from .attribute import attribute_products
 from .bulk import bulk
 from .compat import UTC
 from .connectors.splunk.access import drop_disallowed
-from .connectors.splunk.microsoft import tenant_via_account
+from .connectors.splunk.microsoft import subscription_tenants, tenant_via_account
 from .connectors.splunk.rest_exposure import carry_previous
 from .federated import link_federated
 from .fields import define_fields, fill_lookup_fields, link_fields
@@ -393,6 +393,11 @@ def assemble(
             seen.add(key)
             edges.append(edge)
     for edge in tenant_via_account(entities, edges):
+        key = (edge["from"], edge["to"], edge["type"])
+        if key not in seen:
+            seen.add(key)
+            edges.append(edge)
+    for edge in subscription_tenants(entities, edges):
         key = (edge["from"], edge["to"], edge["type"])
         if key not in seen:
             seen.add(key)

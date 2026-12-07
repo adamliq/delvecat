@@ -234,6 +234,8 @@ def _new_id(id_: str, profile: Profile, rename: Callable[[str, str], str]) -> st
         rest = rename("host", rest)
     elif type_ == "azureTenant" and profile.urls == "drop":
         rest = rename("tenant", rest)
+    elif type_ == "azureSubscription" and profile.urls == "drop":
+        rest = rename("subscription", rest)
     elif profile.users == "pseudonymize" and "/@" in rest:  # private knowledge object
         app, _, tail = rest.partition("/@")
         owner, _, name = tail.partition("/")
@@ -460,6 +462,12 @@ def redact_bundle(
             e["name"] = rename("tenant", e["name"])
             e.pop("displayName", None)
             if props.pop("tenantId", None):
+                counts["urls"] += 1
+        if e["type"] == "azureSubscription" and profile.urls == "drop":
+            # A subscription id identifies the customer: a pseudonym, as the inputs' is dropped.
+            e["name"] = rename("subscription", e["name"])
+            e.pop("displayName", None)
+            if props.pop("subscriptionId", None):
                 counts["urls"] += 1
         if e["type"] == "dmCatalogObject" and profile.urls == "drop":
             # Where a Data Management dataset's files are: the customer's bucket or

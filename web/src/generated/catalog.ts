@@ -1,7 +1,7 @@
 /* Generated from schemas/catalog.schema.json by npm run gen:types. Do not edit. */
 
 /**
- * Direction conventions: app contains object; sourcetype/host/source/input feeds index; role grantsAccess index; user memberOf role; role inherits importedRole; object uses dependency (transform, lookup file, KV collection, field alias...); search (or field alias, calculated field, automatic lookup) readsField field; field extraction, alias, calculated field or automatic lookup definesField field; forwarder, deployment client or Stream forwarder sameMachine host (or each other): one machine by name; search drillsInto what its ES drilldown searches read (index, sourcetype, data model, lookup, macro, saved search).
+ * Direction conventions: app contains object; sourcetype/host/source/input feeds index; role grantsAccess index; user memberOf role; role inherits importedRole; object uses dependency (transform, lookup file, KV collection, field alias...); search (or field alias, calculated field, automatic lookup) readsField field; field extraction, alias, calculated field or automatic lookup definesField field; forwarder, deployment client or Stream forwarder sameMachine host (or each other): one machine by name; search drillsInto what its ES drilldown searches read (index, sourcetype, data model, lookup, macro, saved search); Azure subscription memberOf Azure tenant.
  */
 export type EdgeType =
   | "reads"
@@ -22,7 +22,7 @@ export type EdgeType =
   | "sameMachine"
   | "drillsInto";
 /**
- * Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariAssetType, ariMetric, ariExposure. azureDiagnosticSetting: an Azure diagnostic setting imported on the Build page of the Splunk app, added to the catalog as it loads (not by a build); azureDiagnosticCategory: a log or metric category such a setting has switched on. azureTenant: a Microsoft Entra ID (Azure) tenant that Microsoft add-on inputs and accounts name by its tenant id. azureEventHub, azureResourceGroup, azureResourceType: the event hub (namespace and name) an imported diagnostic setting sends to, and the resource group and resource type of its resource, added with the settings as the catalog loads. restDefinition: a restmap.conf stanza (script, admin group, admin_external handler or another type) with the routes it resolves to; webExposeRule: a web.conf [expose:*] rule (pattern and HTTP methods) through which Splunk Web proxies matching REST routes.
+ * Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariAssetType, ariMetric, ariExposure. azureDiagnosticSetting: an Azure diagnostic setting imported on the Build page of the Splunk app, added to the catalog as it loads (not by a build); azureDiagnosticCategory: a log or metric category such a setting has switched on. azureTenant: a Microsoft Entra ID (Azure) tenant that Microsoft add-on inputs and accounts name by its tenant id. azureSubscription: an Azure subscription that Microsoft add-on inputs name by its subscription id (memberOf the tenant those inputs use). azureEventHub, azureResourceGroup, azureResourceType: the event hub (namespace and name) an imported diagnostic setting sends to, and the resource group and resource type of its resource, added with the settings as the catalog loads. restDefinition: a restmap.conf stanza (script, admin group, admin_external handler or another type) with the routes it resolves to; webExposeRule: a web.conf [expose:*] rule (pattern and HTTP methods) through which Splunk Web proxies matching REST routes.
  */
 export type EntityType =
   | "instance"
@@ -123,6 +123,7 @@ export type EntityType =
   | "azureDiagnosticSetting"
   | "azureDiagnosticCategory"
   | "azureTenant"
+  | "azureSubscription"
   | "azureEventHub"
   | "azureResourceGroup"
   | "azureResourceType"

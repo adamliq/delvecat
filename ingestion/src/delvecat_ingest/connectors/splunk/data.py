@@ -16,7 +16,7 @@ from .common import NS, Ctx, add_global, add_ko, content, epoch_to_iso, ref, spl
 from .meraki import APP as MERAKI_APP
 from .meraki import meraki_input
 from .microsoft import ADD_ONS as MICROSOFT_ADD_ONS
-from .microsoft import link_tenant, microsoft_input
+from .microsoft import link_subscriptions, link_tenant, microsoft_input
 
 ALL_INDEXES = "(index=* OR index=_*)"
 INDEX_PATTERN = re.compile(r"^[A-Za-z0-9_*-]+$")  # index names, with * wildcards
@@ -930,6 +930,10 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                 ent["fingerprint"] = fp
             # The Entra ID tenant it names (its account's tenant is added when the build
             # assembles: tenant_via_account).
+            if ms and (ms.get("settings") or {}).get("subscription_id"):
+                link_subscriptions(
+                    ctx, out, ent["id"], ms["settings"]["subscription_id"], add_on=ms.get("addOn")
+                )
             if ms and (ms.get("settings") or {}).get("tenant_id"):
                 link_tenant(
                     ctx, out, ent["id"], ms["settings"]["tenant_id"], add_on=ms.get("addOn")

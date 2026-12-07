@@ -171,6 +171,54 @@ def add_azure_tenant(
     return str(ent["id"])
 
 
+_SUBSCRIPTION = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def link_subscriptions(
+    ctx: Ctx, out: ExtractResult, from_id: str, value: Any, *, add_on: str | None = None
+) -> int:
+    """``from_id`` (an input) uses each Azure subscription it names by id (one, or several
+    separated by commas), as ``azureSubscription`` objects (the build merges the copies)."""
+    n = 0
+    for sid in dict.fromkeys(s.strip().lower() for s in str(value or "").split(",")):
+        if not _SUBSCRIPTION.match(sid):
+            continue
+        ent = add_global(
+            ctx,
+            out,
+            "azureSubscription",
+            sid,
+            displayName=f"Azure subscription {sid}",
+            properties={"subscriptionId": sid, "addOns": [add_on] if add_on else None},
+        )
+        out.edges.append(edge(from_id, str(ent["id"]), "uses"))
+        n += 1
+    return n
+
+
+def subscription_tenants(
+    entities: list[dict[str, Any]], edges: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """An Azure subscription is a member of the tenant the inputs that read it use
+    (inferred; run after tenant_via_account, so a tenant through an account counts)."""
+    types = {e["id"]: e["type"] for e in entities}
+    uses: dict[str, set[str]] = {}
+    for x in edges:
+        if x["type"] == "uses" and types.get(x["from"]) == "input":
+            uses.setdefault(x["from"], set()).add(x["to"])
+    have = {(x["from"], x["to"]) for x in edges if x["type"] == "memberOf"}
+    out: list[dict[str, Any]] = []
+    for targets in uses.values():
+        subs = sorted(t for t in targets if types.get(t) == "azureSubscription")
+        tenants = sorted(t for t in targets if types.get(t) == "azureTenant")
+        for s in subs:
+            for t in tenants:
+                if (s, t) not in have:
+                    have.add((s, t))
+                    out.append(edge(s, t, "memberOf", "inferred"))
+    return out
+
+
 def link_tenant(
     ctx: Ctx, out: ExtractResult, from_id: str, tenant_id: Any, **kw: str | None
 ) -> None:

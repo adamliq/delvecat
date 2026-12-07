@@ -104,6 +104,7 @@ const LABELS: Record<string, string> = {
   accessLevel: "Access level",
   authMethods: "Authentication",
   azureTenantId: "Azure tenant ID",
+  subscriptionId: "Subscription ID",
   tenantId: "Tenant ID",
   tenantName: "Tenant name",
   tenantNames: "Azure tenant",

@@ -1069,11 +1069,13 @@
     "input feeds sourcetype",
     "input feeds threatIntelSource",
     "input uses addOnAccount",
+    "input uses azureSubscription",
     "input uses azureTenant"
    ],
    "measures": [],
    "objects": [
     "addOnAccount",
+    "azureSubscription",
     "azureTenant",
     "input"
    ],

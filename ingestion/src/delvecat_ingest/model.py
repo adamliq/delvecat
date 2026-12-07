@@ -29,6 +29,7 @@ GLOBAL_TYPES = frozenset(
         "multikvTable",
         "segmenter",
         "azureTenant",
+        "azureSubscription",
         # Product objects whose names are unique within their product on an instance.
         "serverClass",
         "deploymentApp",

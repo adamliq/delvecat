@@ -1303,6 +1303,14 @@ const sections = {
     await a.page.goto(app('#/search?q=healthresourcechanges'));
     await a.page.waitForSelector('main :text("ACME_RG_Production")', { timeout: 30000 }).catch(() => {});
     check('search: a table its query reads finds it', (await mainText(a.page)).includes('mscs_azure_resource://ACME_RG_Production'));
+    // The Azure subscription it reads: an object, member of its account's tenant, used by
+    // every input that names it.
+    await a.page.goto(app(`#/entity/${encodeURIComponent('acme:azureSubscription:9a8b7c6d-1111-2222-3333-444455556666')}?tab=relationships&view=list`));
+    await a.page.waitForSelector('main :text("Member of")', { timeout: 30000 }).catch(() => {});
+    await sleep(1500);
+    const st = await mainText(a.page);
+    check('subscription: member of its tenant, used by its input', /Member of \(1\)\s*AZURE TENANT/i.test(st) && st.includes('mscs_azure_resource://ACME_RG_Production'), st.slice(st.indexOf('Relationships'), st.indexOf('Relationships') + 400));
+    await a.page.screenshot({ path: (process.env.E2E_SHOT || '/tmp/rg.png').replace(/\.png$/, '-subscription.png'), fullPage: true }).catch(() => {});
     check('page errors', a.errors.length === 0, a.errors.join('; ').slice(0, 200));
     await a.close();
   },
