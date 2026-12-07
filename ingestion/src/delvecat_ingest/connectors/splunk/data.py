@@ -805,6 +805,21 @@ _THREATLIST_KEEP = {
 _REALM = re.compile(r"^[\w][\w .:@/-]{0,199}$")
 
 
+def threatlist_sources(entities: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """An ES intelligence download (``threatlist://<name>``) feeds the threat intelligence
+    source of its name on its instance, where the build has that source (the ES part)."""
+    sources = {e["id"] for e in entities if e["type"] == "threatIntelSource"}
+    out: list[dict[str, Any]] = []
+    for e in entities:
+        if e["type"] != "input" or (e.get("properties") or {}).get("kind") != "threatlist":
+            continue
+        name = e["name"].removeprefix("threatlist://")
+        target = fqn(e["instance"], "threatIntelSource", name)
+        if target in sources:
+            out.append(edge(e["id"], target, "feeds"))
+    return out
+
+
 def threatlist_input(c: dict[str, Any]) -> dict[str, Any] | None:
     """What an ES intelligence download (``threatlist://``) is: its type, TAXII 2 version,
     whether it is threat intelligence, and the user and realm of the stored credential it
@@ -820,7 +835,7 @@ def threatlist_input(c: dict[str, Any]) -> dict[str, Any] | None:
         v = str(v).strip()
         if key == "site_user" and _EMAIL.search(v):
             continue
-        if key == "site_user_realm" and not _REALM.match(v):
+        if key == "site_user_realm" and (not _REALM.match(v) or _EMAIL.search(v)):
             continue
         out[prop] = v[:200]
     return out or None
@@ -916,17 +931,24 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                 stored.add("resource_graph_query")
             if ms and ms.get("startTime"):
                 stored.add("start_time")
+            fp_content = c
             if scheme == "threatlist":
                 stored |= {"url", *_THREATLIST_KEEP}
-                # It downloads into the ES threat intelligence source of the same name, with
-                # the stored credential of its realm.
-                out.refs.append(ref(ent["id"], "threatIntelSource", e["name"], "feeds"))
+                # Compared by what the catalog keeps: a key in the URL or a user that is an
+                # email address changes nothing (a new feed key is no configuration change).
+                fp_content = {
+                    **c,
+                    "url": source_url(c.get("url")) or "",
+                    **{k: (tl or {}).get(prop, "") for k, prop in _THREATLIST_KEEP.items()},
+                }
+                # It uses the stored credential of its realm; the ES threat intelligence source
+                # of the same name is linked when the build assembles (threatlist_sources).
                 if tl and tl.get("siteUserRealm"):
                     credentials.setdefault(acl_app or "", set()).add(tl["siteUserRealm"])
                     out.refs.append(
                         ref(ent["id"], "addOnAccount", tl["siteUserRealm"], "uses", app=acl_app)
                     )
-            if fp := fingerprint("input", c, values=stored):
+            if fp := fingerprint("input", fp_content, values=stored):
                 ent["fingerprint"] = fp
             # The Entra ID tenant it names (its account's tenant is added when the build
             # assembles: tenant_via_account).

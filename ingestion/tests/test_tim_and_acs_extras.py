@@ -103,6 +103,62 @@ def test_intelligence_downloads_settings_and_relationships():
     assert public["properties"]["threatlist"]["siteUser"] != "svc_taxii"
 
 
+def test_review_fixes_threatlist_and_tim():
+    from delvecat_ingest.connectors.enterprise_security import extract_tim_subscriptions
+    from delvecat_ingest.connectors.splunk.common import Ctx
+    from delvecat_ingest.connectors.splunk.data import threatlist_input, threatlist_sources
+    from delvecat_ingest.model import ExtractResult
+
+    # A realm that is an email address is not kept.
+    assert threatlist_input({"site_user_realm": "svc.taxii@acme.example"}) is None
+    # The source link is made only where the build has the source.
+    inp = {
+        "id": "a:input:SA/threatlist://x",
+        "type": "input",
+        "name": "threatlist://x",
+        "instance": "a",
+        "properties": {"kind": "threatlist"},
+    }
+    assert threatlist_sources([inp]) == []
+    src = {"id": "a:threatIntelSource:x", "type": "threatIntelSource", "name": "x", "instance": "a"}
+    assert [(x["from"], x["to"], x["type"]) for x in threatlist_sources([inp, src])] == [
+        (inp["id"], src["id"], "feeds")
+    ]
+
+    # A subscription naming no source makes no source of its own.
+    class OneSub(FixtureTransport):
+        def get(self, path, params=None):
+            if "xapiproxy" in path:
+                return [{"name": "Subscription for nist", "subscriptionStatus": "SUBSCRIBED"}]
+            return super().get(path, params)
+
+    out = ExtractResult()
+    assert extract_tim_subscriptions(Ctx(OneSub(FIXTURE), "acme"), out) == 0
+    assert out.entities == []
+
+
+def test_threatlist_fingerprint_ignores_a_new_feed_key():
+    import copy as _copy
+
+    class Rotated(FixtureTransport):
+        def get(self, path, params=None):
+            body = super().get(path, params)
+            if path.endswith("data/inputs/threatlist"):
+                body = _copy.deepcopy(body)
+                body["entry"][0]["content"]["url"] = body["entry"][0]["content"]["url"].replace(
+                    "s3cret", "n3w-key"
+                )
+            return body
+
+    def fp(transport):
+        b = build_here(transport, "acme")
+        return next(
+            e["fingerprint"] for e in b["entities"] if e["name"] == "threatlist://acme_blocklist"
+        )
+
+    assert fp(FixtureTransport(FIXTURE)) == fp(Rotated(FIXTURE))
+
+
 class NoTimSubscriptions(FixtureTransport):
     def get(self, path, params=None):
         if "xapiproxy" in path:

@@ -78,6 +78,48 @@ def test_next_steps_text_is_kept_without_addresses_or_credentials():
     assert len(long) == 4002 and long.endswith(" …")
 
 
+def test_review_fixes_next_steps_scrubbing_and_numbering():
+    # Plain next steps that start with an action link.
+    p = drilldown_properties({P + "next_steps": "[[action|ping]] then escalate"})
+    assert p["nextSteps"] == "[[action|ping]] then escalate" and p["nextStepActions"] == ["ping"]
+    from delvecat_ingest.connectors.splunk.security import scrub_text
+
+    # Comparisons and prose are left alone; assignments and secret-looking values are not.
+    for text, want in [
+        ('where properties.secret == "abc"', 'where properties.secret == "abc"'),
+        ('token =~ "x" and token != "y"', 'token =~ "x" and token != "y"'),
+        ("Reset the password: ask the helpdesk.", "Reset the password: ask the helpdesk."),
+        ("password=hunter", "password=<redacted>"),
+        ("api_key: AKIAABCDEFGHIJKLMNOP", "api_key: <redacted>"),
+        ("secret='s3'", "secret='<redacted>'"),
+    ]:
+        assert scrub_text(text) == want, text
+    # A message numbers a drilldown as the page does, disabled ones counted.
+    e = _search(
+        drilldowns=[
+            {"search": "index=a", "disabled": True},
+            {"search": "index=b dest=$dest$", "earliestOffset": "1h"},
+        ]
+    )
+    checks = {c["check"]: c["message"] for c in evaluate_drilldowns([e], [])["s"]}
+    assert "drilldown 2 needs dest" in checks["drilldownTokenNotOutput"]
+
+
+def test_artifact_check_only_when_no_field_of_a_kind_is_output():
+    es_default = {"asset": ["src", "dest", "dvc", "orig_host"], "identity": ["src_user", "user"]}
+    e = _search(artifactFields=es_default)
+    e["lineage"]["fields"]["outputs"] = [{"name": "src"}, {"name": "user"}]
+    assert not evaluate_drilldowns([e], [])  # ES extracts what a finding has
+    e["lineage"]["fields"]["outputs"] = [{"name": "src"}]
+    msg = {c["check"]: c["message"] for c in evaluate_drilldowns([e], [])["s"]}
+    assert set(msg) == {"artifactFieldNotOutput"}
+    assert "identity (src_user, user)" in msg["artifactFieldNotOutput"]
+    assert "asset" not in msg["artifactFieldNotOutput"]
+    # Finding fields alone are not judged.
+    e["properties"]["artifactFields"] = {"asset": ["orig_host"]}
+    assert not evaluate_drilldowns([e], [])
+
+
 def test_tokens_leave_out_finding_fields():
     d = {"name": "For $user|s$", "search": "src=$src$ $info_min_time$ $@field_value$ $orig_sid$"}
     assert drilldown_tokens(d) == ["user", "src"]
@@ -153,8 +195,8 @@ def test_disabled_drilldowns_and_artifact_fields():
     found = {c["check"]: c["message"] for c in evaluate_drilldowns([e], [])["s"]}
     # The disabled drilldown's missing token is not judged; the artifact field is.
     assert set(found) == {"artifactFieldNotOutput"}
-    assert "src_user (identity)" in found["artifactFieldNotOutput"]
-    assert "src (asset)" not in found["artifactFieldNotOutput"]
+    assert "identity (src_user)" in found["artifactFieldNotOutput"]
+    assert "asset" not in found["artifactFieldNotOutput"]  # src is output
 
 
 def test_drilldown_relationships_to_a_saved_search_and_a_lookup():

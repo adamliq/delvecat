@@ -140,7 +140,8 @@ def extract_tim_subscriptions(ctx: Ctx, out: ExtractResult) -> int:
     for s in items:
         if not isinstance(s, dict):
             continue
-        source = str(s.get("sourceName") or s.get("name") or "").strip()
+        # A subscription goes on its source; one naming no source has nowhere to go.
+        source = str(s.get("sourceName") or "").strip()
         if not source:
             continue
         status = str(s.get("subscriptionStatus") or "").strip().upper() or None

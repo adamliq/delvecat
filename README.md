@@ -223,8 +223,8 @@ Checks: drilldown tokens the search does not output, drilldowns using
 something missing or disabled, and drilldowns with no time range. A drilldown
 marked `disabled` in the list is shown as such and left out of lineage and checks.
 The fields ES extracts as artifacts (`extract_artifacts`: asset, identity and
-other kinds; field names only) are kept, and one the search does not output is
-flagged.
+other kinds; field names only) are kept, and a kind none of whose fields the
+search outputs is flagged (ES extracts the listed fields a finding has).
 
 **ES 8**: each detection's type (event-based or finding-based, from
 `action.correlationsearch.detection_type`), what an event-based one makes

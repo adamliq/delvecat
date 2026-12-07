@@ -259,7 +259,13 @@ _QUERY_MAX = 8000
 _RESOURCE_ID = re.compile(r"/subscriptions/[^\s'\"|)]+", re.I)
 _TABLE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _UNION = re.compile(r"\bunion\b([^|]*)", re.I)
-_JOIN = re.compile(r"\b(?:join|lookup)\b[^(|]*\(\s*([A-Za-z_][A-Za-z0-9_]*)", re.I)
+# join / lookup, its options (kind=..., hint.x=...), then "(subquery" or a bare table.
+_JOIN = re.compile(
+    r"\b(?:join|lookup)\b(?:\s+[\w.]+\s*=\s*[\w.]+)*\s*(?:\(\s*)?([A-Za-z_][A-Za-z0-9_]*)",
+    re.I,
+)
+_LET = re.compile(r"\blet\s+([A-Za-z_][A-Za-z0-9_]*)\s*=", re.I)
+_COMMENT = re.compile(r"//[^\n]*")
 # KQL keywords that can start a statement but name no table.
 _NOT_TABLES = {"let", "set", "declare", "print", "datatable", "range", "union", "evaluate"}
 
@@ -275,26 +281,33 @@ def resource_graph_query(text: Any) -> str | None:
 
 def resource_graph_tables(query: str | None) -> list[str]:
     """The Resource Graph tables a query reads (``resources``, ``resourcechanges``...):
-    the table it starts with, the tables it unions and those it joins or looks up."""
+    the table each statement starts with, the tables it unions and those it joins or looks
+    up (a bare table or the first table of a subquery). Comments and names bound with
+    ``let`` are left out."""
     if not query:
         return []
+    text = _COMMENT.sub("", query)
+    bound = {m.group(1).lower() for m in _LET.finditer(text)}
     found: list[str] = []
 
     def add(name: str) -> None:
-        n = name.strip().strip("()").strip()
-        if _TABLE.match(n) and n.lower() not in _NOT_TABLES and n.lower() not in found:
-            found.append(n.lower())
+        n = name.strip().strip("()").strip().lower()
+        if _TABLE.match(n) and n not in _NOT_TABLES and n not in bound and n not in found:
+            found.append(n)
 
-    for statement in query.split(";"):  # let x = ...; Resources | ...
+    for statement in text.split(";"):  # let x = ...; Resources | ...
         first = statement.split("|", 1)[0].strip()
-        if first.split()[:1] and not first.lower().startswith(("let ", "union")):
+        if first.lower().startswith("let "):
+            # let x = Resources | ...: the table its value starts with.
+            first = first.split("=", 1)[1].strip() if "=" in first else ""
+        if first.split()[:1] and not first.lower().startswith("union"):
             add(first.split()[0])
-    for m in _UNION.finditer(query):
+    for m in _UNION.finditer(text):
         for part in m.group(1).split(","):
             words = [w for w in part.split() if "=" not in w]
             if words:
                 add(words[0])
-    for m in _JOIN.finditer(query):
+    for m in _JOIN.finditer(text):
         add(m.group(1))
     return found
 

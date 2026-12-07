@@ -181,8 +181,8 @@ def drilldown_properties(c: dict[str, Any]) -> dict[str, Any]:
     raw_steps = c.get(p + "next_steps")
     steps = _json(raw_steps)
     text = steps.get("data") if isinstance(steps, dict) else steps
-    if text is None and isinstance(raw_steps, str) and raw_steps.strip()[:1] not in "[{":
-        text = raw_steps
+    if text is None and isinstance(raw_steps, str):
+        text = raw_steps  # plain text, also when it starts with an [[action|...]] link
     actions: list[str] = []
     for m in _NEXT_STEP_ACTION.finditer(text if isinstance(text, str) else ""):
         name = m.group(1).strip()
@@ -205,11 +205,24 @@ def drilldown_properties(c: dict[str, Any]) -> dict[str, Any]:
 
 _NEXT_STEPS_MAX = 4000
 _ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+# A credential word, one ":" or "=" (not "==", "=~", "!=" or ":="), and its value.
 _CREDENTIAL = re.compile(
-    r"(?i)\b(password|passwd|pwd|secret|token|api[_ -]?key|client[_ -]?secret)(\s*[:=]\s*)"
-    r"(\"[^\"]*\"|'[^']*'|\S+)"
+    r"(?i)\b(password|passwd|pwd|secret|token|api[_ -]?key|client[_ -]?secret)"
+    r"(\s*(?<![=!<>:])[:=](?![=~])\s*)"
+    r"(\"[^\"]*\"|'[^']*'|[^\s\"',;)]+)"
 )
+# After ":" in prose ("password: ask the helpdesk") a plain word is no credential: only a
+# value with a digit or symbol, or a long one, is taken for one.
+_SECRETISH = re.compile(r"^(?=.*[\d\W_]).+$|^.{12,}$")
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
+
+
+def _credential(m: re.Match[str]) -> str:
+    word, sep, value = m.group(1), m.group(2), m.group(3)
+    quoted = value[:1] in "\"'"
+    if ":" in sep and not quoted and not _SECRETISH.match(value):
+        return m.group(0)
+    return f"{word}{sep}{_quoted(value)}"
 
 
 def _quoted(value: str) -> str:
@@ -222,7 +235,7 @@ def scrub_text(text: str) -> str:
     """Free text with email addresses and credential-like values (``password=...``,
     ``token: ...``, ``Bearer ...``) replaced."""
     out = _ADDRESS.sub("<email>", text)
-    out = _CREDENTIAL.sub(lambda m: f"{m.group(1)}{m.group(2)}{_quoted(m.group(3))}", out)
+    out = _CREDENTIAL.sub(_credential, out)
     return _BEARER.sub(lambda m: f"{m.group(1)} <redacted>", out)
 
 

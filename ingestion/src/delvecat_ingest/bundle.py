@@ -14,6 +14,7 @@ from .attribute import attribute_products
 from .bulk import bulk
 from .compat import UTC
 from .connectors.splunk.access import drop_disallowed
+from .connectors.splunk.data import threatlist_sources
 from .connectors.splunk.microsoft import subscription_tenants, tenant_via_account
 from .connectors.splunk.rest_exposure import carry_previous
 from .federated import link_federated
@@ -397,7 +398,7 @@ def assemble(
         if key not in seen:
             seen.add(key)
             edges.append(edge)
-    for edge in subscription_tenants(entities, edges):
+    for edge in [*subscription_tenants(entities, edges), *threatlist_sources(entities)]:
         key = (edge["from"], edge["to"], edge["type"])
         if key not in seen:
             seen.add(key)

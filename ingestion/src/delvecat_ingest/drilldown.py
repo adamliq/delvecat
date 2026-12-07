@@ -39,6 +39,11 @@ _EARLIEST = re.compile(r"\bearliest\s*=|\$info_min_time\$|\binfo_min_time\b", re
 _SHOWN = 5
 
 
+def _is_finding_field(name: str) -> bool:
+    low = name.lower()
+    return low in _FINDING_FIELDS or low.startswith(_FINDING_PREFIXES)
+
+
 def drilldown_tokens(d: dict[str, Any]) -> list[str]:
     """The result fields a drilldown's name and SPL take values from."""
     out: list[str] = []
@@ -73,7 +78,10 @@ def evaluate_drilldowns(
     for e in entities:
         p = e.get("properties") or {}
         # A drilldown marked disabled is not offered to the analyst: it is not checked.
-        drilldowns = [d for d in p.get("drilldowns") or [] if not d.get("disabled")]
+        # Each keeps its place in the list, so a message numbers it as the page does.
+        drilldowns = [
+            (i, d) for i, d in enumerate(p.get("drilldowns") or []) if not d.get("disabled")
+        ]
         artifacts = p.get("artifactFields") or {}
         if e["type"] not in SEARCH_TYPES or e.get("disabled"):
             continue
@@ -89,25 +97,27 @@ def evaluate_drilldowns(
         )
         if outputs is not None:
             gaps = []
-            for i, d in enumerate(drilldowns):
+            for i, d in drilldowns:
                 missing = [t for t in drilldown_tokens(d) if not _matches_output(t, outputs)]
                 if missing:
                     gaps.append(f"{_label(d, i)} needs {', '.join(missing)}")
+            # ES lists the usual fields of a kind (asset: src, dest, dvc...) and extracts
+            # those a finding has: only a kind none of whose fields is output gets nothing.
             absent = [
-                f"{f} ({kind})"
+                f"{kind} ({', '.join(names)})"
                 for kind, names in sorted(artifacts.items())
-                for f in names
-                if not _matches_output(f, outputs)
+                if (own := [f for f in names if not _is_finding_field(f)])
+                and not any(_matches_output(f, outputs) for f in own)
             ]
             if absent:
                 _check(
                     found,
                     e["id"],
                     "artifactFieldNotOutput",
-                    "Artifact fields its results do not have: "
-                    + ", ".join(absent[:_SHOWN])
+                    "No field of these artifact kinds is in its results: "
+                    + "; ".join(absent[:_SHOWN])
                     + (f" and {len(absent) - _SHOWN} more" if len(absent) > _SHOWN else "")
-                    + " (ES extracts no artifact from them for the investigation)",
+                    + " (ES extracts no such artifact for the investigation)",
                 )
             if gaps:
                 _check(
@@ -138,7 +148,7 @@ def evaluate_drilldowns(
             )
         open_ended = [
             _label(d, i)
-            for i, d in enumerate(drilldowns)
+            for i, d in drilldowns
             if not d.get("earliestOffset") and not _EARLIEST.search(d.get("search") or "")
         ]
         if open_ended:

@@ -205,6 +205,19 @@ def test_resource_graph_query_text_and_tables():
             "let x = 1; Resources | lookup (resourcecontainers | project a) on a",
             ["resources", "resourcecontainers"],
         ),
+        (
+            "Resources | join kind=leftouter ResourceContainers on subscriptionId",
+            ["resources", "resourcecontainers"],
+        ),
+        (
+            "Resources | join hint.strategy=broadcast ResourceContainers on tolower(id)",
+            ["resources", "resourcecontainers"],
+        ),
+        ("// all virtual machines\nResources | where type =~ 'vm'", ["resources"]),
+        (
+            "let a = Resources | where x; a | union ResourceContainers",
+            ["resources", "resourcecontainers"],
+        ),
         (None, []),
     ]:
         assert resource_graph_tables(text) == tables, text

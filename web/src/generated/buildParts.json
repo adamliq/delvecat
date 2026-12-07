@@ -1067,7 +1067,6 @@
     "app contains input",
     "input feeds index",
     "input feeds sourcetype",
-    "input feeds threatIntelSource",
     "input uses addOnAccount",
     "input uses azureSubscription",
     "input uses azureTenant"

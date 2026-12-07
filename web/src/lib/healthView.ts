@@ -558,8 +558,8 @@ export const REMEDIES: Record<string, Remedy> = {
     spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title search action.notable.param.drilldown_searches action.notable.param.drilldown_search`,
   },
   artifactFieldNotOutput: {
-    why: "ES extracts a finding's artifacts (assets, identities and others) from the fields named in its artifact extraction. A field the search does not output gives no artifact, so the investigation starts without that asset or identity.",
-    fix: "Add the field to the search's output, or change the artifact extraction to a field the search does output.",
+    why: "ES extracts a finding's artifacts (assets, identities and others) from the fields named in its artifact extraction, those the finding has. When the search outputs none of the fields of a kind, the investigation starts with no artifact of that kind: no asset, or no identity.",
+    fix: "Add one of the kind's fields to the search's output, or change the artifact extraction to fields the search does output.",
     spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title action.notable.param.extract_artifacts`,
   },
   drilldownBroken: {
