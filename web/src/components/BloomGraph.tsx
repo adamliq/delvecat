@@ -502,10 +502,11 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       }
       if (touches.current.size > 2) return;
     }
-    drag.current = { id: id && nearestTo(id, p.x, p.y), x: p.sx, y: p.sy, vx: viewRef.current.x, vy: viewRef.current.y, moved: false };
+    drag.current = { id: id && (e.target as Element).classList?.contains("bloom-hit") ? nearestTo(id, p.x, p.y) : id, x: p.sx, y: p.sy, vx: viewRef.current.x, vy: viewRef.current.y, moved: false };
   };
   // The tap targets of close objects overlap (on a phone they are wider than the marks): a press
-  // off the object's own mark goes to the object nearest to it, not the one drawn on top.
+  // on a target, off the object's own mark and name, goes to the object nearest to it, not the
+  // one drawn on top.
   const nearestTo = (id: string, x: number, y: number) => {
     const { list: shown, r } = drawn.current;
     const own = shown.find((n) => n.id === id);
@@ -797,6 +798,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const stacks = [...new Set([...ents.map((e) => e.instance), ...(stack ? [stack] : [])])].sort();
   const apps = [...new Set([...ents.map((e) => e.app ?? "").filter(Boolean), ...(app ? [app] : [])])].sort();
   const marked = (n: Node) => !!mark.trim() && n.label.toLowerCase().includes(mark.trim().toLowerCase());
+  const markedCount = mark.trim() ? list.filter((n) => !context.has(n.id) && marked(n)).length : 0;
   // Objects in a bundle count one by one; with filters on, a bundle counts the members
   // that pass them.
   const members = (n: Node) => (n.bundle ? (filtersOn ? n.bundle.members.filter(passesEntity).length : n.bundle.members.length) : 1);
@@ -975,6 +977,23 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     });
   };
 
+  // Objects hidden one by one (Hide, Delete) come back all together: the graph is built again
+  // from its steps, less the hiding ones, keeping what was expanded, pinned and selected.
+  // Every object drawn, on its own or in a bundle: the panel says a relationship is all shown.
+  const drawnIds = new Set<string>();
+  for (const n of nodes.current.values()) { if (n.entity) drawnIds.add(n.entity.id); for (const m of n.bundle?.members ?? []) drawnIds.add(m.id); }
+  const hiddenOnes = steps.filter((st) => st[0] === "h").length;
+  const showHidden = () => {
+    if (!first) return;
+    const kept = trail.current.filter((st) => st[0] !== "h");
+    const sel = selected;
+    begin(first);
+    replay({ steps: kept, pins, sel: sel ?? "" });
+  };
+  const showHiddenBtn = hiddenOnes > 0 && (
+    <button type="button" className="btn btn-small" onClick={showHidden} title="Bring back the objects hidden with Hide or Delete">Show hidden ({hiddenOnes})</button>
+  );
+
   const narrow = useNarrow();
   const phone = useNarrow("(max-width: 600px)");
   // A drawer (closed until asked) where the graph floats its toolbar; else open on wide screens.
@@ -1101,6 +1120,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         <button type="button" className="btn btn-small" onClick={fit}>Fit</button>
         {!phone && <>
         <button type="button" className="btn btn-small" onClick={() => first && begin(first)}>Start again</button>
+        {showHiddenBtn}
         <button type="button" className="btn btn-small" onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
         <button type="button" className="btn btn-small" onClick={() => zoom(0.8)} aria-label="Zoom out">−</button>
         </>}
@@ -1118,6 +1138,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         <summary className="btn btn-small">Filters and tools{filtersOn || hidden.size ? " (some on)" : ""}</summary>
         {phone && <div className="topo-toolbar">
           <button type="button" className="btn btn-small" onClick={() => first && begin(first)}>Start again</button>
+          {showHiddenBtn}
           {secondary}
         </div>}
         {(narrow || drawer) && <div className="topo-toolbar">{toolsAndStages}</div>}
@@ -1172,6 +1193,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         {model.sameMachine && <label className="sort"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} /> Group machines</label>}
         <label className="sort"><input type="checkbox" checked={problems} onChange={(e) => setProblems(e.target.checked)} /> Only with health problems</label>
         <input type="search" className="bloom-mark" placeholder="Highlight…" value={mark} onChange={(e) => setMark(e.target.value)} aria-label="Highlight objects whose name contains" />
+        {/* How many it highlights: a word that matches nothing would otherwise just grey the graph. */}
+        {mark.trim() !== "" && <span className="muted small" role="status">{markedCount ? `${markedCount.toLocaleString()} highlighted` : "No object shown matches"}</span>}
         <span className="muted small" role="status">
           {(list.length - context.size).toLocaleString()} of {all.length.toLocaleString()} shown
           {context.size > 0 && ` · ${context.size.toLocaleString()} greyed: hidden by a filter, kept to show how the rest connects`}
@@ -1374,12 +1397,13 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
               )}
               {sel.entity && model.noteOf?.(catalog, sel.entity) && <p className="small notice">{model.noteOf(catalog, sel.entity)}</p>}
               {sel.entity && <Neighbours model={model} catalog={catalog} id={sel.entity.id}
-                onExpand={nodes.current.has(sel.entity.id) ? (kind, out) => { record(["k", sel.entity!.id, kind, out]); expand(sel.entity!.id, (nb) => nb.link.kind === kind && (nb.link.source === sel.entity!.id) === out); } : undefined} />}
+                onExpand={nodes.current.has(sel.entity.id) ? (kind, out) => { record(["k", sel.entity!.id, kind, out]); expand(sel.entity!.id, (nb) => nb.link.kind === kind && (nb.link.source === sel.entity!.id) === out); } : undefined}
+                isShown={(ids) => ids.every((x) => drawnIds.has(x))} />}
               {sel.entity && <NodeProperties key={sel.entity.id} catalog={catalog} entity={sel.entity} />}
               {sel.bundle && <p className="small muted">The largest first: {sel.bundle.members.slice(0, 5).map((m) => m.displayName ?? m.name).join(", ")}{sel.bundle.members.length > 5 ? "…" : ""}</p>}
             </>
           ) : <p className="muted small">Select an object in the graph.</p>}
-          <p className="small muted bloom-help">Double-click or <kbd>+</kbd> to expand, <kbd>−</kbd> to fold, <kbd>Delete</kbd> to hide, arrow keys to move to the next object that way, <kbd>Enter</kbd> to select it. Drag a node to pin it, drag the background to pan, scroll or pinch to zoom. Arrows: {arrowNow ?? "hover a link for the relationship"}.</p>
+          <p className="small muted bloom-help">Double-click or <kbd>+</kbd> to expand, <kbd>−</kbd> to fold, <kbd>Delete</kbd> to hide (<em>Show hidden</em> brings them back), arrow keys to move to the next object that way, <kbd>Enter</kbd> to select it. Drag a node to pin it, drag the background to pan, scroll or pinch to zoom. Arrows: {arrowNow ?? "hover a link for the relationship"}.</p>
         </aside>
       </div>
     </div>

@@ -174,6 +174,16 @@ function hostileCatalog() {
     await dl.locator("summary").click();
     await page.keyboard.press("Escape");
     check((await dl.getAttribute("open")) === null, "graph: Escape closes the Download menu");
+    // Hide an object from its panel; Show hidden brings it back.
+    const before = await page.locator("g.bloom-node").count();
+    await page.locator("g.bloom-node").nth(1).locator(".bloom-shape").first().click({ force: true });
+    await page.locator('.bloom-panel button:has-text("Hide")').first().click();
+    await page.waitForTimeout(600);
+    const shown = page.locator('button:has-text("Show hidden")').first();
+    check((await page.locator("g.bloom-node").count()) === before - 1 && (await shown.count()) === 1, "graph: Hide removes the object and offers Show hidden");
+    await shown.click();
+    await page.waitForTimeout(1200);
+    check((await page.locator("g.bloom-node").count()) === before, "graph: Show hidden brings it back");
   }
   {
     // A phone: two fingers zoom the graph.

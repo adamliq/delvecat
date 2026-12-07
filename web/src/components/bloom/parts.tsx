@@ -75,6 +75,8 @@ export function NodeProperties({ catalog, entity }: { catalog: Catalog; entity: 
   delete props.splunkServerOf;
   delete props.ambiguousMachineName;
   delete props.machineGroupTooLarge;
+  // The same retention twice ("Retention (days)" and the setting in seconds, shown in days): once.
+  if (props.retentionDays != null) delete props.frozenTimePeriodInSecs;
   const series = observed?.dailyEvents as { start: string; counts: number[] } | undefined;
   const facts: [string, ReactNode][] = [
     ["Instance", catalog.bundle.instances.find((i) => i.id === entity.instance)?.name ?? entity.instance],
@@ -86,7 +88,15 @@ export function NodeProperties({ catalog, entity }: { catalog: Catalog; entity: 
       : []),
     ...(entity.description ? [["Description", entity.description] as [string, ReactNode]] : []),
   ];
-  const entries = Object.entries(props).filter(([, v]) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length));
+  // Shown once: a property that says what a fact above says (its description), or what an
+  // earlier property says under the same name (rule_type and ruleType, both "aggregation").
+  const same = (v: unknown) => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v).trim().toLowerCase() : JSON.stringify(v));
+  const seen = new Set(facts.filter(([, v]) => typeof v === "string").map(([k, v]) => `${k}|${same(v)}`));
+  const entries = Object.entries(props).filter(([, v]) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)).filter(([k, v]) => {
+    const key = `${propLabel(k)}|${same(v)}`;
+    if (seen.has(key)) return false;
+    seen.add(key); return true;
+  });
   const measured = Object.entries(observed ?? {}).filter(([k]) => k !== "dailyEvents");
   return (
     <PropContext.Provider value={{ catalog, entity }}>
@@ -116,18 +126,21 @@ export function NodeProperties({ catalog, entity }: { catalog: Catalog; entity: 
 
 /** Its neighbours by relationship and direction (as Bloom's expand menu): "→ reads 2
  * indexes", "← uses 3 saved searches", each to expand on its own. */
-export function Neighbours({ model, catalog, id, onExpand }: {
+export function Neighbours({ model, catalog, id, onExpand, isShown }: {
   model: GraphModel; catalog: Catalog; id: string;
   onExpand?: (kind: string, outgoing: boolean) => void;
+  /** Whether all of these objects are drawn already: then the relationship says so, not Expand. */
+  isShown?: (ids: string[]) => boolean;
 }) {
   const by = useMemo(() => {
-    const m = new Map<string, { kind: string; out: boolean; n: number; types: Map<string, number> }>();
+    const m = new Map<string, { kind: string; out: boolean; n: number; types: Map<string, number>; ids: string[] }>();
     for (const n of model.neighbours(catalog, id)) {
       const out = n.link.source === id;
       const key = `${out ? ">" : "<"}${n.link.kind}`;
       let g = m.get(key);
-      if (!g) m.set(key, (g = { kind: n.link.kind, out, n: 0, types: new Map() }));
+      if (!g) m.set(key, (g = { kind: n.link.kind, out, n: 0, types: new Map(), ids: [] }));
       g.n++;
+      g.ids.push(n.entity.id);
       g.types.set(n.entity.type, (g.types.get(n.entity.type) ?? 0) + 1);
     }
     return [...m.values()].sort((a, b) => b.n - a.n);
@@ -139,7 +152,8 @@ export function Neighbours({ model, catalog, id, onExpand }: {
         <li key={`${g.out}${g.kind}`}>
           <span className="bloom-rel">{g.out ? `${g.kind} →` : `← ${g.kind}`}</span>{" "}
           {[...g.types.entries()].sort((a, b) => b[1] - a[1]).map(([t, n]) => `${n.toLocaleString()} ${n === 1 ? typeLabel(t as Entity["type"]) : pluralTypeLabel(t as Entity["type"])}`).join(", ")}
-          {onExpand && (
+          {onExpand && isShown?.(g.ids) && <span className="muted"> · shown</span>}
+          {onExpand && !isShown?.(g.ids) && (
             <button type="button" className="link-btn small" onClick={() => onExpand(g.kind, g.out)}
               aria-label={`Expand only ${g.out ? "outgoing" : "incoming"} ${g.kind} relationships`}>Expand</button>
           )}

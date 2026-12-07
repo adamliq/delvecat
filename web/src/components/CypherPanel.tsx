@@ -101,9 +101,9 @@ export function CypherPanel({ catalog, query, setQuery, onShow, docked }: {
       })()}
       <textarea className="cypher-text" value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(10, Math.max(docked ? 2 : 3, text.split("\n").length + (docked ? 0 : 1)))}
         spellCheck={false} aria-label="Cypher query" aria-describedby={error ? "cypher-error" : undefined}
-        onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } }} />
+        onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (text.trim()) run(); } }} />
       <div className="cypher-actions">
-        <button type="button" className="btn btn-primary btn-small" onClick={() => run()} disabled={running}>{running ? "Running…" : "Run"}</button>
+        <button type="button" className="btn btn-primary btn-small" onClick={() => run()} disabled={running || !text.trim()} title={text.trim() ? undefined : "Type a query, or pick an example"}>{running ? "Running…" : "Run"}</button>
         {!docked && result && result.nodeIds.length > 0 && (
           <button type="button" className="btn btn-small" onClick={() => onShow(result.nodeIds, `${text}|${result.ms}|${Date.now()}`)}>
             Show {Math.min(400, result.nodeIds.length).toLocaleString()} object{result.nodeIds.length === 1 ? "" : "s"} in the graph
