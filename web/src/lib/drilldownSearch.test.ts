@@ -12,12 +12,13 @@ const det = {
       { name: "Source Device Details", search: "| inputlookup SplunkAssets.csv | search DNSHostName=\"$src$*\"" },
     ],
     artifactFields: { identity: ["src_user"] },
+    nextSteps: "1. [[action|ping]]: Ping the host\n2. Escalate to the network team with the runbook",
   },
 } as unknown as Entity;
 
 describe("searching drilldowns", () => {
   const s = new EntitySearch([det]);
-  for (const q of ["Device LDAP Search", "Source Device Details", "device_ldap_drilldown", "SplunkAssets.csv", "DNSHostName", "src_user"]) {
+  for (const q of ["Device LDAP Search", "Source Device Details", "device_ldap_drilldown", "SplunkAssets.csv", "DNSHostName", "src_user", "runbook", "escalate network"]) {
     it(q, () => expect(s.search(q).map((e) => e.name)).toEqual(["Rule"]));
   }
 });

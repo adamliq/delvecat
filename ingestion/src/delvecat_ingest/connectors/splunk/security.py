@@ -151,8 +151,8 @@ def drilldown_properties(c: dict[str, Any]) -> dict[str, Any]:
     """What ES shows an analyst on a finding (notable): its drilldown searches (name, SPL
     and time offsets each: ES 7.3+ keeps a list in ``drilldown_searches``, older versions
     one in ``drilldown_name``/``drilldown_search``), the adaptive response actions named
-    in its next steps, and the ids of its investigation profiles. Next-step text is not
-    kept."""
+    in its next steps, their text (email addresses and credential-like values removed),
+    and the ids of its investigation profiles."""
     p = "action.notable.param."
     drilldowns: list[dict[str, Any]] = []
     listed = _json(c.get(p + "drilldown_searches"))
@@ -178,8 +178,11 @@ def drilldown_properties(c: dict[str, Any]) -> dict[str, Any]:
                 "latestOffset": _offset(c.get(p + "drilldown_latest_offset")),
             }
         )
-    steps = _json(c.get(p + "next_steps"))
+    raw_steps = c.get(p + "next_steps")
+    steps = _json(raw_steps)
     text = steps.get("data") if isinstance(steps, dict) else steps
+    if text is None and isinstance(raw_steps, str) and raw_steps.strip()[:1] not in "[{":
+        text = raw_steps
     actions: list[str] = []
     for m in _NEXT_STEP_ACTION.finditer(text if isinstance(text, str) else ""):
         name = m.group(1).strip()
@@ -194,9 +197,33 @@ def drilldown_properties(c: dict[str, Any]) -> dict[str, Any]:
     return {
         "drilldowns": drilldowns,
         "nextStepActions": actions,
+        "nextSteps": next_steps_text(text),
         "investigationProfiles": profile_ids,
         "artifactFields": artifact_fields(c.get(p + "extract_artifacts")),
     }
+
+
+_NEXT_STEPS_MAX = 4000
+_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+_CREDENTIAL = re.compile(
+    r"(?i)\b(password|passwd|pwd|secret|token|api[_ -]?key|client[_ -]?secret)(\s*[:=]\s*)"
+    r"(\"[^\"]*\"|'[^']*'|\S+)"
+)
+_BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
+
+
+def next_steps_text(text: Any) -> str | None:
+    """A finding's next-step text as the analyst sees it (``[[action|name]]`` links kept),
+    with email addresses and credential-like values (``password=...``, ``Bearer ...``)
+    replaced, and cut to 4,000 characters."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    out = _ADDRESS.sub("<email>", text.strip())
+    out = _CREDENTIAL.sub(lambda m: f"{m.group(1)}{m.group(2)}<redacted>", out)
+    out = _BEARER.sub(lambda m: f"{m.group(1)} <redacted>", out)
+    if len(out) > _NEXT_STEPS_MAX:
+        out = out[:_NEXT_STEPS_MAX].rstrip() + " …"
+    return out
 
 
 _ARTIFACT_KIND = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")

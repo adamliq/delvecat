@@ -361,6 +361,27 @@ def test_soar_asset_hosts_urls_and_accounts_are_redacted():
     assert props["account"] != "svc_vt"
 
 
+def test_next_steps_links_are_dropped_in_public():
+    steps = "1. [[action|ping]] 2. Follow https://wiki.corp/runbooks/brute-force (owner team)"
+    b = {
+        "entities": [
+            {
+                "id": "i:correlationSearch:es/r",
+                "type": "correlationSearch",
+                "name": "r",
+                "instance": "i",
+                "properties": {"nextSteps": steps},
+            }
+        ],
+        "edges": [],
+        "instances": [],
+    }
+    redact_bundle(b, load_profile("public"), salt="s")
+    assert b["entities"][0]["properties"]["nextSteps"] == (
+        "1. [[action|ping]] 2. Follow <url> (owner team)"
+    )
+
+
 def test_relationship_changes_are_redacted_like_relationships(monkeypatch):
     """A public catalog's list of relationships gained and lost names no real host or user."""
     from delvecat_ingest.redaction import load_profile, redact_bundle

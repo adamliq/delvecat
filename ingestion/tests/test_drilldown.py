@@ -46,13 +46,36 @@ def test_drilldown_properties_both_forms():
         },
     ]
     assert p["nextStepActions"] == ["ping"]
+    assert p["nextSteps"] == "1. [[action|ping]] 2. [[action|ping]] text"
     assert p["investigationProfiles"] == ["abc", "def"]
     assert drilldown_properties({}) == {
         "drilldowns": [],
         "nextStepActions": [],
         "investigationProfiles": [],
         "artifactFields": {},
+        "nextSteps": None,
     }
+
+
+def test_next_steps_text_is_kept_without_addresses_or_credentials():
+    data = (
+        "Recommended following steps:\n\n1. [[action|ping]]: Ping the host\n"
+        '2. Email soc@corp.example, password=hunter2 token: "abc def"\n'
+        "3. curl -H 'Authorization: Bearer abcdef123456789'"
+    )
+    p = drilldown_properties({P + "next_steps": json.dumps({"version": 1, "data": data})})
+    assert p["nextSteps"] == (
+        "Recommended following steps:\n\n1. [[action|ping]]: Ping the host\n"
+        "2. Email <email>, password=<redacted> token: <redacted>\n"
+        "3. curl -H 'Authorization: Bearer <redacted>'"
+    )
+    assert p["nextStepActions"] == ["ping"]
+    # Older ES: plain text; reset the password (no value) stays as written.
+    plain = drilldown_properties({P + "next_steps": "Reset the user's password"})
+    assert plain["nextSteps"] == "Reset the user's password"
+    assert drilldown_properties({P + "next_steps": ""})["nextSteps"] is None
+    long = drilldown_properties({P + "next_steps": "x" * 5000})["nextSteps"]
+    assert len(long) == 4002 and long.endswith(" …")
 
 
 def test_tokens_leave_out_finding_fields():

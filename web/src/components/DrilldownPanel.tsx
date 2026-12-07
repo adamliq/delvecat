@@ -6,12 +6,28 @@ import { typeLabel } from "../lib/labels";
 import { SplCode } from "./SplCode";
 
 export interface Drilldown { name?: string | null; search: string; earliestOffset?: string | null; latestOffset?: string | null; disabled?: boolean }
-interface DrillProps { createsNotable?: boolean; drilldowns?: Drilldown[]; nextStepActions?: string[]; investigationProfiles?: string[]; artifactFields?: Record<string, string[]> }
+interface DrillProps { createsNotable?: boolean; drilldowns?: Drilldown[]; nextStepActions?: string[]; nextSteps?: string | null; investigationProfiles?: string[]; artifactFields?: Record<string, string[]> }
 
 /** Property keys this panel shows, left out of the object's general properties. */
-export const DRILLDOWN_KEYS = new Set(["drilldowns", "nextStepActions", "investigationProfiles", "artifactFields"]);
+export const DRILLDOWN_KEYS = new Set(["drilldowns", "nextStepActions", "nextSteps", "investigationProfiles", "artifactFields"]);
 
 const DRILL_CHECKS = new Set(["drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime", "artifactFieldNotOutput"]);
+
+/** Next-step text with its [[action|name]] links pointing at the adaptive response actions. */
+function NextSteps({ text, catalog, entity }: { text: string; catalog: Catalog; entity: Entity }) {
+  const parts = text.split(/(\[\[action\|[^\]|]+\]\])/);
+  return (
+    <p className="next-steps" style={{ whiteSpace: "pre-wrap" }}>
+      {parts.map((part, i) => {
+        const m = /^\[\[action\|([^\]|]+)\]\]$/.exec(part);
+        if (!m) return <span key={i}>{part}</span>;
+        const name = m[1].trim();
+        const o = catalog.findOne(entity.instance, "adaptiveResponseAction", name);
+        return o ? <Link key={i} to={entityPath(o.id)}>{o.displayName ?? name}</Link> : <code key={i}>{name}</code>;
+      })}
+    </p>
+  );
+}
 
 const offsetText = (v?: string | null) =>
   !v ? null : v === "$info_min_time$" ? "start of the finding's search" : v === "$info_max_time$" ? "end of the finding's search" : /^\d+$/.test(v) ? `${Number(v).toLocaleString()} s` : v;
@@ -69,8 +85,14 @@ export function DrilldownPanel({ catalog, entity }: { catalog: Catalog; entity: 
           </ul>
         </>
       )}
+      {p.nextSteps && (
+        <>
+          <h3>Next steps</h3>
+          <NextSteps text={p.nextSteps} catalog={catalog} entity={entity} />
+        </>
+      )}
       <dl className="facts">
-        <dt>Next steps</dt>
+        <dt>Next-step actions</dt>
         <dd>
           {actions.length ? actions.map((a, i) => {
             const o = catalog.findOne(entity.instance, "adaptiveResponseAction", a);

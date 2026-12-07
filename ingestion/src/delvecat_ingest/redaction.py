@@ -9,7 +9,8 @@ Profiles say what to do with each kind of personal or infrastructure detail:
 - ``sources``: source paths (``pseudonymize`` / ``keep``)
 - ``ips``: IPv4/IPv6 addresses anywhere in the bundle (``mask`` / ``keep``)
 - ``urls``: internal URLs such as instance web URLs, threat-intel feeds, DB hosts
-  (``drop`` / ``keep``); curated annotation links are kept
+  (``drop`` / ``keep``); curated annotation links are kept; ``drop`` also replaces links
+  in ES next-step text with ``<url>``
 - ``emails``: addresses email alert actions send to and from (``keep`` /
   ``domain``: only the part after ``@`` / ``drop``); ``$tokens$`` are kept
 - ``adhocSearches``: the SPL of ad-hoc searches people ran (``keep`` / ``drop``: the
@@ -49,6 +50,7 @@ HOST_PROPS = ("hostname", "dns", "host", "serverName")
 URL_PROPS = ("url", "webUrl", "linkUri")
 USER_PROPS = ("creator", "createdBy", "updatedBy")
 DB_HOST_PROPS = ("host", "port")
+URL_TEXT = re.compile(r"\b(?:https?|ftp)://[^\s<>\"'\])]+", re.I)
 IPV4 = re.compile(r"\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b")
 IPV6 = re.compile(r"\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b")
 
@@ -388,6 +390,9 @@ def redact_bundle(
                 mf["authors"] = [rename("user", str(a)) for a in mf["authors"]]
         if profile.urls == "drop" and e["type"] == "deploymentApp":
             props.pop("redirectsClientsTo", None)  # another deployment server's address
+        if profile.urls == "drop" and isinstance(props.get("nextSteps"), str):
+            # ES next steps often link internal runbooks and wikis.
+            props["nextSteps"] = URL_TEXT.sub("<url>", props["nextSteps"])
         if profile.users == "pseudonymize" and e["type"] == "authToken":
             for k in ("user", "issuedBy"):
                 if props.get(k):
