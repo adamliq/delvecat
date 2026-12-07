@@ -1801,3 +1801,11 @@ td.findings-detail { min-width: 18rem; }
 .facet-mark.status-good { background: var(--sev-ok); }
 .entity-row-problem { margin: 6px 0 0; padding-left: 8px; border-left: 3px solid var(--sev-warning); color: var(--text); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .entity-row-problem.problem-critical { border-left-color: var(--sev-critical); }
+.facets-mobile > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; list-style: none; cursor: pointer; font-weight: 600; color: var(--accent); }
+.facets-mobile > summary::-webkit-details-marker { display: none; }
+.facets-mobile > summary::before { content: "▸"; font-size: 0.8em; transition: transform .15s; }
+.facets-mobile[open] > summary::before { transform: rotate(90deg); }
+.facets-mobile { padding-top: 0; padding-bottom: 0; }
+.facets-mobile[open] { padding-bottom: 0; }
+/* The sticky "Show results" bar covers the panel edge to edge, in the panel's colour. */
+.facets-mobile-done { margin: 0 -12px; padding: 10px 12px; background: var(--surface); }
