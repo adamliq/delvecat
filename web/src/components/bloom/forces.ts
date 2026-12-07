@@ -3,9 +3,11 @@
  * stay where they were put. */
 import type { SimulationNodeDatum } from "d3-force";
 
-export function forceBand<N extends SimulationNodeDatum>(centre: (n: N) => number, half: (n: N) => number) {
+export function forceBand<N extends SimulationNodeDatum>(centre: (n: N) => number, half: (n: N) => number, room = 40) {
   let nodes: N[] = [];
   const force = () => {
+    const perColumn = new Map<number, number>();
+    for (const n of nodes) if (n.fx == null) { const c = centre(n); perColumn.set(c, (perColumn.get(c) ?? 0) + 1); }
     // The middle of the drawing (up and down): a push the band stops sideways goes away from it.
     let my = 0, k = 0;
     for (const n of nodes) if (n.y != null) { my += n.y; k++; }
@@ -20,7 +22,10 @@ export function forceBand<N extends SimulationNodeDatum>(centre: (n: N) => numbe
       let stopped = 0;
       if (next < c - h) { stopped = c - h - next; n.vx = c - h - n.x; }
       else if (next > c + h) { stopped = next - (c + h); n.vx = c + h - n.x; }
-      if (stopped) n.vy = (n.vy ?? 0) + 2 * stopped * ((n.y ?? 0) >= my ? 1 : -1);
+      // Never taller than its objects need (k objects stacked about `room` apart): a steady
+      // pull sideways, as a link to an object pinned outside the column, must not push the
+      // column up and down without end.
+      if (stopped && Math.abs((n.y ?? 0) - my) < (perColumn.get(c) ?? 1) * room / 2 + room) n.vy = (n.vy ?? 0) + 2 * stopped * ((n.y ?? 0) >= my ? 1 : -1);
     }
   };
   force.initialize = (ns: N[]) => { nodes = ns; };

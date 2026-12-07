@@ -137,6 +137,29 @@ function hostileCatalog() {
   check(await page.evaluate(() => !!document.activeElement?.closest(".bloom-svg, .bloom-panel")), "graph: after hiding an object the focus stays in the graph");
   clean("graph links and controls");
 
+  // 2c. Fitting, and addresses this catalog cannot follow.
+  const cutOff = () => page.evaluate(() => {
+    const v = document.querySelector(".bloom-svg").getBoundingClientRect();
+    return [...document.querySelectorAll(".bloom-svg text.bloom-label:not(.bloom-label-off)")].map((t) => t.getBoundingClientRect())
+      .filter((r) => r.width && (r.left < v.left - 1 || r.right > v.right + 1 || r.top < v.top - 1 || r.bottom > v.bottom + 1)).length;
+  });
+  await go("/graph?start=" + encodeURIComponent("acme:index:web"));
+  await page.waitForTimeout(2000);
+  check((await cutOff()) === 0, "graph: no object name is cut off at the edge once fitted");
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.waitForTimeout(1500);
+  check((await cutOff()) === 0, "graph: fitted again when the window narrows");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await go("/graph?start=" + encodeURIComponent("acme:index:no_such_index"));
+  await page.waitForSelector(".bloom-node");
+  await page.waitForTimeout(1000);
+  check(/has no object “acme:index:no_such_index”/.test(await page.locator(".bloom-note").innerText().catch(() => "")), "graph: a start the catalog lacks is named, and another start used");
+  await go("/graph?start=" + encodeURIComponent("acme:index:web") + "&gstack=" + encodeURIComponent("no-such-stack"));
+  await page.waitForSelector(".bloom-node");
+  await page.waitForTimeout(1000);
+  check(!page.url().includes("gstack") && (await count()) > 1, `graph: a stack the catalog lacks is dropped rather than hiding everything (${await count()} drawn)`);
+  clean("graph fitting and stale addresses");
+
   // 3. Cypher drawn in the graph; the other graphs.
   await go("/graph?q=" + encodeURIComponent("MATCH (r:role)-[:grantsAccess]->(i:index) RETURN r, i LIMIT 5"));
   // Docked over the graph: objects found are drawn at once; the Table tab lists the rows.

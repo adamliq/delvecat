@@ -30,6 +30,18 @@ describe("forceBand", () => {
     for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) if (Math.hypot(ns[i].x! - ns[j].x!, ns[i].y! - ns[j].y!) < 18) overlapping++;
     expect(overlapping).toBe(0);
   });
+  it("does not grow a column without end when its objects are pulled sideways towards a pin", () => {
+    const hub = { id: -1, x: 1600, y: 300, fx: 1600, fy: 300 };
+    const ns = Array.from({ length: 12 }, (_, i) => ({ id: i, x: 500, y: 250 + i * 10 }));
+    const sim = forceSimulation([hub, ...ns])
+      .force("pull", forceX(1600).strength(0.3))
+      .force("y", forceY(300).strength(0.05))
+      .force("collide", forceCollide(17))
+      .force("band", forceBand((n) => ((n as { id: number }).id < 0 ? 1600 : 500), () => 57))
+      .stop();
+    for (let i = 0; i < 300; i++) sim.tick();
+    expect(Math.max(...ns.map((n) => n.y!)) - Math.min(...ns.map((n) => n.y!))).toBeLessThan(900);
+  });
   it("leaves pinned objects where they were put", () => {
     const n = { x: 900, y: 0, fx: 900 };
     forceSimulation([n]).force("band", forceBand(() => 500, () => 50)).stop().tick();

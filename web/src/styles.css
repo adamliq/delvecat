@@ -1524,8 +1524,8 @@ a mark { color: var(--text); }
 .bloom-more.drawer > summary { display: inline-flex; width: auto; }
 .bloom-more.drawer[open] { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 6px 8px 8px; }
 .bloom-canvas.floating { position: relative; }
-.bloom-canvas.floating > .bloom-float { position: absolute; top: 8px; left: 8px; right: 8px; pointer-events: none; }
-.bloom-canvas.floating > .bloom-float > .bloom-float-bar { position: static; display: inline-flex; flex-wrap: wrap; pointer-events: auto; margin: 0; max-width: 100%; }
+.bloom-canvas.floating .bloom-float { position: absolute; top: 8px; left: 8px; right: 8px; pointer-events: none; }
+.bloom-canvas.floating .bloom-float > .bloom-float-bar { position: static; display: inline-flex; flex-wrap: wrap; pointer-events: auto; margin: 0; max-width: 100%; }
 .bloom-layout select { min-width: 8em; }
 .bloom-type-key { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; padding: 0; }
 .bloom-type-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 2px 10px 2px 4px; font: inherit; cursor: pointer; min-height: 26px; }
@@ -1550,6 +1550,7 @@ a mark { color: var(--text); }
 .bloom-canvas.floating .bloom-float-bar .bloom-find input { width: 13em; min-width: 0; }
 @media (max-width: 600px) { .cypher.docked .cypher-text { max-height: 6.5em; } }
 .bloom-canvas { position: relative; }
+.bloom-frame { position: relative; }
 .bloom-note { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 4; margin: 0; display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
 .bloom-note .link-btn { font-size: 1.1em; line-height: 1; }
 

@@ -49,7 +49,11 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const stageDef = (id: string) => model.stages.find((x) => x.id === id);
   const typeName = (e: Entity) => model.typeName?.(e) ?? typeLabel(e.type);
-  const first = useMemo(() => (start ? model.resolve?.(catalog, start) ?? catalog.byId.get(start) : undefined) ?? model.startObject(catalog), [model, catalog, start]);
+  const asked = useMemo(() => (start ? model.resolve?.(catalog, start) ?? catalog.byId.get(start) : undefined), [model, catalog, start]);
+  const first = useMemo(() => asked ?? model.startObject(catalog), [asked, model, catalog]);
+  /** A start named in the address that this catalog does not have (renamed, removed, another stack). */
+  const [missingStart, setMissingStart] = useState<string | undefined>();
+  useEffect(() => { setMissingStart(start && !asked ? start : undefined); }, [start, asked]);
   const nodes = useRef(new Map<string, Node>());
   const edges = useRef(new Map<string, Edge>());
   const sim = useRef<Simulation<Node, Edge> | null>(null);
@@ -82,6 +86,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     problems, setProblems, minDaily, setMinDaily, mark, setMark, grouped, setGrouped, filtersOn, clearFilters,
     layout, setLayout, arrows, setArrows, steps, setSteps, pins, setPins, sel: selParam, setSel,
   } = useGraphUrlState();
+  // A stack in the address that this catalog does not have would hide everything: dropped.
+  useEffect(() => { if (stack && !catalog.bundle.instances.some((i) => i.id === stack)) setStack(""); }, [catalog, stack, setStack]);
   // What was explored, for the address (a copied link reopens the same graph): the steps taken
   // since the start, replayed in order when the page opens with them.
   const trail = useRef<Step[]>(steps);
@@ -109,6 +115,9 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const drawnRef = useRef(0);
   // After a change is laid out and drawn: fit it into view.
   const fitAfterDraw = useRef(false);
+  /** Until when a fit of its own may follow the labels as they are placed (a fit changes their
+   * size on screen, so it can take a few); a fit then only when something is cut off. */
+  const refitAfterPlace = useRef(0);
   // Stops the layout run under way (a newer change stops an older one).
   const cancelLayout = useRef<(() => void) | undefined>(undefined);
   const W = 1100, H = model.height ?? 640;
@@ -157,6 +166,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     // links first). A link's type is still in its tooltip.
     const taken: DOMRect[] = [];
     for (const el of labelEls.current.values()) if (!el.classList.contains("bloom-label-off")) taken.push(el.getBoundingClientRect());
+    // ...and to the objects themselves: a link's type half under a mark reads as nonsense.
+    for (const el of nodeEls.current.values()) { const m = el.querySelector("circle, path, rect, polygon"); if (m) taken.push(m.getBoundingClientRect()); }
     const hits = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
     const linkLabels = [...linkLabelEls.current.values()].sort((x, y) => Number(y.classList.contains("on")) - Number(x.classList.contains("on")));
     for (const el of linkLabels) {
@@ -166,6 +177,9 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       el.classList.toggle("bloom-label-off", off);
       if (!off) taken.push(box);
     }
+    // The view fitted on its own before the labels were placed: fitted again to them, once,
+    // so a name put on the far side of an object is not cut off at the edge.
+    if (Date.now() < refitAfterPlace.current && !userView.current && overflowsRef.current()) fitRef.current();
   }, []);
   const paint = useCallback(() => {
     // A cluster sits at the centre of its members (which the layout keeps moving).
@@ -200,7 +214,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
           const alpha = sim.current?.alpha() ?? 1;
           paint();
           if (needPlace.current && alpha < 0.05) { needPlace.current = false; placeLabels(); }
-          if (fitWhenSettled.current && alpha < 0.05) { fitWhenSettled.current = false; fitRef.current(); }
+          if (fitWhenSettled.current && alpha < 0.05) { fitWhenSettled.current = false; refitAfterPlace.current = Date.now() + 1500; fitRef.current(); }
         });
     }
     sim.current.nodes(list);
@@ -476,7 +490,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     if (d.id) {
       const n = nodes.current.get(d.id);
       if (n) { n.fx = p.x; n.fy = p.y; sim.current?.alphaTarget(0.2).restart(); }
-    } else { fitWhenSettled.current = false; applyView({ ...viewRef.current, x: d.vx + (p.sx - d.x), y: d.vy + (p.sy - d.y) }); }
+    } else { fitWhenSettled.current = false; userView.current = true; applyView({ ...viewRef.current, x: d.vx + (p.sx - d.x), y: d.vy + (p.sy - d.y) }); }
   };
   const onUp = () => {
     const d = drag.current;
@@ -495,13 +509,17 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const onWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     fitWhenSettled.current = false;
+    userView.current = true;
     const p = toGraph(e.clientX, e.clientY);
     const v = viewRef.current;
     const k = Math.min(3, Math.max(0.25, v.k * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
     applyView({ k, x: p.sx - p.x * k, y: p.sy - p.y * k });
     settleView();
   };
-  const zoom = (f: number) => setView((v) => {
+  /** The person zoomed or panned: a resize keeps their view rather than fitting again. */
+  const userView = useRef(false);
+  const zoom = (f: number) => { userView.current = true; zoomBy(f); };
+  const zoomBy = (f: number) => setView((v) => {
     const k = Math.min(3, Math.max(0.25, v.k * f));
     return { k, x: W / 2 - ((W / 2 - v.x) / v.k) * k, y: H / 2 - ((H / 2 - v.y) / v.k) * k };
   });
@@ -523,6 +541,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     return [x0 - 24, y0 - 24, x1 + 24, y1 + 24];
   };
   const fit = () => {
+    userView.current = false;
     const b = graphBox();
     if (!b) return;
     const [x0, y0, x1, y1] = b;
@@ -535,6 +554,14 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     setView({ k, x: W / 2 - ((x0 + x1) / 2) * k, y: top + (H - top) / 2 - ((y0 + y1) / 2) * k });
   };
   fitRef.current = fit;
+  /** Whether anything drawn (labels too) is outside the view now. */
+  const overflowsRef = useRef<() => boolean>(() => false);
+  overflowsRef.current = () => {
+    const b = graphBox();
+    if (!b) return false;
+    const v = viewRef.current, pad = 20; // graphBox pads by 24: within that is fine
+    return (b[0] + pad) * v.k + v.x < 0 || (b[2] - pad) * v.k + v.x > W || (b[1] + pad) * v.k + v.y < 0 || (b[3] - pad) * v.k + v.y > H;
+  };
 
   // --- drawing ------------------------------------------------------------------------------
   const all = [...nodes.current.values()];
@@ -693,7 +720,9 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     trail.current = r.steps;
     setSteps(r.steps);
     if (opened.size) setOpenClusters(opened);
-    for (const [id, [x, y]] of Object.entries(r.pins)) { const n = nodes.current.get(id); if (n) { n.x = n.fx = x; n.y = n.fy = y; } }
+    // A pin from the address is kept where the view can reach it (a hand-edited link may say anything).
+    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+    for (const [id, [x, y]] of Object.entries(r.pins)) { const n = nodes.current.get(id); if (n) { n.x = n.fx = clamp(x, -W / 2, W * 1.5); n.y = n.fy = clamp(y, -H, H * 2); } }
     setPins(r.pins);
     if (r.sel && (nodes.current.has(r.sel) || r.sel.startsWith("cluster:"))) setSelected(r.sel);
     restart();
@@ -703,8 +732,9 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     return m.set(t, (m.get(t) ?? 0) + (n.bundle ? n.bundle.members.length : 1));
   }, new Map<string, number>())].sort((a, b) => typeLabel(a[0] as Entity["type"]).localeCompare(typeLabel(b[0] as Entity["type"])));
   const ents = all.flatMap((n) => (n.entity ? [n.entity] : n.bundle?.members ?? []));
-  const stacks = [...new Set(ents.map((e) => e.instance))].sort();
-  const apps = [...new Set(ents.map((e) => e.app ?? "").filter(Boolean))].sort();
+  // The value chosen stays an option (and the control shown) though nothing drawn has it now.
+  const stacks = [...new Set([...ents.map((e) => e.instance), ...(stack ? [stack] : [])])].sort();
+  const apps = [...new Set([...ents.map((e) => e.app ?? "").filter(Boolean), ...(app ? [app] : [])])].sort();
   const marked = (n: Node) => !!mark.trim() && n.label.toLowerCase().includes(mark.trim().toLowerCase());
   // Objects in a bundle count one by one; with filters on, a bundle counts the members
   // that pass them.
@@ -813,7 +843,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   // where, or which labels changed (not on hover).
   const placedFor = useRef("");
   useEffect(() => {
-    if (fitAfterDraw.current) { fitAfterDraw.current = false; fitRef.current(); }
+    if (fitAfterDraw.current) { fitAfterDraw.current = false; refitAfterPlace.current = Date.now() + 1500; fitRef.current(); }
   });
   useEffect(() => {
     if ((sim.current?.alpha() ?? 0) >= 0.05) return;
@@ -822,6 +852,24 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     placedFor.current = sig;
     placeLabels();
   });
+  // The frame resized (window, panel, phone turned): labels keep their size on screen, so the
+  // drawing is placed and fitted again, unless the person has set the view themselves.
+  useEffect(() => {
+    const el = svg.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let width = el.getBoundingClientRect().width;
+    const ro = new ResizeObserver(() => {
+      const w = el.getBoundingClientRect().width;
+      if (Math.abs(w - width) < 2) return;
+      width = w;
+      if (userView.current || !nodes.current.size) return;
+      refitAfterPlace.current = Date.now() + 1500;
+      placedFor.current = "";
+      fitRef.current();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const openCluster = (id: string) => {
     const c = clusterNodes.current.get(id)?.cluster;
     if (c) { setOpenClusters((o) => new Set([...o, c.key])); record(["c", c.key]); restart(); }
@@ -1028,7 +1076,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
             {kindCounts.length > 1 && <p className="muted small">Objects reached only through a hidden link type are hidden too.</p>}
           </div>
         </details>
-        {stacks.length > 1 && (
+        {(stacks.length > 1 || !!stack) && (
           <label className={`fb-field bloom-sel${stack ? " on" : ""}`}><span className="fb-label">Stack</span>
             <select value={stack} onChange={(e) => setStack(e.target.value)}>
               <option value="">Every stack</option>
@@ -1036,7 +1084,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
             </select>
           </label>
         )}
-        {apps.length > 1 && (
+        {(apps.length > 1 || !!app) && (
           <label className={`fb-field bloom-sel${app ? " on" : ""}`}><span className="fb-label">App</span>
             <select value={app} onChange={(e) => setApp(e.target.value)}>
               <option value="">Any app</option>
@@ -1067,6 +1115,14 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       <div className="bloom-body">
         <div ref={canvasRef} className={`bloom-canvas${drawer && !narrow ? " floating" : ""}`}>
         {/* Over the graph, not above it: the graph does not jump when it shows. */}
+        {/* The graph's own frame: notes and the path strip sit over its foot, not over the key. */}
+        <div className="bloom-frame">
+        {missingStart && !note && (
+          <p className="notice small bloom-note" role="status">
+            This catalog has no object “{missingStart}”, so the graph starts from {first ? (first.displayName ?? first.name) : "nothing"} instead.
+            <button type="button" className="link-btn" onClick={() => setMissingStart(undefined)} aria-label="Dismiss">×</button>
+          </p>
+        )}
         {note && (
           <p className="notice small bloom-note" role="status">{note}
             <button type="button" className="link-btn" onClick={() => setNote(null)} aria-label="Dismiss">×</button>
@@ -1167,6 +1223,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
             })}
           </g>
         </svg>
+        </div>
         {typeKey.length > 0 && (
           <ul className="bloom-type-key small" aria-label="Types shown (select one to hide or show it)">
             {typeKey.map(([t, n, st]) => {
