@@ -73,7 +73,8 @@ export function placeLabels(items: LabelItem[], links: [number, number, number, 
       // The four sides first: a label off a corner is less clearly the object's.
       let sc = i < 4 ? 0 : 2;
       // With a little room between labels (the box is a shade smaller than the text).
-      const padded: Box = [side[3][0] - 2, side[3][1] - 2, side[3][2] + 2, side[3][3] + 2];
+      const pad = 2 * scale; // the gap keeps its size on screen too
+      const padded: Box = [side[3][0] - pad, side[3][1] - pad, side[3][2] + pad, side[3][3] + pad];
       for (const it of near(padded)) {
         if (it.kind === "node") { if (it.id !== n.id && overlaps(side[3], it.box)) sc += 10; }
         else if (it.kind === "label") { if (overlaps(padded, it.box)) sc += 10; }

@@ -502,20 +502,17 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       }
       if (touches.current.size > 2) return;
     }
-    drag.current = { id: id && (e.target as Element).classList?.contains("bloom-hit") ? nearestTo(id, p.x, p.y) : id, x: p.sx, y: p.sy, vx: viewRef.current.x, vy: viewRef.current.y, moved: false };
+    drag.current = { id: id && !(e.target as Element).closest?.(".bloom-label") ? nearestTo(id, p.x, p.y) : id, x: p.sx, y: p.sy, vx: viewRef.current.x, vy: viewRef.current.y, moved: false };
   };
-  // The tap targets of close objects overlap (on a phone they are wider than the marks): a press
-  // on a target, off the object's own mark and name, goes to the object nearest to it, not the
-  // one drawn on top.
+  // The tap targets of close objects overlap (on a phone they are wider than the marks, and
+  // small marks may overlap too): a press, unless on an object's name, goes to the object whose
+  // mark it is deepest inside, or nearest to, not the one drawn on top.
   const nearestTo = (id: string, x: number, y: number) => {
     const { list: shown, r } = drawn.current;
-    const own = shown.find((n) => n.id === id);
-    if (!own) return id;
-    let best = id, bd = Math.hypot((own.x ?? 0) - x, (own.y ?? 0) - y);
-    if (bd <= (r.get(id) ?? 0)) return id;
+    let best = id, bd = Infinity;
     for (const n of shown) {
-      const d = Math.hypot((n.x ?? 0) - x, (n.y ?? 0) - y);
-      if (d < bd) { best = n.id; bd = d; }
+      const d = Math.hypot((n.x ?? 0) - x, (n.y ?? 0) - y) - (r.get(n.id) ?? 0);
+      if (d < bd || (d === bd && n.id === id)) { best = n.id; bd = d; }
     }
     return best;
   };
