@@ -72,6 +72,8 @@ describe("cypher", () => {
     expect(() => run("MATCH (n RETURN n")).toThrow(CypherError);
     expect(() => run("RETURN 1")).toThrow(/starts with MATCH/);
     expect(() => run("MATCH (n) RETURN m")).toThrow(/not defined/);
+    // A missing value before the next clause is named as such, where it is missing.
+    expect(() => run("MATCH (n)\nWHERE n.name = \nRETURN n")).toThrow(/Expected a value \(found "RETURN"\)/);
     expect(() => runCypher(c, "MATCH (a)-[*1..6]-(b) RETURN count(*)", { maxSteps: 50 })).toThrow(/too much/);
   });
 

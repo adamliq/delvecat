@@ -5,8 +5,9 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 /** One step of exploring, replayed in order: expand an object (e), expand only some of its
- * relationships (k: kind, outgoing), open a group (c), fold (f), hide (h), a path (t). */
-export type Step = ["e", string] | ["k", string, string, boolean] | ["c", string] | ["f", string] | ["h", string] | ["t", string, string];
+ * relationships (k: kind, outgoing), open a group (c), fold (f), hide (h), a path (t; with
+ * false once cleared: its objects stay, no longer marked). */
+export type Step = ["e", string] | ["k", string, string, boolean] | ["c", string] | ["f", string] | ["h", string] | ["t", string, string] | ["t", string, string, false];
 export type Pins = Record<string, [number, number]>;
 
 const parseJson = <T,>(v: string | null, fallback: T, ok: (x: unknown) => boolean): T => {
@@ -16,6 +17,13 @@ const parseJson = <T,>(v: string | null, fallback: T, ok: (x: unknown) => boolea
 const isSteps = (x: unknown) => Array.isArray(x) && x.every((s) => Array.isArray(s) && typeof s[0] === "string" && typeof s[1] === "string");
 const isPins = (x: unknown) => !!x && typeof x === "object" && !Array.isArray(x)
   && Object.values(x as object).every((p) => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === "number" && Number.isFinite(v)));
+
+/** The query of the address now (the router lives in the hash), or undefined outside a browser. */
+function liveParams(): URLSearchParams | undefined {
+  if (typeof location === "undefined") return undefined;
+  const q = location.hash.split("?")[1];
+  return new URLSearchParams(q ?? "");
+}
 
 export function useGraphUrlState() {
   const [params, setParams] = useSearchParams();
@@ -44,12 +52,14 @@ export function useGraphUrlState() {
     };
     // Replaced, not pushed: this state is read from the address once, when the graph opens,
     // so a back within the page would show one view and say another.
-    setParams((prev) => {
-      if (Object.entries(want).every(([k, v]) => (prev.get(k) ?? "") === v)) return prev;
-      const next = new URLSearchParams(prev);
-      for (const [k, v] of Object.entries(want)) if (v) next.set(k, v); else next.delete(k);
-      return next;
-    }, { replace: true });
+    // Built on the address as it is now, not as this render saw it: a change the page made in
+    // the same moment (Start here pushes a new start) must not be put back.
+    const prev = liveParams() ?? params;
+    if (Object.entries(want).every(([k, v]) => (prev.get(k) ?? "") === v)) return;
+    const next = new URLSearchParams(prev);
+    for (const [k, v] of Object.entries(want)) if (v) next.set(k, v); else next.delete(k);
+    setParams(next, { replace: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- params only as a fallback; the address is read live
   }, [hidden, hiddenTypes, hiddenKinds, stack, app, problems, minDaily, mark, grouped, layout, arrows, steps, pins, sel, setParams]);
   const filtersOn = hidden.size > 0 || hiddenTypes.size > 0 || hiddenKinds.size > 0 || !!stack || !!app || problems || minDaily > 0;
   const clearFilters = () => {

@@ -273,6 +273,16 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     trail.current = [...trail.current, step];
     setSteps(trail.current);
   };
+  /** Unmark the path: its objects stay, and a copied link no longer marks it either. */
+  const clearPath = () => {
+    setPath(null);
+    let i = trail.current.length - 1;
+    while (i >= 0 && !(trail.current[i][0] === "t" && trail.current[i].length === 3)) i--;
+    if (i < 0 || replaying.current || seededRef.current) return;
+    const t = trail.current[i] as ["t", string, string];
+    trail.current = trail.current.map((s, j) => (j === i ? ["t", t[1], t[2], false] : s));
+    setSteps(trail.current);
+  };
   const seededRef = useRef<string | undefined>(undefined);
 
   const startId = first?.id;
@@ -413,6 +423,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   expandRef.current = expand;
   // A query's results: those objects, the links between them, nothing expanded yet.
   const seeded = seededRef;
+  const begun = useRef<Entity | undefined>(undefined);
   useEffect(() => {
     if (seed) {
       if (seeded.current === seed.key) return;
@@ -429,13 +440,17 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       restart();
       return;
     }
+    if (seeded.current) begun.current = undefined;
     seeded.current = undefined;
-    if (first) {
+    // Started once per starting object: an effect run again for the same one (React does so
+    // in development) must not wipe out the steps a copied link just replayed.
+    if (first && begun.current !== first) {
+      begun.current = first;
       const r = pendingReplay.current;
       pendingReplay.current = null;
       begin(first);
       if (r) replay(r);
-    }
+    } else if (first) restart(); // the same start: keep what is drawn, set it moving again
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [first, begin, seed]);
 
@@ -672,7 +687,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         else if (st[0] === "c") opened.add(st[1]);
         else if (st[0] === "f") fold(st[1]);
         else if (st[0] === "h") hide(st[1]);
-        else if (st[0] === "t") { const a = ent(st[1]), b = ent(st[2]); if (a && b && nodes.current.has(a.id)) placePath(a, b); }
+        else if (st[0] === "t") { const a = ent(st[1]), b = ent(st[2]); if (a && b && nodes.current.has(a.id) && !placePath(a, b) && st[3] === false) setPath(null); }
       }
     } finally { replaying.current = false; }
     trail.current = r.steps;
@@ -741,6 +756,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   if (focusLinks.length <= 15) for (const e of focusLinks) focusLabelled.add(e.key);
   else { const said = new Set<string>(); for (const e of focusLinks) { const k = e.kinds.join(","); if (!said.has(k)) { said.add(k); focusLabelled.add(e.key); } } }
   // The types drawn, with their area, for the key.
+  const keyOrder = useRef<string[]>([]);
   const typeKey = (() => {
     const m = new Map<string, [string, number, string]>();
     for (const n of list) {
@@ -752,8 +768,30 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       if (g) g[1] += k; else m.set(t, [t, k, n.stage]);
     }
     for (const t of hiddenTypes) if (!m.has(t)) m.set(t, [t, 0, model.stageOf({ type: t } as Entity) ?? model.stages[0].id]);
-    return [...m.values()].sort((a, b) => b[1] - a[1]);
+    // Most first; a type switched off keeps its place, so selecting it again is where it was.
+    const out = [...m.values()].filter(([t]) => !hiddenTypes.has(t)).sort((a, b) => b[1] - a[1]);
+    const prev = keyOrder.current;
+    const off = [...hiddenTypes].filter((t) => m.has(t)).sort((a, b) => (prev.indexOf(a) + 1 || 1e9) - (prev.indexOf(b) + 1 || 1e9));
+    for (const t of off) { const i = prev.indexOf(t); out.splice(i < 0 ? out.length : Math.min(i, out.length), 0, m.get(t)!); }
+    return out;
   })();
+  useEffect(() => { keyOrder.current = typeKey.map(([t]) => t); });
+  // The Types and Links menus float over the graph: a tap outside or Escape
+  // closes them, so they never sit on top of the toolbar they opened from.
+  useEffect(() => {
+    const open = () => [...document.querySelectorAll<HTMLDetailsElement>("details.bloom-types[open]")];
+    const onDown = (e: PointerEvent) => { for (const d of open()) if (!d.contains(e.target as globalThis.Node)) d.open = false; };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      for (const d of open()) {
+        if (!d.contains(document.activeElement)) { d.open = false; continue; }
+        d.open = false; d.querySelector("summary")?.focus(); e.stopPropagation();
+      }
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
+  }, []);
   const badges = model.badgeOf ? list.filter((n) => n.entity && model.badgeOf!(n.entity)).length : 0;
   const radii = new Map(list.map((n) => [n.id, radius(n, model.sizedStage, model.sizeRef)]));
   // Zoomed out (or on a small screen), labels keep about their size on screen: they take more
@@ -793,7 +831,24 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     for (const m of membersOf.get(id) ?? [nodes.current.get(id)!]) if (m) { record(["e", m.id]); expand(m.id); }
   };
   const foldShown = (id: string) => { record(["f", id]); fold(id); };
-  const hideShown = (id: string) => { record(["h", id]); hide(id); };
+  const hideShown = (id: string) => {
+    // Focus goes on to a neighbour (or the start, or the graph), not lost to the page with
+    // the object and its panel.
+    let next: string | undefined;
+    for (const e of edges.current.values()) {
+      const s = (e.source as Node).id ?? (e.source as string), t = (e.target as Node).id ?? (e.target as string);
+      if (s === id && nodes.current.has(t)) { next = t; break; }
+      if (t === id && nodes.current.has(s)) { next = s; break; }
+    }
+    if (!next && startId && startId !== id && nodes.current.has(startId)) next = startId;
+    const hadFocus = !!document.activeElement && (svg.current?.contains(document.activeElement) || !!document.activeElement.closest(".bloom-panel"));
+    record(["h", id]); hide(id);
+    if (!hadFocus) return;
+    requestAnimationFrame(() => {
+      const el = next ? nodeEls.current.get(next) : undefined;
+      if (el) { setSelected(next); el.focus(); } else svg.current?.focus();
+    });
+  };
 
   const narrow = useNarrow();
   const phone = useNarrow("(max-width: 600px)");
@@ -1033,12 +1088,12 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                 </li>
               );
             })}
-            <li><button type="button" className="link-btn" onClick={() => setPath(null)} aria-label="Clear the path">×</button></li>
+            <li><button type="button" className="link-btn" onClick={clearPath} aria-label="Clear the path">×</button></li>
           </ol>
         )}
         {/* Wide screens: the toolbar floats over the top of the graph, as Neo4j Browser does. */}
         {drawer && !narrow && <div className="bloom-float">{toolbar}</div>}
-        <svg ref={svg} className="bloom-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${model.name} graph: select an object, expand it to see what it connects to`}
+        <svg ref={svg} tabIndex={-1} className="bloom-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${model.name} graph: select an object, expand it to see what it connects to`}
           onPointerDown={(e) => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp} onWheel={onWheel}>
           <defs>
             <marker id="bloom-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" className="bloom-arrowhead" /></marker>
@@ -1184,7 +1239,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                   {pathNote && <p className="muted" role="status">{pathNote}</p>}
                   {path && (
                     <p role="status"><strong>Path</strong> ({(path.names.length - 1).toLocaleString()} link{path.names.length === 2 ? "" : "s"}): {path.names.join(" → ")}{" "}
-                      <button type="button" className="link-btn" onClick={() => setPath(null)}>Clear</button></p>
+                      <button type="button" className="link-btn" onClick={clearPath}>Clear</button></p>
                   )}
                 </div>
               )}

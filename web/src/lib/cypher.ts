@@ -82,6 +82,7 @@ type Expr =
 interface ReturnItem { e: Expr; as: string; agg: boolean }
 interface Query { patterns: Pattern[]; where?: Expr; ret: ReturnItem[] | "*"; distinct: boolean; order: { e: Expr; desc: boolean }[]; skip: number; limit?: number }
 
+const CLAUSES = new Set(["MATCH", "WHERE", "RETURN", "ORDER", "SKIP", "LIMIT", "AND", "OR", "XOR"]);
 const AGG = new Set(["count", "collect", "min", "max", "sum", "avg"]);
 
 function parse(src: string): Query {
@@ -192,6 +193,8 @@ function parse(src: string): Query {
         i++;
         return { t: "fn", name, args, distinct };
       }
+      // A clause word where a value should be: "WHERE n.name = RETURN n" is missing the value.
+      if (CLAUSES.has(u)) fail("Expected a value");
       i++;
       return { t: "var", name: t.v };
     }

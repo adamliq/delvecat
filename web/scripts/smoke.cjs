@@ -101,6 +101,42 @@ function hostileCatalog() {
   check(/gtypes=index/.test(page.url()), "graph: back returns to the filtered view");
   clean("back to the graph");
 
+  // 2b. What a copied link keeps, and the controls around the graph.
+  await page.reload();
+  await page.waitForSelector(".bloom-node");
+  await page.waitForTimeout(1500);
+  const drawnBefore = await count();
+  check((await page.locator(".bloom-node.on-path").count()) > 1, "graph: a link with a path draws and marks the path again");
+  await page.locator('button[aria-label="Clear the path"]').click();
+  await page.waitForTimeout(500);
+  check(/false\]/.test(decodeURIComponent(page.url())), "graph: clearing the path is kept in the address");
+  await page.reload();
+  await page.waitForSelector(".bloom-node");
+  await page.waitForTimeout(1500);
+  check((await page.locator(".bloom-node.on-path").count()) === 0 && (await count()) === drawnBefore, "graph: a cleared path stays cleared (its objects kept)");
+  const spread = await page.evaluate(() => {
+    const xy = [...document.querySelectorAll(".bloom-svg g.bloom-node")].map((g) => (/translate\(([^,]+),([^)]+)\)/.exec(g.getAttribute("transform")) || []).slice(1).map(Number));
+    const span = (i) => Math.max(...xy.map((p) => p[i])) - Math.min(...xy.map((p) => p[i]));
+    return [span(0), span(1)];
+  });
+  check(spread[0] > 200 && spread[1] > 200, `graph: objects are laid out, not piled up (${spread.map(Math.round).join("×")})`);
+  if (!(await page.evaluate(() => document.querySelector(".bloom-more")?.open))) await page.locator(".bloom-more > summary").click();
+  await page.locator('summary:has-text("Links")').click();
+  await page.locator("main h1").click();
+  check((await page.locator("details.bloom-types[open]").count()) === 0, "graph: a tap outside closes the Links menu");
+  const other = page.locator(".bloom-node:not(.selected):not(.context)").first();
+  await other.focus();
+  await page.keyboard.press("Enter");
+  await page.locator('.bloom-panel button:has-text("Start here")').click();
+  await page.waitForTimeout(1500);
+  const startNow = new URLSearchParams(page.url().split("?")[1]).get("start") ?? "";
+  check(!!startNow && startNow !== "acme:host:web01", `graph: Start here puts the new start in the address (${startNow})`);
+  await page.locator(".bloom-node:not(.selected)").first().focus();
+  await page.keyboard.press("Delete");
+  await page.waitForTimeout(400);
+  check(await page.evaluate(() => !!document.activeElement?.closest(".bloom-svg, .bloom-panel")), "graph: after hiding an object the focus stays in the graph");
+  clean("graph links and controls");
+
   // 3. Cypher drawn in the graph; the other graphs.
   await go("/graph?q=" + encodeURIComponent("MATCH (r:role)-[:grantsAccess]->(i:index) RETURN r, i LIMIT 5"));
   // Docked over the graph: objects found are drawn at once; the Table tab lists the rows.
