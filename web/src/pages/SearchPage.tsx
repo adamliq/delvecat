@@ -229,14 +229,14 @@ function ResultTable({ results, instances, matches }: { results: Entity[]; insta
       limit={100}
       className="mini-table result-table"
       columns={[
-        { label: "Type", value: (e) => typeLabel(e.type) },
-        { label: "Name", value: (e) => e.displayName ?? e.name, render: (e) => <Link to={entityPath(e.id)} state={{ from: window.location.hash.replace(/^#/, "") || "/" }} className={splTitleClass(e)}><Highlight text={e.displayName ?? e.name} terms={terms(e)} /></Link> },
-        ...(many ? [{ label: "Instance", value: (e: Entity) => instances[e.instance] ?? e.instance }] : []),
-        { label: "App", value: (e) => e.app ?? "" },
+        { label: "Type", className: "rt-type", value: (e) => typeLabel(e.type) },
+        { label: "Name", className: "rt-name", value: (e) => e.displayName ?? e.name, render: (e) => <Link to={entityPath(e.id)} state={{ from: window.location.hash.replace(/^#/, "") || "/" }} className={splTitleClass(e)}><Highlight text={e.displayName ?? e.name} terms={terms(e)} /></Link> },
+        ...(many ? [{ label: "Instance", className: "rt-inst", value: (e: Entity) => instances[e.instance] ?? e.instance }] : []),
+        { label: "App", className: "rt-app", value: (e) => e.app ?? "" },
         { label: "Owner", value: (e) => owners(e).join(", ") || e.owner || "" },
-        { label: "Health", value: (e) => e.health?.status ?? "", render: (e) => (e.health ? <StatusLabel status={e.health.status} /> : <span className="muted">—</span>) },
-        { label: "Updated", value: (e) => e.updatedAt ?? "", render: (e) => (e.updatedAt ? new Date(e.updatedAt).toLocaleDateString() : "—") },
-        ...(described ? [{ label: "Description", value: (e: Entity) => effectiveDescription(e) ?? "", render: (e: Entity) => <span className="clamp-2"><Highlight text={effectiveDescription(e) ?? ""} terms={terms(e)} /></span> }] : []),
+        { label: "Health", className: "rt-nowrap", value: (e) => e.health?.status ?? "", render: (e) => (e.health ? <StatusLabel status={e.health.status} /> : <span className="muted">—</span>) },
+        { label: "Updated", className: "rt-nowrap", value: (e) => e.updatedAt ?? "", render: (e) => (e.updatedAt ? new Date(e.updatedAt).toLocaleDateString() : "—") },
+        ...(described ? [{ label: "Description", className: "rt-desc", value: (e: Entity) => effectiveDescription(e) ?? "", render: (e: Entity) => <span className="clamp-2"><Highlight text={effectiveDescription(e) ?? ""} terms={terms(e)} /></span> }] : []),
         ...(snippets ? [{
           label: "Matched",
           value: (e: Entity) => matchSnippet(e, matches.get(e.id))?.text ?? "",

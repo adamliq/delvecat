@@ -62,9 +62,9 @@ export function EntityRow({ entity, match }: { entity: Entity; match?: Match }) 
           <Highlight text={entity.displayName ?? entity.name} terms={match?.terms} />
         </Link>
         {entity.disabled && <span className="muted-tag">disabled</span>}
-        {status && <span title={problems.map((c) => c.message).join("\n")}><StatusLabel status={status} /></span>}
+        {status && <span className="health-pill" title={problems.map((c) => c.message).join("\n")}><StatusLabel status={status} /></span>}
         {risk && (
-          <span className={`status-label status-${risk.severity}`} title={`Depends on: ${risk.causes.map((c) => c.root.name).join(", ")}`}>
+          <span className={`status-label risk-pill status-${risk.severity}`} title={`Depends on: ${risk.causes.map((c) => c.root.name).join(", ")}`}>
             At risk
           </span>
         )}
