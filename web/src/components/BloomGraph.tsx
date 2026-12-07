@@ -502,7 +502,21 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       }
       if (touches.current.size > 2) return;
     }
-    drag.current = { id, x: p.sx, y: p.sy, vx: viewRef.current.x, vy: viewRef.current.y, moved: false };
+    drag.current = { id: id && nearestTo(id, p.x, p.y), x: p.sx, y: p.sy, vx: viewRef.current.x, vy: viewRef.current.y, moved: false };
+  };
+  // The tap targets of close objects overlap (on a phone they are wider than the marks): a press
+  // off the object's own mark goes to the object nearest to it, not the one drawn on top.
+  const nearestTo = (id: string, x: number, y: number) => {
+    const { list: shown, r } = drawn.current;
+    const own = shown.find((n) => n.id === id);
+    if (!own) return id;
+    let best = id, bd = Math.hypot((own.x ?? 0) - x, (own.y ?? 0) - y);
+    if (bd <= (r.get(id) ?? 0)) return id;
+    for (const n of shown) {
+      const d = Math.hypot((n.x ?? 0) - x, (n.y ?? 0) - y);
+      if (d < bd) { best = n.id; bd = d; }
+    }
+    return best;
   };
   const onMove = (e: React.PointerEvent) => {
     if (e.pointerType === "touch" && touches.current.has(e.pointerId)) {
@@ -885,11 +899,12 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const badges = model.badgeOf ? list.filter((n) => n.entity && model.badgeOf!(n.entity)).length : 0;
   const radii = new Map(list.map((n) => [n.id, radius(n, model.sizedStage, model.sizeRef)]));
   // Zoomed out (or on a small screen), labels keep about their size on screen: they take more
-  // room, so fewer fit, rather than all shrinking to unreadable.
+  // room, so fewer fit, rather than all shrinking to unreadable. Up to 5 times, so a phone
+  // (the graph drawn at about a fifth) still reads them at about 11 px.
   const screenScale = viewRef.current.k * ((svg.current?.getBoundingClientRect().width || W) / W);
-  labelScale.current = Math.round(Math.min(3, Math.max(1, 1 / screenScale)) * 10) / 10;
-  /** The radius (graph units) that is about 12 px on screen, for a tap target; at most 30. */
-  const tapR = Math.min(30, 12 / Math.max(0.05, screenScale));
+  labelScale.current = Math.round(Math.min(5, Math.max(1, 1 / screenScale)) * 10) / 10;
+  /** The radius (graph units) that is about 12 px on screen, for a tap target; at most 40. */
+  const tapR = Math.min(40, 12 / Math.max(0.05, screenScale));
   // Labels keep clear of the rings around an object too.
   const outer = new Map(list.map((n) => [n.id, radii.get(n.id)! + (n.entity && ringOf.has(stackOfNode(n)?.key ?? "") ? 9.5 : membersOf.has(n.id) ? 6 : 0)]));
   // Every object is named where there is room. First: the object in focus, its neighbours
