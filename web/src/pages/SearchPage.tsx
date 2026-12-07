@@ -146,6 +146,8 @@ function FacetBox({ facet, counts, selected, names, onToggle }: {
     if (!open && entries.length >= FACET_PREVIEW) break;
     if (fits(e[0])) entries.push(e);
   }
+  // Folded, a selected value past the first few is still shown, so it can be unticked here.
+  if (!open) for (const v of selected) if (counts.has(v) && !entries.some(([x]) => x === v)) entries.push([v, counts.get(v)!]);
   for (const s of gone) if ((open || entries.length < FACET_PREVIEW) && fits(s)) entries.push([s, 0]);
   const title = facetTitle(names, facet);
   return (
@@ -220,7 +222,12 @@ export function SearchPage() {
   const narrow = useNarrow("(max-width: 800px)");
   const FACET_NAMES = search.facetNames;
   const [params, setParams] = useHistoryParams();
-  const [limit, setLimit] = useState(PAGE);
+  // How many rows are shown belongs to one search: a new query, filter or sort (from this page,
+  // the header or a link) starts again at PAGE; switching List and Table keeps it.
+  const listKey = [...params.entries()].filter(([k]) => k !== "view").map(([k, v]) => `${k}=${v}`).join("&");
+  const [shown, setShown] = useState({ key: listKey, n: PAGE });
+  const limit = shown.key === listKey ? shown.n : PAGE;
+  const setLimit = (n: number) => setShown({ key: listKey, n });
   const [moreOpen, setMoreOpen] = useState(false);
   const mobileFilters = useRef<HTMLDetailsElement>(null);
   const q = params.get("q") ?? "";
@@ -264,7 +271,6 @@ export function SearchPage() {
   const update = (fn: (next: URLSearchParams) => void) => {
     const next = new URLSearchParams(params);
     fn(next);
-    setLimit(PAGE);
     setParams(next);
   };
   const toggle = (facet: Facet, value: string) =>
@@ -350,7 +356,7 @@ export function SearchPage() {
           </div>
         )}
         <div className="results-bar">
-          <span className="muted">
+          <span className="muted" aria-live="polite">
             {plural(results.length, "result")}
             {view === "list" && results.length > limit && <> · showing {limit.toLocaleString()}</>}
             {partial && <span className="muted small" role="status"> · full-text search is still being prepared: these match names, apps and descriptions; the list updates when it is ready</span>}

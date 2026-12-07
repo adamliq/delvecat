@@ -65,7 +65,8 @@ const ids = {
     ["search fields used", () => nav(`/entity/${enc(ids.search)}?tab=fieldsUsed`, "h2")],
     ["field page", () => nav(`/entity/${enc(ids.field)}`, "h1")],
     ["domains", () => nav("/domains", "h1")],
-    ["schemas", () => nav("/schemas", ".network-svg, .muted")],
+    // Inside main: the header has a .muted status line that is empty, so never visible.
+    ["schemas", () => nav("/schemas", "main .network-svg, main table, main p.muted")],
     ["glossary", () => nav("/glossary", "h1")],
     ["coverage", () => nav("/coverage", "h1")],
     ["findings", () => nav("/findings", ".tiles")],
