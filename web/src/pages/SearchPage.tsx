@@ -119,6 +119,18 @@ const FACET_FIND = 20;
 /** More than this many folded filters get a box to find one by name. */
 const MORE_FIND = 8;
 
+/** With no results: how many each filter (or the search words) would give if dropped, those
+ * that give some, most first. At most `max` are tried, so a large catalog stays quick. */
+export function relaxations(
+  count: (q: string, filters: Filters) => number, q: string, filters: Filters, max = 6,
+): { drop: "q" | Facet; n: number }[] {
+  const tries: ("q" | Facet)[] = [...(q ? ["q" as const] : []), ...(Object.keys(filters) as Facet[]).filter((f) => filters[f]?.length)];
+  return tries.slice(0, max)
+    .map((drop) => ({ drop, n: drop === "q" ? count("", filters) : count(q, Object.fromEntries(Object.entries(filters).filter(([f]) => f !== drop))) }))
+    .filter((r) => r.n > 0)
+    .sort((a, b) => b.n - a.n);
+}
+
 /** Whether a filter can narrow the results: not when every result has its one value. */
 export function facetUseful(counts: Map<string, number> | undefined, selected: string[], resultCount: number): boolean {
   if (selected.length) return true;
@@ -278,6 +290,12 @@ export function SearchPage() {
   );
   const view = params.get("view") === "table" ? "table" : "list";
   const activeCount = Object.values(filters).reduce((n, v) => n + (v?.length ?? 0), 0);
+  // Nothing found: which one filter, or the search words, to drop for some results.
+  const relax = useMemo(
+    () => (counting || results.length || !activeCount ? [] : relaxations((q2, f2) => search.query(q2, f2, sort, hide).results.length, q, filters)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [results, counting],
+  );
 
   const update = (fn: (next: URLSearchParams) => void) => {
     const next = new URLSearchParams(params);
@@ -413,11 +431,32 @@ export function SearchPage() {
         ) : view === "table" ? (
           <ResultTable results={results} instances={names.instances} matches={matches} />
         ) : results.length === 0 ? (
-          <p className="muted" role="status">
-            No objects match{q ? <> “{q}”</> : null}{activeCount ? " with these filters" : ""}.
-            {activeCount > 0 && <>{" "}<button type="button" className="link-btn" onClick={clearAll}>Clear all filters</button></>}
-            {hiddenSettings > 0 && <>{" "}<button type="button" className="link-btn" onClick={() => update((n) => n.set("settings", "1"))}>Show built-in settings</button></>}
-          </p>
+          <div className="empty-results" role="status">
+            <p className="muted">
+              No objects match{q ? <> “{q}”</> : null}{activeCount ? " with these filters" : ""}.
+              {activeCount > 0 && <>{" "}<button type="button" className="link-btn" onClick={clearAll}>Clear all filters</button></>}
+              {hiddenSettings > 0 && <>{" "}<button type="button" className="link-btn" onClick={() => update((n) => n.set("settings", "1"))}>Show built-in settings</button></>}
+            </p>
+            {relax.length > 0 && (
+              <>
+                <p className="muted small">Remove one to see results:</p>
+                <ul className="relax-list">
+                  {relax.map(({ drop, n }) => {
+                    const what = drop === "q" ? `the search “${q}”` : `${facetTitle(names, drop)}: ${(filters[drop] ?? []).map((v) => valueLabel(names, drop, v)).join(", ")}`;
+                    return (
+                      <li key={drop}>
+                        <button type="button" className="btn btn-small" onClick={() => update((next) => next.delete(drop))}>
+                          Without {what}
+                        </button>{" "}
+                        <span className="muted small">{plural(n, "result")}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+            {!activeCount && q && <p className="muted small">Check the spelling, try fewer or shorter words, or <Link to="/search">browse everything</Link>.</p>}
+          </div>
         ) : (
           <ul className="entity-list">
             {results.slice(0, limit).map((e) => <EntityRow key={e.id} entity={e} match={matches.get(e.id)} />)}

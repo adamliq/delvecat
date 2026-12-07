@@ -1792,3 +1792,6 @@ td.findings-detail { min-width: 18rem; }
 .more-filters[open] > summary::before { transform: rotate(90deg); }
 .more-filters > .facets > .facet:first-child { padding-top: 0; }
 .more-filters > .facet-find { margin: 0 0 10px; }
+.empty-results { display: grid; gap: 8px; padding: 16px 18px; border: 1px dashed var(--border); border-radius: 8px; background: var(--surface); }
+.empty-results p { margin: 0; }
+.relax-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; justify-items: start; }
