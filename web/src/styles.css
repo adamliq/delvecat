@@ -131,11 +131,11 @@ h2 { font-size: 1.1rem; margin: 0 0 0.6rem; }
 .stat-action { cursor: pointer; padding-right: 26px; }
 .stat-action:hover, .stat-action:focus-visible { border-color: var(--accent); }
 .stat-action::after { content: "›"; position: absolute; right: 11px; top: 9px; color: var(--muted); font-size: 1.1rem; line-height: 1; }
-.tile-num { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; font-size: 1.6rem; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.tile-num { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font-size: 1.6rem; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .tile-label { color: var(--text); font-size: 0.92rem; overflow-wrap: break-word; word-break: normal; }
 .stat-note { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 2px; color: var(--muted); font-size: 0.8rem; }
 .stat-pending .tile-num { color: var(--muted); }
-.stat-sev { align-self: center; display: inline-flex; align-items: center; justify-content: center; min-width: 1.15rem; height: 1.15rem; padding: 0 4px; margin-left: 4px;
+.stat-sev { align-self: center; display: inline-flex; align-items: center; justify-content: center; min-width: 1.15rem; height: 1.15rem; padding: 0 4px; margin-left: 0;
   border-radius: 999px; font-size: 0.72rem; font-weight: 700; color: var(--on-sev); line-height: 1; }
 .stat-sev.worded { padding: 0 7px; gap: 3px; font-size: 0.75rem; }
 .stat-sev-critical { background: var(--sev-critical); }
