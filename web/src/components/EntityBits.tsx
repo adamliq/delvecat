@@ -6,6 +6,7 @@ import { propLabel } from "../lib/propertyFormat";
 import { highlightParts, matchSnippet, type Match } from "../lib/search";
 import { PRODUCT_LABELS, typeLabel } from "../lib/labels";
 import { summaryChips } from "../lib/structured";
+import { StatusLabel } from "./StatusLabel";
 import { domainPath, entityPath, glossaryPath, productPath, searchPath } from "../lib/routes";
 
 export function TypeBadge({ entity }: { entity: Pick<Entity, "type"> }) {
@@ -50,6 +51,9 @@ export function EntityRow({ entity, match }: { entity: Entity; match?: Match }) 
   const instances = catalog.bundle.instances;
   const instance = instances.length > 1 ? instances.find((i) => i.id === entity.instance)?.name ?? entity.instance : undefined;
   const snippet = matchSnippet(entity, match);
+  // Its own health problems, as on its page: the worst status, the first problem in words.
+  const problems = (entity.health?.checks ?? []).filter((c) => c.status !== "ok");
+  const status = entity.health && entity.health.status !== "ok" ? entity.health.status : undefined;
   return (
     <li className="entity-row">
       <div className="entity-row-head">
@@ -58,6 +62,7 @@ export function EntityRow({ entity, match }: { entity: Entity; match?: Match }) 
           <Highlight text={entity.displayName ?? entity.name} terms={match?.terms} />
         </Link>
         {entity.disabled && <span className="muted-tag">disabled</span>}
+        {status && <span title={problems.map((c) => c.message).join("\n")}><StatusLabel status={status} /></span>}
         {risk && (
           <span className={`status-label status-${risk.severity}`} title={`Depends on: ${risk.causes.map((c) => c.root.name).join(", ")}`}>
             At risk
@@ -72,6 +77,12 @@ export function EntityRow({ entity, match }: { entity: Entity; match?: Match }) 
         {entity.sharing === "user" && <> · private to {entity.owner}</>}
       </div>
       {description && <p className="entity-row-desc"><Highlight text={description} terms={match?.terms} /></p>}
+      {status && problems[0] && (
+        <p className={`entity-row-problem small problem-${status}`}>
+          {problems[0].message}
+          {problems.length > 1 && <span className="muted"> · {problems.length - 1} more</span>}
+        </p>
+      )}
       {snippet?.text && (
         <p className="match-snippet small">
           <span className="muted">Matched {snippet.key ? <>{propLabel(snippet.key)}</> : snippet.where}: </span>

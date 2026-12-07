@@ -98,8 +98,16 @@ function valueLabel(names: Names, facet: Facet, value: string): string {
   if (facet === "risk") return value === "critical" ? "Critical" : "Warning";
   if (facet === "type") return pluralTypeLabel(value as EntityType);
   if (facet === "product") return PRODUCT_LABELS[value as Product] ?? value;
+  if (facet === "health") return HEALTH_WORDS[value] ?? value;
+  if (value === "yes" || value === "no") return value === "yes" ? "Yes" : "No";
   return value;
 }
+
+const HEALTH_WORDS: Record<string, string> = { critical: "Critical", warning: "Warning", ok: "OK" };
+const STATUS_RANK: Record<string, number> = { critical: 0, warning: 1, ok: 2 };
+/** Health and risk values in order of severity, not of count; marked with their icon. */
+const SEVERITY_FACETS = new Set<string>(["health", "risk"]);
+const STATUS_MARK: Record<string, [string, string]> = { critical: ["✕", "status-critical"], warning: ["!", "status-warning"], ok: ["✓", "status-good"] };
 
 /** Type values grouped by area, in the order of TYPE_GROUPS; "Other" last. */
 function groupTypes(entries: [string, number][]): [string, [string, number][]][] {
@@ -162,8 +170,10 @@ function FacetBox({ facet, counts, selected, names, onToggle, onClear }: {
     if (fits(e[0])) entries.push(e);
   }
   // Folded, a selected value past the first few is still shown, so it can be unticked here.
+  if (SEVERITY_FACETS.has(facet)) entries.sort((a, b) => (STATUS_RANK[a[0]] ?? 3) - (STATUS_RANK[b[0]] ?? 3));
   if (!open) for (const v of selected) if (counts.has(v) && !entries.some(([x]) => x === v)) entries.push([v, counts.get(v)!]);
-  for (const s of gone) if ((open || entries.length < FACET_PREVIEW) && fits(s)) entries.push([s, 0]);
+  // A ticked value with no results left is listed too, folded or not, so it can be unticked.
+  for (const s of gone) if (fits(s)) entries.push([s, 0]);
   const title = facetTitle(names, facet);
   return (
     <fieldset className="facet">
@@ -185,7 +195,10 @@ function FacetBox({ facet, counts, selected, names, onToggle, onClear }: {
           {items.map(([value, n]) => (
             <label key={value} className={`facet-option${selected.includes(value) ? " is-selected" : ""}${n ? "" : " is-empty"}`}>
               <input type="checkbox" checked={selected.includes(value)} onChange={() => onToggle(value)} />
-              <span className="facet-label">{valueLabel(names, facet, value)}</span>
+              <span className="facet-label">
+                {SEVERITY_FACETS.has(facet) && STATUS_MARK[value] && <span className={`facet-mark ${STATUS_MARK[value][1]}`} aria-hidden="true">{STATUS_MARK[value][0]}</span>}
+                {valueLabel(names, facet, value)}
+              </span>
               <span className="facet-count">{n.toLocaleString()}</span>
             </label>
           ))}
