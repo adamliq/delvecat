@@ -115,9 +115,9 @@ From the demo catalog (`make dev`): four instances, merged.
 <tr>
 <td width="50%" valign="top">
 
-**Welcome**<br>Max, the lilac Burmese, shows newcomers what Delvecat does and how to get a catalog.
+**Getting started**<br>Max, the lilac Burmese, shows newcomers what Delvecat does, how to get a catalog and, once there is one, where to look and what to try first.
 
-<a href="docs/screenshots/readme/welcome.png"><img src="docs/screenshots/readme/welcome.png" alt="Welcome page with Max climbing down into a cave of green crystals" width="100%"></a>
+<a href="docs/screenshots/readme/welcome.png"><img src="docs/screenshots/readme/welcome.png" alt="Getting started page with Max climbing down into a cave of green crystals, the catalog in numbers, and where to look" width="100%"></a>
 
 </td>
 <td width="50%" valign="top">

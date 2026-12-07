@@ -1830,3 +1830,27 @@ td.findings-detail { min-width: 18rem; }
 button.health-pill { background: none; border: 0; padding: 0; margin-left: 6px; cursor: pointer; font: inherit; vertical-align: middle; }
 button.health-pill:hover .status-label { text-decoration: underline; }
 .health-pill .pill-more { font-weight: 500; }
+
+/* Welcome page: getting started below the picture and introduction. */
+.welcome-numbers { margin: 12px 0 0; }
+.welcome-more { grid-column: 1 / -1; display: grid; gap: 8px; }
+.welcome-more h2 { margin: 16px 0 10px; }
+.welcome-more > section:first-child > h2 { margin-top: 0; }
+.welcome-areas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+.welcome-area { padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.welcome-area h3 { margin: 0 0 4px; font-size: 1rem; }
+.welcome-area > p { margin: 0 0 10px; font-size: 0.88rem; }
+.welcome-area ul + p { margin: 10px 0 0; }
+.welcome-area ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.welcome-area li { display: grid; gap: 1px; }
+.welcome-area li a { font-weight: 600; }
+.welcome-steps { margin: 0; padding-left: 1.4em; display: grid; gap: 8px; max-width: 75ch; }
+.welcome-keys { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 6px; }
+.welcome-keys > div { display: flex; align-items: baseline; gap: 8px; }
+.welcome-keys dt { white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+.welcome-keys dt { margin: 0; }
+.welcome-keys dd { margin: 0; }
+kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px solid var(--control-border); border-bottom-width: 2px; border-radius: 4px; background: var(--surface); font: 600 0.8rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; }
+.welcome-invite { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 12px 0 0; padding: 8px 12px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--accent-soft); }
+.welcome-invite .link-btn { font-size: 1.2rem; min-width: 24px; justify-content: center; color: var(--muted); }

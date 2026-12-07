@@ -27,4 +27,22 @@ describe("WelcomePage", () => {
     expect(html).toContain("Catalog overview");
     expect(html).not.toContain("No catalog loaded");
   });
+
+  it("with a catalog: its numbers, where to look, first steps and shortcuts", () => {
+    const entities = [
+      { id: "a", type: "index", name: "a", health: { status: "warning", checks: [] } },
+      { id: "b", type: "savedSearch", name: "b" },
+      { id: "c", type: "host", name: "c" },
+    ];
+    const html = render({ status: "ready", catalog: { entities, bundle: { instances: [{ id: "x" }, { id: "y" }] } }, search: {}, origin: "test" });
+    expect(html).toContain("<strong>2</strong> configured objects");
+    expect(html).toContain("<strong>1</strong> hosts and sources seen in the data");
+    expect(html).toContain("<strong>2</strong> stacks");
+    expect(html).toMatch(/<strong>1<\/strong> have health problems/);
+    expect(html).toContain("Where to look");
+    expect(html).toContain("Quality and risk");
+    expect(html).toContain('href="/findings"');
+    expect(html).toContain("First steps");
+    expect(html).toContain("<kbd>/</kbd>");
+  });
 });

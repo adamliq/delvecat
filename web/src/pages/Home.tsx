@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { deploymentNeighbours, tierLabel } from "../lib/tiers";
 import type { CatalogBundle, EntityType } from "../generated/catalog";
@@ -17,6 +17,7 @@ import { entityPath, searchPath } from "../lib/routes";
 import { recentIds } from "../lib/recent";
 import { wholeCatalog } from "../lib/stacks";
 import { governanceCounts } from "../lib/governance";
+import { markWelcomeSeen, welcomeSeen } from "./WelcomePage";
 
 const KIND_LABELS: Record<string, string> = {
   splunkEnterprise: "Splunk Enterprise",
@@ -177,6 +178,7 @@ export function Home() {
           {" "}and {bundle.edges.length.toLocaleString()} relationships
           across {bundle.instances.length} instance{bundle.instances.length === 1 ? "" : "s"}.
         </p>
+        <WelcomeInvite />
       </section>
 
       <section>
@@ -346,6 +348,18 @@ function DeploymentTiers({ bundle, id }: { bundle: CatalogBundle; id: string }) 
       {downstream.length > 0 && (
         <>Downstream deployment server{downstream.length > 1 ? "s" : ""}: {downstream.map((d, n) => <span key={d.id}>{n ? ", " : ""}{link(d)}</span>)}</>
       )}
+    </p>
+  );
+}
+
+/** Until someone has seen the welcome page or closed this: an invitation to it. */
+function WelcomeInvite() {
+  const [shown, setShown] = useState(() => !welcomeSeen());
+  if (!shown) return null;
+  return (
+    <p className="welcome-invite">
+      <span>New to Delvecat? <Link to="/welcome">Getting started</Link> shows where to look and what to try first.</span>
+      <button type="button" className="link-btn" aria-label="Close the getting started invitation" onClick={() => { markWelcomeSeen(); setShown(false); }}>×</button>
     </p>
   );
 }
