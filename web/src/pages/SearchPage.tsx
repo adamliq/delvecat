@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Entity, EntityType, Product } from "../generated/catalog";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
-import { EntityRow } from "../components/EntityBits";
+import { EntityRow, Highlight } from "../components/EntityBits";
+import { propLabel } from "../lib/propertyFormat";
 import { effectiveDescription, owners } from "../lib/annotate";
 import { entityPath } from "../lib/routes";
 import { StatusLabel } from "../components/StatusLabel";
 import { useCatalog } from "../lib/CatalogContext";
 import { plural, PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, splTitleClass, typeGroup, typeLabel } from "../lib/labels";
-import { isBuiltinSetting, SETTING_TYPES, type Facet, type Filters, type SearchResult, type Sort, useSearchReady } from "../lib/search";
+import { isBuiltinSetting, matchSnippet, SETTING_TYPES, type Facet, type Filters, type Match, type SearchResult, type Sort, useSearchReady } from "../lib/search";
 import { exportFileName, resultRows } from "../lib/exportResults";
 import { downloadText, toCsv } from "../lib/health";
 import { riskMap } from "../lib/risk";
@@ -18,6 +19,9 @@ import type { Catalog } from "../lib/catalog";
 import { useNarrow } from "../components/NavParts";
 
 const PAGE = 50;
+/** "Show all" while the list stays quick to draw; beyond, steps of BIG_STEP. */
+const SHOW_ALL_MAX = 2000;
+const BIG_STEP = 1000;
 const FACET_PREVIEW = 8;
 
 const FACET_TITLES: Record<string, string> = {
@@ -108,6 +112,19 @@ function groupTypes(entries: [string, number][]): [string, [string, number][]][]
   return order.filter((g) => groups.has(g)).map((g) => [g, groups.get(g)!]);
 }
 
+/** The filters open at the top of the sidebar; every other one is under "More filters". */
+const CORE_FACETS = new Set<string>(["type", "product", "instance", "app", "domain", "owner", "health", "documented"]);
+/** A filter with more values than this offers a box to find one. */
+const FACET_FIND = 20;
+
+/** Whether a filter can narrow the results: not when every result has its one value. */
+export function facetUseful(counts: Map<string, number> | undefined, selected: string[], resultCount: number): boolean {
+  if (selected.length) return true;
+  if (!counts?.size) return false;
+  if (counts.size === 1 && [...counts.values()][0] >= resultCount) return false;
+  return true;
+}
+
 function FacetBox({ facet, counts, selected, names, onToggle }: {
   facet: Facet;
   counts: Map<string, number>;
@@ -116,20 +133,28 @@ function FacetBox({ facet, counts, selected, names, onToggle }: {
   onToggle: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [find, setFind] = useState("");
   // Keep selected values visible even when their count drops to zero.
   const gone = selected.filter((s) => !counts.has(s));
   const total = counts.size + gone.length;
   if (!total) return null;
+  const needle = open ? find.trim().toLowerCase() : "";
+  const fits = (value: string) => !needle || valueLabel(names, facet, value).toLowerCase().includes(needle) || value.toLowerCase().includes(needle);
   // Closed, only the first few are shown: take those without copying every value.
   const entries: [string, number][] = [];
   for (const e of counts) {
     if (!open && entries.length >= FACET_PREVIEW) break;
-    entries.push(e);
+    if (fits(e[0])) entries.push(e);
   }
-  for (const s of gone) if (open || entries.length < FACET_PREVIEW) entries.push([s, 0]);
+  for (const s of gone) if ((open || entries.length < FACET_PREVIEW) && fits(s)) entries.push([s, 0]);
+  const title = facetTitle(names, facet);
   return (
     <fieldset className="facet">
-      <legend>{facetTitle(names, facet)}</legend>
+      <legend>{title}</legend>
+      {open && total > FACET_FIND && (
+        <input type="search" className="facet-find" placeholder={`Find in ${total.toLocaleString()}`} aria-label={`Find a value of ${title}`}
+          value={find} onChange={(e) => setFind(e.target.value)} />
+      )}
       {(facet === "type" && open ? groupTypes(entries) : [["", entries] as [string, [string, number][]]]).map(([group, items]) => (
         <div key={group || "all"} className={group ? "facet-group" : undefined}>
           {group && <div className="facet-group-title">{group}</div>}
@@ -142,8 +167,9 @@ function FacetBox({ facet, counts, selected, names, onToggle }: {
           ))}
         </div>
       ))}
+      {needle && !entries.length && <p className="muted small">No value contains “{find.trim()}”.</p>}
       {total > FACET_PREVIEW && (
-        <button type="button" className="link-btn" onClick={() => setOpen(!open)}>
+        <button type="button" className="link-btn" onClick={() => { setOpen(!open); setFind(""); }}>
           {open ? "Show fewer" : `Show all ${total.toLocaleString()}`}
         </button>
       )}
@@ -151,9 +177,14 @@ function FacetBox({ facet, counts, selected, names, onToggle }: {
   );
 }
 
-/** Results as a compact sortable table, to scan many at once. */
-function ResultTable({ results, instances }: { results: Entity[]; instances: Record<string, string> }) {
+/** Results as a compact sortable table, to scan many at once: the search words marked, as
+ * in the list, and where each matched when that was not its name or description. */
+function ResultTable({ results, instances, matches }: { results: Entity[]; instances: Record<string, string>; matches: Map<string, Match> }) {
   const many = Object.keys(instances).length > 1;
+  const terms = (e: Entity) => matches.get(e.id)?.terms;
+  const snippets = matches.size > 0;
+  // A column empty in every row says nothing.
+  const described = useMemo(() => results.some((e) => effectiveDescription(e)), [results]);
   return (
     <DataTable
       rows={results}
@@ -162,13 +193,21 @@ function ResultTable({ results, instances }: { results: Entity[]; instances: Rec
       className="mini-table result-table"
       columns={[
         { label: "Type", value: (e) => typeLabel(e.type) },
-        { label: "Name", value: (e) => e.displayName ?? e.name, render: (e) => <Link to={entityPath(e.id)} state={{ from: window.location.hash.replace(/^#/, "") || "/" }} className={splTitleClass(e)}>{e.displayName ?? e.name}</Link> },
+        { label: "Name", value: (e) => e.displayName ?? e.name, render: (e) => <Link to={entityPath(e.id)} state={{ from: window.location.hash.replace(/^#/, "") || "/" }} className={splTitleClass(e)}><Highlight text={e.displayName ?? e.name} terms={terms(e)} /></Link> },
         ...(many ? [{ label: "Instance", value: (e: Entity) => instances[e.instance] ?? e.instance }] : []),
         { label: "App", value: (e) => e.app ?? "" },
         { label: "Owner", value: (e) => owners(e).join(", ") || e.owner || "" },
         { label: "Health", value: (e) => e.health?.status ?? "", render: (e) => (e.health ? <StatusLabel status={e.health.status} /> : <span className="muted">—</span>) },
         { label: "Updated", value: (e) => e.updatedAt ?? "", render: (e) => (e.updatedAt ? new Date(e.updatedAt).toLocaleDateString() : "—") },
-        { label: "Description", value: (e) => effectiveDescription(e) ?? "", render: (e) => <span className="clamp-2">{effectiveDescription(e) ?? ""}</span> },
+        ...(described ? [{ label: "Description", value: (e: Entity) => effectiveDescription(e) ?? "", render: (e: Entity) => <span className="clamp-2"><Highlight text={effectiveDescription(e) ?? ""} terms={terms(e)} /></span> }] : []),
+        ...(snippets ? [{
+          label: "Matched",
+          value: (e: Entity) => matchSnippet(e, matches.get(e.id))?.text ?? "",
+          render: (e: Entity) => {
+            const sn = matchSnippet(e, matches.get(e.id));
+            return sn?.text ? <span className="small"><span className="muted">{sn.key ? propLabel(sn.key) : sn.where}: </span><Highlight text={sn.text} terms={terms(e)} /></span> : null;
+          },
+        }] : []),
       ]}
     />
   );
@@ -182,6 +221,7 @@ export function SearchPage() {
   const FACET_NAMES = search.facetNames;
   const [params, setParams] = useHistoryParams();
   const [limit, setLimit] = useState(PAGE);
+  const [moreOpen, setMoreOpen] = useState(false);
   const mobileFilters = useRef<HTMLDetailsElement>(null);
   const q = params.get("q") ?? "";
   const sort = (params.get("sort") as Sort) || "relevance";
@@ -237,13 +277,25 @@ export function SearchPage() {
   const exportCsv = () => downloadText(exportFileName(q), toCsv(resultRows(results, {
     instanceNames: names.instances, defs: propertyDefs(catalog.bundle), risk: riskMap(catalog), baseUrl: window.location.href.split("#")[0],
   })));
-  const clearAll = () => update((next) => FACET_NAMES.forEach((f) => next.delete(f)));
+  const clearAll = () => update((next) => { FACET_NAMES.forEach((f) => next.delete(f)); next.delete("q"); });
 
+  // Filters that could narrow these results: the core ones open, the rest folded.
+  const useful = FACET_NAMES.filter((f) => facetUseful(facets[f], filters[f] ?? [], results.length));
+  const core = useful.filter((f) => CORE_FACETS.has(f));
+  const more = useful.filter((f) => !CORE_FACETS.has(f));
+  const moreActive = more.reduce((n, f) => n + (filters[f]?.length ?? 0), 0);
+  const box = (f: Facet) => <FacetBox key={f} facet={f} counts={facets[f]} selected={filters[f] ?? []} names={names} onToggle={(v) => toggle(f, v)} />;
   const facetPanel = (
     <div className="facets">
-      {FACET_NAMES.map((f) => (
-        <FacetBox key={f} facet={f} counts={facets[f]} selected={filters[f] ?? []} names={names} onToggle={(v) => toggle(f, v)} />
-      ))}
+      {core.map(box)}
+      {more.length > 0 && (
+        // A filter in use keeps "More filters" open.
+        <details className="more-filters" open={moreOpen || moreActive > 0}
+          onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
+          <summary>More filters ({more.length}){moreActive ? ` · ${moreActive} in use` : ""}</summary>
+          <div className="facets">{more.map(box)}</div>
+        </details>
+      )}
     </div>
   );
 
@@ -278,8 +330,14 @@ export function SearchPage() {
               : <>{hiddenSettings.toLocaleString()} matching built-in time range{hiddenSettings === 1 ? "" : "s"}, chart types and settings are not shown. <button type="button" className="link-btn" onClick={() => update((n) => n.set("settings", "1"))}>Show them</button></>}
           </p>
         )}
-        {activeCount > 0 && (
+        {(activeCount > 0 || q) && (
           <div className="active-filters">
+            {q && (
+              <button type="button" className="chip chip-remove" onClick={() => update((next) => next.delete("q"))}
+                aria-label={`Remove the search ${q}`}>
+                Search: {q} ×
+              </button>
+            )}
             {FACET_NAMES.flatMap((f) =>
               (filters[f] ?? []).map((v) => (
                 <button key={`${f}:${v}`} type="button" className="chip chip-remove" onClick={() => toggle(f, v)}
@@ -288,12 +346,13 @@ export function SearchPage() {
                 </button>
               )),
             )}
-            <button type="button" className="link-btn" onClick={clearAll}>Clear all</button>
+            {activeCount > 0 && <button type="button" className="link-btn" onClick={clearAll}>Clear all</button>}
           </div>
         )}
         <div className="results-bar">
           <span className="muted">
             {plural(results.length, "result")}
+            {view === "list" && results.length > limit && <> · showing {limit.toLocaleString()}</>}
             {partial && <span className="muted small" role="status"> · full-text search is still being prepared: these match names, apps and descriptions; the list updates when it is ready</span>}
           </span>
           <div className="results-actions">
@@ -317,6 +376,8 @@ export function SearchPage() {
                 {(q || sort === "name") && <option value="name">Name</option>}
                 <option value="type">Type</option>
                 <option value="updated">Recently updated in Splunk</option>
+                <option value="problems">Problems first</option>
+                <option value="used">Most used</option>
               </select>
             </label>
           </div>
@@ -324,7 +385,7 @@ export function SearchPage() {
         {counting ? (
           <p className="muted" role="status">Counting {catalog.entities.length.toLocaleString()} objects for the filters…</p>
         ) : view === "table" ? (
-          <ResultTable results={results} instances={names.instances} />
+          <ResultTable results={results} instances={names.instances} matches={matches} />
         ) : results.length === 0 ? (
           <p className="muted" role="status">
             No objects match{q ? <> “{q}”</> : null}{activeCount ? " with these filters" : ""}.
@@ -337,9 +398,16 @@ export function SearchPage() {
           </ul>
         )}
         {view === "list" && results.length > limit && (
-          <button type="button" className="btn" onClick={() => setLimit(limit + PAGE)}>
-            Show {Math.min(PAGE, results.length - limit)} more
-          </button>
+          <div className="results-more">
+            <span className="muted small">Showing {limit.toLocaleString()} of {results.length.toLocaleString()}</span>
+            <button type="button" className="btn" onClick={() => setLimit(limit + PAGE)}>
+              Show {Math.min(PAGE, results.length - limit)} more
+            </button>
+            {/* Every row at once only while that stays quick to draw; larger steps beyond. */}
+            {results.length - limit > PAGE && (results.length <= SHOW_ALL_MAX
+              ? <button type="button" className="btn" onClick={() => setLimit(results.length)}>Show all {results.length.toLocaleString()}</button>
+              : <button type="button" className="btn" onClick={() => setLimit(limit + BIG_STEP)}>Show {Math.min(BIG_STEP, results.length - limit).toLocaleString()} more</button>)}
+          </div>
         )}
       </div>
     </div>

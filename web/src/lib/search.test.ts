@@ -235,3 +235,24 @@ describe("browsing everything counted ahead of time (R-20)", () => {
     }
   });
 });
+
+describe("browse sorts", () => {
+  const a = { ...ent("index", "_internal"), health: { status: "ok" } } as Entity;
+  const b = { ...ent("savedSearch", "beta"), health: { status: "warning" }, usage: { runs: 3, users: 1 } } as Entity;
+  const c = { ...ent("savedSearch", "alpha"), health: { status: "critical" }, usage: { runs: 10 } } as Entity;
+  const d = { ...ent("index", "main"), usage: { adhocSearches: 4 } } as Entity;
+  const f = ent("source", "/opt/splunk/var/log/splunk/splunkd.log");
+  const s = new EntitySearch([a, b, c, d, f]);
+  const names = (sort: Parameters<EntitySearch["query"]>[2]) => s.query("", {}, sort).results.map((e) => e.name);
+  it("lists Splunk's internal objects and file paths after the others by name", () => {
+    expect(names("name")).toEqual(["alpha", "beta", "main", "_internal", "/opt/splunk/var/log/splunk/splunkd.log"]);
+    expect(names("relevance")).toEqual(names("name"));
+  });
+  it("puts problems first: critical, then warnings", () => {
+    // main (no health) and _internal (ok) after them, by name with the internal one last.
+    expect(names("problems")).toEqual(["alpha", "beta", "main", "_internal", "/opt/splunk/var/log/splunk/splunkd.log"]);
+  });
+  it("puts the most used first: runs, then ad-hoc searches naming it", () => {
+    expect(names("used")).toEqual(["alpha", "beta", "main", "_internal", "/opt/splunk/var/log/splunk/splunkd.log"]);
+  });
+});

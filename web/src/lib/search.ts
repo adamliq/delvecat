@@ -140,7 +140,7 @@ export type Facet = string;
 export const FACET_NAMES = Object.keys(FACETS) as Facet[];
 export type Filters = Partial<Record<Facet, string[]>>;
 export type FacetFn = (e: Entity) => string[];
-export type Sort = "relevance" | "name" | "type" | "updated";
+export type Sort = "relevance" | "name" | "type" | "updated" | "problems" | "used";
 
 interface Doc {
   id: string;
@@ -266,7 +266,26 @@ type Matched = { list: Entity[]; matches: Map<string, Match>; partial?: boolean 
 
 /** The order of localeCompare, with one collator rather than one per comparison. */
 const compare = new Intl.Collator().compare;
-const byDisplayName = (a: Entity, b: Entity) => compare(a.displayName ?? a.name, b.displayName ?? b.name);
+/** By name, names that start with neither a letter nor a digit after the others: Splunk's
+ * internal objects (_internal, _audit) and file paths (/opt/splunk/...), so what a person
+ * browsing looks for first, their own objects, comes first. */
+const LEADS = /^[\p{L}\p{N}]/u;
+const internal = (e: Entity) => (LEADS.test(e.displayName ?? e.name) ? 0 : 1);
+const byDisplayName = (a: Entity, b: Entity) => internal(a) - internal(b) || compare(a.displayName ?? a.name, b.displayName ?? b.name);
+const HEALTH_RANK: Record<string, number> = { critical: 0, warning: 1 };
+/** Critical first, then warnings, then the rest; by name within each. */
+const byProblems = (a: Entity, b: Entity) =>
+  (HEALTH_RANK[a.health?.status ?? ""] ?? 2) - (HEALTH_RANK[b.health?.status ?? ""] ?? 2) || byDisplayName(a, b);
+/** How much an object is used: runs (scheduled, ad-hoc and views), then ad-hoc searches
+ * naming it, then its users. */
+const usedScore = (e: Entity): [number, number, number] => {
+  const u = e.usage as { runs?: number; adhocSearches?: number; users?: number } | undefined;
+  return [u?.runs ?? 0, u?.adhocSearches ?? 0, u?.users ?? 0];
+};
+const byUsed = (a: Entity, b: Entity) => {
+  const x = usedScore(a), y = usedScore(b);
+  return y[0] - x[0] || y[1] - x[1] || y[2] - x[2] || byDisplayName(a, b);
+};
 function sortedFacets(names: Facet[], counts: Map<Facet, Map<string, number>>): Record<Facet, Map<string, number>> {
   const facets = {} as Record<Facet, Map<string, number>>;
   for (const f of names) facets[f] = new Map([...counts.get(f)!.entries()].sort((a, b) => b[1] - a[1] || compare(a[0], b[0])));
@@ -559,6 +578,8 @@ export class EntitySearch {
     if (everything && !matched.partial) this.browse.set(hide, { results: results.slice(), facets, hidden, hiddenList });
     if (effective === "type") results.sort((a, b) => compare(a.type, b.type) || compare(a.name, b.name));
     if (effective === "updated") results.sort((a, b) => compare(b.updatedAt ?? "", a.updatedAt ?? ""));
+    if (effective === "problems") results.sort(byProblems);
+    if (effective === "used") results.sort(byUsed);
     return { results, facets, matches, hidden, ...(matched.partial ? { partial: true } : {}) };
   }
 

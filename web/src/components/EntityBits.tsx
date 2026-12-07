@@ -67,7 +67,7 @@ export function EntityRow({ entity, match }: { entity: Entity; match?: Match }) 
       <div className="entity-row-meta">
         {PRODUCT_LABELS[entity.product]}
         {instance && <> · {instance}</>}
-        {entity.app && <> · app <code>{entity.app}</code></>}
+        {entity.app && <> · app <span className="entity-app">{entity.app}</span></>}
         {owners(entity).length > 0 && <> · owned by {owners(entity).join(", ")}</>}
         {entity.sharing === "user" && <> · private to {entity.owner}</>}
       </div>

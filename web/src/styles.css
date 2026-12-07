@@ -1756,3 +1756,9 @@ td.findings-detail { min-width: 18rem; }
   .schema-filters form[role="search"] { width: 100%; }
   .schema-filters form[role="search"] input { min-width: 0; width: 100%; }
 }
+/* Browse: the less used filters folded under "More filters" */
+.more-filters > summary { cursor: pointer; font-weight: 600; font-size: 0.85rem; color: var(--accent); }
+.more-filters[open] > summary { margin-bottom: 12px; }
+.facet-find { width: 100%; margin: 2px 0 6px; font-size: 0.85rem; padding: 4px 8px; }
+.results-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.entity-app { font-weight: 500; }
