@@ -1135,7 +1135,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       {/* On phones the graph comes first (R-47): its filters and tools fold away, open on request. */}
       {drawer && narrow && <div className="bloom-float">{toolbar}</div>}
       <details className={`bloom-more${drawer ? " drawer" : ""}`} open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary className="btn btn-small">Filters and tools{filtersOn || hidden.size ? " (some on)" : ""}</summary>
+        <summary className="btn btn-small">Filters and tools{filtersOn || hidden.size || hiddenOnes ? " (some on)" : ""}</summary>
         {phone && <div className="topo-toolbar">
           <button type="button" className="btn btn-small" onClick={() => first && begin(first)}>Start again</button>
           {showHiddenBtn}
