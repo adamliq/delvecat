@@ -398,7 +398,7 @@ function Panel({ n, measure, total, zoom }: { n: SizeNode; measure: Measure; tot
       <h2 className="size-panel-title">{n.name}</h2>
       <p className="small">{n.estimated ? "About " : ""}{valueText(n.value, measure)}{n.kind !== "root" && total ? ` · ${pct(n.value / total)} of what is shown` : ""}</p>
       <div className="bloom-actions">
-        {n.children?.length ? <button type="button" className="small" onClick={() => zoom(n)}>Open its parts</button> : null}
+        {n.children?.length ? <button type="button" className="btn btn-small" onClick={() => zoom(n)}>Open its parts</button> : null}
         {n.entity && <Link className="small" to={entityPath(n.entity.id)}>Open its page</Link>}
         {n.entity && <Link className="small" to={`/dataflow?view=graph&start=${encodeURIComponent(n.entity.id)}`}>Show in graph</Link>}
       </div>

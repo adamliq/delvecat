@@ -248,7 +248,7 @@ a.chip:hover { text-decoration: none; border-color: var(--accent); }
 .code.raw { max-height: 70vh; overflow: auto; }
 .snippet-head { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 4px; }
 
-.glossary { margin: 0; display: flex; flex-direction: column; gap: 14px; }
+.glossary { margin: 16px 0 0; display: flex; flex-direction: column; gap: 14px; }
 .glossary-item dt { font-weight: 600; }
 .glossary-item dd { margin: 2px 0 0; }
 
@@ -1750,3 +1750,9 @@ td.findings-check { min-width: 8rem; }
 td.findings-detail { min-width: 18rem; }
 .rest-exposure-page td.rx-coverage { max-width: 7rem; }
 .rest-exposure-page td.rx-kv { max-width: 10rem; overflow-wrap: anywhere; }
+/* Schemas: the search box fits its placeholder */
+.schema-filters form[role="search"] input { min-width: 22rem; }
+@media (max-width: 700px) {
+  .schema-filters form[role="search"] { width: 100%; }
+  .schema-filters form[role="search"] input { min-width: 0; width: 100%; }
+}
