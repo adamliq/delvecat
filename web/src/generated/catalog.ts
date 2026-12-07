@@ -22,7 +22,7 @@ export type EdgeType =
   | "sameMachine"
   | "drillsInto";
 /**
- * Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariAssetType, ariMetric, ariExposure. azureDiagnosticSetting: an Azure diagnostic setting imported on the Build page of the Splunk app, added to the catalog as it loads (not by a build); azureDiagnosticCategory: a log or metric category such a setting has switched on. azureTenant: a Microsoft Entra ID (Azure) tenant that Microsoft add-on inputs and accounts name by its tenant id.
+ * Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariAssetType, ariMetric, ariExposure. azureDiagnosticSetting: an Azure diagnostic setting imported on the Build page of the Splunk app, added to the catalog as it loads (not by a build); azureDiagnosticCategory: a log or metric category such a setting has switched on. azureTenant: a Microsoft Entra ID (Azure) tenant that Microsoft add-on inputs and accounts name by its tenant id. azureEventHub, azureResourceGroup, azureResourceType: the event hub (namespace and name) an imported diagnostic setting sends to, and the resource group and resource type of its resource, added with the settings as the catalog loads.
  */
 export type EntityType =
   | "instance"
@@ -122,7 +122,10 @@ export type EntityType =
   | "capability"
   | "azureDiagnosticSetting"
   | "azureDiagnosticCategory"
-  | "azureTenant";
+  | "azureTenant"
+  | "azureEventHub"
+  | "azureResourceGroup"
+  | "azureResourceType";
 /**
  * The Splunk product an entity belongs to.
  */

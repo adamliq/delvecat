@@ -208,7 +208,9 @@ const SECTIONS: Section[] = [
             They are in the catalog too, as <em>Azure Diagnostic Setting</em> objects, each fed by an <em>Azure
             Diagnostic Category</em> object for every log and metric category it has switched on: Search finds them by
             resource, setting, category, namespace or event hub name (with <em>Azure event hub status</em> and <em>Azure
-            resource</em> filters); categories feed their setting, and the setting feeds the inputs that read its hub, so the input&apos;s Relationships, Lineage, the Object graph and the Data flow
+            resource</em> filters); categories feed their setting, and the setting feeds the inputs that read its hub and
+            its <em>Azure Event Hub</em> (which those inputs read), and is a member of its <em>Azure Resource Group</em> and
+            <em> Azure Resource Type</em> (each an object of its own, found by Search), so the input&apos;s Relationships, Lineage, the Object graph and the Data flow
             graph show it upstream of the input and its index; and one no enabled input reads is a finding (<em>Azure logs no
             Event Hub input reads</em>) on Findings and Health.
           </li>

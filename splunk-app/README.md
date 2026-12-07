@@ -304,7 +304,13 @@ one. The same from a search:
   is refused). Builds keep them; *Remove* deletes one. They also join the catalog as
   it loads, as *Azure Diagnostic Setting* objects linked to the inputs that read
   them (feeds, inferred), each fed by an *Azure Diagnostic Category* object for
-  every category it has switched on (category → setting → input → index): Search
+  every category it has switched on (category → setting → input → index). Each
+  setting also feeds an *Azure Event Hub* object (namespace/name, with its own
+  status: which inputs read it, linked to them as *reads*, inferred) and is a member
+  of an *Azure Resource Group* and an *Azure Resource Type* object (resource groups
+  by name only: the subscription is not kept, so groups of the same name in two
+  subscriptions are one object). A setting with every category off only *uses* its
+  hub, as it sends nothing. Search
   finds them by resource, setting, category or event hub
   name (filters *Azure event hub status* and *Azure resource*); the input's
   relationships and lineage, the Object graph and the Data flow graph show them;

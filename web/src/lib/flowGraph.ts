@@ -13,7 +13,7 @@ export type Stage = "collect" | "route" | "store" | "use";
 const STAGE: Record<string, Stage> = {
   host: "collect", forwarder: "collect", deploymentClient: "collect", streamForwarder: "collect",
   // Azure diagnostic settings imported on the Build page: what Event Hub inputs collect.
-  azureDiagnosticSetting: "collect", azureDiagnosticCategory: "collect",
+  azureDiagnosticSetting: "collect", azureDiagnosticCategory: "collect", azureEventHub: "collect",
   input: "collect", dbInput: "collect", streamDefinition: "collect", deploymentApp: "collect",
   transform: "route", outputGroup: "route",
   sourcetype: "store", index: "store",

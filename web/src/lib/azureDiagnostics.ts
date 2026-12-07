@@ -24,7 +24,12 @@ import { currentUser, formKey } from "./splunkBuild";
 export const AZURE_KIND = "azureDiagnosticSetting";
 /** A log or metric category a setting has switched on, as its own catalog object. */
 export const AZURE_CATEGORY = "azureDiagnosticCategory";
-const isAzure = (e: Entity) => e.type === AZURE_KIND || e.type === AZURE_CATEGORY;
+/** The event hub a setting sends to, and its resource's group and type, as objects of their own. */
+export const AZURE_HUB = "azureEventHub";
+export const AZURE_GROUP = "azureResourceGroup";
+export const AZURE_RTYPE = "azureResourceType";
+const AZURE_TYPES = new Set<string>([AZURE_KIND, AZURE_CATEGORY, AZURE_HUB, AZURE_GROUP, AZURE_RTYPE]);
+const isAzure = (e: Entity) => AZURE_TYPES.has(e.type);
 const COLLECTION = "delvecat_catalog";
 /** The most settings one import takes, and the largest text read. */
 export const MAX_SETTINGS = 1000;
@@ -316,14 +321,17 @@ export function checkSetting(s: AzureDiagnostic | ParseResult["settings"][number
   }
   const hubs = hubsOf(s);
   if (!hubs.length) return [{ namespace: "", hub: "", perCategory: false, status: "noEventHub", inputs: [] }];
-  return hubs.map((h) => {
-    const exact = inputs.filter((i) => same(i.namespace, namespaceName(h.namespace)) && same(i.hub, h.hub));
-    const on = exact.filter((i) => !i.disabled);
-    if (on.length) return { ...h, status: "read", inputs: [...on, ...exact.filter((i) => i.disabled)] };
-    if (exact.length) return { ...h, status: "disabled", inputs: exact };
-    const elsewhere = inputs.filter((i) => same(i.hub, h.hub));
-    return { ...h, status: elsewhere.length ? "otherNamespace" : "unread", inputs: elsewhere };
-  });
+  return hubs.map((h) => checkHub(h, inputs));
+}
+
+/** Which inputs read one event hub (namespace and name), whatever sends to it. */
+export function checkHub<H extends { namespace: string; hub: string }>(h: H, inputs: HubInput[]): H & { status: HubStatus; inputs: HubInput[] } {
+  const exact = inputs.filter((i) => same(i.namespace, namespaceName(h.namespace)) && same(i.hub, h.hub));
+  const on = exact.filter((i) => !i.disabled);
+  if (on.length) return { ...h, status: "read", inputs: [...on, ...exact.filter((i) => i.disabled)] };
+  if (exact.length) return { ...h, status: "disabled", inputs: exact };
+  const elsewhere = inputs.filter((i) => same(i.hub, h.hub));
+  return { ...h, status: elsewhere.length ? "otherNamespace" : "unread", inputs: elsewhere };
 }
 
 /** The worst of a setting's hubs, for its row. */
@@ -395,6 +403,27 @@ export function azureEntities(
   const used = new Set<string>();
   const entities: Entity[] = [];
   const edges: Edge[] = [];
+  // Event hubs, resource groups and resource types: one object each, shared by the settings.
+  const shared = new Map<string, Entity & { properties: Record<string, unknown> }>();
+  const sharedObject = (type: string, key: string, instance: string, make: () => Omit<Entity, "id" | "type" | "instance" | "product">) => {
+    const id = `${instance}:${type}:${key}`;
+    const k = `${type}|${key.toLowerCase()}`;
+    let e = shared.get(k);
+    if (!e) {
+      e = { id, type, instance, product: "splunk", ...make() } as Entity & { properties: Record<string, unknown> };
+      shared.set(k, e);
+    }
+    return e;
+  };
+  const addTo = (e: { properties: Record<string, unknown> }, key: string, v: string) => {
+    const list = (e.properties[key] as string[] | undefined) ?? [];
+    if (!list.includes(v)) e.properties[key] = [...list, v].sort();
+  };
+  const linked = new Set<string>();
+  const link = (x: Edge) => {
+    const k = `${x.from}|${x.to}|${x.type}`;
+    if (!linked.has(k)) { linked.add(k); edges.push(x); }
+  };
   for (const s of [...settings].sort((a, b) => a._key.localeCompare(b._key))) {
     const checks = checkSetting(s, inputs);
     const status = settingStatus(checks);
@@ -461,6 +490,51 @@ export function azureEntities(
     for (const i of new Set(readers.map((r) => r.id))) edges.push({ from: id, to: i, type: "feeds", origin: "inferred" });
     // The tenant of the inputs that read it (setting -> tenant, inferred).
     for (const t of tenants) edges.push({ from: id, to: t, type: "uses", origin: "inferred" });
+    // The event hubs it sends to (setting -> event hub), each read by the inputs matched to it
+    // (input reads event hub, inferred).
+    for (const sent of checks) {
+      if (!sent.hub) continue;
+      // The hub's own status: which inputs read it, whatever this setting sends.
+      const c = checkHub({ namespace: sent.namespace, hub: sent.hub }, inputs);
+      const hub = sharedObject(AZURE_HUB, `${c.namespace}/${c.hub}`, instance, () => ({
+        name: `${c.namespace}/${c.hub}`,
+        displayName: `${c.namespace}/${c.hub}`,
+        description: `Azure event hub ${c.hub} in the Event Hubs namespace ${c.namespace}, that imported diagnostic settings send to. ${AZURE_STATUS[c.status].label}.`,
+        properties: {
+          azureStatus: AZURE_STATUS[c.status].label,
+          eventHubNamespace: c.namespace,
+          eventHubName: c.hub,
+          readBy: [...new Set(c.inputs.filter(() => c.status === "read" || c.status === "disabled").map((i) => i.name))].sort(),
+        },
+      }));
+      addTo(hub, "sentBy", s.name);
+      // A setting with every category off is set to send there but sends nothing.
+      link({ from: id, to: hub.id, type: sent.status === "nothingEnabled" ? "uses" : "feeds" });
+      if (c.status === "read" || c.status === "disabled") {
+        for (const i of new Set(c.inputs.map((r) => r.id))) link({ from: i, to: hub.id, type: "reads", origin: "inferred" });
+      }
+    }
+    // Its resource's group and type (setting member of each).
+    if (s.resourceGroup) {
+      const g = sharedObject(AZURE_GROUP, s.resourceGroup.toLowerCase(), instance, () => ({
+        name: s.resourceGroup!,
+        displayName: `${s.resourceGroup} (resource group)`,
+        description: `Azure resource group ${s.resourceGroup}, with resources whose diagnostic settings were imported (by name: the subscription is not kept).`,
+        properties: { resourceGroup: s.resourceGroup },
+      }));
+      addTo(g, "resources", resource);
+      addTo(g, "diagnosticSettings", s.name);
+      link({ from: id, to: g.id, type: "memberOf" });
+    }
+    const rt = sharedObject(AZURE_RTYPE, s.resourceType.toLowerCase(), instance, () => ({
+      name: s.resourceType,
+      displayName: `${resourceLabel(s.resourceType)} (${s.resourceType})`,
+      description: `Azure resource type ${s.resourceType} (${resourceLabel(s.resourceType)}), of resources whose diagnostic settings were imported.`,
+      properties: { resourceType: s.resourceType, resource: resourceLabel(s.resourceType) },
+    }));
+    if (s.resourceName) addTo(rt, "resources", s.resourceName);
+    addTo(rt, "diagnosticSettings", s.name);
+    link({ from: id, to: rt.id, type: "memberOf" });
     // Each category switched on feeds the setting (category -> setting -> input), with the
     // hub it goes to (the setting's hub, or its own insights-logs-<category> hub) and
     // whether an input reads it.
@@ -495,7 +569,7 @@ export function azureEntities(
       edges.push({ from: cid, to: id, type: "feeds" });
     }
   }
-  return { entities, edges };
+  return { entities: [...entities, ...shared.values()], edges };
 }
 
 /** The catalog with the imported settings in it (any added before are replaced). */

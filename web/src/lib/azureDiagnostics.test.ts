@@ -242,7 +242,15 @@ describe("categories switched on and off", () => {
     const checks = checkSetting(s, hubInputs([eh]));
     expect(settingStatus(checks)).toBe("nothingEnabled");
     const { entities, edges } = azureEntities({ instances: [{ id: "acme", name: "Acme", kind: "splunkEnterprise" }], entities: [eh] }, [s]);
-    expect(edges).toEqual([]);
+    // Nothing feeds the input; the setting is only set to send to the hub, which the input reads.
+    const set = "acme:azureDiagnosticSetting:rg-keyvaultlog/kvmgt/keyvaultlogs";
+    const hub = "acme:azureEventHub:acme-eh/aad-signins";
+    expect(edges.filter((x) => x.to === eh.id)).toEqual([]);
+    expect(edges.filter((x) => x.to === hub)).toEqual([
+      { from: set, to: hub, type: "uses" },
+      { from: eh.id, to: hub, type: "reads", origin: "inferred" },
+    ]);
+    expect(entities.find((e) => e.id === hub)!.properties).toMatchObject({ azureStatus: "Read by Splunk", readBy: ["prod_signins"], sentBy: ["keyvaultlogs"] });
     expect(entities[0].health?.checks[0].status).toBe("warning");
     expect(entities[0].properties).toMatchObject({
       azureStatus: "No category enabled",
@@ -283,10 +291,28 @@ describe("in the catalog", () => {
     const entra = "acme:azureDiagnosticSetting:Entra ID (tenant)/to-splunk";
     const kv = "acme:azureDiagnosticSetting:rg-keyvaultlog/kvmgt/keyvaultlogs";
     const own = edges.filter((x) => x.from === entra || x.from === kv);
-    expect(own).toHaveLength(1);
+    expect(own).toHaveLength(6);
     expect(own).toEqual(expect.arrayContaining([
       { from: entra, to: eh.id, type: "feeds", origin: "inferred" },
+      // Each setting sends to its event hub, and is a member of its resource group and type.
+      { from: entra, to: "acme:azureEventHub:acme-eh/aad-signins", type: "feeds" },
+      { from: entra, to: "acme:azureResourceType:microsoft.aadiam", type: "memberOf" },
+      { from: kv, to: "acme:azureEventHub:acme-eh/keyvault-logs", type: "feeds" },
+      { from: kv, to: "acme:azureResourceGroup:rg-keyvaultlog", type: "memberOf" },
+      { from: kv, to: "acme:azureResourceType:microsoft.keyvault/vaults", type: "memberOf" },
     ]));
+    // The input reads the hub it is matched to; the hub no input reads is read by none.
+    expect(edges.filter((x) => x.type === "reads")).toEqual([{ from: eh.id, to: "acme:azureEventHub:acme-eh/aad-signins", type: "reads", origin: "inferred" }]);
+    const shared = entities.filter((e) => ["azureEventHub", "azureResourceGroup", "azureResourceType"].includes(e.type));
+    expect(shared.map((e) => [e.type, e.displayName, (e.properties as { azureStatus?: string }).azureStatus ?? ""])).toEqual(expect.arrayContaining([
+      ["azureEventHub", "acme-eh/aad-signins", "Read by Splunk"],
+      ["azureEventHub", "acme-eh/keyvault-logs", "No input reads it"],
+      ["azureResourceGroup", "rg-keyvaultlog (resource group)", ""],
+      ["azureResourceType", "Key Vault (Microsoft.KeyVault/vaults)", ""],
+      ["azureResourceType", "Entra ID (tenant) (microsoft.aadiam)", ""],
+    ]));
+    expect(shared).toHaveLength(5);
+    expect(shared.find((e) => e.type === "azureResourceGroup")!.properties).toEqual({ resourceGroup: "rg-keyvaultlog", resources: ["kvmgt"], diagnosticSettings: ["keyvaultlogs"] });
     // Each category switched on feeds its setting: category -> setting -> input.
     expect(edges.filter((x) => x.to === entra || x.to === kv)).toEqual(expect.arrayContaining([
       { from: `${entra}/log:SignInLogs`, to: entra, type: "feeds" },
@@ -312,12 +338,17 @@ describe("in the catalog", () => {
     expect(contentKey(b)).toMatch(/^g1:abc:az[0-9a-f]+$/);
     const c = new Catalog(b);
     const entra = "acme:azureDiagnosticSetting:Entra ID (tenant)/to-splunk";
-    expect(c.edgesFrom(entra).filter((x) => x.type === "feeds").map((x) => x.to)).toEqual([eh.id]);
+    expect(c.edgesFrom(entra).filter((x) => x.type === "feeds").map((x) => x.to).sort()).toEqual([eh.id, "acme:azureEventHub:acme-eh/aad-signins"].sort());
+    expect(c.edgesFrom(entra).filter((x) => x.type === "memberOf").map((x) => x.to)).toEqual(["acme:azureResourceType:microsoft.aadiam"]);
+    expect(c.edgesTo("acme:azureEventHub:acme-eh/aad-signins").map((x) => x.from).sort()).toEqual([eh.id, entra].sort());
     expect(c.edgesTo(eh.id).map((x) => x.from)).toEqual([entra]);
     expect(c.edgesTo(entra).map((x) => x.from)).toEqual([`${entra}/log:SignInLogs`]);
     const s = new EntitySearch(b.entities, { type: FACETS.type, azureStatus: FACETS.azureStatus, azureResource: FACETS.azureResource });
-    // The setting, and its categories that go to that hub.
-    expect(s.query("keyvault-logs").results.map((e) => e.name).sort()).toEqual(["AllMetrics", "AuditEvent", "AzurePolicyEvaluationDetails", "keyvaultlogs"]);
+    // The hub, the setting, and its categories that go to that hub.
+    expect(s.query("keyvault-logs").results.map((e) => e.name).sort()).toEqual(["AllMetrics", "AuditEvent", "AzurePolicyEvaluationDetails", "acme-eh/keyvault-logs", "keyvaultlogs"]);
+    expect(s.query("", { type: ["azureEventHub"], azureStatus: ["No input reads it"] }).results.map((e) => e.name)).toEqual(["acme-eh/keyvault-logs"]);
+    expect(s.query("rg-keyvaultlog", { type: ["azureResourceGroup"] }).results.map((e) => e.name)).toEqual(["rg-keyvaultlog"]);
+    expect(s.query("", { type: ["azureResourceType"], azureResource: ["Key Vault"] }).results.map((e) => e.name)).toEqual(["Microsoft.KeyVault/vaults"]);
     expect(s.query("", { type: ["azureDiagnosticSetting"], azureStatus: ["No input reads it"] }).results.map((e) => e.name)).toEqual(["keyvaultlogs"]);
     expect(s.query("", { type: ["azureDiagnosticSetting"], azureResource: ["Key Vault"] }).results.map((e) => e.name)).toEqual(["keyvaultlogs"]);
     expect(s.query("", { type: ["azureDiagnosticCategory"], azureStatus: ["Read by Splunk"] }).results.map((e) => e.name)).toEqual(["SignInLogs"]);

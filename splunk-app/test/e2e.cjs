@@ -1147,6 +1147,18 @@ const sections = {
       await a.page.waitForSelector('main :text("Fed by")', { timeout: 30000 }).catch(() => {});
       t = await mainText(a.page);
       check('object page: the setting is fed by its categories switched on', /Fed by \(2\)/.test(t) && /AZURE DIAGNOSTIC CATEGORY SignInLogs/i.test(t) && /AZURE DIAGNOSTIC CATEGORY AllMetrics/i.test(t), t.slice(t.indexOf('Fed by'), t.indexOf('Fed by') + 160));
+      check('object page: the setting feeds its event hub and is of its resource type', new RegExp(`AZURE EVENT HUB ${hub.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(t) && /AZURE RESOURCE TYPE Entra ID \(tenant\) \(microsoft\.aadiam\)/.test(t), t.slice(t.indexOf('Feeds'), t.indexOf('Feeds') + 300));
+      await a.page.goto(app(`#/entity/${encodeURIComponent(`${inst}:azureDiagnosticSetting:rg-e2e/kvmgt/keyvaultlogs`)}?tab=relationships&view=list`));
+      await a.page.waitForSelector('main :text("AZURE RESOURCE GROUP")', { timeout: 30000 }).catch(() => {});
+      t = await mainText(a.page);
+      check('object page: the Key Vault setting has its event hub, resource group and resource type', /AZURE EVENT HUB acme-eh\/keyvault-logs/.test(t) && /AZURE RESOURCE GROUP rg-e2e \(resource group\)/.test(t) && /AZURE RESOURCE TYPE Key Vault \(Microsoft\.KeyVault\/vaults\)/.test(t), t.slice(t.indexOf('Relationships'), t.indexOf('Relationships') + 400));
+      await a.page.goto(app(`#/entity/${encodeURIComponent(`${inst}:azureEventHub:${hub}`)}?tab=relationships&view=list`));
+      await a.page.waitForSelector('main :text("AZURE DIAGNOSTIC SETTING")', { timeout: 30000 }).catch(() => {});
+      t = await mainText(a.page);
+      check('object page: the event hub is fed by the setting and read by the input', /AZURE DIAGNOSTIC SETTING to-splunk/.test(t) && /INPUT mscs_azure_event_hub:\/\//.test(t), t.slice(t.indexOf('Relationships'), t.indexOf('Relationships') + 400));
+      await a.page.goto(app('#/search?q=rg-e2e'));
+      await a.page.waitForSelector('main :text("rg-e2e (resource group)")', { timeout: 30000 }).catch(() => {});
+      check('search: finds the resource group', (await mainText(a.page)).includes('rg-e2e (resource group)'));
       await a.page.goto(app(`${inputId}?tab=lineage`));
       await a.page.waitForSelector('main :text("Depends on")', { timeout: 30000 }).catch(() => {});
       t = await mainText(a.page);
