@@ -1,0 +1,65 @@
+{
+ "entry": [
+  {
+   "name": "acme_blocklist",
+   "id": "https://127.0.0.1:8089/servicesNS/nobody/SA-ThreatIntelligence/data/inputs/threatlist/acme_blocklist",
+   "acl": {
+    "app": "SA-ThreatIntelligence",
+    "owner": "nobody",
+    "sharing": "app",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": false,
+    "description": "Internal IP blocklist",
+    "interval": "43200",
+    "type": "taxii",
+    "taxii2_version": "2.1",
+    "url": "https://taxii.example.com/api2/collections/91a7b528-80eb-42ed-a74d-c6fbd5a26116/objects/?apikey=s3cret",
+    "site_user": "svc_taxii",
+    "site_user_realm": "acme_taxii",
+    "is_threatintel": "1",
+    "weight": "60"
+   }
+  },
+  {
+   "name": "open_phish",
+   "id": "https://127.0.0.1:8089/servicesNS/nobody/SA-ThreatIntelligence/data/inputs/threatlist/open_phish",
+   "acl": {
+    "app": "SA-ThreatIntelligence",
+    "owner": "nobody",
+    "sharing": "app",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": true,
+    "description": "Phishing URLs",
+    "interval": "86400",
+    "type": "threatlist",
+    "url": "https://feeds.example.org/phish.csv",
+    "site_user": "analyst@corp.example",
+    "site_user_realm": "acme_taxii",
+    "is_threatintel": "false"
+   }
+  }
+ ],
+ "paging": {
+  "offset": 0,
+  "perPage": 0,
+  "total": 2
+ }
+}

@@ -41,3 +41,19 @@ describe("searching Azure Resource Graph inputs", () => {
     it(q, () => expect(s.search(q).map((e) => e.name)).toEqual(["mscs_azure_resource://Prod"]));
   }
 });
+
+describe("searching intelligence downloads", () => {
+  const input = {
+    id: "i:input:SA-ThreatIntelligence/threatlist://acme_blocklist", type: "input", name: "threatlist://acme_blocklist", instance: "i", app: "SA-ThreatIntelligence",
+    properties: {
+      kind: "threatlist",
+      modularInputTitle: "Intelligence Downloads",
+      url: "https://taxii.example.com/api2/collections/…/objects/",
+      threatlist: { type: "taxii", taxii2Version: "2.1", isThreatIntel: true, siteUser: "svc_taxii", siteUserRealm: "acme_taxii" },
+    },
+  } as unknown as Entity;
+  const s = new EntitySearch([input]);
+  for (const q of ["taxii.example.com", "svc_taxii", "acme_taxii", "taxii", "2.1", "Intelligence Downloads"]) {
+    it(q, () => expect(s.search(q).map((e) => e.name)).toEqual(["threatlist://acme_blocklist"]));
+  }
+});

@@ -1067,6 +1067,7 @@
     "app contains input",
     "input feeds index",
     "input feeds sourcetype",
+    "input feeds threatIntelSource",
     "input uses addOnAccount",
     "input uses azureTenant"
    ],
@@ -1132,6 +1133,10 @@
     {
      "kind": "rest",
      "name": "/services/{owner}/{app}/data/inputs/splunk_ta_o365_management_activity"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/threatlist"
     },
     {
      "kind": "rest",

@@ -108,9 +108,21 @@
     "title": "Azure Audit"
    },
    "updated": "2026-11-06T07:30:00+00:00"
+  },
+  {
+   "name": "threatlist",
+   "acl": {
+    "app": "SA-ThreatIntelligence",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "title": "Intelligence Downloads"
+   },
+   "updated": "2026-11-06T07:30:00+00:00"
   }
  ],
  "paging": {
-  "total": 9
+  "total": 10
  }
 }

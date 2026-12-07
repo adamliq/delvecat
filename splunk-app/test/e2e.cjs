@@ -1332,6 +1332,21 @@ const sections = {
     await a.page.goto(app('#/search?q=UNSUBSCRIBED'));
     await a.page.waitForSelector('main :text("tim_osint")', { timeout: 30000 }).catch(() => {});
     check('search: the status finds the source', (await mainText(a.page)).includes('tim_osint'));
+    // An ES intelligence download (threatlist://): its settings, the source it feeds and the
+    // stored credential it uses.
+    await a.page.goto(app(`#/entity/${encodeURIComponent('acme:input:SA-ThreatIntelligence/threatlist://acme_blocklist')}`));
+    await a.page.waitForSelector('main :text("Intelligence download")', { timeout: 30000 }).catch(() => {});
+    await sleep(1000);
+    t = await mainText(a.page);
+    check('intelligence download: its settings', t.includes('Intelligence Downloads') && /TAXII 2 version\s*2\.1/.test(t) && /Site user realm \(stored credential\)\s*acme_taxii/.test(t) && t.includes('taxii.example.com/api2/collections/…/objects/') && !t.includes('s3cret'), t.slice(t.indexOf('Properties'), t.indexOf('Properties') + 500));
+    await a.page.screenshot({ path: (process.env.E2E_SHOT || '/tmp/tim.png').replace(/\.png$/, '-download.png'), fullPage: true }).catch(() => {});
+    await a.page.goto(a.page.url().replace(/(\?.*)?$/, '?tab=relationships&view=list'));
+    await sleep(2000);
+    t = await mainText(a.page);
+    check('intelligence download: feeds its source, uses the stored credential', /THREAT INTEL SOURCE\s*acme_blocklist/i.test(t) && /acme_taxii/.test(t), t.slice(t.indexOf('Relationships'), t.indexOf('Relationships') + 400));
+    await a.page.goto(app('#/search?q=svc_taxii'));
+    await a.page.waitForSelector('main :text("acme_blocklist")', { timeout: 30000 }).catch(() => {});
+    check('search: the site user finds the download', (await mainText(a.page)).includes('threatlist://acme_blocklist'));
     check('page errors', a.errors.length === 0, a.errors.join('; ').slice(0, 200));
     await a.close();
   },

@@ -70,6 +70,39 @@ def test_tim_subscriptions_on_their_sources():
     assert "SUBSCRIBED" in public
 
 
+def test_intelligence_downloads_settings_and_relationships():
+    bundle = build_here(FixtureTransport(FIXTURE), "acme")
+    by_id = {e["id"]: e for e in bundle["entities"]}
+    edges = {(x["from"], x["type"], x["to"]) for x in bundle["edges"]}
+    inp = "acme:input:SA-ThreatIntelligence/threatlist://"
+    cred = "acme:addOnAccount:SA-ThreatIntelligence/acme_taxii"
+    block = by_id[inp + "acme_blocklist"]["properties"]
+    assert block["modularInputTitle"] == "Intelligence Downloads"
+    assert block["threatlist"] == {
+        "type": "taxii",
+        "taxii2Version": "2.1",
+        "isThreatIntel": True,
+        "siteUser": "svc_taxii",
+        "siteUserRealm": "acme_taxii",
+    }
+    # No query string, and no path segment that may be a key or an id.
+    assert block["url"] == "https://taxii.example.com/api2/collections/…/objects/"
+    phish = by_id[inp + "open_phish"]["properties"]["threatlist"]
+    assert phish == {"type": "threatlist", "isThreatIntel": False, "siteUserRealm": "acme_taxii"}
+    assert by_id[cred]["properties"]["accountKind"] == "Stored credential (realm)"
+    for name in ("acme_blocklist", "open_phish"):
+        assert (inp + name, "feeds", f"acme:threatIntelSource:{name}") in edges
+        assert (inp + name, "uses", cred) in edges
+    text = json.dumps(bundle)
+    assert "s3cret" not in text and "analyst@corp.example" not in text
+    from delvecat_ingest.redaction import load_profile, redact_bundle
+
+    redact_bundle(bundle, load_profile("public"), salt="t")
+    public = next(e for e in bundle["entities"] if e["name"] == "threatlist://acme_blocklist")
+    assert "url" not in public["properties"]
+    assert public["properties"]["threatlist"]["siteUser"] != "svc_taxii"
+
+
 class NoTimSubscriptions(FixtureTransport):
     def get(self, path, params=None):
         if "xapiproxy" in path:

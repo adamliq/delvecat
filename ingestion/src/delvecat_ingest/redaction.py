@@ -391,6 +391,10 @@ def redact_bundle(
                 mf["authors"] = [rename("user", str(a)) for a in mf["authors"]]
         if profile.urls == "drop" and e["type"] == "deploymentApp":
             props.pop("redirectsClientsTo", None)  # another deployment server's address
+        tl = props.get("threatlist")
+        if profile.users == "pseudonymize" and isinstance(tl, dict) and tl.get("siteUser"):
+            # The account an intelligence download signs in to its feed with.
+            tl["siteUser"] = rename("user", str(tl["siteUser"]))
         if profile.urls == "drop" and isinstance(props.get("timSubscriptions"), list):
             # The TIM tenant, its enclaves and subscription ids identify the customer.
             for s in props["timSubscriptions"]:

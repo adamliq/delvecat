@@ -7,6 +7,7 @@ import re
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from ...feedurl import source_url
 from ...fingerprint import fingerprint
 from ...model import ExtractResult, edge, fqn
 from ...splunk_rest import as_bool, iter_entries
@@ -793,6 +794,38 @@ def _addon_accounts(ctx: Ctx, out: ExtractResult, wanted: dict[str, set[str]]) -
             )
 
 
+# ES "Intelligence Downloads" (threatlist://): the settings kept, and where each goes.
+_THREATLIST_KEEP = {
+    "type": "type",
+    "taxii2_version": "taxii2Version",
+    "is_threatintel": "isThreatIntel",
+    "site_user": "siteUser",
+    "site_user_realm": "siteUserRealm",
+}
+_REALM = re.compile(r"^[\w][\w .:@/-]{0,199}$")
+
+
+def threatlist_input(c: dict[str, Any]) -> dict[str, Any] | None:
+    """What an ES intelligence download (``threatlist://``) is: its type, TAXII 2 version,
+    whether it is threat intelligence, and the user and realm of the stored credential it
+    downloads with (never the password; a user that is an email address is not kept)."""
+    out: dict[str, Any] = {}
+    for key, prop in _THREATLIST_KEEP.items():
+        v = c.get(key)
+        if v in (None, ""):
+            continue
+        if key == "is_threatintel":
+            out[prop] = as_bool(v)
+            continue
+        v = str(v).strip()
+        if key == "site_user" and _EMAIL.search(v):
+            continue
+        if key == "site_user_realm" and not _REALM.match(v):
+            continue
+        out[prop] = v[:200]
+    return out or None
+
+
 def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     """Inputs of the kinds add-ons define (modular inputs: cloud services, APIs, journald,
     ...): one per configured stanza, feeding its index and sourcetype like other inputs.
@@ -805,6 +838,7 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
     n = 0
     forbidden: list[tuple[str, Exception]] = []
     accounts: dict[str, set[str]] = {}
+    credentials: dict[str, set[str]] = {}  # app -> realms of stored credentials
     for kind in kinds:
         scheme = kind["name"]
         title = content(kind).get("title") or None
@@ -865,6 +899,9 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                     "account": named[0] if len(named) == 1 else None,
                     "accounts": named if len(named) > 1 else None,
                     "microsoft": (ms := microsoft_input(scheme, acl_app, c)),
+                    # ES intelligence downloads: where from (without keys) and how.
+                    "threatlist": (tl := threatlist_input(c) if scheme == "threatlist" else None),
+                    "url": source_url(c.get("url")) if scheme == "threatlist" else None,
                     # Values of the settings a build keeps for this add-on.
                     "addOnSettings": (kept := addon_setting_values(ctx, acl_app, c)),
                 },
@@ -879,6 +916,16 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                 stored.add("resource_graph_query")
             if ms and ms.get("startTime"):
                 stored.add("start_time")
+            if scheme == "threatlist":
+                stored |= {"url", *_THREATLIST_KEEP}
+                # It downloads into the ES threat intelligence source of the same name, with
+                # the stored credential of its realm.
+                out.refs.append(ref(ent["id"], "threatIntelSource", e["name"], "feeds"))
+                if tl and tl.get("siteUserRealm"):
+                    credentials.setdefault(acl_app or "", set()).add(tl["siteUserRealm"])
+                    out.refs.append(
+                        ref(ent["id"], "addOnAccount", tl["siteUserRealm"], "uses", app=acl_app)
+                    )
             if fp := fingerprint("input", c, values=stored):
                 ent["fingerprint"] = fp
             # The Entra ID tenant it names (its account's tenant is added when the build
@@ -905,6 +952,20 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
         accounts.setdefault(app, set())
         _addon_settings_conf(ctx, out, app)
     _addon_accounts(ctx, out, accounts)
+    for app, realms in sorted(credentials.items()):
+        for realm in sorted(realms):
+            add_ko(
+                ctx,
+                out,
+                "addOnAccount",
+                {"name": realm, "acl": {"app": app or None, "owner": "nobody", "sharing": "app"}},
+                properties={
+                    "addOn": app or None,
+                    "accountKind": "Stored credential (realm)",
+                    "realm": realm,
+                },
+                fingerprinted=False,
+            )
     if forbidden:
         return n, _not_read(forbidden, len(kinds), "modular input kinds")
     return n
