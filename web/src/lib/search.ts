@@ -191,15 +191,20 @@ export function propertyValues(props: unknown, out: string[] = [], depth = 0): s
   return out;
 }
 
+const drilldownSpl = (p: Record<string, unknown>): string[] =>
+  Array.isArray(p.drilldowns) ? (p.drilldowns as { search?: unknown }[]).map((d) => d.search).filter((v): v is string => typeof v === "string") : [];
+
 function toDoc(e: Entity): Doc {
   const p = (e.properties ?? {}) as Record<string, unknown>;
   const a = e.annotations ?? {};
   const queries = Array.isArray(p.searches) ? (p.searches as { query?: string; ref?: string }[]).flatMap((s) => [s.query, s.ref]) : [];
+  // ES drilldown SPL, so what a drilldown runs finds the detection.
+  const drills = drilldownSpl(p);
   // Email alert recipients and senders, so an address finds the alerts that write to it.
   const rec = { ...((p.defaultRecipients ?? {}) as object), ...((p.alertRecipients ?? {}) as object) };
   const addresses = Object.values(rec as Record<string, unknown>).flat().concat(p.sender ?? []);
   // A SOAR playbook's docstring: its words, however long.
-  const body = [p.search, p.definition, p.expression, ...queries, ...addresses, e.type === "soarPlaybook" ? p.docstring : undefined]
+  const body = [p.search, p.definition, p.expression, ...queries, ...drills, ...addresses, e.type === "soarPlaybook" ? p.docstring : undefined]
     .filter((v) => typeof v === "string")
     .join(" ");
   return {
@@ -614,7 +619,7 @@ export function matchSnippet(e: Entity, m: Match | undefined): Snippet | undefin
   }
   if (m.fields.includes("body")) {
     const p = (e.properties ?? {}) as Record<string, unknown>;
-    const text = [p.search, p.definition, p.expression].find((v): v is string => typeof v === "string" && has(v));
+    const text = [p.search, p.definition, p.expression, ...drilldownSpl(p)].find((v): v is string => typeof v === "string" && has(v));
     if (text) {
       const at = Math.min(...terms.map((w) => lower(text).indexOf(w)).filter((i) => i >= 0));
       const start = Math.max(0, at - 40);

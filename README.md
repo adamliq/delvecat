@@ -214,7 +214,8 @@ search makes, or overlapping another.
 **Drilldowns**: ES drilldown searches are read from searches that make findings (the ES 7.3+
 list and the older single drilldown): name, SPL and time offsets, with the
 adaptive response actions named in next steps and the number of
-investigation profiles (next-step text is not kept). What a drilldown's SPL
+investigation profiles (next-step text is not kept). Search finds a detection by
+its drilldown names and SPL. What a drilldown's SPL
 reads is linked as *drills into*, kept apart from what the search reads.
 Checks: drilldown tokens the search does not output, drilldowns using
 something missing or disabled, and drilldowns with no time range. A drilldown

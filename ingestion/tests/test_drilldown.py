@@ -9,6 +9,7 @@ from delvecat_ingest.bundle import assemble
 from delvecat_ingest.connectors import enterprise_security, splunk
 from delvecat_ingest.connectors.splunk.security import drilldown_properties
 from delvecat_ingest.drilldown import drilldown_tokens, evaluate_drilldowns
+from delvecat_ingest.model import ExtractResult, entity
 from delvecat_ingest.transport import FixtureTransport
 
 HERE = Path(__file__).parent
@@ -131,6 +132,57 @@ def test_disabled_drilldowns_and_artifact_fields():
     assert set(found) == {"artifactFieldNotOutput"}
     assert "src_user (identity)" in found["artifactFieldNotOutput"]
     assert "src (asset)" not in found["artifactFieldNotOutput"]
+
+
+def test_drilldown_relationships_to_a_saved_search_and_a_lookup():
+    listed = [
+        {"name": "Device LDAP Search", "search": "| savedsearch device_ldap_drilldown host=$host$"},
+        {"name": "Source Device Details", "search": "| inputlookup SplunkAssets.csv"},
+        {"name": "Old", "disabled": True, "search": "| inputlookup gone.csv"},
+    ]
+    props = {
+        "createsNotable": True,
+        "search": "index=main | stats count by host",
+        **drilldown_properties({P + "drilldown_searches": json.dumps(listed)}),
+    }
+
+    def build(with_lookup: bool) -> dict:
+        r = ExtractResult()
+        common = {"instance": "d", "app": "SA", "owner": "nobody", "sharing": "global"}
+        r.entities = [
+            entity(
+                id="d:correlationSearch:SA/Rule",
+                type="correlationSearch",
+                name="Rule",
+                properties=props,
+                **common,
+            ),
+            entity(
+                id="d:savedSearch:SA/device_ldap_drilldown",
+                type="savedSearch",
+                name="device_ldap_drilldown",
+                properties={"search": "index=ldap"},
+                **common,
+            ),
+        ]
+        if with_lookup:
+            r.entities.append(
+                entity(
+                    id="d:lookup:SA/SplunkAssets.csv",
+                    type="lookup",
+                    name="SplunkAssets.csv",
+                    properties={"kind": "file"},
+                    **common,
+                )
+            )
+        return assemble([{"id": "d", "name": "d", "kind": "splunkEnterprise"}], r)
+
+    b = build(True)
+    drills = sorted(x["to"] for x in b["edges"] if x["type"] == "drillsInto")
+    # The disabled drilldown's lookup is not a relationship.
+    assert drills == ["d:lookup:SA/SplunkAssets.csv", "d:savedSearch:SA/device_ldap_drilldown"]
+    rule = next(e for e in build(False)["entities"] if e["name"] == "Rule")
+    assert rule["lineage"]["drilldownUnresolved"] == ["lookup:SplunkAssets.csv"]
 
 
 @pytest.fixture(scope="module")
