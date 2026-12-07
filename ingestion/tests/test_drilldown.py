@@ -66,7 +66,7 @@ def test_next_steps_text_is_kept_without_addresses_or_credentials():
     p = drilldown_properties({P + "next_steps": json.dumps({"version": 1, "data": data})})
     assert p["nextSteps"] == (
         "Recommended following steps:\n\n1. [[action|ping]]: Ping the host\n"
-        "2. Email <email>, password=<redacted> token: <redacted>\n"
+        '2. Email <email>, password=<redacted> token: "<redacted>"\n'
         "3. curl -H 'Authorization: Bearer <redacted>'"
     )
     assert p["nextStepActions"] == ["ping"]

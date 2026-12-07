@@ -8,6 +8,7 @@
 /** Names whose label is not just the words of the key. */
 const LABELS: Record<string, string> = {
   packageId: "Splunkbase package id",
+  resourceGraphTables: "Resource Graph tables read",
   installState: "Installed on clients as",
   isConfigured: "Marked as set up",
   reloadTriggers: "Reload on change (by .conf)",

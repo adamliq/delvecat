@@ -1282,6 +1282,31 @@ const sections = {
     await v.close();
   },
 
+  async resourcegraph() {
+    // An Azure Resource Graph input of the Microsoft Cloud Services add-on: its query shows
+    // as code, the tables it reads are listed, and its query words find it in Search.
+    const id = 'acme:input:Splunk_TA_microsoft-cloudservices/mscs_azure_resource://ACME_RG_Production';
+    const a = await session('admin');
+    await a.page.goto(app(`#/entity/${encodeURIComponent(id)}`));
+    await a.page.waitForSelector('main :text("Azure Resource Graph query (KQL)")', { timeout: 60000 }).catch(() => {});
+    await sleep(1000);
+    const t = await mainText(a.page);
+    if (!t.includes('ACME_RG_Production')) {
+      skipped.push('resourcegraph: the published catalog is not the demo catalog');
+      await a.close();
+      return;
+    }
+    check('input page: the query as code', /Azure Resource Graph query \(KQL\) resourcechanges \| union healthresourcechanges/.test(t), t.slice(0, 300));
+    check('input page: service, account and tables read', t.includes('Azure Resource Graph') && t.includes('prod_app') && /Resource Graph tables read\s*resourcechanges\s*healthresourcechanges/.test(t), t.slice(t.indexOf('Microsoft'), t.indexOf('Microsoft') + 400));
+    check('input page: who wrote it is not kept', !t.includes('wilma.example'));
+    await a.page.screenshot({ path: process.env.E2E_SHOT || '/tmp/rg.png', fullPage: true }).catch(() => {});
+    await a.page.goto(app('#/search?q=healthresourcechanges'));
+    await a.page.waitForSelector('main :text("ACME_RG_Production")', { timeout: 30000 }).catch(() => {});
+    check('search: a table its query reads finds it', (await mainText(a.page)).includes('mscs_azure_resource://ACME_RG_Production'));
+    check('page errors', a.errors.length === 0, a.errors.join('; ').slice(0, 200));
+    await a.close();
+  },
+
   async tenants() {
     // Azure tenant names imported as CSV on the Build page name the catalog's tenants.
     const listed = async () => (await rest('GET', `${KV}?query=${encodeURIComponent('{"kind":"azureTenantName"}')}`)).json || [];

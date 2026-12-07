@@ -22,3 +22,22 @@ describe("searching drilldowns", () => {
     it(q, () => expect(s.search(q).map((e) => e.name)).toEqual(["Rule"]));
   }
 });
+
+describe("searching Azure Resource Graph inputs", () => {
+  const input = {
+    id: "i:input:mscs/mscs_azure_resource://Prod", type: "input", name: "mscs_azure_resource://Prod", instance: "i", app: "mscs",
+    properties: {
+      kind: "mscs_azure_resource",
+      microsoft: {
+        service: "Azure Resource Graph",
+        account: "Tenant1",
+        resourceGraphQuery: "resourcechanges | union healthresourcechanges | extend changeType = properties.changeType",
+        resourceGraphTables: ["resourcechanges", "healthresourcechanges"],
+      },
+    },
+  } as unknown as Entity;
+  const s = new EntitySearch([input]);
+  for (const q of ["healthresourcechanges", "changeType", "Azure Resource Graph", "Tenant1"]) {
+    it(q, () => expect(s.search(q).map((e) => e.name)).toEqual(["mscs_azure_resource://Prod"]));
+  }
+});

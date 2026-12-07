@@ -50,6 +50,7 @@ HOST_PROPS = ("hostname", "dns", "host", "serverName")
 URL_PROPS = ("url", "webUrl", "linkUri")
 USER_PROPS = ("creator", "createdBy", "updatedBy")
 DB_HOST_PROPS = ("host", "port")
+GUID_TEXT = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I)
 URL_TEXT = re.compile(r"\b(?:https?|ftp)://[^\s<>\"'\])]+", re.I)
 IPV4 = re.compile(r"\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b")
 IPV6 = re.compile(r"\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b")
@@ -479,6 +480,10 @@ def redact_bundle(
             ):
                 if (ms.get("settings") or {}).pop(k, None):
                     counts["urls"] += 1
+            if isinstance(ms.get("resourceGraphQuery"), str):
+                # A Resource Graph query can filter on subscription or tenant ids.
+                q = URL_TEXT.sub("<url>", ms["resourceGraphQuery"])
+                ms["resourceGraphQuery"] = GUID_TEXT.sub("<id>", q)
         if profile.urls == "drop" and e["type"] == "outputGroup":
             # Where data is sent: receiving hosts, HEC URI, cluster manager, S3 paths.
             for k in ("servers", "uri", "clusterManager", "path", "bucket", "storageAccount"):

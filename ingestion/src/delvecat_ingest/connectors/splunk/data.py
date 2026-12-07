@@ -875,6 +875,8 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
             stored = {"index", "sourcetype", "source", "interval", *(ms or {}).get("settings", {})}
             stored |= {k for k in c if _ACCOUNT_KEY.match(k) and "email" not in k.lower()}
             stored |= set(kept or {})
+            if ms and ms.get("resourceGraphQuery"):
+                stored.add("resource_graph_query")
             if fp := fingerprint("input", c, values=stored):
                 ent["fingerprint"] = fp
             # The Entra ID tenant it names (its account's tenant is added when the build

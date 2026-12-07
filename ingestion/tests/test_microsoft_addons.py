@@ -7,7 +7,12 @@ import copy
 import json
 from pathlib import Path
 
-from delvecat_ingest.connectors.splunk.microsoft import account_properties, microsoft_input
+from delvecat_ingest.connectors.splunk.microsoft import (
+    account_properties,
+    microsoft_input,
+    resource_graph_query,
+    resource_graph_tables,
+)
 from delvecat_ingest.inapp import build_here
 from delvecat_ingest.redaction import load_profile, redact_bundle
 from delvecat_ingest.transport import EndpointNotFound, FixtureTransport
@@ -90,6 +95,69 @@ def test_service_names():
         ("mscs_azure_kql", "Log Analytics (KQL)"),
     ]:
         assert microsoft_input(kind, None, {})["service"] == service, kind
+
+
+RG = "acme:input:Splunk_TA_microsoft-cloudservices/mscs_azure_resource://ACME_RG_Production"
+SUB = "9a8b7c6d-1111-2222-3333-444455556666"
+
+
+def test_resource_graph_input_query_tables_and_account():
+    bundle, by_id, edges = _build()
+    rg = by_id[RG]
+    p = rg["properties"]
+    ms = p["microsoft"]
+    assert ms["service"] == "Azure Resource Graph" and ms["account"] == "prod_app"
+    assert ms["resourceGraphTables"] == ["resourcechanges", "healthresourcechanges"]
+    assert ms["resourceGraphQuery"].startswith("resourcechanges | union healthresourcechanges")
+    assert p["index"] == "main" and p["interval"] == "944"
+    # Who wrote it is a setting name only.
+    assert "author" in p["settingNames"] and "wilma.example" not in json.dumps(rg)
+    assert (RG, "acme:addOnAccount:Splunk_TA_microsoft-cloudservices/prod_app", "uses") in edges
+    assert (RG, f"acme:azureTenant:{TENANT}", "uses") in edges  # through its account
+    assert (RG, "acme:index:main", "feeds") in edges
+    # Public: no subscription id, in the settings or in the query.
+    public = copy.deepcopy(bundle)
+    redact_bundle(public, load_profile("public"), salt="t")
+    rg_public = next(e for e in public["entities"] if e["name"].endswith("ACME_RG_Production"))
+    assert SUB not in json.dumps(rg_public)
+    assert '== "<id>"' in rg_public["properties"]["microsoft"]["resourceGraphQuery"]
+
+
+def test_resource_graph_query_text_and_tables():
+    q = resource_graph_query(
+        "Resources | where id =~ '/subscriptions/abc/resourceGroups/rg1/providers/x' "
+        "and tags.owner == 'a@b.example' and secret='s3cr3t'"
+    )
+    assert q == (
+        "Resources | where id =~ '<resource id>' and tags.owner == '<email>' "
+        "and secret='<redacted>'"
+    )
+    assert resource_graph_query("  ") is None
+    for text, tables in [
+        (
+            "Resources | join kind=leftouter (ResourceContainers | project a) on a",
+            ["resources", "resourcecontainers"],
+        ),
+        (
+            "union withsource=T kind=outer Resources, (AdvisorResources), securityresources",
+            ["resources", "advisorresources", "securityresources"],
+        ),
+        (
+            "let x = 1; Resources | lookup (resourcecontainers | project a) on a",
+            ["resources", "resourcecontainers"],
+        ),
+        (None, []),
+    ]:
+        assert resource_graph_tables(text) == tables, text
+    # An Azure resource input reads what its resource_type names.
+    kind = "mscs_azure_resource"
+    assert microsoft_input(kind, None, {"resource_type": "resource_graph"})["service"] == (
+        "Azure Resource Graph"
+    )
+    assert microsoft_input(kind, None, {"resource_type": "virtual_network"})["service"] == (
+        "Azure virtual networks"
+    )
+    assert microsoft_input(kind, None, {})["service"] == "Azure resources"
 
 
 class NoAddOns(FixtureTransport):

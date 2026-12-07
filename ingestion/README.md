@@ -538,6 +538,14 @@ Microsoft Azure (`TA-MS-AAD`) and Microsoft Security (`Splunk_TA_MS_Security`):
   the subscription, tenant and workspace ids, the Event Hub namespace, the storage
   account and custom endpoints (they identify the customer's Azure resources); the
   Event Hub name and consumer group stay.
+- An Azure resource input (`mscs_azure_resource`) reads what its `resource_type`
+  names; with `resource_graph` it is an *Azure Resource Graph* input, and its
+  query (KQL, `resource_graph_query`) is kept as `microsoft.resourceGraphQuery`,
+  with the Resource Graph tables it reads (`resourceGraphTables`: the table it
+  starts with and those it unions, joins or looks up). In the query, email
+  addresses, credential-like values and full Azure resource ids
+  (`/subscriptions/...`) are replaced; the public profile also replaces ids
+  (GUIDs) and links in it. Who wrote the input (`author`) is a setting name only.
 - Part `microsoftAccounts` reads their accounts and tenants from the add-ons' own
   configuration endpoints (`splunk_ta_mscs_azureaccount`,
   `splunk_ta_o365_tenants`, `TA_MS_AAD_account`,

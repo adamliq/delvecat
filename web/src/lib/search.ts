@@ -157,7 +157,7 @@ interface Doc {
 }
 
 // Property keys already indexed (as body) or not worth searching.
-const VALUE_SKIP = new Set(["nextSteps", "search", "definition", "expression", "searches", "alertRecipients", "defaultRecipients", "sender", "observed", "datasets", "fields"]);
+const VALUE_SKIP = new Set(["nextSteps", "resourceGraphQuery", "search", "definition", "expression", "searches", "alertRecipients", "defaultRecipients", "sender", "observed", "datasets", "fields"]);
 const MAX_VALUES = 60;
 const DATE = /^\d{4}-\d{2}-\d{2}[T ]/;
 
@@ -199,7 +199,8 @@ function toDoc(e: Entity): Doc {
   const a = e.annotations ?? {};
   const queries = Array.isArray(p.searches) ? (p.searches as { query?: string; ref?: string }[]).flatMap((s) => [s.query, s.ref]) : [];
   // ES drilldown SPL, so what a drilldown runs finds the detection.
-  const drills = [...drilldownSpl(p), typeof p.nextSteps === "string" ? p.nextSteps : undefined];
+  const ms = (p.microsoft ?? {}) as { resourceGraphQuery?: unknown };
+  const drills = [...drilldownSpl(p), typeof p.nextSteps === "string" ? p.nextSteps : undefined, typeof ms.resourceGraphQuery === "string" ? ms.resourceGraphQuery : undefined];
   // Email alert recipients and senders, so an address finds the alerts that write to it.
   const rec = { ...((p.defaultRecipients ?? {}) as object), ...((p.alertRecipients ?? {}) as object) };
   const addresses = Object.values(rec as Record<string, unknown>).flat().concat(p.sender ?? []);
@@ -619,7 +620,7 @@ export function matchSnippet(e: Entity, m: Match | undefined): Snippet | undefin
   }
   if (m.fields.includes("body")) {
     const p = (e.properties ?? {}) as Record<string, unknown>;
-    const text = [p.search, p.definition, p.expression, ...drilldownSpl(p), p.nextSteps].find((v): v is string => typeof v === "string" && has(v));
+    const text = [p.search, p.definition, p.expression, ...drilldownSpl(p), p.nextSteps, (p.microsoft as { resourceGraphQuery?: unknown } | undefined)?.resourceGraphQuery].find((v): v is string => typeof v === "string" && has(v));
     if (text) {
       const at = Math.min(...terms.map((w) => lower(text).indexOf(w)).filter((i) => i >= 0));
       const start = Math.max(0, at - 40);

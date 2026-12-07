@@ -23,6 +23,7 @@ from ...model import ExtractResult, edge
 from ...splunk_rest import iter_entries
 from ...transport import EndpointForbidden, EndpointNotFound
 from .common import Ctx, add_global, add_ko, content
+from .security import scrub_text
 
 # app -> (add-on name, its account/tenant configuration endpoint, what it calls one)
 ADD_ONS: dict[str, tuple[str, str, str]] = {
@@ -204,20 +205,76 @@ def tenant_via_account(
     return out
 
 
+_QUERY_MAX = 8000
+# A full Azure resource id (/subscriptions/<id>/resourceGroups/...): identifies the customer.
+_RESOURCE_ID = re.compile(r"/subscriptions/[^\s'\"|)]+", re.I)
+_TABLE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_UNION = re.compile(r"\bunion\b([^|]*)", re.I)
+_JOIN = re.compile(r"\b(?:join|lookup)\b[^(|]*\(\s*([A-Za-z_][A-Za-z0-9_]*)", re.I)
+# KQL keywords that can start a statement but name no table.
+_NOT_TABLES = {"let", "set", "declare", "print", "datatable", "range", "union", "evaluate"}
+
+
+def resource_graph_query(text: Any) -> str | None:
+    """An Azure Resource Graph input's query (KQL) as written, with email addresses,
+    credential-like values and full resource ids replaced, cut to 8,000 characters."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    out = _RESOURCE_ID.sub("<resource id>", scrub_text(text.strip()))
+    return out[:_QUERY_MAX].rstrip() + " …" if len(out) > _QUERY_MAX else out
+
+
+def resource_graph_tables(query: str | None) -> list[str]:
+    """The Resource Graph tables a query reads (``resources``, ``resourcechanges``...):
+    the table it starts with, the tables it unions and those it joins or looks up."""
+    if not query:
+        return []
+    found: list[str] = []
+
+    def add(name: str) -> None:
+        n = name.strip().strip("()").strip()
+        if _TABLE.match(n) and n.lower() not in _NOT_TABLES and n.lower() not in found:
+            found.append(n.lower())
+
+    for statement in query.split(";"):  # let x = ...; Resources | ...
+        first = statement.split("|", 1)[0].strip()
+        if first.split()[:1] and not first.lower().startswith(("let ", "union")):
+            add(first.split()[0])
+    for m in _UNION.finditer(query):
+        for part in m.group(1).split(","):
+            words = [w for w in part.split() if "=" not in w]
+            if words:
+                add(words[0])
+    for m in _JOIN.finditer(query):
+        add(m.group(1))
+    return found
+
+
 def microsoft_input(kind: str, app: str | None, c: dict[str, Any]) -> dict[str, Any] | None:
     """A Microsoft add-on input: the add-on, the service it reads, the account it uses,
-    and the values of settings that only name things."""
+    the values of settings that only name things and, for an Azure Resource Graph input,
+    its query and the tables it reads."""
     if app not in ADD_ONS and not _KINDS.match(kind):
         return None
     low = kind.lower()
-    service = next((label for key, label in SERVICES if key in low), None)
+    # An Azure resource input names what it reads in resource_type.
+    rtype = str(c.get("resource_type") or "").lower() if "azure_resource" in low else ""
+    service = next((label for key, label in SERVICES if key in (rtype or low)), None) or next(
+        (label for key, label in SERVICES if key in low), None
+    )
     account = next((str(c[k]) for k in ACCOUNT_SETTINGS if c.get(k)), None)
     names = {k: c[k] for k in NAMING_SETTINGS if c.get(k) not in (None, "")}
+    query = resource_graph_query(c.get("resource_graph_query"))
     return {
         "addOn": ADD_ONS[app][0] if app in ADD_ONS else None,
         "service": service,
         "account": account,
         **({"settings": names} if names else {}),
+        **(
+            {"resourceGraphQuery": query, "resourceGraphTables": resource_graph_tables(query)}
+            if query
+            else {}
+        ),
     }
 
 

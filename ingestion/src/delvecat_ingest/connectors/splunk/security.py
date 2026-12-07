@@ -212,15 +212,27 @@ _CREDENTIAL = re.compile(
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
 
 
+def _quoted(value: str) -> str:
+    """``<redacted>`` in the quotes the value had."""
+    q = value[0] if value[:1] in "\"'" and value[-1:] == value[:1] and len(value) > 1 else ""
+    return f"{q}<redacted>{q}"
+
+
+def scrub_text(text: str) -> str:
+    """Free text with email addresses and credential-like values (``password=...``,
+    ``token: ...``, ``Bearer ...``) replaced."""
+    out = _ADDRESS.sub("<email>", text)
+    out = _CREDENTIAL.sub(lambda m: f"{m.group(1)}{m.group(2)}{_quoted(m.group(3))}", out)
+    return _BEARER.sub(lambda m: f"{m.group(1)} <redacted>", out)
+
+
 def next_steps_text(text: Any) -> str | None:
     """A finding's next-step text as the analyst sees it (``[[action|name]]`` links kept),
     with email addresses and credential-like values (``password=...``, ``Bearer ...``)
     replaced, and cut to 4,000 characters."""
     if not isinstance(text, str) or not text.strip():
         return None
-    out = _ADDRESS.sub("<email>", text.strip())
-    out = _CREDENTIAL.sub(lambda m: f"{m.group(1)}{m.group(2)}<redacted>", out)
-    out = _BEARER.sub(lambda m: f"{m.group(1)} <redacted>", out)
+    out = scrub_text(text.strip())
     if len(out) > _NEXT_STEPS_MAX:
         out = out[:_NEXT_STEPS_MAX].rstrip() + " …"
     return out

@@ -149,7 +149,9 @@ one. The same from a search:
 - **Microsoft add-ons**: inputs of the Microsoft Cloud Services, Office 365,
   Azure and Security add-ons name the Microsoft service they read and the account
   or tenant they use; *Microsoft add-on accounts and tenants* lists those
-  accounts (tenant id, client id, cloud), never secrets. SQL: "Microsoft add-on
+  accounts (tenant id, client id, cloud), never secrets. An Azure Resource Graph
+  input shows its query (KQL) and the Resource Graph tables it reads, and Search
+  finds it by words in the query. SQL: "Microsoft add-on
   inputs, the service they read and their account".
 - **SPL2 (Splunk 10 and later)**: *SPL2 modules, datasets and connections*
   lists SPL2 modules (owner, permissions, source, the datasets they read),

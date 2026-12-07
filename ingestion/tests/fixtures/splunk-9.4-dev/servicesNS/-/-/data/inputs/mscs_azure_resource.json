@@ -1,0 +1,36 @@
+{
+ "entry": [
+  {
+   "name": "ACME_RG_Production",
+   "id": "https://127.0.0.1:8089/servicesNS/nobody/Splunk_TA_microsoft-cloudservices/data/inputs/mscs_azure_resource/ACME_RG_Production",
+   "acl": {
+    "app": "Splunk_TA_microsoft-cloudservices",
+    "owner": "nobody",
+    "sharing": "app",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": false,
+    "account": "prod_app",
+    "author": "wilma.example",
+    "index": "main",
+    "interval": "944",
+    "resource_graph_query": "resourcechanges | union healthresourcechanges |extend timestamp = todatetime(properties.changeAttributes.timestamp) |where timestamp > ago(16m) |where subscriptionId == \"9a8b7c6d-1111-2222-3333-444455556666\" |extend type = properties.targetResourceType |extend changeId = id |extend id = properties.targetResourceId |extend changeType = properties.changeType |project timestamp, id, resourceGroup, type, changeId, changeType |order by timestamp desc",
+    "resource_type": "resource_graph",
+    "subscription_id": "9a8b7c6d-1111-2222-3333-444455556666"
+   }
+  }
+ ],
+ "paging": {
+  "offset": 0,
+  "perPage": 0,
+  "total": 1
+ }
+}

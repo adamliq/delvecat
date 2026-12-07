@@ -69,6 +69,7 @@ const CODE: Record<string, string> = {
   srchFilter: "Search filter",
   linkUri: "Link URI",
   query: "SQL",
+  resourceGraphQuery: "Azure Resource Graph query (KQL)",
 };
 
 const GROUP_LIMIT = 25;
@@ -155,6 +156,13 @@ export function EntityPage() {
   if (!entity) return <NotFound catalog={catalog} id={id} />;
 
   const { observed, ...props } = (entity.properties ?? {}) as Record<string, unknown>;
+  // A Microsoft add-on input's Resource Graph query shows as code, apart from its other settings.
+  const ms = props.microsoft as Record<string, unknown> | undefined;
+  if (ms && typeof ms.resourceGraphQuery === "string") {
+    const { resourceGraphQuery, ...others } = ms;
+    props.microsoft = others;
+    props.resourceGraphQuery = resourceGraphQuery;
+  }
   const code = Object.entries(props).filter(([k, v]) => k in CODE && typeof v === "string" && v);
   const DETECTION_KEYS = new Set(["mitreAttack", "killChainPhases", "analyticStories", "securityDomain", "severity", "dataModels", "detectionType", "outputType", "detectionVersion", "parentVersion", "detectionId", "findingRules"]);
   // Shown in their own section (EmailRecipients).

@@ -1119,6 +1119,10 @@
     },
     {
      "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/mscs_azure_resource"
+    },
+    {
+     "kind": "rest",
      "name": "/services/{owner}/{app}/data/inputs/splunk_ta_o365_management_activity"
     },
     {
