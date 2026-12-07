@@ -194,6 +194,18 @@ function hostileCatalog() {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await pp.waitForTimeout(400);
     check((await scale()) > k0 * 2, "graph: on a phone, pinching zooms in");
+    // The Download menu opens on the screen, not off its left edge.
+    await pp.locator("details.bloom-more > summary").tap();
+    await pp.locator("details.bloom-download:visible > summary").tap();
+    await pp.waitForTimeout(300);
+    const mb = await pp.locator(".bloom-download-menu").boundingBox();
+    const vw = pp.viewportSize().width;
+    check(mb && mb.x >= 0 && mb.x + mb.width <= vw + 1, `graph: on a phone, the Download menu is on the screen (${mb && Math.round(mb.x)}+${mb && Math.round(mb.width)} of ${vw})`);
+    // Role × index: a tap on a cell says it in words (no hover on a phone).
+    await pp.locator('[role=tab]:has-text("Role")').tap();
+    const cell = pp.locator("td.access-cell.access-direct, td.access-cell.access-inherited").first();
+    await cell.tap();
+    check((await pp.locator(".access-said-line").textContent()).trim() === (await cell.getAttribute("aria-label")), "matrix: tapping a cell says what it means");
     await phone.close();
   }
 

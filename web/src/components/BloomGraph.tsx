@@ -865,9 +865,22 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         d.open = false; d.querySelector("summary")?.focus(); e.stopPropagation();
       }
     };
+    // Opened near an edge of the window (Download sits at the left on a phone), the menu opens
+    // towards the side with room rather than off the screen.
+    const onToggle = (e: Event) => {
+      const d = e.target as HTMLElement;
+      if (!(d instanceof HTMLDetailsElement) || !d.open || !d.matches(".bloom-types, .bloom-download")) return;
+      delete d.dataset.side;
+      const menu = d.querySelector<HTMLElement>(":scope > :not(summary)"); if (!menu) return;
+      const r = menu.getBoundingClientRect(), w = document.documentElement.clientWidth;
+      if (r.left < 4) d.dataset.side = "left"; else if (r.right > w - 4) d.dataset.side = "right";
+      // Opened at the foot of the screen (Types on a phone): scrolled up into view, not left unseen.
+      if (r.bottom > window.innerHeight) menu.scrollIntoView({ block: "nearest" });
+    };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
+    document.addEventListener("toggle", onToggle, true);
+    return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); document.removeEventListener("toggle", onToggle, true); };
   }, []);
   const badges = model.badgeOf ? list.filter((n) => n.entity && model.badgeOf!(n.entity)).length : 0;
   const radii = new Map(list.map((n) => [n.id, radius(n, model.sizedStage, model.sizeRef)]));

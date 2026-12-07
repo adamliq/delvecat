@@ -18,6 +18,8 @@ export function AccessMatrix({ catalog, onPick }: { catalog: Catalog; onPick?: (
   const stack = stacks.includes(picked) ? picked : stacks[0] ?? "";
   const [internal, setInternal] = useState(false);
   const [q, setQ] = useState("");
+  // The cell last tapped or clicked, said in words under the table: on touch there is no hover title.
+  const [said, setSaid] = useState<{ key: string; text: string } | null>(null);
   const m = useMemo(() => accessMatrix(catalog, stack || undefined), [catalog, stack]);
   // The box keeps up with typing; the matrix follows when it can.
   const needle = useDeferredValue(q.trim().toLowerCase());
@@ -61,7 +63,8 @@ export function AccessMatrix({ catalog, onPick }: { catalog: Catalog; onPick?: (
                     const c = m.cells.get(r.id)?.get(ix.id);
                     const via = c === "inherited" ? m.via.get(r.id)?.get(ix.id) ?? [] : [];
                     const title = c ? `${r.name} → ${ix.name}: ${WORDS[c]}${via.length ? ` (${via.join(", ")})` : ""}` : `${r.name} cannot search ${ix.name}`;
-                    return <td key={ix.id} className={`access-cell${c ? ` access-${c}` : ""}`} title={title} aria-label={title}>{c ? SYMBOL[c] : ""}</td>;
+                    const key = `${r.id}|${ix.id}`;
+                    return <td key={ix.id} className={`access-cell${c ? ` access-${c}` : ""}${said?.key === key ? " access-said" : ""}`} title={title} aria-label={title} onClick={() => setSaid({ key, text: title })}>{c ? SYMBOL[c] : ""}</td>;
                   })}
                 </tr>
               ))}
@@ -69,9 +72,10 @@ export function AccessMatrix({ catalog, onPick }: { catalog: Catalog; onPick?: (
           </table>
         </div>
       )}
+      <p className="muted small access-said-line" role="status">{said?.text ?? ""}</p>
       <ul className="legend small" aria-label="Key">
         <li><span className="access-cell access-direct access-key">●</span> grants it itself (srchIndexesAllowed)</li>
-        <li><span className="access-cell access-inherited access-key">○</span> gets it from a role it imports (hover for which)</li>
+        <li><span className="access-cell access-inherited access-key">○</span> gets it from a role it imports (hover or tap a cell for which)</li>
         <li><span className="access-cell access-denied access-key">×</span> denied (srchIndexesDisallowed)</li>
       </ul>
     </div>
