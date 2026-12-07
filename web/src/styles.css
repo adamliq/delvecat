@@ -1812,11 +1812,11 @@ td.findings-detail { min-width: 18rem; }
 
 /* Result cards: health and risk as small pills. Health is filled (its own problem), risk
    outlined and dashed (a problem upstream of it); the icon or word says which, not colour alone. */
-.entity-row-head .health-pill .status-label, .entity-row-head .risk-pill {
+.health-pill .status-label, .entity-row-head .risk-pill {
   display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 0.74rem; line-height: 1.5; }
-.entity-row-head .health-pill .status-label::before, .entity-row-head .risk-pill::before { display: none; }
-.entity-row-head .health-pill .status-warning { background: color-mix(in srgb, var(--sev-warning) 18%, transparent); color: var(--text); }
-.entity-row-head .health-pill .status-critical { background: color-mix(in srgb, var(--sev-critical) 14%, transparent); color: var(--sev-critical); }
+.health-pill .status-label::before, .entity-row-head .risk-pill::before { display: none; }
+.health-pill .status-warning { background: color-mix(in srgb, var(--sev-warning) 18%, transparent); color: var(--text); }
+.health-pill .status-critical { background: color-mix(in srgb, var(--sev-critical) 14%, transparent); color: var(--sev-critical); }
 .entity-row-head .risk-pill { border: 1px dashed currentColor; background: transparent; }
 .entity-row-head .risk-pill.status-warning { color: var(--sev-warning); }
 .entity-row-head .risk-pill.status-critical { color: var(--sev-critical); }
@@ -1826,3 +1826,7 @@ td.findings-detail { min-width: 18rem; }
 .result-table td.rt-inst { min-width: 7.5rem; }
 .result-table td.rt-app { min-width: 7rem; max-width: 11rem; overflow-wrap: anywhere; }
 .result-table td.rt-desc { min-width: 11rem; }
+/* The object page: its health beside its type, a button to the Usage and health section. */
+button.health-pill { background: none; border: 0; padding: 0; margin-left: 6px; cursor: pointer; font: inherit; vertical-align: middle; }
+button.health-pill:hover .status-label { text-decoration: underline; }
+.health-pill .pill-more { font-weight: 500; }

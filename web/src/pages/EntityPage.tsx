@@ -215,6 +215,30 @@ export function EntityPage() {
             {instance?.name ?? entity.instance}
           </Link>
         )}
+        {entity.health && entity.health.status !== "ok" && (() => {
+          const n = entity.health.checks.filter((c) => c.status !== "ok").length;
+          return (
+            <button type="button" className="health-pill" title="Go to Usage and health"
+              onClick={() => {
+                selectTab("overview");
+                // The overview renders first, then its section is there to go to.
+                let tries = 0;
+                const go = () => {
+                  const h = [...document.querySelectorAll<HTMLElement>("section > h2")].find((x) => x.textContent?.startsWith("Usage and health"));
+                  if (!h) { if (++tries < 30) requestAnimationFrame(go); return; }
+                  h.scrollIntoView({ block: "start" });
+                  if (!h.hasAttribute("tabindex")) h.setAttribute("tabindex", "-1");
+                  h.focus({ preventScroll: true });
+                };
+                requestAnimationFrame(go);
+              }}>
+              <span className={`status-label status-${entity.health.status}`}>
+                {entity.health.status === "critical" ? "✕ Critical" : "! Warning"}
+                {n > 1 && <span className="pill-more"> · {n} problems</span>}
+              </span>
+            </button>
+          );
+        })()}
         <h1 className={`entity-title${entity.type === "adhocSearch" ? " spl-title" : ""}`}>{entity.displayName ?? entity.name}</h1>
         {entity.displayName && entity.displayName !== entity.name && (
           <div className="muted"><code>{entity.name}</code></div>
