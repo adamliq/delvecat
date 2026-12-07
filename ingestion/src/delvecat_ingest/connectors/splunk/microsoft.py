@@ -324,8 +324,10 @@ def microsoft_input(kind: str, app: str | None, c: dict[str, Any]) -> dict[str, 
     service = next((label for key, label in SERVICES if key in (rtype or low)), None) or next(
         (label for key, label in SERVICES if key in low), None
     )
-    account = next((str(c[k]) for k in ACCOUNT_SETTINGS if c.get(k)), None)
-    names = {k: c[k] for k in NAMING_SETTINGS if c.get(k) not in (None, "")}
+    account_key = next((k for k in ACCOUNT_SETTINGS if c.get(k)), None)
+    account = str(c[account_key]) if account_key else None
+    # The setting read as the account is shown as the account, not again among the settings.
+    names = {k: c[k] for k in NAMING_SETTINGS if k != account_key and c.get(k) not in (None, "")}
     query = resource_graph_query(c.get("resource_graph_query"))
     start = str(c.get("start_time") or "").strip()
     return {

@@ -1740,3 +1740,7 @@ button.chip { min-height: 24px; }
   .azure-settings tr { padding: 8px 0; border-bottom: 1px solid var(--border); }
   .azure-settings td { border: 0; padding: 2px 0; }
 }
+/* REST exposure combined table: long match labels wrap, the reason keeps a readable width */
+.rest-exposure-page td.rx-match { min-width: 9rem; max-width: 14rem; }
+.rest-exposure-page td.rx-match .status-label { white-space: normal; }
+.rest-exposure-page td.rx-reason { min-width: 13rem; }

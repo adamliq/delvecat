@@ -1228,7 +1228,7 @@ const sections = {
     const fs = require('fs');
     // REST definitions (restmap.conf) and Splunk Web expose rules: the part builds in the app
     // (a dry run: nothing published), and the page shows the published catalog's.
-    const r = await oneshot('| delvecatbuild dryrun=true parts=restExposure');
+    const r = await oneshot('| delvecatbuild dryrun=true replacesmaller=true parts=restExposure');
     const row = (r.results || [])[0] || {};
     check('in-app build of the part (dry run)', row.status === 'done' && Number(row.entities) > 0, `${row.entities} objects`);
     const a = await session('admin');
@@ -1291,7 +1291,7 @@ const sections = {
     await a.page.waitForSelector('main :text("Azure Resource Graph query (KQL)")', { timeout: 60000 }).catch(() => {});
     await sleep(1000);
     const t = await mainText(a.page);
-    if (!t.includes('ACME_RG_Production')) {
+    if (!t.includes('ACME_RG_Production') || t.includes('No object with id')) {
       skipped.push('resourcegraph: the published catalog is not the demo catalog');
       await a.close();
       return;

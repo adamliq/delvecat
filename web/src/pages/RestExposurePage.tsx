@@ -68,9 +68,9 @@ export function RestExposurePage() {
     { label: "Web app", value: (r) => r.webApp },
     { label: "Pattern", value: (r) => r.pattern, render: (r) => <Obj id={r.webId} text={r.pattern} /> },
     { label: "Methods", value: (r) => r.methods.join(" ") + (r.methodSource === "default" ? " (default)" : "") },
-    { label: "Match", value: (r) => STATUS_LABELS[r.status], render: (r) => <span className={`status-label status-${r.status === "exact" || r.status === "wildcard" ? "good" : r.status === "indeterminate" ? "warning" : "unknown"}`}>{STATUS_LABELS[r.status]}</span> },
-    { label: "Reason", value: (r) => r.reason },
-    { label: "Coverage", value: (r) => r.coverage },
+    { label: "Match", className: "rx-match", value: (r) => STATUS_LABELS[r.status], render: (r) => <span className={`status-label status-${r.status === "exact" || r.status === "wildcard" ? "good" : r.status === "indeterminate" ? "warning" : "unknown"}`}>{STATUS_LABELS[r.status]}</span> },
+    { label: "Reason", className: "rx-reason", value: (r) => r.reason },
+    { label: "Coverage", className: "small", value: (r) => r.coverage },
   ];
   const restColumns: Column<Entity>[] = [
     { label: "Stack", value: (e) => stackName(e.instance) },

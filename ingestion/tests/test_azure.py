@@ -88,7 +88,6 @@ def test_azure_add_on_inputs():
         "service": "Event Hubs",
         "account": "prod_app",
         "settings": {
-            "account": "prod_app",
             "event_hub_namespace": "acme-eh",
             "event_hub_name": "insights-logs",
             "consumer_group": "$Default",
