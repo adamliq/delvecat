@@ -1182,6 +1182,8 @@ a mark { color: var(--text); }
 .bloom-bundle { fill-opacity: 0.35; stroke: currentColor; stroke-dasharray: 3 2; color: var(--muted); }
 .bloom-bundle-count { font-size: 10px; font-weight: 700; fill: var(--text); pointer-events: none; }
 .bloom-node { cursor: pointer; outline: none; }
+/* Focus (keyboard) is told apart from selection: a dashed ring round the object and its name. */
+.bloom-node:focus-visible { outline: 2px dashed var(--accent); outline-offset: 3px; }
 .bloom-node.dim { opacity: 0.5; }
 .bloom-node.selected .bloom-shape, .bloom-node:focus-visible .bloom-shape { stroke: var(--text); stroke-width: 3; }
 .bloom-node.pinned .bloom-shape { stroke-dasharray: 2 2; stroke: var(--text); }

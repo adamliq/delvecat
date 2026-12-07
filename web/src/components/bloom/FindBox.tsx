@@ -28,7 +28,7 @@ export function FindBox<T extends { id: string }>({ value, onChange, matches, on
   };
   return (
     <span className="bloom-find" ref={box}>
-      <input ref={input} type="search" placeholder={placeholder} value={value} aria-label={label}
+      <input ref={input} type="search" placeholder={placeholder} title={placeholder} value={value} aria-label={label}
         role="combobox" aria-expanded={shown && matches.length > 0} aria-controls={listId} aria-autocomplete="list"
         // Not opened on focus: Escape in the list brings the focus back here, closed.
         onChange={(e) => { onChange(e.target.value); setOpen(true); }} onClick={() => setOpen(true)}
