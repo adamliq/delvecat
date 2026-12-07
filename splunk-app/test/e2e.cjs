@@ -297,7 +297,7 @@ const sections = {
         await p.click('input[aria-label="Select all parts"]'); // none
         await p.click('input[aria-label="Select all of Platform"]');
         const n = await p.locator('.parts-all').innerText();
-        check('picker: Select all clears, a group selects its 7 parts', /\b7 of \d+/.test(n), n.trim());
+        check('picker: Select all clears, a group selects its 8 parts', /\b8 of \d+/.test(n), n.trim());
         check('picker warns about a partial catalog', (await mainText(p)).includes('Only the selected parts are read'));
       },
     });
