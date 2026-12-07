@@ -391,6 +391,12 @@ def redact_bundle(
                 mf["authors"] = [rename("user", str(a)) for a in mf["authors"]]
         if profile.urls == "drop" and e["type"] == "deploymentApp":
             props.pop("redirectsClientsTo", None)  # another deployment server's address
+        if profile.urls == "drop" and isinstance(props.get("timSubscriptions"), list):
+            # The TIM tenant, its enclaves and subscription ids identify the customer.
+            for s in props["timSubscriptions"]:
+                for k in ("tenant", "enclaveIds", "id"):
+                    if isinstance(s, dict) and s.pop(k, None) is not None:
+                        counts["urls"] += 1
         if profile.urls == "drop" and isinstance(props.get("nextSteps"), str):
             # ES next steps often link internal runbooks and wikis.
             props["nextSteps"] = URL_TEXT.sub("<url>", props["nextSteps"])

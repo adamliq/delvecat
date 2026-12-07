@@ -33,6 +33,59 @@ def test_tim_cloud_feeds_with_indicator_counts():
     assert "stats count" in TIM_SEARCH and "table" not in TIM_SEARCH
 
 
+def test_tim_subscriptions_on_their_sources():
+    bundle = build_here(FixtureTransport(FIXTURE), "acme")
+    by_id = {e["id"]: e for e in bundle["entities"]}
+    nist = by_id["acme:threatIntelSource:nist"]
+    assert nist["app"] == "DA-ESS-TIM" and nist["properties"]["timSubscribed"] is True
+    assert nist["properties"]["timSubscriptions"] == [
+        {
+            "name": "Subscription for nist",
+            "id": "cc8696f1-f0eb-4df0-89d1-54007e2df527",
+            "status": "SUBSCRIBED",
+            "active": True,
+            "enclaveIds": ["64f34108-c851-4c57-889f-080a35e30d1f"],
+            "tenant": "tenant1",
+            "createdAt": "2026-01-05T00:56:28Z",
+            "updatedAt": "2026-07-23T07:38:36Z",
+        }
+    ]
+    # A subscription meets its source's indicator counts from TIM Cloud.
+    osint = by_id["acme:threatIntelSource:tim_osint"]["properties"]
+    assert osint["observed"]["indicators"] == 75 and osint["timSubscribed"] is False
+    assert osint["timSubscriptions"][0]["status"] == "UNSUBSCRIBED"
+    assert len(osint["timSubscriptions"][0]["enclaveIds"]) == 2
+    # Never read: credentials; not kept: who made or changed it.
+    text = json.dumps(bundle)
+    assert "never-read" not in text and "aa01674619c547f2f50012bb3858" not in text
+    report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
+    assert report["enterpriseSecurity.timSubscriptions"] == "ok"
+    # Public: no TIM tenant, enclave or subscription id.
+    from delvecat_ingest.redaction import load_profile, redact_bundle
+
+    redact_bundle(bundle, load_profile("public"), salt="t")
+    public = json.dumps([e for e in bundle["entities"] if e["type"] == "threatIntelSource"])
+    for secret in ("tenant1", "64f34108-c851", "cc8696f1-f0eb"):
+        assert secret not in public
+    assert "SUBSCRIBED" in public
+
+
+class NoTimSubscriptions(FixtureTransport):
+    def get(self, path, params=None):
+        if "xapiproxy" in path:
+            from delvecat_ingest.transport import EndpointNotFound
+
+            raise EndpointNotFound(path)
+        return super().get(path, params)
+
+
+def test_tim_subscriptions_skipped_without_tim():
+    bundle = build_here(NoTimSubscriptions(FIXTURE), "acme")
+    report = {r["connector"]: r for r in bundle["ingestionReport"]}
+    assert report["enterpriseSecurity.timSubscriptions"]["status"] == "skipped"
+    assert "acme:threatIntelSource:nist" not in {e["id"] for e in bundle["entities"]}
+
+
 class NoTim(FixtureTransport):
     def search(self, name, spl, earliest="-24h", latest="now"):
         if name == "tim_iocs_summary":
@@ -44,8 +97,12 @@ def test_skipped_without_tim_cloud():
     bundle = build_here(NoTim(FIXTURE), "acme")
     report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
     assert report["enterpriseSecurity.timCloud"] == "skipped"
+    # No source holds indicator counts from the lookup (a TIM subscription can still name one).
     assert not any(
-        e["name"].startswith("tim_") for e in bundle["entities"] if e["type"] == "threatIntelSource"
+        (e.get("properties") or {}).get("lookup") == "tim_iocs"
+        or "observed" in (e.get("properties") or {})
+        for e in bundle["entities"]
+        if e["type"] == "threatIntelSource" and e["name"].startswith("tim_")
     )
 
 

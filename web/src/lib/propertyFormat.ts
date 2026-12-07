@@ -9,6 +9,9 @@
 const LABELS: Record<string, string> = {
   packageId: "Splunkbase package id",
   resourceGraphTables: "Resource Graph tables read",
+  timSubscriptions: "TIM subscriptions",
+  timSubscribed: "Subscribed in TIM",
+  enclaveIds: "Enclave ids",
   installState: "Installed on clients as",
   isConfigured: "Marked as set up",
   reloadTriggers: "Reload on change (by .conf)",

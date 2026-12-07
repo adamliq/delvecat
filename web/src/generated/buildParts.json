@@ -426,6 +426,10 @@
     },
     {
      "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/xapiproxy/sint-station-api/v2/subscriptions"
+    },
+    {
+     "kind": "rest",
      "name": "/services/{owner}/{app}/v2/finding_aggregation"
     },
     {

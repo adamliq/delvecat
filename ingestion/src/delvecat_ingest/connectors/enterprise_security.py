@@ -150,6 +150,68 @@ def extract_tim_cloud(ctx: Ctx, out: ExtractResult) -> int:
     return len(feeds)
 
 
+# TIM subscriptions: the intelligence sources (NIST, CISA...) the ES Threat Intelligence
+# Management service is subscribed to, read through ES's own proxy to it (DA-ESS-TIM).
+TIM_APP = "DA-ESS-TIM"
+TIM_SUBSCRIPTIONS = f"/servicesNS/nobody/{TIM_APP}/v1/xapiproxy/sint-station-api/v2/subscriptions"
+_TIM_STATUS_ACTIVE = {"SUBSCRIBED"}
+
+
+def _id_list(value: Any) -> list[str]:
+    """Ids as a list: "a", "a,b", ["a", "b"]."""
+    items = value if isinstance(value, list) else str(value or "").split(",")
+    return [s for s in (str(v).strip() for v in items) if s]
+
+
+def extract_tim_subscriptions(ctx: Ctx, out: ExtractResult) -> int:
+    """Each TIM subscription, on the threat intelligence source it subscribes to (by
+    source name, so it meets that source's indicator counts from TIM Cloud): its name,
+    status, id, enclaves and TIM tenant, and when it was made and last changed.
+    Credentials are never read; who made or changed it (opaque user ids) is not kept.
+    Skipped where ES has no Threat Intelligence Management."""
+    try:
+        body = ctx.transport.get(TIM_SUBSCRIPTIONS, {"ignore_segments": "True"})
+    except (EndpointNotFound, EndpointForbidden) as err:
+        raise EndpointNotFound(f"{TIM_APP} subscriptions (TIM not enabled?): {err}") from err
+    items = body if isinstance(body, list) else _mc_items(body)
+    by_source: dict[str, list[dict[str, Any]]] = {}
+    for s in items:
+        if not isinstance(s, dict):
+            continue
+        source = str(s.get("sourceName") or s.get("name") or "").strip()
+        if not source:
+            continue
+        status = str(s.get("subscriptionStatus") or "").strip().upper() or None
+        by_source.setdefault(source, []).append(
+            {
+                "name": str(s.get("name") or "").strip() or None,
+                "id": str(s.get("id") or "").strip() or None,
+                "status": status,
+                "active": status in _TIM_STATUS_ACTIVE if status else None,
+                "enclaveIds": _id_list(s.get("enclaveIds") or s.get("enclaveId")) or None,
+                "tenant": str(s.get("tenant") or "").strip() or None,
+                "createdAt": _iso(s.get("createdAt")),
+                "updatedAt": _iso(s.get("updatedAt")),
+            }
+        )
+    for source, subs in by_source.items():
+        subs.sort(key=lambda x: (x["name"] or "", x["id"] or ""))
+        add_global(
+            ctx,
+            out,
+            "threatIntelSource",
+            source,
+            product=PRODUCT,
+            app=TIM_APP,
+            properties={
+                "source": "TIM Cloud",
+                "timSubscriptions": [{k: v for k, v in x.items() if v is not None} for x in subs],
+                "timSubscribed": any(x["active"] for x in subs),
+            },
+        )
+    return len(by_source)
+
+
 def extract_asset_identity(ctx: Ctx, out: ExtractResult) -> int:
     n = 0
     for e, name, c in _inputs(ctx, "identity_manager"):
@@ -971,6 +1033,7 @@ def _iso(value: Any) -> str | None:
 EXTRACTORS = {
     "threatIntel": extract_threat_intel,
     "timCloud": extract_tim_cloud,
+    "timSubscriptions": extract_tim_subscriptions,
     "assetIdentity": extract_asset_identity,
     "analyticStories": extract_analytic_stories,
     "riskFactors": extract_risk_factors,

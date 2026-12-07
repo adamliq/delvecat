@@ -1307,6 +1307,35 @@ const sections = {
     await a.close();
   },
 
+  async timsubscriptions() {
+    // ES Threat Intelligence Management subscriptions, on the sources they subscribe to. The
+    // in-app build skips the part where ES has no TIM (this test Splunk has none).
+    const r = await oneshot('| delvecatbuild dryrun=true replacesmaller=true parts=enterpriseSecurity');
+    const row = (r.results || [])[0] || {};
+    check('in-app ES build with no TIM (dry run)', row.status === 'done', `${row.status} ${row.entities} objects`);
+    const a = await session('admin');
+    await a.page.goto(app(`#/entity/${encodeURIComponent('acme:threatIntelSource:nist')}`));
+    await a.page.waitForSelector('main :text("TIM subscriptions")', { timeout: 60000 }).catch(() => {});
+    await sleep(1000);
+    let t = await mainText(a.page);
+    if (!t.includes('Subscription for nist')) {
+      skipped.push('timsubscriptions: the published catalog is not the demo catalog');
+      await a.close();
+      return;
+    }
+    check('source page: the subscription, its status and dates', /Subscribed in TIM\s*Yes/.test(t) && t.includes('SUBSCRIBED') && t.includes('tenant1'), t.slice(t.indexOf('Properties'), t.indexOf('Properties') + 400));
+    await a.page.screenshot({ path: process.env.E2E_SHOT || '/tmp/tim.png', fullPage: true }).catch(() => {});
+    await a.page.goto(app(`#/entity/${encodeURIComponent('acme:threatIntelSource:tim_osint')}`));
+    await a.page.waitForSelector('main :text("TIM subscriptions")', { timeout: 30000 }).catch(() => {});
+    t = await mainText(a.page);
+    check('source page: an unsubscribed source with its indicator counts', /Subscribed in TIM\s*No/.test(t) && t.includes('UNSUBSCRIBED') && /Indicators\s*75/.test(t), t.slice(t.indexOf('Properties'), t.indexOf('Properties') + 400));
+    await a.page.goto(app('#/search?q=UNSUBSCRIBED'));
+    await a.page.waitForSelector('main :text("tim_osint")', { timeout: 30000 }).catch(() => {});
+    check('search: the status finds the source', (await mainText(a.page)).includes('tim_osint'));
+    check('page errors', a.errors.length === 0, a.errors.join('; ').slice(0, 200));
+    await a.close();
+  },
+
   async tenants() {
     // Azure tenant names imported as CSV on the Build page name the catalog's tenants.
     const listed = async () => (await rest('GET', `${KV}?query=${encodeURIComponent('{"kind":"azureTenantName"}')}`)).json || [];

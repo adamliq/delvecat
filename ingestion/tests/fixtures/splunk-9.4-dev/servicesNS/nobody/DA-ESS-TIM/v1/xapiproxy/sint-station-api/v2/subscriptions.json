@@ -1,0 +1,35 @@
+{
+ "__list__": [
+  {
+   "name": "Subscription for nist",
+   "enclaveIds": "64f34108-c851-4c57-889f-080a35e30d1f",
+   "tenant": "tenant1",
+   "subscriptionStatus": "SUBSCRIBED",
+   "sourceName": "nist",
+   "credentials": {},
+   "createdAt": 1767574588363,
+   "updatedAt": 1784792316203,
+   "createdBy": "aa01674619c547f2f50012bb3858",
+   "updatedBy": "aa01674619c547f2f50012bb3858",
+   "id": "cc8696f1-f0eb-4df0-89d1-54007e2df527"
+  },
+  {
+   "name": "Subscription for OSINT",
+   "enclaveIds": [
+    "11111111-aaaa-bbbb-cccc-000000000001",
+    "11111111-aaaa-bbbb-cccc-000000000002"
+   ],
+   "tenant": "tenant1",
+   "subscriptionStatus": "UNSUBSCRIBED",
+   "sourceName": "tim_osint",
+   "credentials": {
+    "apiKey": "never-read"
+   },
+   "createdAt": 1767574588363,
+   "updatedAt": 1767574589000,
+   "createdBy": "bb02",
+   "updatedBy": "bb02",
+   "id": "dd8696f1-f0eb-4df0-89d1-54007e2df528"
+  }
+ ]
+}
