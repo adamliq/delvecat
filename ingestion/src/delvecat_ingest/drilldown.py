@@ -72,8 +72,12 @@ def evaluate_drilldowns(
             drills[x["from"]].append(x["to"])
     for e in entities:
         p = e.get("properties") or {}
-        drilldowns = p.get("drilldowns") or []
-        if e["type"] not in SEARCH_TYPES or e.get("disabled") or not drilldowns:
+        # A drilldown marked disabled is not offered to the analyst: it is not checked.
+        drilldowns = [d for d in p.get("drilldowns") or [] if not d.get("disabled")]
+        artifacts = p.get("artifactFields") or {}
+        if e["type"] not in SEARCH_TYPES or e.get("disabled"):
+            continue
+        if not drilldowns and not artifacts:
             continue
         if not p.get("createsNotable"):
             continue
@@ -89,6 +93,22 @@ def evaluate_drilldowns(
                 missing = [t for t in drilldown_tokens(d) if not _matches_output(t, outputs)]
                 if missing:
                     gaps.append(f"{_label(d, i)} needs {', '.join(missing)}")
+            absent = [
+                f"{f} ({kind})"
+                for kind, names in sorted(artifacts.items())
+                for f in names
+                if not _matches_output(f, outputs)
+            ]
+            if absent:
+                _check(
+                    found,
+                    e["id"],
+                    "artifactFieldNotOutput",
+                    "Artifact fields its results do not have: "
+                    + ", ".join(absent[:_SHOWN])
+                    + (f" and {len(absent) - _SHOWN} more" if len(absent) > _SHOWN else "")
+                    + " (ES extracts no artifact from them for the investigation)",
+                )
             if gaps:
                 _check(
                     found,

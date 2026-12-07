@@ -164,6 +164,8 @@ def drilldown_properties(c: dict[str, Any]) -> dict[str, Any]:
                     "search": str(d["search"]).strip(),
                     "earliestOffset": _offset(d.get("earliest_offset")),
                     "latestOffset": _offset(d.get("latest_offset")),
+                    # ES hides a drilldown marked disabled from the analyst.
+                    **({"disabled": True} if as_bool(d.get("disabled", False)) else {}),
                 }
             )
     single = str(c.get(p + "drilldown_search") or "").strip()
@@ -193,7 +195,32 @@ def drilldown_properties(c: dict[str, Any]) -> dict[str, Any]:
         "drilldowns": drilldowns,
         "nextStepActions": actions,
         "investigationProfiles": profile_ids,
+        "artifactFields": artifact_fields(c.get(p + "extract_artifacts")),
     }
+
+
+_ARTIFACT_KIND = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
+_FIELD = re.compile(r"^[A-Za-z_@][A-Za-z0-9_.@:-]{0,127}$")
+
+
+def artifact_fields(raw: Any) -> dict[str, list[str]]:
+    """The result fields ES extracts from a finding as investigation artifacts, by kind
+    (``{"asset": ["dest"], "identity": ["src_user"]}``, from
+    ``action.notable.param.extract_artifacts``). Field names only; a kind with none is left
+    out."""
+    parsed = _json(raw)
+    out: dict[str, list[str]] = {}
+    for kind, fields in (parsed if isinstance(parsed, dict) else {}).items():
+        if not _ARTIFACT_KIND.match(str(kind)) or not isinstance(fields, list):
+            continue
+        names: list[str] = []
+        for f in fields:
+            name = str(f).strip() if isinstance(f, (str, int)) else ""
+            if _FIELD.match(name) and name not in names:
+                names.append(name)
+        if names:
+            out[str(kind)] = names
+    return out
 
 
 # ES 8 detection types (action.correlationsearch.detection_type): "ebd" is documented for

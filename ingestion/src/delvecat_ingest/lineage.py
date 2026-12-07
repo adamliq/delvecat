@@ -142,6 +142,8 @@ def _drilldown_refs(
     out: set[tuple[str, str, bool]] = set()
     missing: list[str] = []
     for d in drilldowns:
+        if d.get("disabled"):  # not offered to the analyst
+            continue
         a = analyze(str(d.get("search") or ""), macros.resolver(app, owner))
         for edge_type, target, name, pattern in federated_refs(a.refs):
             if edge_type != "writes" and target in _DRILLDOWN_TARGETS and "$" not in name:

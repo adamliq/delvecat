@@ -14,9 +14,11 @@ describe("ES drilldowns", () => {
     expect(FACETS.drilldown(search({ createsNotable: true }))).toEqual(["no drilldown"]);
     expect(FACETS.drilldown(search({ createsNotable: false }))).toEqual([]);
     expect(FACETS.drilldown(search({ createsNotable: true }, true))).toEqual([]);
+    // Only disabled drilldowns: the analyst is offered none.
+    expect(FACETS.drilldown(search({ createsNotable: true, drilldowns: [{ search: "index=a", disabled: true }] }))).toEqual(["no drilldown"]);
   });
   it("describes each drilldown check everywhere a check must be", () => {
-    for (const c of ["drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime"]) {
+    for (const c of ["drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime", "artifactFieldNotOutput"]) {
       expect(CHECK_TITLES[c as keyof typeof CHECK_TITLES], c).toBeTruthy();
       expect(CHECK_RULES[c], c).toBeTruthy();
       expect(REMEDIES[c], c).toBeTruthy();

@@ -5,13 +5,13 @@ import { entityPath } from "../lib/routes";
 import { typeLabel } from "../lib/labels";
 import { SplCode } from "./SplCode";
 
-export interface Drilldown { name?: string | null; search: string; earliestOffset?: string | null; latestOffset?: string | null }
-interface DrillProps { createsNotable?: boolean; drilldowns?: Drilldown[]; nextStepActions?: string[]; investigationProfiles?: string[] }
+export interface Drilldown { name?: string | null; search: string; earliestOffset?: string | null; latestOffset?: string | null; disabled?: boolean }
+interface DrillProps { createsNotable?: boolean; drilldowns?: Drilldown[]; nextStepActions?: string[]; investigationProfiles?: string[]; artifactFields?: Record<string, string[]> }
 
 /** Property keys this panel shows, left out of the object's general properties. */
-export const DRILLDOWN_KEYS = new Set(["drilldowns", "nextStepActions", "investigationProfiles"]);
+export const DRILLDOWN_KEYS = new Set(["drilldowns", "nextStepActions", "investigationProfiles", "artifactFields"]);
 
-const DRILL_CHECKS = new Set(["drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime"]);
+const DRILL_CHECKS = new Set(["drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime", "artifactFieldNotOutput"]);
 
 const offsetText = (v?: string | null) =>
   !v ? null : v === "$info_min_time$" ? "start of the finding's search" : v === "$info_max_time$" ? "end of the finding's search" : /^\d+$/.test(v) ? `${Number(v).toLocaleString()} s` : v;
@@ -25,6 +25,7 @@ export function DrilldownPanel({ catalog, entity }: { catalog: Catalog; entity: 
   const drilldowns = p.drilldowns ?? [];
   const actions = p.nextStepActions ?? [];
   const profiles = p.investigationProfiles ?? [];
+  const artifacts = Object.entries(p.artifactFields ?? {});
   const reads = catalog.edgesFrom(entity.id).filter((x) => x.type === "drillsInto").map((x) => catalog.byId.get(x.to)).filter((x): x is Entity => !!x);
   const missing = (entity.lineage as { drilldownUnresolved?: string[] } | undefined)?.drilldownUnresolved ?? [];
   const problems = entity.health?.checks?.filter((c) => DRILL_CHECKS.has(c.check)) ?? [];
@@ -43,7 +44,7 @@ export function DrilldownPanel({ catalog, entity }: { catalog: Catalog; entity: 
           const to = offsetText(d.latestOffset);
           return (
             <div key={i} className="drilldown">
-              <h3>{d.name || `Drilldown ${i + 1}`}</h3>
+              <h3>{d.name || `Drilldown ${i + 1}`}{d.disabled && <span className="muted small"> · disabled (not offered to the analyst)</span>}</h3>
               <p className="muted small">
                 {from || to ? `From ${from ?? "(not set)"} to ${to ?? "(not set)"}` : "No time offsets set"}
               </p>
@@ -75,6 +76,12 @@ export function DrilldownPanel({ catalog, entity }: { catalog: Catalog; entity: 
             const o = catalog.findOne(entity.instance, "adaptiveResponseAction", a);
             return <span key={a}>{i > 0 && ", "}{o ? <Link to={entityPath(o.id)}>{o.displayName ?? a}</Link> : <code>{a}</code>}</span>;
           }) : <span className="muted">No adaptive response actions named</span>}
+        </dd>
+        <dt>Artifacts extracted</dt>
+        <dd>
+          {artifacts.length ? artifacts.map(([kind, fields], i) => (
+            <span key={kind}>{i > 0 && "; "}{kind}: {fields.map((f, j) => <span key={f}>{j > 0 && ", "}<code>{f}</code></span>)}</span>
+          )) : <span className="muted">None set</span>}
         </dd>
         <dt>Investigation profiles</dt>
         <dd>{profiles.length ? profiles.length.toLocaleString() : <span className="muted">None</span>}</dd>

@@ -36,7 +36,7 @@ export const SECTIONS: Section[] = [
   { id: "ownership", title: "Owners no longer here", checks: ["orphaned"], empty: "Every object's owner still exists." },
   { id: "commands", title: "Risky commands and REST endpoints", checks: ["riskyCommand", "sensitiveRestEndpoint"], empty: "No search runs a command that deletes data, runs programs or sends data out, or reads a sensitive REST endpoint." },
   { id: "rba", title: "Risk-based alerting", checks: ["riskNoObject", "riskNoScore", "riskFieldNotOutput", "riskNotSurfaced", "riskModelUnaccelerated", "riskRetentionShort", "riskRuleSilent", "riskRuleNoisy", "riskFactorNoSource", "riskFactorTypeUnused", "riskFactorOverlap"], empty: "Every risk rule names objects it outputs, makes risk at a sensible rate and reaches an incident rule; the risk data and risk factors fit." },
-  { id: "es", title: "Enterprise Security", checks: ["suppressionExpired", "suppressesWholeDetection", "linksToMissingPage", "drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime"], empty: "No suppression or drilldown problems." },
+  { id: "es", title: "Enterprise Security", checks: ["suppressionExpired", "suppressesWholeDetection", "linksToMissingPage", "drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime", "artifactFieldNotOutput"], empty: "No suppression or drilldown problems." },
   { id: "apps", title: "Apps and Splunkbase", checks: ["appUpdate", "appArchived", "splunkbaseStale"], empty: "Every app found on Splunkbase is current and maintained." },
   { id: "other", title: "Other", checks: [], empty: "Nothing else." },
 ];
@@ -556,6 +556,11 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "ES fills a drilldown's $tokens$ from the finding, which holds the fields the search outputs. A token for a field it does not output stays empty, so the drilldown finds the wrong events or none, just when an analyst needs them.",
     fix: "Add the field to the search's output (the stats by clause, or drop_dm_object_name for data model fields), or change the drilldown to use a field the search does output.",
     spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title search action.notable.param.drilldown_searches action.notable.param.drilldown_search`,
+  },
+  artifactFieldNotOutput: {
+    why: "ES extracts a finding's artifacts (assets, identities and others) from the fields named in its artifact extraction. A field the search does not output gives no artifact, so the investigation starts without that asset or identity.",
+    fix: "Add the field to the search's output, or change the artifact extraction to a field the search does output.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title action.notable.param.extract_artifacts`,
   },
   drilldownBroken: {
     why: "A drilldown that names a missing or disabled index, macro, lookup or data model fails, or finds nothing, when an analyst opens it from a finding.",

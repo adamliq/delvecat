@@ -111,8 +111,8 @@ export function CoveragePage() {
   const riskOnly = cov.detections.filter((d) => roleOf(d.entity) === "riskOnly");
   const incidentRules = cov.detections.filter((d) => roleOf(d.entity) === "incidentRule");
   const noDrilldown = cov.detections.filter((d) => {
-    const p = d.entity.properties as { createsNotable?: boolean; drilldowns?: unknown[] } | undefined;
-    return !d.entity.disabled && p?.createsNotable && !p.drilldowns?.length;
+    const p = d.entity.properties as { createsNotable?: boolean; drilldowns?: { disabled?: boolean }[] } | undefined;
+    return !d.entity.disabled && p?.createsNotable && !p.drilldowns?.some((x) => !x.disabled);
   });
   const emptyTactics = cov.columns.filter((c) => !c.cells.some((x) => x.state === "covered"));
   const setShow = (v: string) => setParam({ show: v === "summary" && !highlight ? null : v });

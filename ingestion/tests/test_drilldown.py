@@ -50,6 +50,7 @@ def test_drilldown_properties_both_forms():
         "drilldowns": [],
         "nextStepActions": [],
         "investigationProfiles": [],
+        "artifactFields": {},
     }
 
 
@@ -90,6 +91,46 @@ def test_checks():
     e["disabled"] = False
     e["properties"]["createsNotable"] = False
     assert not evaluate_drilldowns([e], [])
+
+
+def test_disabled_drilldowns_and_artifact_fields():
+    """The ES example: a list with per-drilldown ``disabled``, and extract_artifacts."""
+    listed = [
+        {
+            "earliest_offset": "$info_min_time$",
+            "latest_offset": "$info_max_time$",
+            "name": "Device LDAP Search",
+            "search": "| savedsearch device_ldap_drilldown host=$host$ device=$device$",
+        },
+        {
+            "disabled": False,
+            "earliest_offset": "$info_min_time$",
+            "name": "Source Device Details",
+            "search": '| inputlookup SplunkAssets.csv\n| search DNSHostName="$src$*"',
+        },
+        {"disabled": True, "name": "Old", "search": "index=gone user=$nobody$"},
+    ]
+    p = drilldown_properties(
+        {
+            "action.notable.param.drilldown_searches": json.dumps(listed),
+            "action.notable.param.extract_artifacts": json.dumps(
+                {"asset": [], "identity": ["src_user", "src_user"], "bad kind": ["x"], "file": 3}
+            ),
+            "action.notable.param.next_steps": "",
+        }
+    )
+    assert [d.get("disabled") for d in p["drilldowns"]] == [None, None, True]
+    assert p["artifactFields"] == {"identity": ["src_user"]}
+    assert drilldown_properties({})["artifactFields"] == {}
+
+    e = _search(drilldowns=p["drilldowns"])
+    e["lineage"]["fields"]["outputs"] = [{"name": n} for n in ("host", "device", "src")]
+    e["properties"]["artifactFields"] = {"identity": ["src_user"], "asset": ["src"]}
+    found = {c["check"]: c["message"] for c in evaluate_drilldowns([e], [])["s"]}
+    # The disabled drilldown's missing token is not judged; the artifact field is.
+    assert set(found) == {"artifactFieldNotOutput"}
+    assert "src_user (identity)" in found["artifactFieldNotOutput"]
+    assert "src (asset)" not in found["artifactFieldNotOutput"]
 
 
 @pytest.fixture(scope="module")

@@ -80,9 +80,9 @@ export const FACETS = {
     return t ? [t === "eventBased" ? "Event-based" : t === "findingBased" ? "Finding-based" : t] : [];
   },
   drilldown: (e: Entity) => {
-    const p = e.properties as { createsNotable?: boolean; drilldowns?: unknown[] } | undefined;
+    const p = e.properties as { createsNotable?: boolean; drilldowns?: { disabled?: boolean }[] } | undefined;
     if (!p?.createsNotable || e.disabled) return [];
-    return [p.drilldowns?.length ? "has drilldown" : "no drilldown"];
+    return [p.drilldowns?.some((d) => !d.disabled) ? "has drilldown" : "no drilldown"];
   },
   rbaRole: (e: Entity) => {
     const r = (e.properties as { rbaRole?: string } | undefined)?.rbaRole;
