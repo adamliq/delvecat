@@ -313,7 +313,8 @@ export function SearchPage() {
               Sort
               <select value={sort} onChange={(e) => update((next) => next.set("sort", e.target.value))}>
                 <option value="relevance">{q ? "Relevance" : "Name"}</option>
-                <option value="name">Name</option>
+                {/* Without a query, relevance already sorts by name: one "Name", not two. */}
+                {(q || sort === "name") && <option value="name">Name</option>}
                 <option value="type">Type</option>
                 <option value="updated">Recently updated in Splunk</option>
               </select>
