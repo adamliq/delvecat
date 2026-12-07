@@ -116,6 +116,8 @@ function groupTypes(entries: [string, number][]): [string, [string, number][]][]
 const CORE_FACETS = new Set<string>(["type", "product", "instance", "app", "domain", "owner", "health", "documented"]);
 /** A filter with more values than this offers a box to find one. */
 const FACET_FIND = 20;
+/** More than this many folded filters get a box to find one by name. */
+const MORE_FIND = 8;
 
 /** Whether a filter can narrow the results: not when every result has its one value. */
 export function facetUseful(counts: Map<string, number> | undefined, selected: string[], resultCount: number): boolean {
@@ -125,12 +127,13 @@ export function facetUseful(counts: Map<string, number> | undefined, selected: s
   return true;
 }
 
-function FacetBox({ facet, counts, selected, names, onToggle }: {
+function FacetBox({ facet, counts, selected, names, onToggle, onClear }: {
   facet: Facet;
   counts: Map<string, number>;
   selected: string[];
   names: Names;
   onToggle: (value: string) => void;
+  onClear: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [find, setFind] = useState("");
@@ -152,7 +155,14 @@ function FacetBox({ facet, counts, selected, names, onToggle }: {
   const title = facetTitle(names, facet);
   return (
     <fieldset className="facet">
-      <legend>{title}</legend>
+      <legend>
+        <span>{title}</span>
+        {selected.length > 0 && (
+          <button type="button" className="link-btn facet-clear" onClick={onClear} aria-label={`Clear ${title}: ${plural(selected.length, "value")} ticked`}>
+            Clear
+          </button>
+        )}
+      </legend>
       {open && total > FACET_FIND && (
         <input type="search" className="facet-find" placeholder={`Find in ${total.toLocaleString()}`} aria-label={`Find a value of ${title}`}
           value={find} onChange={(e) => setFind(e.target.value)} />
@@ -161,7 +171,7 @@ function FacetBox({ facet, counts, selected, names, onToggle }: {
         <div key={group || "all"} className={group ? "facet-group" : undefined}>
           {group && <div className="facet-group-title">{group}</div>}
           {items.map(([value, n]) => (
-            <label key={value} className="facet-option">
+            <label key={value} className={`facet-option${selected.includes(value) ? " is-selected" : ""}${n ? "" : " is-empty"}`}>
               <input type="checkbox" checked={selected.includes(value)} onChange={() => onToggle(value)} />
               <span className="facet-label">{valueLabel(names, facet, value)}</span>
               <span className="facet-count">{n.toLocaleString()}</span>
@@ -171,7 +181,7 @@ function FacetBox({ facet, counts, selected, names, onToggle }: {
       ))}
       {needle && !entries.length && <p className="muted small">No value contains “{find.trim()}”.</p>}
       {total > FACET_PREVIEW && (
-        <button type="button" className="link-btn" onClick={() => { setOpen(!open); setFind(""); }}>
+        <button type="button" className="link-btn facet-more" aria-expanded={open} onClick={() => { setOpen(!open); setFind(""); }}>
           {open ? "Show fewer" : `Show all ${total.toLocaleString()}`}
         </button>
       )}
@@ -229,6 +239,7 @@ export function SearchPage() {
   const limit = shown.key === listKey ? shown.n : PAGE;
   const setLimit = (n: number) => setShown({ key: listKey, n });
   const [moreOpen, setMoreOpen] = useState(false);
+  const [moreFind, setMoreFind] = useState("");
   const mobileFilters = useRef<HTMLDetailsElement>(null);
   const q = params.get("q") ?? "";
   const sort = (params.get("sort") as Sort) || "relevance";
@@ -289,8 +300,12 @@ export function SearchPage() {
   const useful = FACET_NAMES.filter((f) => facetUseful(facets[f], filters[f] ?? [], results.length));
   const core = useful.filter((f) => CORE_FACETS.has(f));
   const more = useful.filter((f) => !CORE_FACETS.has(f));
+  // Many more filters: find one by name; one in use always stays.
+  const moreNeedle = more.length > MORE_FIND ? moreFind.trim().toLowerCase() : "";
+  const moreShown = moreNeedle ? more.filter((f) => filters[f]?.length || facetTitle(names, f).toLowerCase().includes(moreNeedle)) : more;
   const moreActive = more.reduce((n, f) => n + (filters[f]?.length ?? 0), 0);
-  const box = (f: Facet) => <FacetBox key={f} facet={f} counts={facets[f]} selected={filters[f] ?? []} names={names} onToggle={(v) => toggle(f, v)} />;
+  const box = (f: Facet) => <FacetBox key={f} facet={f} counts={facets[f]} selected={filters[f] ?? []} names={names} onToggle={(v) => toggle(f, v)}
+    onClear={() => update((next) => next.delete(f))} />;
   const facetPanel = (
     <div className="facets">
       {core.map(box)}
@@ -299,7 +314,12 @@ export function SearchPage() {
         <details className="more-filters" open={moreOpen || moreActive > 0}
           onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
           <summary>More filters ({more.length}){moreActive ? ` · ${moreActive} in use` : ""}</summary>
-          <div className="facets">{more.map(box)}</div>
+          {more.length > MORE_FIND && (
+            <input type="search" className="facet-find" placeholder={`Find a filter in ${more.length}`} aria-label="Find a filter by name"
+              value={moreFind} onChange={(e) => setMoreFind(e.target.value)} />
+          )}
+          <div className="facets">{moreShown.map(box)}</div>
+          {moreNeedle && !moreShown.length && <p className="muted small">No filter is named like “{moreFind.trim()}”.</p>}
         </details>
       )}
     </div>
