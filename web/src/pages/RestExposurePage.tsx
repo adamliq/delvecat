@@ -46,6 +46,8 @@ export function RestExposurePage() {
     && (!f.stack || e.instance === f.stack) && (!f.app || e.app === f.app)
     && (!f.method || list(p(e).methodsNormalised).includes(f.method))), [bundle, f.stack, f.app, f.method]);
   const n = counts(rows);
+  // One stack with REST data: its name in every row says nothing (the collection result names it).
+  const multiStack = new Set([...coverage.map((c) => c.stack), ...all.map((r) => r.stack)]).size > 1;
   const stackName = (id: string) => bundle.instances.find((i) => i.id === id)?.name ?? id;
 
   if (!coverage.length && !all.length) {
@@ -61,7 +63,7 @@ export function RestExposurePage() {
   }
 
   const combinedColumns: Column<ExposureRow>[] = [
-    { label: "Stack", value: (r) => r.stackName },
+    { label: "Stack", csvOnly: !multiStack, value: (r) => r.stackName },
     { label: "REST app", value: (r) => r.restApp },
     { label: "Route", value: (r) => (r.path ? `/services/${r.path}` : r.expression ?? r.restStanza), render: (r) => r.path ? <Obj id={r.restId} text={`/services/${r.path}`} /> : <Obj id={r.restId} text={r.restStanza} /> },
     { label: "Handler", value: (r) => r.handler?.stanza, render: (r) => <Obj id={r.handler?.id} text={r.handler?.stanza} /> },
@@ -70,10 +72,10 @@ export function RestExposurePage() {
     { label: "Methods", value: (r) => r.methods.join(" ") + (r.methodSource === "default" ? " (default)" : "") },
     { label: "Match", className: "rx-match", value: (r) => STATUS_LABELS[r.status], render: (r) => <span className={`status-label status-${r.status === "exact" || r.status === "wildcard" ? "good" : r.status === "indeterminate" ? "warning" : "unknown"}`}>{STATUS_LABELS[r.status]}</span> },
     { label: "Reason", className: "rx-reason", value: (r) => r.reason },
-    { label: "Coverage", className: "small", value: (r) => r.coverage },
+    { label: "Coverage", className: "small rx-coverage", value: (r) => r.coverage },
   ];
   const restColumns: Column<Entity>[] = [
-    { label: "Stack", value: (e) => stackName(e.instance) },
+    { label: "Stack", csvOnly: !multiStack, value: (e) => stackName(e.instance) },
     { label: "App", value: (e) => e.app },
     { label: "Owner", value: (e) => e.owner },
     { label: "Stanza", value: (e) => e.name, render: (e) => <Link to={entityPath(e.id)}>{e.name}</Link> },
@@ -82,14 +84,14 @@ export function RestExposurePage() {
     { label: "Match / members", value: (e) => [p(e).match, p(e).members].filter(Boolean).join(" · ") },
     { label: "Handler", value: (e) => [p(e).handler, p(e).handlerfile].filter(Boolean).join(" ") },
     { label: "Handler actions", value: (e) => String(p(e).handleractions ?? "") },
-    { label: "Capability", value: (e) => Object.entries(p(e)).filter(([k]) => k === "capability" || k.startsWith("capability.")).map(([k, v]) => `${k}=${String(v)}`).join(" ") },
-    { label: "Authentication", value: (e) => ["requireAuthentication", "passSystemAuth", "passPayload"].filter((k) => p(e)[k] != null).map((k) => `${k}=${String(p(e)[k])}`).join(" ") || "unknown" },
+    { label: "Capability", className: "rx-kv", value: (e) => Object.entries(p(e)).filter(([k]) => k === "capability" || k.startsWith("capability.")).map(([k, v]) => `${k}=${String(v)}`).join(" ") },
+    { label: "Authentication", className: "rx-kv", value: (e) => ["requireAuthentication", "passSystemAuth", "passPayload"].filter((k) => p(e)[k] != null).map((k) => `${k}=${String(p(e)[k])}`).join(" ") || "unknown" },
     { label: "Disabled", value: (e) => (e.disabled ? "yes" : "no") },
     { label: "Web rules matching", value: (e) => ((p(e).exposure as { status: string }[] | undefined) ?? []).filter((r) => r.status === "exact" || r.status === "wildcard").length },
     { label: "Warnings", value: (e) => [...list(p(e).warnings), ...list(p(e).unresolvedMembers).map((m) => `unresolved member ${m}`)].join("; ") },
   ];
   const webColumns: Column<Entity>[] = [
-    { label: "Stack", value: (e) => stackName(e.instance) },
+    { label: "Stack", csvOnly: !multiStack, value: (e) => stackName(e.instance) },
     { label: "App", value: (e) => e.app },
     { label: "Stanza", value: (e) => e.name, render: (e) => <Link to={entityPath(e.id)}>{e.name}</Link> },
     { label: "Pattern", value: (e) => String(p(e).pattern ?? "") },

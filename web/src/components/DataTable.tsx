@@ -12,6 +12,8 @@ export interface Column<T> {
   /** Not sortable (e.g. a chart). */
   noSort?: boolean;
   className?: string;
+  /** Written to the CSV but not shown (e.g. a stack name that is the same in every row). */
+  csvOnly?: boolean;
 }
 
 type Dir = "ascending" | "descending";
@@ -122,7 +124,7 @@ export function DataTable<T>({
           {/* Cells are keyed by position: labels can repeat (SELECT a.name AS name, b.name AS name). */}
           <thead>
             <tr>
-              {columns.map((c, i) => (
+              {columns.map((c, i) => c.csvOnly ? null : (
                 <th key={i} className={c.className} aria-sort={sort?.column === i ? sort.dir : undefined}>
                   {c.noSort ? c.label : (
                     <button type="button" className="th-sort" onClick={() => toggle(i)}>
@@ -137,7 +139,7 @@ export function DataTable<T>({
           <tbody>
             {sorted.slice(0, shown).map((r) => (
               <tr key={rowKey(r)}>
-                {columns.map((c, i) => <td key={i} className={c.className} data-label={c.label}>{c.render ? c.render(r) : String(c.value(r) ?? "—")}</td>)}
+                {columns.map((c, i) => c.csvOnly ? null : <td key={i} className={c.className} data-label={c.label}>{c.render ? c.render(r) : String(c.value(r) ?? "—")}</td>)}
               </tr>
             ))}
           </tbody>

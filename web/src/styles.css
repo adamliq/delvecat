@@ -1743,8 +1743,10 @@ button.chip { min-height: 24px; }
 /* REST exposure combined table: long match labels wrap, the reason keeps a readable width */
 .rest-exposure-page td.rx-match { min-width: 9rem; max-width: 14rem; }
 .rest-exposure-page td.rx-match .status-label { white-space: normal; }
-.rest-exposure-page td.rx-reason { min-width: 13rem; }
+.rest-exposure-page td.rx-reason { min-width: 11.5rem; }
 /* Findings table: long object names wrap so the detail and the last columns fit */
 td.findings-object { max-width: 13rem; }
 td.findings-check { min-width: 8rem; }
 td.findings-detail { min-width: 18rem; }
+.rest-exposure-page td.rx-coverage { max-width: 7rem; }
+.rest-exposure-page td.rx-kv { max-width: 10rem; overflow-wrap: anywhere; }
