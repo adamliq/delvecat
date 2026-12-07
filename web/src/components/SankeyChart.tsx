@@ -49,10 +49,12 @@ export function SankeyChart({ flow, unit, format = (n) => Math.round(n).toLocale
       </svg>
       <details className="topo-flow-table">
         <summary className="small">As a table</summary>
-        <table className="mini-table">
-          <thead><tr><th>From</th><th>To</th><th className="num">{unit[0].toUpperCase() + unit.slice(1)}</th></tr></thead>
-          <tbody>{flow.links.map((l) => <tr key={`${l.from}>${l.to}`}><td>{label(l.from)}</td><td>{label(l.to)}</td><td className="num">{format(l.value)}</td></tr>)}</tbody>
-        </table>
+        <div className="table-wrap">
+          <table className="mini-table">
+            <thead><tr><th>From</th><th>To</th><th className="num">{unit[0].toUpperCase() + unit.slice(1)}</th></tr></thead>
+            <tbody>{flow.links.map((l) => <tr key={`${l.from}>${l.to}`}><td>{label(l.from)}</td><td>{label(l.to)}</td><td className="num">{format(l.value)}</td></tr>)}</tbody>
+          </table>
+        </div>
       </details>
     </div>
   );

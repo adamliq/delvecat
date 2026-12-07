@@ -117,12 +117,13 @@ export function FindingsPage() {
     const instanceName = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
     return [
       { label: "Severity", value: (x) => (x.status === "critical" ? 0 : 1), render: (x) => <StatusLabel status={x.status} /> },
-      { label: "Finding", value: (x) => checkTitle(x.check), render: (x) => (
+      { label: "Finding", className: "findings-check", value: (x) => checkTitle(x.check), render: (x) => (
         <>{checkTitle(x.check)}{x.isNew && <> <NewBadge /></>}
           <div><Link className="small" to={`/health?check=${encodeURIComponent(x.check)}&object=${encodeURIComponent(x.entity.id)}`}>on the Health page</Link></div></>
       ) },
       {
         label: "Object",
+        className: "findings-object",
         value: (x) => x.entity.displayName ?? x.entity.name,
         render: (x) => (
           <>
@@ -131,7 +132,7 @@ export function FindingsPage() {
           </>
         ),
       },
-      { label: "Detail", value: (x) => x.message, render: (x) => (
+      { label: "Detail", className: "findings-detail", value: (x) => x.message, render: (x) => (
         <>{x.message}
           <RemedyBox item={x} webUrl={webUrlOf(catalog.bundle, x.entity)} inSplunk={IN_SPLUNK} prefix={prefix} />
           <AckControl compact item={x} canWrite={canWrite} onSave={(st, d, n) => save(x, st, d, n)} onRemove={remove} /></>

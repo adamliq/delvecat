@@ -1160,10 +1160,10 @@ a mark { color: var(--text); }
 /* Health findings: set column widths, so opening "How to fix" does not move the columns. */
 @media (min-width: 701px) {
   .health-findings { table-layout: fixed; width: 100%; }
-  .health-findings th:nth-child(1) { width: 20%; }
+  .health-findings th:nth-child(1) { width: 18%; }
   .health-findings th:nth-child(2) { width: 9%; }
   .health-findings th:nth-child(4) { width: 9%; }
-  .health-findings th:nth-child(5) { width: 15%; }
+  .health-findings th:nth-child(5) { width: 18%; }
   .health-findings td { overflow-wrap: anywhere; }
 }
 /* Five tiles fit beside the chart on wide windows. */
@@ -1744,3 +1744,7 @@ button.chip { min-height: 24px; }
 .rest-exposure-page td.rx-match { min-width: 9rem; max-width: 14rem; }
 .rest-exposure-page td.rx-match .status-label { white-space: normal; }
 .rest-exposure-page td.rx-reason { min-width: 13rem; }
+/* Findings table: long object names wrap so the detail and the last columns fit */
+td.findings-object { max-width: 13rem; }
+td.findings-check { min-width: 8rem; }
+td.findings-detail { min-width: 18rem; }

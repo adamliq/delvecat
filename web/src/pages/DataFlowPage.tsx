@@ -306,37 +306,41 @@ function RoutingTab({ model }: { model: DataFlowModel }) {
     <div className="dataflow-routing">
       <h2>Routing transforms</h2>
       {model.routing.length ? (
-        <table className="mini-table">
-          <thead><tr><th>Transform</th><th>Applies to</th><th>Sends events to</th></tr></thead>
-          <tbody>{model.routing.map((r) => (
-            <tr key={r.transform.id}>
-              <td><Link to={entityPath(r.transform.id)}>{r.transform.name}</Link></td>
-              <td className="small">{r.sourcetypes.map((s) => <div key={s.id}><Link to={entityPath(s.id)}>{s.name}</Link></div>)}{!r.sourcetypes.length && <span className="muted">Not known</span>}</td>
-              <td className="small">
-                {r.drops && <span className="status-label status-warning">dropped (null queue)</span>}
-                {r.toIndexes.map((x) => <div key={x.id}>index <Link to={entityPath(x.id)}>{x.name}</Link></div>)}
-                {r.toOutputs.map((x) => <div key={x.id}>output group <Link to={entityPath(x.id)}>{x.displayName ?? x.name}</Link></div>)}
-              </td>
-            </tr>
-          ))}</tbody>
-        </table>
+        <div className="table-wrap">
+          <table className="mini-table">
+            <thead><tr><th>Transform</th><th>Applies to</th><th>Sends events to</th></tr></thead>
+            <tbody>{model.routing.map((r) => (
+              <tr key={r.transform.id}>
+                <td><Link to={entityPath(r.transform.id)}>{r.transform.name}</Link></td>
+                <td className="small">{r.sourcetypes.map((s) => <div key={s.id}><Link to={entityPath(s.id)}>{s.name}</Link></div>)}{!r.sourcetypes.length && <span className="muted">Not known</span>}</td>
+                <td className="small">
+                  {r.drops && <span className="status-label status-warning">dropped (null queue)</span>}
+                  {r.toIndexes.map((x) => <div key={x.id}>index <Link to={entityPath(x.id)}>{x.name}</Link></div>)}
+                  {r.toOutputs.map((x) => <div key={x.id}>output group <Link to={entityPath(x.id)}>{x.displayName ?? x.name}</Link></div>)}
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
       ) : <p className="muted small">No transform changes the index, the output group or drops events.</p>}
       <h2>Output groups</h2>
       {model.outputs.length ? (
-        <table className="mini-table">
-          <thead><tr><th>Output group</th><th>Receivers</th><th>Settings</th><th className="num">Inputs sending here</th></tr></thead>
-          <tbody>{model.outputs.map((o) => {
-            const fed = catalog.edgesTo(o.id).filter((x) => x.type === "feeds").length;
-            return (
-              <tr key={o.id}>
-                <td><Link to={entityPath(o.id)}>{o.displayName ?? o.name}</Link><div className="muted small">{o.instance}</div></td>
-                <td className="small">{(prop<string[]>(o, "servers") ?? []).join(", ") || prop<string>(o, "uri") || (prop<string>(o, "indexerDiscovery") ? `indexer discovery ${prop<string>(o, "indexerDiscovery")}` : "—")}</td>
-                <td className="small">{[prop<boolean>(o, "default") && "default", prop<boolean>(o, "ssl") && "TLS", prop<boolean>(o, "useAck") && "acknowledged", prop<string>(o, "kind")].filter(Boolean).join(" · ")}</td>
-                <td className="num">{fed || ""}</td>
-              </tr>
-            );
-          })}</tbody>
-        </table>
+        <div className="table-wrap">
+          <table className="mini-table">
+            <thead><tr><th>Output group</th><th>Receivers</th><th>Settings</th><th className="num">Inputs sending here</th></tr></thead>
+            <tbody>{model.outputs.map((o) => {
+              const fed = catalog.edgesTo(o.id).filter((x) => x.type === "feeds").length;
+              return (
+                <tr key={o.id}>
+                  <td><Link to={entityPath(o.id)}>{o.displayName ?? o.name}</Link><div className="muted small">{o.instance}</div></td>
+                  <td className="small">{(prop<string[]>(o, "servers") ?? []).join(", ") || prop<string>(o, "uri") || (prop<string>(o, "indexerDiscovery") ? `indexer discovery ${prop<string>(o, "indexerDiscovery")}` : "—")}</td>
+                  <td className="small">{[prop<boolean>(o, "default") && "default", prop<boolean>(o, "ssl") && "TLS", prop<boolean>(o, "useAck") && "acknowledged", prop<string>(o, "kind")].filter(Boolean).join(" · ")}</td>
+                  <td className="num">{fed || ""}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        </div>
       ) : <p className="muted small">No output groups read (outputs.conf of this instance or of deployment apps).</p>}
     </div>
   );

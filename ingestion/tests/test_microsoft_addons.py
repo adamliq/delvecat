@@ -149,7 +149,7 @@ def test_azure_subscriptions_are_objects_with_their_inputs_and_tenant():
         sid = f"acme:azureSubscription:{sub_id}"
         s = by_id[sid]
         assert s["displayName"] == f"Azure subscription {sub_id}"
-        assert s["properties"]["subscriptionId"] == sub_id
+        assert s["name"] == sub_id and "subscriptionId" not in s["properties"]
         assert s["properties"]["addOns"] == ["Splunk Add-on for Microsoft Cloud Services"]
         assert (inp, sid, "uses") in edges
         # The tenant of the inputs' account.

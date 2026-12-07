@@ -189,7 +189,7 @@ def link_subscriptions(
             "azureSubscription",
             sid,
             displayName=f"Azure subscription {sid}",
-            properties={"subscriptionId": sid, "addOns": [add_on] if add_on else None},
+            properties={"addOns": [add_on] if add_on else None},
         )
         out.edges.append(edge(from_id, str(ent["id"]), "uses"))
         n += 1
