@@ -26,6 +26,7 @@ import { clearOf, groupAt, groupRadius, linkLabelRule, MAX_DRAWN, roomLeft, shor
 import { useGraphUrlState, type Pins, type Step } from "./bloom/useGraphUrlState";
 import { runLayout } from "./bloom/runLayout";
 import { forceBand } from "./bloom/forces";
+import { FindBox } from "./bloom/FindBox";
 import { reducedMotion } from "../lib/motion";
 import { useNarrow } from "./NavParts";
 
@@ -852,10 +853,10 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     return out;
   })();
   useEffect(() => { keyOrder.current = typeKey.map(([t]) => t); });
-  // The Types and Links menus float over the graph: a tap outside or Escape
+  // The Types, Links and Download menus float over the graph: a tap outside or Escape
   // closes them, so they never sit on top of the toolbar they opened from.
   useEffect(() => {
-    const open = () => [...document.querySelectorAll<HTMLDetailsElement>("details.bloom-types[open]")];
+    const open = () => [...document.querySelectorAll<HTMLDetailsElement>("details.bloom-types[open], details.bloom-download[open]")];
     const onDown = (e: PointerEvent) => { for (const d of open()) if (!d.contains(e.target as globalThis.Node)) d.open = false; };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -1065,18 +1066,10 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   );
   const toolbar = (
     <div className={`topo-toolbar${drawer ? " bloom-float-bar" : ""}`}>
-        <span className="bloom-find">
-          <input type="search" placeholder={model.searchHint ?? "Start from…"} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find an object to start from" />
-          {matches.length > 0 && (
-            <ul className="bloom-matches" role="listbox" aria-label="Objects to start from">
-              {matches.map((m) => (
-                <li key={m.id}><button type="button" role="option" aria-selected={false} onClick={() => { setQ(""); setStart(m.id); begin(m); }}>
-                  {m.displayName ?? m.name} <span className="muted small">{typeName(m)}</span>
-                </button></li>
-              ))}
-            </ul>
-          )}
-        </span>
+        <FindBox value={q} onChange={setQ} matches={matches} placeholder={model.searchHint ?? "Start from…"}
+          label="Find an object to start from" listLabel="Objects to start from"
+          onPick={(m) => { setQ(""); setStart(m.id); begin(m); }}
+          render={(m) => <>{m.displayName ?? m.name} <span className="muted small">{typeName(m)}</span></>} />
         <button type="button" className="btn btn-small" onClick={fit}>Fit</button>
         {!phone && <>
         <button type="button" className="btn btn-small" onClick={() => first && begin(first)}>Start again</button>
@@ -1332,18 +1325,10 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
               {sel.entity && <p className="small"><Link to={model.pageOf?.(sel.entity) ?? entityPath(sel.entity.id)}>Open its page</Link></p>}
               {sel.entity && (
                 <div className="bloom-path small">
-                  <span className="bloom-find">
-                    <input type="search" placeholder="How is it connected to…" value={pathQ} onChange={(e) => setPathQ(e.target.value)} aria-label={`Find a path from ${sel.entity.displayName ?? sel.entity.name} to`} />
-                    {pathMatches.length > 0 && (
-                      <ul className="bloom-matches" role="listbox" aria-label="Objects to find a path to">
-                        {pathMatches.filter((m) => m.id !== sel.entity!.id).map((m) => (
-                          <li key={m.id}><button type="button" role="option" aria-selected={false} onClick={() => findPath(sel.entity!, m)}>
-                            {m.displayName ?? m.name} <span className="muted small">{typeName(m)}</span>
-                          </button></li>
-                        ))}
-                      </ul>
-                    )}
-                  </span>
+                  <FindBox value={pathQ} onChange={setPathQ} matches={pathMatches.filter((m) => m.id !== sel.entity!.id)} placeholder="How is it connected to…"
+                    label={`Find a path from ${sel.entity.displayName ?? sel.entity.name} to`} listLabel="Objects to find a path to"
+                    onPick={(m) => findPath(sel.entity!, m)}
+                    render={(m) => <>{m.displayName ?? m.name} <span className="muted small">{typeName(m)}</span></>} />
                   {pathNote && <p className="muted" role="status">{pathNote}</p>}
                   {path && (
                     <p role="status"><strong>Path</strong> ({(path.names.length - 1).toLocaleString()} link{path.names.length === 2 ? "" : "s"}): {path.names.join(" → ")}{" "}

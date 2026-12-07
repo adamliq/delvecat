@@ -161,6 +161,21 @@ function hostileCatalog() {
   clean("graph fitting and stale addresses");
   check((await page.locator('.bloom-svg [tabindex="0"]').count()) === 1, "graph: one Tab stop in the graph (arrow keys move within it)");
   {
+    const find = page.locator('input[aria-label="Find an object to start from"]:visible');
+    await find.fill("acme_w");
+    await find.press("ArrowDown");
+    check((await page.evaluate(() => document.activeElement?.getAttribute("role"))) === "option", "graph: Down moves from the search box into its matches");
+    await page.keyboard.press("Escape");
+    check((await page.locator('ul[aria-label="Objects to start from"]').count()) === 0, "graph: Escape closes the matches");
+    await find.fill("zzzz-none");
+    check(/No object matches/.test(await page.locator(".bloom-find").first().innerText()), "graph: a search with no match says so");
+    await find.fill("");
+    const dl = page.locator("details.bloom-download:visible").first();
+    await dl.locator("summary").click();
+    await page.keyboard.press("Escape");
+    check((await dl.getAttribute("open")) === null, "graph: Escape closes the Download menu");
+  }
+  {
     // A phone: two fingers zoom the graph.
     const phone = await browser.newContext({ ...devices["iPhone 13"] });
     const pp = await phone.newPage();

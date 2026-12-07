@@ -1201,6 +1201,8 @@ a mark { color: var(--text); }
 .bloom-matches { position: absolute; z-index: 5; top: 100%; left: 0; min-width: 320px; margin: 2px 0 0; padding: 4px 0; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
 .bloom-matches button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 5px 10px; font: inherit; color: inherit; cursor: pointer; }
 .bloom-matches button:hover, .bloom-matches button:focus-visible { background: var(--accent-soft); }
+.bloom-nomatch { display: block; padding: 6px 10px; }
+.bloom-matches button:focus { outline: none; background: var(--accent-soft); }
 .bloom-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .bloom-legend-item { display: inline-flex; gap: 4px; align-items: center; font-size: 0.85rem; }
 .bloom-panel { max-height: 78vh; overflow-y: auto; }
@@ -1354,6 +1356,10 @@ a mark { color: var(--text); }
 .cypher-error { color: var(--danger, #b42318); font-size: 0.9rem; margin: 4px 0; }
 .cypher-results { max-height: 420px; overflow: auto; margin-top: 6px; }
 .cypher-results td { vertical-align: top; }
+/* Each column as wide as its values (a long one wraps at 32em); a narrow screen scrolls the
+   table in its box rather than breaking names a letter at a time. */
+.cypher-results table { width: max-content; min-width: 100%; }
+.cypher-results th, .cypher-results td { max-width: 32em; overflow-wrap: anywhere; }
 .cypher-list { overflow-wrap: anywhere; }
 .cypher-bar .sort { max-width: 100%; }
 .cypher-bar select { max-width: 100%; min-width: 0; }
@@ -1536,6 +1542,8 @@ a mark { color: var(--text); }
 .objectgraph-page .bloom-svg { max-height: calc(100vh - 150px); }
 .cypher.docked { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 8px 10px; margin: 0 0 8px; }
 .cypher.docked .cypher-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+/* As tall as the query, wrapped lines included, where the browser can (rows otherwise). */
+.cypher-text { field-sizing: content; min-height: 3.2em; max-height: 14em; }
 .cypher.docked .cypher-bar { margin: 0 0 6px; }
 .cypher.docked .cypher-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .cypher.docked .cypher-tabs { margin: 0; }

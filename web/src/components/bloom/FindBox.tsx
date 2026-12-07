@@ -1,0 +1,56 @@
+/** A search box with its matches listed under it, for the graph's "Start from" and "How is it
+ * connected to" boxes: Down arrow moves into the list (Up and Down within it, Up from the top
+ * back to the box), Enter in the box takes the first match, Escape or a click elsewhere closes
+ * the list (Down or a click in the box opens it again), and a search that finds nothing says so. */
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+
+export function FindBox<T extends { id: string }>({ value, onChange, matches, onPick, placeholder, label, listLabel, render }: {
+  value: string; onChange: (q: string) => void; matches: T[]; onPick: (m: T) => void;
+  placeholder: string; label: string; listLabel: string; render: (m: T) => ReactNode;
+}) {
+  const [open, setOpen] = useState(true);
+  const box = useRef<HTMLSpanElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const listId = useId();
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, []);
+  const options = () => [...(box.current?.querySelectorAll<HTMLButtonElement>("[role=option]") ?? [])];
+  const pick = (m: T) => { setOpen(false); onPick(m); };
+  const shown = open && value.trim() !== "";
+  const onListKey = (e: React.KeyboardEvent) => {
+    const os = options(), i = os.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); os[Math.min(os.length - 1, i + 1)]?.focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); if (i <= 0) input.current?.focus(); else os[i - 1].focus(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); input.current?.focus(); }
+  };
+  return (
+    <span className="bloom-find" ref={box}>
+      <input ref={input} type="search" placeholder={placeholder} value={value} aria-label={label}
+        role="combobox" aria-expanded={shown && matches.length > 0} aria-controls={listId} aria-autocomplete="list"
+        // Not opened on focus: Escape in the list brings the focus back here, closed.
+        onChange={(e) => { onChange(e.target.value); setOpen(true); }} onClick={() => setOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" && matches.length) {
+            // Closed (after Escape): Down opens it again, on the first match.
+            e.preventDefault();
+            if (shown) options()[0]?.focus(); else { setOpen(true); requestAnimationFrame(() => options()[0]?.focus()); }
+          }
+          else if (e.key === "Enter" && value.trim() && matches.length) { e.preventDefault(); pick(matches[0]); }
+          else if (e.key === "Escape") { e.stopPropagation(); if (shown) { e.preventDefault(); setOpen(false); } }
+        }} />
+      {shown && matches.length > 0 && (
+        <ul id={listId} className="bloom-matches" role="listbox" aria-label={listLabel} onKeyDown={onListKey}>
+          {matches.map((m) => (
+            <li key={m.id} role="presentation">
+              <button type="button" role="option" aria-selected={false} tabIndex={-1} onClick={() => pick(m)}>{render(m)}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {shown && !matches.length && <span className="bloom-matches bloom-nomatch muted small" role="status">No object matches “{value.trim()}”.</span>}
+    </span>
+  );
+}
