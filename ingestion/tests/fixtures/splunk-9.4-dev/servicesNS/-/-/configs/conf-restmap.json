@@ -1,0 +1,137 @@
+{
+ "entry": [
+  {
+   "name": "admin:catalogue",
+   "id": "https://localhost:8089/servicesNS/nobody/catalogue_app/configs/conf-x/admin:catalogue",
+   "acl": {
+    "app": "catalogue_app",
+    "owner": "nobody",
+    "sharing": "app",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": false,
+    "eai:appName": "catalogue_app",
+    "eai:userName": "nobody",
+    "match": "/example",
+    "members": "assets"
+   }
+  },
+  {
+   "name": "admin_external:assets",
+   "id": "https://localhost:8089/servicesNS/nobody/catalogue_app/configs/conf-x/admin_external:assets",
+   "acl": {
+    "app": "catalogue_app",
+    "owner": "nobody",
+    "sharing": "app",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": false,
+    "eai:appName": "catalogue_app",
+    "eai:userName": "nobody",
+    "handlertype": "python",
+    "handlerfile": "assets.py",
+    "handleractions": "list, edit",
+    "python.version": "python3"
+   }
+  },
+  {
+   "name": "script:catalogue_status",
+   "id": "https://localhost:8089/servicesNS/nobody/catalogue_app/configs/conf-x/script:catalogue_status",
+   "acl": {
+    "app": "catalogue_app",
+    "owner": "nobody",
+    "sharing": "app",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": false,
+    "eai:appName": "catalogue_app",
+    "eai:userName": "nobody",
+    "match": "/catalogue/status",
+    "handler": "status.Handler",
+    "scripttype": "persist",
+    "requireAuthentication": "true",
+    "capability": "list_settings",
+    "capability.post": "edit_settings",
+    "passSystemAuth": "false"
+   }
+  },
+  {
+   "name": "admin:search",
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-x/admin:search",
+   "acl": {
+    "app": "system",
+    "owner": "nobody",
+    "sharing": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": false,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "match": "/",
+    "members": "saved-searches"
+   }
+  },
+  {
+   "name": "eai:conf-web",
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-x/eai:conf-web",
+   "acl": {
+    "app": "system",
+    "owner": "nobody",
+    "sharing": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": false,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "match": "/configs/conf-web"
+   }
+  }
+ ],
+ "paging": {
+  "offset": 0,
+  "total": 5,
+  "perPage": 500
+ },
+ "messages": [],
+ "generator": {}
+}

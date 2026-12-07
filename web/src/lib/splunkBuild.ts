@@ -37,6 +37,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "authGroups", label: "LDAP strategies, SAML configuration, and their group mappings to roles" },
       { id: "capabilities", label: "Capabilities (what roles may do)", needs: ["roles"] },
       { id: "authTokens", label: "Authentication tokens (never their values)" },
+      { id: "restExposure", label: "REST definitions (restmap.conf) and Splunk Web exposure rules (web.conf expose)" },
     ],
   },
   {

@@ -1224,6 +1224,64 @@ const sections = {
     await a.close();
   },
 
+  async restexposure() {
+    const fs = require('fs');
+    // REST definitions (restmap.conf) and Splunk Web expose rules: the part builds in the app
+    // (a dry run: nothing published), and the page shows the published catalog's.
+    const r = await oneshot('| delvecatbuild dryrun=true parts=restExposure');
+    const row = (r.results || [])[0] || {};
+    check('in-app build of the part (dry run)', row.status === 'done' && Number(row.entities) > 0, `${row.entities} objects`);
+    const a = await session('admin');
+    await a.page.goto(app('#/rest-exposure'));
+    await a.page.waitForSelector('main :text("Collection result")', { timeout: 60000 }).catch(() => {});
+    await sleep(1500);
+    let t = await mainText(a.page);
+    const demo = t.includes('/services/example/assets');
+    if (!demo) {
+      skipped.push('restexposure: page checks (the published catalog is not the demo catalog)');
+      check('page: loads with a collection result', /Collection result/.test(t) && /restmap\.conf/.test(t), t.slice(0, 200));
+      await a.close();
+      return;
+    }
+    check('page: collection result per stack and source', /Acme search head restmap\.conf complete for the visible scope 5/.test(t) && /web\.conf \[expose:\*\] complete for the visible scope 4/.test(t), t.slice(t.indexOf('Collection result'), t.indexOf('Collection result') + 300));
+    check('page: counts definitions, rules and rows apart', /5 REST definitions · 4 Web rules · 6 rows in the combined table, 2 of them matches/.test(t));
+    check('combined: exact match with GET by default and its handler', /\/services\/example\/assets admin_external:assets catalogue_app example\/assets GET \(default\) Exact match/.test(t));
+    check('combined: cross-app wildcard flagged for review', /Wildcard match pattern catalogue\/\*\* matches catalogue\/status \(rule in another app: review\)/.test(t));
+    check('combined: unmatched rule and route, and an indeterminate stanza', t.includes('Web rule without observed REST definition') && t.includes('No observed Web match') && t.includes('Indeterminate'));
+    await a.page.selectOption('main label:has-text("Method") select', 'POST');
+    await sleep(800);
+    t = await mainText(a.page);
+    check('filter: method POST', /2 rows in the combined table, 1 of them matches/.test(t), t.match(/\d+ REST definitions?[^.]*matches/)?.[0]);
+    const [csv] = await Promise.all([a.page.waitForEvent('download', { timeout: 30000 }), a.page.click('main button:has-text("Download CSV")')]);
+    const csvText = fs.readFileSync(await csv.path(), 'utf8').replace(/^\ufeff/, '');
+    const lines = csvText.trim().split('\n');
+    check('CSV: the filtered rows with the columns asked for', lines.length === 3 && /^"Stack","REST app","Route","Handler","Web app","Pattern","Methods","Match","Reason","Coverage"/.test(lines[0]), lines[0]);
+    const [json] = await Promise.all([a.page.waitForEvent('download', { timeout: 30000 }), a.page.click('main button:has-text("Download evidence (JSON)")')]);
+    const ev = JSON.parse(fs.readFileSync(await json.path(), 'utf8'));
+    check('JSON: source evidence for the filtered rows', ev.rows.length === 2 && ev.rows.every((x) => x.web && x.web.properties.pattern) && ev.coverage.length === 1);
+    await a.page.goto(app('#/rest-exposure?view=rest'));
+    await sleep(1500);
+    t = await mainText(a.page);
+    check('REST definitions view', t.includes('admin_external:assets') && t.includes('capability.post=edit_settings') && t.includes('unresolved member saved-searches'), t.slice(0, 400));
+    await a.page.goto(app('#/rest-exposure?view=web'));
+    await sleep(1500);
+    t = await mainText(a.page);
+    check('Web rules view: methods as written and normalised', /expose:status_any_app catalogue\/\*\* get, post,GET GET POST configured/.test(t), t.slice(t.indexOf('expose:status_any_app'), t.indexOf('expose:status_any_app') + 120));
+    await a.page.click('main a:has-text("expose:asset_collection")');
+    await a.page.waitForSelector('main :text("Relationships")', { timeout: 30000 }).catch(() => {});
+    await a.page.goto(a.page.url().replace(/(\?.*)?$/, '?tab=relationships&view=list'));
+    await sleep(2000);
+    t = await mainText(a.page);
+    check('object page: the rule grants access to the REST definition', /Grants access to \(1\) REST DEFINITION admin:catalogue/i.test(t) || /REST DEFINITION admin:catalogue \(\/example\/assets\)/.test(t), t.slice(t.indexOf('Relationships'), t.indexOf('Relationships') + 300));
+    check('page errors', a.errors.length === 0, a.errors.join('; ').slice(0, 200));
+    await a.close();
+    const v = await session('viewer');
+    await v.page.goto(app('#/rest-exposure'));
+    await v.page.waitForSelector('main :text("Collection result")', { timeout: 60000 }).catch(() => {});
+    check('viewer: sees the page', (await mainText(v.page)).includes('/services/example/assets'));
+    await v.close();
+  },
+
   async tenants() {
     // Azure tenant names imported as CSV on the Build page name the catalog's tenants.
     const listed = async () => (await rest('GET', `${KV}?query=${encodeURIComponent('{"kind":"azureTenantName"}')}`)).json || [];

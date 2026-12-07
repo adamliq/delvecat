@@ -39,6 +39,7 @@ export const MENUS: NavMenu[] = [
       { to: "/health", label: "Health", hint: "Data, searches, forwarders and tokens" },
       { to: "/coverage", label: "Coverage", hint: "Detections against MITRE ATT&CK" },
       { to: "/governance", label: "Governance", hint: "Sensitive data and who can reach it" },
+      { to: "/rest-exposure", label: "REST exposure", hint: "REST routes (restmap.conf), the Splunk Web rules that expose them, and their methods" },
       { to: "/changes", label: "Changes", hint: "What changed since earlier builds" },
     ],
     also: [],

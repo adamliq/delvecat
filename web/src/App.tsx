@@ -23,6 +23,7 @@ const DataProductPage = page(() => import("./pages/DataProductPage"), "DataProdu
 const DomainsPage = page(() => import("./pages/DomainsPage"), "DomainsPage");
 const GlossaryPage = page(() => import("./pages/GlossaryPage"), "GlossaryPage");
 const GovernancePage = page(() => import("./pages/GovernancePage"), "GovernancePage");
+const RestExposurePage = page(() => import("./pages/RestExposurePage"), "RestExposurePage");
 const HealthPage = page(() => import("./pages/HealthPage"), "HealthPage");
 const CommandPage = page(() => import("./pages/CommandPage"), "CommandPage");
 const ChangesPage = page(() => import("./pages/ChangesPage"), "ChangesPage");
@@ -78,6 +79,7 @@ function Body() {
       <Route path="/help" element={<HelpPage />} />
       <Route path="/welcome" element={<WelcomePage />} />
       <Route path="/governance" element={<GovernancePage />} />
+      <Route path="/rest-exposure" element={<RestExposurePage />} />
       <Route path="/commands/:name" element={<CommandPage />} />
       <Route path="/changes" element={<ChangesPage />} />
       <Route path="/glossary/:term" element={<GlossaryPage />} />

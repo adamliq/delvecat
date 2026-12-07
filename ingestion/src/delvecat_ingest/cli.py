@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from collections.abc import Collection
@@ -488,6 +489,51 @@ def _synth(args: argparse.Namespace) -> int:
     return 0
 
 
+REST_EXPOSURE_COLUMNS = (
+    "status", "restApp", "restStanza", "path", "handler", "webApp", "webStanza", "pattern",
+    "methods", "methodSource", "crossApp", "reason",
+)  # fmt: skip
+
+
+def cmd_rest_exposure_package(args: argparse.Namespace) -> int:
+    """Package-only: what an app package's restmap.conf and web.conf say (never deployed
+    configuration, and never mixed with a stack's live observations)."""
+    import csv
+
+    from .rest_exposure_package import package_report
+
+    report = package_report(args.package)
+    text = json.dumps(report, indent=2)
+    if args.out:
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
+    else:
+        print(text)
+    if args.csv:
+        with open(args.csv, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["sourceKind", *REST_EXPOSURE_COLUMNS])
+            for row in report["preview"]["rows"]:
+                h = row.get("handler")
+                vals = {
+                    **row,
+                    "handler": h["stanza"] if h else "",
+                    "methods": " ".join(row.get("methods") or []),
+                }
+                w.writerow(["package", *(_csv_safe(vals.get(c)) for c in REST_EXPOSURE_COLUMNS)])
+    n = report["preview"]["rows"]
+    print(
+        f"{args.package}: package-only, {len(report['files'])} files, {len(n)} rows",
+        file=sys.stderr,
+    )
+    return 0
+
+
+def _csv_safe(v: object) -> str:
+    """A CSV cell spreadsheets show as text (no formula)."""
+    s = "" if v is None else str(v)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="delvecat-ingest")
     parser.add_argument("--version", action="version", version=__version__)
@@ -772,6 +818,15 @@ def main(argv: list[str] | None = None) -> int:
     pb.add_argument("--dry-run", action="store_true", help="check access and size; write nothing")
     pb.add_argument("--force", action="store_true", help="publish even if unchanged")
     pb.set_defaults(func=_publish)
+
+    rx = sub.add_parser(
+        "rest-exposure-package",
+        help="package-only preview of REST definitions and Splunk Web exposure in an app package",
+    )
+    rx.add_argument("package", help=".spl or .tar.gz app package (read in memory, never extracted)")
+    rx.add_argument("--out", help="write the JSON evidence here (default: standard output)")
+    rx.add_argument("--csv", help="also write the relationship rows as CSV here")
+    rx.set_defaults(func=cmd_rest_exposure_package)
 
     lst = sub.add_parser("extractors", help="list available extractors")
     lst.set_defaults(func=lambda _: print("\n".join(splunk.EXTRACTORS)) or 0)

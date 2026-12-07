@@ -1213,6 +1213,36 @@
     }
    ]
   },
+  "restExposure": {
+   "instanceFacts": [
+    "properties"
+   ],
+   "links": [
+    "app contains restDefinition",
+    "app contains webExposeRule",
+    "restDefinition uses restDefinition",
+    "webExposeRule grantsAccess restDefinition"
+   ],
+   "measures": [],
+   "objects": [
+    "restDefinition",
+    "webExposeRule"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/server/info"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-restmap"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-web"
+    }
+   ]
+  },
   "roles": {
    "instanceFacts": [],
    "links": [

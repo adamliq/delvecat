@@ -579,6 +579,40 @@ expire, have not been used for 90 days, or belong to a user Splunk no longer has
 also appear in the cleanup report. The public redaction profile pseudonymizes
 token users like every other user name.
 
+### REST definitions and Splunk Web exposure
+
+The `restExposure` part reads `/servicesNS/-/-/configs/conf-restmap` and
+`/servicesNS/-/-/configs/conf-web` (and the responding server's name from
+`server/info`), page by page. Each restmap.conf stanza becomes a
+`restDefinition` object (its match, members, handler, handler actions,
+capability and authentication settings, and its resolved routes); each web.conf
+`[expose:*]` stanza a `webExposeRule` (pattern, methods as written and
+normalised, disabled). Other web.conf stanzas are dropped as they are read, so
+settings such as `sslPassword` are never kept, and owner email addresses read
+as `<user>`. A rule that matches a route *grants access* to it (inferred), and
+an `admin:` definition *uses* its `admin_external:` handlers. No discovered
+route or handler is ever requested.
+
+Coverage is recorded per source on the instance (`restExposure.sources`):
+complete, empty, partial (a repeated page, a short page, an error message or a
+failure after some pages), denied (403), unavailable (404) or failed, with the
+endpoint, scope, rows, pages, warnings and error. A source that is not complete
+or empty turns absences into *indeterminate* rather than *no match*. When a
+source fails and the previous catalog's snapshot was complete, that snapshot's
+objects are kept (`carried`, with the failed attempt under `lastAttempt`).
+
+A package can be previewed without a stack:
+
+```bash
+uv run delvecat-ingest rest-exposure-package my_app.spl --out preview.json --csv rows.csv
+```
+
+Only regular files at `APP/default/` or `APP/local/` `restmap.conf` and
+`web.conf` are read, in memory: nothing is extracted or run, and unsafe paths
+and links are skipped with a warning. The layers are kept apart and local is
+laid over default for the preview, which is labelled *package-only*: it cannot
+establish the deployed configuration.
+
 ### Fired alerts
 
 How often each alert or detection actually triggered in the usage window, not

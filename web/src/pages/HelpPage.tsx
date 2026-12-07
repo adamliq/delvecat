@@ -234,6 +234,32 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    id: "rest-exposure",
+    title: "REST definitions and Splunk Web exposure",
+    keywords: "rest restmap restmap.conf web.conf expose pattern methods splunk web proxy endpoint route handler admin_external script match wildcard package spl",
+    body: (
+      <>
+        <p>
+          <Link to="/rest-exposure">REST exposure</Link> (under Quality and risk) shows, per search-head stack, the REST
+          routes restmap.conf defines, the Splunk Web rules (web.conf <code>[expose:*]</code>) that match them, and the HTTP
+          methods each matching rule allows. The build part <em>REST definitions and Splunk Web exposure rules</em> reads
+          only those two configuration endpoints, keeps only the pattern, methods and disabled setting of the expose
+          stanzas, and never calls a route or handler it finds.
+        </p>
+        <ul>
+          <li><strong>Collection result</strong>: each stack&apos;s and source&apos;s result (complete, empty, partial, denied, unavailable or failed), rows, snapshot age and responding search head. When a refresh fails the previous snapshot stays, with its age.</li>
+          <li><strong>Combined</strong>: one row per relationship and one per unmatched record. <em>Exact</em> and <em>Wildcard</em> are matches; <em>Indeterminate</em> means the stanza type is not classified, the route is dynamic, the pattern is invalid (for example a leading slash), or a source was not read completely.</li>
+          <li>In a pattern <code>*</code> is one path segment, <code>**</code> zero or more, and a trailing <code>*</code> a prefix. Methods default to GET. A rule in another app than the route is flagged for review.</li>
+          <li>Filter by stack, app, method and match; download the filtered rows as CSV, or their source records as JSON.</li>
+        </ul>
+        <p>
+          A match documents configured proxy access only: actual access also depends on the running handler,
+          authentication and authorisation. A route with no matching rule is not called inaccessible.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "topology",
     title: "How the catalog is collected (diagrams)",
     keywords: "topology diagram collection architecture master slave online offline air gap splunkbase version catalog catalogue file transfer stacks",
@@ -260,7 +286,7 @@ const SECTIONS: Section[] = [
         <figure className="help-figure">
           <a href={componentsCollected} target="_blank" rel="noreferrer">
             <img src={componentsCollected} loading="lazy" width={1280} height={726}
-              alt="The 78 parts a build reads, in five groups: platform, data, knowledge objects, usage and health, and products. They make one catalog. Secret values, email addresses and who called what are never collected." />
+              alt="The 79 parts a build reads, in five groups: platform, data, knowledge objects, usage and health, and products. They make one catalog. Secret values, email addresses and who called what are never collected." />
           </a>
           <figcaption>What a build collects, and what it never keeps.</figcaption>
         </figure>

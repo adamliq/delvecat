@@ -119,6 +119,8 @@ ENTITY_TYPES = frozenset(
         "azureEventHub",
         "azureResourceGroup",
         "azureResourceType",
+        "restDefinition",
+        "webExposeRule",
     }
 )
 

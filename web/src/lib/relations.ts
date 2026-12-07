@@ -63,11 +63,15 @@ export function relationGroups(catalog: Catalog, id: string): RelationGroup[] {
   const add = (edge: Edge, direction: "out" | "in") => {
     const other = catalog.byId.get(direction === "out" ? edge.to : edge.from);
     if (!other) return;
-    const key = `${direction}:${edge.type}`;
+    // A Splunk Web expose rule's access is proxy access to a REST route, not search access.
+    const exposes = edge.type === "grantsAccess" && catalog.byId.get(edge.from)?.type === "webExposeRule";
+    const key = `${direction}:${edge.type}${exposes ? ":web" : ""}`;
     let g = groups.get(key);
     if (!g) {
       g = {
-        label: (direction === "out" ? OUTGOING : INCOMING)[edge.type],
+        label: exposes
+          ? (direction === "out" ? "Exposes through Splunk Web (configured)" : "Exposed through Splunk Web by")
+          : (direction === "out" ? OUTGOING : INCOMING)[edge.type],
         direction,
         edgeType: edge.type,
         entities: [],
@@ -78,7 +82,10 @@ export function relationGroups(catalog: Catalog, id: string): RelationGroup[] {
   };
   catalog.edgesFrom(id).forEach((e) => add(e, "out"));
   catalog.edgesTo(id).forEach((e) => add(e, "in"));
-  const rank = (k: string) => (ORDER.indexOf(k) === -1 ? ORDER.length : ORDER.indexOf(k));
+  const rank = (k: string) => {
+    const i = ORDER.indexOf(k.replace(/:web$/, ""));
+    return i === -1 ? ORDER.length : i;
+  };
   return [...groups.entries()]
     .sort(([a], [b]) => rank(a) - rank(b))
     .map(([, g]) => ({ ...g, entities: g.entities.sort((x, y) => byName.compare(x.name, y.name)) }));

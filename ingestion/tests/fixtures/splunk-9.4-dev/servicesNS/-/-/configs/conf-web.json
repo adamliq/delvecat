@@ -1,0 +1,155 @@
+{
+ "entry": [
+  {
+   "name": "settings",
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-x/settings",
+   "acl": {
+    "app": "system",
+    "owner": "nobody",
+    "sharing": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": false,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "httpport": "8000",
+    "enableSplunkWebSSL": "true",
+    "privKeyPath": "x",
+    "sslPassword": "secret-value"
+   }
+  },
+  {
+   "name": "expose:asset_collection",
+   "id": "https://localhost:8089/servicesNS/nobody/catalogue_app/configs/conf-x/expose:asset_collection",
+   "acl": {
+    "app": "catalogue_app",
+    "owner": "nobody",
+    "sharing": "app",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": false,
+    "eai:appName": "catalogue_app",
+    "eai:userName": "nobody",
+    "pattern": "example/assets"
+   }
+  },
+  {
+   "name": "expose:asset_detail",
+   "id": "https://localhost:8089/servicesNS/nobody/catalogue_app/configs/conf-x/expose:asset_detail",
+   "acl": {
+    "app": "catalogue_app",
+    "owner": "nobody",
+    "sharing": "app",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": false,
+    "eai:appName": "catalogue_app",
+    "eai:userName": "nobody",
+    "pattern": "example/assets/*",
+    "methods": "GET,POST"
+   }
+  },
+  {
+   "name": "expose:status_any_app",
+   "id": "https://localhost:8089/servicesNS/nobody/other_app/configs/conf-x/expose:status_any_app",
+   "acl": {
+    "app": "other_app",
+    "owner": "nobody",
+    "sharing": "app",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": false,
+    "eai:appName": "other_app",
+    "eai:userName": "nobody",
+    "pattern": "catalogue/**",
+    "methods": "get, post,GET"
+   }
+  },
+  {
+   "name": "expose:builtin_messages",
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-x/expose:builtin_messages",
+   "acl": {
+    "app": "system",
+    "owner": "nobody",
+    "sharing": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": false,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "pattern": "messages",
+    "methods": "GET"
+   }
+  },
+  {
+   "name": "framework",
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-x/framework",
+   "acl": {
+    "app": "system",
+    "owner": "nobody",
+    "sharing": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": false,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "pluginsPath": "x"
+   }
+  }
+ ],
+ "paging": {
+  "offset": 0,
+  "total": 6,
+  "perPage": 500
+ },
+ "messages": [],
+ "generator": {}
+}

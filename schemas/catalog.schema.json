@@ -277,7 +277,7 @@
       ]
     },
     "EntityType": {
-      "description": "Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariAssetType, ariMetric, ariExposure. azureDiagnosticSetting: an Azure diagnostic setting imported on the Build page of the Splunk app, added to the catalog as it loads (not by a build); azureDiagnosticCategory: a log or metric category such a setting has switched on. azureTenant: a Microsoft Entra ID (Azure) tenant that Microsoft add-on inputs and accounts name by its tenant id. azureEventHub, azureResourceGroup, azureResourceType: the event hub (namespace and name) an imported diagnostic setting sends to, and the resource group and resource type of its resource, added with the settings as the catalog loads.",
+      "description": "Kind of object. Reserved, produced by no connector yet: findingType, riskRule, soarWorkbook, ariAssetType, ariMetric, ariExposure. azureDiagnosticSetting: an Azure diagnostic setting imported on the Build page of the Splunk app, added to the catalog as it loads (not by a build); azureDiagnosticCategory: a log or metric category such a setting has switched on. azureTenant: a Microsoft Entra ID (Azure) tenant that Microsoft add-on inputs and accounts name by its tenant id. azureEventHub, azureResourceGroup, azureResourceType: the event hub (namespace and name) an imported diagnostic setting sends to, and the resource group and resource type of its resource, added with the settings as the catalog loads. restDefinition: a restmap.conf stanza (script, admin group, admin_external handler or another type) with the routes it resolves to; webExposeRule: a web.conf [expose:*] rule (pattern and HTTP methods) through which Splunk Web proxies matching REST routes.",
       "type": "string",
       "enum": [
         "instance",
@@ -380,7 +380,9 @@
         "azureTenant",
         "azureEventHub",
         "azureResourceGroup",
-        "azureResourceType"
+        "azureResourceType",
+        "restDefinition",
+        "webExposeRule"
       ]
     },
     "Sharing": {

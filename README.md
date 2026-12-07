@@ -140,7 +140,7 @@ Online and offline, each side with several stacks, linked only by a file carried
 
 What a build reads, part by part, and what it never keeps:
 
-![What a Delvecat build collects: 78 parts in five groups (platform, data, knowledge objects, usage and health, products) feeding one catalog, and what is never collected](docs/components-collected.svg)
+![What a Delvecat build collects: 79 parts in five groups (platform, data, knowledge objects, usage and health, products) feeding one catalog, and what is never collected](docs/components-collected.svg)
 
 1. `delvecat-ingest` (Python, `ingestion/`) reads metadata from Splunk with a
    read-only client and writes a JSON **catalog bundle** that conforms to

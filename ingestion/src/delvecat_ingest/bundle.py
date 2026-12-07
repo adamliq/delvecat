@@ -15,6 +15,7 @@ from .bulk import bulk
 from .compat import UTC
 from .connectors.splunk.access import drop_disallowed
 from .connectors.splunk.microsoft import tenant_via_account
+from .connectors.splunk.rest_exposure import carry_previous
 from .federated import link_federated
 from .fields import define_fields, fill_lookup_fields, link_fields
 from .health import (
@@ -362,6 +363,8 @@ def assemble(
     ts = (generated_at or datetime.now(UTC)).astimezone(UTC).replace(microsecond=0)
     generated = ts.isoformat().replace("+00:00", "Z")
     entities = merge_entities(result.entities)
+    # A stack whose REST exposure sources failed this time keeps its previous snapshot.
+    carry_previous(instances, entities, result.edges, previous)
     attribute_products(entities)
     spl_refs = derive(entities)
     result.edges.extend(link_hosts(entities, instances))

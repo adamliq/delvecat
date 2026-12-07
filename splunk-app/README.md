@@ -90,7 +90,7 @@ one. The same from a search:
   get (keep it the same between builds, so versions and "first seen" dates
   carry over; the page fills in the current one); `dryrun=true` builds without
   publishing.
-- **Parts**: the page lists the 56 parts of a build, in groups (platform, data,
+- **Parts**: the page lists the 79 parts of a build, in groups (platform, data,
   knowledge objects, usage and health, products), with *Select all* and a box
   per group. Parts marked *search* run Splunk searches; *slow* ones can take a
   while on a large Splunk. Everything but field discovery is selected by
@@ -185,6 +185,15 @@ one. The same from a search:
   never-expiring, unused (90 days) and orphaned tokens. Reading tokens needs the
   `list_tokens_all` capability (admins have it); without it the part is
   reported as skipped (permission denied).
+- **REST definitions and Web exposure**: reads only `configs/conf-restmap` and
+  `configs/conf-web` (paged, `output_mode=json`), keeps of web.conf only the
+  `[expose:*]` stanzas (pattern, methods, disabled; every other stanza is dropped
+  as it is read), and never calls a route or handler it finds. The *REST exposure*
+  page then shows which REST routes each stack defines, which Splunk Web rules
+  match them and with which methods (see *Using the catalog*). Each source is
+  recorded as complete, empty, partial, denied, unavailable or failed, with the
+  rows, pages, warnings and responding search head; when a refresh fails, the
+  previous successful snapshot is kept and shown with its age.
 - **Fired alerts**: *Fired alerts* counts how often each alert and detection
   actually triggered (and how often throttling suppressed it), not just ran:
   "Never" marks alerts that may not be needed, and one firing more than 24
@@ -319,6 +328,46 @@ one. The same from a search:
   leaves them out.
 
   ![Azure diagnostic settings](../docs/screenshots/azure-diagnostic-settings.png)
+- **REST exposure** (Quality and risk): the REST routes each search-head stack
+  defines (restmap.conf), the Splunk Web rules that match them (web.conf
+  `[expose:*]`) and the HTTP methods each matching rule allows. A *Collection
+  result* table gives each stack's and source's coverage and snapshot age; the
+  *Combined* view has one row per relationship and one per unmatched record
+  (stack, REST app, route, handler, Web app, pattern, methods, match, reason,
+  coverage), and the *REST definitions* and *Web rules* views list the records
+  themselves. Filter by stack, either app, method and match; *Download CSV* gives
+  the filtered rows and *Download evidence (JSON)* their source records and
+  coverage. Definitions, rules and relationship rows are counted apart.
+
+  Matching: routes are relative to `/services` (a `/servicesNS/<owner>/<app>/`
+  prefix is stripped and kept as evidence), case is kept. `script:` stanzas give
+  their `match`; `admin:` stanzas give one route per member under their `match`,
+  linked to the `admin_external:` handler of that name (a member with no handler
+  is kept and flagged unresolved); other stanza types stay unclassified. In a Web
+  pattern `*` is one path segment, `**` zero or more, and a trailing `*` on a
+  segment a prefix; a leading or trailing slash is flagged and makes the rule
+  indeterminate. Methods are split, trimmed, upper-cased and deduplicated (GET,
+  marked *default*, when none is set). Rules from every app of the same stack and
+  snapshot are compared; a match across apps is flagged for review. The match is
+  *Exact*, *Wildcard*, *No observed Web match*, *Web rule without observed REST
+  definition* or *Indeterminate* (an unclassified stanza, a dynamic route, an
+  invalid pattern, or a source whose coverage is not complete). A match documents
+  configured proxy access only: actual access also depends on the running handler,
+  authentication and authorisation, and no route is called inaccessible because no
+  rule was seen for it.
+
+  Differences in scope from the files on disk: REST returns each stanza under the
+  app its ACL names (which can differ from the folder of the file), adds default
+  settings such as `disabled = 0`, and normalises booleans (`true` reads as `1`);
+  it shows only what the build account can see, and Splunk Cloud may restrict
+  these endpoints (the source then shows as denied or unavailable). Checked against
+  `splunk-rolling-upgrade` on Splunk 10.4: all 13 restmap.conf and 10 `[expose:*]`
+  stanzas of its `default` files matched, differing only in those added defaults
+  and normalised booleans.
+
+  Without REST access, `delvecat-ingest rest-exposure-package APP.spl` gives a
+  *package-only* preview from an app package (see the ingestion README); it is
+  never mixed with a stack's observations.
 - **Azure tenant names** (Build page): the Microsoft add-on inputs and accounts name
   their Azure (Entra ID) tenant by id only. Paste or choose a CSV of tenant id and
   tenant name (header optional, such as `tenant_id,tenant_name`; columns found by
