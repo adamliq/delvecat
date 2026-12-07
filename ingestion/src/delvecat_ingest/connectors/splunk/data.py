@@ -877,6 +877,8 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
             stored |= set(kept or {})
             if ms and ms.get("resourceGraphQuery"):
                 stored.add("resource_graph_query")
+            if ms and ms.get("startTime"):
+                stored.add("start_time")
             if fp := fingerprint("input", c, values=stored):
                 ent["fingerprint"] = fp
             # The Entra ID tenant it names (its account's tenant is added when the build

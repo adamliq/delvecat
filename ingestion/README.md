@@ -546,6 +546,8 @@ Microsoft Azure (`TA-MS-AAD`) and Microsoft Security (`Splunk_TA_MS_Security`):
   addresses, credential-like values and full Azure resource ids
   (`/subscriptions/...`) are replaced; the public profile also replaces ids
   (GUIDs) and links in it. Who wrote the input (`author`) is a setting name only.
+- Where an activity log, metrics or cost input starts reading (`start_time`, a
+  date) is kept as `microsoft.startTime`.
 - Part `microsoftAccounts` reads their accounts and tenants from the add-ons' own
   configuration endpoints (`splunk_ta_mscs_azureaccount`,
   `splunk_ta_o365_tenants`, `TA_MS_AAD_account`,

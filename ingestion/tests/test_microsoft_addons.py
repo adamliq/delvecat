@@ -123,6 +123,24 @@ def test_resource_graph_input_query_tables_and_account():
     assert '== "<id>"' in rg_public["properties"]["microsoft"]["resourceGraphQuery"]
 
 
+def test_activity_log_input_start_time_and_no_author_address():
+    bundle, by_id, edges = _build()
+    audit = by_id[
+        "acme:input:Splunk_TA_microsoft-cloudservices/mscs_azure_audit://ACME_Audit_Production"
+    ]
+    ms = audit["properties"]["microsoft"]
+    assert ms["service"] == "Azure activity log" and ms["account"] == "prod_app"
+    assert ms["startTime"] == "2026-04-06T09:00:32+00:00"
+    assert ms["settings"]["subscription_id"] == "7a6b5c4d-2222-3333-4444-555566667777"
+    assert (audit["id"], f"acme:azureTenant:{TENANT}", "uses") in edges  # through its account
+    # The author's address is in no object, relationship or report.
+    assert "wilma@corp.example" not in json.dumps(bundle)
+    assert (
+        microsoft_input("mscs_azure_audit", None, {"start_time": "not a date"}).get("startTime")
+        is None
+    )
+
+
 def test_resource_graph_query_text_and_tables():
     q = resource_graph_query(
         "Resources | where id =~ '/subscriptions/abc/resourceGroups/rg1/providers/x' "

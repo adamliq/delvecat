@@ -1,0 +1,35 @@
+{
+ "entry": [
+  {
+   "name": "ACME_Audit_Production",
+   "id": "https://127.0.0.1:8089/servicesNS/nobody/Splunk_TA_microsoft-cloudservices/data/inputs/mscs_azure_audit/ACME_Audit_Production",
+   "acl": {
+    "app": "Splunk_TA_microsoft-cloudservices",
+    "owner": "nobody",
+    "sharing": "app",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": false,
+    "account": "prod_app",
+    "author": "wilma@corp.example",
+    "index": "main",
+    "interval": "3600",
+    "start_time": "2026-04-06T09:00:32+00:00",
+    "subscription_id": "7a6b5c4d-2222-3333-4444-555566667777"
+   }
+  }
+ ],
+ "paging": {
+  "offset": 0,
+  "perPage": 0,
+  "total": 1
+ }
+}

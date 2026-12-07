@@ -96,9 +96,21 @@
     "title": "Azure Resource"
    },
    "updated": "2026-11-06T07:30:00+00:00"
+  },
+  {
+   "name": "mscs_azure_audit",
+   "acl": {
+    "app": "Splunk_TA_microsoft-cloudservices",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "title": "Azure Audit"
+   },
+   "updated": "2026-11-06T07:30:00+00:00"
   }
  ],
  "paging": {
-  "total": 8
+  "total": 9
  }
 }

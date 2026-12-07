@@ -1115,6 +1115,10 @@
     },
     {
      "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/mscs_azure_audit"
+    },
+    {
+     "kind": "rest",
      "name": "/services/{owner}/{app}/data/inputs/mscs_azure_event_hub"
     },
     {

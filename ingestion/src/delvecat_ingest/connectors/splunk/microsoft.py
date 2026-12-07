@@ -205,6 +205,7 @@ def tenant_via_account(
     return out
 
 
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$")
 _QUERY_MAX = 8000
 # A full Azure resource id (/subscriptions/<id>/resourceGroups/...): identifies the customer.
 _RESOURCE_ID = re.compile(r"/subscriptions/[^\s'\"|)]+", re.I)
@@ -265,10 +266,13 @@ def microsoft_input(kind: str, app: str | None, c: dict[str, Any]) -> dict[str, 
     account = next((str(c[k]) for k in ACCOUNT_SETTINGS if c.get(k)), None)
     names = {k: c[k] for k in NAMING_SETTINGS if c.get(k) not in (None, "")}
     query = resource_graph_query(c.get("resource_graph_query"))
+    start = str(c.get("start_time") or "").strip()
     return {
         "addOn": ADD_ONS[app][0] if app in ADD_ONS else None,
         "service": service,
         "account": account,
+        # Where an activity log, metrics or cost input starts reading from (a date).
+        **({"startTime": start} if _DATE.match(start) else {}),
         **({"settings": names} if names else {}),
         **(
             {"resourceGraphQuery": query, "resourceGraphTables": resource_graph_tables(query)}
