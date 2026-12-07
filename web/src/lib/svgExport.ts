@@ -17,6 +17,8 @@ function inlined(svg: SVGSVGElement): SVGSVGElement {
     (to[i] as Element).setAttribute("style", style);
     (to[i] as Element).removeAttribute("class");
   });
+  // Tap targets are for the page only: a file has none.
+  from.forEach((el, i) => { if (el.classList.contains("bloom-hit")) (to[i] as Element).remove(); });
   return copy;
 }
 

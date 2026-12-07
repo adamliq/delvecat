@@ -1855,3 +1855,5 @@ button.health-pill:hover .status-label { text-decoration: underline; }
 kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px solid var(--control-border); border-bottom-width: 2px; border-radius: 4px; background: var(--surface); font: 600 0.8rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; }
 .welcome-invite { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 12px 0 0; padding: 8px 12px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--accent-soft); }
 .welcome-invite .link-btn { font-size: 1.2rem; min-width: 24px; justify-content: center; color: var(--muted); }
+/* A tap target larger than a small mark: not drawn, still hit. */
+.bloom-hit { fill: transparent; stroke: none; pointer-events: all; }

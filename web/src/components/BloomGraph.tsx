@@ -167,7 +167,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     const taken: DOMRect[] = [];
     for (const el of labelEls.current.values()) if (!el.classList.contains("bloom-label-off")) taken.push(el.getBoundingClientRect());
     // ...and to the objects themselves: a link's type half under a mark reads as nonsense.
-    for (const el of nodeEls.current.values()) { const m = el.querySelector("circle, path, rect, polygon"); if (m) taken.push(m.getBoundingClientRect()); }
+    for (const el of nodeEls.current.values()) { const m = el.querySelector(".bloom-shape"); if (m) taken.push(m.getBoundingClientRect()); }
     const hits = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
     const linkLabels = [...linkLabelEls.current.values()].sort((x, y) => Number(y.classList.contains("on")) - Number(x.classList.contains("on")));
     for (const el of linkLabels) {
@@ -476,13 +476,47 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     return { x: (sx - v.x) / v.k, y: (sy - v.y) / v.k, sx, sy };
   };
   const drag = useRef<{ id?: string; x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
+  // Two fingers on the graph zoom it about the point between them (a phone has no zoom buttons,
+  // and the page's own pinch is off over the graph so a drag pans it).
+  const touches = useRef(new Map<number, { sx: number; sy: number }>());
+  const pinch = useRef<{ d: number; mx: number; my: number; v: { x: number; y: number; k: number } } | null>(null);
+  const pinchState = () => {
+    const [a, b] = [...touches.current.values()];
+    return { d: Math.hypot(a.sx - b.sx, a.sy - b.sy) || 1, mx: (a.sx + b.sx) / 2, my: (a.sy + b.sy) / 2 };
+  };
   const onDown = (e: React.PointerEvent, id?: string) => {
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     const p = toGraph(e.clientX, e.clientY);
+    if (e.pointerType === "touch") {
+      touches.current.set(e.pointerId, { sx: p.sx, sy: p.sy });
+      if (touches.current.size === 2) {
+        // A drag of an object started by the first finger ends where it is.
+        const d0 = drag.current;
+        if (d0?.id) { const n = nodes.current.get(d0.id); if (n && !d0.moved) { n.fx = undefined; n.fy = undefined; } }
+        drag.current = null;
+        pinch.current = { ...pinchState(), v: viewRef.current };
+        fitWhenSettled.current = false; userView.current = true;
+        return;
+      }
+      if (touches.current.size > 2) return;
+    }
     drag.current = { id, x: p.sx, y: p.sy, vx: viewRef.current.x, vy: viewRef.current.y, moved: false };
   };
   const onMove = (e: React.PointerEvent) => {
+    if (e.pointerType === "touch" && touches.current.has(e.pointerId)) {
+      const t = toGraph(e.clientX, e.clientY);
+      touches.current.set(e.pointerId, { sx: t.sx, sy: t.sy });
+      const pc = pinch.current;
+      if (pc && touches.current.size >= 2) {
+        const now = pinchState();
+        const k = Math.min(3, Math.max(0.25, pc.v.k * (now.d / pc.d)));
+        // The graph point under the fingers' middle stays under it.
+        const gx = (pc.mx - pc.v.x) / pc.v.k, gy = (pc.my - pc.v.y) / pc.v.k;
+        applyView({ k, x: now.mx - gx * k, y: now.my - gy * k });
+        return;
+      }
+    }
     const d = drag.current;
     if (!d) return;
     const p = toGraph(e.clientX, e.clientY);
@@ -492,7 +526,16 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
       if (n) { n.fx = p.x; n.fy = p.y; sim.current?.alphaTarget(0.2).restart(); }
     } else { fitWhenSettled.current = false; userView.current = true; applyView({ ...viewRef.current, x: d.vx + (p.sx - d.x), y: d.vy + (p.sy - d.y) }); }
   };
-  const onUp = () => {
+  const onUp = (e?: React.PointerEvent) => {
+    if (e?.pointerType === "touch") {
+      touches.current.delete(e.pointerId);
+      if (pinch.current) {
+        // Fingers lifted: the zoom is kept; a finger left down does not start a drag.
+        if (touches.current.size < 2) { pinch.current = null; setViewState(viewRef.current); }
+        drag.current = null;
+        return;
+      }
+    }
     const d = drag.current;
     drag.current = null;
     sim.current?.alphaTarget(0);
@@ -673,6 +716,9 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const near = new Set<string>(focus ? [focus] : []);
   if (focus) for (const e of links) { const s = (e.source as Node).id, t = (e.target as Node).id; if (s === focus) near.add(t); if (t === focus) near.add(s); }
   const sel = selected ? nodes.current.get(selected) ?? clusterNodes.current.get(selected) : undefined;
+  // One Tab stop in the graph (the selected object, else the first): arrow keys move within
+  // it, so Tab goes on to the panel rather than through every object drawn.
+  const tabStop = selShown && list.some((n) => n.id === selShown) ? selShown : list[0]?.id;
   const matches = useMemo(() => model.startable(catalog, q), [model, catalog, q]);
   const pathMatches = useMemo(() => model.startable(catalog, pathQ), [model, catalog, pathQ]);
   /** Draw the shortest path from the selected object to another, and mark it. */
@@ -828,6 +874,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   // room, so fewer fit, rather than all shrinking to unreadable.
   const screenScale = viewRef.current.k * ((svg.current?.getBoundingClientRect().width || W) / W);
   labelScale.current = Math.round(Math.min(3, Math.max(1, 1 / screenScale)) * 10) / 10;
+  /** The radius (graph units) that is about 12 px on screen, for a tap target; at most 30. */
+  const tapR = Math.min(30, 12 / Math.max(0.05, screenScale));
   // Labels keep clear of the rings around an object too.
   const outer = new Map(list.map((n) => [n.id, radii.get(n.id)! + (n.entity && ringOf.has(stackOfNode(n)?.key ?? "") ? 9.5 : membersOf.has(n.id) ? 6 : 0)]));
   // Every object is named where there is room. First: the object in focus, its neighbours
@@ -1059,7 +1107,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
             {typeCounts.map(([t, n]) => (
               <label key={t}><input type="checkbox" checked={!hiddenTypes.has(t)}
                 onChange={(e) => setHiddenTypes((h) => { const x = new Set(h); if (e.target.checked) x.delete(t); else x.add(t); return x; })} />
-                {" "}<span className="bloom-key-mark">{typeCode(t, typeLabel(t as Entity["type"]))}</span> {typeLabel(t as Entity["type"])} <span className="muted">{n.toLocaleString()}</span></label>
+                {" "}<span className="bloom-key-mark" aria-hidden="true">{typeCode(t, typeLabel(t as Entity["type"]))}</span> {typeLabel(t as Entity["type"])} <span className="muted">{n.toLocaleString()}</span></label>
             ))}
             {!typeCounts.length && <span className="muted small">Nothing yet</span>}
           </div>
@@ -1150,7 +1198,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         {/* Wide screens: the toolbar floats over the top of the graph, as Neo4j Browser does. */}
         {drawer && !narrow && <div className="bloom-float">{toolbar}</div>}
         <svg ref={svg} tabIndex={-1} className="bloom-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${model.name} graph: select an object, expand it to see what it connects to`}
-          onPointerDown={(e) => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp} onWheel={onWheel}>
+          onPointerDown={(e) => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={onUp} onWheel={onWheel}>
           <defs>
             <marker id="bloom-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" className="bloom-arrowhead" /></marker>
           </defs>
@@ -1194,6 +1242,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
             {/* The object in focus last: drawn over the others, its label too. */}
             {[...list.filter((n) => n.id !== selShown), ...list.filter((n) => n.id === selShown)].map((n) => {
               const r = radii.get(n.id)!;
+              const hitR = Math.max(r, tapR);
               const dim = mark.trim() ? !marked(n) && n.id !== selShown : !!hovered && !near.has(n.id) && !path?.ids.has(n.id);
               const first = prio.has(n.id);
               const group = membersOf.get(n.id);
@@ -1201,7 +1250,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
               const badge = n.entity && model.badgeOf?.(n.entity);
               const ring = n.entity && ringOf.get(stackOfNode(n)?.key ?? "");
               return (
-                <g key={n.id} ref={(el) => { if (el) nodeEls.current.set(n.id, el); else nodeEls.current.delete(n.id); }} transform={`translate(${n.x ?? 0},${n.y ?? 0})`} tabIndex={0} role="button"
+                <g key={n.id} ref={(el) => { if (el) nodeEls.current.set(n.id, el); else nodeEls.current.delete(n.id); }} transform={`translate(${n.x ?? 0},${n.y ?? 0})`} tabIndex={n.id === tabStop ? 0 : -1} role="button"
                   aria-label={`${name}${n.bundle || n.cluster ? ". Press plus to open" : n.expanded ? ", expanded" : ". Press plus to expand"}`}
                   aria-pressed={n.id === selShown}
                   className={`bloom-node${context.has(n.id) ? " context" : ""}${n.id === selShown ? " selected" : ""}${path?.ids.has(n.id) ? " on-path" : ""}${dim ? " dim" : ""}${n.fx != null ? " pinned" : ""}`}
@@ -1209,6 +1258,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                   onPointerEnter={() => setHover(n.id)} onPointerLeave={() => setHover(undefined)}
                   onFocus={() => setHover(n.id)} onBlur={() => setHover(undefined)} onKeyDown={(e) => onKey(e, n)}>
                   <title>{`${name}${n.entity && model.weightText(n.entity) ? ` · ${model.weightText(n.entity)}` : ""}${ring ? ` · ${stackOfNode(n)!.name}` : ""}${badge ? `. ${badge.title}` : ""}${context.has(n.id) ? ". Hidden by a filter: shown greyed to keep its links" : ""}`}</title>
+                  {/* Under the mark, about 24 px across on screen: small objects (a phone, a big graph) can still be tapped. */}
+                  {hitR > r + 1 && <circle className="bloom-hit" r={hitR} />}
                   {ring && <circle className="bloom-stack-ring" r={r + 8} strokeDasharray={ring} />}
                   {group && <circle className="bloom-machine-ring mark-ring" r={r + 4.5} style={markStyle(n.entity!.type) as React.CSSProperties} />}
                   <Shape def={stageDef(n.stage)} type={n.entity?.type ?? n.bundle?.type ?? n.cluster?.type} r={r} bundle={!!n.bundle || !!n.cluster} />
@@ -1236,7 +1287,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                     <svg width="18" height="18" viewBox="-9 -9 18 18" aria-hidden="true">
                       <Shape def={stageDef(st)} type={t} r={7} />
                     </svg>
-                    <span className="bloom-key-mark">{typeCode(t, typeLabel(t as Entity["type"]))}</span>
+                    <span className="bloom-key-mark" aria-hidden="true">{typeCode(t, typeLabel(t as Entity["type"]))}</span>
                     {typeLabel(t as Entity["type"])} <span className="muted">{n.toLocaleString()}</span>
                   </button>
                 </li>
@@ -1315,7 +1366,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
               {sel.bundle && <p className="small muted">The largest first: {sel.bundle.members.slice(0, 5).map((m) => m.displayName ?? m.name).join(", ")}{sel.bundle.members.length > 5 ? "…" : ""}</p>}
             </>
           ) : <p className="muted small">Select an object in the graph.</p>}
-          <p className="small muted bloom-help">Double-click or <kbd>+</kbd> to expand, <kbd>−</kbd> to fold, <kbd>Delete</kbd> to hide, arrow keys to move to the next object that way, <kbd>Enter</kbd> to select it. Drag a node to pin it, drag the background to pan, scroll to zoom. Arrows: {arrowNow ?? "hover a link for the relationship"}.</p>
+          <p className="small muted bloom-help">Double-click or <kbd>+</kbd> to expand, <kbd>−</kbd> to fold, <kbd>Delete</kbd> to hide, arrow keys to move to the next object that way, <kbd>Enter</kbd> to select it. Drag a node to pin it, drag the background to pan, scroll or pinch to zoom. Arrows: {arrowNow ?? "hover a link for the relationship"}.</p>
         </aside>
       </div>
     </div>

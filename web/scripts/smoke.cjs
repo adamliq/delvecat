@@ -14,7 +14,7 @@
  */
 const fs = require("node:fs");
 const path = require("node:path");
-const { chromium } = require("playwright");
+const { chromium, devices } = require("playwright");
 
 const [BASE = "http://localhost:4173", DIST = "dist"] = process.argv.slice(2);
 const failures = [];
@@ -159,6 +159,28 @@ function hostileCatalog() {
   await page.waitForTimeout(1000);
   check(!page.url().includes("gstack") && (await count()) > 1, `graph: a stack the catalog lacks is dropped rather than hiding everything (${await count()} drawn)`);
   clean("graph fitting and stale addresses");
+  check((await page.locator('.bloom-svg [tabindex="0"]').count()) === 1, "graph: one Tab stop in the graph (arrow keys move within it)");
+  {
+    // A phone: two fingers zoom the graph.
+    const phone = await browser.newContext({ ...devices["iPhone 13"] });
+    const pp = await phone.newPage();
+    await pp.goto(`${BASE}/#/graph?start=${encodeURIComponent("acme:index:web")}`);
+    await pp.waitForSelector(".bloom-node", { timeout: 60000 });
+    await pp.waitForTimeout(2000);
+    await pp.locator(".bloom-svg").scrollIntoViewIfNeeded();
+    const bx = await pp.locator(".bloom-svg").boundingBox();
+    const cx = bx.x + bx.width / 2, cy = bx.y + bx.height / 2;
+    const scale = () => pp.evaluate(() => Number(/scale\(([^)]+)\)/.exec(document.querySelector(".bloom-svg > g[transform]").getAttribute("transform"))[1]));
+    const cdp = await phone.newCDPSession(pp);
+    const at = (d) => [{ x: cx - d, y: cy, id: 1 }, { x: cx + d, y: cy, id: 2 }];
+    const k0 = await scale();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(20) });
+    for (let d = 30; d <= 80; d += 10) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(d) });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await pp.waitForTimeout(400);
+    check((await scale()) > k0 * 2, "graph: on a phone, pinching zooms in");
+    await phone.close();
+  }
 
   // 3. Cypher drawn in the graph; the other graphs.
   await go("/graph?q=" + encodeURIComponent("MATCH (r:role)-[:grantsAccess]->(i:index) RETURN r, i LIMIT 5"));
