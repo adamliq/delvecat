@@ -55,6 +55,11 @@ describe("knowledge objects compared between stacks", () => {
     const html = page("/stacks?a=prod&b=dr", <StacksPage />, bare);
     expect(html).toContain("Neither Prod nor DR has fingerprints");
     expect(html).toContain("0.51.0 or");
+    // A redacted catalog has none either way: said, not blamed on the version.
+    const redacted = new Catalog({ ...bare.bundle, redaction: { profile: "public", stablePseudonyms: true, counts: {} } } as typeof bare.bundle);
+    const told = page("/stacks?a=prod&b=dr", <StacksPage />, redacted);
+    expect(told).toContain("this catalog is redacted");
+    expect(told).not.toContain("0.51.0 or");
   });
 
   it("says how to get a second stack when the catalog has one", () => {

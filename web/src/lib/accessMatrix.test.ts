@@ -22,10 +22,12 @@ describe("accessMatrix on the demo catalog", () => {
     expect(cell("acme_soc", "main")).toBe("inherited");
     expect(m.via.get("acme:role:acme_soc")?.get("acme:index:main")).toContain("user");
   });
-  it("has a cell for every role-to-index access link of the catalog", () => {
+  // A pattern grants matching indexes on every stack (the merge links them all); the
+  // matrix is one stack's.
+  it("has a cell for every role-to-index access link of the stack", () => {
     let links = 0, cells = 0;
     for (const r of m.roles) {
-      links += catalog.edgesFrom(r.id).filter((x) => x.type === "grantsAccess" && catalog.byId.get(x.to)?.type === "index").length;
+      links += catalog.edgesFrom(r.id).filter((x) => x.type === "grantsAccess" && catalog.byId.get(x.to)?.type === "index" && catalog.byId.get(x.to)?.instance === "acme").length;
       cells += [...(m.cells.get(r.id)?.values() ?? [])].filter((c) => c !== "denied").length;
     }
     expect(cells).toBe(links);

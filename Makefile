@@ -13,8 +13,10 @@ REDACT ?=                # e.g. REDACT="--redact-profile public" for public host
 PARTS = ../web/.demo-parts
 FIXTURE = tests/fixtures/splunk-9.4-dev
 INGEST = cd ingestion && uv run delvecat-ingest
+VARIANTS = cd ingestion && uv run python tools/demo_variants.py
+OTHER_PARTS = $(PARTS)/staging.json $(PARTS)/deployment-server.json $(PARTS)/soar.json $(PARTS)/uba.json
 
-demo:  ## build the demo catalog (search head + Deployment Server + SOAR + UBA, merged)
+demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA, merged, with history)
 	rm -rf web/.demo-parts && mkdir -p web/.demo-parts
 	$(INGEST) build --fixtures $(FIXTURE) --instance acme --instance-name "Acme search head" \
 		--fields --max-field-sourcetypes 10 --products dbConnect,stream,enterpriseSecurity,splunkbase \
@@ -24,8 +26,16 @@ demo:  ## build the demo catalog (search head + Deployment Server + SOAR + UBA, 
 		--deployment-apps-dir ../deploy/deployment-apps --strict --out $(PARTS)/deployment-server.json
 	$(INGEST) build --instance soar --soar-fixtures tests/fixtures/soar-sample --out $(PARTS)/soar.json
 	$(INGEST) build --instance uba --ueba-fixtures tests/fixtures/ueba-sample --out $(PARTS)/uba.json
-	$(INGEST) merge $(PARTS)/search-head.json $(PARTS)/deployment-server.json $(PARTS)/soar.json \
-		$(PARTS)/uba.json --annotations ../annotations --annotation-repo $(ANNOTATION_REPO) \
+	$(INGEST) build --fixtures $(FIXTURE) --instance acme-stg --instance-name "Acme staging search head" \
+		--products dbConnect,stream,enterpriseSecurity,splunkbase --strict --out $(PARTS)/staging.json
+	$(VARIANTS) staging $(PARTS)/staging.json $(PARTS)/staging.json
+	# The search head a week before, so Changes has something to show. (A public catalog
+	# lists what changed, not how, and keeps no earlier history: see redaction.py.)
+	$(VARIANTS) earlier $(PARTS)/search-head.json $(PARTS)/sh-7d.json --days 7
+	$(INGEST) merge $(PARTS)/sh-7d.json $(OTHER_PARTS) $(REDACT) \
+		--generated-at `uv run -q python tools/demo_variants.py when $(PARTS)/search-head.json --days 7` --out $(PARTS)/merged-7d.json
+	$(INGEST) merge $(PARTS)/search-head.json $(OTHER_PARTS) --previous $(PARTS)/merged-7d.json \
+		--annotations ../annotations --annotation-repo $(ANNOTATION_REPO) \
 		--annotation-branch $(ANNOTATION_BRANCH) --strict $(REDACT) --shard --out ../web/public/catalog
 
 dev: demo

@@ -91,13 +91,19 @@ export function StacksPage() {
         </label>
       </div>
 
-      {!fingerprinted && (
+      {!fingerprinted && (catalog.bundle.redaction ? (
+        <p className="notice">
+          Neither {name(a)} nor {name(b)} has fingerprints: this catalog is redacted, and redaction leaves them out (they
+          hash the real settings, names included). Settings cannot be compared here, only which objects are on one stack
+          only. Compare stacks in the catalog as built, before it is redacted.
+        </p>
+      ) : (
         <p className="notice">
           Neither {name(a)} nor {name(b)} has fingerprints: their catalogs were built before Licoryx Delvecat 0.51.0, so
           their settings cannot be compared (only which objects are on one stack only). Build both again with 0.51.0 or
           later.
         </p>
-      )}
+      ))}
 
       <div className="chips" role="group" aria-label="Show">
         {STATES.map((s) => (

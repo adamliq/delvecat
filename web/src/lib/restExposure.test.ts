@@ -4,7 +4,9 @@ import { demoBundle } from "./demoCatalog.testutil";
 import { age, choices, counts, evidence, exposureRows, filterRows, stackCoverage } from "./restExposure";
 import { toCsv } from "./health";
 
-const bundle = demoBundle();
+const demo = demoBundle();
+// The search head's stack (the demo's staging stack has the same routes).
+const bundle = { ...demo, instances: demo.instances.filter((i) => i.id !== "acme-stg"), entities: demo.entities.filter((e) => e.instance !== "acme-stg") } as CatalogBundle;
 
 describe("REST exposure views", () => {
   it("lists one row per relationship and one per unmatched record, a match once", () => {
