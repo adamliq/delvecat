@@ -379,8 +379,16 @@ export function SearchPage() {
       </form>
     </fieldset>
   );
+  // Every filter ticked or typed in the sidebar; the search text (its own chip) stays.
+  const clearFilters = () => update((next) => { FACET_NAMES.forEach((f) => next.delete(f)); next.delete("steps"); });
   const facetPanel = (
     <div className="facets">
+      <div className="facets-head">
+        <button type="button" className="btn btn-small" onClick={clearFilters} disabled={!activeCount}
+          title={activeCount ? "Untick every filter (the search text stays)" : "No filter is in use"}>
+          Clear filters{activeCount ? ` (${activeCount})` : ""}
+        </button>
+      </div>
       {core.map(box)}
       {stepsBox}
       {more.length > 0 && (
