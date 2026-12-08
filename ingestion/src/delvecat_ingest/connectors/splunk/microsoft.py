@@ -312,6 +312,36 @@ def resource_graph_tables(query: str | None) -> list[str]:
     return found
 
 
+_GUID_TEXT = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_GUID = re.compile(_GUID_TEXT, re.I)
+# /subscriptions/<id> in a resource id or scope.
+_SUB_PATH = re.compile(rf"/subscriptions/({_GUID_TEXT})", re.I)
+# A KQL test on the subscription id (==, =~, in (...)), up to the next |.
+_SUB_TEST = re.compile(r"\bsubscription_?id\b[^|]*", re.I)
+
+
+def subscription_ids(c: dict[str, Any]) -> list[str]:
+    """The Azure subscriptions a Microsoft add-on input names, by id (lower case, sorted):
+    in a setting named for subscriptions (``subscription_id``, ``subscription_ids``,
+    ``subscriptions``...; several separated by commas, semicolons or spaces), in a resource
+    id or scope (``/subscriptions/<id>/...``) in any other setting that is no secret, and
+    in its Resource Graph query (``/subscriptions/<id>`` or a test on ``subscriptionId``)."""
+    found: set[str] = set()
+    for k, v in c.items():
+        if not isinstance(v, str) or not v or _SECRET.search(str(k)):
+            continue
+        key = str(k).lower()
+        if "subscription" in key:
+            found.update(g.lower() for g in _GUID.findall(v))
+        elif key == "resource_graph_query":
+            found.update(g.lower() for g in _SUB_PATH.findall(v))
+            for m in _SUB_TEST.finditer(v):
+                found.update(g.lower() for g in _GUID.findall(m.group(0)))
+        else:
+            found.update(g.lower() for g in _SUB_PATH.findall(v))
+    return sorted(found)
+
+
 def microsoft_input(kind: str, app: str | None, c: dict[str, Any]) -> dict[str, Any] | None:
     """A Microsoft add-on input: the add-on, the service it reads, the account it uses,
     the values of settings that only name things and, for an Azure Resource Graph input,
@@ -330,6 +360,7 @@ def microsoft_input(kind: str, app: str | None, c: dict[str, Any]) -> dict[str, 
     names = {k: c[k] for k in NAMING_SETTINGS if k != account_key and c.get(k) not in (None, "")}
     query = resource_graph_query(c.get("resource_graph_query"))
     start = str(c.get("start_time") or "").strip()
+    subs = subscription_ids(c)
     return {
         "addOn": ADD_ONS[app][0] if app in ADD_ONS else None,
         "service": service,
@@ -337,6 +368,8 @@ def microsoft_input(kind: str, app: str | None, c: dict[str, Any]) -> dict[str, 
         # Where an activity log, metrics or cost input starts reading from (a date).
         **({"startTime": start} if _DATE.match(start) else {}),
         **({"settings": names} if names else {}),
+        # Every subscription it names, wherever (searchable, and linked as objects).
+        **({"subscriptionIds": subs} if subs else {}),
         **(
             {"resourceGraphQuery": query, "resourceGraphTables": resource_graph_tables(query)}
             if query

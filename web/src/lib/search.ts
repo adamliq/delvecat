@@ -113,6 +113,12 @@ export const FACETS = {
     const v = e.type === "azureDiagnosticSetting" || e.type === "azureDiagnosticCategory" || e.type === "azureResourceType" ? (e.properties as { resource?: string } | undefined)?.resource : undefined;
     return v ? [v] : [];
   },
+  // Every Azure subscription a Microsoft add-on input names (by id), and a subscription itself.
+  azureSubscription: (e: Entity) => {
+    if (e.type === "azureSubscription") return [e.name];
+    const ids = (e.properties as { microsoft?: { subscriptionIds?: unknown } } | undefined)?.microsoft?.subscriptionIds;
+    return Array.isArray(ids) ? ids.filter((v): v is string => typeof v === "string") : [];
+  },
   microsoftAddOn: (e: Entity) => {
     const a = (e.properties as { microsoft?: { addOn?: string | null } } | undefined)?.microsoft?.addOn;
     return a ? [a] : [];

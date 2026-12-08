@@ -7,7 +7,7 @@ import {
   type IngestPipeline,
 } from "./ingestPipelines";
 
-// The shape Splunk Cloud's pipeline overview has (who created and changed it are emails).
+// The shape Splunk Cloud's pipeline overview has.
 const OVERVIEW = JSON.stringify({
   items: [
     {
@@ -41,7 +41,7 @@ const saved = (text: string): IngestPipeline[] =>
   parsePipelineOverview(text).pipelines.map((p) => ({ ...p, by: "admin", at: "2026-12-08T00:00:00Z" }));
 
 describe("reading the pipeline overview", () => {
-  it("keeps id, title, name, description, runtime and dates; not who, folder or permissions", () => {
+  it("keeps id, title, name, description, runtime, dates and who; not folder or permissions", () => {
     const r = parsePipelineOverview(OVERVIEW);
     expect(r.problems).toEqual([]);
     expect(r.more).toBeUndefined();
@@ -50,14 +50,16 @@ describe("reading the pipeline overview", () => {
         _key: `ippipe-${F5}`, kind: "ingestPipelineOverview", pipelineId: F5, title: "f5:filter:nessus_scanning", name: "f5filternessus_scanning",
         description: "Filters Nessus scanning activity from f5 iRule events.", runtime: "INGEST",
         createdAt: "2026-06-15T00:53:49Z", updatedAt: "2026-06-19T00:33:16Z", publishedAt: "2026-06-15T00:54:00Z",
+        createdBy: "fred.flinstone@domain.com@@domain1", updatedBy: "fred.flinstone@domain.com@@domain1",
       },
       {
         _key: `ippipe-${AZ}`, kind: "ingestPipelineOverview", pipelineId: AZ, title: "prod_network:clone_route:azure", name: "prod_networkclone_routeazure",
         runtime: "INGEST", createdAt: "2026-11-13T05:34:58Z", updatedAt: "2026-11-17T01:23:09Z", publishedAt: "2026-11-17T01:23:09Z",
+        createdBy: "fred.flinstone@domain.com@@domain1", updatedBy: "fred.flinstone@domain.com@@domain1",
       },
     ]);
     const kept = JSON.stringify(r);
-    for (const gone of ["fred", "domain.com", "5a638688", "permissions", "dataviewer"]) expect(kept).not.toContain(gone);
+    for (const gone of ["5a638688", "permissions", "dataviewer"]) expect(kept).not.toContain(gone);
   });
 
   it("says when a pipeline changed after it was published", () => {
@@ -91,7 +93,7 @@ describe("reading the pipeline overview", () => {
     expect(r.more).toBe(true);
   });
 
-  it("keeps no email address, key or secret", () => {
+  it("keeps no email address in a title or description, and no key or secret", () => {
     const r = parsePipelineOverview(JSON.stringify({ items: [
       { id: "a", title: "owner jo@corp.example", description: "Ask fred.flinstone@domain.com@@domain1 first" },
       { id: "b", title: "b", description: "hec token=abc123" },
@@ -121,6 +123,7 @@ describe("in the catalog", () => {
     expect(f5.description).toBe("Filters Nessus scanning activity from f5 iRule events.");
     expect(f5.properties).toMatchObject({
       pipelineId: F5, status: "APPLIED", overviewTitle: "f5:filter:nessus_scanning", published: true, changedSincePublished: true, overviewImportedBy: "admin",
+      createdBy: "fred.flinstone@domain.com@@domain1", updatedBy: "fred.flinstone@domain.com@@domain1",
     });
     const az = b.entities.find((e) => e.name === "prod_network:clone_route:azure")!;
     expect(az).toMatchObject({ id: "acme:dmPipeline:prod_network:clone_route:azure", instance: "acme", updatedAt: "2026-11-17T01:23:09Z" });
@@ -167,8 +170,8 @@ describe("kept in the Splunk app", () => {
     const post = calls.find((c) => c.init?.method === "POST")!;
     expect(post.url).toContain("/servicesNS/nobody/delvecat/storage/collections/data/delvecat_catalog/batch_save");
     const docs = JSON.parse(String(post.init!.body)) as Record<string, unknown>[];
-    expect(Object.keys(docs[0]).sort()).toEqual(["_key", "at", "by", "createdAt", "description", "kind", "name", "pipelineId", "publishedAt", "runtime", "title", "updatedAt"]);
-    expect(String(post.init!.body)).not.toContain("fred");
+    expect(Object.keys(docs[0]).sort()).toEqual(["_key", "at", "by", "createdAt", "createdBy", "description", "kind", "name", "pipelineId", "publishedAt", "runtime", "title", "updatedAt", "updatedBy"]);
+    expect(String(post.init!.body)).not.toMatch(/5a638688|permissions/);
     await expect(store.remove("aztenant-x")).rejects.toThrow(/Not an imported pipeline/);
     await store.remove(`ippipe-${F5}`);
     expect(calls.at(-1)!.init?.method).toBe("DELETE");

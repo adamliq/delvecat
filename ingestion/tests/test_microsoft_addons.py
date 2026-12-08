@@ -312,3 +312,34 @@ def test_tenant_via_account_only_adds_missing_links():
     assert tenant_via_account(ents, edges) == [
         {"from": "i1", "to": "t", "type": "uses", "origin": "inferred"}
     ]
+
+
+def test_every_subscription_an_input_names_is_kept_and_linked():
+    from delvecat_ingest.connectors.splunk.microsoft import subscription_ids
+
+    a, b, c, d = (f"{n}{n}{n}{n}{n}{n}{n}{n}-1111-2222-3333-444455556666" for n in "abcd")
+    settings = {
+        "subscription_id": f"{a.upper()}, {b}",
+        "subscription_ids": f"{b};{c}",
+        "resource_group_list": f"/subscriptions/{d}/resourceGroups/rg1",
+        "resource_graph_query": (
+            f"resources | where subscriptionId in~ ('{a}', '{c}') | where id != '{d}x'"
+        ),
+        "client_secret": f"/subscriptions/{'e' * 8}-1111-2222-3333-444455556666",
+        "author": "nobody",
+    }
+    assert subscription_ids(settings) == [a, b, c, d]
+    # Only ids: a placeholder names none.
+    assert subscription_ids({"subscription_id": "$sub$", "prefix": "/subscriptions/x"}) == []
+    ms = microsoft_input("mscs_azure_resource", "Splunk_TA_microsoft-cloudservices", settings)
+    assert ms["subscriptionIds"] == [a, b, c, d]
+    # Built: on the input, and each one an object it uses; searchable on the input.
+    bundle, by_id, edges = _build()
+    audit = "acme:input:Splunk_TA_microsoft-cloudservices/mscs_azure_audit://ACME_Audit_Production"
+    audit_sub = "7a6b5c4d-2222-3333-4444-555566667777"
+    assert by_id[audit]["properties"]["microsoft"]["subscriptionIds"] == [audit_sub]
+    assert by_id[RG]["properties"]["microsoft"]["subscriptionIds"] == [SUB]
+    # Public: dropped from the input.
+    public = copy.deepcopy(bundle)
+    redact_bundle(public, load_profile("public"), salt="t")
+    assert audit_sub not in json.dumps(public)

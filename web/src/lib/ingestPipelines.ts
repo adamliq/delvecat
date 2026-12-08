@@ -4,11 +4,12 @@
  *
  * Each pipeline becomes a Pipeline object (`dmPipeline`, the type the build makes from the
  * Data Management API), or adds what the overview says to the one the build found (matched by
- * pipeline id, else by name). Kept per pipeline: its id, title, name, description, runtime and
- * when it was created, changed and published. Who created or changed it (`createdBy`,
- * `updatedBy`: email addresses), the folder it is in (`parent`) and the importer's
- * permissions are not read. An email address in a title or description is replaced with
- * `<user>`, and a description holding a key, secret or password is not kept.
+ * pipeline id, else by name). Kept per pipeline: its id, title, name, description, runtime,
+ * when it was created, changed and published, and who created and last changed it
+ * (`createdBy`, `updatedBy`, as Splunk gives them: often an email address and realm). The
+ * folder it is in (`parent`) and the importer's permissions are not read. An email address in
+ * a title or description is replaced with `<user>`, and a description holding a key, secret or
+ * password is not kept.
  *
  * In the Splunk app they are kept in the app's own KV store collection `delvecat_catalog`
  * (documents of their own kind, never in the catalog itself), and added to the catalog as it
@@ -49,6 +50,9 @@ export interface IngestPipeline {
   createdAt?: string;
   updatedAt?: string;
   publishedAt?: string;
+  /** Who created it and who changed it last, as the overview says. */
+  createdBy?: string;
+  updatedBy?: string;
   by?: string;
   at: string;
 }
@@ -70,6 +74,8 @@ function text(v: unknown, max = MAX_TEXT): string | undefined {
   const s = scrub(v.replace(/\s+/g, " ").trim()).slice(0, max);
   return s || undefined;
 }
+/** Who created or changed it: kept as given (one line, at most 300 characters). */
+const who = (v: unknown) => (typeof v === "string" && v.trim() && !SECRET.test(v) ? v.replace(/\s+/g, " ").trim().slice(0, 300) : undefined);
 const date = (v: unknown) => (typeof v === "string" && DATE.test(v.trim()) ? v.trim() : undefined);
 const safeKey = (id: string) => `${KEY_PREFIX}${id.toLowerCase().replace(/[^a-z0-9._-]/g, "_").slice(0, 120)}`;
 
@@ -123,6 +129,8 @@ export function parsePipelineOverview(raw: string): PipelineParseResult {
       ...(date(it.createdAt) ? { createdAt: date(it.createdAt) } : {}),
       ...(date(it.updatedAt) ? { updatedAt: date(it.updatedAt) } : {}),
       ...(date(it.publishedAt) ? { publishedAt: date(it.publishedAt) } : {}),
+      ...(who(it.createdBy) ? { createdBy: who(it.createdBy) } : {}),
+      ...(who(it.updatedBy) ? { updatedBy: who(it.updatedBy) } : {}),
     };
     if (byId.has(p._key)) problems.push(`Item ${n} (${title}): the same pipeline twice; the last is kept.`);
     byId.set(p._key, p);
@@ -140,7 +148,7 @@ export function changedSincePublished(p: Pick<IngestPipeline, "updatedAt" | "pub
 }
 
 const OVERVIEW_PROPS = [
-  "overviewTitle", "overviewName", "published", "publishedAt", "changedSincePublished", "overviewImportedBy", "overviewImportedAt",
+  "overviewTitle", "overviewName", "createdBy", "updatedBy", "published", "publishedAt", "changedSincePublished", "overviewImportedBy", "overviewImportedAt",
 ] as const;
 const lower = (s: unknown) => (typeof s === "string" ? s.toLowerCase() : "");
 
@@ -183,6 +191,8 @@ export function withIngestPipelines(bundle: CatalogBundle, pipelines: IngestPipe
     const facts: Record<string, unknown> = {
       ...(p.publishedAt ? { published: true, publishedAt: p.publishedAt } : { published: false }),
       ...(changedSincePublished(p) ? { changedSincePublished: true } : {}),
+      ...(p.createdBy ? { createdBy: p.createdBy } : {}),
+      ...(p.updatedBy ? { updatedBy: p.updatedBy } : {}),
       overviewImportedBy: p.by,
       overviewImportedAt: p.at,
     };

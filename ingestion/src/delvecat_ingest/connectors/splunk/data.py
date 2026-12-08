@@ -952,9 +952,9 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                 ent["fingerprint"] = fp
             # The Entra ID tenant it names (its account's tenant is added when the build
             # assembles: tenant_via_account).
-            if ms and (ms.get("settings") or {}).get("subscription_id"):
+            if ms and ms.get("subscriptionIds"):
                 link_subscriptions(
-                    ctx, out, ent["id"], ms["settings"]["subscription_id"], add_on=ms.get("addOn")
+                    ctx, out, ent["id"], ",".join(ms["subscriptionIds"]), add_on=ms.get("addOn")
                 )
             if ms and (ms.get("settings") or {}).get("tenant_id"):
                 link_tenant(

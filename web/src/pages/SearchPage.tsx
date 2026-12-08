@@ -61,6 +61,7 @@ const FACET_TITLES: Record<string, string> = {
   serverRole: "Server role",
   microsoftService: "Microsoft service",
   microsoftAddOn: "Microsoft add-on",
+  azureSubscription: "Azure subscription",
   azureStatus: "Azure event hub status",
   azureResource: "Azure resource",
   playbookType: "Playbook type",

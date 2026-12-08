@@ -498,6 +498,8 @@ def redact_bundle(
             ):
                 if (ms.get("settings") or {}).pop(k, None):
                     counts["urls"] += 1
+            if ms.pop("subscriptionIds", None):
+                counts["urls"] += 1
             if isinstance(ms.get("resourceGraphQuery"), str):
                 # A Resource Graph query can filter on subscription or tenant ids.
                 q = URL_TEXT.sub("<url>", ms["resourceGraphQuery"])

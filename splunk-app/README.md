@@ -390,13 +390,15 @@ one. The same from a search:
   import each page; a list or a single pipeline is read too) and *Import*
   (publishers and admins). Each pipeline shows as a *Pipeline* object (`dmPipeline`)
   named by its title, with its description, runtime (`runtime=cloud` is Ingest
-  Processor), created, changed and published dates, and *Changed after it was
+  Processor), created, changed and published dates, *Created by* and *Changed
+  by*, and *Changed after it was
   published* when it was saved after its last publish. A pipeline the build found
   through the Data Management API (matched by pipeline id, else by name) gets these
   facts added and keeps its relationships. Kept in `delvecat_catalog` (kind
   `ingestPipelineOverview`): the pipeline id, title, name, description, runtime and
-  dates, who imported it and when. Not read: `createdBy`, `updatedBy` (email
-  addresses), `parent` and `permissions`; an email address in a title or
+  dates, who created and last changed it (`createdBy`, `updatedBy`, as Splunk
+  gives them, often an email address), who imported it and when. Not read:
+  `parent` and `permissions`; an email address in a title or
   description becomes `<user>`, and a description with a key, secret or password
   is not kept. Importing a pipeline again replaces it; *Remove* deletes one. Added
   as the catalog loads, so *Download this catalog* leaves them out.

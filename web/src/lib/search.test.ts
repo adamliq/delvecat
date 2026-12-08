@@ -288,3 +288,20 @@ describe("next steps and drilldown filters", () => {
     expect(s.search("failed logins").map((e) => e.name)).toEqual(["Brute Force"]);
   });
 });
+
+describe("Azure subscriptions of Microsoft inputs", () => {
+  const A = "7a6b5c4d-2222-3333-4444-555566667777";
+  const B = "9a8b7c6d-1111-2222-3333-444455556666";
+  const audit = ent("input", "mscs_azure_audit://prod", { microsoft: { subscriptionIds: [A] } });
+  const rg = ent("input", "mscs_azure_resource://rg", { microsoft: { subscriptionIds: [A, B] } });
+  const sub = ent("azureSubscription", B);
+  const other = ent("input", "monitor://x");
+  const s = new EntitySearch([audit, rg, sub, other], { azureSubscription: FACETS.azureSubscription });
+
+  it("filters by subscription and finds inputs by its id", () => {
+    expect(FACETS.azureSubscription(rg)).toEqual([A, B]);
+    expect(FACETS.azureSubscription(other)).toEqual([]);
+    expect(s.query("", { azureSubscription: [B] }).results.map((e) => e.name).sort()).toEqual([B, "mscs_azure_resource://rg"]);
+    expect(s.search(A).map((e) => e.name).sort()).toEqual(["mscs_azure_audit://prod", "mscs_azure_resource://rg"]);
+  });
+});

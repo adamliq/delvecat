@@ -89,19 +89,19 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
       <h2>Ingest Processor pipelines</h2>
       <p className="muted small">
         Import the Ingest Processor pipeline overview from Splunk Cloud (JSON with <code>items</code>), and each pipeline
-        shows as a Pipeline object: with its description, runtime, and when it was created, changed and published. A
+        shows as a Pipeline object: with its description, runtime, when it was created, changed and published, and by whom. A
         pipeline the build already found (by its id, else by its name) gets these facts added.
       </p>
       <details className="small">
         <summary>The file, and what is kept</summary>
         <p>
-          The JSON list of pipelines (<code>{"{\"items\": [{\"id\", \"title\", \"name\", \"description\", \"mediaType\", \"createdAt\", \"updatedAt\", \"publishedAt\"}], \"nextLink\"}"}</code>);
+          The JSON list of pipelines (<code>{"{\"items\": [{\"id\", \"title\", \"name\", \"description\", \"mediaType\", \"createdAt\", \"createdBy\", \"updatedAt\", \"updatedBy\", \"publishedAt\"}], \"nextLink\"}"}</code>);
           with several pages, import each. A list of pipelines or one pipeline is read too.
         </p>
         <p>
           Kept: each pipeline&apos;s id, title, name, description, runtime (<code>runtime=cloud</code> is Ingest Processor),
-          when it was created, changed and published, and who imported it. Who created or changed it, its folder and your
-          permissions are not read; an email address in a title or description is replaced with <code>&lt;user&gt;</code>,
+          when it was created, changed and published, who created and last changed it (as Splunk gives them, often an
+          email address), and who imported it. Its folder and your permissions are not read; an email address in a title or description is replaced with <code>&lt;user&gt;</code>,
           and a description with a key, secret or password is not kept. Pipelines are kept in this app for everyone who
           uses it, not in the catalog file; importing a pipeline again replaces it.
         </p>
@@ -150,7 +150,7 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
                 <caption className="visually-hidden">Imported Ingest Processor pipelines</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Pipeline</th><th scope="col">Runtime</th><th scope="col">Published</th><th scope="col">In the catalog</th><th scope="col">Imported</th>
+                    <th scope="col">Pipeline</th><th scope="col">Runtime</th><th scope="col">Published</th><th scope="col">Created and changed by</th><th scope="col">In the catalog</th><th scope="col">Imported</th>
                     {canImport && <th scope="col"><span className="visually-hidden">Remove</span></th>}
                   </tr>
                 </thead>
@@ -166,6 +166,7 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
                           {p.publishedAt ? p.publishedAt.slice(0, 10) : <span className="muted">not published</span>}
                           {changedSincePublished(p) && <div className="status-label status-warning">changed {p.updatedAt!.slice(0, 10)}, after it was published</div>}
                         </td>
+                        <td>{p.createdBy || p.updatedBy ? <>{p.createdBy ?? "—"}{p.updatedBy && p.updatedBy !== p.createdBy && <div className="muted">changed by {p.updatedBy}</div>}</> : <span className="muted">not given</span>}</td>
                         <td>{!e ? <span className="muted">no</span> : added ? "added" : e.name === p.title ? "found by the build" : <>found by the build as {e.name}</>}</td>
                         <td className="muted">{[p.by, p.at?.slice(0, 10)].filter(Boolean).join(", ")}</td>
                         {canImport && <td><button type="button" className="link-btn small" aria-label={`Remove the imported pipeline ${p.title}`} onClick={() => void remove(p)}>Remove</button></td>}
