@@ -23,6 +23,8 @@ const PAGE = 50;
 const SHOW_ALL_MAX = 2000;
 const BIG_STEP = 1000;
 const FACET_PREVIEW = 8;
+/** Opened, a long list of values is drawn this many at a time (find reaches every one). */
+const FACET_STEP = 200;
 
 const FACET_TITLES: Record<string, string> = {
   type: "Type",
@@ -159,6 +161,7 @@ function FacetBox({ facet, counts, selected, names, onToggle, onClear }: {
 }) {
   const [open, setOpen] = useState(false);
   const [find, setFind] = useState("");
+  const [upTo, setUpTo] = useState(FACET_STEP);
   // Keep selected values visible even when their count drops to zero.
   const gone = selected.filter((s) => !counts.has(s));
   const total = counts.size + gone.length;
@@ -167,13 +170,18 @@ function FacetBox({ facet, counts, selected, names, onToggle, onClear }: {
   const fits = (value: string) => !needle || valueLabel(names, facet, value).toLowerCase().includes(needle) || value.toLowerCase().includes(needle);
   // Closed, only the first few are shown: take those without copying every value.
   const entries: [string, number][] = [];
+  const most = open ? upTo : FACET_PREVIEW;
+  let fitting = 0;
   for (const e of counts) {
-    if (!open && entries.length >= FACET_PREVIEW) break;
-    if (fits(e[0])) entries.push(e);
+    if (!fits(e[0])) continue;
+    if (entries.length < most) entries.push(e);
+    else if (!open) break;
+    fitting++;
   }
   // Folded, a selected value past the first few is still shown, so it can be unticked here.
   if (SEVERITY_FACETS.has(facet)) entries.sort((a, b) => (STATUS_RANK[a[0]] ?? 3) - (STATUS_RANK[b[0]] ?? 3));
-  if (!open) for (const v of selected) if (counts.has(v) && !entries.some(([x]) => x === v)) entries.push([v, counts.get(v)!]);
+  const listed = open ? Math.min(fitting, upTo) : entries.length;
+  if (fitting > entries.length || !open) for (const v of selected) if (counts.has(v) && !entries.some(([x]) => x === v)) entries.push([v, counts.get(v)!]);
   // A ticked value with no results left is listed too, folded or not, so it can be unticked.
   for (const s of gone) if (fits(s)) entries.push([s, 0]);
   const title = facetTitle(names, facet);
@@ -207,8 +215,13 @@ function FacetBox({ facet, counts, selected, names, onToggle, onClear }: {
         </div>
       ))}
       {needle && !entries.length && <p className="muted small">No value contains “{find.trim()}”.</p>}
+      {open && fitting > listed && (
+        <button type="button" className="link-btn facet-more" onClick={() => setUpTo(upTo + FACET_STEP)}>
+          Show {Math.min(FACET_STEP, fitting - listed).toLocaleString()} more of {fitting.toLocaleString()}
+        </button>
+      )}
       {total > FACET_PREVIEW && (
-        <button type="button" className="link-btn facet-more" aria-expanded={open} onClick={() => { setOpen(!open); setFind(""); }}>
+        <button type="button" className="link-btn facet-more" aria-expanded={open} onClick={() => { setOpen(!open); setFind(""); setUpTo(FACET_STEP); }}>
           {open ? "Show fewer" : `Show all ${total.toLocaleString()}`}
         </button>
       )}
@@ -371,7 +384,8 @@ export function SearchPage() {
             <input type="search" className="facet-find" placeholder={`Find a filter in ${more.length}`} aria-label="Find a filter by name"
               value={moreFind} onChange={(e) => setMoreFind(e.target.value)} />
           )}
-          <div className="facets">{moreShown.map(box)}</div>
+          {/* Folded, its filters are not drawn: every result change would redraw them all. */}
+          {(moreOpen || moreActive > 0) && <div className="facets">{moreShown.map(box)}</div>}
           {moreNeedle && !moreShown.length && <p className="muted small">No filter is named like “{moreFind.trim()}”.</p>}
         </details>
       )}

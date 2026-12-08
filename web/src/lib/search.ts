@@ -314,10 +314,32 @@ const byUsed = (a: Entity, b: Entity) => {
   const x = usedScore(a), y = usedScore(b);
   return y[0] - x[0] || y[1] - x[1] || y[2] - x[2] || byDisplayName(a, b);
 };
+/** Count each of an object's values once. */
+function tally(c: Map<string, number>, vs: string[]) {
+  if (vs.length === 1) c.set(vs[0], (c.get(vs[0]) ?? 0) + 1);
+  else if (vs.length > 1) for (const v of new Set(vs)) c.set(v, (c.get(v) ?? 0) + 1);
+}
+/** Results in another order than by name or relevance (already in that order). */
+function sortResults(results: Entity[], sort: Sort) {
+  if (sort === "type") results.sort((a, b) => compare(a.type, b.type) || compare(a.name, b.name));
+  if (sort === "updated") results.sort((a, b) => compare(b.updatedAt ?? "", a.updatedAt ?? ""));
+  if (sort === "problems") results.sort(byProblems);
+  if (sort === "used") results.sort(byUsed);
+}
 function sortedFacets(names: Facet[], counts: Map<Facet, Map<string, number>>): Record<Facet, Map<string, number>> {
   const facets = {} as Record<Facet, Map<string, number>>;
   for (const f of names) facets[f] = new Map([...counts.get(f)!.entries()].sort((a, b) => b[1] - a[1] || compare(a[0], b[0])));
   return facets;
+}
+
+interface Browse {
+  results: Entity[];
+  facets: Record<Facet, Map<string, number>>;
+  hidden: number;
+  hiddenList: Entity[];
+  /** Every facet's counts for the objects of each type (by facet position): ticking types
+   * (the commonest filter) adds these up instead of counting every object again. */
+  byType?: Map<string, Map<string, number>[]>;
 }
 
 export class EntitySearch {
@@ -337,7 +359,7 @@ export class EntitySearch {
 
   /** Browsing everything (no text, no filter), by what is hidden: counted ahead of time
    * (browseInBackground), as counting every facet of every object takes the most time. */
-  private readonly browse = new Map<((e: Entity) => boolean) | undefined, { results: Entity[]; facets: Record<Facet, Map<string, number>>; hidden: number; hiddenList: Entity[] }>();
+  private readonly browse = new Map<((e: Entity) => boolean) | undefined, Browse>();
   private browsing = new Map<((e: Entity) => boolean) | undefined, Promise<void>>();
 
   readonly facets: Record<Facet, FacetFn>;
@@ -507,7 +529,8 @@ export class EntitySearch {
     if (hurry) this.hurried.add(hide);
     let running = this.browsing.get(hide);
     if (running) return running;
-    const counts = new Map<Facet, Map<string, number>>(this.facetNames.map((f) => [f, new Map()]));
+    const fns = this.facetNames.map((f) => this.facets[f]);
+    const byType = new Map<string, Map<string, number>[]>();
     const results: Entity[] = [];
     const hiddenList: Entity[] = [];
     let i = 0;
@@ -523,7 +546,9 @@ export class EntitySearch {
             const e = this.entities[i];
             if (hide?.(e)) { hiddenList.push(e); continue; }
             results.push(e);
-            for (const f of this.facetNames) this.addCount(counts, f, e);
+            let tallies = byType.get(e.type);
+            if (!tallies) byType.set(e.type, (tallies = fns.map(() => new Map())));
+            for (let k = 0; k < fns.length; k++) tally(tallies[k], fns[k](e));
           }
         } while (i < this.entities.length && (hurry ? performance.now() < until : deadline && deadline.timeRemaining() > 8));
         if (i < this.entities.length) {
@@ -531,7 +556,7 @@ export class EntitySearch {
           return;
         }
         results.sort(byDisplayName);
-        this.browse.set(hide, { results, facets: sortedFacets(this.facetNames, counts), hidden: hiddenList.length, hiddenList });
+        this.browse.set(hide, { results, facets: this.merged([...byType.values()]), hidden: hiddenList.length, hiddenList, byType });
         this.hurried.delete(hide);
         resolve();
       };
@@ -541,11 +566,29 @@ export class EntitySearch {
     return running;
   }
 
-  private addCount(counts: Map<Facet, Map<string, number>>, f: Facet, e: Entity) {
-    const c = counts.get(f)!;
-    const vs = this.facets[f](e);
-    if (vs.length === 1) c.set(vs[0], (c.get(vs[0]) ?? 0) + 1);
-    else if (vs.length > 1) for (const v of new Set(vs)) c.set(v, (c.get(v) ?? 0) + 1);
+  /** Counts by facet position added up, sorted, by facet name. */
+  private merged(groups: Map<string, number>[][]): Record<Facet, Map<string, number>> {
+    const sums = this.facetNames.map((_, k) => {
+      if (groups.length === 1) return groups[0][k];
+      const m = new Map<string, number>();
+      for (const g of groups) for (const [v, n] of g[k]) m.set(v, (m.get(v) ?? 0) + n);
+      return m;
+    });
+    return sortedFacets(this.facetNames, new Map(this.facetNames.map((f, k) => [f, sums[k]])));
+  }
+
+  /** Only types ticked, no words: the browse list of those types, its counts added up from
+   * the counts by type (no object counted again). */
+  private byTypes(types: string[], ahead: Browse, sort: Sort): SearchResult | undefined {
+    if (!ahead.byType) return undefined;
+    const wanted = new Set(types);
+    const results = ahead.results.filter((e) => wanted.has(e.type));
+    const hidden = ahead.hiddenList.reduce((n, e) => n + (wanted.has(e.type) ? 1 : 0), 0);
+    const facets = this.merged([...wanted].flatMap((t) => { const g = ahead.byType!.get(t); return g ? [g] : []; }));
+    // A type's own counts leave out its filter: every type, as browsing everything.
+    facets.type = ahead.facets.type;
+    sortResults(results, sort);
+    return { results, facets, matches: new Map(), hidden };
   }
 
   /** ``hide`` leaves objects out entirely (counts included), e.g. built-in settings; how
@@ -557,6 +600,10 @@ export class EntitySearch {
     const holds = (e: Entity) => needles.every(([k, v]) => TEXT_FILTERS[k](e).toLowerCase().includes(v));
     const ahead = everything ? this.browse.get(hide) : undefined;
     if (ahead) return { results: ahead.results.slice(), facets: ahead.facets, matches: new Map(), hidden: ahead.hidden };
+    const onlyTypes = !query.trim() && !needles.length && filters.type?.length && this.facetNames.every((f) => f === "type" || !filters[f]?.length);
+    const browsed = onlyTypes ? this.browse.get(hide) : undefined;
+    const quick = browsed && this.byTypes(filters.type!, browsed, sort);
+    if (quick) return quick;
     const matched = this.matching(query);
     const { matches } = matched;
     const active = this.facetNames.filter((f) => filters[f]?.length);
@@ -569,8 +616,11 @@ export class EntitySearch {
     // A facet's counts cover objects passing every *other* active filter. So each object
     // is checked against each active filter once: passing all, it counts for every facet;
     // failing exactly one, only for that facet; failing more, for none.
-    const counts = new Map<Facet, Map<string, number>>(this.facetNames.map((f) => [f, new Map()]));
-    const add = (f: Facet, e: Entity) => this.addCount(counts, f, e);
+    // Counted by facet position (arrays, not a lookup by name per object and facet).
+    const names = this.facetNames;
+    const fns = names.map((f) => this.facets[f]);
+    const tallies = names.map(() => new Map<string, number>());
+    const at = new Map(names.map((f, i) => [f, i]));
     const results: Entity[] = [];
     const hiddenList: Entity[] = [];
     let hidden = 0;
@@ -592,9 +642,10 @@ export class EntitySearch {
         if (fails === 0) { hidden++; if (everything) hiddenList.push(e); }
       } else if (fails === 0) {
         results.push(e);
-        for (const f of this.facetNames) add(f, e);
+        for (let i = 0; i < fns.length; i++) tally(tallies[i], fns[i](e));
       } else if (fails === 1) {
-        add(failed!, e);
+        const i = at.get(failed!)!;
+        tally(tallies[i], fns[i](e));
       }
     };
     if (sorted) {
@@ -603,15 +654,12 @@ export class EntitySearch {
     } else {
       for (const e of matched.list) take(e, hide !== undefined && hide(e));
     }
-    const facets = sortedFacets(this.facetNames, counts);
+    const facets = sortedFacets(names, new Map(names.map((f, i) => [f, tallies[i]])));
 
     if (effective === "name" && !sorted) results.sort(byDisplayName);
     // Browsing everything: kept, so the next visit (or another sort back) is quick.
     if (everything && !matched.partial) this.browse.set(hide, { results: results.slice(), facets, hidden, hiddenList });
-    if (effective === "type") results.sort((a, b) => compare(a.type, b.type) || compare(a.name, b.name));
-    if (effective === "updated") results.sort((a, b) => compare(b.updatedAt ?? "", a.updatedAt ?? ""));
-    if (effective === "problems") results.sort(byProblems);
-    if (effective === "used") results.sort(byUsed);
+    sortResults(results, effective === "name" ? "relevance" : effective);
     return { results, facets, matches, hidden, ...(matched.partial ? { partial: true } : {}) };
   }
 

@@ -221,8 +221,9 @@ describe("browsing everything counted ahead of time (R-20)", () => {
       viaQuery.query("", {}, "relevance", hide); // counted by a query
       const viaBackground = new EntitySearch(bundle.entities);
       await viaBackground.browseInBackground(hide);
-      for (const filters of [{ type: ["savedSearch"] }, { type: ["index", "lookup"], app: ["acme_web"] }, { product: ["splunk"] }]) {
-        for (const sort of ["relevance", "name", "type"] as const) {
+      // Only types ticked: added up from the counts by type (when counted in the background).
+      for (const filters of [{ type: ["savedSearch"] }, { type: ["index", "lookup"] }, { type: ["noSuchType"] }, { type: ["index", "lookup"], app: ["acme_web"] }, { product: ["splunk"] }]) {
+        for (const sort of ["relevance", "name", "type", "used", "problems"] as const) {
           const want = new EntitySearch(bundle.entities).query("", filters, sort, hide);
           for (const s of [viaQuery, viaBackground]) {
             const got = s.query("", filters, sort, hide);
