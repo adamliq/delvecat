@@ -1,5 +1,6 @@
 import type { EdgeType, Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
+import { finish } from "./sliced";
 
 /**
  * Lineage follows data flow. "feeds" and "writes" point downstream already;
@@ -41,7 +42,9 @@ function* buildFlow(catalog: Catalog): Generator<void, Flow> {
     const e = edges[i];
     const dir = FLOW[e.type];
     if (!dir) continue;
-    const fe: FlowEdge = dir === "forward" ? { from: e.from, to: e.to, type: e.type } : { from: e.to, to: e.from, type: e.type };
+    // A relationship stored the way data flows is its own flow edge (no copy: there can be
+    // millions); only one stored the other way round is turned.
+    const fe: FlowEdge = dir === "forward" ? e : { from: e.to, to: e.from, type: e.type };
     if (fe.from === fe.to) continue;
     (f.down.get(fe.from) ?? f.down.set(fe.from, []).get(fe.from)!).push(fe);
     (f.up.get(fe.to) ?? f.up.set(fe.to, []).get(fe.to)!).push(fe);
@@ -72,11 +75,20 @@ export async function flowLater(catalog: Catalog): Promise<Flow> {
 }
 
 function walk(map: Map<string, FlowEdge[]>, start: string, depth: number, next: (e: FlowEdge) => string) {
+  return finish(walkSteps(map, start, depth, next));
+}
+
+/** Objects visited between the points a walk may pause at (runSliced). */
+const WALK_STEP = 2000;
+
+function* walkSteps(map: Map<string, FlowEdge[]>, start: string, depth: number, next: (e: FlowEdge) => string): Generator<void, Map<string, number>> {
   const level = new Map<string, number>([[start, 0]]);
   let frontier = [start];
+  let steps = 0;
   for (let d = 1; d <= depth && frontier.length; d++) {
     const nextFrontier: string[] = [];
     for (const id of frontier) {
+      if (++steps % WALK_STEP === 0) yield;
       for (const e of map.get(id) ?? []) {
         const n = next(e);
         if (!level.has(n)) {
@@ -198,8 +210,23 @@ export function reachGroups(catalog: Catalog, id: string, direction: "down" | "u
     kept.set(key, hit);
     return hit;
   }
-  const result = reachUncached(catalog, id, direction, maxDepth);
-  kept.set(key, result);
+  return finish(reachGroupsSteps(catalog, id, direction, maxDepth));
+}
+
+/** reachGroups if already worked out (else undefined). */
+export function reachGroupsKnown(catalog: Catalog, id: string, direction: "down" | "up", maxDepth = 20): ReachGroups | undefined {
+  return reached.get(catalog)?.get(`${direction}|${maxDepth}|${id}`);
+}
+
+/** reachGroups a step at a time (useSliced): from an index of a large catalog the walk meets
+ * hundreds of thousands of objects. */
+export function* reachGroupsSteps(catalog: Catalog, id: string, direction: "down" | "up", maxDepth = 20): Generator<void, ReachGroups> {
+  const known = reachGroupsKnown(catalog, id, direction, maxDepth);
+  if (known) return known;
+  const result = yield* reachUncached(catalog, id, direction, maxDepth);
+  let kept = reached.get(catalog);
+  if (!kept) reached.set(catalog, (kept = new Map()));
+  kept.set(`${direction}|${maxDepth}|${id}`, result);
   if (kept.size > REACH_KEEP) kept.delete(kept.keys().next().value!);
   return result;
 }
@@ -279,13 +306,14 @@ export function dependents(catalog: Catalog, id: string, cap = 10000, maxDepth =
   return { direct, total, capped: false };
 }
 
-function reachUncached(catalog: Catalog, id: string, direction: "down" | "up", maxDepth: number): ReachGroups {
+function* reachUncached(catalog: Catalog, id: string, direction: "down" | "up", maxDepth: number): Generator<void, ReachGroups> {
   const f = flow(catalog);
   const map = direction === "down" ? f.down : f.up;
   const down = direction === "down";
   // Breadth first, so objects are met in order of depth; each is put in its (depth, type)
   // group as it is met; the names within a group are sorted when they are listed.
   const seen = new Set<string>([id]);
+  let steps = 0;
   const groups: Map<string, Reached[]>[] = [];
   let frontier = [id];
   for (let d = 1; d <= maxDepth && frontier.length; d++) {
@@ -294,6 +322,7 @@ function reachUncached(catalog: Catalog, id: string, direction: "down" | "up", m
     groups.push(byType);
     for (const n of frontier) {
       const via = n === id ? undefined : catalog.byId.get(n);
+      if (++steps % WALK_STEP === 0) yield;
       for (const e of map.get(n) ?? []) {
         const m = down ? e.to : e.from;
         if (seen.has(m)) continue;
@@ -323,7 +352,12 @@ function reachUncached(catalog: Catalog, id: string, direction: "down" | "up", m
 const reachOrder = new Intl.Collator().compare;
 
 export function upstreamOf(catalog: Catalog, id: string, maxDepth = 20): Entity[] {
-  const up = walk(flow(catalog).up, id, maxDepth, (e) => e.from);
+  return finish(upstreamSteps(catalog, id, maxDepth));
+}
+
+/** upstreamOf a step at a time (useSliced). */
+export function* upstreamSteps(catalog: Catalog, id: string, maxDepth = 20): Generator<void, Entity[]> {
+  const up = yield* walkSteps(flow(catalog).up, id, maxDepth, (e) => e.from);
   return [...up.keys()].map((n) => catalog.byId.get(n)!).filter(Boolean);
 }
 

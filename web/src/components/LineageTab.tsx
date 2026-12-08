@@ -6,7 +6,8 @@ import type { Entity, EntityType } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import { downloadText, toCsv } from "../lib/health";
-import { dependents, reachFirst, reachGroups, reliers } from "../lib/lineage";
+import { dependents, reachFirst, reachGroupsSteps, reliers, type ReachGroups } from "../lib/lineage";
+import { useSliced } from "../lib/sliced";
 import { entityPath } from "../lib/routes";
 import { LineageGraph } from "./LineageGraph";
 import { useFlow } from "../lib/useFlow";
@@ -18,14 +19,29 @@ const LIST_PAGE = 200;
 const MAX_DEPTH_OPTIONS = [1, 2, 3, 5, 20];
 
 /** Upstream or downstream objects with type and depth filters and a CSV export. */
-function ReachList({ title, entity, direction, catalog, empty }: {
-  title: string; entity: Entity; direction: "up" | "down"; catalog: Catalog; empty: string;
+function ReachList(props: { title: string; entity: Entity; direction: "up" | "down"; catalog: Catalog; empty: string }) {
+  const { title, entity, direction, catalog } = props;
+  // From an index of a large catalog the walk meets hundreds of thousands of objects: it is
+  // done a slice at a time, the list drawn when it is complete.
+  const all = useSliced(() => reachGroupsSteps(catalog, entity.id, direction), [catalog, entity.id, direction]);
+  if (!all) {
+    return (
+      <div className="rel-group">
+        <h3>{title}</h3>
+        <p className="muted small" role="status">Following the relationships…</p>
+      </div>
+    );
+  }
+  return <ReachListOf {...props} all={all} />;
+}
+
+function ReachListOf({ title, entity, direction, empty, all }: {
+  title: string; entity: Entity; direction: "up" | "down"; catalog: Catalog; empty: string; all: ReachGroups;
 }) {
   // How many are listed: a few, or (Show all) a page at a time.
   const [limit, setLimit] = useState(SUMMARY_LIMIT);
   const [type, setType] = useState("");
   const [depth, setDepth] = useState(20);
-  const all = useMemo(() => reachGroups(catalog, entity.id, direction), [catalog, entity.id, direction]);
   const types = useMemo(() => [...new Set(all.groups.map((g) => g.type))].sort(), [all]);
   // The groups the filters keep, how many objects that is, and how many of each type.
   const { groups, total, counts } = useMemo(() => {

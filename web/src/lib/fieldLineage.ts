@@ -121,6 +121,22 @@ export interface Affected {
  * everything downstream of those in lineage.
  */
 export function fieldImpact(catalog: Catalog, field: Entity, maxDepth = 10): Affected[] {
+  // Once per field: the field page draws several times, and the walk can take 100 ms.
+  let kept = impacts.get(catalog);
+  if (!kept) impacts.set(catalog, (kept = new Map()));
+  const key = `${maxDepth}|${field.id}`;
+  let out = kept.get(key);
+  if (!out) {
+    out = impactOf(catalog, field, maxDepth);
+    kept.set(key, out);
+    if (kept.size > 50) kept.delete(kept.keys().next().value!);
+  }
+  return out;
+}
+
+const impacts = new WeakMap<Catalog, Map<string, Affected[]>>();
+
+function impactOf(catalog: Catalog, field: Entity, maxDepth: number): Affected[] {
   const down = flow(catalog).down;
   // Configuration (aliases, calculated fields, lookups) only passes a change on to the
   // fields it derives from this one; searches pass it on to everything downstream.

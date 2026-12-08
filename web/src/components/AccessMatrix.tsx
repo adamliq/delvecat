@@ -12,7 +12,7 @@ const SYMBOL: Record<Cell, string> = { direct: "●", inherited: "○", denied: 
 const WORDS: Record<Cell, string> = { direct: "grants it itself", inherited: "gets it from a role it imports", denied: "denied (srchIndexesDisallowed)" };
 
 export function AccessMatrix({ catalog, onPick }: { catalog: Catalog; onPick?: (id: string) => void }) {
-  const stacks = useMemo(() => [...new Set(catalog.bundle.entities.filter((e) => e.type === "role").map((e) => e.instance))].sort(), [catalog]);
+  const stacks = useMemo(() => [...new Set(catalog.ofType("role").map((e) => e.instance))].sort(), [catalog]);
   const [picked, setStack] = useState(stacks[0] ?? "");
   // A stack chosen in another catalog (the scope changed): the first of this one.
   const stack = stacks.includes(picked) ? picked : stacks[0] ?? "";

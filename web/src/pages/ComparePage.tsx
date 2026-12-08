@@ -27,7 +27,7 @@ export function ComparePage() {
   const [params, setParams] = useHistoryParams();
   const options = useMemo(() => schemaObjects(catalog), [catalog]);
   const optionById = useMemo(() => new Map(options.map((o) => [o.id, o])), [options]);
-  const models = useMemo(() => catalog.entities.filter((e) => e.type === "dataModel" && dataModelFields(e).names.size > 0), [catalog]);
+  const models = useMemo(() => catalog.ofType("dataModel").filter((e) => dataModelFields(e).names.size > 0), [catalog]);
   const optionLabel = (o: Entity) =>
     `${o.displayName ?? o.name}${o.type !== "sourcetype" ? ` (${typeLabel(o.type).toLowerCase()})` : ""}${catalog.bundle.instances.length > 1 ? ` (${o.instance})` : ""}`;
   // Thousands of schemas: a box that finds one rather than a select of every one.

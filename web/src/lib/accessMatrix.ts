@@ -39,8 +39,9 @@ const anyMatch = (patterns: string[], name: string) => patterns.some((p) => inde
 /** The matrix for one stack (every stack when none is given). */
 export function accessMatrix(catalog: Catalog, instance?: string): AccessMatrix {
   const inStack = (e: Entity) => !instance || e.instance === instance;
-  const roles = catalog.bundle.entities.filter((e) => e.type === "role" && inStack(e));
-  const indexes = new Map(catalog.bundle.entities.filter((e) => e.type === "index" && inStack(e)).map((e) => [e.id, e]));
+  // By type (kept by the catalog), not a pass over every object.
+  const roles = catalog.ofType("role").filter(inStack);
+  const indexes = new Map(catalog.ofType("index").filter(inStack).map((e) => [e.id, e]));
   const cells = new Map<string, Map<string, Cell>>();
   const via = new Map<string, Map<string, string[]>>();
   // The roles a role imports, all the way up (role inherits role).

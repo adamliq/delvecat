@@ -95,6 +95,7 @@ function ready(bundle: CatalogBundle, origin: string, built?: Catalog, parentSea
   // The risk map first, a slice at a time: the Risk filter needs it, and counting would
   // otherwise work it out in one go (hundreds of ms at 300,000 objects).
   search.planIndex();
+  search.setPrerequisite((soon) => riskLater(catalog, soon));
   void riskLater(catalog).then(() => search.browseInBackground(isBuiltinSetting)).then(() => findingsLater(catalog)).then(() => search.indexInBackground());
   return { status: "ready", catalog, search, origin };
 }

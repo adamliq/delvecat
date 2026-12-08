@@ -16,13 +16,30 @@ type Stored = CatalogBundle & { edgeTable?: EdgeTable; modelVersion?: string };
 /** Expand an edge table into edges, appended to ``out`` (a loop: millions of items). */
 export function expandEdges(t: EdgeTable, out: Edge[] = []): Edge[] {
   if (t.rows.length % 4) throw new BundleError("The catalog's relationships are damaged (edgeTable).");
-  for (let i = 0; i < t.rows.length; i += 4) {
+  expandRows(t, out, 0, t.rows.length);
+  return out;
+}
+
+/** expandEdges with a pause every EXPAND_STEP relationships (3 million took 175 ms at once). */
+async function expandEdgesPaced(t: EdgeTable, out: Edge[], signal?: AbortSignal): Promise<void> {
+  if (t.rows.length % 4) throw new BundleError("The catalog's relationships are damaged (edgeTable).");
+  for (let i = 0; i < t.rows.length; i += EXPAND_STEP * 4) {
+    if (i) {
+      await new Promise((r) => setTimeout(r, 0));
+      throwIfAborted(signal);
+    }
+    expandRows(t, out, i, Math.min(t.rows.length, i + EXPAND_STEP * 4));
+  }
+}
+const EXPAND_STEP = 200_000;
+
+function expandRows(t: EdgeTable, out: Edge[], start: number, end: number) {
+  for (let i = start; i < end; i += 4) {
     const o = t.rows[i + 3];
     const e: Edge = { from: t.ids[t.rows[i]], to: t.ids[t.rows[i + 1]], type: t.types[t.rows[i + 2]] };
     if (o >= 0) e.origin = t.origins[o] as Edge["origin"];
     out.push(e);
   }
-  return out;
 }
 
 /** The compact stored form of edges (what Export writes). */
@@ -175,7 +192,7 @@ interface Prepared {
 }
 
 /** Work done between pauses by Catalog.load (objects or relationships). */
-const PREPARE_STEP = 200_000;
+const PREPARE_STEP = 50_000;
 const runToEnd = <T,>(g: Generator<void, T>): T => { for (;;) { const r = g.next(); if (r.done) return r.value; } };
 
 /** Builds the lookups of a catalog, yielding every PREPARE_STEP items (Catalog.load pauses there). */
@@ -377,7 +394,7 @@ export async function inlineShards(
   }, signal);
   for (const { shard, body } of parts) {
     if (shard.kind === "edges" && body.edgeTable) {
-      expandEdges(body.edgeTable as EdgeTable, edges);
+      await expandEdgesPaced(body.edgeTable as EdgeTable, edges, signal);
       continue;
     }
     const items = body[shard.kind];

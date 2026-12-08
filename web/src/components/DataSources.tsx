@@ -2,7 +2,8 @@ import { Link } from "react-router-dom";
 import type { Entity, EntityType } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { typeLabel } from "../lib/labels";
-import { upstreamOf } from "../lib/lineage";
+import { upstreamSteps } from "../lib/lineage";
+import { useSliced } from "../lib/sliced";
 import { entityPath } from "../lib/routes";
 import { inOrder } from "../lib/order";
 
@@ -17,7 +18,9 @@ const GROUPS: { title: string; types: EntityType[]; hint: string }[] = [
 
 /** "Where does this data come from?" for indexes and sourcetypes. */
 export function DataSources({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
-  const up = upstreamOf(catalog, entity.id, 8);
+  // From an index of a large catalog this walks tens of thousands of hosts: a slice at a time.
+  const up = useSliced(() => upstreamSteps(catalog, entity.id, 8), [catalog, entity.id]);
+  if (!up) return <p className="muted small" role="status">Finding where this data comes from…</p>;
   const groups = GROUPS.map((g) => ({
     ...g,
     items: up.filter((e) => g.types.includes(e.type)).sort((a, b) => inOrder(a.name, b.name)),

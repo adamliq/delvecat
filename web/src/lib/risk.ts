@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { EdgeType, Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import { inOrder } from "./order";
+import { finish } from "./sliced";
 
 /**
  * "At risk" objects depend, directly or through other objects, on something
@@ -84,16 +85,22 @@ const pending = new WeakMap<Catalog, Promise<Map<string, Risk>>>();
 
 /** Work out the risk map when the browser is idle (seconds on large catalogs), so the
  * first page does not wait for it. Pages that need it at once still get it at once. */
-export function riskLater(catalog: Catalog): Promise<Map<string, Risk>> {
+const kicks = new WeakMap<Catalog, () => void>();
+
+export function riskLater(catalog: Catalog, soon = false): Promise<Map<string, Risk>> {
   const done = cache.get(catalog);
   if (done) return Promise.resolve(done);
   let p = pending.get(catalog);
+  // Someone is waiting (Browse opened as the catalog loads): start now rather than when idle.
+  if (p && soon) kicks.get(catalog)?.();
   if (!p) {
     const idle = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     // A slice at a time (RISK_SLICE_MS each), so no single task holds the page.
     const run = riskSteps(catalog);
     p = new Promise((resolve) => {
+      let started = false;
       const step = () => {
+        started = true;
         const have = cache.get(catalog);
         if (have) return resolve(have); // worked out meanwhile by riskMap()
         const until = performance.now() + RISK_SLICE_MS;
@@ -104,7 +111,10 @@ export function riskLater(catalog: Catalog): Promise<Map<string, Risk>> {
         }
         setTimeout(step, 0);
       };
-      if (idle) idle(step, { timeout: 3000 }); else setTimeout(step, 50);
+      kicks.set(catalog, () => { if (!started) { started = true; setTimeout(step, 0); } });
+      if (soon) kicks.get(catalog)!();
+      else if (idle) idle(() => { if (!started) step(); }, { timeout: 3000 });
+      else setTimeout(() => { if (!started) step(); }, 50);
     });
     pending.set(catalog, p);
   }
@@ -140,9 +150,6 @@ const RISK_SLICE_MS = 30;
 /** Objects (or risk rows) between the points riskLater may pause at. */
 const STEP = 2000;
 
-function finish<T>(run: Generator<void, T>): T {
-  for (;;) { const r = run.next(); if (r.done) return r.value; }
-}
 
 /** The risk map, yielding every few thousand objects (riskLater pauses there). */
 function* riskSteps(catalog: Catalog): Generator<void, Map<string, Risk>> {
@@ -153,6 +160,8 @@ function* riskSteps(catalog: Catalog): Generator<void, Map<string, Risk>> {
     r.causes.sort(causeOrder);
     if (++n % STEP === 0) yield;
   }
+  // What each object puts at risk (its page asks), indexed now rather than on the first page.
+  rootIndex.set(out, yield* indexByRoot(catalog, out));
   return out;
 }
 
@@ -254,6 +263,26 @@ function* computeRiskSteps(catalog: Catalog): Generator<void, Map<string, Risk>>
   return out;
 }
 
+/** The at-risk objects by the root of each cause (the first cause from a root, as a scan for
+ * it would find), a step at a time: made with the risk map, in slices. */
+function* indexByRoot(catalog: Catalog, map: Map<string, Risk>): Generator<void, Map<string, { entity: Entity; cause: RiskCause }[]>> {
+  const byRoot = new Map<string, { entity: Entity; cause: RiskCause }[]>();
+  let n = 0;
+  for (const [id, r] of map) {
+    if (++n % STEP === 0) yield;
+    const entity = catalog.byId.get(id);
+    if (!entity) continue;
+    const firsts = new Set<string>();
+    for (const cause of r.causes) {
+      if (firsts.has(cause.root.id)) continue;
+      firsts.add(cause.root.id);
+      const list = byRoot.get(cause.root.id);
+      if (list) list.push({ entity, cause }); else byRoot.set(cause.root.id, [{ entity, cause }]);
+    }
+  }
+  return byRoot;
+}
+
 const rootIndex = new WeakMap<Map<string, Risk>, Map<string, { entity: Entity; cause: RiskCause }[]>>();
 
 /** Objects put at risk by one object's problems (its "blast radius"). */
@@ -261,21 +290,7 @@ export function atRiskFrom(catalog: Catalog, rootId: string, map = riskMap(catal
   // Indexed by cause once per risk map: each object page asks, and a scan of every at-risk
   // object took tens of ms on large catalogs.
   let byRoot = rootIndex.get(map);
-  if (!byRoot) {
-    byRoot = new Map();
-    for (const [id, r] of map) {
-      const entity = catalog.byId.get(id);
-      if (!entity) continue;
-      const firsts = new Set<string>();
-      for (const cause of r.causes) {
-        if (firsts.has(cause.root.id)) continue; // the first cause from a root, as find() gave
-        firsts.add(cause.root.id);
-        const list = byRoot.get(cause.root.id);
-        if (list) list.push({ entity, cause }); else byRoot.set(cause.root.id, [{ entity, cause }]);
-      }
-    }
-    rootIndex.set(map, byRoot);
-  }
+  if (!byRoot) rootIndex.set(map, (byRoot = finish(indexByRoot(catalog, map))));
   const out = [...(byRoot.get(rootId) ?? [])];
   return out.sort((a, b) => a.cause.depth - b.cause.depth || inOrder(a.entity.name, b.entity.name));
 }

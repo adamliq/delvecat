@@ -1,3 +1,4 @@
+import { sortSteps } from "./sliced";
 import { useEffect, useState } from "react";
 import MiniSearch from "minisearch";
 import type { Entity } from "../generated/catalog";
@@ -221,7 +222,8 @@ const drilldownSpl = (p: Record<string, unknown>): string[] =>
 const drilldownNames = (p: Record<string, unknown>): string[] =>
   Array.isArray(p.drilldowns) ? (p.drilldowns as { name?: unknown }[]).map((d) => d?.name).filter((v): v is string => typeof v === "string") : [];
 
-function toDoc(e: Entity): Doc {
+/** The text an object is indexed by (exported for measuring and tests). */
+export function toDoc(e: Entity): Doc {
   const p = (e.properties ?? {}) as Record<string, unknown>;
   const a = e.annotations ?? {};
   const queries = Array.isArray(p.searches) ? (p.searches as { query?: string; ref?: string }[]).flatMap((s) => [s.query, s.ref]) : [];
@@ -337,34 +339,6 @@ function tally(c: Map<string, number>, vs: string[]) {
   if (vs.length === 1) c.set(vs[0], (c.get(vs[0]) ?? 0) + 1);
   else if (vs.length > 1) for (const v of new Set(vs)) c.set(v, (c.get(v) ?? 0) + 1);
 }
-/** A stable merge sort that yields every few thousand items, so a caller can sort a very long
- * list a slice at a time: runs of SORT_RUN sorted at once, then merged pairwise. */
-export function* sortSteps<T>(list: T[], cmp: (a: T, b: T) => number): Generator<void, T[]> {
-  let runs: T[][] = [];
-  for (let i = 0; i < list.length; i += SORT_RUN) {
-    runs.push(list.slice(i, i + SORT_RUN).sort(cmp));
-    yield;
-  }
-  while (runs.length > 1) {
-    const next: T[][] = [];
-    for (let r = 0; r < runs.length; r += 2) {
-      if (r + 1 === runs.length) { next.push(runs[r]); continue; }
-      const a = runs[r], b = runs[r + 1];
-      const out: T[] = new Array(a.length + b.length);
-      let i = 0, j = 0, k = 0;
-      while (i < a.length && j < b.length) {
-        out[k++] = cmp(b[j], a[i]) < 0 ? b[j++] : a[i++]; // ties: the earlier run first
-        if ((k & (SORT_RUN - 1)) === 0) yield;
-      }
-      while (i < a.length) out[k++] = a[i++];
-      while (j < b.length) out[k++] = b[j++];
-      next.push(out);
-    }
-    runs = next;
-  }
-  return runs[0] ?? [];
-}
-const SORT_RUN = 4096;
 
 /** Results in another order than by name or relevance (already in that order). */
 function sortResults(results: Entity[], sort: Sort) {
@@ -422,7 +396,8 @@ export class EntitySearch {
     }
     this.index = new MiniSearch<Doc>({
       fields: ["name", "displayName", "description", "app", "owner", "tags", "body", "values", "columns"],
-      storeFields: ["id"],
+      // No stored fields: a result carries its id, all that is needed (a copy per object was
+      // tens of MB on large catalogs).
       // SPL and Splunk names use _, -, :, ., / and backticks as separators.
       tokenize: (text) => text.split(/[\s_\-:./`|=,()[\]"'*@]+/).filter(Boolean),
       searchOptions: {
@@ -578,6 +553,13 @@ export class EntitySearch {
     return this.browse.has(hide);
   }
 
+  /** Work the facets need done first (CatalogContext: the risk map, a slice at a time), else
+   * counting would do it in one go; ``soon``: someone is waiting. */
+  private prerequisite?: (soon: boolean) => Promise<unknown>;
+  setPrerequisite(fn: (soon: boolean) => Promise<unknown>): void {
+    this.prerequisite = fn;
+  }
+
   private readonly hurried = new Set<((e: Entity) => boolean) | undefined>();
 
   /** Count browsing everything ahead of time, a slice at a time while the browser is idle,
@@ -588,7 +570,11 @@ export class EntitySearch {
     if (this.browse.has(hide)) return Promise.resolve();
     if (hurry) this.hurried.add(hide);
     let running = this.browsing.get(hide);
-    if (running) return running;
+    if (running) {
+      if (hurry) void this.prerequisite?.(true);
+      return running;
+    }
+    const before = this.prerequisite?.(hurry);
     const fns = this.facetNames.map((f) => this.facets[f]);
     const byType = new Map<string, Map<string, number>[]>();
     const results: Entity[] = [];
@@ -633,7 +619,9 @@ export class EntitySearch {
         this.hurried.delete(hide);
         resolve();
       };
-      if (idle) idle(step, { timeout: 2000 }); else setTimeout(step, 10);
+      // After what the facets need (the risk map), itself worked out a slice at a time.
+      const start = () => { if (idle) idle(step, { timeout: 2000 }); else setTimeout(step, 10); };
+      if (before) void before.then(start, start); else start();
     });
     this.browsing.set(hide, running);
     return running;
@@ -830,3 +818,5 @@ export function useSearchReady(search: EntitySearch | undefined): boolean {
   }, [search]);
   return ready;
 }
+
+export { sortSteps };

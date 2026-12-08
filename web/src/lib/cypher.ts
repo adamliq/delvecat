@@ -244,7 +244,17 @@ function parse(src: string): Query {
 // --- the graph --------------------------------------------------------------------------------
 
 export interface Rel { type: string; from: string; to: string }
-const norm = (s: string) => s.replace(/[_\s-]/g, "").toLowerCase();
+/** A label or relationship type compared loosely ("deployment_server" is deploymentServer);
+ * remembered, as a query compares the few types there are hundreds of thousands of times. */
+const normed = new Map<string, string>();
+const norm = (s: string) => {
+  let v = normed.get(s);
+  if (v === undefined) {
+    v = s.replace(/[_\s-]/g, "").toLowerCase();
+    if (normed.size < 10_000) normed.set(s, v);
+  }
+  return v;
+};
 const STANDARD = new Set(["id", "name", "type", "app", "owner", "instance", "displayName", "description", "product"]);
 
 interface Graph {

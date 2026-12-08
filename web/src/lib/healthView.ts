@@ -6,6 +6,7 @@
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { isHandled, type Ack } from "./acks";
 import type { Catalog } from "./catalog";
+import { runSliced, sortSteps } from "./sliced";
 import { checkTitle } from "./findings";
 import type { DailySeries } from "./health";
 import { stackOf, wholeCatalog } from "./stacks";
@@ -766,11 +767,20 @@ export function findingsByName(catalog: Catalog): Item[] {
  * Findings or Health does not wait for it. */
 export function findingsLater(catalog: Catalog): Promise<void> {
   if (named.has(catalog)) return Promise.resolve();
-  const idle = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-  return new Promise((resolve) => {
-    const run = () => { findingsByName(catalog); resolve(); };
-    if (idle) idle(run, { timeout: 3000 }); else setTimeout(run, 50);
-  });
+  return runSliced(findingsSteps(catalog)).promise.then((list) => { if (!named.has(catalog)) named.set(catalog, list); });
+}
+
+/** findingsByName a step at a time: read a few thousand objects, then put in name order with
+ * a sort that pauses (the same order: stable, by inOrder). */
+function* findingsSteps(catalog: Catalog): Generator<void, Item[]> {
+  const all: Item[] = [];
+  const none = new Map();
+  for (let i = 0; i < catalog.entities.length; i += 5000) {
+    for (const x of items(catalog.entities.slice(i, i + 5000), catalog.bundle, none)) all.push(x);
+    yield;
+  }
+  const keyed = all.map((x) => ({ x, name: nameOf(x.entity) }));
+  return (yield* sortSteps(keyed, (a, b) => inOrder(a.name, b.name))).map((k) => k.x);
 }
 
 /** Items of one section, one row per object, worst first, then by name. `sortedByName`: the
