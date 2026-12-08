@@ -136,29 +136,47 @@ def _drilldown_refs(
     from what the detection itself reads, so a drilldown never makes it look like the
     detection depends on that data. Also returns the macros the drilldowns name that cannot
     be found (``lineage.drilldownUnresolved``)."""
+    from .drilldown import drilldown_id
+
     drilldowns = (e.get("properties") or {}).get("drilldowns") or []
     if e["type"] not in ("savedSearch", "correlationSearch") or not drilldowns:
         return [], []
     out: set[tuple[str, str, bool]] = set()
+    each: list[Ref] = []
     missing: list[str] = []
-    for d in drilldowns:
+    for i, d in enumerate(drilldowns):
         if d.get("disabled"):  # not offered to the analyst
             continue
         a = analyze(str(d.get("search") or ""), macros.resolver(app, owner))
+        own: set[tuple[str, str, bool]] = set()
         for edge_type, target, name, pattern in federated_refs(a.refs):
             if edge_type != "writes" and target in _DRILLDOWN_TARGETS and "$" not in name:
-                out.add((target, name, pattern))
+                own.add((target, name, pattern))
+        out |= own
+        # The drilldown's own object (drilldown_objects) drills into what it reads too.
+        each.extend(
+            Ref(
+                drilldown_id(e, i),
+                Target(t, n, app, pattern, visible_only=t in KNOWLEDGE_TYPES, owner=owner),
+                "drillsInto",
+                origin="spl",
+            )
+            for t, n, pattern in sorted(own)
+        )
         for m in a.unresolved_macros:
             if not m.startswith("(") and f"macro:{m}" not in missing:
                 missing.append(f"macro:{m}")
     return [
-        Ref(
-            e["id"],
-            Target(t, n, app, pattern, visible_only=t in KNOWLEDGE_TYPES, owner=owner),
-            "drillsInto",
-            origin="spl",
-        )
-        for t, n, pattern in sorted(out)
+        *(
+            Ref(
+                e["id"],
+                Target(t, n, app, pattern, visible_only=t in KNOWLEDGE_TYPES, owner=owner),
+                "drillsInto",
+                origin="spl",
+            )
+            for t, n, pattern in sorted(out)
+        ),
+        *each,
     ], missing
 
 

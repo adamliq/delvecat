@@ -117,6 +117,7 @@ ENTITY_TYPES = frozenset(
         "azureDiagnosticCategory",
         "azureTenant",
         "azureSubscription",
+        "drilldownSearch",
         "azureEventHub",
         "azureResourceGroup",
         "azureResourceType",

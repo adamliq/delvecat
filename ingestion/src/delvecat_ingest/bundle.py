@@ -17,6 +17,7 @@ from .connectors.splunk.access import drop_disallowed
 from .connectors.splunk.data import threatlist_sources
 from .connectors.splunk.microsoft import subscription_tenants, tenant_via_account
 from .connectors.splunk.rest_exposure import carry_previous
+from .drilldown import drilldown_objects
 from .federated import link_federated
 from .fields import define_fields, fill_lookup_fields, link_fields
 from .health import (
@@ -367,6 +368,10 @@ def assemble(
     # A stack whose REST exposure sources failed this time keeps its previous snapshot.
     carry_previous(instances, entities, result.edges, previous)
     attribute_products(entities)
+    # ES drilldown searches as objects of their own, before lineage links what they read.
+    drill_objects, drill_edges = drilldown_objects(entities)
+    entities.extend(drill_objects)
+    result.edges.extend(drill_edges)
     spl_refs = derive(entities)
     result.edges.extend(link_hosts(entities, instances))
     result.edges.extend(link_same_machine(entities, instances))

@@ -243,11 +243,30 @@ def test_drilldown_relationships_to_a_saved_search_and_a_lookup():
         return assemble([{"id": "d", "name": "d", "kind": "splunkEnterprise"}], r)
 
     b = build(True)
-    drills = sorted(x["to"] for x in b["edges"] if x["type"] == "drillsInto")
+    rule_id = "d:correlationSearch:SA/Rule"
+    drills = sorted(
+        x["to"] for x in b["edges"] if x["type"] == "drillsInto" and x["from"] == rule_id
+    )
     # The disabled drilldown's lookup is not a relationship.
     assert drills == ["d:lookup:SA/SplunkAssets.csv", "d:savedSearch:SA/device_ldap_drilldown"]
     rule = next(e for e in build(False)["entities"] if e["name"] == "Rule")
     assert rule["lineage"]["drilldownUnresolved"] == ["lookup:SplunkAssets.csv"]
+    # Each drilldown is an object the detection contains, drilling into what its own SPL
+    # reads; a disabled one is there, disabled, and drills into nothing.
+    objs = {e["id"]: e for e in b["entities"] if e["type"] == "drilldownSearch"}
+    assert sorted(objs) == [f"d:drilldownSearch:SA/Rule/{n}" for n in (1, 2, 3)]
+    first, second, old = (objs[f"d:drilldownSearch:SA/Rule/{n}"] for n in (1, 2, 3))
+    assert first["name"] == "Device LDAP Search" and first["properties"]["tokens"] == ["host"]
+    assert second["name"] == "Source Device Details" and second["app"] == "SA"
+    assert second["properties"]["detection"] == "Rule"
+    assert second["properties"]["search"] == "| inputlookup SplunkAssets.csv"
+    assert old["disabled"] is True and old["properties"]["drilldownDisabled"] is True
+    contains = {x["to"] for x in b["edges"] if x["type"] == "contains" and x["from"] == rule_id}
+    assert set(objs) <= contains
+    own = {(x["from"], x["to"]) for x in b["edges"] if x["type"] == "drillsInto"}
+    assert (second["id"], "d:lookup:SA/SplunkAssets.csv") in own
+    assert (first["id"], "d:savedSearch:SA/device_ldap_drilldown") in own
+    assert not any(f == old["id"] for f, _ in own)
 
 
 @pytest.fixture(scope="module")

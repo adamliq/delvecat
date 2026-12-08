@@ -57,6 +57,62 @@ def drilldown_tokens(d: dict[str, Any]) -> list[str]:
     return out
 
 
+DRILLDOWN_TYPE = "drilldownSearch"
+
+
+def drilldown_id(e: dict[str, Any], i: int) -> str:
+    """The id of the ``i``-th (from 0) drilldown search of detection ``e``: its place in the
+    list, as ES and the detection's page number it."""
+    return f"{e['instance']}:{DRILLDOWN_TYPE}:{e['id'].split(':', 2)[2]}/{i + 1}"
+
+
+def drilldown_objects(
+    entities: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Each ES drilldown search of a detection as an object of its own (so it can be
+    filtered, searched and drawn by type), which the detection ``contains``. Its name is the
+    drilldown's (else "Drilldown N"); it keeps its SPL, time offsets, the result fields its
+    tokens take and the detection it belongs to. What its SPL reads is linked by lineage
+    (``drillsInto``, as for the detection)."""
+    have = {e["id"] for e in entities}
+    made: list[dict[str, Any]] = []
+    links: list[dict[str, Any]] = []
+    for e in entities:
+        if e["type"] not in SEARCH_TYPES:
+            continue
+        p = e.get("properties") or {}
+        for i, d in enumerate(p.get("drilldowns") or []):
+            if not isinstance(d, dict) or not d.get("search"):
+                continue
+            did = drilldown_id(e, i)
+            if did in have:
+                continue
+            have.add(did)
+            tokens = drilldown_tokens(d)
+            made.append(
+                {
+                    "id": did,
+                    "type": DRILLDOWN_TYPE,
+                    "name": d.get("name") or f"Drilldown {i + 1}",
+                    "product": e.get("product") or "splunk",
+                    "instance": e["instance"],
+                    **{k: e[k] for k in ("app", "owner", "sharing") if e.get(k)},
+                    **({"disabled": True} if d.get("disabled") or e.get("disabled") else {}),
+                    "description": f"Drilldown search {i + 1} of the detection {e['name']}.",
+                    "properties": {
+                        "detection": e["name"],
+                        "position": i + 1,
+                        "search": d["search"],
+                        **{k: d[k] for k in ("earliestOffset", "latestOffset") if d.get(k)},
+                        **({"tokens": tokens} if tokens else {}),
+                        **({"drilldownDisabled": True} if d.get("disabled") else {}),
+                    },
+                }
+            )
+            links.append({"from": e["id"], "to": did, "type": "contains"})
+    return made, links
+
+
 def _label(d: dict[str, Any], i: int) -> str:
     return f'"{d["name"]}"' if d.get("name") else f"drilldown {i + 1}"
 
