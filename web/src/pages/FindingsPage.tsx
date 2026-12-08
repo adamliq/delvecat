@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { DataTable, type Column } from "../components/DataTable";
 import { useCatalog } from "../lib/CatalogContext";
 import { AckControl, NewBadge, RemedyBox, webUrlOf } from "../components/HealthParts";
 import { ackStore, type Ack, type AckState } from "../lib/acks";
-import { checkTitle, filterFindings, findingOwners, NO_OWNER, sortFindings } from "../lib/findings";
+import { checkTitle, filterFindings, findingOwners, NO_OWNER, prepareFindingText, sortFindings } from "../lib/findings";
+import { runSliced } from "../lib/sliced";
 import { ago, findingsByName, hasPrevious, withAcks, type Item } from "../lib/healthView";
 import { usePrinting } from "../lib/printing";
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
@@ -69,9 +70,22 @@ export function FindingsPage() {
   };
   const onlyNew = params.get("new") === "1";
   const filterKey = JSON.stringify(f);
-  // Every filter but status and "new only": what the tiles that set those count.
-  const anyStatus = useMemo(() => filterFindings(all, { ...f, status: "" }).filter((x) => !onlyNew || x.isNew), [all, filterKey, onlyNew]); // eslint-disable-line react-hooks/exhaustive-deps
-  const anyNew = useMemo(() => filterFindings(all, f), [all, filterKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The text each finding is searched in, worked out in the background once the page shows.
+  useEffect(() => runSliced(prepareFindingText(all)).cancel, [all]);
+  // Every filter but status: one pass per change. Typing more of the same text narrows what
+  // matched before rather than every finding again.
+  const previous = useRef<{ all: Item[]; rest: string; text: string; list: Item[] } | null>(null);
+  const anyStatusAll = useMemo(() => {
+    const g = { ...f, status: "" };
+    const rest = JSON.stringify({ ...g, text: "" }), text = g.text.trim().toLowerCase();
+    const p = previous.current;
+    const list = filterFindings(p && p.all === all && p.rest === rest && text.startsWith(p.text) ? p.list : all, g);
+    previous.current = { all, rest, text, list };
+    return list;
+  }, [all, filterKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What the status and "new only" tiles count, and the findings that pass every filter.
+  const anyStatus = useMemo(() => (onlyNew ? anyStatusAll.filter((x) => x.isNew) : anyStatusAll), [anyStatusAll, onlyNew]);
+  const anyNew = useMemo(() => (f.status ? anyStatusAll.filter((x) => x.status === f.status) : anyStatusAll), [anyStatusAll, f.status]);
   const shown = useMemo(() => (onlyNew ? anyNew.filter((x) => x.isNew) : anyNew), [anyNew, onlyNew]);
   const counts = useMemo(() => {
     const critical = anyStatus.filter((x) => x.status === "critical").length;

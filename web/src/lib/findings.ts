@@ -201,6 +201,15 @@ const haystack = (x: Finding): string => {
   return h;
 };
 
+/** Works out the text each finding is searched in, a slice at a time (yielding), so the
+ * first letter typed in the filter does not do it for every finding at once. */
+export function* prepareFindingText(list: readonly Finding[]): Generator<void, void> {
+  for (let i = 0; i < list.length; i++) {
+    haystack(list[i]);
+    if (i % 5000 === 4999) yield;
+  }
+}
+
 export function filterFindings<T extends Finding>(all: T[], f: FindingFilters): T[] {
   const text = f.text?.trim().toLowerCase();
   return all.filter(

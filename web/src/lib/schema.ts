@@ -79,7 +79,7 @@ export function dataModelsOf(catalog: Catalog, st: Entity): Entity[] {
   return [...out.values()].sort((a, b) => inOrder(a.name, b.name));
 }
 
-/** Who maps to what, from one pass over the relationships (each sourcetype's incoming
+/** Who maps to what, from the data models' and tags' relationships (a sourcetype's incoming
  * relationships include every host sending to it: millions on large estates). */
 const modelIndex = new WeakMap<Catalog, { direct: Map<string, Entity[]>; tags: Map<string, string[]>; tagUsers: Map<string, Entity[]> }>();
 
@@ -92,14 +92,14 @@ function buildModelIndex(catalog: Catalog) {
     if (l) l.push(v);
     else m.set(k, [v]);
   };
-  for (const x of catalog.bundle.edges) {
-    if (x.type !== "reads" && x.type !== "mapsTo" && x.type !== "uses") continue;
-    const from = catalog.byId.get(x.from);
-    if (!from) continue;
-    if (x.type === "reads" && from.type === "dataModel") add(direct, x.to, from);
-    else if (x.type === "mapsTo" && from.type === "tag") add(tags, x.to, from.id);
-    else if (x.type === "uses" && from.type === "dataModel") add(tagUsers, x.to, from);
+  // From the few data models and tags, not through every relationship (millions).
+  for (const dm of catalog.ofType("dataModel")) {
+    for (const x of catalog.edgesFrom(dm.id)) {
+      if (x.type === "reads") add(direct, x.to, dm);
+      else if (x.type === "uses") add(tagUsers, x.to, dm);
+    }
   }
+  for (const tag of catalog.ofType("tag")) for (const x of catalog.edgesFrom(tag.id)) if (x.type === "mapsTo") add(tags, x.to, tag.id);
   return { direct, tags, tagUsers };
 }
 

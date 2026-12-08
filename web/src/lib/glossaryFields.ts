@@ -15,8 +15,9 @@ interface FieldIndex {
   byName: Map<string, Entity[]>;
   /** Field objects by a glossary term annotated on them, in lower case. */
   byTerm: Map<string, Entity[]>;
-  /** Each field object's place in the catalog, to list them in catalog order. */
-  order: Map<Entity, number>;
+  /** Each field object's place in the catalog, to list them in catalog order (made when
+   * first needed: 200,000 fields on large catalogs). */
+  order?: Map<Entity, number>;
   /** Glossary terms by a field name they list. */
   termsByName: Map<string, string[]>;
 }
@@ -28,14 +29,13 @@ const fieldIndexes = new WeakMap<Catalog, FieldIndex>();
 export function fieldIndex(catalog: Catalog): FieldIndex {
   let idx = fieldIndexes.get(catalog);
   if (!idx) {
-    idx = { byName: new Map(), byTerm: new Map(), order: new Map(), termsByName: new Map() };
+    idx = { byName: new Map(), byTerm: new Map(), termsByName: new Map() };
     const push = <T,>(m: Map<string, T[]>, k: string, v: T) => {
       const list = m.get(k);
       if (!list) m.set(k, [v]);
       else if (list[list.length - 1] !== v) list.push(v); // the same one again comes straight after
     };
     for (const e of catalog.ofType("field")) {
-      idx.order.set(e, idx.order.size);
       push(idx.byName, fieldName(e), e);
       for (const t of e.annotations?.glossaryTerms ?? []) push(idx.byTerm, t.toLowerCase(), e);
     }
@@ -51,7 +51,9 @@ export function fieldsOfTerm(catalog: Catalog, term: GlossaryTerm): Entity[] {
   const found = new Set<Entity>();
   for (const n of term.fields ?? []) for (const e of idx.byName.get(n) ?? []) found.add(e);
   for (const n of [term.term, ...(term.synonyms ?? [])]) for (const e of idx.byTerm.get(n.toLowerCase()) ?? []) found.add(e);
-  return [...found].sort((a, b) => idx.order.get(a)! - idx.order.get(b)!);
+  if (found.size < 2) return [...found];
+  const order = (idx.order ??= new Map(catalog.ofType("field").map((e, k) => [e, k])));
+  return [...found].sort((a, b) => order.get(a)! - order.get(b)!);
 }
 
 const names = new Intl.Collator();
