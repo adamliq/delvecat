@@ -297,15 +297,22 @@ export function catalogTables(
 /** Indexes made when a table is filled. */
 const INDEXED_BY_ENTITY = new Set(["labels", "classifications", "properties", "settings", "fields", "health_checks", "lineage_issues", "field_usage", "column_lineage", "risk", "access"]);
 /** Indexes on edges, for lookups by from_id or to_id (joins). Made after the edges are
- * filled (in the background, or when a join needs them first): 7 million relationships
- * take about 11 seconds, and counting or grouping them does not need it. */
-export const EDGE_INDEXES = ["CREATE INDEX edges_from ON edges(from_id)", "CREATE INDEX edges_to ON edges(to_id)"];
+ * filled (in the background, or when a join needs them first); counting or grouping them
+ * does not need it. Each holds the type and the other end too, so a join that filters on
+ * the type never reads the table's rows: an index can have hundreds of thousands of hosts
+ * sending to it, and reading each of their rows (in no order, through the cache) to check
+ * its type took 7 minutes at 600,000 objects in the browser. */
+export const EDGE_INDEXES = [
+  "CREATE INDEX edges_from ON edges(from_id, type, to_id)",
+  "CREATE INDEX edges_to ON edges(to_id, type, from_id)",
+];
 export const needsEdgeIndexes = (sql: string) => /\b(from_id|to_id|depends)\b/i.test(sql);
 
 /** Indexes made when a table is filled (the edges' are made separately, see EDGE_INDEXES). */
 export function tableIndexes(t: Table): string[] {
   if (t.name === "edges") return [];
-  if (t.name === "entities") return ["CREATE INDEX entities_type ON entities(type)", "CREATE INDEX entities_id ON entities(id)"];
+  // With the other column: joins on id that group or filter by type read only the index.
+  if (t.name === "entities") return ["CREATE INDEX entities_type ON entities(type, id)", "CREATE INDEX entities_id ON entities(id, type)"];
   return INDEXED_BY_ENTITY.has(t.name) ? [`CREATE INDEX ${t.name}_entity ON ${t.name}(entity_id)`] : [];
 }
 

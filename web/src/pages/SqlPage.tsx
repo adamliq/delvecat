@@ -130,8 +130,9 @@ export default function SqlPage() {
     setRunning(true); // filling the tables is part of the run
     setFilling(null);
     try {
-      // Fill the tables this query uses (and entities, for the hints below) on first use.
-      await db.ensure(`${text} entities`, (p) => current() && setFilling(p));
+      // Fill the tables this query uses on first use, and entities when the query reads JSON
+      // paths (for the hints below): a first query on relationships alone does not wait for them.
+      await db.ensure(jsonPaths(text).length ? `${text} entities` : text, (p) => current() && setFilling(p));
     } catch (e) {
       if (!current()) return;
       setFilling(null);
