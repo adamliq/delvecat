@@ -18,6 +18,7 @@
  */
 import type { CatalogBundle, Edge, Entity } from "../generated/catalog";
 import { contentKey, withContentKey } from "./catalog";
+import { attachEdges, edgeStoreOf, rebundle } from "./edgeStore";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
 
@@ -393,10 +394,14 @@ export function azureEntities(
     if (e.type === "azureTenant") tenantIds.set(e.id, String((e.properties as { tenantId?: string } | undefined)?.tenantId ?? e.name).toLowerCase());
   }
   const tenantsOf = new Map<string, Set<string>>();
-  for (const x of bundle.edges ?? []) {
-    if (x.type !== "uses" || !tenantIds.has(x.to)) continue;
-    if (!tenantsOf.has(x.from)) tenantsOf.set(x.from, new Set());
-    tenantsOf.get(x.from)!.add(x.to);
+  const s = edgeStoreOf(bundle);
+  const uses = s.typeNames.indexOf("uses");
+  for (let p = 0; p < s.length; p++) {
+    if (s.typeOf[p] !== uses) continue;
+    const from = s.ids[s.from[p]], to = s.ids[s.to[p]];
+    if (!tenantIds.has(to)) continue;
+    if (!tenantsOf.has(from)) tenantsOf.set(from, new Set());
+    tenantsOf.get(from)!.add(to);
   }
   const fallback = inputs.find((i) => !i.disabled)?.instance ?? inputs[0]?.instance
     ?? (bundle.instances.find((i) => !i.imported && /^splunk/.test(i.kind)) ?? bundle.instances.find((i) => !i.imported) ?? bundle.instances[0]).id;
@@ -578,13 +583,11 @@ export function withAzureSettings(bundle: CatalogBundle, settings: AzureDiagnost
   if (!settings.length && !had) return bundle;
   const base = had ? bundle.entities.filter((e) => !isAzure(e)) : bundle.entities;
   const gone0 = had ? new Set(bundle.entities.filter(isAzure).map((e) => e.id)) : null;
-  const kept = gone0 ? bundle.edges.filter((x) => !gone0.has(x.from)) : bundle.edges;
-  const { entities, edges } = azureEntities({ instances: bundle.instances, entities: base, edges: kept }, settings);
-  const merged: CatalogBundle = {
-    ...bundle,
-    entities: entities.length ? [...base, ...entities] : base,
-    edges: [...kept, ...edges],
-  };
+  const all = edgeStoreOf(bundle);
+  const out = gone0 ? Uint8Array.from(all.ids, (id) => (gone0.has(id) ? 1 : 0)) : null;
+  const kept = out ? all.filter((p) => !out[all.from[p]]) : all;
+  const { entities, edges } = azureEntities(attachEdges({ instances: bundle.instances, entities: base } as CatalogBundle, kept), settings);
+  const merged = rebundle(bundle, { entities: entities.length ? [...base, ...entities] : base }, kept.concat(edges));
   // Saved SQL tables belong to one content: these settings are part of it.
   const key = contentKey(bundle);
   return withContentKey(merged, key && settings.length ? `${key}:az${azureSignature(settings)}` : key);

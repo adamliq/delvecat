@@ -157,7 +157,9 @@ function* impactOf(catalog: Catalog, field: Entity, maxDepth: number): Generator
       const from = parent ? catalog.byId.get(parent) : undefined;
       return from ? derives(catalog, e, from).map((f) => f.id) : [];
     }
-    return (down.get(id) ?? []).map((x) => x.to);
+    const out: string[] = [];
+    down.each(id, (to) => out.push(to));
+    return out;
   };
   const seen = new Map<string, Affected>();
   const parents = new Map<string, string>();

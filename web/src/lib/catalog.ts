@@ -1,16 +1,12 @@
 import type { CatalogBundle, Edge, Entity, EntityType, Product } from "../generated/catalog";
 import { parseJsonBytes, parseJsonBytesAsync, TooLargeJson } from "./bigJson";
+import { attachEdges, type EdgeChunk, type EdgeStore, edgeStoreOf, EdgeStoreBuilder, type EdgeTable, rebundle } from "./edgeStore";
 import { mapLimited, throwIfAborted } from "./limited";
+
+export type { EdgeTable } from "./edgeStore";
 
 export class BundleError extends Error {}
 
-/** Relationships as catalog files store them (schema 0.2): ids once, four numbers per edge. */
-export interface EdgeTable {
-  ids: string[];
-  types: Edge["type"][];
-  origins: string[];
-  rows: number[];
-}
 type Stored = CatalogBundle & { edgeTable?: EdgeTable; modelVersion?: string };
 
 /** Expand an edge table into edges, appended to ``out`` (a loop: millions of items). */
@@ -19,19 +15,6 @@ export function expandEdges(t: EdgeTable, out: Edge[] = []): Edge[] {
   expandRows(t, out, 0, t.rows.length);
   return out;
 }
-
-/** expandEdges with a pause every EXPAND_STEP relationships (3 million took 175 ms at once). */
-async function expandEdgesPaced(t: EdgeTable, out: Edge[], signal?: AbortSignal): Promise<void> {
-  if (t.rows.length % 4) throw new BundleError("The catalog's relationships are damaged (edgeTable).");
-  for (let i = 0; i < t.rows.length; i += EXPAND_STEP * 4) {
-    if (i) {
-      await new Promise((r) => setTimeout(r, 0));
-      throwIfAborted(signal);
-    }
-    expandRows(t, out, i, Math.min(t.rows.length, i + EXPAND_STEP * 4));
-  }
-}
-const EXPAND_STEP = 200_000;
 
 function expandRows(t: EdgeTable, out: Edge[], start: number, end: number) {
   for (let i = start; i < end; i += 4) {
@@ -57,12 +40,14 @@ export function compactEdges(edges: Edge[]): EdgeTable {
   return { ids: [...ids.keys()], types: [...types.keys()] as Edge["type"][], origins: [...origins.keys()], rows };
 }
 
-/** A stored catalog in its in-memory form: edgeTable expanded into edges (in place). */
+/** A stored catalog in its in-memory form (in place): its edgeTable becomes its
+ * relationships, held as numbers (edgeStore). */
 export function expandBundle(b: CatalogBundle): CatalogBundle {
   const s = b as Stored;
   if (s.edgeTable) {
-    s.edges = expandEdges(s.edgeTable, s.edges ?? []);
+    const table = s.edgeTable;
     delete s.edgeTable;
+    attachEdges(s, storeOf(s.edges ?? [], [table]));
   }
   // A sharded manifest says 0.2 with its edges still in shard files: once read, it is 0.1.
   if (s.modelVersion || s.schemaVersion.startsWith("0.2.")) {
@@ -179,11 +164,24 @@ function normalise(b: CatalogBundle): CatalogBundle {
     if (fixed.properties != null && (typeof fixed.properties !== "object" || Array.isArray(fixed.properties))) delete (fixed as Record<string, unknown>).properties;
     return fixed as Entity;
   });
-  return { ...b, entities };
+  return rebundle(b, { entities });
+}
+
+/** A store of ``edges`` followed by these tables' relationships. */
+function storeOf(edges: readonly Edge[], tables: EdgeTable[]): EdgeStore {
+  const b = new EdgeStoreBuilder();
+  const chunks = [b.chunkOfEdges(edges)];
+  try {
+    for (const t of tables) chunks.push(b.chunkOfTable(t));
+  } catch {
+    throw new BundleError("The catalog's relationships are damaged (edgeTable).");
+  }
+  return b.finish(chunks);
 }
 
 interface Prepared {
   byId: Map<string, Entity>;
+  store: EdgeStore;
   num: Map<string, number>;
   outStart: Int32Array;
   outPos: Int32Array;
@@ -200,6 +198,8 @@ interface Prepared {
 
 /** Relationship lists kept per direction (see listOf). */
 const LIST_CACHE = 50_000;
+/** ... and at most this many relationships in them. */
+const LIST_EDGES = 300_000;
 
 /** Work done between pauses by Catalog.load (objects or relationships). */
 const PREPARE_STEP = 50_000;
@@ -213,37 +213,22 @@ function* prepare(bundle: CatalogBundle): Generator<void, Prepared> {
     byId.set(ents[i].id, ents[i]);
     if (i % PREPARE_STEP === PREPARE_STEP - 1) yield;
   }
-  const edges = bundle.edges;
+  // The relationships as numbers (loaded that way, or made from bundle.edges once).
+  const store = edgeStoreOf(bundle);
+  const { from, to, typeOf, ids } = store;
+  const edges = { length: store.length };
+  const n = ids.length;
+  // Each end's number, and the object it is (walks over relationships get the object at the
+  // other end without looking its id up). An end that is an object takes the object's own
+  // id string: the files hold a copy of each id, and only one is kept.
   const num = new Map<string, number>();
-  const at = (id: string) => {
-    let i = num.get(id);
-    if (i === undefined) num.set(id, (i = num.size));
-    return i;
-  };
-  const from = new Int32Array(edges.length);
-  const to = new Int32Array(edges.length);
-  const codes = new Map<string, number>();
-  let typeOf: Uint8Array | Uint16Array = new Uint8Array(edges.length);
-  for (let i = 0; i < edges.length; i++) {
-    const e = edges[i];
-    from[i] = at(e.from);
-    to[i] = at(e.to);
-    let c = codes.get(e.type);
-    if (c === undefined) {
-      codes.set(e.type, (c = codes.size));
-      if (c === 256) typeOf = Uint16Array.from(typeOf); // more types than a byte holds
-    }
-    typeOf[i] = c;
-    if (i % PREPARE_STEP === PREPARE_STEP - 1) yield;
-  }
-  const n = num.size;
-  // Objects by number: walks over relationships get the object at the other end without
-  // looking its id up.
   const entityAt = new Array<Entity | undefined>(n);
-  let k0 = 0;
-  for (const [id, i] of num) {
-    entityAt[i] = byId.get(id);
-    if (++k0 % PREPARE_STEP === 0) yield;
+  for (let i = 0; i < n; i++) {
+    const e = byId.get(ids[i]);
+    if (e) ids[i] = e.id;
+    num.set(ids[i], i);
+    entityAt[i] = e;
+    if (i % PREPARE_STEP === PREPARE_STEP - 1) yield;
   }
   const outStart = new Int32Array(n + 1);
   const inStart = new Int32Array(n + 1);
@@ -266,15 +251,17 @@ function* prepare(bundle: CatalogBundle): Generator<void, Prepared> {
     inPos[k[to[i]]++] = i;
     if (i % (PREPARE_STEP * 5) === PREPARE_STEP * 5 - 1) yield;
   }
-  return { byId, num, entityAt, outStart, outPos, inStart, inPos, from, to, typeOf, typeNames: [...codes.keys()] };
+  return { byId, store, num, entityAt, outStart, outPos, inStart, inPos, from, to, typeOf, typeNames: store.typeNames };
 }
 
 export class Catalog {
   readonly byId: Map<string, Entity>;
   // Relationships by object, compactly: each id numbered once, and for each number the
-  // positions of its outgoing and incoming relationships in bundle.edges (two passes over
+  // positions of its outgoing and incoming relationships in the store (two passes over
   // the relationships, no list per object: 2.5x faster to build for millions of them).
   // An object's list of Edge objects is made the first time it is asked for.
+  /** The relationships, as numbers (see EdgeStore). */
+  readonly edges: EdgeStore;
   private readonly num: Map<string, number>;
   private readonly outStart: Int32Array;
   private readonly outPos: Int32Array;
@@ -285,11 +272,14 @@ export class Catalog {
   private readonly typeOf: Uint8Array | Uint16Array;
   private readonly typeNames: string[];
   private readonly outCache = new Map<number, Edge[]>();
+  /** Relationships in the cached lists (both ways). */
+  private cached = 0;
   private readonly inCache = new Map<number, Edge[]>();
 
   constructor(readonly bundle: CatalogBundle, prepared?: Prepared) {
     const p = prepared ?? runToEnd(prepare(bundle));
     this.byId = p.byId;
+    this.edges = p.store;
     this.num = p.num;
     this.outStart = p.outStart;
     this.outPos = p.outPos;
@@ -319,11 +309,17 @@ export class Catalog {
     let list = cache.get(i);
     if (!list) {
       list = [];
-      for (let j = start[i]; j < start[i + 1]; j++) list.push(this.bundle.edges[pos[j]]);
+      for (let j = start[i]; j < start[i + 1]; j++) list.push(this.edges.edge(pos[j]));
       // Kept for objects asked about again, but not without end: a query over 100,000
       // objects would keep 100,000 lists (memory the page then spends time collecting).
-      if (cache.size >= LIST_CACHE) cache.clear();
+      // Bounded by relationships too: each list holds objects made for it.
+      if (cache.size >= LIST_CACHE || this.cached > LIST_EDGES) {
+        this.outCache.clear();
+        this.inCache.clear();
+        this.cached = 0;
+      }
       cache.set(i, list);
+      this.cached += list.length;
     }
     return list;
   }
@@ -354,10 +350,10 @@ export class Catalog {
   }
 
   private visit(a: number, z: number, pos: Int32Array, out: boolean, f: (e: Edge, other: Entity | undefined) => boolean | void): boolean {
-    const edges = this.bundle.edges, ends = out ? this.toNum : this.fromNum, at = this.entityAt;
+    const edges = this.edges, ends = out ? this.toNum : this.fromNum, at = this.entityAt;
     for (let j = a; j < z; j++) {
       const p = pos[j];
-      if (f(edges[p], at[ends[p]]) === false) return false;
+      if (f(edges.edge(p), at[ends[p]]) === false) return false;
     }
     return true;
   }
@@ -395,6 +391,31 @@ export class Catalog {
     if (i === undefined) return true;
     const { start, pos } = this.typedIndex(type, out);
     return this.visit(start[i], start[i + 1], pos, out, f);
+  }
+
+  /** Each relationship of an object one way (``out``: from it), as its type and the object
+   * (or id) at the other end: no Edge object is made, for walks over hosts by the tens of
+   * thousands. ``f`` returns false to stop; false if it was stopped. */
+  eachLink(id: string, out: boolean, f: (type: Edge["type"], other: Entity | undefined, otherId: string) => boolean | void): boolean {
+    const i = this.num.get(id);
+    if (i === undefined) return true;
+    const start = out ? this.outStart : this.inStart, pos = out ? this.outPos : this.inPos;
+    const ends = out ? this.toNum : this.fromNum, at = this.entityAt, { ids, typeOf, typeNames } = this.edges;
+    for (let j = start[i]; j < start[i + 1]; j++) {
+      const p = pos[j], o = ends[p];
+      if (f(typeNames[typeOf[p]], at[o], ids[o]) === false) return false;
+    }
+    return true;
+  }
+
+  /** An object's (or relationship end's) number in ``edges`` (undefined: in no relationship). */
+  numberOf(id: string): number | undefined {
+    return this.num.get(id);
+  }
+
+  /** The object with this number (undefined: an end that is not an object). */
+  entityOfNumber(n: number): Entity | undefined {
+    return this.entityAt[n];
   }
 
   /** The relationship types in the catalog. */
@@ -503,29 +524,53 @@ export async function inlineShards(
 ): Promise<CatalogBundle> {
   if (!manifest.shards?.length) return manifest;
   const entities = [...manifest.entities];
-  const edges = [...manifest.edges];
+  // Relationships go into one store as each file is read: its numbers are kept, not its
+  // rows (millions of numbers as a JavaScript array) or one object per relationship.
+  const builder = new EdgeStoreBuilder();
+  const first = builder.chunkOfEdges(manifest.edges);
   const parts = await mapLimited(manifest.shards, SHARD_CONCURRENCY, async (shard) => {
     const data = await read(shard);
     throwIfAborted(signal);
     const hash = await sha256Hex(data);
     if (hash && hash !== shard.sha256) throw new BundleError(`Shard ${shard.path} is corrupt (sha256 mismatch).`);
-    return { shard, body: (await parseJsonBytesAsync(new Uint8Array(data), undefined, signal)) as Record<string, unknown> };
+    const body = (await parseJsonBytesAsync(new Uint8Array(data), undefined, signal)) as Record<string, unknown>;
+    if (shard.kind === "edges") {
+      if (body.edgeTable) {
+        const steps = builder.tableSteps(body.edgeTable as EdgeTable);
+        for (;;) {
+          let r: IteratorResult<void, EdgeChunk>;
+          try {
+            r = steps.next();
+          } catch {
+            throw new BundleError("The catalog's relationships are damaged (edgeTable).");
+          }
+          if (r.done) return { shard, chunk: r.value };
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          throwIfAborted(signal);
+        }
+      }
+      if (Array.isArray(body.edges)) return { shard, chunk: builder.chunkOfEdges(body.edges as Edge[]) };
+    }
+    return { shard, body, chunk: undefined };
   }, signal);
-  for (const { shard, body } of parts) {
-    if (shard.kind === "edges" && body.edgeTable) {
-      await expandEdgesPaced(body.edgeTable as EdgeTable, edges, signal);
+  const chunks: EdgeChunk[] = [first];
+  for (const part of parts) {
+    if (part.chunk) {
+      chunks.push(part.chunk);
       continue;
     }
+    const { shard, body } = part as { shard: Shard; body: Record<string, unknown> };
     const items = body[shard.kind];
     if (!Array.isArray(items)) throw new BundleError(`Shard ${shard.path} has no ${shard.kind} array.`);
+    if (shard.kind !== "entities") throw new BundleError(`Shard ${shard.path} has no ${shard.kind} array.`);
     // A loop, not push(...items): spreading hundreds of thousands of items into one call
     // overflows the browser's stack ("Maximum call stack size exceeded").
-    const target: unknown[] = shard.kind === "entities" ? entities : edges;
-    for (const item of items) target.push(item);
+    for (const item of items) entities.push(item);
   }
-  const { shards: _omit, ...rest } = manifest;
-  void _omit;
-  return { ...rest, entities, edges };
+  const out = {} as CatalogBundle;
+  for (const k of Object.keys(manifest) as (keyof CatalogBundle)[]) if (k !== "shards" && k !== "edges") (out as unknown as Record<string, unknown>)[k] = manifest[k];
+  out.entities = entities;
+  return attachEdges(out, builder.finish(chunks));
 }
 
 /** Download a catalog (and its shards). Aborting ``signal`` (a newer load) stops the

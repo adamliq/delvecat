@@ -10,6 +10,7 @@
  * storage (OPFS): a later visit with the same catalog opens the filled tables at once.
  */
 import { contentKey, type Catalog } from "./catalog";
+import { edgeCount } from "./edgeStore";
 import { riskMap } from "./risk";
 import { catalogTables, EDGE_INDEXES, needsEdgeIndexes, schemaStatements, tableIndexes, tablesIn, type QueryResult, type Table } from "./sql";
 import type { OpenInfo, QueryOutput } from "./sqlEngine";
@@ -61,7 +62,7 @@ const sleep = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 export function catalogKey(bundle: Catalog["bundle"], tables: Table[]): string {
   const build = typeof __DELVECAT_BUILD__ === "string" ? __DELVECAT_BUILD__ : "dev";
   return [build, bundle.generatedAt, contentKey(bundle) ?? "", bundle.instances.map((i) => i.id).join(","), bundle.entities.length,
-    bundle.edges.length, schemaStatements(tables).join(";")].join("|");
+    edgeCount(bundle), schemaStatements(tables).join(";")].join("|");
 }
 
 /** The database started again (storage full: now in memory; or Stop): fills restart. */

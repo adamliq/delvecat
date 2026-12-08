@@ -26,30 +26,104 @@ export interface FlowEdge {
   type: EdgeType;
 }
 
-interface Flow {
-  down: Map<string, FlowEdge[]>;
-  up: Map<string, FlowEdge[]>;
+/**
+ * One direction of the flow index: for each object, the relationships data flows along
+ * from it (``down``) or into it (``up``), as positions in the catalog's relationship store
+ * (two arrays, not a list of objects per object: at 3 million relationships the lists took
+ * about 110 MB).
+ */
+export class FlowSide {
+  constructor(
+    private readonly catalog: Catalog,
+    private readonly start: Int32Array,
+    private readonly pos: Int32Array,
+    /** Per relationship type: 1 if stored the way data flows, -1 if the other way round. */
+    private readonly dir: Int8Array,
+    private readonly downward: boolean,
+  ) {}
+
+  /** The flow edges of an object this way (made when asked for), or undefined for none. */
+  get(id: string): FlowEdge[] | undefined {
+    const n = this.catalog.numberOf(id);
+    if (n === undefined || this.start[n] === this.start[n + 1]) return undefined;
+    const { ids, from, to, typeOf, typeNames } = this.catalog.edges;
+    const out: FlowEdge[] = [];
+    for (let j = this.start[n]; j < this.start[n + 1]; j++) {
+      const p = this.pos[j];
+      const fwd = this.dir[typeOf[p]] > 0;
+      out.push({ from: ids[fwd ? from[p] : to[p]], to: ids[fwd ? to[p] : from[p]], type: typeNames[typeOf[p]] });
+    }
+    return out;
+  }
+
+  /** How many flow edges an object has this way. */
+  count(id: string): number {
+    const n = this.catalog.numberOf(id);
+    return n === undefined ? 0 : this.start[n + 1] - this.start[n];
+  }
+
+  /** The object at the other end of each of an object's flow edges this way (downstream for
+   * ``down``, upstream for ``up``), by number, in order: no objects made. */
+  eachNumber(n: number, f: (other: number) => void): void {
+    const { from, to, typeOf } = this.catalog.edges;
+    for (let j = this.start[n]; j < this.start[n + 1]; j++) {
+      const p = this.pos[j];
+      const fwd = this.dir[typeOf[p]] > 0;
+      f((fwd === this.downward) ? to[p] : from[p]);
+    }
+  }
+
+  /** eachNumber by id, giving the other end's id. */
+  each(id: string, f: (other: string) => void): void {
+    const n = this.catalog.numberOf(id);
+    if (n === undefined) return;
+    const { ids, from, to, typeOf } = this.catalog.edges;
+    for (let j = this.start[n]; j < this.start[n + 1]; j++) {
+      const p = this.pos[j];
+      f(ids[(this.dir[typeOf[p]] > 0) === this.downward ? to[p] : from[p]]);
+    }
+  }
+}
+
+export interface Flow {
+  down: FlowSide;
+  up: FlowSide;
 }
 
 const cache = new WeakMap<Catalog, Flow>();
 
-/** Builds the flow index, yielding every 100,000 relationships (flowLater pauses there). */
+/** Builds the flow index, yielding every 200,000 relationships (flowLater pauses there). */
 function* buildFlow(catalog: Catalog): Generator<void, Flow> {
-  const f: Flow = { down: new Map(), up: new Map() };
-  const edges = catalog.bundle.edges;
-  for (let i = 0; i < edges.length; i++) {
-    if (i % 100_000 === 99_999) yield;
-    const e = edges[i];
-    const dir = FLOW[e.type];
-    if (!dir) continue;
-    // A relationship stored the way data flows is its own flow edge (no copy: there can be
-    // millions); only one stored the other way round is turned.
-    const fe: FlowEdge = dir === "forward" ? e : { from: e.to, to: e.from, type: e.type };
-    if (fe.from === fe.to) continue;
-    (f.down.get(fe.from) ?? f.down.set(fe.from, []).get(fe.from)!).push(fe);
-    (f.up.get(fe.to) ?? f.up.set(fe.to, []).get(fe.to)!).push(fe);
+  const { from, to, typeOf, typeNames, ids, length } = catalog.edges;
+  const dir = Int8Array.from(typeNames, (t) => (FLOW[t] === "forward" ? 1 : FLOW[t] === "reverse" ? -1 : 0));
+  const n = ids.length;
+  const downStart = new Int32Array(n + 1), upStart = new Int32Array(n + 1);
+  const STEP = 200_000;
+  let flows = 0;
+  for (let p = 0; p < length; p++) {
+    if (p % STEP === STEP - 1) yield;
+    const d = dir[typeOf[p]];
+    if (!d || from[p] === to[p]) continue;
+    const u = d > 0 ? from[p] : to[p], w = d > 0 ? to[p] : from[p];
+    downStart[u + 1]++;
+    upStart[w + 1]++;
+    flows++;
   }
-  return f;
+  for (let i = 0; i < n; i++) {
+    downStart[i + 1] += downStart[i];
+    upStart[i + 1] += upStart[i];
+  }
+  const downPos = new Int32Array(flows), upPos = new Int32Array(flows);
+  const dk = downStart.slice(0, n), uk = upStart.slice(0, n);
+  for (let p = 0; p < length; p++) {
+    if (p % STEP === STEP - 1) yield;
+    const d = dir[typeOf[p]];
+    if (!d || from[p] === to[p]) continue;
+    const u = d > 0 ? from[p] : to[p], w = d > 0 ? to[p] : from[p];
+    downPos[dk[u]++] = p; // in relationship order
+    upPos[uk[w]++] = p;
+  }
+  return { down: new FlowSide(catalog, downStart, downPos, dir, true), up: new FlowSide(catalog, upStart, upPos, dir, false) };
 }
 
 export function flow(catalog: Catalog): Flow {
@@ -85,14 +159,16 @@ export function flowLater(catalog: Catalog): Promise<Flow> {
 }
 const building = new WeakMap<Catalog, Promise<Flow>>();
 
-function walk(map: Map<string, FlowEdge[]>, start: string, depth: number, next: (e: FlowEdge) => string) {
-  return finish(walkSteps(map, start, depth, next));
+function walk(side: FlowSide, start: string, depth: number) {
+  return finish(walkSteps(side, start, depth));
 }
 
 /** Objects visited between the points a walk may pause at (runSliced). */
 const WALK_STEP = 2000;
 
-function* walkSteps(map: Map<string, FlowEdge[]>, start: string, depth: number, next: (e: FlowEdge) => string): Generator<void, Map<string, number>> {
+/** The objects within ``depth`` steps along ``side`` (downstream or upstream), by id, with
+ * their distance. */
+function* walkSteps(side: FlowSide, start: string, depth: number): Generator<void, Map<string, number>> {
   const level = new Map<string, number>([[start, 0]]);
   let frontier = [start];
   let steps = 0;
@@ -100,13 +176,12 @@ function* walkSteps(map: Map<string, FlowEdge[]>, start: string, depth: number, 
     const nextFrontier: string[] = [];
     for (const id of frontier) {
       if (++steps % WALK_STEP === 0) yield;
-      for (const e of map.get(id) ?? []) {
-        const n = next(e);
+      side.each(id, (n) => {
         if (!level.has(n)) {
           level.set(n, d);
           nextFrontier.push(n);
         }
-      }
+      });
     }
     frontier = nextFrontier;
   }
@@ -124,8 +199,8 @@ export interface LineageGraph {
 /** Nodes within `up`/`down` hops; level < 0 upstream, 0 the entity, > 0 downstream. */
 export function lineageGraph(catalog: Catalog, id: string, up: number, down: number): LineageGraph {
   const f = flow(catalog);
-  const upstream = walk(f.up, id, up, (e) => e.from);
-  const downstream = walk(f.down, id, down, (e) => e.to);
+  const upstream = walk(f.up, id, up);
+  const downstream = walk(f.down, id, down);
   const levels = new Map<string, number>([[id, 0]]);
   upstream.forEach((d, n) => levels.set(n, -d));
   downstream.forEach((d, n) => {
@@ -164,19 +239,24 @@ export function lineageGraph(catalog: Catalog, id: string, up: number, down: num
   }
   nodes.forEach((n) => (n.level = level.get(n.entity.id)!));
 
-  const edgeOf = (map: Map<string, FlowEdge[]>, levelsAt: Map<string, number>, depth: number, next: (e: FlowEdge) => string) =>
-    [...levelsAt.entries()].some(([n, d]) => d === depth && (map.get(n) ?? []).some((e) => !levels.has(next(e))));
+  const edgeOf = (side: FlowSide, levelsAt: Map<string, number>, depth: number) =>
+    [...levelsAt.entries()].some(([n, d]) => {
+      if (d !== depth) return false;
+      let more = false;
+      side.each(n, (o) => { if (!levels.has(o)) more = true; });
+      return more;
+    });
   return {
     nodes,
     edges,
-    hasMoreUp: edgeOf(f.up, upstream, up, (e) => e.from),
-    hasMoreDown: edgeOf(f.down, downstream, down, (e) => e.to),
+    hasMoreUp: edgeOf(f.up, upstream, up),
+    hasMoreDown: edgeOf(f.down, downstream, down),
   };
 }
 
 /** Everything downstream of an entity (what could break if it changes). */
 export function impact(catalog: Catalog, id: string, maxDepth = 20): Entity[] {
-  const down = walk(flow(catalog).down, id, maxDepth, (e) => e.to);
+  const down = walk(flow(catalog).down, id, maxDepth);
   return [...down.keys()].map((n) => catalog.byId.get(n)!).filter(Boolean);
 }
 
@@ -301,16 +381,18 @@ export function dependents(catalog: Catalog, id: string, cap = 10000, maxDepth =
   for (let d = 1; d <= maxDepth && frontier.length; d++) {
     const next: string[] = [];
     for (const n of frontier) {
-      for (const e of down.get(n) ?? []) {
-        if (seen.has(e.to)) continue;
-        seen.add(e.to);
-        next.push(e.to); // walked through even without an object, as reach() does
-        const entity = catalog.byId.get(e.to);
-        if (!entity) continue;
+      let stop = false;
+      down.each(n, (to) => {
+        if (stop || seen.has(to)) return;
+        seen.add(to);
+        next.push(to); // walked through even without an object, as reach() does
+        const entity = catalog.byId.get(to);
+        if (!entity) return;
         total++;
         if (d === 1) direct.push(entity);
-        else if (total - direct.length >= cap) return { direct, total, capped: true };
-      }
+        else if (total - direct.length >= cap) stop = true;
+      });
+      if (stop) return { direct, total, capped: true };
     }
     frontier = next;
   }
@@ -319,8 +401,7 @@ export function dependents(catalog: Catalog, id: string, cap = 10000, maxDepth =
 
 function* reachUncached(catalog: Catalog, id: string, direction: "down" | "up", maxDepth: number): Generator<void, ReachGroups> {
   const f = flow(catalog);
-  const map = direction === "down" ? f.down : f.up;
-  const down = direction === "down";
+  const side = direction === "down" ? f.down : f.up;
   // Breadth first, so objects are met in order of depth; each is put in its (depth, type)
   // group as it is met; the names within a group are sorted when they are listed.
   const seen = new Set<string>([id]);
@@ -334,17 +415,16 @@ function* reachUncached(catalog: Catalog, id: string, direction: "down" | "up", 
     for (const n of frontier) {
       const via = n === id ? undefined : catalog.byId.get(n);
       if (++steps % WALK_STEP === 0) yield;
-      for (const e of map.get(n) ?? []) {
-        const m = down ? e.to : e.from;
-        if (seen.has(m)) continue;
+      side.each(n, (m) => {
+        if (seen.has(m)) return;
         seen.add(m);
         nextFrontier.push(m);
         const entity = catalog.byId.get(m);
-        if (!entity) continue;
+        if (!entity) return;
         let group = byType.get(entity.type);
         if (!group) byType.set(entity.type, (group = []));
         group.push({ entity, depth: d, via });
-      }
+      });
     }
     frontier = nextFrontier;
   }
@@ -368,13 +448,13 @@ export function upstreamOf(catalog: Catalog, id: string, maxDepth = 20): Entity[
 
 /** upstreamOf a step at a time (useSliced). */
 export function* upstreamSteps(catalog: Catalog, id: string, maxDepth = 20): Generator<void, Entity[]> {
-  const up = yield* walkSteps(flow(catalog).up, id, maxDepth, (e) => e.from);
+  const up = yield* walkSteps(flow(catalog).up, id, maxDepth);
   return [...up.keys()].map((n) => catalog.byId.get(n)!).filter(Boolean);
 }
 
 export function hasLineage(catalog: Catalog, id: string): boolean {
   const f = flow(catalog);
-  return Boolean(f.up.get(id)?.length || f.down.get(id)?.length);
+  return Boolean(f.up.count(id) || f.down.count(id));
 }
 
 /**
@@ -389,13 +469,15 @@ export function anyUpstream(catalog: Catalog, id: string, maxDepth: number, test
   for (let d = 1; d <= maxDepth && frontier.length; d++) {
     const next: string[] = [];
     for (const n of frontier) {
-      for (const e of up.get(n) ?? []) {
-        if (seen.has(e.from)) continue;
-        seen.add(e.from);
-        const ent = catalog.byId.get(e.from);
-        if (ent && test(ent)) return true;
-        next.push(e.from);
-      }
+      let found = false;
+      up.each(n, (from) => {
+        if (found || seen.has(from)) return;
+        seen.add(from);
+        const ent = catalog.byId.get(from);
+        if (ent && test(ent)) found = true;
+        else next.push(from);
+      });
+      if (found) return true;
     }
     frontier = next;
   }

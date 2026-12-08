@@ -1,6 +1,7 @@
 /** Deployment servers in tiers: a second-tier server takes apps from an upstream one and
  * passes them on to its own forwarders (joined when the builds are merged). */
 import type { Catalog } from "./catalog";
+import { edgeStoreOf } from "./edgeStore";
 import type { CatalogBundle, Entity, Instance } from "../generated/catalog";
 
 export interface TierFacts {
@@ -95,6 +96,9 @@ export function passedOnTo(catalog: Catalog, app: Entity): Entity[] {
 
 /** passedOnTo in a bundle, without a catalog's indexes (the whole catalog while one stack is chosen). */
 export function passedOnIn(b: Pick<CatalogBundle, "edges" | "entities">, app: Entity): Entity[] {
-  const to = new Set(b.edges.filter((e) => e.from === app.id && e.type === "deploys").map((e) => e.to));
+  const s = edgeStoreOf(b);
+  const to = new Set<string>();
+  const deploys = s.typeNames.indexOf("deploys"), me = s.ids.indexOf(app.id);
+  if (me >= 0) for (let p = 0; p < s.length; p++) if (s.from[p] === me && s.typeOf[p] === deploys) to.add(s.ids[s.to[p]]);
   return b.entities.filter((e) => to.has(e.id) && e.type === "deploymentApp" && e.instance !== app.instance);
 }

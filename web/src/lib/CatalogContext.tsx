@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { bundleOverride, Catalog, contentKey, defaultBundleUrl, fetchBundle, openLocalFiles, withContentKey } from "./catalog";
 import { latest } from "./latest";
+import { edgeCount, edgeStoreOf, rebundle } from "./edgeStore";
 import { findingsLater } from "./healthView";
 import { flowLater } from "./lineage";
 import { riskLater, riskMap, useRiskMap, type Risk } from "./risk";
@@ -110,17 +111,15 @@ const SCOPE_KEY = "delvecat.scope";
 export function scopedBundle(b: CatalogBundle, instance: string): CatalogBundle {
   const entities = b.entities.filter((e) => e.instance === instance);
   const ids = new Set(entities.map((e) => e.id));
+  // The relationships between this stack's objects, kept as numbers.
+  const all = edgeStoreOf(b);
+  const inside = Uint8Array.from(all.ids, (id) => (ids.has(id) ? 1 : 0));
+  const history = historyOn(b, instance, ids);
+  const scoped = rebundle(b, { ...history, instances: b.instances.filter((i) => i.id === instance), entities },
+    all.filter((p) => inside[all.from[p]] === 1 && inside[all.to[p]] === 1));
   // Risk of the whole catalog: worked out again for one stack.
-  const { riskTable: _whole, healthHistory: _trend, ...rest } = b;
-  void _whole;
-  void _trend;
-  const scoped: CatalogBundle = {
-    ...rest,
-    ...historyOn(b, instance, ids),
-    instances: b.instances.filter((i) => i.id === instance),
-    entities,
-    edges: b.edges.filter((x) => ids.has(x.from) && ids.has(x.to)),
-  };
+  delete scoped.riskTable;
+  if (!("healthHistory" in history)) delete scoped.healthHistory;
   return withContentKey(cutFrom(scoped, b), contentKey(b));
 }
 
@@ -159,7 +158,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const prepareAndShow = useCallback(async (b: CatalogBundle, origin: string, current: () => boolean) => {
     if (!current()) return false;
     // Show "Preparing" before the set-up (seconds on large catalogs).
-    setState({ status: "loading", stage: `Preparing ${b.entities.length.toLocaleString()} objects and ${b.edges.length.toLocaleString()} relationships…` });
+    setState({ status: "loading", stage: `Preparing ${b.entities.length.toLocaleString()} objects and ${edgeCount(b).toLocaleString()} relationships…` });
     await pause(30);
     if (!current()) return false;
     const c = await Catalog.load(b);

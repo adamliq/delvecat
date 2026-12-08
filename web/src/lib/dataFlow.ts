@@ -187,8 +187,12 @@ export function dataFlowInSlices(catalog: Catalog): Promise<DataFlowModel> {
 /** Works out the data flow, pausing (yield) after each slice of sourcetypes and after each
  * index, so it can be run in one go (dataFlow) or a little at a time (dataFlowInSlices). */
 function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
-  const from = (id: string, type: string) => catalog.edgesFrom(id).filter((x) => x.type === type).map((x) => catalog.byId.get(x.to)).filter((e): e is Entity => !!e);
-  const into = (id: string, type: string) => catalog.edgesTo(id).filter((x) => x.type === type).map((x) => catalog.byId.get(x.from)).filter((e): e is Entity => !!e);
+  const linked = (out: boolean) => (id: string, type: string) => {
+    const es: Entity[] = [];
+    catalog.eachLink(id, out, (t, e) => { if (t === type && e) es.push(e); });
+    return es;
+  };
+  const from = linked(true), into = linked(false);
   const uniq = (es: Entity[]) => [...new Map(es.map((e) => [e.id, e])).values()];
 
   // Readers of a sourcetype count for every index it is in.
@@ -199,15 +203,13 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
     // thousands of hosts, and only the first other feeder tells how it is collected.
     const readers: Entity[] = [];
     let first: Entity | undefined;
-    for (const x of catalog.edgesTo(st.id)) {
-      if (x.type === "reads") {
-        const r = catalog.byId.get(x.from);
+    catalog.eachLink(st.id, false, (type, r) => {
+      if (type === "reads") {
         if (r) readers.push(r);
-      } else if (x.type === "feeds" && !first) {
-        const f = catalog.byId.get(x.from);
-        if (f && f.type !== "host" && f.type !== "source") first = f;
+      } else if (type === "feeds" && !first) {
+        if (r && r.type !== "host" && r.type !== "source") first = r;
       }
-    }
+    });
     stReaders.set(st.id, readers);
     if (first) stCollect.set(st.id, collectKind(first));
     if (stReaders.size % 200 === 0) yield;
@@ -225,10 +227,10 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
     // of thousands of hosts, only counted.
     const writes: string[] = [];
     const sources: string[] = [];
-    for (const x of catalog.edgesTo(index.id)) {
-      if (x.type === "feeds") sources.push(x.from);
-      else if (x.type === "writes") writes.push(x.from);
-    }
+    catalog.eachLink(index.id, false, (type, _e, id) => {
+      if (type === "feeds") sources.push(id);
+      else if (type === "writes") writes.push(id);
+    });
     for (const id of writes) sources.push(id);
     for (const id of sources) {
       const f = catalog.byId.get(id);
@@ -332,8 +334,12 @@ export interface Trace {
 
 /** What feeds an index, sourcetype or host, and what uses it. */
 export function trace(catalog: Catalog, model: DataFlowModel, e: Entity): Trace {
-  const into = (id: string, type?: string) => catalog.edgesTo(id).filter((x) => !type || x.type === type).map((x) => catalog.byId.get(x.from)).filter((x): x is Entity => !!x);
-  const from = (id: string, type?: string) => catalog.edgesFrom(id).filter((x) => !type || x.type === type).map((x) => catalog.byId.get(x.to)).filter((x): x is Entity => !!x);
+  const linked = (out: boolean) => (id: string, type?: string) => {
+    const es: Entity[] = [];
+    catalog.eachLink(id, out, (t, e) => { if ((!type || t === type) && e) es.push(e); });
+    return es;
+  };
+  const into = linked(false), from = linked(true);
   const uniq = (es: Entity[]) => [...new Map(es.map((x) => [x.id, x])).values()];
   const group = (es: Entity[], label: (x: Entity) => string) => {
     const m = new Map<string, Entity[]>();

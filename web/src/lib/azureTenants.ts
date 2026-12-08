@@ -12,6 +12,7 @@
  */
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { contentKey, withContentKey } from "./catalog";
+import { rebundle } from "./edgeStore";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
 
@@ -153,7 +154,7 @@ export function withTenantNames(bundle: CatalogBundle, names: AzureTenantName[])
   });
   if (!changed) return bundle;
   const key = contentKey(bundle);
-  return withContentKey({ ...bundle, entities }, key && names.length ? `${key}:tn${tenantSignature(names)}` : key);
+  return withContentKey(rebundle(bundle, { entities }), key && names.length ? `${key}:tn${tenantSignature(names)}` : key);
 }
 
 /** An imported diagnostic setting with the names of the tenants it sends from (found by them). */

@@ -173,7 +173,7 @@ export function EntityPage() {
   );
   const relCount = groups.reduce((n, g) => n + g.entities.length, 0);
   const requested = params.get("tab") as Tab | null;
-  const lineage = Boolean(entity.lineage) || (flow ? Boolean(flow.up.get(entity.id)?.length || flow.down.get(entity.id)?.length) : requested === "lineage");
+  const lineage = Boolean(entity.lineage) || (flow ? Boolean(flow.up.count(entity.id) || flow.down.count(entity.id)) : requested === "lineage");
   const description = effectiveDescription(entity);
   const ownerUser = entity.owner ? catalog.byId.get(`${entity.instance}:user:${entity.owner}`) : undefined;
   const instance = catalog.bundle.instances.find((i) => i.id === entity.instance);

@@ -10,6 +10,7 @@ import { useCountedInSlices } from "../lib/useAfterPaint";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { flowLater } from "../lib/lineage";
 import { daysAgo } from "../lib/healthView";
+import { edgeCount } from "../lib/edgeStore";
 import { useRiskMap } from "../lib/risk";
 import { useCatalog } from "../lib/CatalogContext";
 import { OBSERVED_TYPES, PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, typeGroup, typeLabel } from "../lib/labels";
@@ -178,7 +179,7 @@ export function Home() {
         <p className="lede">
           {counts.configured.toLocaleString()} configured objects
           {counts.observed > 0 && <>, {counts.observed.toLocaleString()} hosts and sources seen in the data,</>}
-          {" "}and {bundle.edges.length.toLocaleString()} relationships
+          {" "}and {edgeCount(bundle).toLocaleString()} relationships
           across {bundle.instances.length} instance{bundle.instances.length === 1 ? "" : "s"}.
         </p>
         <WelcomeInvite />

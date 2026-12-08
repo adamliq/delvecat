@@ -10,6 +10,7 @@ export interface SqlDatabase {
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { effectiveDescription } from "./annotate";
 import { access, effectiveClassifications, isSensitive } from "./governance";
+import { edgeStoreOf } from "./edgeStore";
 import type { Risk } from "./risk";
 
 /** Tables the SQL console exposes. Built from the loaded (possibly redacted) bundle. */
@@ -111,14 +112,24 @@ export function catalogTables(
     ].map(cell);
   }
 
-  const edgeRow = (x: CatalogBundle["edges"][number]) => [x.from, x.to, x.type, x.origin].map(cell);
+  // Rows straight from the relationships as held (no Edge object each).
+  const store = edgeStoreOf(bundle);
+  const edgeRows = (a: number, b: number) => {
+    const { ids, from, to, typeOf, typeNames, originOf, originNames } = store;
+    const out: SqlValue[][] = [];
+    for (let p = a; p < Math.min(b, store.length); p++) {
+      const o = originOf[p];
+      out.push([ids[from[p]], ids[to[p]], typeNames[typeOf[p]], o >= 0 ? originNames[o] : null]);
+    }
+    return out;
+  };
   const edges: Table = lazyTable({
     name: "edges",
     doc: "Relationships: from_id <type> to_id, e.g. a search reads an index.",
-    count: bundle.edges.length,
+    count: store.length,
     columns: [col("from_id"), col("to_id"), col("type"), col("origin", "TEXT", "config, spl, connector or annotation")],
-    build: () => bundle.edges.map(edgeRow),
-    slice: (a, b) => bundle.edges.slice(a, b).map(edgeRow),
+    build: () => edgeRows(0, store.length),
+    slice: edgeRows,
   });
 
   const labels: Table = lazyTable({
@@ -242,13 +253,14 @@ export function catalogTables(
   const fieldIds = () => { // "entity|field name" -> matched field ids, built on first use
     if (fieldIdsCache) return fieldIdsCache;
     fieldIdsCache = new Map();
-    for (const x of bundle.edges) {
-      if (x.type !== "readsField") continue;
-      const name = x.to.slice(x.to.lastIndexOf("/") + 1);
-      const key = `${x.from}|${name}`;
+    const s = edgeStoreOf(bundle), reads = s.typeNames.indexOf("readsField");
+    for (let p = 0; p < s.length; p++) {
+      if (s.typeOf[p] !== reads) continue;
+      const to = s.ids[s.to[p]];
+      const key = `${s.ids[s.from[p]]}|${to.slice(to.lastIndexOf("/") + 1)}`;
       const list = fieldIdsCache.get(key);
-      if (list) list.push(x.to);
-      else fieldIdsCache.set(key, [x.to]);
+      if (list) list.push(to);
+      else fieldIdsCache.set(key, [to]);
     }
     return fieldIdsCache;
   };

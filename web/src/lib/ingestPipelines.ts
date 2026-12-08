@@ -17,6 +17,7 @@
  */
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { contentKey, withContentKey } from "./catalog";
+import { edgeStoreOf, rebundle } from "./edgeStore";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
 
@@ -181,7 +182,9 @@ export function withIngestPipelines(bundle: CatalogBundle, pipelines: IngestPipe
     } else base.push(e);
   }
   const gone = new Set(bundle.entities.filter(imported).map((e) => e.id));
-  const edges = gone.size ? bundle.edges.filter((x) => !gone.has(x.from) && !gone.has(x.to)) : bundle.edges;
+  const all = edgeStoreOf(bundle);
+  const out = gone.size ? Uint8Array.from(all.ids, (id) => (gone.has(id) ? 1 : 0)) : null;
+  const edges = out ? all.filter((p) => !out[all.from[p]] && !out[all.to[p]]) : all;
   const built = base.filter((e) => e.type === PIPELINE_TYPE);
   const instance = built[0]?.instance
     ?? (bundle.instances.find((i) => !i.imported && /^splunk/.test(i.kind)) ?? bundle.instances.find((i) => !i.imported) ?? bundle.instances[0])?.id;
@@ -236,7 +239,7 @@ export function withIngestPipelines(bundle: CatalogBundle, pipelines: IngestPipe
       },
     } as Entity);
   }
-  const merged: CatalogBundle = { ...bundle, entities: added.length ? [...base, ...added] : base, edges };
+  const merged = rebundle(bundle, { entities: added.length ? [...base, ...added] : base }, edges);
   const key = contentKey(bundle);
   return withContentKey(merged, key && pipelines.length ? `${key}:ip${pipelineSignature(pipelines)}` : key);
 }

@@ -214,15 +214,16 @@ function* computeRiskSteps(catalog: Catalog): Generator<void, Map<string, Risk>>
     if (list) list.push({ dep, producerKey });
     else dependents.set(on, [{ dep, producerKey }]);
   };
-  let seenEdges = 0;
-  for (const e of catalog.bundle.edges) {
-    if (++seenEdges % (STEP * 25) === 0) yield;
-    const d = DEPENDS[e.type];
-    if (d === "fromNeedsTo") add(e.from, e.to);
+  const { ids, from, to, typeOf, typeNames, length } = catalog.edges;
+  const kinds = typeNames.map((t) => DEPENDS[t]);
+  for (let p = 0; p < length; p++) {
+    if ((p + 1) % (STEP * 25) === 0) yield;
+    const d = kinds[typeOf[p]];
+    if (d === "fromNeedsTo") add(ids[from[p]], ids[to[p]]);
     else if (d === "toNeedsFrom") {
-      const key = `${e.to}|${e.type}`;
+      const key = `${ids[to[p]]}|${typeNames[typeOf[p]]}`;
       producers.set(key, (producers.get(key) ?? 0) + 1);
-      add(e.to, e.from, key);
+      add(ids[to[p]], ids[from[p]], key);
     }
   }
   const shared = (key?: string) => key !== undefined && (producers.get(key) ?? 0) > 1;
