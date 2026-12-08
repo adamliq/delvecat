@@ -218,3 +218,17 @@ describe("depends view", () => {
   });
 });
 
+
+describe("the apps and Splunkbase versions example", () => {
+  it("lists each Splunk server's apps with the installed and latest Splunkbase version", () => {
+    const { e } = filled();
+    const sql = EXAMPLES.find((x) => x.title.startsWith("Apps on each Splunk server"))!.sql;
+    const r = e.query(sql);
+    expect(r.columns).toEqual(["server", "splunk_version", "app", "splunkbase_title", "installed_version", "splunkbase_version", "update_available", "compatible_with_this_splunk", "disabled"]);
+    const es = r.rows.find((x) => x[0] === "Acme search head" && x[2] === "DA-ESS-ContentUpdate")!;
+    expect(es.slice(4, 7)).toEqual(["1.0.0", "5.18.0", "yes"]);
+    // Apps Splunkbase does not know are listed too, after those it does.
+    expect(r.rows.some((x) => x[0] === "Acme search head" && x[5] === null)).toBe(true);
+    expect(r.rows.every((x) => !["SOAR (soar)", "UBA (uba)"].includes(x[0] as string))).toBe(true);
+  });
+});
