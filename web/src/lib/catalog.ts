@@ -446,6 +446,11 @@ export class Catalog {
 
   countBy<K extends "type" | "product">(key: K): Map<K extends "type" ? EntityType : Product, number> {
     const counts = new Map();
+    // By type: the type index has them (in the same order, first seen first).
+    if (key === "type") {
+      for (const t of this.entityTypes()) counts.set(t, this.typed!.get(t)!.length);
+      return counts;
+    }
     for (const e of this.bundle.entities) counts.set(e[key], (counts.get(e[key]) ?? 0) + 1);
     return counts;
   }

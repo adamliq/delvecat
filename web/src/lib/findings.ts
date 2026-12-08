@@ -152,6 +152,21 @@ export function countFindings(entities: Entity[]): number {
   return n;
 }
 
+/** The menu's counts (findings, and objects in a critical state), yielding every 50,000
+ * objects: useSliced, so they do not hold up the first page drawn. */
+export function* menuCountSteps(entities: Entity[]): Generator<void, { findings: number; critical: number }> {
+  let findings = 0, critical = 0;
+  for (let i = 0; i < entities.length; i++) {
+    const h = entities[i].health;
+    if (h) {
+      if (h.status === "critical") critical++;
+      for (const c of h.checks ?? []) if (c.status === "warning" || c.status === "critical") findings++;
+    }
+    if (i % 50_000 === 49_999) yield;
+  }
+  return { findings, critical };
+}
+
 /** Most severe first, then by finding, then by object. Each finding's title is ranked once
  * (there are few checks), so a list of 160,000 compares numbers and names only.
  * ``inNameOrder``: the list is already in object-name order (findingsByName), so findings

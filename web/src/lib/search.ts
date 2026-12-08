@@ -374,9 +374,8 @@ export class EntitySearch {
   /** How many objects are in the word index (and the value map) so far. */
   private indexed = 0;
   private background: Promise<void> | null = null;
-  private readonly byId: Map<string, Entity>;
   /** Whole values (and their host:port / URL parts), lower-cased, to the objects holding them. */
-  private readonly exact = new Map<string, string[]>();
+  private readonly exact = new Map<string, Entity[]>();
   /** The last text match: changing filters or the sort keeps the query, and matching it again
    * is most of the work on large catalogs. */
   private lastMatch: { q: string; indexed: number; result: Matched; from?: Matched } | null = null;
@@ -392,7 +391,6 @@ export class EntitySearch {
   constructor(private readonly entities: Entity[], extraFacets: Record<Facet, FacetFn> = {}, parent?: EntitySearch) {
     this.facets = { ...FACETS, ...extraFacets };
     this.facetNames = Object.keys(this.facets);
-    this.byId = new Map(entities.map((e) => [e.id, e]));
     if (parent) {
       this.within = { parent, ids: new Set(entities.map((e) => e.id)) };
       return;
@@ -410,9 +408,9 @@ export class EntitySearch {
     }
     for (const e of slice) {
       for (const v of new Set(propertyValues(e.properties ?? {}).flatMap(valueKeys))) {
-        const ids = this.exact.get(v);
-        if (!ids) this.exact.set(v, [e.id]);
-        else if (ids[ids.length - 1] !== e.id) ids.push(e.id);
+        const holders = this.exact.get(v);
+        if (!holders) this.exact.set(v, [e]);
+        else if (holders[holders.length - 1] !== e) holders.push(e);
       }
     }
     this.indexed = end;
@@ -522,7 +520,7 @@ export class EntitySearch {
     if (!this.ready) this.indexTo(this.entities.length);
     // A query that is exactly a value an object holds (an IP, a tenant id, a bucket) ranks
     // those objects first: word search splits such values into pieces.
-    const exact = (this.exact.get(q.toLowerCase()) ?? []).map((id) => this.byId.get(id)!).filter(Boolean);
+    const exact = this.exact.get(q.toLowerCase()) ?? [];
     for (const e of exact) matches.set(e.id, { terms: [q], fields: ["values"] });
     const hits = this.index!.search(q);
     for (const h of hits) {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Entity, EntityType } from "../generated/catalog";
 import { sortRows, type Column } from "../components/DataTable";
 import { coverageSummary, partRows } from "./buildReport";
-import { checkTitle, countFindings, filterFindings, findings, NO_OWNER, sortFindings } from "./findings";
+import { checkTitle, countFindings, filterFindings, findings, menuCountSteps, NO_OWNER, sortFindings } from "./findings";
 
 const ent = (type: EntityType, name: string, extra: Partial<Entity> = {}): Entity =>
   ({ id: `i:${type}:${name}`, type, name, product: "splunk", instance: "i", ...extra });
@@ -47,6 +47,11 @@ describe("findings", () => {
   });
   it("counts without sorting, and sorts any list the same way", () => {
     expect(countFindings([token, idx, ent("index", "ok")])).toBe(3);
+    const steps = menuCountSteps([token, idx, ent("index", "ok")]);
+    let r = steps.next();
+    while (!r.done) r = steps.next();
+    expect(r.value.findings).toBe(3);
+    expect(r.value.critical).toBe([token, idx].filter((e) => e.health?.status === "critical").length);
     expect(sortFindings([...all].reverse()).map((f) => f.check)).toEqual(all.map((f) => f.check));
   });
 });

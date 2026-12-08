@@ -280,7 +280,13 @@ export function HealthPage() {
   const trend = whole.healthHistory ?? [];
   const trendOfAll = whole !== bundle || (!!stack && bundle.instances.length > 1);
   const unusedCustom = useMemo(() => catalog.entities.filter((e) => isUnused(e) && !isBuiltin(e) && (!stack || e.instance === stack)).length, [catalog, stack]);
-  const atRisk = useMemo(() => [...riskMap(catalog).keys()].filter((id) => !stack || catalog.byId.get(id)?.instance === stack).length, [catalog, stack]);
+  const atRisk = useMemo(() => {
+    const risk = riskMap(catalog);
+    if (!stack) return risk.size;
+    let n = 0;
+    for (const id of risk.keys()) if (catalog.byId.get(id)?.instance === stack) n++;
+    return n;
+  }, [catalog, stack]);
 
   const active = Object.entries(filters).some(([k, v]) => k !== "showHandled" && !!v);
   const sections = useMemo(() => {

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { deploymentNeighbours, tierLabel } from "../lib/tiers";
-import type { CatalogBundle, EntityType } from "../generated/catalog";
+import type { CatalogBundle, Entity, EntityType } from "../generated/catalog";
 import { CoverageReport } from "../components/CoverageReport";
 import { PropValue } from "../components/PropValue";
 import { effectiveDescription } from "../lib/annotate";
@@ -16,7 +16,7 @@ import { OBSERVED_TYPES, PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, typeGroup
 import { entityPath, searchPath } from "../lib/routes";
 import { recentIds } from "../lib/recent";
 import { wholeCatalog } from "../lib/stacks";
-import { governanceCounts } from "../lib/governance";
+import { isExposedToEveryone, isSensitiveStore } from "../lib/governance";
 import { markWelcomeSeen, welcomeSeen } from "./WelcomePage";
 
 const KIND_LABELS: Record<string, string> = {
@@ -82,13 +82,27 @@ export function Home() {
   const { catalog } = useCatalog();
   const { bundle } = catalog;
   const byType = useMemo(() => [...catalog.countBy("type").entries()].sort((a, b) => b[1] - a[1]), [catalog]);
-  const byProduct = useMemo(() => [...catalog.countBy("product").entries()], [catalog]);
   const report = bundle.ingestionReport ?? [];
   const changes = bundle.changes;
-  // One pass over the objects for every count here, once per catalog.
+  // One pass over the objects for every count here (products, stacks and the governance
+  // tile's too), once per catalog: each pass over half a million objects takes tens of ms.
   const counts = useMemo(() => {
-    const c = { configured: 0, observed: 0, described: 0, owned: 0, classified: 0, missingRequired: 0, broken: 0, unusedCustom: 0, noIndex: 0, critical: 0, unhealthy: 0 };
+    const c = { configured: 0, observed: 0, described: 0, owned: 0, classified: 0, missingRequired: 0, broken: 0, unusedCustom: 0, noIndex: 0, critical: 0, unhealthy: 0, sensitiveStores: 0, exposedToEveryone: 0 };
+    const products = new Map<Entity["product"], number>();
+    // Objects and findings per instance (stack), for the instance cards.
+    const perInstance = new Map<string, { objects: number; critical: number; warning: number }>();
     for (const e of bundle.entities) {
+      products.set(e.product, (products.get(e.product) ?? 0) + 1);
+      let inst = perInstance.get(e.instance);
+      if (!inst) perInstance.set(e.instance, (inst = { objects: 0, critical: 0, warning: 0 }));
+      inst.objects++;
+      if (e.health?.status === "critical") inst.critical++;
+      else if (e.health?.status === "warning") inst.warning++;
+      // Counted as the Governance page counts them, so the numbers match when you click through.
+      if (isSensitiveStore(e)) {
+        c.sensitiveStores++;
+        if (isExposedToEveryone(e)) c.exposedToEveryone++;
+      }
       // Hosts and sources seen in the data are counted apart, and not in the documentation shares.
       if (OBSERVED_TYPES.has(e.type)) c.observed++;
       else {
@@ -103,8 +117,9 @@ export function Home() {
       if (e.lineage?.implicitIndex) c.noIndex++;
       if (e.health) { c.unhealthy++; if (e.health.status === "critical") c.critical++; }
     }
-    return c;
+    return { ...c, byProduct: [...products.entries()], perInstance };
   }, [bundle]);
+  const { byProduct, perInstance } = counts;
   const { described, owned, classified, missingRequired, broken, unusedCustom, noIndex, critical } = counts;
   const total = counts.configured || 1;
   // Which detections can fire: worked out just after the page appears (tenths of a second on
@@ -122,9 +137,9 @@ export function Home() {
   const atRisk = risk?.size;
   // Whether health was measured (by any stack: one chosen may have no report of its own).
   const healthReport = wholeCatalog(bundle).ingestionReport?.find((r) => r.connector === "health");
-  // Counted as the Governance page counts them (not the build's report, which also counts fields),
-  // so the numbers match when you click through; with one stack chosen, that stack's.
-  const gov = useMemo(() => governanceCounts(bundle.entities), [bundle]);
+  // Counted as the Governance page counts them (not the build's report, which also counts
+  // fields); with one stack chosen, that stack's.
+  const gov = counts;
   const unhealthy = { length: counts.unhealthy };
   const coverage: [string, number, string][] = [
     ["have a description", described, searchPath({ documented: "no" })],
@@ -150,18 +165,6 @@ export function Home() {
     ...((bundle.domains?.length ?? 0) > 0 ? [{ num: `${bundle.domains!.length} / ${bundle.dataProducts?.length ?? 0}`, label: "domains / data products", to: "/domains" }] : []),
   ];
   const recent = recentIds().map((id) => catalog.byId.get(id)).filter((e): e is NonNullable<typeof e> => !!e).slice(0, 10);
-  // Objects and findings per instance (stack), for the instance cards.
-  const perInstance = useMemo(() => {
-    const m = new Map<string, { objects: number; critical: number; warning: number }>();
-    for (const e of bundle.entities) {
-      let c = m.get(e.instance);
-      if (!c) m.set(e.instance, (c = { objects: 0, critical: 0, warning: 0 }));
-      c.objects++;
-      if (e.health?.status === "critical") c.critical++;
-      else if (e.health?.status === "warning") c.warning++;
-    }
-    return m;
-  }, [bundle]);
   const typeGroups = (() => {
     const by = new Map<string, [string, number][]>();
     for (const [t, n] of byType) by.set(typeGroup(t), [...(by.get(typeGroup(t)) ?? []), [t, n]]);

@@ -4,7 +4,8 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { CommandPalette, Menu, SearchBox, useNarrow } from "./NavParts";
 import { ADMIN, ago, changesSeen, HELP_MENU, markChangesSeen, menuOf, MENUS, oldestMeasured, STALE_DAYS } from "../lib/nav";
 import { useCatalogState } from "../lib/CatalogContext";
-import { countFindings } from "../lib/findings";
+import { menuCountSteps } from "../lib/findings";
+import { useSliced } from "../lib/sliced";
 import { canBuild } from "../lib/splunkBuild";
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { bundleOverride } from "../lib/catalog";
@@ -37,11 +38,10 @@ export function Layout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const ready = state.status === "ready" ? state : null;
-  const findingCount = useMemo(() => (ready ? countFindings(ready.catalog.entities) : 0), [ready]);
-  const criticalCount = useMemo(
-    () => (ready ? ready.catalog.entities.filter((e) => e.health?.status === "critical").length : 0),
-    [ready],
-  );
+  // Counted a slice at a time on large catalogs (the menu shows them once known).
+  const menuCounts = useSliced(() => menuCountSteps(ready?.catalog.entities ?? []), [ready]);
+  const findingCount = menuCounts?.findings ?? 0;
+  const criticalCount = menuCounts?.critical ?? 0;
   const bundle = ready?.catalog.bundle;
   const changes = bundle?.changes;
   const changeCount = changes ? changes.added.length + changes.modified.length + changes.removed.length : 0;

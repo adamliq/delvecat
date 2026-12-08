@@ -786,12 +786,13 @@ function* findingsSteps(catalog: Catalog): Generator<void, Item[]> {
 /** Items of one section, one row per object, worst first, then by name. `sortedByName`: the
  * items are already in name order (from `byName`), so only critical objects move up. */
 export function objectRows(list: Item[], sortedByName = false): ObjectRow[] {
-  const by = new Map<string, ObjectRow>();
+  // By the object itself (one per id): no string hashing for 100,000 findings.
+  const by = new Map<Entity, ObjectRow>();
   for (const x of list) {
-    const row = by.get(x.entity.id) ?? { entity: x.entity, status: "warning" as Severity, items: [] };
+    let row = by.get(x.entity);
+    if (!row) by.set(x.entity, (row = { entity: x.entity, status: "warning", items: [] }));
     row.items.push(x);
     if (x.status === "critical") row.status = "critical";
-    by.set(x.entity.id, row);
   }
   const rows = [...by.values()];
   if (sortedByName) return [...rows.filter((r) => r.status === "critical"), ...rows.filter((r) => r.status !== "critical")];
