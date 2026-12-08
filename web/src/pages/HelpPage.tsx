@@ -6,6 +6,7 @@ import { scrollBehavior } from "../lib/motion";
 import collectionTopology from "../../../docs/collection-topology.svg";
 import onlineOfflineTopology from "../../../docs/online-offline-topology.svg";
 import componentsCollected from "../../../docs/components-collected.svg";
+import { BROWSER_USAGE_NOTE, BrowserUsagePanel } from "../components/BrowserUsagePanel";
 
 interface Section {
   id: string;
@@ -505,6 +506,7 @@ const SECTIONS: Section[] = [
         <ul>
           <li><strong>Why a million is the maximum</strong>: the browser tab holds the whole catalog, about 1 to 1.7 GB at a million objects, and browsers stop a tab at about 4 GB; building needs about 5 KB of memory per object (5.1 GB at a million). Larger catalogs are not supported: split them by stack, or leave out what you do not need (for example hosts, which are most of the objects in these tests).</li>
           <li><strong>Opening</strong>: the loading screen says what it is doing. The catalog is kept in your browser, so opening it again does not download it again until a new build is published (Splunk is still asked which build is current, and whether you may read it).</li>
+          <li><strong>This browser, now</strong> (also on Home): <BrowserUsagePanel /> {BROWSER_USAGE_NOTE} Browsers stop a tab at about 4 GB.</li>
           <li><strong>Browser</strong>: a desktop browser with 8 GB of memory is comfortable up to 300,000 objects; allow 16 GB for a million.</li>
           <li><strong>SQL console</strong>: tables load the first time a query uses them, and objects and relationships load (and are indexed for joins) in the background once the console is open. SQLite runs off the page, which keeps responding. The tables are kept in the browser (0.6 GB at 300,000 objects, 1.3 GB at 600,000, 2.1 GB at a million) and reused on later visits until a new catalog is published; in a private window, or when the browser&apos;s storage is full, they are kept for the visit only and filled again on the next.</li>
           <li><strong>Ad-hoc searches</strong>: a build reads the 5,000 most-run distinct ad-hoc and dashboard searches of the last 30 days from <code>_audit</code> and keeps the 1,000 most-run ad-hoc ones as objects; Home says when there were more. The same search with other values is another search, so busy stacks reach the cap. The text is taken from the audit event itself, so searches with quotes or longer than 10,240 characters are kept whole (up to 100,000). Searches older than <code>_audit</code>&apos;s retention, or run on another search head, are not seen. Outside Splunk, <code>--max-adhoc-searches</code>, <code>--adhoc-objects</code> and <code>--usage-window</code> change these.</li>

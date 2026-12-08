@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { deploymentNeighbours, tierLabel } from "../lib/tiers";
 import type { CatalogBundle, Entity, EntityType } from "../generated/catalog";
 import { CoverageReport } from "../components/CoverageReport";
+import { BROWSER_USAGE_NOTE, BrowserUsagePanel } from "../components/BrowserUsagePanel";
 import { PropValue } from "../components/PropValue";
 import { effectiveDescription } from "../lib/annotate";
 import { detectionStatus, isDetection } from "../lib/coverage";
@@ -226,6 +227,12 @@ export function Home() {
             <StatTile key={t.label} value={t.num} of={t.of} label={t.label} note={t.note} trend={t.trend} severity={t.tone} severityWord to={t.to} title={t.title} />
           ))}
         </StatTiles>
+      </section>
+
+      <section>
+        <h2>This browser</h2>
+        <BrowserUsagePanel />
+        <p className="muted small">{BROWSER_USAGE_NOTE} <Link to="/help#limits">Tested sizes and limits</Link></p>
       </section>
 
       {recent.length > 0 && (
