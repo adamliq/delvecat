@@ -112,7 +112,7 @@ const SECTIONS: Section[] = [
         <p>
           Each build checks data freshness and volume, ingestion delay, parsing, skipped and failed scheduled searches, objects whose owner no longer exists,
           noisy alerts, forwarders and deployment servers (including second-tier ones), DB Connect inputs and outputs, Stream groups, streams and sensors, HTTP Event Collector, retention by size, routing, acceleration, ES suppressions,
-          authentication tokens and, with the Splunkbase Version Catalog app installed, apps with a newer version on Splunkbase or archived there: the apps installed here, deployment apps whose version was read, and the apps of every stack imported here (compared with this stack's catalogue when they are imported or refreshed). Deployment clients running an older copy of an app than the deployment server has are findings too. The thresholds used are listed at the top of the <L to="/health">Health</L> page.
+          authentication tokens and, with the Splunkbase Version Catalog app installed, apps with a newer version on Splunkbase or archived there: the apps installed here, deployment apps whose version was read, and the apps of every stack imported here (matched by folder name or Splunkbase package id, else by their label against the Splunkbase title) (compared with this stack's catalogue when they are imported or refreshed). Deployment clients running an older copy of an app than the deployment server has are findings too. The thresholds used are listed at the top of the <L to="/health">Health</L> page.
         </p>
         <p>For scheduled searches, from the scheduler log and each search&apos;s own settings:</p>
         <ul>

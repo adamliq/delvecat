@@ -305,3 +305,66 @@ def test_deployment_apps_of_this_build_are_compared_too():
     by = {e["name"]: e for e in entities}
     assert by["Splunk_TA_aws"]["properties"]["splunkbase"]["latestVersion"] == "7.9.0"
     assert "splunkbase" not in by["Splunk_SA_CIM"]["properties"]  # apps: the part does them
+
+
+def test_an_app_no_app_id_fits_is_matched_by_its_label():
+    records = [
+        rec(5001, "Splunk_TA_nix", "10.1.0", title="Splunk Add-on for Unix and Linux"),
+        rec(5002, "a_one", "1.0", title="Same Title"),
+        rec(5003, "a_two", "1.0", title="Same Title"),  # two listings: not told apart
+    ]
+    cat = splunkbase.Catalogue(records)
+    # Its folder is renamed; its label is the Splunkbase title (exactly, then any case).
+    assert (
+        cat.facts("nix_renamed", "10.0.0", None, "Splunk Add-on for Unix and Linux")["appId"]
+        == "Splunk_TA_nix"
+    )
+    assert (
+        cat.facts("nix_renamed", "10.0.0", None, "splunk add-on for unix and linux")[
+            "updateAvailable"
+        ]
+        is True
+    )
+    assert cat.facts("other", "1.0", None, "Same Title") is None
+    assert cat.facts("other", "1.0", None, None) is None
+    assert cat.facts("other", "1.0", None, "  ") is None
+    # The app id still comes first.
+    assert cat.facts("a_one", "1.0", None, "Splunk Add-on for Unix and Linux")["appId"] == "a_one"
+
+    # An installed app: its label (apps/local), in a build and when compared again.
+    class Renamed(Mem):
+        def get(self, path, params=None):
+            if path == "/services/apps/local":
+                e = [
+                    {
+                        "name": "nix_renamed",
+                        "content": {
+                            "version": "10.0.0",
+                            "label": "Splunk Add-on for Unix and Linux",
+                        },
+                    }
+                ]
+                return {"entry": e, "paging": {"total": 1}}
+            return super().get(path, params)
+
+    apps, b = build(Renamed(records))
+    assert sb(apps, "nix_renamed")["appId"] == "Splunk_TA_nix"
+    for e in b["entities"]:
+        if e["type"] == "app":
+            e["properties"].pop("splunkbase", None)
+    counts = splunkbase.recheck_catalog(b, cat)
+    assert (
+        counts["apps"] >= 1
+        and sb({e["name"]: e for e in b["entities"] if e["type"] == "app"}, "nix_renamed")["appId"]
+        == "Splunk_TA_nix"
+    )
+
+    # A deployment app: properties.label when neither its package id nor its folder fits.
+    dep = {
+        "type": "deploymentApp",
+        "name": "acme_nix",
+        "properties": {"version": "10.1.0", "label": "Splunk Add-on for Unix and Linux"},
+    }
+    assert splunkbase.annotate_deployment_apps([dep], cat) == 1
+    assert dep["properties"]["splunkbase"]["appId"] == "Splunk_TA_nix"
+    assert dep["properties"]["splunkbase"]["updateAvailable"] is False

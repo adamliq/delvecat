@@ -9,7 +9,10 @@ record per Splunkbase app, keyed by its numeric id.
 This reads that collection (read-only, through the generic KV store REST API, with the
 builder's permissions) and matches it to the apps installed here the way that app does:
 an installed app's folder name is the Splunkbase app id (``appid``), compared exactly and
-then ignoring case. Apps that match nothing are left alone.
+then ignoring case. An app (or deployment app) that no app id fits is matched by its label
+(``properties.label``; an installed app's label is its display name) to the Splunkbase
+title, again exactly and then ignoring case, when only one title fits. Apps that match
+nothing are left alone.
 
 A matched app gains ``properties.splunkbase``: the release facts, whether Splunkbase has
 a newer version (compared number by number: 1.10 is newer than 1.9, 2.0 is 2.0.0) and
@@ -125,6 +128,14 @@ class Catalogue:
         self.by_lower: dict[str, list[str]] = {}
         for appid in self.by_id:
             self.by_lower.setdefault(appid.lower(), []).append(appid)
+        # Titles, for apps whose folder is not named by a Splunkbase app id.
+        self.by_title: dict[str, set[str]] = {}
+        self.by_title_lower: dict[str, set[str]] = {}
+        for r in records:
+            title = str(r.get("title") or "").strip()
+            if title and r.get("appid"):
+                self.by_title.setdefault(title, set()).add(str(r["appid"]))
+                self.by_title_lower.setdefault(title.lower(), set()).add(str(r["appid"]))
 
     def record(self, name: str) -> dict[str, Any] | None:
         appid = name if name in self.by_id else None
@@ -132,8 +143,26 @@ class Catalogue:
             appid = same[0]
         return _pick(self.by_id[appid]) if appid is not None else None
 
-    def facts(self, name: str, installed: Any, splunk: str | None) -> dict[str, Any] | None:
+    def record_by_label(self, label: Any) -> dict[str, Any] | None:
+        """The record whose Splunkbase title is ``label``: exactly, then ignoring case, and
+        only when one app fits (two listings with one title are not told apart)."""
+        text = str(label or "").strip()
+        if not text:
+            return None
+        ids = self.by_title.get(text)
+        if not ids or len(ids) != 1:
+            ids = self.by_title_lower.get(text.lower())
+        if not ids or len(ids) != 1:
+            return None
+        return _pick(self.by_id[next(iter(ids))])
+
+    def facts(
+        self, name: str, installed: Any, splunk: str | None, label: Any = None
+    ) -> dict[str, Any] | None:
+        """By app id (``name``), else by label (the Splunkbase title)."""
         rec = self.record(name)
+        if rec is None:
+            rec = self.record_by_label(label)
         return _facts(rec, installed, splunk) if rec is not None else None
 
 
@@ -153,13 +182,19 @@ def _instance_versions(entities: list[dict[str, Any]]) -> dict[Any, str]:
     return out
 
 
+def label_of(e: dict[str, Any]) -> Any:
+    """An app's label: ``properties.label`` (a deployment app's), else its display name
+    (an installed app's label)."""
+    return (e.get("properties") or {}).get("label") or e.get("displayName")
+
+
 def _deployed_facts(catalogue: Catalogue, e: dict[str, Any], splunk: str | None):
     """A deployment app matched by its Splunkbase package id (app.conf [package] id),
-    when its folder is named otherwise, else by its folder name."""
+    when its folder is named otherwise, else by its folder name, else by its label."""
     p = e.get("properties") or {}
     pid = p.get("packageId")
     found = catalogue.facts(str(pid), p.get("version"), splunk) if pid else None
-    return found or catalogue.facts(e["name"], p.get("version"), splunk)
+    return found or catalogue.facts(e["name"], p.get("version"), splunk, label_of(e))
 
 
 def annotate_deployment_apps(entities: list[dict[str, Any]], catalogue: Catalogue) -> int:
@@ -224,7 +259,7 @@ def recheck_catalog(bundle: dict[str, Any], catalogue: Catalogue) -> dict[str, i
         facts = (
             _deployed_facts(catalogue, e, None)
             if e["type"] == "deploymentApp"
-            else catalogue.facts(e["name"], p.get("version"), here)
+            else catalogue.facts(e["name"], p.get("version"), here, label_of(e))
         )
         if not facts:
             continue
@@ -260,7 +295,7 @@ def extract_versions(ctx: Ctx, out: ExtractResult) -> int:
         name = e["name"]
         if name == APP:
             catalog_app = c
-        facts = catalogue.facts(name, c.get("version"), splunk)
+        facts = catalogue.facts(name, c.get("version"), splunk, c.get("label"))
         if facts is None:
             continue
         add_global(
