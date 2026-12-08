@@ -691,6 +691,25 @@ Next phases:
 - **Phase 3, per-viewer filtering.** Show each viewer only what their roles can
   reach, instead of one role seeing everything.
 
+### Future features (planned, not started)
+
+- **Choosing 24 hours or 7 days for the build's search windows.** The searches a
+  build runs over Splunk's data each look back a fixed time. Some can be set
+  outside Splunk: usage (`--usage-window`, default 30 days: `_audit`, dashboard
+  views, licence), health (`health_window`, 7 days: scheduler, parsing warnings)
+  and inventory (`inventory_window`, 7 days). Others are fixed at 24 hours (index
+  and metric volumes). Plan:
+  - offer **24 hours** and **7 days** as choices, keeping the current defaults, on
+    the Splunk app's Build page and as `delvecat-ingest build` options for each window;
+  - show the window used on every page that reports from it (as "usage window"
+    does today), and keep it in the catalog so two builds with different windows
+    are not compared as if they were alike (Changes, health over time);
+  - a shorter window gives a faster, lighter build on busy stacks but finds fewer
+    unused objects: say so next to the choice.
+
+  This changes only how far back the build's own searches look. It never changes
+  Splunk's inputs or any other Splunk setting (the app stays read-only).
+
 ## 8. Repository layout
 
 ```
