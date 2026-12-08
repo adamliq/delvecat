@@ -337,6 +337,35 @@ function tally(c: Map<string, number>, vs: string[]) {
   if (vs.length === 1) c.set(vs[0], (c.get(vs[0]) ?? 0) + 1);
   else if (vs.length > 1) for (const v of new Set(vs)) c.set(v, (c.get(v) ?? 0) + 1);
 }
+/** A stable merge sort that yields every few thousand items, so a caller can sort a very long
+ * list a slice at a time: runs of SORT_RUN sorted at once, then merged pairwise. */
+export function* sortSteps<T>(list: T[], cmp: (a: T, b: T) => number): Generator<void, T[]> {
+  let runs: T[][] = [];
+  for (let i = 0; i < list.length; i += SORT_RUN) {
+    runs.push(list.slice(i, i + SORT_RUN).sort(cmp));
+    yield;
+  }
+  while (runs.length > 1) {
+    const next: T[][] = [];
+    for (let r = 0; r < runs.length; r += 2) {
+      if (r + 1 === runs.length) { next.push(runs[r]); continue; }
+      const a = runs[r], b = runs[r + 1];
+      const out: T[] = new Array(a.length + b.length);
+      let i = 0, j = 0, k = 0;
+      while (i < a.length && j < b.length) {
+        out[k++] = cmp(b[j], a[i]) < 0 ? b[j++] : a[i++]; // ties: the earlier run first
+        if ((k & (SORT_RUN - 1)) === 0) yield;
+      }
+      while (i < a.length) out[k++] = a[i++];
+      while (j < b.length) out[k++] = b[j++];
+      next.push(out);
+    }
+    runs = next;
+  }
+  return runs[0] ?? [];
+}
+const SORT_RUN = 4096;
+
 /** Results in another order than by name or relevance (already in that order). */
 function sortResults(results: Entity[], sort: Sort) {
   if (sort === "type") results.sort((a, b) => compare(a.type, b.type) || compare(a.name, b.name));
@@ -452,6 +481,16 @@ export class EntitySearch {
     }));
   }
 
+  private planned = false;
+
+  /** The word index will be built in the background (after other work done on loading):
+   * until it is, text searches match names, apps and descriptions rather than building it
+   * all at once, and one starts it. */
+  planIndex(): void {
+    if (this.within) this.within.parent.planIndex();
+    else this.planned = true;
+  }
+
   /** Resolves when the word index is complete. */
   whenReady(): Promise<void> {
     return this.ready ? Promise.resolve() : this.indexInBackground();
@@ -500,7 +539,10 @@ export class EntitySearch {
     const q = query.trim();
     const matches = new Map<string, Match>();
     if (!q) return { list: this.entities, matches };
-    if (!this.ready && this.background) return { ...this.quickMatch(q), partial: true };
+    if (!this.ready && (this.background || this.planned)) {
+      void this.indexInBackground(); // asked for now: start it if it was waiting its turn
+      return { ...this.quickMatch(q), partial: true };
+    }
     if (!this.ready) this.indexTo(this.entities.length);
     // A query that is exactly a value an object holds (an IP, a tenant id, a bucket) ranks
     // those objects first: word search splits such values into pieces.
@@ -552,6 +594,7 @@ export class EntitySearch {
     const results: Entity[] = [];
     const hiddenList: Entity[] = [];
     let i = 0;
+    let sorting: Generator<void, { e: Entity }[]> | undefined;
     const idle = (globalThis as { requestIdleCallback?: (cb: (d: { timeRemaining(): number }) => void, o?: { timeout: number }) => number }).requestIdleCallback;
     running = new Promise<void>((resolve) => {
       const step = (deadline?: { timeRemaining(): number }) => {
@@ -573,7 +616,19 @@ export class EntitySearch {
           if (hurry || !idle) setTimeout(step, hurry ? 0 : 10); else idle(step, { timeout: 2000 });
           return;
         }
-        sortByDisplayName(results);
+        // Then in name order, also a slice at a time (one sort of 266,000 names took 190 ms).
+        sorting ??= sortSteps(results.map((e) => ({ e, int: internal(e), name: e.displayName ?? e.name })), (a, b) => a.int - b.int || compare(a.name, b.name));
+        let sorted: { e: Entity }[] | undefined;
+        for (;;) {
+          const r = sorting.next();
+          if (r.done) { sorted = r.value; break; }
+          if (hurry ? performance.now() >= until : !deadline || deadline.timeRemaining() <= 8) break;
+        }
+        if (!sorted) {
+          if (hurry || !idle) setTimeout(step, hurry ? 0 : 10); else idle(step, { timeout: 2000 });
+          return;
+        }
+        for (let k = 0; k < sorted.length; k++) results[k] = sorted[k].e;
         this.browse.set(hide, { results, facets: this.merged([...byType.values()]), hidden: hiddenList.length, hiddenList, byType });
         this.hurried.delete(hide);
         resolve();

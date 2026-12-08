@@ -9,7 +9,7 @@ import type { Catalog } from "./catalog";
 import { checkTitle } from "./findings";
 import type { DailySeries } from "./health";
 import { stackOf, wholeCatalog } from "./stacks";
-import { inOrder } from "./order";
+import { inOrder, sortedBy } from "./order";
 
 export type Severity = "warning" | "critical";
 
@@ -749,7 +749,7 @@ export interface ObjectRow {
 const nameOf = (e: Entity) => e.displayName ?? e.name;
 
 /** Findings in the order `objectRows` lists their objects, worst aside. */
-export const byName = (list: Item[]): Item[] => [...list].sort((a, b) => inOrder(nameOf(a.entity), nameOf(b.entity)));
+export const byName = (list: Item[]): Item[] => sortedBy(list, (x) => nameOf(x.entity));
 
 const named = new WeakMap<Catalog, Item[]>();
 
@@ -760,6 +760,17 @@ export function findingsByName(catalog: Catalog): Item[] {
   let list = named.get(catalog);
   if (!list) named.set(catalog, (list = byName(items(catalog.entities, catalog.bundle, new Map()))));
   return list;
+}
+
+/** findingsByName worked out while the browser is idle after loading, so the first visit to
+ * Findings or Health does not wait for it. */
+export function findingsLater(catalog: Catalog): Promise<void> {
+  if (named.has(catalog)) return Promise.resolve();
+  const idle = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+  return new Promise((resolve) => {
+    const run = () => { findingsByName(catalog); resolve(); };
+    if (idle) idle(run, { timeout: 3000 }); else setTimeout(run, 50);
+  });
 }
 
 /** Items of one section, one row per object, worst first, then by name. `sortedByName`: the

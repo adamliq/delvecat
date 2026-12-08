@@ -6,6 +6,7 @@ import { termsOfField } from "../lib/glossaryFields";
 import { entityPath, glossaryPath } from "../lib/routes";
 import { compareSchemas, dataModelFields, fieldType, nullRate, schemaObjects, type CompareStatus } from "../lib/schema";
 import { CompareMany, MAX_SCHEMAS } from "../components/CompareMany";
+import { ManyPicker, SELECT_MAX } from "../components/ManyPicker";
 import { typeLabel } from "../lib/labels";
 import { useHistoryParams } from "../lib/urlState";
 import { StatTile, StatTiles } from "../components/StatTile";
@@ -29,6 +30,9 @@ export function ComparePage() {
   const models = useMemo(() => catalog.entities.filter((e) => e.type === "dataModel" && dataModelFields(e).names.size > 0), [catalog]);
   const optionLabel = (o: Entity) =>
     `${o.displayName ?? o.name}${o.type !== "sourcetype" ? ` (${typeLabel(o.type).toLowerCase()})` : ""}${catalog.bundle.instances.length > 1 ? ` (${o.instance})` : ""}`;
+  // Thousands of schemas: a box that finds one rather than a select of every one.
+  const bigList = options.length > SELECT_MAX;
+  const pairs = useMemo(() => (bigList ? options.map((o): [string, string] => [o.id, optionLabel(o)]) : []), [options, bigList]); // eslint-disable-line react-hooks/exhaustive-deps
   const optionGroups = (list: Entity[]) =>
     ([["Sourcetypes", list.filter((o) => o.type === "sourcetype")], ["Lookups and KV Store collections", list.filter((o) => o.type !== "sourcetype")]] as [string, Entity[]][])
       .filter(([, xs]) => xs.length > 0)
@@ -85,6 +89,14 @@ export function ComparePage() {
           <p className="lede">Up to {MAX_SCHEMAS} sourcetypes, lookups and data models side by side: the fields each has, the ones they all share, and the data model fields a sourcetype lacks.</p>
         </div>
         {modeSwitch}
+        {bigList ? (
+          <label className="sort">Add
+            {/* Keyed on the list: once one is added, the box is empty again. */}
+            <ManyPicker key={ids.join()} value="" ariaLabel="Add a sourcetype, lookup or data model"
+              options={[...pairs, ...models.map((m): [string, string] => [m.id, `${m.displayName ?? m.name} (data model)`])].filter(([id]) => !ids.includes(id))}
+              onChange={(v) => v && ids.length < MAX_SCHEMAS && setMany([...ids.filter((x) => x !== v), v])} />
+          </label>
+        ) : (
         <label className="sort">Add
           <select value="" onChange={(e) => e.target.value && setMany([...ids.filter((x) => x !== e.target.value), e.target.value])} disabled={ids.length >= MAX_SCHEMAS}>
             <option value="">a sourcetype, lookup or data model…</option>
@@ -96,16 +108,19 @@ export function ComparePage() {
             )}
           </select>
         </label>
+        )}
         <CompareMany catalog={catalog} ids={ids} onRemove={(id) => setMany(ids.filter((x) => x !== id))} />
       </div>
     );
   }
   const sharedPct = rows.length ? Math.round((100 * (counts.same + counts.differs)) / rows.length) : 0;
-  const select = (k: "a" | "b", value: Entity) => (
+  const select = (k: "a" | "b", value: Entity) => (bigList ? (
+    <ManyPicker value={value.id} options={pairs} onChange={(v) => set(k, v)} ariaLabel={k === "a" ? "Schema A" : "Schema B"} allLabel={undefined} />
+  ) : (
     <select value={value.id} onChange={(e) => set(k, e.target.value)} aria-label={k === "a" ? "Schema A" : "Schema B"}>
       {optionGroups(options)}
     </select>
-  );
+  ));
 
   return (
     <div className="stack">

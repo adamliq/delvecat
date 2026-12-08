@@ -1,4 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ManyPicker, SELECT_MAX } from "./ManyPicker";
+
+export { SELECT_MAX };
 
 /**
  * One filter bar for every list (R-43): each control has a visible label (so its meaning
@@ -62,7 +65,7 @@ export function FilterBar({ fields, chips: more = [], count, onClearAll, extra, 
           <label key={f.key} className={`fb-field${f.kind === "search" ? " fb-search" : ""}${(f.kind !== "custom" && f.value) || (f.kind === "custom" && f.chip) ? " on" : ""}`}>
             <span className="fb-label">{f.label}</span>
             {f.kind === "select" && f.options.length > SELECT_MAX ? (
-              <ManyPicker field={f} />
+              <ManyPicker value={f.value} options={f.options} allLabel={f.allLabel} onChange={f.onChange} />
             ) : f.kind === "select" ? (
               <select value={f.value} onChange={(e) => f.onChange(e.target.value)}>
                 <option value="">{f.allLabel ?? "All"}</option>
@@ -87,55 +90,6 @@ export function FilterBar({ fields, chips: more = [], count, onClearAll, extra, 
         {chips.length > 1 && onClearAll && <button type="button" className="link-btn fb-clear" onClick={onClearAll}>Clear all</button>}
       </div>
     </div>
-  );
-}
-
-/** Past this many choices, a select would be thousands of elements (25,000 owners): a box
- * that finds one, suggesting the first matches, instead. */
-export const SELECT_MAX = 300;
-const SUGGEST = 50;
-
-/** A choice among very many: type part of it; the first matches are suggested. A choice is
- * made when the text is one of them (picked, or typed in full and Enter or leaving the box);
- * emptying the box clears it. */
-function ManyPicker({ field }: { field: Extract<FilterField, { kind: "select" }> }) {
-  const id = useId();
-  const labelOf = (v: string) => (v ? field.options.find(([x]) => x === v)?.[1] ?? v : "");
-  const [text, setText] = useState(() => labelOf(field.value));
-  useEffect(() => setText(labelOf(field.value)), [field.value]); // eslint-disable-line react-hooks/exhaustive-deps
-  const needle = text.trim().toLowerCase();
-  const matches = useMemo(() => {
-    const out: [string, string][] = [];
-    for (const o of field.options) {
-      if (o[1].toLowerCase().includes(needle)) out.push(o);
-      if (out.length >= SUGGEST) break;
-    }
-    return out;
-  }, [field.options, needle]);
-  const exact = (t: string) => {
-    const want = t.trim().toLowerCase();
-    return field.options.find(([, l]) => l.toLowerCase() === want);
-  };
-  const commit = (t: string) => {
-    if (!t.trim()) { if (field.value) field.onChange(""); return; }
-    const hit = exact(t);
-    if (hit) { if (hit[0] !== field.value) field.onChange(hit[0]); setText(hit[1]); } else setText(labelOf(field.value));
-  };
-  return (
-    <>
-      <input type="search" list={id} value={text} placeholder={`${field.allLabel ?? "All"} (${field.options.length.toLocaleString()}): type to find`}
-        onChange={(e) => {
-          const v = e.target.value;
-          setText(v);
-          // Picked from the suggestions (the whole text is one of them), or emptied.
-          const hit = field.options.find(([, l]) => l === v);
-          if (hit) field.onChange(hit[0]);
-          else if (!v) field.onChange("");
-        }}
-        onKeyDown={(e) => { if (e.key === "Enter") commit(text); }}
-        onBlur={() => commit(text)} />
-      <datalist id={id}>{matches.map(([v, l]) => <option key={v} value={l} />)}</datalist>
-    </>
   );
 }
 

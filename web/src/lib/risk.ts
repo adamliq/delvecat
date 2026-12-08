@@ -254,13 +254,28 @@ function* computeRiskSteps(catalog: Catalog): Generator<void, Map<string, Risk>>
   return out;
 }
 
+const rootIndex = new WeakMap<Map<string, Risk>, Map<string, { entity: Entity; cause: RiskCause }[]>>();
+
 /** Objects put at risk by one object's problems (its "blast radius"). */
 export function atRiskFrom(catalog: Catalog, rootId: string, map = riskMap(catalog)): { entity: Entity; cause: RiskCause }[] {
-  const out: { entity: Entity; cause: RiskCause }[] = [];
-  for (const [id, r] of map) {
-    const cause = r.causes.find((c) => c.root.id === rootId);
-    const entity = catalog.byId.get(id);
-    if (cause && entity) out.push({ entity, cause });
+  // Indexed by cause once per risk map: each object page asks, and a scan of every at-risk
+  // object took tens of ms on large catalogs.
+  let byRoot = rootIndex.get(map);
+  if (!byRoot) {
+    byRoot = new Map();
+    for (const [id, r] of map) {
+      const entity = catalog.byId.get(id);
+      if (!entity) continue;
+      const firsts = new Set<string>();
+      for (const cause of r.causes) {
+        if (firsts.has(cause.root.id)) continue; // the first cause from a root, as find() gave
+        firsts.add(cause.root.id);
+        const list = byRoot.get(cause.root.id);
+        if (list) list.push({ entity, cause }); else byRoot.set(cause.root.id, [{ entity, cause }]);
+      }
+    }
+    rootIndex.set(map, byRoot);
   }
+  const out = [...(byRoot.get(rootId) ?? [])];
   return out.sort((a, b) => a.cause.depth - b.cause.depth || inOrder(a.entity.name, b.entity.name));
 }

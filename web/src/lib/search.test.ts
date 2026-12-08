@@ -102,6 +102,16 @@ describe("searching while the word index is still being built", () => {
     expect(full.partial).toBeUndefined();
     expect(full.results.length).toBeGreaterThan(0);
   });
+  it("when the index is planned but not started, a text search answers at once and starts it", async () => {
+    const many = Array.from({ length: 9000 }, (_, i) => ent("savedSearch", `search_${i}`, { search: `index=web_${i % 7}` }));
+    const s = new EntitySearch(many);
+    s.planIndex();
+    const quick = s.query("search_8999");
+    expect(quick.partial).toBe(true);
+    expect(s.ready).toBe(false);
+    await s.whenReady();
+    expect(s.query("web_3").results.length).toBeGreaterThan(0);
+  });
 });
 
 describe("facet counts", () => {
@@ -304,5 +314,19 @@ describe("Azure subscriptions of Microsoft inputs", () => {
     expect(FACETS.azureSubscription(other)).toEqual([]);
     expect(s.query("", { azureSubscription: [B] }).results.map((e) => e.name).sort()).toEqual([B, "mscs_azure_resource://rg"]);
     expect(s.search(A).map((e) => e.name).sort()).toEqual(["mscs_azure_audit://prod", "mscs_azure_resource://rg"]);
+  });
+});
+
+describe("sortSteps", () => {
+  it("sorts as a stable sort does, a slice at a time", async () => {
+    const { sortSteps } = await import("./search");
+    const list = Array.from({ length: 20000 }, (_, i) => ({ k: (i * 7919) % 1000, i }));
+    const run = sortSteps(list, (a, b) => a.k - b.k);
+    let pauses = 0;
+    let r = run.next();
+    while (!r.done) { pauses++; r = run.next(); }
+    expect(pauses).toBeGreaterThan(5);
+    expect(r.value.map((x) => x.i)).toEqual([...list].sort((a, b) => a.k - b.k).map((x) => x.i));
+    expect(sortSteps([], (a: number, b: number) => a - b).next().value).toEqual([]);
   });
 });

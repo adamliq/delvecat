@@ -101,32 +101,49 @@ export interface Coverage {
 
 export type GroupBy = "app" | "domain" | "type" | "instance";
 
+/** Each documented object with which metrics apply to it and which it meets (bits in METRICS
+ * order: applies << 4 | meets), worked out once per catalog: changing the grouping only
+ * regroups them. */
+const marked = new WeakMap<Catalog, Map<boolean, { e: Entity; bits: number }[]>>();
+function marksOf(catalog: Catalog, includeVendor: boolean): { e: Entity; bits: number }[] {
+  let byVendor = marked.get(catalog);
+  if (!byVendor) marked.set(catalog, (byVendor = new Map()));
+  let list = byVendor.get(includeVendor);
+  if (list) return list;
+  const required = propertyDefs(catalog.bundle).filter((d) => d.required);
+  list = [];
+  for (const e of catalog.entities) {
+    if (!isDocumented(catalog, e, includeVendor)) continue;
+    const needsProps = required.some((d) => applies(d, e));
+    const meets = [Boolean(effectiveDescription(e)), owners(e).length > 0, Boolean(e.annotations?.domain), !(e.annotations?.missingProperties?.length)];
+    let bits = (needsProps ? 0b1000 : 0) | 0b0111;
+    bits <<= 4;
+    meets.forEach((ok, i) => { if (ok) bits |= 1 << i; });
+    list.push({ e, bits });
+  }
+  byVendor.set(includeVendor, list);
+  return list;
+}
+
 /** Documentation, ownership, domain and required-property coverage per group. */
 export function coverageBy(catalog: Catalog, by: GroupBy, includeVendor: boolean): { overall: Coverage; groups: Coverage[] } {
-  const required = propertyDefs(catalog.bundle).filter((d) => d.required);
-  const objects = catalog.entities.filter((e) => isDocumented(catalog, e, includeVendor));
   const empty = (group: string): Coverage => ({
     group, total: 0, counts: { described: [0, 0], owned: [0, 0], inDomain: [0, 0], complete: [0, 0] },
   });
   const groups = new Map<string, Coverage>();
   const overall = empty("All");
-  for (const e of objects) {
+  const metrics = METRICS.map((m) => m.key);
+  for (const { e, bits } of marksOf(catalog, includeVendor)) {
     const key = by === "app" ? (e.app ?? "(no app)") : by === "domain" ? (e.annotations?.domain ?? "(no domain)") : by === "instance" ? e.instance : e.type;
-    const g = groups.get(key) ?? empty(key);
-    groups.set(key, g);
-    const needsProps = required.some((d) => applies(d, e));
-    const marks: [Metric, boolean, boolean][] = [
-      ["described", true, Boolean(effectiveDescription(e))],
-      ["owned", true, owners(e).length > 0],
-      ["inDomain", true, Boolean(e.annotations?.domain)],
-      ["complete", needsProps, !(e.annotations?.missingProperties?.length)],
-    ];
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = empty(key)));
     for (const c of [g, overall]) {
       c.total++;
-      for (const [m, applicable, ok] of marks) {
-        if (!applicable) continue;
-        c.counts[m][1]++;
-        if (ok) c.counts[m][0]++;
+      for (let i = 0; i < metrics.length; i++) {
+        if (!(bits & (1 << (i + 4)))) continue;
+        const count = c.counts[metrics[i]];
+        count[1]++;
+        if (bits & (1 << i)) count[0]++;
       }
     }
   }
