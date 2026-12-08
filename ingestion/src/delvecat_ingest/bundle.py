@@ -6,6 +6,8 @@ import hashlib
 import json
 import os
 from datetime import datetime
+from itertools import chain
+from operator import itemgetter
 from pathlib import Path
 from typing import Any
 
@@ -349,6 +351,15 @@ def relationship_changes(
 # --- assembly -------------------------------------------------------------------------
 
 
+def _sort_edges(edges: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Edges in (from, type, to) order, in place: three stable sorts on one string each give
+    the same order as one on the tuple, without a key tuple per edge (half a GB at a
+    million objects)."""
+    for k in ("to", "type", "from"):
+        edges.sort(key=itemgetter(k))
+    return edges
+
+
 @bulk
 def assemble(
     instances: list[dict[str, Any]],
@@ -387,17 +398,23 @@ def assemble(
     broken = record_unresolved({e["id"]: e for e in entities}, unresolved)
     open_refs = cross_instance_refs(all_refs, unresolved)
 
-    # Drop dangling edges (e.g. to an app that was not extracted) and duplicates.
-    ids = {e["id"] for e in entities}
+    # Drop dangling edges (e.g. to an app that was not extracted) and duplicates. Each kept
+    # edge's ends become its objects' own id strings: connectors make a new string per edge
+    # (a million objects have 7 million edges), and one copy each holds hundreds of MB less.
+    canon = {e["id"]: e["id"] for e in entities}
     seen: set[tuple[str, str, str]] = set()
     edges, dangling = [], 0
-    for edge in [*result.edges, *resolved]:
-        key = (edge["from"], edge["to"], edge["type"])
-        if edge["from"] not in ids or edge["to"] not in ids:
+    for edge in chain(result.edges, resolved):
+        start, end = canon.get(edge["from"]), canon.get(edge["to"])
+        if start is None or end is None:
             dangling += 1
-        elif key not in seen:
+            continue
+        edge["from"], edge["to"] = start, end
+        key = (start, end, edge["type"])
+        if key not in seen:
             seen.add(key)
             edges.append(edge)
+    del canon, resolved
     for edge in tenant_via_account(entities, edges):
         key = (edge["from"], edge["to"], edge["type"])
         if key not in seen:
@@ -415,6 +432,7 @@ def assemble(
             seen.add(key)
             edges.append(edge)
             field_edges += 1
+    del seen  # 7 million keys at a million objects: not kept through the rest of the build
 
     reports = list(result.reports)
     if spl_refs:
@@ -498,7 +516,7 @@ def assemble(
         "generator": {"name": "delvecat-ingest", "version": __version__},
         "instances": instances,
         "entities": entities,
-        "edges": sorted(edges, key=lambda e: (e["from"], e["type"], e["to"])),
+        "edges": _sort_edges(edges),
         "ingestionReport": reports,
         **({"references": open_refs} if open_refs else {}),
     }

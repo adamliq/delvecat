@@ -218,12 +218,12 @@ def link_fields(
     ids = {e["id"] for e in entities}
     feeds: dict[str, set[str]] = defaultdict(set)  # index -> sourcetypes
     reads: dict[str, set[str]] = defaultdict(set)  # entity -> indexes / sourcetypes read
-    for x in edges:
-        to_type = x["to"].split(":", 2)[1]
-        from_type = x["from"].split(":", 2)[1]
-        if x["type"] == "feeds" and from_type == "sourcetype" and to_type == "index":
-            feeds[x["to"]].add(x["from"])
-        elif x["type"] == "reads" and to_type in ("index", "sourcetype"):
+    for x in edges:  # the type first: most edges are neither (ids are split only for these)
+        kind = x["type"]
+        if kind == "feeds":
+            if x["from"].split(":", 2)[1] == "sourcetype" and x["to"].split(":", 2)[1] == "index":
+                feeds[x["to"]].add(x["from"])
+        elif kind == "reads" and x["to"].split(":", 2)[1] in ("index", "sourcetype"):
             reads[x["from"]].add(x["to"])
     out: list[dict[str, Any]] = []
     for e in entities:
