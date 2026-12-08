@@ -326,9 +326,15 @@ def rebuild(
     return _merge([("this stack", bundle), ("imported stacks", kept)], now, previous), reports
 
 
-def _read_here(local: Any, app: str, collection: str, what: str) -> dict[str, Any] | None:
+def _read_here(
+    local: Any,
+    app: str,
+    collection: str,
+    what: str,
+    progress: Callable[[int, int], None] | None = None,
+) -> dict[str, Any] | None:
     try:
-        return read_published(local, app, collection, strict=True)
+        return read_published(local, app, collection, strict=True, progress=progress)
     except Unreadable as exc:
         raise TransferError(
             f"The catalog published here cannot be read whole ({exc.reason}): it may be "
@@ -356,20 +362,36 @@ def import_catalog(
     imported = mark_imported(imported, source, user, marker)
     step = f"importing a catalog ({source[:200]})"
     with Claim(local, user, step, app=app, collection=collection) as held:
+        # How far it is, for the Build page: reading this stack's catalog (to 30%),
+        # comparing and combining (to 45%), writing the result (to 100%).
+        held.progress(1, "reading this stack's catalog", now=True)
+        held.span(1, 30)
+
+        def reading(done: int, of: int) -> None:
+            held.advance(done, of, f"reading this stack's catalog (part {done} of {of})")
+
         if mode == "replace":
             # Replaced whatever it holds: no need to read it whole.
             try:
-                current = read_published(local, app, collection)
+                current = read_published(local, app, collection, progress=reading)
             except PublishError as exc:
                 raise TransferError(str(exc)) from None
         else:
             # Not readable is not "nothing published": combining with nothing would
             # publish the imported stack alone.
             current = _read_here(
-                local, app, collection, "Or choose Replace to publish the imported catalog alone."
+                local,
+                app,
+                collection,
+                "Or choose Replace to publish the imported catalog alone.",
+                reading,
             )
+        held.progress(30, "comparing app versions with Splunkbase", now=True)
         checked = check_versions(local, imported)  # with this stack's Splunkbase catalogue
+        held.progress(35, "combining the catalogs", now=True)
         result, summary = combine(current, imported, mode)
+        held.progress(45, "writing the catalog", now=True)
+        held.span(45, 99)
         if checked is not None:
             summary["splunkbase"] = checked
         pointer = publish_bundle(

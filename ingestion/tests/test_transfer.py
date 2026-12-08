@@ -560,3 +560,38 @@ def test_an_import_refuses_a_catalog_here_it_cannot_read(adhoc, es):
         remove_instance(transport(kv), "es", "bob")
     import_catalog(transport(kv), es, "replace", "alice", "file es.json.gz")
     assert [i["id"] for i in read_back(kv)["instances"]] == ["es"]
+
+
+def test_an_import_says_how_far_it_is_in_the_status_document(adhoc, es, monkeypatch):
+    import httpx
+
+    from delvecat_ingest.publish import Claim
+    from delvecat_ingest.transport import HttpTransport, publish_allowlist
+
+    monkeypatch.setattr(Claim, "PROGRESS_EVERY", 0.0)  # every step saved, to see them all
+    kv = FakeKV()
+    publish_bundle(adhoc, transport(kv), log=lambda _m: None, part_chars=50_000)
+    seen: list[tuple[int, str]] = []
+
+    def watched(req: httpx.Request) -> httpx.Response:
+        if req.method == "POST" and req.url.path.endswith("/batch_save"):
+            for d in json.loads(req.content):
+                if d.get("_key") == "build" and d.get("progress"):
+                    seen.append((d["progress"]["percent"], d["progress"]["stage"]))
+        return kv(req)
+
+    t = HttpTransport(
+        "https://sh:8089",
+        "tok",
+        backoff=0,
+        http_transport=httpx.MockTransport(watched),
+        allowed_writes=publish_allowlist("delvecat", "delvecat_catalog"),
+    )
+    import_catalog(t, es, "combine", "alice", "stack es:8089")
+    percents = [p for p, _ in seen]
+    assert percents == sorted(percents) and percents[0] <= 2 and percents[-1] >= 95
+    stages = " | ".join(s for _, s in seen)
+    for step in ("reading this stack's catalog (part 1 of", "combining", "writing the catalog"):
+        assert step in stages
+    # Once done, the status is the last build's again: no progress left behind.
+    assert "progress" not in (kv.docs.get("build") or {})

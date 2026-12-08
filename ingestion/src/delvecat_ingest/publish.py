@@ -105,9 +105,13 @@ def _current(transport: Any, data: str, app: str, collection: str) -> dict[str, 
 
 
 def _read_generation(
-    transport: Any, data: str, pointer: dict[str, Any]
+    transport: Any,
+    data: str,
+    pointer: dict[str, Any],
+    progress: Callable[[int, int], None] | None = None,
 ) -> tuple[dict[str, Any] | None, str]:
-    """The catalog a pointer names, or None and why it cannot be read."""
+    """The catalog a pointer names, or None and why it cannot be read. ``progress`` is told
+    each part read (parts read, of how many)."""
     if pointer.get("encoding") != ENCODING:
         return None, f"it is stored as {pointer.get('encoding')!r}, which this version cannot read"
     try:
@@ -118,6 +122,8 @@ def _read_generation(
     for n in range(count):
         try:
             pieces.append(str(transport.get(f"{data}/{generation}-{n}")["data"]))
+            if progress is not None:
+                progress(n + 1, count)
         except EndpointNotFound:
             return None, f"part {n + 1} of {count} of {generation} is missing"
         except (KeyError, TypeError):
@@ -143,6 +149,7 @@ def read_published(
     collection: str = "delvecat_catalog",
     *,
     strict: bool = False,
+    progress: Callable[[int, int], None] | None = None,
 ) -> dict[str, Any] | None:
     """The catalog currently published to the app, or None when there is none (e.g. to use
     as --previous). A catalog replaced while it is read is read again (the new one); one
@@ -154,7 +161,7 @@ def read_published(
     for _ in range(READ_ATTEMPTS):
         if not pointer:
             return None
-        bundle, why = _read_generation(transport, data, pointer)
+        bundle, why = _read_generation(transport, data, pointer, progress)
         if bundle is not None:
             return bundle
         again = _current(transport, data, app, collection)
@@ -259,6 +266,7 @@ class Claim:
     manager, it is taken on entering and released on leaving."""
 
     KEEP_ALIVE = 60  # seconds between updates while it writes
+    PROGRESS_EVERY = 1.0  # seconds between progress updates, at most
 
     def __init__(
         self,
@@ -279,6 +287,8 @@ class Claim:
         }
         self.held = False
         self._saved = 0.0
+        # The share of the work (0-100) a step of advance() spans, set by the caller.
+        self._span = (0.0, 100.0)
 
     def take(self) -> None:
         """Hold it (once): refused while a build or another import or publish does."""
@@ -316,6 +326,26 @@ class Claim:
             )
         if time.monotonic() - self._saved >= self.KEEP_ALIVE:
             self._save()
+
+    def progress(self, percent: float, stage: str, *, now: bool = False) -> None:
+        """Say how far it is (``percent`` of the whole, and the step it is on) in the status
+        document, for the page that waits on it: saved at most once a second (``now``: at
+        once). Only while it holds the document."""
+        if not self.held:
+            return
+        self.doc["progress"] = {"percent": max(0, min(100, int(percent))), "stage": stage}
+        if now or time.monotonic() - self._saved >= self.PROGRESS_EVERY:
+            self._save()
+
+    def span(self, start: float, end: float) -> None:
+        """The share of the whole the next advance() calls go through (from ``start`` to
+        ``end`` percent)."""
+        self._span = (start, end)
+
+    def advance(self, done: int, of: int, stage: str) -> None:
+        """``done`` of ``of`` of the current step (span()), as progress."""
+        start, end = self._span
+        self.progress(start + (end - start) * done / max(1, of), stage)
 
     def keep_alive(self) -> None:
         """Say it is alive now and then while writing (at most once a minute)."""
@@ -433,6 +463,9 @@ def publish_bundle(
         _post(transport, f"{data}/batch_save", [doc], f"part {n + 1} of {len(parts)}")
         if hold is not None:
             hold.keep_alive()
+            # An import's claim says how far it is (a build's hold has its own status).
+            if advance := getattr(hold, "advance", None):
+                advance(n + 1, len(parts), f"writing the catalog (part {n + 1} of {len(parts)})")
     if hold is not None:
         hold.confirm()
     # The switch: one write, after every part is stored.

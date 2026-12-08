@@ -144,8 +144,34 @@ export async function importCatalog(
     | { source: "stack"; url: string; token: string; verify: boolean; mode: ImportMode }
     | { source: "index"; index: string; generation: string; host: string; mode: ImportMode },
   fetchFn: Fetch = (u, i) => fetch(u, i),
+  onUpload?: (sent: number, total: number) => void,
 ): Promise<ImportSummary> {
+  // The browser reports how much of a request it has sent only through XMLHttpRequest.
+  if (onUpload && typeof XMLHttpRequest !== "undefined") return postWatched(body, onUpload) as Promise<ImportSummary>;
   return post(body, fetchFn) as Promise<ImportSummary>;
+}
+
+/** As post(), telling ``onUpload`` how much of the body has been sent. */
+function postWatched(body: unknown, onUpload: (sent: number, total: number) => void): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", splunkdUrl("/services/delvecat/transfer?output_mode=json"));
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("Content-Type", "application/json");
+    xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+    const key = formKey();
+    if (key) xhr.setRequestHeader("X-Splunk-Form-Key", key);
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onUpload(e.loaded, e.total); };
+    xhr.onerror = () => reject(new Error("The request failed (the connection to Splunk was lost)."));
+    xhr.onload = () => {
+      let data: unknown = null;
+      try { data = JSON.parse(xhr.responseText); } catch { /* an error page */ }
+      if (xhr.status === 404) reject(new Error("The import endpoint is not available: update the app on this Splunk (0.23.0 or later), then restart Splunk."));
+      else if (xhr.status < 200 || xhr.status >= 300) reject(new Error((data as { error?: string })?.error ?? `The request failed (HTTP ${xhr.status}).`));
+      else resolve(data);
+    };
+    xhr.send(JSON.stringify(body));
+  });
 }
 
 // --- through an index ---------------------------------------------------------------------

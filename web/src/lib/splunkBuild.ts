@@ -202,6 +202,8 @@ export interface BuildStatus {
   updatedAt: string;
   finishedAt?: string;
   step: string;
+  /** How far an import has got (0-100) and the step it is on, while it holds the status. */
+  progress?: { percent: number; stage: string };
   message?: string;
   /** "smaller": built but not published, being much smaller than the current catalog. */
   reason?: "smaller" | "error";

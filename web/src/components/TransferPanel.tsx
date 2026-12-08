@@ -6,6 +6,8 @@ import {
   removeImported, scheduledImportIndex, STALE_IMPORT_DAYS, type ImportMode, type ImportSummary, type IndexOffer, type OfferState,
 } from "../lib/transfer";
 import { readSchedule } from "../lib/schedule";
+import { readBuildStatus } from "../lib/splunkBuild";
+import { ImportProgress } from "./ImportProgress";
 
 const STATE_WORDS: Record<OfferState, string> = {
   own: "Sent from this stack",
@@ -43,6 +45,29 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
   const [token, setToken] = useState("");
   const [verify, setVerify] = useState(true);
   const [busy, setBusy] = useState<"export" | "import" | null>(null);
+  // How far the import running from here has got (percent: unknown while a step's length is).
+  const [progress, setProgress] = useState<{ percent?: number; stage: string } | null>(null);
+  const watching = useRef<(() => void) | null>(null);
+  useEffect(() => () => watching.current?.(), []);
+  /** Show ``first`` now, then what the server says while the import holds the catalog (it
+   * writes its progress into the app's status every second), as ``from`` to 100%. */
+  const watch = (first: { percent?: number; stage: string }, from = 0) => {
+    watching.current?.();
+    setProgress(first);
+    let live = true;
+    const tick = async () => {
+      const st = await readBuildStatus().catch(() => null);
+      if (!live) return;
+      if (st?.state === "importing" && st.progress) {
+        setProgress({ percent: from + ((100 - from) * st.progress.percent) / 100, stage: st.progress.stage });
+      }
+    };
+    const timer = window.setInterval(() => { void tick(); }, 1000);
+    const stop = () => { live = false; window.clearInterval(timer); };
+    watching.current = stop;
+    return stop;
+  };
+  const unwatch = () => { watching.current?.(); watching.current = null; setProgress(null); };
   // The copy being imported from the index (its row says so; the others wait).
   const [importing, setImporting] = useState<string | null>(null);
   // Lookups answered after a newer one started are dropped (the newer one decides).
@@ -119,6 +144,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
     setImporting(offerKey(offer));
     setError(null);
     setDone(null);
+    watch({ stage: "reading the copy from the index" });
     try {
       setDone(await importCatalog({ source: "index", index: name, generation: offer.generation, host: offer.host, mode }));
       onImported();
@@ -126,6 +152,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      unwatch();
       setBusy(null);
       setImporting(null);
     }
@@ -141,6 +168,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
       for (const [n, offer] of list.entries()) {
         setBulk({ done: n, of: list.length });
         setImporting(offerKey(offer));
+        watch({ stage: `copy ${n + 1} of ${list.length}: reading it from the index` });
         last = await importCatalog({ source: "index", index: name, generation: offer.generation, host: offer.host, mode: "combine" });
       }
       setDone(last);
@@ -150,6 +178,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
       setError(err instanceof Error ? err.message : String(err));
       if (last) onImported();
     } finally {
+      unwatch();
       setBusy(null);
       setImporting(null);
       setBulk(null);
@@ -167,14 +196,25 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
     setError(null);
     setDone(null);
     try {
+      // A file: sending it is the first fifth of the bar, the import on the server the rest.
+      if (from === "file") watch({ percent: 0, stage: "reading the file" }, 20);
+      else watch({ stage: "reading the other stack's catalog" });
       const summary = from === "file"
-        ? await importCatalog({ source: "file", data: bytesToBase64(new Uint8Array(await file!.arrayBuffer())), filename: file!.name, mode })
+        ? await importCatalog(
+          { source: "file", data: bytesToBase64(new Uint8Array(await file!.arrayBuffer())), filename: file!.name, mode },
+          undefined,
+          (sent, total) => setProgress((p) => (p && p.percent !== undefined && p.percent >= 20 ? p : {
+            percent: (20 * sent) / Math.max(1, total),
+            stage: sent >= total ? "checking the catalog" : `sending the file (${Math.round((100 * sent) / Math.max(1, total))}%)`,
+          })),
+        )
         : await importCatalog({ source: "stack", url: url.trim(), token: token.trim(), verify, mode });
       setDone(summary);
       onImported();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      unwatch();
       setBusy(null);
       setToken("");
     }
@@ -358,6 +398,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
           )}
         </form>
       )}
+      {busy === "import" && progress && <ImportProgress percent={progress.percent} stage={progress.stage} />}
       {error && <p className="error" role="alert">{error}</p>}
       {done && (
         <p className="notice" role="status">
