@@ -189,6 +189,13 @@ interface Prepared {
   outPos: Int32Array;
   inStart: Int32Array;
   inPos: Int32Array;
+  entityAt: (Entity | undefined)[];
+  /** Each relationship's ends, as numbers (num). */
+  from: Int32Array;
+  to: Int32Array;
+  /** Each relationship's type, as its position in ``typeNames``. */
+  typeOf: Uint8Array | Uint16Array;
+  typeNames: string[];
 }
 
 /** Relationship lists kept per direction (see listOf). */
@@ -215,12 +222,29 @@ function* prepare(bundle: CatalogBundle): Generator<void, Prepared> {
   };
   const from = new Int32Array(edges.length);
   const to = new Int32Array(edges.length);
+  const codes = new Map<string, number>();
+  let typeOf: Uint8Array | Uint16Array = new Uint8Array(edges.length);
   for (let i = 0; i < edges.length; i++) {
-    from[i] = at(edges[i].from);
-    to[i] = at(edges[i].to);
+    const e = edges[i];
+    from[i] = at(e.from);
+    to[i] = at(e.to);
+    let c = codes.get(e.type);
+    if (c === undefined) {
+      codes.set(e.type, (c = codes.size));
+      if (c === 256) typeOf = Uint16Array.from(typeOf); // more types than a byte holds
+    }
+    typeOf[i] = c;
     if (i % PREPARE_STEP === PREPARE_STEP - 1) yield;
   }
   const n = num.size;
+  // Objects by number: walks over relationships get the object at the other end without
+  // looking its id up.
+  const entityAt = new Array<Entity | undefined>(n);
+  let k0 = 0;
+  for (const [id, i] of num) {
+    entityAt[i] = byId.get(id);
+    if (++k0 % PREPARE_STEP === 0) yield;
+  }
   const outStart = new Int32Array(n + 1);
   const inStart = new Int32Array(n + 1);
   for (let i = 0; i < edges.length; i++) {
@@ -242,7 +266,7 @@ function* prepare(bundle: CatalogBundle): Generator<void, Prepared> {
     inPos[k[to[i]]++] = i;
     if (i % (PREPARE_STEP * 5) === PREPARE_STEP * 5 - 1) yield;
   }
-  return { byId, num, outStart, outPos, inStart, inPos };
+  return { byId, num, entityAt, outStart, outPos, inStart, inPos, from, to, typeOf, typeNames: [...codes.keys()] };
 }
 
 export class Catalog {
@@ -256,6 +280,10 @@ export class Catalog {
   private readonly outPos: Int32Array;
   private readonly inStart: Int32Array;
   private readonly inPos: Int32Array;
+  private readonly fromNum: Int32Array;
+  private readonly toNum: Int32Array;
+  private readonly typeOf: Uint8Array | Uint16Array;
+  private readonly typeNames: string[];
   private readonly outCache = new Map<number, Edge[]>();
   private readonly inCache = new Map<number, Edge[]>();
 
@@ -267,6 +295,11 @@ export class Catalog {
     this.outPos = p.outPos;
     this.inStart = p.inStart;
     this.inPos = p.inPos;
+    this.entityAt = p.entityAt;
+    this.fromNum = p.from;
+    this.toNum = p.to;
+    this.typeOf = p.typeOf;
+    this.typeNames = p.typeNames;
   }
 
   /** The same catalog, built a part at a time with pauses between, so a large one does not
@@ -307,13 +340,25 @@ export class Catalog {
     return this.listOf(id, this.inStart, this.inPos, this.inCache);
   }
 
-  /** Each relationship of an object one way (``out``: from it), without making a list (a
-   * query walks millions): ``f`` returns false to stop. False if it was stopped. */
-  eachEdge(id: string, out: boolean, f: (e: Edge) => boolean | void): boolean {
+  /** Objects by number (num). */
+  private readonly entityAt: (Entity | undefined)[];
+
+  /** Each relationship of an object one way (``out``: from it), with the object at its other
+   * end (undefined if not in the catalog), without making a list (a query walks millions):
+   * ``f`` returns false to stop. False if it was stopped. */
+  eachEdge(id: string, out: boolean, f: (e: Edge, other: Entity | undefined) => boolean | void): boolean {
     const i = this.num.get(id);
     if (i === undefined) return true;
-    const start = out ? this.outStart : this.inStart, pos = out ? this.outPos : this.inPos, edges = this.bundle.edges;
-    for (let j = start[i], z = start[i + 1]; j < z; j++) if (f(edges[pos[j]]) === false) return false;
+    const start = out ? this.outStart : this.inStart, pos = out ? this.outPos : this.inPos;
+    return this.visit(start[i], start[i + 1], pos, out, f);
+  }
+
+  private visit(a: number, z: number, pos: Int32Array, out: boolean, f: (e: Edge, other: Entity | undefined) => boolean | void): boolean {
+    const edges = this.bundle.edges, ends = out ? this.toNum : this.fromNum, at = this.entityAt;
+    for (let j = a; j < z; j++) {
+      const p = pos[j];
+      if (f(edges[p], at[ends[p]]) === false) return false;
+    }
     return true;
   }
 
@@ -325,40 +370,36 @@ export class Catalog {
     const key = `${out ? ">" : "<"}${type}`;
     let t = this.byEdgeType.get(key);
     if (t) return t;
-    const start0 = out ? this.outStart : this.inStart, pos0 = out ? this.outPos : this.inPos, edges = this.bundle.edges;
+    const start0 = out ? this.outStart : this.inStart, pos0 = out ? this.outPos : this.inPos, typeOf = this.typeOf;
+    const code = this.typeNames.indexOf(type);
     const n = start0.length - 1;
     const start = new Int32Array(n + 1);
     let c = 0;
-    for (let i = 0; i < n; i++) {
-      start[i] = c;
-      for (let j = start0[i]; j < start0[i + 1]; j++) if (edges[pos0[j]].type === type) c++;
+    if (code >= 0) {
+      for (let i = 0; i < n; i++) {
+        start[i] = c;
+        for (let j = start0[i]; j < start0[i + 1]; j++) if (typeOf[pos0[j]] === code) c++;
+      }
     }
     start[n] = c;
     const pos = new Int32Array(c);
     c = 0;
-    for (let j = 0; j < pos0.length; j++) if (edges[pos0[j]].type === type) pos[c++] = pos0[j];
+    if (code >= 0) for (let j = 0; j < pos0.length; j++) if (typeOf[pos0[j]] === code) pos[c++] = pos0[j];
     this.byEdgeType.set(key, (t = { start, pos }));
     return t;
   }
 
   /** eachEdge for the relationships of one type only, in the same order. */
-  eachEdgeOfType(id: string, out: boolean, type: string, f: (e: Edge) => boolean | void): boolean {
+  eachEdgeOfType(id: string, out: boolean, type: string, f: (e: Edge, other: Entity | undefined) => boolean | void): boolean {
     const i = this.num.get(id);
     if (i === undefined) return true;
-    const { start, pos } = this.typedIndex(type, out), edges = this.bundle.edges;
-    for (let j = start[i], z = start[i + 1]; j < z; j++) if (f(edges[pos[j]]) === false) return false;
-    return true;
+    const { start, pos } = this.typedIndex(type, out);
+    return this.visit(start[i], start[i + 1], pos, out, f);
   }
 
-  private types?: string[];
   /** The relationship types in the catalog. */
   edgeTypes(): string[] {
-    if (!this.types) {
-      const seen = new Set<string>();
-      for (const e of this.bundle.edges) seen.add(e.type);
-      this.types = [...seen];
-    }
-    return this.types;
+    return this.typeNames;
   }
 
   /** How many relationships an object has, both ways (edgesFrom + edgesTo), without making
@@ -395,6 +436,12 @@ export class Catalog {
       for (const e of this.bundle.entities) push(this.typed, e.type, e);
     }
     return this.typed.get(type) ?? [];
+  }
+
+  /** The object types in the catalog. */
+  entityTypes(): string[] {
+    this.ofType("");
+    return [...this.typed!.keys()];
   }
 
   countBy<K extends "type" | "product">(key: K): Map<K extends "type" ? EntityType : Product, number> {

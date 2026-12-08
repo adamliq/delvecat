@@ -261,9 +261,10 @@ interface Graph {
   node(id: string): Entity | undefined;
   /** A node's relationships each way: the catalog's own, then the added ones (deployment
    * servers), without copying either list. */
-  /** Each relationship one way (``out``: from it), of the catalog ``types`` only if given (and
-   * the deployment links, whatever their type); ``f`` returns false to stop. */
-  each(id: string, out: boolean, f: (r: Rel) => boolean | void, types?: string[]): boolean;
+  /** Each relationship one way (``out``: from it), with the object at its other end, of the
+   * catalog ``types`` only if given (``typed``: true for those, false for the deployment
+   * links, whatever their type); ``f`` returns false to stop. */
+  each(id: string, out: boolean, f: (r: Rel, other: Entity | undefined, typed: boolean) => boolean | void, types?: string[]): boolean;
   /** The catalog's relationship types. */
   edgeTypes(): string[];
   ofLabel(label: string): Entity[] | undefined;
@@ -300,16 +301,17 @@ function graphOf(catalog: Catalog): Graph {
     }
   }
   const types = new Map<string, string>();
-  for (const e of catalog.entities) if (!types.has(norm(e.type))) types.set(norm(e.type), e.type);
+  for (const t of catalog.entityTypes()) if (!types.has(norm(t))) types.set(norm(t), t);
   let names: Map<string, Entity[]> | undefined;
   g = {
     node: (id) => catalog.byId.get(id) ?? serverIds.get(id),
     // The catalog's own edges as they are (no list made per step), plus the deployment links.
     each: (id, out, f, types) => {
-      const fe = f as (e: Edge) => boolean | void;
+      // A catalog object's other end is the catalog's (or a deployment server).
+      const fe = (e: Edge, other: Entity | undefined) => f(e as Rel, other ?? serverIds.get(out ? e.to : e.from), !!types);
       if (types) { for (const t of types) if (!catalog.eachEdgeOfType(id, out, t, fe)) return false; }
       else if (!catalog.eachEdge(id, out, fe)) return false;
-      for (const r of (out ? extraOut : extraIn).get(id) ?? []) if (f(r) === false) return false;
+      for (const r of (out ? extraOut : extraIn).get(id) ?? []) if (f(r, g!.node(out ? r.to : r.from), false) === false) return false;
       return true;
     },
     edgeTypes: () => catalog.edgeTypes(),
@@ -509,14 +511,15 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
     if (!typesOf.has(pat)) typesOf.set(pat, pat.types.length ? g.edgeTypes().filter((t) => relOk({ type: t } as Rel, pat)) : undefined);
     return typesOf.get(pat);
   };
-  /** Each step from a node along one relationship pattern: the rel and the other end, to
-   * ``f`` (false: stop). */
-  const eachStep = (id: string, pat: RelPat, forward: boolean, f: (r: Rel, other: string) => boolean | void): void => {
+  /** Each step from a node along one relationship pattern: the rel, the other end's id and
+   * the object there (if any), to ``f`` (false: stop). */
+  const eachStep = (id: string, pat: RelPat, forward: boolean, f: (r: Rel, other: string, node: Entity | undefined) => boolean | void): void => {
     // Walking the pattern backwards turns its direction round.
     const dir = forward ? pat.dir : pat.dir === "out" ? "in" : pat.dir === "in" ? "out" : "any";
     const types = catalogTypes(pat);
-    if (dir !== "in" && !g.each(id, true, (r) => { tick(); return relOk(r, pat) ? f(r, r.to) : true; }, types)) return;
-    if (dir !== "out") g.each(id, false, (r) => { tick(); return relOk(r, pat) ? f(r, r.from) : true; }, types);
+    // Relationships found by type need no checking again.
+    if (dir !== "in" && !g.each(id, true, (r, n, typed) => { tick(); return typed || relOk(r, pat) ? f(r, r.to, n) : true; }, types)) return;
+    if (dir !== "out") g.each(id, false, (r, n, typed) => { tick(); return typed || relOk(r, pat) ? f(r, r.from, n) : true; }, types);
   };
 
   // Names and ids WHERE fixes (x.name = "web", AND-ed): a pattern can start from that object
@@ -581,9 +584,9 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
         return bb.with(rp.v, val);
       };
       if (!rp.varLen) {
-        eachStep(id, rp, dirRight, (r, other) => {
+        eachStep(id, rp, dirRight, (r, other, n) => {
           if (stopped) return false;
-          const n = g.node(other); if (!n) return;
+          if (!n) return;
           const b1 = bindRel(b, r); if (!b1) return;
           const b2 = bindNode(b1, np, n); if (!b2) return;
           walk(b2, dirRight ? at + 1 : at - 1, other, dirRight, done, next);
