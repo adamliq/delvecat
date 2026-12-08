@@ -148,7 +148,7 @@ export function changedSincePublished(p: Pick<IngestPipeline, "updatedAt" | "pub
 }
 
 const OVERVIEW_PROPS = [
-  "overviewTitle", "overviewName", "createdBy", "updatedBy", "published", "publishedAt", "changedSincePublished", "overviewImportedBy", "overviewImportedAt",
+  "overviewTitle", "overviewName", "pipelineCreatedBy", "pipelineUpdatedBy", "published", "publishedAt", "changedSincePublished", "overviewImportedBy", "overviewImportedAt",
 ] as const;
 const lower = (s: unknown) => (typeof s === "string" ? s.toLowerCase() : "");
 
@@ -191,8 +191,9 @@ export function withIngestPipelines(bundle: CatalogBundle, pipelines: IngestPipe
     const facts: Record<string, unknown> = {
       ...(p.publishedAt ? { published: true, publishedAt: p.publishedAt } : { published: false }),
       ...(changedSincePublished(p) ? { changedSincePublished: true } : {}),
-      ...(p.createdBy ? { createdBy: p.createdBy } : {}),
-      ...(p.updatedBy ? { updatedBy: p.updatedBy } : {}),
+      // Not "createdBy": on other objects that lists the objects that made it.
+      ...(p.createdBy ? { pipelineCreatedBy: p.createdBy } : {}),
+      ...(p.updatedBy ? { pipelineUpdatedBy: p.updatedBy } : {}),
       overviewImportedBy: p.by,
       overviewImportedAt: p.at,
     };

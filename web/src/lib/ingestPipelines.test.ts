@@ -123,7 +123,7 @@ describe("in the catalog", () => {
     expect(f5.description).toBe("Filters Nessus scanning activity from f5 iRule events.");
     expect(f5.properties).toMatchObject({
       pipelineId: F5, status: "APPLIED", overviewTitle: "f5:filter:nessus_scanning", published: true, changedSincePublished: true, overviewImportedBy: "admin",
-      createdBy: "fred.flinstone@domain.com@@domain1", updatedBy: "fred.flinstone@domain.com@@domain1",
+      pipelineCreatedBy: "fred.flinstone@domain.com@@domain1", pipelineUpdatedBy: "fred.flinstone@domain.com@@domain1",
     });
     const az = b.entities.find((e) => e.name === "prod_network:clone_route:azure")!;
     expect(az).toMatchObject({ id: "acme:dmPipeline:prod_network:clone_route:azure", instance: "acme", updatedAt: "2026-11-17T01:23:09Z" });
