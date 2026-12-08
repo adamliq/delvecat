@@ -5,6 +5,7 @@ import { PartsPicker } from "../components/PartsPicker";
 import { TransferPanel } from "../components/TransferPanel";
 import { AzureDiagnosticsPanel } from "../components/AzureDiagnosticsPanel";
 import { AzureTenantsPanel } from "../components/AzureTenantsPanel";
+import { IngestPipelinesPanel } from "../components/IngestPipelinesPanel";
 import { DEFAULT_EXCHANGE_INDEX } from "../lib/transfer";
 import { SchedulePanel } from "../components/SchedulePanel";
 import { CoverageReport } from "../components/CoverageReport";
@@ -587,6 +588,7 @@ export function BuildPage() {
 
       <AzureDiagnosticsPanel entities={entities} canImport={!!allowed} />
       <AzureTenantsPanel entities={entities} canImport={!!allowed} />
+      <IngestPipelinesPanel entities={entities} canImport={!!allowed} />
     </div>
   );
 }

@@ -230,6 +230,16 @@ const SECTIONS: Section[] = [
           imported it and when); a name with an email address is not imported, and text with a key, secret or password is
           refused.
         </p>
+        <p>
+          <strong>Ingest Processor pipelines.</strong> Under <em>Ingest Processor pipelines</em>, import the pipeline
+          overview from Splunk Cloud (the JSON list with <code>items</code>; import each page if there are several). Each
+          pipeline shows as a <em>Pipeline</em> object, found by its title, with its description, runtime
+          (<code>runtime=cloud</code> is Ingest Processor), when it was created, changed and published, and whether it was
+          changed after it was published. A pipeline the build already found (by its id, else by its name) gets these facts
+          added and keeps its relationships. Who created or changed a pipeline, its folder and your permissions are not
+          read; an email address in a title or description is replaced with <code>&lt;user&gt;</code>, and a description
+          with a key, secret or password is not kept. Importing a pipeline again replaces it; <em>Remove</em> deletes one.
+        </p>
       </>
     ),
   },

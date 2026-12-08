@@ -1,0 +1,182 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import type { Entity } from "../generated/catalog";
+import { changedSincePublished, parsePipelineOverview, PIPELINE_OVERVIEW, pipelineStore, type IngestPipeline } from "../lib/ingestPipelines";
+import { entityPath, searchPath } from "../lib/routes";
+import { useCatalogState } from "../lib/CatalogContext";
+
+const RUNTIME: Record<string, string> = { INGEST: "Ingest Processor", EDGE: "Edge Processor" };
+
+/** Import the Ingest Processor pipeline overview (JSON) into the catalog's pipelines. */
+export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity[] | null; canImport: boolean }) {
+  const store = useMemo(() => pipelineStore(), []);
+  const [pipelines, setPipelines] = useState<IngestPipeline[] | null>(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const filesRef = useRef<HTMLInputElement>(null);
+  const { showPipelines } = useCatalogState();
+
+  const refresh = async () => {
+    try {
+      const list = await store.list();
+      setPipelines(list);
+      // The rest of the app (search, object pages, graph) shows them too.
+      void showPipelines?.(list);
+    } catch (e) {
+      setError((e as Error).message);
+      setPipelines([]);
+    }
+  };
+  useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The catalog's pipelines, by pipeline id (lower case).
+  const byId = useMemo(() => {
+    const m = new Map<string, Entity>();
+    for (const e of entities ?? []) {
+      if (e.type !== "dmPipeline") continue;
+      const id = (e.properties as { pipelineId?: unknown } | undefined)?.pipelineId;
+      if (typeof id === "string") m.set(id.toLowerCase(), e);
+    }
+    return m;
+  }, [entities]);
+  const total = useMemo(() => (entities ?? []).filter((e) => e.type === "dmPipeline").length, [entities]);
+
+  const importText = async (all: string[]) => {
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    const found = all.map((t) => parsePipelineOverview(t));
+    const read = found.flatMap((f) => f.pipelines);
+    const more = found.some((f) => f.more);
+    setProblems([
+      ...found.flatMap((f) => f.problems),
+      ...(more ? ["The overview has more pages (nextLink): import each page too."] : []),
+    ]);
+    try {
+      if (read.length) {
+        await store.save(read);
+        setText("");
+        setDone(`Imported ${read.length.toLocaleString()} pipeline${read.length === 1 ? "" : "s"}.`);
+        await refresh();
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    await importText(await Promise.all([...files].map((f) => f.text())));
+  };
+  const remove = async (p: IngestPipeline) => {
+    if (!window.confirm(`Remove the imported pipeline ${p.title}? Import it again to bring it back.`)) return;
+    setError(null);
+    try {
+      await store.remove(p._key);
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  return (
+    <section className="card ingest-pipelines" id="build-ingest-pipelines">
+      <h2>Ingest Processor pipelines</h2>
+      <p className="muted small">
+        Import the Ingest Processor pipeline overview from Splunk Cloud (JSON with <code>items</code>), and each pipeline
+        shows as a Pipeline object: with its description, runtime, and when it was created, changed and published. A
+        pipeline the build already found (by its id, else by its name) gets these facts added.
+      </p>
+      <details className="small">
+        <summary>The file, and what is kept</summary>
+        <p>
+          The JSON list of pipelines (<code>{"{\"items\": [{\"id\", \"title\", \"name\", \"description\", \"mediaType\", \"createdAt\", \"updatedAt\", \"publishedAt\"}], \"nextLink\"}"}</code>);
+          with several pages, import each. A list of pipelines or one pipeline is read too.
+        </p>
+        <p>
+          Kept: each pipeline&apos;s id, title, name, description, runtime (<code>runtime=cloud</code> is Ingest Processor),
+          when it was created, changed and published, and who imported it. Who created or changed it, its folder and your
+          permissions are not read; an email address in a title or description is replaced with <code>&lt;user&gt;</code>,
+          and a description with a key, secret or password is not kept. Pipelines are kept in this app for everyone who
+          uses it, not in the catalog file; importing a pipeline again replaces it.
+        </p>
+      </details>
+
+      {canImport && (
+        <div className="azure-import">
+          <label htmlFor="ingest-pipelines-json">Pipeline overview (JSON)</label>
+          <textarea
+            id="ingest-pipelines-json"
+            rows={4}
+            spellCheck={false}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={'{"items": [{"id": "…", "title": "f5:filter:nessus_scanning", "mediaType": "application/vnd.splunk.pipeline;runtime=cloud", …}]}'}
+          />
+          <div className="actions">
+            <button type="button" className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void importText([text])}>
+              {busy ? "Importing…" : "Import"}
+            </button>
+            <button type="button" className="btn" disabled={busy} onClick={() => filesRef.current?.click()}>Import pipeline overview files…</button>
+            <input ref={filesRef} id="ingest-pipelines-files" type="file" accept=".json,.txt,application/json,text/plain" multiple hidden tabIndex={-1}
+              onChange={(e) => { void onFiles(e.target.files); e.target.value = ""; }} />
+          </div>
+        </div>
+      )}
+      <div aria-live="polite">
+        {done && <p className="small">{done}</p>}
+        {problems.length > 0 && (
+          <ul className="error small">{problems.slice(0, 20).map((p, i) => <li key={i}>{p}</li>)}{problems.length > 20 && <li>…and {(problems.length - 20).toLocaleString()} more.</li>}</ul>
+        )}
+        {error && <p className="error small" role="alert">{error}</p>}
+      </div>
+
+      {pipelines === null ? (
+        <p className="muted small" role="status">Reading the imported pipelines…</p>
+      ) : (
+        <>
+          <p className="small">
+            {pipelines.length.toLocaleString()} pipeline{pipelines.length === 1 ? "" : "s"} imported; {total.toLocaleString()} in the catalog
+            {total > 0 && <> (<Link to={searchPath({ type: "dmPipeline" })}>search the pipelines</Link>)</>}.
+          </p>
+          {pipelines.length > 0 && (
+            <div className="table-wrap">
+              <table className="mini-table azure-table">
+                <caption className="visually-hidden">Imported Ingest Processor pipelines</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Pipeline</th><th scope="col">Runtime</th><th scope="col">Published</th><th scope="col">In the catalog</th><th scope="col">Imported</th>
+                    {canImport && <th scope="col"><span className="visually-hidden">Remove</span></th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {pipelines.map((p) => {
+                    const e = byId.get(p.pipelineId.toLowerCase());
+                    const added = (e?.properties as { importedFrom?: unknown } | undefined)?.importedFrom === PIPELINE_OVERVIEW;
+                    return (
+                      <tr key={p._key}>
+                        <td>{e ? <Link to={entityPath(e.id)}>{p.title}</Link> : p.title}{p.description && <div className="muted">{p.description}</div>}</td>
+                        <td>{p.runtime ? RUNTIME[p.runtime] ?? p.runtime : <span className="muted">not given</span>}</td>
+                        <td>
+                          {p.publishedAt ? p.publishedAt.slice(0, 10) : <span className="muted">not published</span>}
+                          {changedSincePublished(p) && <div className="status-label status-warning">changed {p.updatedAt!.slice(0, 10)}, after it was published</div>}
+                        </td>
+                        <td>{!e ? <span className="muted">no</span> : added ? "added" : e.name === p.title ? "found by the build" : <>found by the build as {e.name}</>}</td>
+                        <td className="muted">{[p.by, p.at?.slice(0, 10)].filter(Boolean).join(", ")}</td>
+                        {canImport && <td><button type="button" className="link-btn small" aria-label={`Remove the imported pipeline ${p.title}`} onClick={() => void remove(p)}>Remove</button></td>}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

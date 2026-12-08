@@ -385,6 +385,21 @@ one. The same from a search:
   password is refused. Importing a tenant again replaces its name; *Remove* deletes
   one. Like the diagnostic settings they are added as the catalog loads, so
   *Download this catalog* leaves them out.
+- **Ingest Processor pipelines** (Build page): paste or choose the Ingest Processor
+  pipeline overview from Splunk Cloud (JSON: `{"items": [...], "nextLink": ...}`;
+  import each page; a list or a single pipeline is read too) and *Import*
+  (publishers and admins). Each pipeline shows as a *Pipeline* object (`dmPipeline`)
+  named by its title, with its description, runtime (`runtime=cloud` is Ingest
+  Processor), created, changed and published dates, and *Changed after it was
+  published* when it was saved after its last publish. A pipeline the build found
+  through the Data Management API (matched by pipeline id, else by name) gets these
+  facts added and keeps its relationships. Kept in `delvecat_catalog` (kind
+  `ingestPipelineOverview`): the pipeline id, title, name, description, runtime and
+  dates, who imported it and when. Not read: `createdBy`, `updatedBy` (email
+  addresses), `parent` and `permissions`; an email address in a title or
+  description becomes `<user>`, and a description with a key, secret or password
+  is not kept. Importing a pipeline again replaces it; *Remove* deletes one. Added
+  as the catalog loads, so *Download this catalog* leaves them out.
 - **Catalogs from other stacks through an index**: other stacks send their catalog
   into an index their forwarding carries here, and this stack imports it from there
   (*Import*, *From an index*), on a schedule if wanted, with no token anywhere. See
