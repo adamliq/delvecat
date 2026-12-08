@@ -62,6 +62,23 @@ function valueEnd(b: Uint8Array, i: number, end: number): number {
   return i;
 }
 
+/** valueEnd for a value that may be tens of MB (a shard's whole list): an object or list is
+ * scanned a few MB at a time, yielding between, so finding its end does not freeze the page. */
+function* valueEndPaced(b: Uint8Array, i: number, end: number, every: number): Generator<void, number> {
+  const c = b[i];
+  if (c !== OPEN_OBJ && c !== OPEN_ARR) return valueEnd(b, i, end);
+  let depth = 0;
+  let next = i + every;
+  for (; i < end; i++) {
+    const x = b[i];
+    if (x === QUOTE) i = stringEnd(b, i, end) - 1;
+    else if (x === OPEN_OBJ || x === OPEN_ARR) depth++;
+    else if ((x === CLOSE_OBJ || x === CLOSE_ARR) && --depth === 0) return i + 1;
+    if (i >= next) { next = i + every; yield; }
+  }
+  throw new SyntaxError("Unterminated object or list in JSON");
+}
+
 const parseSlice = (b: Uint8Array, start: number, end: number) => JSON.parse(decoder.decode(b.subarray(start, end)));
 
 function expect(b: Uint8Array, i: number, c: number) {
@@ -83,7 +100,7 @@ function* parseRange(b: Uint8Array, start: number, end: number, limit: number): 
       i = skipSpace(b, keyEnd, end);
       expect(b, i, COLON);
       i = skipSpace(b, i + 1, end);
-      const vEnd = valueEnd(b, i, end);
+      const vEnd = yield* valueEndPaced(b, i, end, Math.min(BATCH, limit));
       out[key] = yield* parseRange(b, i, vEnd, limit);
       i = skipSpace(b, vEnd, end);
       if (b[i] === CLOSE_OBJ) return out;
@@ -134,7 +151,7 @@ function* parseAll(bytes: Uint8Array, limit: number): Generator<void, unknown> {
   start = skipSpace(bytes, start, end);
   while (end > start && isSpace(bytes[end - 1])) end--;
   if (end - start <= limit) return parseSlice(bytes, start, end);
-  const vEnd = valueEnd(bytes, start, end);
+  const vEnd = yield* valueEndPaced(bytes, start, end, Math.min(BATCH, limit));
   if (vEnd !== end) throw new SyntaxError("Unexpected data after JSON");
   return yield* parseRange(bytes, start, end, limit);
 }

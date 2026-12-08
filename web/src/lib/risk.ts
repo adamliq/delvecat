@@ -90,7 +90,22 @@ export function riskLater(catalog: Catalog): Promise<Map<string, Risk>> {
   let p = pending.get(catalog);
   if (!p) {
     const idle = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-    p = new Promise((resolve) => (idle ? idle(() => resolve(riskMap(catalog)), { timeout: 3000 }) : setTimeout(() => resolve(riskMap(catalog)), 50)));
+    // A slice at a time (RISK_SLICE_MS each), so no single task holds the page.
+    const run = riskSteps(catalog);
+    p = new Promise((resolve) => {
+      const step = () => {
+        const have = cache.get(catalog);
+        if (have) return resolve(have); // worked out meanwhile by riskMap()
+        const until = performance.now() + RISK_SLICE_MS;
+        for (;;) {
+          const r = run.next();
+          if (r.done) { cache.set(catalog, r.value); return resolve(r.value); }
+          if (performance.now() >= until) break;
+        }
+        setTimeout(step, 0);
+      };
+      if (idle) idle(step, { timeout: 3000 }); else setTimeout(step, 50);
+    });
     pending.set(catalog, p);
   }
   return p;
@@ -116,10 +131,28 @@ export function useRiskMap(catalog: Catalog | null): Map<string, Risk> | undefin
 export function riskMap(catalog: Catalog): Map<string, Risk> {
   const cached = cache.get(catalog);
   if (cached) return cached;
-  const table = catalog.bundle.riskTable;
-  const out = table?.version === RISK_RULES_VERSION ? fromTable(catalog, table) : computeRisk(catalog);
-  for (const r of out.values()) r.causes.sort(causeOrder);
+  const out = finish(riskSteps(catalog));
   cache.set(catalog, out);
+  return out;
+}
+
+const RISK_SLICE_MS = 30;
+/** Objects (or risk rows) between the points riskLater may pause at. */
+const STEP = 2000;
+
+function finish<T>(run: Generator<void, T>): T {
+  for (;;) { const r = run.next(); if (r.done) return r.value; }
+}
+
+/** The risk map, yielding every few thousand objects (riskLater pauses there). */
+function* riskSteps(catalog: Catalog): Generator<void, Map<string, Risk>> {
+  const table = catalog.bundle.riskTable;
+  const out = table?.version === RISK_RULES_VERSION ? yield* fromTableSteps(catalog, table) : yield* computeRiskSteps(catalog);
+  let n = 0;
+  for (const r of out.values()) {
+    r.causes.sort(causeOrder);
+    if (++n % STEP === 0) yield;
+  }
   return out;
 }
 
@@ -130,6 +163,10 @@ const causeOrder = (a: RiskCause, b: RiskCause) =>
 
 /** The risk map from a catalog's riskTable (see the catalog schema). */
 export function fromTable(catalog: Catalog, table: { ids: string[]; rows: number[] }): Map<string, Risk> {
+  return finish(fromTableSteps(catalog, table));
+}
+
+function* fromTableSteps(catalog: Catalog, table: { ids: string[]; rows: number[] }): Generator<void, Map<string, Risk>> {
   const { ids, rows } = table;
   const own = new Map<string, Problem[]>();
   const problemsOf = (e: Entity) => {
@@ -138,7 +175,9 @@ export function fromTable(catalog: Catalog, table: { ids: string[]; rows: number
     return p;
   };
   const out = new Map<string, Risk>();
+  let count = 0;
   for (let i = 0; i < rows.length; ) {
+    if (++count % STEP === 0) yield;
     const entity = catalog.byId.get(ids[rows[i]]);
     const severity: Severity = rows[i + 1] ? "critical" : "warning";
     const n = rows[i + 2];
@@ -155,7 +194,7 @@ export function fromTable(catalog: Catalog, table: { ids: string[]; rows: number
   return out;
 }
 
-function computeRisk(catalog: Catalog): Map<string, Risk> {
+function* computeRiskSteps(catalog: Catalog): Generator<void, Map<string, Risk>> {
 
   // dependents: id -> objects that depend on it
   const dependents = new Map<string, { dep: string; producerKey?: string }[]>();
@@ -166,7 +205,9 @@ function computeRisk(catalog: Catalog): Map<string, Risk> {
     if (list) list.push({ dep, producerKey });
     else dependents.set(on, [{ dep, producerKey }]);
   };
+  let seenEdges = 0;
   for (const e of catalog.bundle.edges) {
+    if (++seenEdges % (STEP * 25) === 0) yield;
     const d = DEPENDS[e.type];
     if (d === "fromNeedsTo") add(e.from, e.to);
     else if (d === "toNeedsFrom") {
@@ -178,7 +219,9 @@ function computeRisk(catalog: Catalog): Map<string, Risk> {
   const shared = (key?: string) => key !== undefined && (producers.get(key) ?? 0) > 1;
 
   const out = new Map<string, Risk>();
+  let count = 0;
   for (const root of catalog.entities) {
+    if (++count % STEP === 0) yield;
     const own = problems(root);
     if (!own.length || !dependents.has(root.id)) continue;
     const severity = own.reduce<Severity>((s, p) => worst(s, p.severity), "warning");

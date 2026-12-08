@@ -300,6 +300,24 @@ const compare = new Intl.Collator().compare;
 const LEADS = /^[\p{L}\p{N}]/u;
 const internal = (e: Entity) => (LEADS.test(e.displayName ?? e.name) ? 0 : 1);
 const byDisplayName = (a: Entity, b: Entity) => internal(a) - internal(b) || compare(a.displayName ?? a.name, b.displayName ?? b.name);
+/** ``list`` sorted in place as byDisplayName would, with each name compared once: the
+ * distinct names are put in order, then objects by that position (a number). 266,000 objects
+ * took 200 ms comparing names (and testing each one's first letter) at every step. */
+function sortByDisplayName(list: Entity[]): Entity[] {
+  const rank = new Map<string, number>();
+  for (const e of list) rank.set(e.displayName ?? e.name, 0);
+  let n = 0, prev: string | undefined;
+  for (const name of [...rank.keys()].sort(compare)) {
+    if (prev !== undefined && compare(prev, name) !== 0) n++;
+    rank.set(name, n);
+    prev = name;
+  }
+  // Names that start with neither a letter nor a digit come after every other.
+  const keyed = list.map((e, i) => ({ e, k: internal(e) * (n + 1) + rank.get(e.displayName ?? e.name)!, i }));
+  keyed.sort((a, b) => a.k - b.k || a.i - b.i);
+  for (let i = 0; i < keyed.length; i++) list[i] = keyed[i].e;
+  return list;
+}
 const HEALTH_RANK: Record<string, number> = { critical: 0, warning: 1 };
 /** Critical first, then warnings, then the rest; by name within each. */
 const byProblems = (a: Entity, b: Entity) =>
@@ -555,7 +573,7 @@ export class EntitySearch {
           if (hurry || !idle) setTimeout(step, hurry ? 0 : 10); else idle(step, { timeout: 2000 });
           return;
         }
-        results.sort(byDisplayName);
+        sortByDisplayName(results);
         this.browse.set(hide, { results, facets: this.merged([...byType.values()]), hidden: hiddenList.length, hiddenList, byType });
         this.hurried.delete(hide);
         resolve();
@@ -656,7 +674,7 @@ export class EntitySearch {
     }
     const facets = sortedFacets(names, new Map(names.map((f, i) => [f, tallies[i]])));
 
-    if (effective === "name" && !sorted) results.sort(byDisplayName);
+    if (effective === "name" && !sorted) sortByDisplayName(results);
     // Browsing everything: kept, so the next visit (or another sort back) is quick.
     if (everything && !matched.partial) this.browse.set(hide, { results: results.slice(), facets, hidden, hiddenList });
     sortResults(results, effective === "name" ? "relevance" : effective);

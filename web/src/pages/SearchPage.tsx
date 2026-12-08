@@ -10,8 +10,8 @@ import { StatusLabel } from "../components/StatusLabel";
 import { useCatalog } from "../lib/CatalogContext";
 import { plural, PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, splTitleClass, typeGroup, typeLabel } from "../lib/labels";
 import { isBuiltinSetting, matchSnippet, SETTING_TYPES, TEXT_FILTERS, type Facet, type Filters, type Match, type SearchResult, type Sort, type TextFilters, useSearchReady } from "../lib/search";
-import { exportFileName, resultRows } from "../lib/exportResults";
-import { downloadText, toCsv } from "../lib/health";
+import { exportFileName, resultHeader, resultRow } from "../lib/exportResults";
+import { downloadCsvRows } from "../lib/health";
 import { riskMap } from "../lib/risk";
 import { label, propertyDefs } from "../lib/structured";
 import { useHistoryParams } from "../lib/urlState";
@@ -344,9 +344,17 @@ export function SearchPage() {
       const updated = values.includes(value) ? values.filter((v) => v !== value) : [...values, value];
       updated.forEach((v) => next.append(facet, v));
     });
-  const exportCsv = () => downloadText(exportFileName(q), toCsv(resultRows(results, {
-    instanceNames: names.instances, defs: propertyDefs(catalog.bundle), risk: riskMap(catalog), baseUrl: window.location.href.split("#")[0],
-  })));
+  // Written a few thousand rows at a time, so a large catalog's file does not freeze the page.
+  const [exporting, setExporting] = useState(false);
+  const exportCsv = async () => {
+    const ctx = { instanceNames: names.instances, defs: propertyDefs(catalog.bundle), risk: riskMap(catalog), baseUrl: window.location.href.split("#")[0] };
+    setExporting(true);
+    try {
+      await downloadCsvRows(exportFileName(q), resultHeader(ctx), results, (e) => resultRow(e, ctx));
+    } finally {
+      setExporting(false);
+    }
+  };
   const clearAll = () => update((next) => { FACET_NAMES.forEach((f) => next.delete(f)); next.delete("q"); next.delete("steps"); });
   const setSteps = (v: string) => update((next) => { if (v.trim()) next.set("steps", v.trim()); else next.delete("steps"); });
 
@@ -455,9 +463,9 @@ export function SearchPage() {
             {partial && <span className="muted small" role="status"> · full-text search is still being prepared: these match names, apps and descriptions; the list updates when it is ready</span>}
           </span>
           <div className="results-actions">
-            <button type="button" className="btn btn-small" onClick={exportCsv} disabled={!results.length}
+            <button type="button" className="btn btn-small" onClick={() => void exportCsv()} disabled={!results.length || exporting}
               title="Every result, with annotations, health and structured properties">
-              Download CSV
+              {exporting ? "Preparing CSV…" : "Download CSV"}
             </button>
             <div className="seg" role="group" aria-label="View">
               {(["list", "table"] as const).map((v) => (

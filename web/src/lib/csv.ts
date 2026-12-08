@@ -4,8 +4,11 @@
  * running it as a formula: names and descriptions come from Splunk and annotations.
  */
 export function csvCell(v: string | number | null | undefined | Uint8Array): string {
+  if (v === undefined || v === null || v === "") return '""';
+  if (typeof v === "number") return `"${v}"`;
   if (v instanceof Uint8Array) return '""';
-  let s = String(v ?? "");
-  if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return `"${s.replace(/"/g, '""')}"`;
+  const s = FORMULA.test(v) ? `'${v}` : v;
+  return `"${s.includes('"') ? s.replace(/"/g, '""') : s}"`;
 }
+
+const FORMULA = /^[=+\-@\t\r]/;

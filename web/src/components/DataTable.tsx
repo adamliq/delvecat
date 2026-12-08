@@ -34,8 +34,22 @@ export function sortRows<T>(rows: T[], col: Column<T> | undefined, dir: Dir): T[
   if (!col) return rows;
   const sign = dir === "ascending" ? 1 : -1;
   const isEmpty = (v: unknown) => v === null || v === undefined || v === "";
-  return rows
-    .map((r, i) => ({ r, i, v: col.value(r) }))
+  const keyed = rows.map((r, i) => ({ r, i, v: col.value(r) }));
+  // Text: each distinct value is put in order once (25,000 owners, not 266,000 rows, compared
+  // by the collator), then rows sort by that position, a number.
+  if (keyed.every((x) => isEmpty(x.v) || typeof x.v === "string")) {
+    const rank = new Map<string, number>();
+    for (const x of keyed) if (!isEmpty(x.v)) rank.set(x.v as string, 0);
+    // Values the collator holds equal ("Web", "web") share a position, so rows keep their order.
+    let n = 0, prev: string | undefined;
+    for (const v of [...rank.keys()].sort(collator.compare)) {
+      if (prev !== undefined && collator.compare(prev, v) !== 0) n++;
+      rank.set(v, n);
+      prev = v;
+    }
+    for (const x of keyed) x.v = isEmpty(x.v) ? undefined : rank.get(x.v as string);
+  }
+  return keyed
     .sort((a, b) => {
       const emptyA = isEmpty(a.v);
       const emptyB = isEmpty(b.v);

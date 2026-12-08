@@ -7,7 +7,7 @@ import { Link } from "react-router-dom";
 import { FieldClassification, KpiTiles, OwnersChart, PropertyDistributions } from "../components/InsightsExtras";
 import { Meter } from "../components/Meter";
 import { useCatalog } from "../lib/CatalogContext";
-import { coverageBy, METRICS, mostUsed, USAGE_GROUPS, type Coverage, type GroupBy } from "../lib/insights";
+import { coverageBy, METRICS, mostUsedEach, USAGE_GROUPS, type Coverage, type GroupBy } from "../lib/insights";
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import type { EntityType } from "../generated/catalog";
 import { commandPath, domainPath, entityPath, searchPath } from "../lib/routes";
@@ -65,7 +65,7 @@ export function InsightsPage() {
   const setBy = (v: GroupBy) => update({ by: v === "app" ? undefined : v });
   const setVendor = (v: boolean) => update({ vendor: v });
   const { overall, groups } = useMemo(() => coverageBy(catalog, by, vendor), [catalog, by, vendor]);
-  const usage = useMemo(() => USAGE_GROUPS.map((g) => ({ ...g, top: mostUsed(catalog, g.types) })).filter((g) => g.top.length), [catalog]);
+  const usage = useMemo(() => { const tops = mostUsedEach(catalog, USAGE_GROUPS.map((g) => g.types)); return USAGE_GROUPS.map((g, i) => ({ ...g, top: tops[i] })).filter((g) => g.top.length); }, [catalog]);
   const instanceName = useMemo(() => {
     const names = new Map(catalog.bundle.instances.map((i) => [i.id, i.name]));
     return (id: string) => names.get(id) ?? id;

@@ -137,8 +137,9 @@ export function coverageBy(catalog: Catalog, by: GroupBy, includeVendor: boolean
 export function usageScore(e: Entity): number | undefined {
   const u = e.usage;
   if (!u) return undefined;
-  const parts = [u.runs, u.views, u.searches, u.adhocSearches, u.panelSearchRuns].filter((x): x is number => typeof x === "number");
-  return parts.length ? parts.reduce((a, b) => a + b, 0) : 0;
+  let sum = 0;
+  for (const x of [u.runs, u.views, u.searches, u.adhocSearches, u.panelSearchRuns]) if (typeof x === "number") sum += x;
+  return sum;
 }
 
 export const USAGE_GROUPS: { label: string; types: EntityType[]; measure: string }[] = [
@@ -154,24 +155,34 @@ export const USAGE_GROUPS: { label: string; types: EntityType[]; measure: string
 
 /** The most used objects of some types, highest first (objects with no use left out). */
 export function mostUsed(catalog: Catalog, types: EntityType[], limit = 10): { entity: Entity; score: number }[] {
+  return mostUsedEach(catalog, [types], limit)[0];
+}
+
+/** mostUsed for several lists of types in one pass over the catalog. */
+export function mostUsedEach(catalog: Catalog, lists: EntityType[][], limit = 10): { entity: Entity; score: number }[][] {
   // The top few kept while scanning, in the order a full sort would give (highest score,
   // then name; ties in catalog order), without sorting every object.
-  const want = new Set<string>(types);
-  const top: { entity: Entity; score: number }[] = [];
+  const tops = lists.map(() => [] as { entity: Entity; score: number }[]);
+  const into = new Map<string, number[]>();
+  lists.forEach((types, i) => { for (const t of types) into.set(t, [...(into.get(t) ?? []), i]); });
   const before = (a: { entity: Entity; score: number }, b: { entity: Entity; score: number }) =>
     b.score - a.score || nameOrder.compare(a.entity.name, b.entity.name);
   for (const entity of catalog.entities) {
-    if (!want.has(entity.type)) continue;
+    const at = into.get(entity.type);
+    if (!at || !entity.usage) continue;
     const score = usageScore(entity) ?? 0;
     if (score <= 0) continue;
     const x = { entity, score };
-    if (top.length === limit && before(x, top[limit - 1]) >= 0) continue;
-    let i = top.length;
-    while (i > 0 && before(x, top[i - 1]) < 0) i--;
-    top.splice(i, 0, x);
-    if (top.length > limit) top.pop();
+    for (const i of at) {
+      const top = tops[i];
+      if (top.length === limit && before(x, top[limit - 1]) >= 0) continue;
+      let k = top.length;
+      while (k > 0 && before(x, top[k - 1]) < 0) k--;
+      top.splice(k, 0, x);
+      if (top.length > limit) top.pop();
+    }
   }
-  return top;
+  return tops;
 }
 
 /** The same order as localeCompare, without a collator per comparison. */
