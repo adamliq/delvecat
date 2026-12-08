@@ -634,6 +634,21 @@ WHERE a.type = 'app' AND i.kind LIKE 'splunk%'
 ORDER BY server, (splunkbase_version IS NULL), app;`,
   },
   {
+    title: "Deployment server apps: version and latest Splunkbase version",
+    sql: `SELECT i.name AS deployment_server, a.name AS app,
+       json_extract(a.settings, '$.label') AS label,
+       json_extract(a.settings, '$.version') AS app_version,
+       json_extract(a.settings, '$.splunkbase.title') AS splunkbase_title,
+       json_extract(a.settings, '$.splunkbase.latestVersion') AS splunkbase_version,
+       CASE json_extract(a.settings, '$.splunkbase.updateAvailable') WHEN 1 THEN 'yes' WHEN 0 THEN 'no' END AS update_available,
+       CASE json_extract(a.settings, '$.splunkbase.archived') WHEN 1 THEN 'yes' WHEN 0 THEN 'no' END AS archived_on_splunkbase,
+       json_extract(a.settings, '$.serverClassCount') AS server_classes,
+       json_extract(a.settings, '$.clientCount') AS clients
+FROM entities a JOIN instances i ON i.id = a.instance
+WHERE a.type = 'deploymentApp'
+ORDER BY deployment_server, (splunkbase_version IS NULL), app;`,
+  },
+  {
     title: "Where data is forwarded",
     sql: `SELECT o.display_name AS output_group, json_extract(o.settings, '$.kind') AS kind,
        o.disabled, json_extract(o.settings, '$.default') AS is_default,

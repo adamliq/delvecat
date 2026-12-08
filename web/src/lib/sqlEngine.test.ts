@@ -232,3 +232,15 @@ describe("the apps and Splunkbase versions example", () => {
     expect(r.rows.every((x) => !["SOAR (soar)", "UBA (uba)"].includes(x[0] as string))).toBe(true);
   });
 });
+
+describe("the deployment server apps example", () => {
+  it("lists each deployment server's apps with their version", () => {
+    const { e } = filled();
+    const r = e.query(EXAMPLES.find((x) => x.title.startsWith("Deployment server apps"))!.sql);
+    expect(r.columns.slice(0, 6)).toEqual(["deployment_server", "app", "label", "app_version", "splunkbase_title", "splunkbase_version"]);
+    const linux = r.rows.find((x) => x[1] === "acme_linux_inputs")!;
+    expect(linux[0]).toBe("Acme deployment server");
+    expect(linux[3]).toBe("2.3.0");
+    expect(r.rows.every((x) => x[0] === "Acme deployment server")).toBe(true);
+  });
+});
