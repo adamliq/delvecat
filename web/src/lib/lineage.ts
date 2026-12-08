@@ -62,17 +62,28 @@ export function flow(catalog: Catalog): Flow {
 }
 
 /** The flow index, built a part at a time with pauses between (hundreds of milliseconds at
- * 2 million relationships), for work done after the page appears. */
-export async function flowLater(catalog: Catalog): Promise<Flow> {
-  const run = buildFlow(catalog);
-  for (;;) {
-    const have = cache.get(catalog);
-    if (have) return have; // built meanwhile by flow()
-    const r = run.next();
-    if (r.done) { cache.set(catalog, r.value); return r.value; }
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+ * 2 million relationships), for work done after the page appears. Callers while it is
+ * being built share the one build. */
+export function flowLater(catalog: Catalog): Promise<Flow> {
+  const have = cache.get(catalog);
+  if (have) return Promise.resolve(have);
+  let p = building.get(catalog);
+  if (!p) {
+    p = (async () => {
+      const run = buildFlow(catalog);
+      for (;;) {
+        const done = cache.get(catalog);
+        if (done) return done; // built meanwhile by flow()
+        const r = run.next();
+        if (r.done) { cache.set(catalog, r.value); return r.value; }
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+    })().finally(() => building.delete(catalog));
+    building.set(catalog, p);
   }
+  return p;
 }
+const building = new WeakMap<Catalog, Promise<Flow>>();
 
 function walk(map: Map<string, FlowEdge[]>, start: string, depth: number, next: (e: FlowEdge) => string) {
   return finish(walkSteps(map, start, depth, next));

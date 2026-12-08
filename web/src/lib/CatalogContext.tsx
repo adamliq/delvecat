@@ -3,6 +3,7 @@ import type { CatalogBundle, Entity } from "../generated/catalog";
 import { bundleOverride, Catalog, contentKey, defaultBundleUrl, fetchBundle, openLocalFiles, withContentKey } from "./catalog";
 import { latest } from "./latest";
 import { findingsLater } from "./healthView";
+import { flowLater } from "./lineage";
 import { riskLater, riskMap, useRiskMap, type Risk } from "./risk";
 import { cutFrom, historyOn } from "./stacks";
 import { IN_SPLUNK, fetchSplunkCatalog } from "./splunkSource";
@@ -89,14 +90,15 @@ function ready(bundle: CatalogBundle, origin: string, built?: Catalog, parentSea
     serverRole: (e) => serverRoles.get(e.instance) ?? [],
   }, parentSearch);
   // After the page appears: first the counts for browsing everything (under a second of idle
-  // time at 300,000 objects, so opening Search soon after is quick), then the word index
-  // (seconds on large catalogs; until then names, apps and descriptions are matched). One
-  // stack's search uses the whole catalog's.
+  // time at 300,000 objects, so opening Search soon after is quick), the findings and the
+  // lineage flow (which object pages and Home walk), then the word index (seconds on large
+  // catalogs; until then names, apps and descriptions are matched). One stack's search uses
+  // the whole catalog's.
   // The risk map first, a slice at a time: the Risk filter needs it, and counting would
   // otherwise work it out in one go (hundreds of ms at 300,000 objects).
   search.planIndex();
   search.setPrerequisite((soon) => riskLater(catalog, soon));
-  void riskLater(catalog).then(() => search.browseInBackground(isBuiltinSetting)).then(() => findingsLater(catalog)).then(() => search.indexInBackground());
+  void riskLater(catalog).then(() => search.browseInBackground(isBuiltinSetting)).then(() => findingsLater(catalog)).then(() => flowLater(catalog)).then(() => search.indexInBackground());
   return { status: "ready", catalog, search, origin };
 }
 
