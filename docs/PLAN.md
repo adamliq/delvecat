@@ -33,7 +33,7 @@ document and classify what they find — **without ever writing back to Splunk**
                                          │
  ┌───────────────────────────────────────▼───────────────────────────────────────┐
  │  Licoryx Delvecat web (React + TS, static, HashRouter)                                │
- │    client-side search (MiniSearch) · entity pages · lineage graph ·          │
+ │    client-side search (own word index) · entity pages · lineage graph ·     │
  │    usage & health · "open local bundle" (data never leaves the browser)       │
  └───────────────────────────────────────────────────────────────────────────────┘
 ```

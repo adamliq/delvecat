@@ -1,6 +1,6 @@
 import { sortSteps } from "./sliced";
 import { useEffect, useState } from "react";
-import MiniSearch from "minisearch";
+import { WordIndex, splitWords } from "./wordIndex";
 import type { Entity } from "../generated/catalog";
 import { effectiveDescription } from "./annotate";
 import { dataModelColumns } from "./dataModels";
@@ -181,6 +181,9 @@ interface Doc {
   /** Field names of a lookup, KV Store collection or data model. */
   columns: string;
 }
+
+/** The fields of the word index, in order. */
+const DOC_FIELDS = ["name", "displayName", "description", "app", "owner", "tags", "body", "values", "columns"] as const satisfies readonly (keyof Doc)[];
 
 // Property keys already indexed (as body) or not worth searching.
 const VALUE_SKIP = new Set(["nextSteps", "resourceGraphQuery", "search", "definition", "expression", "searches", "alertRecipients", "defaultRecipients", "sender", "observed", "datasets", "fields"]);
@@ -364,7 +367,7 @@ interface Browse {
 }
 
 export class EntitySearch {
-  private readonly index?: MiniSearch<Doc>;
+  private readonly index?: WordIndex;
   /** A search over part of another's objects (one stack): it uses that one's word index,
    * so choosing a stack does not build (and hold) a second one. */
   private readonly within?: { parent: EntitySearch; ids: Set<string> };
@@ -394,25 +397,17 @@ export class EntitySearch {
       this.within = { parent, ids: new Set(entities.map((e) => e.id)) };
       return;
     }
-    this.index = new MiniSearch<Doc>({
-      fields: ["name", "displayName", "description", "app", "owner", "tags", "body", "values", "columns"],
-      // No stored fields: a result carries its id, all that is needed (a copy per object was
-      // tens of MB on large catalogs).
-      // SPL and Splunk names use _, -, :, ., / and backticks as separators.
-      tokenize: (text) => text.split(/[\s_\-:./`|=,()[\]"'*@]+/).filter(Boolean),
-      searchOptions: {
-        boost: { name: 4, displayName: 3, tags: 2, columns: 2, description: 1.5, values: 0.5 },
-        prefix: true,
-        fuzzy: (term) => (term.length > 4 ? 0.2 : false),
-        combineWith: "AND",
-      },
-    });
+    // SPL and Splunk names use _, -, :, ., / and backticks as separators (splitWords).
+    this.index = new WordIndex(DOC_FIELDS, { name: 4, displayName: 3, tags: 2, columns: 2, description: 1.5, values: 0.5 });
   }
 
   /** Index objects up to ``end`` (word index and whole values). */
   private indexTo(end: number) {
     const slice = this.entities.slice(this.indexed, end);
-    this.index!.addAll(slice.map(toDoc));
+    for (const e of slice) {
+      const d = toDoc(e);
+      this.index!.add(DOC_FIELDS.map((f) => d[f]));
+    }
     for (const e of slice) {
       for (const v of new Set(propertyValues(e.properties ?? {}).flatMap(valueKeys))) {
         const ids = this.exact.get(v);
@@ -443,9 +438,15 @@ export class EntitySearch {
       // Index only while the browser is idle, a small batch at a time, so clicks, typing
       // and drawing always come first (without idle callbacks: small steps with pauses).
       const idle = (globalThis as { requestIdleCallback?: (cb: (d: { timeRemaining(): number }) => void, o?: { timeout: number }) => number }).requestIdleCallback;
+      // Then the index is put in its compact form, also in steps (a search first does it at once).
+      let sealing: Generator<void, void> | undefined;
       const step = (deadline?: { timeRemaining(): number }) => {
         do {
-          if (this.ready) return resolve();
+          if (this.ready) {
+            sealing ??= this.index!.sealSteps();
+            if (sealing.next().done) return resolve();
+            continue;
+          }
           this.indexTo(Math.min(this.entities.length, this.indexed + (deadline ? INDEX_BATCH : INDEX_STEP)));
         } while (deadline && deadline.timeRemaining() > 8);
         if (idle) idle(step, { timeout: 1000 });
@@ -474,7 +475,7 @@ export class EntitySearch {
   /** While the background index is incomplete: every word must appear in the name, display
    * name, app or description (no waiting for the index). */
   private quickMatch(q: string): { list: Entity[]; matches: Map<string, Match> } {
-    const words = q.toLowerCase().split(/[\s_\-:./`|=,()[\]"'*@]+/).filter(Boolean);
+    const words = splitWords(q.toLowerCase());
     const matches = new Map<string, Match>();
     const list = this.entities.filter((e) => {
       const name = `${e.name} ${e.displayName ?? ""}`.toLowerCase();
@@ -524,12 +525,11 @@ export class EntitySearch {
     const exact = (this.exact.get(q.toLowerCase()) ?? []).map((id) => this.byId.get(id)!).filter(Boolean);
     for (const e of exact) matches.set(e.id, { terms: [q], fields: ["values"] });
     const hits = this.index!.search(q);
-    for (const r of hits) {
-      if (matches.has(r.id as string)) continue;
-      const fields = [...new Set(Object.values(r.match).flat())];
-      matches.set(r.id as string, { terms: Object.keys(r.match), fields });
+    for (const h of hits) {
+      const id = this.entities[h.doc].id;
+      if (!matches.has(id)) matches.set(id, h.match);
     }
-    const words = byName(q, hits.map((r) => this.byId.get(r.id as string)!).filter(Boolean));
+    const words = byName(q, hits.map((h) => this.entities[h.doc]));
     if (!exact.length) return { list: words, matches };
     const seen = new Set(exact.map((e) => e.id));
     // Names still come first: "main" is the index main before the inputs that send to it.
