@@ -28,6 +28,8 @@ import re
 from collections import defaultdict
 from typing import Any
 
+from .model import edge as make_edge
+
 _NAMED_GROUP = re.compile(r"\(\?P?<([A-Za-z_]\w*)>")
 # As spl_fields._IDENT: a dot that ends a name or touches a quote, space or parenthesis
 # concatenates (first." ".last); one between name characters is part of it (a.b).
@@ -170,7 +172,7 @@ def define_fields(entities: list[dict[str, Any]]) -> list[dict[str, Any]]:
     def edge(a: str, b: str, type_: str) -> None:
         if (a, b, type_) not in seen and a != b:
             seen.add((a, b, type_))
-            edges.append({"from": a, "to": b, "type": type_, "origin": "config"})
+            edges.append(make_edge(a, b, type_))
 
     def field_id(instance: str, sourcetype: str, name: str, create: bool) -> str | None:
         st_id = f"{instance}:sourcetype:{sourcetype}"
@@ -242,5 +244,5 @@ def link_fields(
             for u in fl["used"]:
                 fid = f"{instance}:field:{name}/{u['name']}"
                 if fid in ids:
-                    out.append({"from": e["id"], "to": fid, "type": "readsField", "origin": "spl"})
+                    out.append(make_edge(e["id"], fid, "readsField", "spl"))
     return out

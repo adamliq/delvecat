@@ -1216,9 +1216,7 @@ def extract_fields(ctx: Ctx, out: ExtractResult) -> int:
                     "distinctCount": to_int(r.get("distinct_count")),
                 },
             )
-            out.edges.append(
-                {"from": st["id"], "to": ent["id"], "type": "contains", "origin": "connector"}
-            )
+            out.edges.append(edge(st["id"], ent["id"], "contains", "connector"))
             n += 1
     if failed:
         shown = ", ".join(failed[:5]) + (f" and {len(failed) - 5} more" if len(failed) > 5 else "")

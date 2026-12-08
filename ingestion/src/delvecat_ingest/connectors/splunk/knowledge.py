@@ -13,7 +13,7 @@ from typing import Any
 from ...dashboards import dashboard_references, parse_dashboard
 from ...fingerprint import VERSION as FINGERPRINT_VERSION
 from ...fingerprint import digest, settings
-from ...model import ExtractResult, fqn
+from ...model import ExtractResult, edge, fqn
 from ...splunk_rest import as_bool, iter_entries
 from ...transport import EndpointForbidden, EndpointNotFound, SearchError, search_in_app
 from . import security
@@ -220,14 +220,7 @@ def _action_lineage(
         props["soarPlaybooks"] = playbooks
     for story in props.get("analyticStories", []):
         add_global(ctx, out, "analyticStory", story, product="enterpriseSecurity")
-        out.edges.append(
-            {
-                "from": f"{ctx.instance}:analyticStory:{story}",
-                "to": ent["id"],
-                "type": "contains",
-                "origin": "config",
-            }
-        )
+        out.edges.append(edge(f"{ctx.instance}:analyticStory:{story}", ent["id"], "contains"))
 
 
 def extract_alert_actions(ctx: Ctx, out: ExtractResult) -> int:

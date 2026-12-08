@@ -18,6 +18,7 @@ from collections import defaultdict
 from typing import Any
 
 from .model import Ref, Target, fqn
+from .model import edge as make_edge
 from .spl import SplAnalysis, analyze
 
 # Object types an SPL reference may point at; the resolver only matches visible ones.
@@ -465,7 +466,7 @@ def runtime_lookups(
             remaining.append(r)
             continue
         edge_type = r.edge_type
-        edges.append({"from": r.known, "to": lk["id"], "type": edge_type, "origin": "spl"})
+        edges.append(make_edge(r.known, lk["id"], edge_type, "spl"))
     return list(lookups.values()), edges, remaining
 
 

@@ -127,8 +127,24 @@ def entity(
     return out
 
 
-def edge(from_: str, to: str, type_: str, origin: str = "config") -> dict[str, Any]:
-    return {"from": from_, "to": to, "type": type_, "origin": origin}
+class _Edge:
+    """Makes edge dicts whose keys live in one table shared by all of them (CPython's
+    key-sharing dicts of instance attributes): a plain ``dict`` for everything that reads,
+    writes or serialises it, 112-120 bytes instead of 184. A million objects have 7 million
+    edges: about 0.45 GB less."""
+
+    def __init__(self, from_: str, to: str, type_: str, origin: str | None) -> None:
+        setattr(self, "from", from_)  # noqa: B010 - a keyword, so no attribute syntax
+        self.to = to
+        self.type = type_
+        if origin is not None:
+            self.origin = origin
+
+
+def edge(from_: str, to: str, type_: str, origin: str | None = "config") -> dict[str, Any]:
+    """``{"from", "to", "type", "origin"}`` (without "origin" when it is None), in that
+    order."""
+    return _Edge(from_, to, type_, origin).__dict__
 
 
 @dataclass(frozen=True)

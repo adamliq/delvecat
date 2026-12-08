@@ -1,17 +1,20 @@
+import hashlib
 import json
 
 import pytest
 
 from delvecat_ingest.bundle import (
+    _dump,
     apply_versions,
     assemble,
+    compact_edges,
     content_hash,
     load_bundle,
     merge_entities,
     validate,
     write_bundle,
 )
-from delvecat_ingest.model import ExtractResult, entity, fqn
+from delvecat_ingest.model import ExtractResult, edge, entity, fqn
 
 INSTANCE = [{"id": "i", "name": "i", "kind": "splunkEnterprise"}]
 
@@ -131,6 +134,35 @@ def test_shard_roundtrip_and_integrity(tmp_path):
     (tmp_path / "out" / "edges.json").write_text('{"edges": []}\n')
     with pytest.raises(ValueError, match="sha256"):
         load_bundle(tmp_path / "out")
+
+
+@pytest.mark.parametrize("pretty", [False, True])
+def test_streamed_shards_are_the_bytes_of_one_dump(tmp_path, pretty):
+    # More than a thousand of each, so the writer goes through its chunked path.
+    apps = [entity(id=f"i:app:a{i}", type="app", name=f"a{i}", instance="i") for i in range(1200)]
+    r = ExtractResult(
+        entities=[idx("web"), *apps],
+        edges=[edge(a["id"], "i:index:web", "contains", None if i % 2 else "config")
+               for i, a in enumerate(apps)],
+    )  # fmt: skip
+    bundle = assemble(INSTANCE, r)
+    files = write_bundle(bundle, tmp_path / "out", shard=True, pretty=pretty)
+    shards = {s["path"]: s for s in json.loads(files[0].read_text())["shards"]}
+    apps_json = (tmp_path / "out" / "entities/app.json").read_bytes()
+    edges_json = (tmp_path / "out" / "edges.json").read_bytes()
+    assert apps_json == _dump({"entities": bundle["entities"][:-1]}, pretty)
+    assert edges_json == _dump({"edgeTable": compact_edges(bundle["edges"])}, pretty)
+    assert shards["edges.json"]["sha256"] == hashlib.sha256(edges_json).hexdigest()
+    assert load_bundle(tmp_path / "out")["edges"] == bundle["edges"]
+
+
+def test_edges_are_plain_dicts_in_one_key_order():
+    e = edge("a", "b", "reads")
+    assert type(e) is dict and list(e) == ["from", "to", "type", "origin"]
+    assert json.dumps(e) == '{"from": "a", "to": "b", "type": "reads", "origin": "config"}'
+    assert edge("a", "b", "contains", None) == {"from": "a", "to": "b", "type": "contains"}
+    e["from"] = "c"
+    assert e == {"from": "c", "to": "b", "type": "reads", "origin": "config"}
 
 
 def test_epoch_updated_time_is_dropped():

@@ -12,6 +12,7 @@ import re
 from collections import defaultdict
 from typing import Any
 
+from .model import edge
 from .rba import _matches_output
 
 SEARCH_TYPES = ("savedSearch", "correlationSearch")
@@ -109,7 +110,7 @@ def drilldown_objects(
                     },
                 }
             )
-            links.append({"from": e["id"], "to": did, "type": "contains"})
+            links.append(edge(e["id"], did, "contains", None))
     return made, links
 
 

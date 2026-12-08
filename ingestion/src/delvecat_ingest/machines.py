@@ -26,6 +26,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .model import edge
+
 MACHINE_TYPES = ("host", "forwarder", "deploymentClient", "streamForwarder")
 # What this step writes on objects' properties: worked out again by every build and merge.
 SAME_MACHINE_PROPERTIES = frozenset(
@@ -155,7 +157,5 @@ def link_same_machine(
         group = sorted(group, key=lambda e: (_ORDER[e["type"]], e["id"]))
         for j, a in enumerate(group):
             for b in group[j + 1 :]:
-                edges.append(
-                    {"from": a["id"], "to": b["id"], "type": "sameMachine", "origin": "inferred"}
-                )
+                edges.append(edge(a["id"], b["id"], "sameMachine", "inferred"))
     return edges

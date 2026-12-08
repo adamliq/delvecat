@@ -22,6 +22,7 @@ from __future__ import annotations
 from typing import Any
 
 from .health import SEVERITY
+from .model import edge
 
 DS_TYPES = ("serverClass", "deploymentApp")
 # What linking tiers writes on objects' properties: worked out again by every merge.
@@ -93,9 +94,7 @@ def link_deployment_tiers(
         for name in (p.get("observed") or {}).get("apps") or {}:
             up, down = apps.get((c["instance"], name)), apps.get((inst["id"], name))
             if relays and up and down:
-                edges.append(
-                    {"from": up["id"], "to": down["id"], "type": "deploys", "origin": "connector"}
-                )
+                edges.append(edge(up["id"], down["id"], "deploys", "connector"))
                 down.setdefault("properties", {})["receivedFrom"] = up["id"]
                 received.add(name)
         if relays:

@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from .machines import machine_name
+from .model import edge
 
 # Remote dataset kinds (federated.dataset "<kind>:<name>") and the type each names.
 DATASET_TYPES = {
@@ -84,7 +85,7 @@ def link_federated(
             continue
         p["remoteInstance"] = remote
         for tid in by_name.get((remote, target_type, str(p.get("dataset") or "").lower()), []):
-            edges.append({"from": e["id"], "to": tid, "type": "reads", "origin": "inferred"})
+            edges.append(edge(e["id"], tid, "reads", "inferred"))
     return edges
 
 

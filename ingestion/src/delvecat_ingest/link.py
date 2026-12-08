@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .model import edge
+
 MACHINE_TYPES = ("deploymentClient", "forwarder", "streamForwarder")
 
 
@@ -32,7 +34,5 @@ def link_hosts(
         for m in group:
             if m["type"] in MACHINE_TYPES:
                 for h in hosts:
-                    edges.append(
-                        {"from": m["id"], "to": h["id"], "type": "feeds", "origin": "inferred"}
-                    )
+                    edges.append(edge(m["id"], h["id"], "feeds", "inferred"))
     return edges
