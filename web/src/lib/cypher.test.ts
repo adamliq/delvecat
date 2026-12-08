@@ -32,6 +32,17 @@ const c = new Catalog(bundle);
 const run = (q: string) => runCypher(c, q);
 
 describe("cypher", () => {
+  it("starts from an object WHERE names, and still applies WHERE exactly", () => {
+    // Started from every index, this would look at more than 12 steps.
+    const q = 'MATCH (x)-[:reads]->(i:index)<-[:reads]-(y) WHERE x.name = "errors" AND y.name <> x.name RETURN y.name';
+    expect(runCypher(c, q, { maxSteps: 12 }).rows).toEqual([["ops"]]);
+    expect(run('MATCH (x)-[:reads]->(i:index) WHERE x.name = "ERRORS" RETURN i.name').rows).toEqual([]);
+  });
+  it("groups by objects and values, and counts distinct objects", () => {
+    expect(run("MATCH (x)-[:reads]->(i:index) RETURN i, count(DISTINCT x) AS n").rows.map((r) => [(r[0] as Entity).name, r[1]])).toEqual([["main", 2]]);
+    expect(run("MATCH (a:app)-[:contains]->(x)-[:reads]->(i) RETURN a.name, i.name, count(*) AS n").rows).toEqual([["search", "main", 2]]);
+    expect(run("MATCH (r:role)-[:grantsAccess|memberOf]-(x) RETURN count(DISTINCT r) AS roles, count(x) AS n").rows).toEqual([[3, 5]]);
+  });
   it("matches labels, properties and directions", () => {
     const r = run('MATCH (r:role)-[:grantsAccess]->(c:capability) WHERE c.risk = "high" RETURN r.name, c.name');
     expect(r.columns).toEqual(["r.name", "c.name"]);

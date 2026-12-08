@@ -95,7 +95,7 @@ function linkedCount(catalog: Catalog, id: string): number {
 /** No fewer than degree(): the relationships of an object outside a deployment, each
  * linking at most one other object; unbounded for deployment objects. */
 const maxDegree = (catalog: Catalog, e: Entity) =>
-  isServer(e) || DEPLOYMENT.has(e.type) ? Infinity : catalog.edgesFrom(e.id).length + catalog.edgesTo(e.id).length;
+  isServer(e) || DEPLOYMENT.has(e.type) ? Infinity : catalog.edgeCount(e.id);
 
 /** A name the build could not tell apart: several machines of the stack have it. */
 function ambiguity(e: Entity): string | undefined {

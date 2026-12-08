@@ -307,6 +307,67 @@ export class Catalog {
     return this.listOf(id, this.inStart, this.inPos, this.inCache);
   }
 
+  /** Each relationship of an object one way (``out``: from it), without making a list (a
+   * query walks millions): ``f`` returns false to stop. False if it was stopped. */
+  eachEdge(id: string, out: boolean, f: (e: Edge) => boolean | void): boolean {
+    const i = this.num.get(id);
+    if (i === undefined) return true;
+    const start = out ? this.outStart : this.inStart, pos = out ? this.outPos : this.inPos, edges = this.bundle.edges;
+    for (let j = start[i], z = start[i + 1]; j < z; j++) if (f(edges[pos[j]]) === false) return false;
+    return true;
+  }
+
+  /** Per relationship type and direction, made when first asked for: the positions of each
+   * object's relationships of that type (as outStart/outPos), so a query for one type does not
+   * look through the others (an index has a million feeds from hosts, and few reads). */
+  private readonly byEdgeType = new Map<string, { start: Int32Array; pos: Int32Array }>();
+  private typedIndex(type: string, out: boolean) {
+    const key = `${out ? ">" : "<"}${type}`;
+    let t = this.byEdgeType.get(key);
+    if (t) return t;
+    const start0 = out ? this.outStart : this.inStart, pos0 = out ? this.outPos : this.inPos, edges = this.bundle.edges;
+    const n = start0.length - 1;
+    const start = new Int32Array(n + 1);
+    let c = 0;
+    for (let i = 0; i < n; i++) {
+      start[i] = c;
+      for (let j = start0[i]; j < start0[i + 1]; j++) if (edges[pos0[j]].type === type) c++;
+    }
+    start[n] = c;
+    const pos = new Int32Array(c);
+    c = 0;
+    for (let j = 0; j < pos0.length; j++) if (edges[pos0[j]].type === type) pos[c++] = pos0[j];
+    this.byEdgeType.set(key, (t = { start, pos }));
+    return t;
+  }
+
+  /** eachEdge for the relationships of one type only, in the same order. */
+  eachEdgeOfType(id: string, out: boolean, type: string, f: (e: Edge) => boolean | void): boolean {
+    const i = this.num.get(id);
+    if (i === undefined) return true;
+    const { start, pos } = this.typedIndex(type, out), edges = this.bundle.edges;
+    for (let j = start[i], z = start[i + 1]; j < z; j++) if (f(edges[pos[j]]) === false) return false;
+    return true;
+  }
+
+  private types?: string[];
+  /** The relationship types in the catalog. */
+  edgeTypes(): string[] {
+    if (!this.types) {
+      const seen = new Set<string>();
+      for (const e of this.bundle.edges) seen.add(e.type);
+      this.types = [...seen];
+    }
+    return this.types;
+  }
+
+  /** How many relationships an object has, both ways (edgesFrom + edgesTo), without making
+   * their lists: an index can have tens of thousands. */
+  edgeCount(id: string): number {
+    const i = this.num.get(id);
+    return i === undefined ? 0 : this.outStart[i + 1] - this.outStart[i] + this.inStart[i + 1] - this.inStart[i];
+  }
+
   private named = new Map<string, Map<string, Entity[]>>();
   private typed?: Map<string, Entity[]>;
 

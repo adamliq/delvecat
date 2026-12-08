@@ -54,6 +54,8 @@ describe("Catalog", () => {
     expect(c.edgesFrom("acme:app:acme_web")).toHaveLength(1);
     expect(c.edgesTo("acme:index:web")[0].from).toBe("acme:app:acme_web");
     expect(c.edgesTo("nope")).toEqual([]);
+    expect(c.edgeCount("acme:index:web")).toBe(c.edgesFrom("acme:index:web").length + c.edgesTo("acme:index:web").length);
+    expect(c.edgeCount("nope")).toBe(0);
   });
   it("counts by type", () => {
     expect(c.countBy("type").get("index")).toBe(1);

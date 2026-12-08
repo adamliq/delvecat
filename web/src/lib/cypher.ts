@@ -13,7 +13,7 @@
  * AS, ORDER BY, SKIP, LIMIT. Labels and relationship types match regardless of case and
  * underscores (:SavedSearch, :saved_search, -[:READS_FIELD]-).
  */
-import type { Entity } from "../generated/catalog";
+import type { Edge, Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import { deploymentLinks, isServer, SERVER, server, serverInstances } from "./deploymentGraph";
 
@@ -261,8 +261,11 @@ interface Graph {
   node(id: string): Entity | undefined;
   /** A node's relationships each way: the catalog's own, then the added ones (deployment
    * servers), without copying either list. */
-  out(id: string): [Rel[], Rel[] | undefined];
-  in(id: string): [Rel[], Rel[] | undefined];
+  /** Each relationship one way (``out``: from it), of the catalog ``types`` only if given (and
+   * the deployment links, whatever their type); ``f`` returns false to stop. */
+  each(id: string, out: boolean, f: (r: Rel) => boolean | void, types?: string[]): boolean;
+  /** The catalog's relationship types. */
+  edgeTypes(): string[];
   ofLabel(label: string): Entity[] | undefined;
   all(): Entity[];
   byName(name: string): Entity[];
@@ -301,9 +304,15 @@ function graphOf(catalog: Catalog): Graph {
   let names: Map<string, Entity[]> | undefined;
   g = {
     node: (id) => catalog.byId.get(id) ?? serverIds.get(id),
-    // The catalog's own edges as they are (no copy per step), plus the deployment links.
-    out: (id) => [catalog.edgesFrom(id) as Rel[], extraOut.get(id)],
-    in: (id) => [catalog.edgesTo(id) as Rel[], extraIn.get(id)],
+    // The catalog's own edges as they are (no list made per step), plus the deployment links.
+    each: (id, out, f, types) => {
+      const fe = f as (e: Edge) => boolean | void;
+      if (types) { for (const t of types) if (!catalog.eachEdgeOfType(id, out, t, fe)) return false; }
+      else if (!catalog.eachEdge(id, out, fe)) return false;
+      for (const r of (out ? extraOut : extraIn).get(id) ?? []) if (f(r) === false) return false;
+      return true;
+    },
+    edgeTypes: () => catalog.edgeTypes(),
     ofLabel: (label) => {
       const n = norm(label);
       if (n === norm(SERVER)) return servers;
@@ -364,7 +373,42 @@ const keyOf = (v: Val): string => (isNode(v) ? `n:${v.id}` : isRel(v) ? `r:${v.f
 
 // --- matching -------------------------------------------------------------------------------
 
-type Binding = Map<string, Val>;
+/** The names a match has bound, read like a Map: each binding extends the one before it by a
+ * name, so a match costs one small object rather than a copy of every name (a query can
+ * match hundreds of thousands of times). A name bound again reads as its latest value. */
+class Binding {
+  constructor(private readonly up: Binding | null, private readonly k: string, private readonly v: Val) {}
+  get(name: string): Val {
+    for (let b: Binding = this; b.up; b = b.up) if (b.k === name) return b.v;
+    return undefined;
+  }
+  has(name: string): boolean {
+    for (let b: Binding = this; b.up; b = b.up) if (b.k === name) return true;
+    return false;
+  }
+  with(name: string, v: Val): Binding {
+    return new Binding(this, name, v);
+  }
+  /** The names in the order bound, each with its latest value. */
+  private map(): Map<string, Val> {
+    const chain: Binding[] = [];
+    for (let b: Binding = this; b.up; b = b.up) chain.push(b);
+    const m = new Map<string, Val>();
+    for (let i = chain.length - 1; i >= 0; i--) m.set(chain[i].k, chain[i].v);
+    return m;
+  }
+  keys(): IterableIterator<string> {
+    return this.map().keys();
+  }
+  values(): IterableIterator<Val> {
+    return this.map().values();
+  }
+}
+const NONE = new Binding(null, "", null);
+
+/** A value as a key for grouping or DISTINCT: objects by identity, text and numbers as they
+ * are, anything else by its text (marked, so it cannot equal a name). */
+const groupKey = (v: Val): unknown => (isNode(v) || v === null || typeof v !== "object" ? v : `\u0001${keyOf(v)}`);
 
 export interface CypherResult {
   columns: string[];
@@ -437,8 +481,17 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
     return null;
   };
 
+  // A pattern's labels and types, as written and compared loosely: an exact type is one
+  // lookup (a query checks millions of relationships).
+  const loose = new WeakMap<object, Set<string> | null>();
+  const looseOf = (key: object, names: string[]) => {
+    let set = loose.get(key);
+    if (set === undefined) loose.set(key, (set = names.length ? new Set([...names, ...names.map(norm)]) : null));
+    return set;
+  };
   const nodeOk = (n: Entity, pat: NodePat, b: Binding): boolean => {
-    if (pat.labels.length && !pat.labels.some((l) => norm(l) === norm(n.type))) return false;
+    const labels = looseOf(pat, pat.labels);
+    if (labels && !labels.has(n.type) && !labels.has(norm(n.type))) return false;
     for (const [k, e] of pat.props) {
       const want = evalE(e, b), have = propOf(n, k);
       // Names and other text match regardless of case.
@@ -446,21 +499,44 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
     }
     return true;
   };
-  const relOk = (r: Rel, pat: RelPat) => !pat.types.length || pat.types.some((t) => norm(t) === norm(r.type));
-  /** Steps from a node along one relationship pattern: [the rel, the other end]. */
-  const stepsFrom = (id: string, pat: RelPat, forward: boolean): [Rel, string][] => {
-    const out: [Rel, string][] = [];
+  const relOk = (r: Rel, pat: RelPat) => {
+    const types = looseOf(pat, pat.types);
+    return !types || types.has(r.type) || types.has(norm(r.type));
+  };
+  /** The catalog's relationship types a pattern asks for (undefined: any). */
+  const typesOf = new WeakMap<RelPat, string[] | undefined>();
+  const catalogTypes = (pat: RelPat) => {
+    if (!typesOf.has(pat)) typesOf.set(pat, pat.types.length ? g.edgeTypes().filter((t) => relOk({ type: t } as Rel, pat)) : undefined);
+    return typesOf.get(pat);
+  };
+  /** Each step from a node along one relationship pattern: the rel and the other end, to
+   * ``f`` (false: stop). */
+  const eachStep = (id: string, pat: RelPat, forward: boolean, f: (r: Rel, other: string) => boolean | void): void => {
     // Walking the pattern backwards turns its direction round.
     const dir = forward ? pat.dir : pat.dir === "out" ? "in" : pat.dir === "in" ? "out" : "any";
-    if (dir !== "in") for (const list of g.out(id)) for (const r of list ?? []) { tick(); if (relOk(r, pat)) out.push([r, r.to]); }
-    if (dir !== "out") for (const list of g.in(id)) for (const r of list ?? []) { tick(); if (relOk(r, pat)) out.push([r, r.from]); }
-    return out;
+    const types = catalogTypes(pat);
+    if (dir !== "in" && !g.each(id, true, (r) => { tick(); return relOk(r, pat) ? f(r, r.to) : true; }, types)) return;
+    if (dir !== "out") g.each(id, false, (r) => { tick(); return relOk(r, pat) ? f(r, r.from) : true; }, types);
   };
+
+  // Names and ids WHERE fixes (x.name = "web", AND-ed): a pattern can start from that object
+  // as from (x {name: "web"}). WHERE still decides; this only narrows where matching starts.
+  const pinned = new Map<string, [string, Expr]>();
+  const pin = (e: Expr) => {
+    if (e.t !== "op") return;
+    if (e.op === "and") { pin(e.a); if (e.b) pin(e.b); return; }
+    if (e.op !== "=" || !e.b) return;
+    for (const [x, y] of [[e.a, e.b], [e.b, e.a]]) {
+      if (x.t === "prop" && x.of.t === "var" && (x.key === "name" || x.key === "id") && y.t === "lit" && typeof y.v === "string") pinned.set(x.of.name, [x.key, y]);
+    }
+  };
+  if (q.where) pin(q.where);
+  const nameOf = (pat: NodePat) => pat.props.find(([k]) => k === "name" || k === "id") ?? (pat.v ? pinned.get(pat.v) : undefined);
 
   /** Candidates for a node pattern to start from, the fewest first. */
   const candidates = (pat: NodePat, b: Binding): Entity[] => {
     if (pat.v && b.has(pat.v)) { const v = b.get(pat.v); return isNode(v) ? [v] : []; }
-    const name = pat.props.find(([k]) => k === "name" || k === "id");
+    const name = nameOf(pat);
     if (name) {
       const v = evalE(name[1], b);
       if (typeof v === "string") return name[0] === "id" ? [g.node(v)].filter((x): x is Entity => !!x) : g.byName(v);
@@ -468,7 +544,7 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
     if (pat.labels.length) return pat.labels.flatMap((l) => g.ofLabel(l) ?? []);
     return g.all();
   };
-  const score = (pat: NodePat, b: Binding) => (pat.v && b.has(pat.v) ? 0 : pat.props.some(([k]) => k === "name" || k === "id") ? 1 : pat.labels.length ? 2 + Math.min(8, Math.log10(1 + pat.labels.reduce((t, l) => t + (g.ofLabel(l)?.length ?? 0), 0))) : 20);
+  const score = (pat: NodePat, b: Binding) => (pat.v && b.has(pat.v) ? 0 : nameOf(pat) ? 1 : pat.labels.length ? 2 + Math.min(8, Math.log10(1 + pat.labels.reduce((t, l) => t + (g.ofLabel(l)?.length ?? 0), 0))) : 20);
 
   /** Every way a pattern matches, extending a binding; at most `limit`. */
   /** Every way a pattern matches, extending a binding: to `sink` (which returns false to stop),
@@ -492,7 +568,7 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
       }
       if (!nodeOk(n, pat, b)) return null;
       if (!pat.v) return b;
-      const nb = new Map(b); nb.set(pat.v, n); return nb;
+      return b.with(pat.v, n);
     };
     const walk = (b: Binding, at: number, id: string, dirRight: boolean, done: () => void, next: (b: Binding) => void) => {
       const k = dirRight ? at : at - 1; // the relationship walked
@@ -502,16 +578,16 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
         if (!rp.v) return bb;
         const had = bb.get(rp.v);
         if (had !== undefined) return keyOf(had) === keyOf(val) ? bb : null;
-        const nb = new Map(bb); nb.set(rp.v, val); return nb;
+        return bb.with(rp.v, val);
       };
       if (!rp.varLen) {
-        for (const [r, other] of stepsFrom(id, rp, dirRight)) {
-          if (stopped) return;
-          const n = g.node(other); if (!n) continue;
-          const b1 = bindRel(b, r); if (!b1) continue;
-          const b2 = bindNode(b1, np, n); if (!b2) continue;
+        eachStep(id, rp, dirRight, (r, other) => {
+          if (stopped) return false;
+          const n = g.node(other); if (!n) return;
+          const b1 = bindRel(b, r); if (!b1) return;
+          const b2 = bindNode(b1, np, n); if (!b2) return;
           walk(b2, dirRight ? at + 1 : at - 1, other, dirRight, done, next);
-        }
+        });
         return;
       }
       // Variable length: paths of min..max hops, no object twice.
@@ -528,12 +604,13 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
           }
         }
         if (depth >= rp.max) return;
-        for (const [r, other] of stepsFrom(cur, rp, dirRight)) {
-          if (visited.has(other)) continue;
+        eachStep(cur, rp, dirRight, (r, other) => {
+          if (stopped) return false;
+          if (visited.has(other)) return;
           visited.add(other); path.push(r);
           go(other, depth + 1);
           path.pop(); visited.delete(other);
-        }
+        });
       };
       if (rp.min === 0) { const n = g.node(id); const b1 = n && bindNode(bindRel(b, []) ?? b, np, n); if (b1) walk(b1, dirRight ? at + 1 : at - 1, id, dirRight, done, next); }
       go(id, 0);
@@ -553,7 +630,7 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
   // every match without keeping them all.
   const ret = q.ret === "*" ? null : q.ret;
   const aggregate = !!ret?.some((r) => r.agg);
-  let bindings: Binding[] = [new Map()];
+  let bindings: Binding[] = [NONE];
   for (let k = 0; k < q.patterns.length - 1; k++) {
     const next: Binding[] = [];
     for (const b of bindings) {
@@ -574,7 +651,7 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
   const seenRows = q.distinct ? new Set<string>() : null;
 
   // Grouping: one accumulator per aggregate call per group.
-  type Acc = { n: number; vals: Val[]; distinct?: Map<string, Val>; min: Val; max: Val; sum: number };
+  type Acc = { n: number; vals: Val[]; distinct?: Map<unknown, Val>; min: Val; max: Val; sum: number };
   const aggCalls = (e: Expr, out: Expr[] = []): Expr[] => {
     if (e.t === "fn" && AGG.has(e.name)) out.push(e);
     else if (e.t === "fn") e.args.forEach((a) => aggCalls(a, out));
@@ -583,13 +660,16 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
     else if (e.t === "list") e.items.forEach((a) => aggCalls(a, out));
     return out;
   };
-  const groups = new Map<string, { key: Val[]; accs: Map<Expr, Acc>; first: Binding; members: Binding[] }>();
+  // Groups by their key: the value itself when there is one (most queries), else their text.
+  const groups = new Map<unknown, { key: Val[]; accs: (Acc | undefined)[]; first: Binding; members: Binding[] }>();
   const calls = aggregate ? ret!.flatMap((it) => (it.agg ? aggCalls(it.e) : [])) : [];
+  const callAt = new Map(calls.map((c, k) => [c, k]));
+  const keyItems = ret ? ret.filter((it) => !it.agg).length : 0, keyAt = ret ? ret.findIndex((it) => !it.agg) : -1;
   const feed = (acc: Acc, call: Expr & { t: "fn" }, b: Binding) => {
     if (call.star) { acc.n++; return; }
     const v = evalE(call.args[0], b);
     if (v === null || v === undefined) return;
-    if (call.distinct) { const k = keyOf(v); if (!acc.distinct) acc.distinct = new Map(); if (acc.distinct.has(k)) return; acc.distinct.set(k, v); }
+    if (call.distinct) { const k = groupKey(v); if (!acc.distinct) acc.distinct = new Map(); if (acc.distinct.has(k)) return; acc.distinct.set(k, v); }
     acc.n++;
     if (call.name === "collect" && acc.vals.length < 1000) acc.vals.push(v);
     if (typeof v === "number") acc.sum += v;
@@ -609,14 +689,15 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
     return null;
   };
   /** An item's value: aggregate calls replaced by their group's result. */
-  const finish = (e: Expr, accs: Map<Expr, Acc>, b: Binding): Val => {
-    if (e.t === "fn" && AGG.has(e.name)) return accValue(e as Expr & { t: "fn" }, accs.get(e));
+  const accOf = (accs: (Acc | undefined)[], e: Expr) => accs[callAt.get(e) ?? -1];
+  const finish = (e: Expr, accs: (Acc | undefined)[], b: Binding): Val => {
+    if (e.t === "fn" && AGG.has(e.name)) return accValue(e as Expr & { t: "fn" }, accOf(accs, e));
     if (e.t === "op" || (e.t === "fn" && aggCalls(e).length) || (e.t === "prop" && aggCalls(e).length)) {
       // Work out the parts, then the expression over them.
-      const m = new Map(b);
+      let m = b;
       let k = 0;
       const sub = (x: Expr): Expr => {
-        if (x.t === "fn" && AGG.has(x.name)) { const name = `__agg${k++}`; m.set(name, accValue(x as Expr & { t: "fn" }, accs.get(x))); return { t: "var", name }; }
+        if (x.t === "fn" && AGG.has(x.name)) { const name = `__agg${k++}`; m = m.with(name, accValue(x as Expr & { t: "fn" }, accOf(accs, x))); return { t: "var", name }; }
         if (x.t === "op") return { ...x, a: sub(x.a), b: x.b ? sub(x.b) : undefined };
         if (x.t === "fn") return { ...x, args: x.args.map(sub) };
         if (x.t === "prop") return { ...x, of: sub(x.of) };
@@ -632,17 +713,16 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
     if (!items) items = [...m.keys()].map((v) => ({ e: { t: "var", name: v } as Expr, as: v, agg: false }));
     if (aggregate) {
       const key = items.map((it) => (it.agg ? null : evalE(it.e, m)));
-      const ks = key.map(keyOf).join("\u0000");
+      const ks = keyItems === 1 ? groupKey(key[keyAt]) : key.map(keyOf).join("\u0000");
       let gr = groups.get(ks);
       if (!gr) {
         if (groups.size >= KEEP) { truncated = true; return false; }
-        groups.set(ks, (gr = { key, accs: new Map(), first: m, members: [] }));
+        groups.set(ks, (gr = { key, accs: [], first: m, members: [] }));
       }
       if (gr.members.length < 20) gr.members.push(m);
-      for (const call of calls) {
-        let acc = gr.accs.get(call);
-        if (!acc) gr.accs.set(call, (acc = { n: 0, vals: [], min: null, max: null, sum: 0 }));
-        feed(acc, call as Expr & { t: "fn" }, m);
+      for (let c = 0; c < calls.length; c++) {
+        const acc = (gr.accs[c] ??= { n: 0, vals: [], min: null, max: null, sum: 0 });
+        feed(acc, calls[c] as Expr & { t: "fn" }, m);
       }
       return true;
     }
@@ -664,22 +744,19 @@ export function runCypher(catalog: Catalog, src: string, opts: CypherOptions = {
   const ctx: Binding[] = [];
   if (aggregate) {
     // Only aggregates, nothing matched: one row (count 0).
-    if (!groups.size && its.every((it) => it.agg)) groups.set("", { key: its.map(() => null), accs: new Map(), first: new Map(), members: [] });
+    if (!groups.size && its.every((it) => it.agg)) groups.set("", { key: its.map(() => null), accs: [], first: NONE, members: [] });
     for (const gr of groups.values()) {
       const row = its.map((it, k) => (it.agg ? finish(it.e, gr.accs, gr.first) : gr.key[k]));
       rows.push(row); behind.push(gr.members);
     }
   }
-  rows.forEach((row, k) => { const m = new Map(behind[k][0] ?? []); its.forEach((it, j) => m.set(it.as, row[j])); ctx.push(m); });
+  rows.forEach((row, k) => { let m = behind[k][0] ?? NONE; its.forEach((it, j) => { m = m.with(it.as, row[j]); }); ctx.push(m); });
 
   let order = rows.map((_, k) => k);
   if (q.order.length) {
-    const keyFor = (o: { e: Expr }, k: number) => {
-      // A column by its name or text, else the expression on the row's binding.
-      const col = its.findIndex((it) => (o.e.t === "var" && it.as === o.e.name) || exprText(o.e) === exprText(it.e));
-      return col >= 0 ? rows[k][col] : evalE(o.e, ctx[k]);
-    };
-    const keys = rows.map((_, k) => q.order.map((o) => keyFor(o, k)));
+    // A column by its name or text, else the expression on the row's binding.
+    const cols = q.order.map((o) => its.findIndex((it) => (o.e.t === "var" && it.as === o.e.name) || exprText(o.e) === exprText(it.e)));
+    const keys = rows.map((_, k) => q.order.map((o, j) => (cols[j] >= 0 ? rows[k][cols[j]] : evalE(o.e, ctx[k]))));
     order.sort((a, b) => {
       for (let j = 0; j < q.order.length; j++) {
         const c = cmpVals(keys[a][j], keys[b][j]);

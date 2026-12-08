@@ -34,12 +34,12 @@ export function sortRows<T>(rows: T[], col: Column<T> | undefined, dir: Dir): T[
   if (!col) return rows;
   const sign = dir === "ascending" ? 1 : -1;
   const isEmpty = (v: unknown) => v === null || v === undefined || v === "";
-  const keyed = rows.map((r, i) => ({ r, i, v: col.value(r) }));
-  // Text: each distinct value is put in order once (25,000 owners, not 266,000 rows, compared
-  // by the collator), then rows sort by that position, a number.
-  if (keyed.every((x) => isEmpty(x.v) || typeof x.v === "string")) {
+  const values = rows.map((r) => col.value(r));
+  // Text: each distinct value is put in order once (25,000 owners, not 500,000 rows, compared
+  // by the collator), then rows are placed by that position (a counting sort: no comparisons).
+  if (values.every((v) => isEmpty(v) || typeof v === "string")) {
     const rank = new Map<string, number>();
-    for (const x of keyed) if (!isEmpty(x.v)) rank.set(x.v as string, 0);
+    for (const v of values) if (!isEmpty(v)) rank.set(v as string, 0);
     // Values the collator holds equal ("Web", "web") share a position, so rows keep their order.
     let n = 0, prev: string | undefined;
     for (const v of [...rank.keys()].sort(collator.compare)) {
@@ -47,8 +47,17 @@ export function sortRows<T>(rows: T[], col: Column<T> | undefined, dir: Dir): T[
       rank.set(v, n);
       prev = v;
     }
-    for (const x of keyed) x.v = isEmpty(x.v) ? undefined : rank.get(x.v as string);
+    const last = rank.size ? n : -1;
+    // Buckets: positions 0..last in the chosen direction, empty values after them.
+    const bucket = Int32Array.from(values, (v) => (isEmpty(v) ? last + 1 : sign > 0 ? rank.get(v as string)! : last - rank.get(v as string)!));
+    const at = new Int32Array(last + 3);
+    for (const b of bucket) at[b + 1]++;
+    for (let i = 1; i < at.length; i++) at[i] += at[i - 1];
+    const out = new Array<T>(rows.length);
+    for (let i = 0; i < rows.length; i++) out[at[bucket[i]]++] = rows[i];
+    return out;
   }
+  const keyed = rows.map((r, i) => ({ r, i, v: values[i] }));
   return keyed
     .sort((a, b) => {
       const emptyA = isEmpty(a.v);

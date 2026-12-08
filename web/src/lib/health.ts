@@ -52,17 +52,19 @@ type Cell = string | number | undefined;
 /** A CSV of many rows, written a few thousand rows at a time with a pause between, so the
  * page keeps responding while a file of tens of MB is made. */
 export async function downloadCsvRows<T>(filename: string, header: Cell[], rows: readonly T[], toRow: (row: T) => Cell[]): Promise<void> {
-  const parts = ["\ufeff", toCsv([header])];
+  // Each chunk becomes a Blob as it is made: one Blob of all the text encodes it in one go
+  // (half a second for 500,000 rows), and the text can be freed as soon as it is encoded.
+  const parts: BlobPart[] = [new Blob(["\ufeff", toCsv([header])])];
   for (let i = 0; i < rows.length; i += CSV_CHUNK) {
     if (i) await new Promise((resolve) => setTimeout(resolve, 0));
-    parts.push(toCsv(rows.slice(i, i + CSV_CHUNK).map(toRow)));
+    parts.push(new Blob([toCsv(rows.slice(i, i + CSV_CHUNK).map(toRow))]));
   }
   saveParts(filename, parts, "text/csv");
 }
 
 const CSV_CHUNK = 5000;
 
-function saveParts(filename: string, parts: string[], type: string) {
+function saveParts(filename: string, parts: BlobPart[], type: string) {
   const url = URL.createObjectURL(new Blob(parts, { type }));
   const a = document.createElement("a");
   a.href = url;
