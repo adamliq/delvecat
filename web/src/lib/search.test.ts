@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Entity, EntityType } from "../generated/catalog";
-import { byName, EntitySearch, FACETS, isBuiltinSetting, propertyValues } from "./search";
+import { byName, EntitySearch, FACETS, isBuiltinSetting, propertyValues, TEXT_FILTERS } from "./search";
 import { demoBundle } from "./demoCatalog.testutil";
 
 const ent = (type: EntityType, name: string, properties: Record<string, unknown> = {}): Entity =>
@@ -254,5 +254,37 @@ describe("browse sorts", () => {
   });
   it("puts the most used first: runs, then ad-hoc searches naming it", () => {
     expect(names("used")).toEqual(["alpha", "beta", "main", "_internal", "/opt/splunk/var/log/splunk/splunkd.log"]);
+  });
+});
+
+describe("next steps and drilldown filters", () => {
+  const brute = ent("correlationSearch", "Brute Force", {
+    nextSteps: "Ping the HOST owner, then reset the account.",
+    drilldowns: [{ name: " View failed logins " }, { name: "View failed logins" }, { name: "" }, { name: "Show host risk" }],
+  });
+  const plain = ent("correlationSearch", "Port Scan", { drilldowns: [{ name: "Show host risk" }] });
+  const none = ent("savedSearch", "Daily report");
+  const s = new EntitySearch([brute, plain, none]);
+
+  it("lists each drilldown name once, trimmed", () => {
+    expect(FACETS.drilldownName(brute)).toEqual(["View failed logins", "Show host risk"]);
+    expect(FACETS.drilldownName(none)).toEqual([]);
+  });
+
+  it("keeps only objects whose next steps contain the text, in any case", () => {
+    expect(TEXT_FILTERS.steps(none)).toBe("");
+    expect(s.query("", {}, "relevance", undefined, { steps: "ping the host" }).results.map((e) => e.name)).toEqual(["Brute Force"]);
+    expect(s.query("", {}, "relevance", undefined, { steps: "nothing like it" }).results).toEqual([]);
+    expect(s.query("", {}, "relevance", undefined, { steps: "  " }).results).toHaveLength(3);
+  });
+
+  it("is not everything with a text filter", () => {
+    expect(s.isEverything("", {}, "relevance")).toBe(true);
+    expect(s.isEverything("", {}, "relevance", { steps: "ping" })).toBe(false);
+  });
+
+  it("filters by a drilldown name and finds objects by one", () => {
+    expect(s.query("", { drilldownName: ["Show host risk"] }).results.map((e) => e.name).sort()).toEqual(["Brute Force", "Port Scan"]);
+    expect(s.search("failed logins").map((e) => e.name)).toEqual(["Brute Force"]);
   });
 });

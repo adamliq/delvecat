@@ -9,7 +9,7 @@ import { entityPath } from "../lib/routes";
 import { StatusLabel } from "../components/StatusLabel";
 import { useCatalog } from "../lib/CatalogContext";
 import { plural, PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, splTitleClass, typeGroup, typeLabel } from "../lib/labels";
-import { isBuiltinSetting, matchSnippet, SETTING_TYPES, type Facet, type Filters, type Match, type SearchResult, type Sort, useSearchReady } from "../lib/search";
+import { isBuiltinSetting, matchSnippet, SETTING_TYPES, TEXT_FILTERS, type Facet, type Filters, type Match, type SearchResult, type Sort, type TextFilters, useSearchReady } from "../lib/search";
 import { exportFileName, resultRows } from "../lib/exportResults";
 import { downloadText, toCsv } from "../lib/health";
 import { riskMap } from "../lib/risk";
@@ -53,6 +53,7 @@ const FACET_TITLES: Record<string, string> = {
   riskScore: "Risk score",
   rbaRole: "RBA role",
   drilldown: "Drilldown",
+  drilldownName: "Drilldown name",
   detectionType: "Detection type",
   runFrom: "Ad-hoc search run from",
   inputType: "Input type",
@@ -276,6 +277,13 @@ export function SearchPage() {
     }
     return f;
   }, [params, FACET_NAMES]);
+  // Text filters: ES next steps containing a word or phrase.
+  const stepsText = params.get("steps") ?? "";
+  const texts: TextFilters = useMemo(() => (stepsText.trim() ? { steps: stepsText } : {}), [stepsText]);
+  // Offered when some object has next steps (or the filter is in use).
+  const hasSteps = useMemo(() => !!stepsText || catalog.bundle.entities.some((e) => TEXT_FILTERS.steps(e)), [catalog, stepsText]);
+  const [stepsDraft, setStepsDraft] = useState(stepsText);
+  useEffect(() => setStepsDraft(stepsText), [stepsText]);
 
   // Built-in time ranges, chart types and settings stay out unless asked for: a type or
   // origin filter, or "show built-in settings".
@@ -285,7 +293,7 @@ export function SearchPage() {
   const hide = showSettings ? undefined : isBuiltinSetting;
   // Everything, before it has been counted in the background (Search opened right after
   // loading a large catalog): count it in short slices, the page responding, then list it.
-  const counting = search.isEverything(q, filters, sort) && !search.browseReady(hide);
+  const counting = search.isEverything(q, filters, sort, texts) && !search.browseReady(hide);
   const [, setCounted] = useState(0);
   useEffect(() => {
     if (!counting) return;
@@ -296,13 +304,13 @@ export function SearchPage() {
   const { results, facets, matches, partial, hidden: hiddenSettings } = useMemo(
     (): SearchResult => (counting
       ? { results: [], facets: Object.fromEntries(search.facetNames.map((f) => [f, new Map()])) as SearchResult["facets"], matches: new Map(), hidden: 0 }
-      : search.query(q, filters, sort, hide)),
+      : search.query(q, filters, sort, hide, texts)),
     // indexReady: search again once the full-text index has been built.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [search, q, filters, sort, hide, indexReady, counting],
+    [search, q, filters, sort, hide, indexReady, counting, texts],
   );
   const view = params.get("view") === "table" ? "table" : "list";
-  const activeCount = Object.values(filters).reduce((n, v) => n + (v?.length ?? 0), 0);
+  const activeCount = Object.values(filters).reduce((n, v) => n + (v?.length ?? 0), 0) + (texts.steps ? 1 : 0);
   // Nothing found: which one filter, or the search words, to drop for some results.
   const relax = useMemo(
     () => (counting || results.length || !activeCount ? [] : relaxations((q2, f2) => search.query(q2, f2, sort, hide).results.length, q, filters)),
@@ -325,7 +333,8 @@ export function SearchPage() {
   const exportCsv = () => downloadText(exportFileName(q), toCsv(resultRows(results, {
     instanceNames: names.instances, defs: propertyDefs(catalog.bundle), risk: riskMap(catalog), baseUrl: window.location.href.split("#")[0],
   })));
-  const clearAll = () => update((next) => { FACET_NAMES.forEach((f) => next.delete(f)); next.delete("q"); });
+  const clearAll = () => update((next) => { FACET_NAMES.forEach((f) => next.delete(f)); next.delete("q"); next.delete("steps"); });
+  const setSteps = (v: string) => update((next) => { if (v.trim()) next.set("steps", v.trim()); else next.delete("steps"); });
 
   // Filters that could narrow these results: the core ones open, the rest folded.
   const useful = FACET_NAMES.filter((f) => facetUseful(facets[f], filters[f] ?? [], results.length));
@@ -337,9 +346,21 @@ export function SearchPage() {
   const moreActive = more.reduce((n, f) => n + (filters[f]?.length ?? 0), 0);
   const box = (f: Facet) => <FacetBox key={f} facet={f} counts={facets[f]} selected={filters[f] ?? []} names={names} onToggle={(v) => toggle(f, v)}
     onClear={() => update((next) => next.delete(f))} />;
+  // A detection's ES next steps (action.notable.param.next_steps) that contain these words.
+  const stepsBox = hasSteps && (
+    <fieldset className="facet">
+      <legend><span>Next steps contain</span></legend>
+      <form onSubmit={(e) => { e.preventDefault(); setSteps(stepsDraft); }}>
+        <input type="search" className="facet-find" placeholder="a word or phrase, then Enter" aria-label="Show detections whose next steps contain"
+          value={stepsDraft} onChange={(e) => { setStepsDraft(e.target.value); if (!e.target.value) setSteps(""); }}
+          onBlur={() => stepsDraft.trim() !== stepsText && setSteps(stepsDraft)} />
+      </form>
+    </fieldset>
+  );
   const facetPanel = (
     <div className="facets">
       {core.map(box)}
+      {stepsBox}
       {more.length > 0 && (
         // A filter in use keeps "More filters" open.
         <details className="more-filters" open={moreOpen || moreActive > 0}
@@ -402,6 +423,12 @@ export function SearchPage() {
                   {facetTitle(names, f)}: {valueLabel(names, f, v)} ×
                 </button>
               )),
+            )}
+            {texts.steps && (
+              <button type="button" className="chip chip-remove" onClick={() => update((next) => next.delete("steps"))}
+                aria-label={`Remove filter Next steps contain: ${texts.steps}`}>
+                Next steps contain: {texts.steps} ×
+              </button>
             )}
             {activeCount > 0 && <button type="button" className="link-btn" onClick={clearAll}>Clear all</button>}
           </div>

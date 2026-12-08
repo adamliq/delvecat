@@ -84,6 +84,12 @@ export const FACETS = {
     if (!p?.createsNotable || e.disabled) return [];
     return [p.drilldowns?.some((d) => !d.disabled) ? "has drilldown" : "no drilldown"];
   },
+  // ES drilldown searches by their name (action.notable.param.drilldown_searches): which
+  // detections offer a drilldown of that name.
+  drilldownName: (e: Entity) => {
+    const ds = (e.properties as { drilldowns?: { name?: string | null }[] } | undefined)?.drilldowns;
+    return Array.isArray(ds) ? [...new Set(ds.map((d) => (d?.name ?? "").trim()).filter(Boolean))] : [];
+  },
   rbaRole: (e: Entity) => {
     const r = (e.properties as { rbaRole?: string } | undefined)?.rbaRole;
     return r ? [RBA_ROLE_NAMES[r] ?? r] : [];
@@ -135,6 +141,19 @@ export const FACETS = {
 export const SETTING_TYPES = new Set(["timeRange", "visualization", "segmenter", "multikvTable", "fieldDefinition", "navMenu", "capability"]);
 export const isBuiltinSetting = (e: Entity) =>
   SETTING_TYPES.has(e.type) && (e.properties as { builtin?: boolean } | undefined)?.builtin === true;
+
+/** Filters on text an object holds (a word or phrase it contains), by URL key: the ES next
+ * steps of a detection (action.notable.param.next_steps). */
+export const TEXT_FILTERS = {
+  steps: (e: Entity): string => {
+    const v = (e.properties as { nextSteps?: unknown } | undefined)?.nextSteps;
+    return typeof v === "string" ? v : "";
+  },
+} satisfies Record<string, (e: Entity) => string>;
+export type TextFilter = keyof typeof TEXT_FILTERS;
+export type TextFilters = Partial<Record<TextFilter, string>>;
+const textNeedles = (texts: TextFilters) =>
+  (Object.entries(texts) as [TextFilter, string | undefined][]).map(([k, v]) => [k, (v ?? "").trim().toLowerCase()] as const).filter(([, v]) => v);
 
 export type Facet = string;
 export const FACET_NAMES = Object.keys(FACETS) as Facet[];
@@ -193,6 +212,8 @@ export function propertyValues(props: unknown, out: string[] = [], depth = 0): s
 
 const drilldownSpl = (p: Record<string, unknown>): string[] =>
   Array.isArray(p.drilldowns) ? (p.drilldowns as { search?: unknown }[]).map((d) => d.search).filter((v): v is string => typeof v === "string") : [];
+const drilldownNames = (p: Record<string, unknown>): string[] =>
+  Array.isArray(p.drilldowns) ? (p.drilldowns as { name?: unknown }[]).map((d) => d?.name).filter((v): v is string => typeof v === "string") : [];
 
 function toDoc(e: Entity): Doc {
   const p = (e.properties ?? {}) as Record<string, unknown>;
@@ -200,7 +221,8 @@ function toDoc(e: Entity): Doc {
   const queries = Array.isArray(p.searches) ? (p.searches as { query?: string; ref?: string }[]).flatMap((s) => [s.query, s.ref]) : [];
   // ES drilldown SPL, so what a drilldown runs finds the detection.
   const ms = (p.microsoft ?? {}) as { resourceGraphQuery?: unknown };
-  const drills = [...drilldownSpl(p), typeof p.nextSteps === "string" ? p.nextSteps : undefined, typeof ms.resourceGraphQuery === "string" ? ms.resourceGraphQuery : undefined];
+  // Drilldowns by their name too (what the analyst sees on the finding).
+  const drills = [...drilldownSpl(p), ...drilldownNames(p), typeof p.nextSteps === "string" ? p.nextSteps : undefined, typeof ms.resourceGraphQuery === "string" ? ms.resourceGraphQuery : undefined];
   // Email alert recipients and senders, so an address finds the alerts that write to it.
   const rec = { ...((p.defaultRecipients ?? {}) as object), ...((p.alertRecipients ?? {}) as object) };
   const addresses = Object.values(rec as Record<string, unknown>).flat().concat(p.sender ?? []);
@@ -459,8 +481,8 @@ export class EntitySearch {
 
   /** Whether query() would list everything (no text, no filter, by name): what
    * browseInBackground counts ahead. */
-  isEverything(query: string, filters: Filters = {}, sort: Sort = "relevance"): boolean {
-    return !query.trim() && !this.facetNames.some((f) => filters[f]?.length) && (sort === "relevance" || sort === "name");
+  isEverything(query: string, filters: Filters = {}, sort: Sort = "relevance", texts: TextFilters = {}): boolean {
+    return !query.trim() && !this.facetNames.some((f) => filters[f]?.length) && !textNeedles(texts).length && (sort === "relevance" || sort === "name");
   }
 
   /** Whether browsing everything has been counted (query() answers it at once). */
@@ -522,8 +544,11 @@ export class EntitySearch {
 
   /** ``hide`` leaves objects out entirely (counts included), e.g. built-in settings; how
    * many matched but were left out is ``hidden``. */
-  query(query: string, filters: Filters = {}, sort: Sort = "relevance", hide?: (e: Entity) => boolean): SearchResult {
-    const everything = this.isEverything(query, filters, sort);
+  query(query: string, filters: Filters = {}, sort: Sort = "relevance", hide?: (e: Entity) => boolean, texts: TextFilters = {}): SearchResult {
+    const everything = this.isEverything(query, filters, sort, texts);
+    // Text filters leave out objects whose text does not contain the words (counts too).
+    const needles = textNeedles(texts);
+    const holds = (e: Entity) => needles.every(([k, v]) => TEXT_FILTERS[k](e).toLowerCase().includes(v));
     const ahead = everything ? this.browse.get(hide) : undefined;
     if (ahead) return { results: ahead.results.slice(), facets: ahead.facets, matches: new Map(), hidden: ahead.hidden };
     const matched = this.matching(query);
@@ -548,6 +573,7 @@ export class EntitySearch {
     // in name order (and says which objects are hidden), so filtering it needs no sort.
     const sorted = effective === "name" && !query.trim() && !matched.partial ? this.browse.get(hide) : undefined;
     const take = (e: Entity, isHidden: boolean) => {
+      if (needles.length && !holds(e)) return;
       let failed: Facet | null = null;
       let fails = 0;
       for (const f of active) {
@@ -641,7 +667,7 @@ export function matchSnippet(e: Entity, m: Match | undefined): Snippet | undefin
   }
   if (m.fields.includes("body")) {
     const p = (e.properties ?? {}) as Record<string, unknown>;
-    const text = [p.search, p.definition, p.expression, ...drilldownSpl(p), p.nextSteps, (p.microsoft as { resourceGraphQuery?: unknown } | undefined)?.resourceGraphQuery].find((v): v is string => typeof v === "string" && has(v));
+    const text = [p.search, p.definition, p.expression, ...drilldownSpl(p), ...drilldownNames(p), p.nextSteps, (p.microsoft as { resourceGraphQuery?: unknown } | undefined)?.resourceGraphQuery].find((v): v is string => typeof v === "string" && has(v));
     if (text) {
       const at = Math.min(...terms.map((w) => lower(text).indexOf(w)).filter((i) => i >= 0));
       const start = Math.max(0, at - 40);
