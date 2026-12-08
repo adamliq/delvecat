@@ -64,14 +64,39 @@ Measured, not changed:
   window) has too small a quota for 1 GB of tables, and the console then fills them again
   on each visit, as it says on the page.
 
-Candidates found by reading the code, not yet done (estimates, to be measured):
+Then done in the same release (measured again, same machine):
 
-- Keep relationships as typed arrays in the web app instead of one object each (about
-  150–200 MB less heap and 1–1.5 s less opening at 500k); store the lineage flow as
-  arrays (about 90 MB).
-- SQL: store relationship ends as integers with a view giving the text ids (fill and
-  indexes several times faster); build relationship rows in the worker.
-- Build: edges as tuples or arrays instead of dicts (about 1 GB less at a million).
+| Step | 301,405 / 2.16 M | 603,037 / 4.32 M | 1,008,734 / 7.23 M |
+|---|---:|---:|---:|
+| Build | 46 s, 1.41 GB | 107 s, 3.10 GB | 196 s, 5.12 GB |
+| Opening (load + Home); longest task | 7.2 s; 92 ms | 13.5 s; 213 ms | 21.6 s; 273 ms |
+| Heap after opening; after every page | 432 MB; 598 MB | 826 MB; 1.02 GB | 1.01 GB; 1.72 GB |
+| Search page with a query right after opening | 1.8 s | 3.3 s | 5.3 s |
+| Data size | 0.9 s | 2.0 s | 3.7 s |
+| Longest task on any page after opening | 156 ms | 210 ms | 291 ms |
+
+- **Relationships as numbers in the browser** (`web/src/lib/edgeStore.ts`): each id once,
+  and per relationship its ends, type and origin in typed arrays (10 bytes) instead of an
+  object of about 40 bytes plus its own id strings; an `Edge` object is made only when one
+  is asked for. The lineage flow (`lineage.ts`, `FlowSide`) is a CSR over the same
+  numbers. At 500k: heap after a GC 649 → 443 MB, after every page 1,068 → 862 MB, opening
+  about 1 s faster. The relationship-list cache is bounded (50,000 lists, 300,000
+  relationships), and loops that only need the other end use `Catalog.eachLink`, which
+  makes no objects.
+- **Build edges in key-sharing dicts** (`model.edge()` returns an instance's `__dict__`:
+  CPython keeps one key table for all of them, 112–120 bytes instead of 184; still a plain
+  `dict` to everything that reads, writes or serialises it), and catalog shards streamed
+  and hashed as written instead of dumped whole. Output byte-identical at 1.0, 3.4, 6.8
+  and 11.4. A `__slots__` class was smaller still (64 bytes) but 10% slower and not JSON
+  serialisable as it is. The peak is now in governance (per-edge tuples and sets).
+
+Tried and not adopted:
+
+- **SQL relationship ends as integers** (with a view giving the text ids). In Node at
+  600k, all in memory: fill 9.1 → 8.2 s, indexes 11.7 → 8.2 s and the database 1,128 →
+  490 MB, but a count over relationships 1.5 → 3.0 s and joins 0.38 → 0.6–1.0 s, since
+  every query through the view joins the ids back (SQLite does not drop an unused LEFT
+  JOIN there). Queries are what people wait on, so the text ends stay.
 
 ## Up to 1,000,000 objects: the supported maximum
 
