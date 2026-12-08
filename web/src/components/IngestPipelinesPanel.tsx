@@ -22,9 +22,10 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
   const refresh = async () => {
     try {
       const list = await store.list();
+      // The rest of the app (search, object pages, graph) shows them too; the table waits for
+      // it, so it never says a pipeline just imported is not in the catalog.
+      await showPipelines?.(list).catch(() => undefined);
       setPipelines(list);
-      // The rest of the app (search, object pages, graph) shows them too.
-      void showPipelines?.(list);
     } catch (e) {
       setError((e as Error).message);
       setPipelines([]);
