@@ -13,6 +13,66 @@ make perf SCALE=0.25    # a smaller run
 cd ingestion && uv run delvecat-ingest synth --scale 2 --out /tmp/big --shard --validate
 ```
 
+## 0.106.0: measured again at 300k, 600k and 1M
+
+Same commands as below (`synth --scale 3.4 / 6.8 / 11.4 --host-indexes 16`); hosts are now
+also linked to the sourcetypes they send, so the catalogs have more relationships than in
+0.44.0. Built with `delvecat-ingest` in Python 3.13 on this machine (4 cores, 15 GB) and
+served directly to headless Chromium; Splunk was not running, so building in Splunk,
+publishing and opening in Splunk Web keep their earlier figures (Help says which version).
+
+| Step | 301,405 / 2.16 M | 603,037 / 4.32 M | 1,008,734 / 7.23 M |
+|---|---:|---:|---:|
+| Build (generate, assemble, governance, quality, write) | 48 s, 1.7 GB | 106 s, 3.3 GB | 186 s, 5.5 GB |
+| Schema validation | 18 s, 1.6 GB | 32 s, 3.1 GB | 53 s, 5.3 GB |
+| Size; compressed | 229 MB; 29 MB | 461 MB; 59 MB | 774 MB; 101 MB |
+| Opening (load + Home); longest task | 7.3 s; 115 ms | 14.8 s; 190 ms | 23.1 s; 301 ms |
+| Heap after opening; after every page | 561 MB; 728 MB | 854 MB; 1.45 GB | 1.57 GB; 2.38 GB |
+| Search page with a query right after opening | 1.8 s | 5.2 s | 8.7 s |
+| Object pages | 0.12–0.57 s | 0.07–0.9 s | 0.1–1.1 s |
+| Governance; Schemas; Insights | 0.22; 0.11; 0.48 s | 0.24; 0.24; 1.0 s | 0.42; 0.32; 1.4 s |
+| Data size | 1.4 s | 1.9 s | 4.8 s |
+| Longest task on any page after opening | 131 ms | 236 ms | 324 ms |
+| SQL: ready; first on objects; first on relationships; first join | 1.0; 3.8; 8.7; 0.3 s | 1.5; 6.2; 18.4; 0.86 s | 1.2; 10.6; 31.8; 0.83 s |
+| SQL later visit: first join; storage | 0.66 s; 0.63 GB | 1.1 s; 1.26 GB | 1.3 s; 2.1 GB |
+
+What the run found, and was fixed:
+
+- **A join through `to_id` took 7 minutes at 600k in the browser** (30 s at 300k), on a
+  later visit too. The plan finds an index's relationships through `edges(to_id)` and then
+  read every row to check its type; an index has hundreds of thousands of hosts sending to
+  it, and those rows were read in no order through the 128 MB cache from browser storage.
+  Node, all in memory, showed the same plan at 2.9 s. The relationship indexes now hold the
+  type and the other end (`edges(to_id, type, from_id)`, `edges(from_id, type, to_id)`), and
+  the objects' hold type and id together: the join reads only indexes, 0.8 s at 600k and
+  1M. Index building costs about a second more at 300k.
+- A query filled the objects table before running even when it used only relationships
+  (for its JSON-path hints); objects are now filled only when the query reads JSON paths.
+- **Build memory**: edges' ends now share their objects' id strings (connectors made a new
+  string per edge), the duplicate check's 7 million keys are freed once done, and edges
+  are sorted in place in three stable passes instead of with a key tuple each (2 s and
+  32 MB against 5 s and 176 MB for 2 million edges). Output byte-identical at 89k, 301k,
+  603k and 1M; peak 1.86 → 1.69 GB, 3.65 → 3.32 GB and 6.05 → 5.48 GB, same time.
+
+Measured, not changed:
+
+- `synth` runs the quality checks a second time after governance, and that changes the
+  output (sourcetype quality reads governance); a real build runs them once, before
+  governance. Left as it is here; whether real builds should check quality after
+  governance is a separate question.
+- The SQL timings need a normal browser profile: a throwaway context (as a private
+  window) has too small a quota for 1 GB of tables, and the console then fills them again
+  on each visit, as it says on the page.
+
+Candidates found by reading the code, not yet done (estimates, to be measured):
+
+- Keep relationships as typed arrays in the web app instead of one object each (about
+  150–200 MB less heap and 1–1.5 s less opening at 500k); store the lineage flow as
+  arrays (about 90 MB).
+- SQL: store relationship ends as integers with a view giving the text ids (fill and
+  indexes several times faster); build relationship rows in the worker.
+- Build: edges as tuples or arrays instead of dicts (about 1 GB less at a million).
+
 ## Up to 1,000,000 objects: the supported maximum
 
 The Help page ("Tested size and limits") states **1,000,000 objects and 7 million

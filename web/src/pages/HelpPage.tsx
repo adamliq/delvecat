@@ -440,54 +440,73 @@ const SECTIONS: Section[] = [
   {
     id: "limits",
     title: "Tested size and limits",
-    keywords: "size limit maximum supported scale performance large objects relationships memory slow capacity million",
+    keywords: "size limit maximum supported scale performance large objects relationships memory slow capacity million benchmark version",
     body: (
       <>
         <p>
           <strong>Supported up to 1,000,000 objects and about 7 million relationships.</strong> Licoryx Delvecat is tested at three
-          sizes with synthetic catalogs built through the real pipeline: hosts each sending to about 16 indexes, saved searches,
-          detections, dashboards, users and fields in the proportions of a large estate (at 300,000 objects: 68,000 hosts,
-          40,800 saved searches, 6,800 detections, 10,200 dashboards, 17,000 users and 123,000 fields).
+          sizes with synthetic catalogs built through the real pipeline: hosts each sending to about 16 indexes and 1 to 3
+          sourcetypes, saved searches, detections, dashboards, users and fields in the proportions of a large estate (at 300,000
+          objects: 68,000 hosts, 40,800 saved searches, 6,800 detections, 10,200 dashboards, 17,000 users and 123,000 fields).
           Up to about 300,000 objects every page answers within about 2 seconds; at a million, everything works but opening
-          takes about 25 seconds and the heaviest page (Insights) about 7.5.
+          takes about 25 seconds and the heaviest page (Data size) about 5.
+        </p>
+        <p>
+          Each figure says the version it was measured on. <strong>0.106.0</strong>: everything in the first table, measured again
+          for this release on the same machine.
         </p>
         <div className="table-wrap">
           <table className="mini-table">
+            <caption>Measured on 0.106.0 (the app served directly, not through Splunk)</caption>
             <thead>
-              <tr><th>Objects / relationships</th><th>301,405 / 2.2 million</th><th>603,037 / 4.0 million</th><th>1,008,734 / 6.8 million</th></tr>
+              <tr><th>Objects / relationships</th><th>301,405 / 2.2 million</th><th>603,037 / 4.3 million</th><th>1,008,734 / 7.2 million</th></tr>
             </thead>
             <tbody>
-              <tr><td>Building the catalog in Splunk's own Python (lineage, health, governance, quality)</td><td>54 s, 1.7 GB</td><td>109 s, 3.2 GB</td><td>186 s, 5.4 GB</td></tr>
-              <tr><td>Checking it against the catalog schema (part of every build outside Splunk)</td><td>28 s</td><td>52 s</td><td>95 s</td></tr>
-              <tr><td>Size; as stored in Splunk (compressed)</td><td>229 MB; 29 MB</td><td>425 MB; 55 MB</td><td>714 MB; 93 MB</td></tr>
+              <tr><td>Building the catalog (<code>delvecat-ingest</code>, Python 3.13: lineage, health, governance, quality)</td><td>48 s, 1.7 GB</td><td>106 s, 3.3 GB</td><td>186 s, 5.5 GB</td></tr>
+              <tr><td>Checking it against the catalog schema (part of every build outside Splunk)</td><td>18 s</td><td>32 s</td><td>53 s</td></tr>
+              <tr><td>Size; compressed</td><td>229 MB; 29 MB</td><td>461 MB; 59 MB</td><td>774 MB; 101 MB</td></tr>
+              <tr><td>Opening it (download, read, prepare, Home)</td><td>7 s</td><td>15 s</td><td>23 s</td></tr>
+              <tr><td>Memory used by the browser tab: after opening; after visiting every page</td><td>560 MB; 730 MB</td><td>850 MB; 1.5 GB</td><td>1.6 GB; 2.4 GB</td></tr>
+              <tr><td>The Search page with a query, right after opening</td><td>1.8 s</td><td>5.2 s</td><td>8.7 s</td></tr>
+              <tr><td>Browse and its filters</td><td>0.06 s</td><td>0.14 s</td><td>0.5 s</td></tr>
+              <tr><td>Object pages (overview, lineage, relationships, schema, fields)</td><td>0.1–0.6 s</td><td>0.1–0.9 s</td><td>0.1–1.1 s</td></tr>
+              <tr><td>Health, Findings, Coverage, Changes, Domains, Glossary</td><td>under 0.2 s</td><td>under 0.6 s</td><td>under 0.6 s</td></tr>
+              <tr><td>Governance; Schemas; Insights</td><td>0.2 s; 0.1 s; 0.5 s</td><td>0.2 s; 0.2 s; 1 s</td><td>0.4 s; 0.3 s; 1.4 s</td></tr>
+              <tr><td>Data size; Data flow; Object graph</td><td>1.4 s; 0.3 s; 0.1 s</td><td>1.9 s; 0.3 s; 0.1 s</td><td>4.8 s; 0.4 s; 0.2 s</td></tr>
+              <tr><td>Longest the page stopped responding on any page after opening</td><td>0.13 s</td><td>0.24 s</td><td>0.32 s</td></tr>
+              <tr><td>SQL console: ready; first query on objects; first on relationships; first join on them (the page keeps responding throughout)</td><td>1 s; 3.8 s; 8.7 s; 0.3 s</td><td>1.5 s; 6.2 s; 18 s; 0.9 s</td><td>1.2 s; 11 s; 32 s; 0.8 s</td></tr>
+              <tr><td>SQL console on a later visit (tables kept in the browser): first join; storage used</td><td>0.7 s; 0.6 GB</td><td>1.1 s; 1.3 GB</td><td>1.3 s; 2.1 GB</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div className="table-wrap">
+          <table className="mini-table">
+            <caption>Measured in Splunk 10.4 on earlier versions (not measured again)</caption>
+            <thead>
+              <tr><th>Objects / relationships</th><th>301,405 / 2.2 million (0.75.0)</th><th>603,037 / 4.0 million (0.44.0)</th><th>1,008,734 / 6.8 million (0.44.0)</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Building the catalog in Splunk&apos;s own Python</td><td>54 s, 1.7 GB</td><td>109 s, 3.2 GB</td><td>186 s, 5.4 GB</td></tr>
               <tr><td>Publishing into Splunk</td><td>13 s</td><td>37 s</td><td>60 s</td></tr>
               <tr><td>Opening it in Splunk Web: first time; again (copy saved in the browser)</td><td>7 s; 6 s</td><td>12 s; 11 s</td><td>24 s; 20 s</td></tr>
-              <tr><td>Memory used by the browser tab</td><td>about 500–750 MB</td><td>about 1.1–1.6 GB</td><td>about 1.9–2.5 GB</td></tr>
-              <tr><td>Searching right after opening: first results (names, apps and descriptions; full text follows)</td><td>0.4 s (the Search page with a query: 1.5 s)</td><td>3.4 s</td><td>7 s</td></tr>
-              <tr><td>Browse and its filters</td><td>0.1–0.4 s</td><td>0.7 s</td><td>1.2 s</td></tr>
-              <tr><td>Object pages (overview, lineage, relationships, fields)</td><td>under 0.9 s</td><td>0.1–1.6 s</td><td>0.6–1.8 s</td></tr>
-              <tr><td>Health, Findings, Coverage, Changes, Domains, Glossary</td><td>under 0.4 s</td><td>under 0.4 s</td><td>under 0.3 s</td></tr>
-              <tr><td>Governance; Schemas; Insights</td><td>1 s; 0.7 s; 1.1 s</td><td>1.4 s; 0.4 s; 3.6 s</td><td>1.5 s; 0.5 s; 7.5 s</td></tr>
-              <tr><td>SQL console: ready; first query on objects; first on relationships; first join on them (the page keeps responding throughout)</td><td>0.9 s; 3.7 s; 6.9 s; 0.6 s</td><td>1 s; 6.7 s; 18 s; 1.4 s</td><td>1.1 s; 12.5 s; 28 s; 1.4 s</td></tr>
-              <tr><td>SQL console on a later visit (tables kept in the browser): first join</td><td>0.7 s</td><td>1.9 s</td><td>1.9 s</td></tr>
             </tbody>
           </table>
         </div>
         <p>
-          The 300,000 column was measured again for this release, with each host also linked to the 1 to 3 sourcetypes it
-          sends (the <em>Which hosts send which sourcetypes</em> part), which adds about 160,000 relationships. The SQL
-          console&apos;s first queries, the later visit, the 600,000 and million columns, and the figures below are from earlier
-          releases. Opening took longer than before (7 s against 5 s) mostly because the catalog is larger.
+          What changed in 0.106.0: the SQL console&apos;s relationship indexes hold the type and the other end, so a join that filters
+          on the type no longer reads every relationship row (at 600,000 objects such a join took 7 minutes, now under a
+          second), and a build needs about 10% less memory. The 600,000 and million columns have more relationships than in
+          0.44.0 (each host is also linked to the sourcetypes it sends), so they are not directly comparable with it.
         </p>
-        <p>Also at 300,000 objects: combining two such catalogs (<code>delvecat-ingest merge</code>) 2.5 min and 3.8 GB; redacting it for public use 56 s and 2 GB; exporting it from the browser 7 s.</p>
+        <p>Also at 300,000 objects (0.75.0): combining two such catalogs (<code>delvecat-ingest merge</code>) 2.5 min and 3.8 GB; redacting it for public use 56 s and 2 GB; exporting it from the browser 7 s.</p>
         <ul>
-          <li><strong>Why a million is the maximum</strong>: the browser tab holds the whole catalog, about 2 to 2.5 GB at a million objects, and browsers stop a tab at about 4 GB; building needs about 5.3 KB of memory per object (5.4 GB at a million). Larger catalogs are not supported: split them by stack, or leave out what you do not need (for example hosts, which are most of the objects in these tests).</li>
+          <li><strong>Why a million is the maximum</strong>: the browser tab holds the whole catalog, about 1.6 to 2.4 GB at a million objects, and browsers stop a tab at about 4 GB; building needs about 5.5 KB of memory per object (5.5 GB at a million). Larger catalogs are not supported: split them by stack, or leave out what you do not need (for example hosts, which are most of the objects in these tests).</li>
           <li><strong>Opening</strong>: the loading screen says what it is doing. The catalog is kept in your browser, so opening it again does not download it again until a new build is published (Splunk is still asked which build is current, and whether you may read it).</li>
           <li><strong>Browser</strong>: a desktop browser with 8 GB of memory is comfortable up to 300,000 objects; allow 16 GB for a million.</li>
-          <li><strong>SQL console</strong>: tables load the first time a query uses them, and objects and relationships load (and are indexed for joins) in the background once the console is open. SQLite runs off the page, which keeps responding. The tables are kept in the browser (0.5 GB at 300,000 objects, 1 GB at 600,000, 1.6 GB at a million) and reused on later visits until a new catalog is published; in a private window, or when the browser's storage is full, they are kept for the visit only.</li>
+          <li><strong>SQL console</strong>: tables load the first time a query uses them, and objects and relationships load (and are indexed for joins) in the background once the console is open. SQLite runs off the page, which keeps responding. The tables are kept in the browser (0.6 GB at 300,000 objects, 1.3 GB at 600,000, 2.1 GB at a million) and reused on later visits until a new catalog is published; in a private window, or when the browser&apos;s storage is full, they are kept for the visit only and filled again on the next.</li>
           <li><strong>Ad-hoc searches</strong>: a build reads the 5,000 most-run distinct ad-hoc and dashboard searches of the last 30 days from <code>_audit</code> and keeps the 1,000 most-run ad-hoc ones as objects; Home says when there were more. The same search with other values is another search, so busy stacks reach the cap. The text is taken from the audit event itself, so searches with quotes or longer than 10,240 characters are kept whole (up to 100,000). Searches older than <code>_audit</code>&apos;s retention, or run on another search head, are not seen. Outside Splunk, <code>--max-adhoc-searches</code>, <code>--adhoc-objects</code> and <code>--usage-window</code> change these.</li>
-          <li><strong>Building in Splunk</strong>: the <em>Build</em> button reads a real Splunk, so its time depends on that Splunk (searches, permissions, the search time limit) more than on the catalog's size. A build stops with a message saying so, before the memory-heavy part, when the search head has less free memory than it needs. Build outside Splunk with <code>delvecat-ingest</code> and publish the result instead.</li>
-          <li>Measured on 4 CPU cores and 15 GB of memory, headless Chromium, Splunk 10.4 on the same machine (a slower network adds download time to the first opening). Re-run it with <code>delvecat-ingest synth --scale 3.4 --host-indexes 16</code> (6.8 for 600,000 objects, 11.4 for a million).</li>
+          <li><strong>Building in Splunk</strong>: the <em>Build</em> button reads a real Splunk, so its time depends on that Splunk (searches, permissions, the search time limit) more than on the catalog&apos;s size. A build stops with a message saying so, before the memory-heavy part, when the search head has less free memory than it needs. Build outside Splunk with <code>delvecat-ingest</code> and publish the result instead.</li>
+          <li>Measured on 4 CPU cores and 15 GB of memory, headless Chromium with a normal browser profile (Splunk 10.4 on the same machine for the earlier figures; a slower network adds download time to the first opening). Re-run it with <code>delvecat-ingest synth --scale 3.4 --host-indexes 16</code> (6.8 for 600,000 objects, 11.4 for a million) and <code>web/scripts/perf.cjs</code>.</li>
         </ul>
       </>
     ),

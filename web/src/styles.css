@@ -199,6 +199,8 @@ summary { cursor: pointer; color: var(--accent); }
 .mini-table { border-collapse: collapse; font-size: 0.85rem; width: 100%; }
 .mini-table th, .mini-table td { overflow-wrap: normal; word-break: normal; text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .mini-table th { color: var(--muted); font-weight: 600; }
+.mini-table caption { caption-side: top; text-align: left; font-weight: 600; padding: 6px 0 4px; }
+.table-wrap + .table-wrap { margin-top: 12px; }
 .mini-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .facts.nested { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 2px 12px; }
 .facts.nested dt, .facts.nested dd { overflow-wrap: anywhere; }
