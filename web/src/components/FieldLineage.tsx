@@ -1,3 +1,4 @@
+import { useSliced } from "../lib/sliced";
 import { ColumnLineage } from "./ColumnLineage";
 import { PagedList } from "./PagedList";
 import { lookupsWithField } from "../lib/lookups";
@@ -6,7 +7,7 @@ import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import {
-  derivedFrom, fieldDefiners, fieldImpact, fieldName, fieldReaders, HOW_LABELS, SOURCE_LABELS, usedFields, type FieldHow,
+  derivedFrom, fieldDefiners, fieldImpactSteps, type Affected, fieldName, fieldReaders, HOW_LABELS, SOURCE_LABELS, usedFields, type FieldHow,
 } from "../lib/fieldLineage";
 import { typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
@@ -99,7 +100,6 @@ export function FieldPanel({ catalog, entity }: { catalog: Catalog; entity: Enti
   const definers = fieldDefiners(catalog, entity);
   const sources = derivedFrom(catalog, entity);
   const readers = fieldReaders(catalog, entity);
-  const impact = fieldImpact(catalog, entity);
   const sampled = (entity.properties as { definedIn?: string } | undefined)?.definedIn !== "configuration";
   const st = catalog.byId.get(`${entity.instance}:sourcetype:${sourcetypeOf(entity)}`);
   // Lookups with a field of this name: where enrichment for it can come from, or go to.
@@ -170,20 +170,29 @@ export function FieldPanel({ catalog, entity }: { catalog: Catalog; entity: Enti
         )}
       </section>
 
-      {impact.length > 0 && (
-        <section>
-          <h2>If this field changes or disappears <span className="muted">({impact.length.toLocaleString()})</span></h2>
-          <p className="muted small">
-            Objects that read it, fields derived from it and what reads them, and everything downstream of those.
-          </p>
-          <PagedList items={impact} first={SHOWN} render={(a) => <ImpactRow key={a.entity.id} a={a} />} />
-        </section>
-      )}
+      <FieldImpact catalog={catalog} entity={entity} />
     </>
   );
 }
 
-function ImpactRow({ a }: { a: ReturnType<typeof fieldImpact>[number] }) {
+/** What a change to the field could break: worked out a slice at a time (a common field
+ * reaches much of a large catalog). */
+function FieldImpact({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
+  const impact = useSliced(() => fieldImpactSteps(catalog, entity), [catalog, entity]);
+  if (!impact) return <p className="muted small" role="status">Working out what a change to this field could affect…</p>;
+  if (!impact.length) return null;
+  return (
+    <section>
+      <h2>If this field changes or disappears <span className="muted">({impact.length.toLocaleString()})</span></h2>
+      <p className="muted small">
+        Objects that read it, fields derived from it and what reads them, and everything downstream of those.
+      </p>
+      <PagedList items={impact} first={SHOWN} render={(a) => <ImpactRow key={a.entity.id} a={a} />} />
+    </section>
+  );
+}
+
+function ImpactRow({ a }: { a: Affected }) {
   return (
     <li>
       <Obj e={a.entity} />

@@ -191,6 +191,9 @@ interface Prepared {
   inPos: Int32Array;
 }
 
+/** Relationship lists kept per direction (see listOf). */
+const LIST_CACHE = 50_000;
+
 /** Work done between pauses by Catalog.load (objects or relationships). */
 const PREPARE_STEP = 50_000;
 const runToEnd = <T,>(g: Generator<void, T>): T => { for (;;) { const r = g.next(); if (r.done) return r.value; } };
@@ -284,6 +287,9 @@ export class Catalog {
     if (!list) {
       list = [];
       for (let j = start[i]; j < start[i + 1]; j++) list.push(this.bundle.edges[pos[j]]);
+      // Kept for objects asked about again, but not without end: a query over 100,000
+      // objects would keep 100,000 lists (memory the page then spends time collecting).
+      if (cache.size >= LIST_CACHE) cache.clear();
       cache.set(i, list);
     }
     return list;

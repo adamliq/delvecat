@@ -1,3 +1,4 @@
+import { finish, sortSteps } from "./sliced";
 import type { Entity, FieldLineage } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import { flow } from "./lineage";
@@ -125,18 +126,26 @@ export function fieldImpact(catalog: Catalog, field: Entity, maxDepth = 10): Aff
   let kept = impacts.get(catalog);
   if (!kept) impacts.set(catalog, (kept = new Map()));
   const key = `${maxDepth}|${field.id}`;
-  let out = kept.get(key);
-  if (!out) {
-    out = impactOf(catalog, field, maxDepth);
-    kept.set(key, out);
-    if (kept.size > 50) kept.delete(kept.keys().next().value!);
-  }
+  return kept.get(key) ?? finish(fieldImpactSteps(catalog, field, maxDepth));
+}
+
+/** fieldImpact a step at a time (useSliced): from a common field the walk reaches much of
+ * the catalog. */
+export function* fieldImpactSteps(catalog: Catalog, field: Entity, maxDepth = 10): Generator<void, Affected[]> {
+  let kept = impacts.get(catalog);
+  if (!kept) impacts.set(catalog, (kept = new Map()));
+  const key = `${maxDepth}|${field.id}`;
+  const known = kept.get(key);
+  if (known) return known;
+  const out = yield* impactOf(catalog, field, maxDepth);
+  kept.set(key, out);
+  if (kept.size > 50) kept.delete(kept.keys().next().value!);
   return out;
 }
 
 const impacts = new WeakMap<Catalog, Map<string, Affected[]>>();
 
-function impactOf(catalog: Catalog, field: Entity, maxDepth: number): Affected[] {
+function* impactOf(catalog: Catalog, field: Entity, maxDepth: number): Generator<void, Affected[]> {
   const down = flow(catalog).down;
   // Configuration (aliases, calculated fields, lookups) only passes a change on to the
   // fields it derives from this one; searches pass it on to everything downstream.
@@ -154,9 +163,11 @@ function impactOf(catalog: Catalog, field: Entity, maxDepth: number): Affected[]
   const parents = new Map<string, string>();
   let frontier = [field.id];
   const visited = new Set(frontier);
+  let steps = 0;
   for (let depth = 1; depth <= maxDepth && frontier.length; depth++) {
     const nextFrontier: string[] = [];
     for (const id of frontier) {
+      if (++steps % 2000 === 0) yield;
       for (const n of next(id, parents.get(id))) {
         if (visited.has(n)) continue;
         visited.add(n);
@@ -169,5 +180,5 @@ function impactOf(catalog: Catalog, field: Entity, maxDepth: number): Affected[]
     }
     frontier = nextFrontier;
   }
-  return [...seen.values()].sort((a, b) => a.depth - b.depth || inOrder(a.entity.name, b.entity.name));
+  return yield* sortSteps([...seen.values()], (a, b) => a.depth - b.depth || inOrder(a.entity.name, b.entity.name));
 }
