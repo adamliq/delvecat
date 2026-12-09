@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
-import { changedSincePublished, parsePipelineOverview, PIPELINE_OVERVIEW, pipelineStore, type IngestPipeline } from "../lib/ingestPipelines";
+import { changedSincePublished, mergeImported, parsePipelineOverview, PIPELINE_OVERVIEW, pipelineStore, type IngestPipeline } from "../lib/ingestPipelines";
 import { entityPath, searchPath } from "../lib/routes";
 import { useCatalogState } from "../lib/CatalogContext";
 
@@ -58,9 +58,10 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
     ]);
     try {
       if (read.length) {
-        await store.save(read);
+        await store.save(mergeImported(read, pipelines ?? (await store.list())));
         setText("");
-        setDone(`Imported ${read.length.toLocaleString()} pipeline${read.length === 1 ? "" : "s"}.`);
+        const details = read.filter((p) => p.detailOnly).length;
+        setDone(`Imported ${read.length.toLocaleString()} pipeline${read.length === 1 ? "" : "s"}${details ? ` (${details.toLocaleString()} with details)` : ""}.`);
         await refresh();
       }
     } catch (e) {
@@ -89,14 +90,25 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
       <h2>Ingest Processor pipelines</h2>
       <p className="muted small">
         Import the Ingest Processor pipeline overview from Splunk Cloud (JSON with <code>items</code>), and each pipeline
-        shows as a Pipeline object: with its description, runtime, when it was created, changed and published, and by whom. A
-        pipeline the build already found (by its id, else by its name) gets these facts added.
+        shows as a Pipeline object: with its description, runtime, when it was created, changed and published, and by whom. Import
+        a pipeline&apos;s details too (the JSON list of its files: <code>rootid</code>, <code>filetype</code>, <code>body</code>) for
+        its SPL2, the sourcetypes it reads, where it sends, its parameters and preview data. A pipeline the build already found (by
+        its id, else by its name) gets these facts added.
       </p>
       <details className="small">
         <summary>The file, and what is kept</summary>
         <p>
           The JSON list of pipelines (<code>{"{\"items\": [{\"id\", \"title\", \"name\", \"description\", \"mediaType\", \"createdAt\", \"createdBy\", \"updatedAt\", \"updatedBy\", \"publishedAt\"}], \"nextLink\"}"}</code>);
           with several pages, import each. A list of pipelines or one pipeline is read too.
+        </p>
+        <p>
+          The details: the list of a pipeline&apos;s files (<code>{"[{\"rootname\", \"rootid\", \"id\", \"status\", \"filetype\", \"body\"}]"}</code>), with
+          the SPL2 module (<code>application/vnd.splunk.search-module</code>) and its properties (<code>…search-module-properties</code>). Kept: the
+          SPL2, the source rules (such as <code>sourcetype MATCH /^f5:.+$/</code>), the destination, the parameters, the runtime profile and
+          version, the preview data&apos;s source, partition, event limit and time range, and each file&apos;s status (a file not uploaded
+          yet, status 428, is shown). The sourcetypes in the catalog its rules match are linked as read by it, and the destination of
+          its name as fed by it. SPL2 or a value with a key, secret or password is not kept; an email address is replaced with <code>&lt;user&gt;</code>.
+          Importing the overview again keeps the details, and importing the details again keeps the overview.
         </p>
         <p>
           Kept: each pipeline&apos;s id, title, name, description, runtime (<code>runtime=cloud</code> is Ingest Processor),
@@ -109,7 +121,7 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
 
       {canImport && (
         <div className="azure-import">
-          <label htmlFor="ingest-pipelines-json">Pipeline overview (JSON)</label>
+          <label htmlFor="ingest-pipelines-json">Pipeline overview or details (JSON)</label>
           <textarea
             id="ingest-pipelines-json"
             rows={4}
@@ -122,7 +134,7 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
             <button type="button" className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void importText([text])}>
               {busy ? "Importing…" : "Import"}
             </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => filesRef.current?.click()}>Import pipeline overview files…</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => filesRef.current?.click()}>Import pipeline files…</button>
             <input ref={filesRef} id="ingest-pipelines-files" type="file" accept=".json,.txt,application/json,text/plain" multiple hidden tabIndex={-1}
               onChange={(e) => { void onFiles(e.target.files); e.target.value = ""; }} />
           </div>
@@ -150,7 +162,7 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
                 <caption className="visually-hidden">Imported Ingest Processor pipelines</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Pipeline</th><th scope="col">Runtime</th><th scope="col">Published</th><th scope="col">Created and changed by</th><th scope="col">In the catalog</th><th scope="col">Imported</th>
+                    <th scope="col">Pipeline</th><th scope="col">Runtime</th><th scope="col">Published</th><th scope="col">Created and changed by</th><th scope="col">Details</th><th scope="col">In the catalog</th><th scope="col">Imported</th>
                     {canImport && <th scope="col"><span className="visually-hidden">Remove</span></th>}
                   </tr>
                 </thead>
@@ -163,10 +175,11 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
                         <td>{e ? <Link to={entityPath(e.id)}>{p.title}</Link> : p.title}{p.description && <div className="muted">{p.description}</div>}</td>
                         <td>{p.runtime ? RUNTIME[p.runtime] ?? p.runtime : <span className="muted">not given</span>}</td>
                         <td>
-                          {p.publishedAt ? p.publishedAt.slice(0, 10) : <span className="muted">not published</span>}
+                          {p.detailOnly ? <span className="muted">overview not imported</span> : p.publishedAt ? p.publishedAt.slice(0, 10) : <span className="muted">not published</span>}
                           {changedSincePublished(p) && <div className="status-label status-warning">changed {p.updatedAt!.slice(0, 10)}, after it was published</div>}
                         </td>
                         <td>{p.createdBy || p.updatedBy ? <>{p.createdBy ?? "—"}{p.updatedBy && p.updatedBy !== p.createdBy && <div className="muted">changed by {p.updatedBy}</div>}</> : <span className="muted">not given</span>}</td>
+                        <td>{p.detail ? <PipelineDetailSummary p={p} /> : <span className="muted">not imported</span>}</td>
                         <td>{!e ? <span className="muted">no</span> : added ? "added" : e.name === p.title ? "found by the build" : <>found by the build as {e.name}</>}</td>
                         <td className="muted">{[p.by, p.at?.slice(0, 10)].filter(Boolean).join(", ")}</td>
                         {canImport && <td><button type="button" className="link-btn small" aria-label={`Remove the imported pipeline ${p.title}`} onClick={() => void remove(p)}>Remove</button></td>}
@@ -180,5 +193,17 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
         </>
       )}
     </section>
+  );
+}
+
+function PipelineDetailSummary({ p }: { p: IngestPipeline }) {
+  const d = p.detail!;
+  const failed = (d.files ?? []).filter((f) => f.status !== 0 && (f.status < 200 || f.status >= 300));
+  const parts = [d.spl2 && "SPL2", d.source?.length && "source", d.destination && `to ${d.destination.name}`, d.runtimeProfile && [d.runtimeProfile, d.version].filter(Boolean).join(" ")].filter(Boolean);
+  return (
+    <>
+      {parts.join(", ") || <span className="muted">no details</span>}
+      {failed.map((f) => <div key={f.file} className="status-label status-warning">{f.file}: {f.status}{f.message ? ` ${f.message}` : ""}</div>)}
+    </>
   );
 }

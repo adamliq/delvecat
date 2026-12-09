@@ -3,7 +3,7 @@ import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog, contentKey, withContentKey } from "./catalog";
 import { EntitySearch, FACETS } from "./search";
 import {
-  changedSincePublished, parsePipelineOverview, PIPELINE_OVERVIEW, pipelineSignature, pipelineStore, runtimeOf, withIngestPipelines,
+  changedSincePublished, mergeImported, parsePipelineOverview, sourceTest, PIPELINE_OVERVIEW, pipelineSignature, pipelineStore, runtimeOf, withIngestPipelines,
   type IngestPipeline,
 } from "./ingestPipelines";
 
@@ -175,5 +175,101 @@ describe("kept in the Splunk app", () => {
     await expect(store.remove("aztenant-x")).rejects.toThrow(/Not an imported pipeline/);
     await store.remove(`ippipe-${F5}`);
     expect(calls.at(-1)!.init?.method).toBe("DELETE");
+  });
+});
+
+// The shape of Splunk Cloud's pipeline detail export (its files, by pipeline).
+const DETAIL = JSON.stringify([
+  { rootname: "f5filternessus_scanning", rootid: F5, id: "a1", status: 428, filetype: "application/vnd.splunk.pipeline;runtime=cloud",
+    body: { code: "precondition-required", message: "file has not been uploaded yet" } },
+  { rootname: "f5filternessus_scanning", rootid: F5, id: "a2", status: 0, filetype: "application/vnd.splunk.search-module",
+    body: "/* filter f5, ask ops@example.com */\r\n$pipeline = | from $source | where match(_raw, /^(<\\d+>|\\w{3}\\s+\\d{1,2})/)\n| into $destination;" },
+  { rootname: "f5filternessus_scanning", rootid: F5, id: "a3", status: 0, filetype: "application/vnd.splunk.search-module-properties",
+    body: {
+      configuration: {
+        preview: { source: { id: "/shared.pipelines/f5_irules_", kind: "Sampledata", metadata: { partition: "match(sourcetype, /^f5:.+:irule$/)", max_events: 1000 } } },
+        production: { destination: { name: "splunk_indexer", namespace: "splunk.gdi.cp" }, source: [{ field: "sourcetype", operator: "MATCH", values: ["/^f5:.+:(irule|syslog)$/"] }] },
+      },
+      globalTimeRange: { earliest: "-30m@m", latest: "now" },
+      parameters: { destination: "log_sink", metrics_destination: "metric_sink", source: "log_source", secret: "token=abc" },
+      runtimeProfile: "ingestProcessor", version: "9.3",
+    } },
+]);
+
+describe("the pipeline detail export", () => {
+  it("reads the SPL2, source, destination, parameters, preview and file statuses", () => {
+    const r = parsePipelineOverview(DETAIL);
+    expect(r.pipelines).toHaveLength(1);
+    const [p] = r.pipelines;
+    expect(p).toMatchObject({ _key: `ippipe-${F5}`, pipelineId: F5, title: "f5filternessus_scanning", runtime: "INGEST", detailOnly: true });
+    expect(p.detail).toEqual({
+      spl2: "/* filter f5, ask <user> */\n$pipeline = | from $source | where match(_raw, /^(<\\d+>|\\w{3}\\s+\\d{1,2})/)\n| into $destination;",
+      source: [{ field: "sourcetype", operator: "MATCH", values: ["/^f5:.+:(irule|syslog)$/"] }],
+      destination: { name: "splunk_indexer", namespace: "splunk.gdi.cp" },
+      parameters: { destination: "log_sink", metrics_destination: "metric_sink", source: "log_source" },
+      runtimeProfile: "ingestProcessor",
+      version: "9.3",
+      preview: { source: "/shared.pipelines/f5_irules_", kind: "Sampledata", partition: "match(sourcetype, /^f5:.+:irule$/)", maxEvents: 1000, earliest: "-30m@m", latest: "now" },
+      files: [
+        { file: "pipeline", status: 428, message: "precondition-required: file has not been uploaded yet" },
+        { file: "SPL2 module", status: 0 },
+        { file: "module properties", status: 0 },
+      ],
+    });
+    expect(r.problems).toEqual(["f5filternessus_scanning: the pipeline file could not be read (428, precondition-required: file has not been uploaded yet)."]);
+    expect(JSON.stringify(r)).not.toMatch(/example\.com|abc/);
+  });
+
+  it("does not keep SPL2 with a secret", () => {
+    const r = parsePipelineOverview(JSON.stringify([{ rootname: "x", rootid: "x1", status: 0, filetype: "application/vnd.splunk.search-module", body: '| eval password="hunter2"' }]));
+    expect(r.pipelines[0].detail?.spl2).toBeUndefined();
+    expect(r.problems[0]).toMatch(/SPL2 holds a key, secret or password/);
+  });
+
+  it("keeps the overview and the details together, imported in either order", () => {
+    const at = { by: "admin", at: "2026-12-08T00:00:00Z" };
+    const overview = saved(OVERVIEW);
+    const detail = parsePipelineOverview(DETAIL).pipelines;
+    const a = mergeImported(detail, overview).find((p) => p.pipelineId === F5)!;
+    expect(a).toMatchObject({ title: "f5:filter:nessus_scanning", publishedAt: "2026-06-15T00:54:00Z", detail: { version: "9.3" } });
+    expect(a).not.toHaveProperty("detailOnly");
+    const b = mergeImported(parsePipelineOverview(OVERVIEW).pipelines, detail.map((p) => ({ ...p, ...at }))).find((p) => p.pipelineId === F5)!;
+    expect(b).toMatchObject({ title: "f5:filter:nessus_scanning", detail: { version: "9.3" } });
+    expect(b).not.toHaveProperty("detailOnly");
+  });
+
+  it("tests source values", () => {
+    expect(sourceTest("MATCH", "/^f5:.+:(irule|syslog)$/")!("f5:bigip:irule")).toBe(true);
+    expect(sourceTest("MATCH", "/^f5:.+:(irule|syslog)$/")!("f5:bigip:asm")).toBe(false);
+    expect(sourceTest("MATCH", "/F5/i")!("f5")).toBe(true);
+    expect(sourceTest("EQUALS", "F5:x")!("f5:x")).toBe(true);
+    expect(sourceTest("MATCH", "/(/")).toBeUndefined();
+    expect(sourceTest("NOT", "x")).toBeUndefined();
+  });
+
+  it("adds the details to the catalog's pipeline, links what it reads and sends to, and takes them off again", () => {
+    const pipe = { id: "acme:dmPipeline:f5filternessus_scanning", type: "dmPipeline", name: "f5filternessus_scanning", instance: "acme", product: "splunk", properties: { status: "APPLIED" } } as Entity;
+    const sts = ["f5:bigip:irule", "f5:bigip:syslog", "f5:bigip:asm", "cisco:asa"].map((n) => ({ id: `acme:sourcetype:${n}`, type: "sourcetype", name: n, instance: "acme", product: "splunk" }) as Entity);
+    const dest = { id: "acme:dmDestination:splunk_indexer", type: "dmDestination", name: "splunk_indexer", instance: "acme", product: "splunk" } as Entity;
+    const start = { schemaVersion: "0.2", generatedAt: "2026-12-08T00:00:00Z", instances: [{ id: "acme", name: "Acme", kind: "splunkCloud" }],
+      entities: [pipe, ...sts, dest], edges: [{ from: pipe.id, to: "acme:sourcetype:f5:bigip:irule", type: "reads" }] } as never as CatalogBundle;
+    const list = parsePipelineOverview(DETAIL).pipelines.map((p) => ({ ...p, by: "admin", at: "2026-12-08T00:00:00Z" }));
+    const b = withIngestPipelines(start, list);
+    const e = b.entities.find((x) => x.id === pipe.id)!;
+    expect(e.properties).toMatchObject({ status: "APPLIED", pipelineId: F5, runtime: "INGEST", pipelineDetail: { version: "9.3", linked: [
+      { to: "acme:sourcetype:f5:bigip:syslog", type: "reads" }, { to: dest.id, type: "feeds" },
+    ] } });
+    // Nothing said about publishing: only the details were imported.
+    expect(e.properties).not.toHaveProperty("published");
+    expect(list[0].detail).not.toHaveProperty("linked");
+    const c = new Catalog(b);
+    expect(c.edgesFrom(pipe.id).map((x) => [x.to, x.type]).sort()).toEqual([
+      [dest.id, "feeds"], ["acme:sourcetype:f5:bigip:irule", "reads"], ["acme:sourcetype:f5:bigip:syslog", "reads"],
+    ]);
+    const again = withIngestPipelines(b, list);
+    expect(new Catalog(again).edgesFrom(pipe.id)).toHaveLength(3);
+    const none = withIngestPipelines(b, []);
+    expect(new Catalog(none).edgesFrom(pipe.id).map((x) => x.to)).toEqual(["acme:sourcetype:f5:bigip:irule"]);
+    expect(none.entities.find((x) => x.id === pipe.id)!.properties).not.toHaveProperty("pipelineDetail");
   });
 });

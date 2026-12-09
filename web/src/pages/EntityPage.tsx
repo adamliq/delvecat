@@ -29,6 +29,7 @@ import { FieldsTab, fieldsCount } from "../components/FieldsTab";
 import { HostSourcetypes } from "../components/HostSourcetypes";
 import { LookupFieldsTab } from "../components/LookupFieldsTab";
 import { DataModelTab } from "../components/DataModelTab";
+import { PipelineDetailPanel } from "../components/PipelineDetailPanel";
 import { CommandList } from "../components/CommandList";
 import { CapabilityPanel } from "../components/CapabilityPanel";
 import { DiffTable } from "../components/DiffTable";
@@ -166,7 +167,7 @@ export function EntityPage() {
   const code = Object.entries(props).filter(([k, v]) => k in CODE && typeof v === "string" && v);
   const DETECTION_KEYS = new Set(["mitreAttack", "killChainPhases", "analyticStories", "securityDomain", "severity", "dataModels", "detectionType", "outputType", "detectionVersion", "parentVersion", "detectionId", "findingRules"]);
   // Shown in their own section (EmailRecipients).
-  const OWN_SECTION = new Set(["alertRecipients", "defaultRecipients", "sender", "pivot", "storage", "indexTime", "appliesTo", "createdBy", "capabilities", "importedCapabilities", "deploymentServerInstance", "receivedFrom", "movedTo", "splunkServerOf", "ambiguousMachineName", "machineGroupTooLarge", "splunkbase", "splunkbaseCatalog"]);
+  const OWN_SECTION = new Set(["alertRecipients", "defaultRecipients", "sender", "pivot", "storage", "indexTime", "appliesTo", "createdBy", "capabilities", "importedCapabilities", "deploymentServerInstance", "receivedFrom", "movedTo", "splunkServerOf", "ambiguousMachineName", "machineGroupTooLarge", "splunkbase", "splunkbaseCatalog", "pipelineDetail"]);
   const shownInStorage = entity.type === "index" && !!props.storage;
   const rest = Object.entries(props).filter(
     ([k]) => !(k in CODE) && !OWN_SECTION.has(k) && !(isDetection(entity) && DETECTION_KEYS.has(k)) && !((props.createsRisk === true || props.rbaRole != null) && RBA_KEYS.has(k)) && !DRILLDOWN_KEYS.has(k) && !(shownInStorage && STORAGE_KEYS.has(k)),
@@ -401,6 +402,7 @@ export function EntityPage() {
                 : <pre className="code">{v as string}</pre>}
             </section>
           ))}
+          <PipelineDetailPanel catalog={catalog} entity={entity} />
           <CommandList catalog={catalog} entity={entity} />
           <CapabilityPanel catalog={catalog} entity={entity} />
           {Array.isArray(props.createdBy) && (

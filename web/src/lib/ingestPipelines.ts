@@ -15,7 +15,7 @@
  * (documents of their own kind, never in the catalog itself), and added to the catalog as it
  * loads.
  */
-import type { CatalogBundle, Entity } from "../generated/catalog";
+import type { CatalogBundle, Edge, Entity } from "../generated/catalog";
 import { contentKey, withContentKey } from "./catalog";
 import { edgeStoreOf, rebundle } from "./edgeStore";
 import { APP, splunkdUrl } from "./splunkSource";
@@ -54,8 +54,48 @@ export interface IngestPipeline {
   /** Who created it and who changed it last, as the overview says. */
   createdBy?: string;
   updatedBy?: string;
+  /** From the pipeline detail export: its SPL2, what it reads and where it sends. */
+  detail?: PipelineDetail;
+  /** Only the detail export was imported for it (no overview): nothing said about publishing. */
+  detailOnly?: boolean;
   by?: string;
   at: string;
+}
+
+/** One rule of what a pipeline reads (`production.source`): `sourcetype MATCH /^f5:.+$/`. */
+export interface SourceRule {
+  field: string;
+  operator: string;
+  values: string[];
+}
+
+/** A file of the pipeline detail export and how Splunk answered for it. */
+export interface PipelineFile {
+  /** pipeline, SPL2 module or module properties (else the file type as given). */
+  file: string;
+  /** Splunk's status for it: 0 or 2xx is read; 428 is "file has not been uploaded yet". */
+  status: number;
+  /** Splunk's message when it could not be read. */
+  message?: string;
+}
+
+/** What the pipeline detail export says about one pipeline. */
+export interface PipelineDetail {
+  /** The pipeline's SPL2 (the search module), as written, comments and all. */
+  spl2?: string;
+  /** What it reads (the production source). */
+  source?: SourceRule[];
+  /** Where it sends (the production destination). */
+  destination?: { name: string; namespace?: string };
+  /** The module's parameters: destination, metrics_destination, source. */
+  parameters?: Record<string, string>;
+  runtimeProfile?: string;
+  version?: string;
+  /** The sample data the pipeline is previewed with. */
+  preview?: { source?: string; kind?: string; partition?: string; maxEvents?: number; earliest?: string; latest?: string };
+  files?: PipelineFile[];
+  /** Relationships added from it (sourcetypes it reads, the destination): taken off when imported again. */
+  linked?: { to: string; type: "reads" | "feeds" }[];
 }
 
 export type PipelineDraft = Omit<IngestPipeline, "by" | "at">;
@@ -91,7 +131,144 @@ export function runtimeOf(item: Record<string, unknown>): string | undefined {
   return r.toUpperCase().slice(0, 40);
 }
 
-/** Read the pipeline overview: `{"items": [...]}`, a list, or one pipeline. */
+
+export const MAX_SPL2 = 50_000;
+const FILE_LABEL: [RegExp, string][] = [
+  [/search-module-properties/i, "module properties"],
+  [/search-module/i, "SPL2 module"],
+  [/vnd\.splunk\.pipeline/i, "pipeline"],
+];
+const fileLabel = (t: string) => FILE_LABEL.find(([re]) => re.test(t))?.[1] ?? t.slice(0, 80);
+const okStatus = (n: number) => n === 0 || (n >= 200 && n < 300);
+const short = (v: unknown, max = 300) => (typeof v === "string" && v.trim() && !SECRET.test(v) ? scrub(v.replace(/\s+/g, " ").trim()).slice(0, max) : undefined);
+const parseMaybe = (v: unknown): unknown => {
+  if (typeof v !== "string") return v;
+  try { return JSON.parse(v); } catch { return v; }
+};
+
+/** A detail export: a list of files, each with the pipeline it belongs to (`rootid`, `rootname`). */
+export const isDetailExport = (items: unknown[]): boolean =>
+  items.length > 0 && items.every((it) => isObj(it) && typeof it.filetype === "string" && (typeof it.rootid === "string" || typeof it.rootname === "string"));
+
+function detailOf(files: Record<string, unknown>[], name: string, problems: string[]): { detail: PipelineDetail; runtime?: string } {
+  const d: PipelineDetail = {};
+  let runtime: string | undefined;
+  const list: PipelineFile[] = [];
+  for (const f of files) {
+    const type = f.filetype as string;
+    const status = typeof f.status === "number" ? f.status : Number(f.status) || 0;
+    const body = parseMaybe(f.body);
+    const entry: PipelineFile = { file: fileLabel(type), status };
+    if (!okStatus(status)) {
+      const msg = isObj(body) ? short([body.code, body.message].filter((x) => typeof x === "string").join(": ")) : short(body);
+      if (msg) entry.message = msg;
+    }
+    list.push(entry);
+    if (/vnd\.splunk\.pipeline/i.test(type)) runtime = runtimeOf({ mediaType: type }) ?? runtime;
+    if (!okStatus(status)) continue;
+    if (/search-module-properties/i.test(type) && isObj(body)) {
+      const conf = isObj(body.configuration) ? body.configuration : {};
+      const prod = isObj(conf.production) ? conf.production : {};
+      const prev = isObj(conf.preview) ? conf.preview : {};
+      const rules = (Array.isArray(prod.source) ? prod.source : [])
+        .filter(isObj)
+        .map((r) => ({ field: short(r.field, 100), operator: short(r.operator, 40), values: (Array.isArray(r.values) ? r.values : []).map((v) => short(v, 500)).filter((v): v is string => !!v).slice(0, 50) }))
+        .filter((r): r is SourceRule => !!r.field && !!r.operator && r.values.length > 0)
+        .slice(0, 50);
+      if (rules.length) d.source = rules;
+      const dest = isObj(prod.destination) ? prod.destination : undefined;
+      const destName = dest && short(dest.name, 200);
+      if (destName) d.destination = { name: destName, ...(short(dest.namespace, 200) ? { namespace: short(dest.namespace, 200) } : {}) };
+      if (isObj(body.parameters)) {
+        const params = Object.entries(body.parameters)
+          .map(([k, v]) => [short(k, 100), short(v, 200)] as const)
+          .filter((kv): kv is readonly [string, string] => !!kv[0] && !!kv[1])
+          .slice(0, 50);
+        if (params.length) d.parameters = Object.fromEntries(params);
+      }
+      const rp = short(body.runtimeProfile, 100);
+      if (rp) d.runtimeProfile = rp;
+      const ver = short(typeof body.version === "number" ? String(body.version) : body.version, 40);
+      if (ver) d.version = ver;
+      const src = isObj(prev.source) ? prev.source : {};
+      const meta = isObj(src.metadata) ? src.metadata : {};
+      const range = isObj(body.globalTimeRange) ? body.globalTimeRange : {};
+      const preview = {
+        ...(short(src.id, 300) ? { source: short(src.id, 300) } : {}),
+        ...(short(src.kind, 60) ? { kind: short(src.kind, 60) } : {}),
+        ...(short(meta.partition, 500) ? { partition: short(meta.partition, 500) } : {}),
+        ...(typeof meta.max_events === "number" ? { maxEvents: meta.max_events } : {}),
+        ...(short(range.earliest, 60) ? { earliest: short(range.earliest, 60) } : {}),
+        ...(short(range.latest, 60) ? { latest: short(range.latest, 60) } : {}),
+      };
+      if (Object.keys(preview).length) d.preview = preview;
+    } else if (/search-module/i.test(type) && typeof body === "string" && body.trim()) {
+      if (SECRET.test(body)) {
+        problems.push(`${name}: the SPL2 holds a key, secret or password; it was not kept.`);
+      } else {
+        const spl2 = scrub(body.replace(/\r\n?/g, "\n").trim());
+        d.spl2 = spl2.length > MAX_SPL2 ? `${spl2.slice(0, MAX_SPL2)}\n… (cut at ${MAX_SPL2.toLocaleString()} characters)` : spl2;
+      }
+    }
+  }
+  if (list.length) d.files = list;
+  return { detail: d, runtime };
+}
+
+/** Read the pipeline detail export: its files (pipeline, SPL2 module, module properties), by pipeline. */
+export function parsePipelineDetail(items: unknown[]): PipelineParseResult {
+  const problems: string[] = [];
+  const groups = new Map<string, { id: string; name?: string; files: Record<string, unknown>[] }>();
+  items.forEach((it, i) => {
+    if (!isObj(it)) { problems.push(`Item ${i + 1} is not an object.`); return; }
+    const name = text(it.rootname, 300);
+    const id = typeof it.rootid === "string" && it.rootid.trim() && it.rootid.length <= 200 ? it.rootid.trim() : "";
+    if (!id) { problems.push(`Item ${i + 1}${name ? ` (${name})` : ""} has no pipeline id (rootid).`); return; }
+    const g = groups.get(id) ?? { id, name, files: [] };
+    g.name ??= name;
+    g.files.push(it);
+    groups.set(id, g);
+  });
+  const pipelines: PipelineDraft[] = [];
+  for (const g of [...groups.values()].slice(0, MAX_PIPELINES)) {
+    const title = g.name ?? g.id;
+    const { detail, runtime } = detailOf(g.files, title, problems);
+    const failed = (detail.files ?? []).filter((f) => !okStatus(f.status));
+    for (const f of failed) problems.push(`${title}: the ${f.file} file could not be read (${f.status}${f.message ? `, ${f.message}` : ""}).`);
+    pipelines.push({
+      _key: safeKey(g.id),
+      kind: PIPELINE_KIND,
+      pipelineId: g.id,
+      title,
+      ...(runtime ? { runtime } : {}),
+      detail,
+      detailOnly: true,
+    });
+  }
+  if (groups.size > MAX_PIPELINES) problems.push(`More than ${MAX_PIPELINES.toLocaleString()} pipelines: only the first ${MAX_PIPELINES.toLocaleString()} were read.`);
+  return { pipelines, problems };
+}
+
+/**
+ * The pipelines to save, given those already imported: details added to an overview keep the
+ * overview's facts, and an overview imported again keeps the details imported before.
+ */
+export function mergeImported(drafts: PipelineDraft[], stored: IngestPipeline[]): PipelineDraft[] {
+  const had = new Map(stored.map((p) => [p._key, p]));
+  const out = new Map<string, PipelineDraft>();
+  for (const d of drafts) {
+    const prev = out.get(d._key) ?? (had.get(d._key) as PipelineDraft | undefined);
+    const base = prev ? (({ by: _b, at: _a, ...rest }) => rest)(prev as IngestPipeline) : undefined;
+    if (d.detailOnly && base) {
+      out.set(d._key, { ...base, ...(d.runtime && !base.runtime ? { runtime: d.runtime } : {}), detail: d.detail, ...(base.detailOnly ? { detailOnly: true } : {}) });
+    } else if (!d.detailOnly && base?.detail) {
+      out.set(d._key, { ...d, detail: base.detail });
+    } else out.set(d._key, d);
+  }
+  return [...out.values()];
+}
+
+/** Read the pipeline overview (`{"items": [...]}`, a list, or one pipeline) or the detail export. */
 export function parsePipelineOverview(raw: string): PipelineParseResult {
   if (raw.length > MAX_FILE) return { pipelines: [], problems: [`The file is too large (over ${MAX_FILE.toLocaleString()} characters).`] };
   let body: unknown;
@@ -102,6 +279,7 @@ export function parsePipelineOverview(raw: string): PipelineParseResult {
   }
   const items: unknown[] = Array.isArray(body) ? body : isObj(body) && Array.isArray(body.items) ? body.items : isObj(body) && body.id ? [body] : [];
   if (!items.length) return { pipelines: [], problems: ["No pipelines found (expected a list under items)."] };
+  if (isDetailExport(items)) return parsePipelineDetail(items);
   const problems: string[] = [];
   const byId = new Map<string, PipelineDraft>();
   items.forEach((it, i) => {
@@ -149,7 +327,7 @@ export function changedSincePublished(p: Pick<IngestPipeline, "updatedAt" | "pub
 }
 
 const OVERVIEW_PROPS = [
-  "overviewTitle", "overviewName", "pipelineCreatedBy", "pipelineUpdatedBy", "published", "publishedAt", "changedSincePublished", "overviewImportedBy", "overviewImportedAt",
+  "overviewTitle", "overviewName", "pipelineCreatedBy", "pipelineUpdatedBy", "published", "publishedAt", "changedSincePublished", "overviewImportedBy", "overviewImportedAt", "pipelineDetail",
 ] as const;
 const lower = (s: unknown) => (typeof s === "string" ? s.toLowerCase() : "");
 
@@ -182,9 +360,19 @@ export function withIngestPipelines(bundle: CatalogBundle, pipelines: IngestPipe
     } else base.push(e);
   }
   const gone = new Set(bundle.entities.filter(imported).map((e) => e.id));
+  // Relationships the details added before (each pipeline lists them).
+  const linked = new Set<string>();
+  for (const e of bundle.entities) {
+    const l = (e.properties as { pipelineDetail?: PipelineDetail } | undefined)?.pipelineDetail?.linked;
+    if (e.type === PIPELINE_TYPE && Array.isArray(l)) for (const x of l) linked.add(`${e.id}\u0000${x.to}\u0000${x.type}`);
+  }
   const all = edgeStoreOf(bundle);
   const out = gone.size ? Uint8Array.from(all.ids, (id) => (gone.has(id) ? 1 : 0)) : null;
-  const edges = out ? all.filter((p) => !out[all.from[p]] && !out[all.to[p]]) : all;
+  const edges = out || linked.size
+    ? all.filter((p) => !(out && (out[all.from[p]] || out[all.to[p]]))
+      && !(linked.size && all.originOf[p] >= 0 && all.originNames[all.originOf[p]] === "inferred"
+        && linked.has(`${all.ids[all.from[p]]}\u0000${all.ids[all.to[p]]}\u0000${all.typeNames[all.typeOf[p]]}`)))
+    : all;
   const built = base.filter((e) => e.type === PIPELINE_TYPE);
   const instance = built[0]?.instance
     ?? (bundle.instances.find((i) => !i.imported && /^splunk/.test(i.kind)) ?? bundle.instances.find((i) => !i.imported) ?? bundle.instances[0])?.id;
@@ -192,13 +380,14 @@ export function withIngestPipelines(bundle: CatalogBundle, pipelines: IngestPipe
   const added: Entity[] = [];
   for (const p of pipelines) {
     const facts: Record<string, unknown> = {
-      ...(p.publishedAt ? { published: true, publishedAt: p.publishedAt } : { published: false }),
+      ...(p.detailOnly ? {} : p.publishedAt ? { published: true, publishedAt: p.publishedAt } : { published: false }),
       ...(changedSincePublished(p) ? { changedSincePublished: true } : {}),
       // Not "createdBy": on other objects that lists the objects that made it.
       ...(p.createdBy ? { pipelineCreatedBy: p.createdBy } : {}),
       ...(p.updatedBy ? { pipelineUpdatedBy: p.updatedBy } : {}),
       overviewImportedBy: p.by,
       overviewImportedAt: p.at,
+      ...(p.detail && Object.keys(p.detail).length ? { pipelineDetail: { ...p.detail } } : {}),
     };
     const match = matchPipeline(p, built);
     if (match) {
@@ -239,9 +428,68 @@ export function withIngestPipelines(bundle: CatalogBundle, pipelines: IngestPipe
       },
     } as Entity);
   }
-  const merged = rebundle(bundle, { entities: added.length ? [...base, ...added] : base }, edges);
+  const entities = added.length ? [...base, ...added] : base;
+  const links = linkDetails(entities, edges);
+  const merged = rebundle(bundle, { entities }, links.length ? edges.concat(links) : edges);
   const key = contentKey(bundle);
   return withContentKey(merged, key && pipelines.length ? `${key}:ip${pipelineSignature(pipelines)}` : key);
+}
+
+/** A pipeline source value as a test of names: `/re/flags` or a regular expression. */
+export function sourceTest(operator: string, value: string): ((name: string) => boolean) | undefined {
+  const op = operator.toUpperCase();
+  if (op === "MATCH" || op === "MATCHES" || op === "REGEX") {
+    const m = /^\/(.*)\/([a-z]*)$/s.exec(value);
+    if (value.length > 500) return undefined;
+    try {
+      const re = new RegExp(m ? m[1] : value, (m?.[2] ?? "").replace(/[^ims]/g, ""));
+      return (n) => re.test(n);
+    } catch {
+      return undefined;
+    }
+  }
+  if (op === "EQUALS" || op === "EQ" || op === "=" || op === "IN") return (n) => n.toLowerCase() === value.toLowerCase();
+  return undefined;
+}
+
+/**
+ * Relationships the imported details give (each pipeline's `pipelineDetail.linked` lists them):
+ * the sourcetypes its source rules match read by it, and it feeds the destination of its name.
+ * Only ones the catalog does not already have. Mutates the pipelines' `pipelineDetail`.
+ */
+function linkDetails(entities: Entity[], edges: ReturnType<typeof edgeStoreOf>): Edge[] {
+  const pipes = entities.filter((e) => e.type === PIPELINE_TYPE && (e.properties as { pipelineDetail?: unknown } | undefined)?.pipelineDetail);
+  if (!pipes.length) return [];
+  const ids = new Set(pipes.map((e) => e.id));
+  const have = new Set<string>();
+  for (let i = 0; i < edges.length; i++) {
+    const f = edges.ids[edges.from[i]];
+    if (ids.has(f)) have.add(`${f}\u0000${edges.ids[edges.to[i]]}\u0000${edges.typeNames[edges.typeOf[i]]}`);
+  }
+  const sourcetypes = entities.filter((e) => e.type === "sourcetype");
+  const destinations = entities.filter((e) => e.type === "dmDestination");
+  const out: Edge[] = [];
+  for (const p of pipes) {
+    const d = (p.properties as { pipelineDetail: PipelineDetail }).pipelineDetail;
+    const own = sourcetypes.filter((e) => e.instance === p.instance);
+    const pool = own.length ? own : sourcetypes;
+    const tests = (d.source ?? []).filter((r) => r.field.toLowerCase() === "sourcetype")
+      .flatMap((r) => r.values.map((v) => sourceTest(r.operator, v)).filter((t): t is (n: string) => boolean => !!t));
+    const linkedHere: { to: string; type: "reads" | "feeds" }[] = [];
+    const add = (to: string, type: "reads" | "feeds") => {
+      const k = `${p.id}\u0000${to}\u0000${type}`;
+      if (have.has(k)) return;
+      have.add(k);
+      linkedHere.push({ to, type });
+      out.push({ from: p.id, to, type, origin: "inferred" });
+    };
+    if (tests.length) for (const st of pool) if (tests.some((t) => t(st.name))) { add(st.id, "reads"); if (linkedHere.length >= 500) break; }
+    const dest = d.destination && destinations.find((e) => e.name === d.destination!.name && e.instance === p.instance);
+    if (dest) add(dest.id, "feeds");
+    if (linkedHere.length) d.linked = linkedHere;
+    else delete d.linked;
+  }
+  return out;
 }
 
 /** Changes when a pipeline is imported again or removed. */
