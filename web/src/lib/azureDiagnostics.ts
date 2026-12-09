@@ -19,6 +19,7 @@
 import type { CatalogBundle, Edge, Entity } from "../generated/catalog";
 import { contentKey, withContentKey } from "./catalog";
 import { attachEdges, edgeStoreOf, rebundle } from "./edgeStore";
+import { azureSettingSecret } from "./secretText";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
 
@@ -164,7 +165,6 @@ export function settingKey(s: Pick<AzureDiagnostic, "resourceType" | "resourceNa
 }
 
 // A connection string or a key: never part of a diagnostic setting.
-const SECRET = /SharedAccessKey\s*=|"(primaryKey|secondaryKey|primaryConnectionString|secondaryConnectionString|accountKey|clientSecret|password)"\s*:/i;
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => !!v && typeof v === "object" && !Array.isArray(v);
@@ -227,7 +227,7 @@ function readSetting(raw: Json, at: string): Omit<AzureDiagnostic, "by" | "at"> 
 /** Diagnostic settings from pasted or uploaded JSON: one, a list, or { value: [...] }. */
 export function parseDiagnosticSettings(text: string): ParseResult {
   if (text.length > MAX_TEXT) return { settings: [], problems: [`The text is larger than ${MAX_TEXT / 1e6} MB: import fewer settings at a time.`] };
-  if (SECRET.test(text)) {
+  if (azureSettingSecret(text)) {
     return { settings: [], problems: ["This text holds a key or a connection string. Import the diagnostic setting only: it has the event hub's name, not its keys. Nothing was read."] };
   }
   let data: unknown;

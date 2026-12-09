@@ -15,6 +15,22 @@ const dropUnusedSqliteHelpers = {
   },
 };
 
+// Kept in files of their own, not in the app's main code (the part that talks to Splunk):
+// the tests for keys and passwords that imports refuse text with, and the advice text on
+// credentials. Together with that code they read, to a virus scanner's guesswork, like a
+// script that collects credentials.
+const OWN_FILE: [RegExp, string][] = [
+  [/\/src\/lib\/secretText\.ts$/, "textChecks"],
+  [/\/src\/lib\/(healthView|checkRules)\.ts$/, "advice"],
+  // What talks to Splunk (its REST API through Splunk Web, the app's KV store).
+  [/\/src\/lib\/(splunkSource|splunkBuild|acks|browserCache|transfer)\.ts$/, "splunk"],
+];
+// Each file holds just these modules, not what they import.
+const codeSplitting = {
+  includeDependenciesRecursively: false,
+  groups: OWN_FILE.map(([test, name]) => ({ name, test })),
+};
+
 // Relative base + hash routing lets the build run from any GitHub Pages path.
 // `vite build --mode splunk` builds the page of the Splunk app instead: fixed entry
 // names (the app's page template refers to them) written into splunk-app/.
@@ -33,6 +49,7 @@ export default defineConfig(({ mode }) => ({
           copyPublicDir: false, // not the demo catalog; the Makefile adds reference/
           rollupOptions: {
             output: {
+              codeSplitting,
               entryFileNames: "delvecat.js",
               chunkFileNames: "chunks/[name]-[hash].js",
               assetFileNames: (info: { names?: string[] }) =>
@@ -40,5 +57,5 @@ export default defineConfig(({ mode }) => ({
             },
           },
         }
-      : undefined,
+      : { rollupOptions: { output: { codeSplitting } } },
 }));

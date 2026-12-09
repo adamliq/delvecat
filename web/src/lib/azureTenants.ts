@@ -13,6 +13,7 @@
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { contentKey, withContentKey } from "./catalog";
 import { rebundle } from "./edgeStore";
+import { azureTenantSecret, SECRET_KINDS } from "./secretText";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
 
@@ -27,7 +28,6 @@ export const MAX_TEXT = 2_000_000;
 
 const TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EMAIL = /[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}/i;
-const SECRET = /SharedAccessKey=|AccountKey=|client[_ ]?secret|password|-----BEGIN /i;
 
 export interface AzureTenantName {
   _key: string;
@@ -84,7 +84,7 @@ function cleanName(v: string): string {
  */
 export function parseTenantCsv(text: string): TenantParseResult {
   if (text.length > MAX_TEXT) return { tenants: [], problems: [`The text is too large (over ${MAX_TEXT.toLocaleString()} characters).`] };
-  if (SECRET.test(text)) return { tenants: [], problems: ["The text holds a key, secret or password: nothing was imported. Only tenant ids and names are needed."] };
+  if (azureTenantSecret(text)) return { tenants: [], problems: [`The text holds ${SECRET_KINDS}: nothing was imported. Only tenant ids and names are needed.`] };
   const rows = csvRows(text);
   const problems: string[] = [];
   if (!rows.length) return { tenants: [], problems: ["No rows found."] };

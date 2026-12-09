@@ -18,6 +18,7 @@
 import type { CatalogBundle, Edge, Entity } from "../generated/catalog";
 import { contentKey, withContentKey } from "./catalog";
 import { edgeStoreOf, rebundle } from "./edgeStore";
+import { pipelineSecret, SECRET_KINDS } from "./secretText";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
 
@@ -33,7 +34,6 @@ export const MAX_TEXT = 2_000;
 export const MAX_FILE = 20_000_000;
 
 const EMAIL = /[^\s@<>"',;()]+@[^\s@<>"',;()]+\.[a-z]{2,}(?:@@[^\s"',;()]+)?/gi;
-const SECRET = /SharedAccessKey=|AccountKey=|client[_ ]?secret|password|passwd|api[_ -]?key|token=|-----BEGIN /i;
 const DATE = /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?$/;
 
 export interface IngestPipeline {
@@ -116,7 +116,7 @@ function text(v: unknown, max = MAX_TEXT): string | undefined {
   return s || undefined;
 }
 /** Who created or changed it: kept as given (one line, at most 300 characters). */
-const who = (v: unknown) => (typeof v === "string" && v.trim() && !SECRET.test(v) ? v.replace(/\s+/g, " ").trim().slice(0, 300) : undefined);
+const who = (v: unknown) => (typeof v === "string" && v.trim() && !pipelineSecret(v) ? v.replace(/\s+/g, " ").trim().slice(0, 300) : undefined);
 const date = (v: unknown) => (typeof v === "string" && DATE.test(v.trim()) ? v.trim() : undefined);
 const safeKey = (id: string) => `${KEY_PREFIX}${id.toLowerCase().replace(/[^a-z0-9._-]/g, "_").slice(0, 120)}`;
 
@@ -140,7 +140,7 @@ const FILE_LABEL: [RegExp, string][] = [
 ];
 const fileLabel = (t: string) => FILE_LABEL.find(([re]) => re.test(t))?.[1] ?? t.slice(0, 80);
 const okStatus = (n: number) => n === 0 || (n >= 200 && n < 300);
-const short = (v: unknown, max = 300) => (typeof v === "string" && v.trim() && !SECRET.test(v) ? scrub(v.replace(/\s+/g, " ").trim()).slice(0, max) : undefined);
+const short = (v: unknown, max = 300) => (typeof v === "string" && v.trim() && !pipelineSecret(v) ? scrub(v.replace(/\s+/g, " ").trim()).slice(0, max) : undefined);
 const parseMaybe = (v: unknown): unknown => {
   if (typeof v !== "string") return v;
   try { return JSON.parse(v); } catch { return v; }
@@ -203,8 +203,8 @@ function detailOf(files: Record<string, unknown>[], name: string, problems: stri
       };
       if (Object.keys(preview).length) d.preview = preview;
     } else if (/search-module/i.test(type) && typeof body === "string" && body.trim()) {
-      if (SECRET.test(body)) {
-        problems.push(`${name}: the SPL2 holds a key, secret or password; it was not kept.`);
+      if (pipelineSecret(body)) {
+        problems.push(`${name}: the SPL2 holds ${SECRET_KINDS}; it was not kept.`);
       } else {
         const spl2 = scrub(body.replace(/\r\n?/g, "\n").trim());
         d.spl2 = spl2.length > MAX_SPL2 ? `${spl2.slice(0, MAX_SPL2)}\n… (cut at ${MAX_SPL2.toLocaleString()} characters)` : spl2;
@@ -292,8 +292,8 @@ export function parsePipelineOverview(raw: string): PipelineParseResult {
     const media = [it.mediaType, it.mimeType].find((v) => typeof v === "string") as string | undefined;
     if (media && !/pipeline/i.test(media)) { problems.push(`Item ${n} (${title}) is not a pipeline (${media.slice(0, 80)}).`); return; }
     let description = text(it.description);
-    if (description && SECRET.test(description)) {
-      problems.push(`Item ${n} (${title}): the description holds a key, secret or password; it was not kept.`);
+    if (description && pipelineSecret(description)) {
+      problems.push(`Item ${n} (${title}): the description holds ${SECRET_KINDS}; it was not kept.`);
       description = undefined;
     }
     const name = text(it.name, 300);
