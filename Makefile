@@ -98,6 +98,8 @@ define vendor  # $(1) target dir, $(2) Python version, $(3) SDK requirement
 	# Not the tools that make test data (a synthetic catalog, the parts list from the
 	# fixtures), and not the libraries' own tests.
 	rm -f $(1)/delvecat_ingest/synth.py $(1)/delvecat_ingest/parts_manifest.py
+	# Nor the SDK's AI agent module (LLM tools); Delvecat never imports it.
+	rm -rf $(1)/splunklib/ai
 	find $(1) -name __pycache__ -prune -exec rm -rf {} +
 	find $(1) -type d \( -name tests -o -name test \) -prune -exec rm -rf {} +
 endef
