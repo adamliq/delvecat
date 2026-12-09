@@ -448,13 +448,36 @@ export function sourceTest(operator: string, value: string): ((name: string) => 
       return undefined;
     }
   }
-  if (op === "EQUALS" || op === "EQ" || op === "=" || op === "IN") return (n) => n.toLowerCase() === value.toLowerCase();
+  if (op === "EQUALS" || op === "EQ" || op === "=" || op === "==" || op === "IN" || op === "LIKE") {
+    if (value.length > 500) return undefined;
+    // A * (or LIKE's %) matches anything.
+    const wild = op === "LIKE" ? /[%*]/ : /\*/;
+    if (!wild.test(value)) return (n) => n.toLowerCase() === value.toLowerCase();
+    const re = new RegExp(`^${value.split(wild).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "i");
+    return (n) => re.test(n);
+  }
   return undefined;
+}
+
+/** The fields of a source rule the catalog has objects for: each is an object type of that name. */
+export const RULE_FIELDS = ["sourcetype", "host", "index"] as const;
+export type RuleField = (typeof RULE_FIELDS)[number];
+
+/** Each source rule on a host, sourcetype or index as a test of names, with the field. */
+export function ruleTests(rules: SourceRule[] | undefined): [RuleField, (name: string) => boolean][] {
+  const out: [RuleField, (name: string) => boolean][] = [];
+  for (const r of rules ?? []) {
+    const field = r.field.toLowerCase() as RuleField;
+    if (!RULE_FIELDS.includes(field)) continue;
+    const tests = r.values.map((v) => sourceTest(r.operator, v)).filter((t): t is (n: string) => boolean => !!t);
+    if (tests.length) out.push([field, (n) => tests.some((t) => t(n))]);
+  }
+  return out;
 }
 
 /**
  * Relationships the imported details give (each pipeline's `pipelineDetail.linked` lists them):
- * the sourcetypes its source rules match read by it, and it feeds the destination of its name.
+ * the sourcetypes, hosts and indexes its source rules match read by it, and it feeds the destination of its name.
  * Only ones the catalog does not already have. Mutates the pipelines' `pipelineDetail`.
  */
 function linkDetails(entities: Entity[], edges: ReturnType<typeof edgeStoreOf>): Edge[] {
@@ -466,15 +489,12 @@ function linkDetails(entities: Entity[], edges: ReturnType<typeof edgeStoreOf>):
     const f = edges.ids[edges.from[i]];
     if (ids.has(f)) have.add(`${f}\u0000${edges.ids[edges.to[i]]}\u0000${edges.typeNames[edges.typeOf[i]]}`);
   }
-  const sourcetypes = entities.filter((e) => e.type === "sourcetype");
+  const byType = new Map<string, Entity[]>(RULE_FIELDS.map((f) => [f, []]));
+  for (const e of entities) byType.get(e.type)?.push(e);
   const destinations = entities.filter((e) => e.type === "dmDestination");
   const out: Edge[] = [];
   for (const p of pipes) {
     const d = (p.properties as { pipelineDetail: PipelineDetail }).pipelineDetail;
-    const own = sourcetypes.filter((e) => e.instance === p.instance);
-    const pool = own.length ? own : sourcetypes;
-    const tests = (d.source ?? []).filter((r) => r.field.toLowerCase() === "sourcetype")
-      .flatMap((r) => r.values.map((v) => sourceTest(r.operator, v)).filter((t): t is (n: string) => boolean => !!t));
     const linkedHere: { to: string; type: "reads" | "feeds" }[] = [];
     const add = (to: string, type: "reads" | "feeds") => {
       const k = `${p.id}\u0000${to}\u0000${type}`;
@@ -483,7 +503,12 @@ function linkDetails(entities: Entity[], edges: ReturnType<typeof edgeStoreOf>):
       linkedHere.push({ to, type });
       out.push({ from: p.id, to, type, origin: "inferred" });
     };
-    if (tests.length) for (const st of pool) if (tests.some((t) => t(st.name))) { add(st.id, "reads"); if (linkedHere.length >= 500) break; }
+    for (const [field, test] of ruleTests(d.source)) {
+      const of = byType.get(field)!;
+      const own = of.filter((e) => e.instance === p.instance);
+      let n = 0;
+      for (const e of own.length ? own : of) if (test(e.name)) { add(e.id, "reads"); if (++n >= 500) break; }
+    }
     const dest = d.destination && destinations.find((e) => e.name === d.destination!.name && e.instance === p.instance);
     if (dest) add(dest.id, "feeds");
     if (linkedHere.length) d.linked = linkedHere;

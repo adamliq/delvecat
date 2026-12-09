@@ -92,7 +92,7 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
         Import the Ingest Processor pipeline overview from Splunk Cloud (JSON with <code>items</code>), and each pipeline
         shows as a Pipeline object: with its description, runtime, when it was created, changed and published, and by whom. Import
         a pipeline&apos;s details too (the JSON list of its files: <code>rootid</code>, <code>filetype</code>, <code>body</code>) for
-        its SPL2, the sourcetypes it reads, where it sends, its parameters and preview data. A pipeline the build already found (by
+        its SPL2, the hosts, sourcetypes and indexes it reads, where it sends, its parameters and preview data. A pipeline the build already found (by
         its id, else by its name) gets these facts added.
       </p>
       <details className="small">
@@ -104,9 +104,9 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
         <p>
           The details: the list of a pipeline&apos;s files (<code>{"[{\"rootname\", \"rootid\", \"id\", \"status\", \"filetype\", \"body\"}]"}</code>), with
           the SPL2 module (<code>application/vnd.splunk.search-module</code>) and its properties (<code>…search-module-properties</code>). Kept: the
-          SPL2, the source rules (such as <code>sourcetype MATCH /^f5:.+$/</code>), the destination, the parameters, the runtime profile and
+          SPL2, the source rules on host, sourcetype or index (such as <code>sourcetype MATCH /^f5:.+$/</code>), the destination, the parameters, the runtime profile and
           version, the preview data&apos;s source, partition, event limit and time range, and each file&apos;s status (a file not uploaded
-          yet, status 428, is shown). The sourcetypes in the catalog its rules match are linked as read by it, and the destination of
+          yet, status 428, is shown). The hosts, sourcetypes and indexes in the catalog its rules match are linked as read by it, and the destination of
           its name as fed by it. SPL2 or a value with a key, secret or password is not kept; an email address is replaced with <code>&lt;user&gt;</code>.
           Importing the overview again keeps the details, and importing the details again keeps the overview.
         </p>

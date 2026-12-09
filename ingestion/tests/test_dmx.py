@@ -215,3 +215,29 @@ def test_federated_index_time_field():
         if e["type"] == "federatedIndex" and e["name"] == "federated:soc_notables"
     )
     assert "timeField" not in notables["properties"]
+
+
+def test_pipeline_source_filter_reads_hosts_sourcetypes_and_indexes():
+    pipe = f"{BASE}/pipelines/pipe-ingest-001"
+    patched = {
+        **RESPONSES,
+        pipe: {
+            **RESPONSES[pipe],
+            "sourceFilter": "index=main host=* sourcetype=WinEventLog:Security",
+        },
+    }
+
+    class Filtered(Cloud):
+        def get(self, path, params=None):
+            if path == pipe:
+                return patched[pipe]
+            return super().get(path, params)
+
+    _, by_id, edges = _build(Filtered(FIXTURE))
+    pid = "acme:dmPipeline:ingest-pipeline-normalize"
+    props = by_id[pid]["properties"]
+    assert props["sourcetypes"] == ["WinEventLog:Security"]
+    assert props["hosts"] == ["*"] and props["indexes"] == ["main"]
+    reads = {to for f, to, t in edges if f == pid and t == "reads"}
+    assert "acme:index:main" in reads and "acme:sourcetype:WinEventLog:Security" in reads
+    assert any(to.startswith("acme:host:") for to in reads)

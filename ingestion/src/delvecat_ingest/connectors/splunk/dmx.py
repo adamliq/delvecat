@@ -28,7 +28,11 @@ APPLIED = frozenset({"APPLIED", "DEPLOYED", "ACTIVE"})
 RUNNING = frozenset({"RUNNING", "HEALTHY", "OK", "ACTIVE"})
 # A destination of one of these kinds keeps the data in Splunk; others send it out.
 SPLUNK_KINDS = frozenset({"INDEXER", "SPLUNK", "SPLUNK_INDEX", "SPLUNK_CLOUD", "S2S", "HEC"})
-_SOURCETYPE = re.compile(r"\bsourcetype\s*=\s*\"?([^\s\"|()]+)\"?", re.I)
+# What a source filter reads: `sourcetype=access_*`, `host=web01`, `index=netfw` (* is a wildcard).
+_FILTER = {
+    field: re.compile(rf"\b{field}\s*=\s*\"?([^\s\"|()]+)\"?", re.I)
+    for field in ("sourcetype", "host", "index")
+}
 
 
 def _items(body: Any) -> list[dict[str, Any]]:
@@ -199,7 +203,8 @@ def extract_data_management(ctx: Ctx, out: ExtractResult) -> int:
             full.get("destination") if isinstance(full.get("destination"), str) else None
         )
         eid = fqn(ctx.instance, "dmPipeline", name)
-        sourcetypes = _SOURCETYPE.findall(source_filter or "")
+        filters = {f: rx.findall(source_filter or "") for f, rx in _FILTER.items()}
+        sourcetypes = filters["sourcetype"]
         out.entities.append(
             entity(
                 id=eid,
@@ -215,6 +220,8 @@ def extract_data_management(ctx: Ctx, out: ExtractResult) -> int:
                     or None,
                     "sourceFilter": source_filter,
                     "sourcetypes": sourcetypes or None,
+                    "hosts": filters["host"] or None,
+                    "indexes": filters["index"] or None,
                     "definition": body,
                     "destination": dest,
                     "status": state,
@@ -227,8 +234,9 @@ def extract_data_management(ctx: Ctx, out: ExtractResult) -> int:
                 },
             )
         )
-        for st in sourcetypes:  # a wildcard links every sourcetype it matches
-            out.refs.append(ref(eid, "sourcetype", st, "reads", pattern="*" in st))
+        for field, values in filters.items():  # a wildcard links every one it matches
+            for v in values:
+                out.refs.append(ref(eid, field, v, "reads", pattern="*" in v))
         if dest:
             out.refs.append(ref(eid, "dmDestination", dest, "feeds"))
         for x in procs:

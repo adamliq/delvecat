@@ -1,9 +1,10 @@
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
-import { sourceTest, type PipelineDetail } from "../lib/ingestPipelines";
+import { ruleTests, type PipelineDetail } from "../lib/ingestPipelines";
 import { entityPath } from "../lib/routes";
 
+const LABEL = { sourcetype: "sourcetype", host: "host", index: "index" } as const;
 const ok = (s: number) => s === 0 || (s >= 200 && s < 300);
 
 /** What the imported pipeline detail export says about a pipeline: SPL2, source, destination. */
@@ -11,10 +12,13 @@ export function PipelineDetailPanel({ catalog, entity }: { catalog: Catalog; ent
   const props = (entity.properties ?? {}) as { pipelineDetail?: PipelineDetail; overviewImportedBy?: string; overviewImportedAt?: string };
   const d = props.pipelineDetail;
   if (entity.type !== "dmPipeline" || !d || typeof d !== "object") return null;
-  // The catalog's sourcetypes its rules match (on its stack).
-  const tests = (d.source ?? []).filter((r) => r.field.toLowerCase() === "sourcetype")
-    .flatMap((r) => r.values.map((v) => sourceTest(r.operator, v)).filter((t): t is (n: string) => boolean => !!t));
-  const reads = tests.length ? catalog.ofType("sourcetype").filter((e) => e.instance === entity.instance && tests.some((t) => t(e.name))) : [];
+  // The catalog's sourcetypes, hosts and indexes its rules match (on its stack).
+  const tests = ruleTests(d.source);
+  const reads = tests.map(([field, test]) => {
+    const of = catalog.ofType(field);
+    const own = of.filter((e) => e.instance === entity.instance);
+    return [field, (own.length ? own : of).filter((e) => test(e.name))] as const;
+  });
   const feeds = (d.linked ?? []).find((l) => l.type === "feeds");
   const dest = feeds && catalog.byId.get(feeds.to);
   const pv = d.preview;
@@ -31,13 +35,14 @@ export function PipelineDetailPanel({ catalog, entity }: { catalog: Catalog; ent
             <dt>Reads</dt>
             <dd>
               {d.source.map((r, i) => <div key={i}><code>{r.field} {r.operator} {r.values.join(", ")}</code></div>)}
-              {reads.length > 0 ? (
-                <div className="small">
-                  Matches {reads.length.toLocaleString()} sourcetype{reads.length === 1 ? "" : "s"}:{" "}
-                  {reads.slice(0, 20).map((e, i) => <span key={e.id}>{i > 0 && ", "}<Link to={entityPath(e.id)}>{e.name}</Link></span>)}
-                  {reads.length > 20 && <> and {(reads.length - 20).toLocaleString()} more</>}
+              {reads.map(([field, found]) => found.length > 0 ? (
+                <div key={field} className="small">
+                  Matches {found.length.toLocaleString()} {LABEL[field]}{found.length === 1 ? "" : field === "index" ? "es" : "s"}:{" "}
+                  {found.slice(0, 20).map((e, i) => <span key={e.id}>{i > 0 && ", "}<Link to={entityPath(e.id)}>{e.name}</Link></span>)}
+                  {found.length > 20 && <> and {(found.length - 20).toLocaleString()} more</>}
                 </div>
-              ) : <div className="muted small">{tests.length ? "No sourcetype in the catalog matches it." : "Not a sourcetype rule the catalog can match."}</div>}
+              ) : <div key={field} className="muted small">No {LABEL[field]} in the catalog matches it.</div>)}
+              {!tests.length && <div className="muted small">Not a host, sourcetype or index rule the catalog can match.</div>}
             </dd>
           </div>
         ) : null}

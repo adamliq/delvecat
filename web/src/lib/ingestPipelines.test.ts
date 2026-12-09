@@ -197,6 +197,27 @@ const DETAIL = JSON.stringify([
 ]);
 
 describe("the pipeline detail export", () => {
+  it("links the hosts, sourcetypes and indexes its rules match", () => {
+    const pipe = { id: "acme:dmPipeline:p", type: "dmPipeline", name: "p", instance: "acme", product: "splunk", properties: {} } as Entity;
+    const mk = (type: string, name: string, instance = "acme") => ({ id: `${instance}:${type}:${name}`, type, name, instance, product: "splunk" }) as Entity;
+    const others = [mk("host", "web01"), mk("host", "db01"), mk("index", "netfw"), mk("index", "main"), mk("sourcetype", "f5:irule"), mk("index", "netfw", "other")];
+    const start = { schemaVersion: "0.2", generatedAt: "2026-12-08T00:00:00Z", instances: [{ id: "acme", name: "Acme", kind: "splunkCloud" }, { id: "other", name: "Other", kind: "splunkCloud" }],
+      entities: [pipe, ...others], edges: [] } as never as CatalogBundle;
+    const detail = JSON.stringify([{ rootname: "p", rootid: "p1", status: 0, filetype: "application/vnd.splunk.search-module-properties", body: { configuration: { production: { source: [
+      { field: "host", operator: "EQUALS", values: ["web*"] },
+      { field: "index", operator: "IN", values: ["netfw", "missing"] },
+      { field: "sourcetype", operator: "MATCH", values: ["/^f5:/"] },
+      { field: "source", operator: "MATCH", values: ["/syslog/"] },
+    ] } } } }]);
+    const list = parsePipelineOverview(detail).pipelines.map((p) => ({ ...p, by: "admin", at: "2026-12-08T00:00:00Z" }));
+    expect(list[0].detail?.source?.map((r) => r.field)).toEqual(["host", "index", "sourcetype", "source"]);
+    const b = withIngestPipelines(start, list);
+    expect(new Catalog(b).edgesFrom(pipe.id).map((x) => [x.to, x.type])).toEqual([
+      ["acme:host:web01", "reads"], ["acme:index:netfw", "reads"], ["acme:sourcetype:f5:irule", "reads"],
+    ]);
+    expect(new Catalog(withIngestPipelines(b, [])).edgesFrom(pipe.id)).toHaveLength(0);
+  });
+
   it("reads the SPL2, source, destination, parameters, preview and file statuses", () => {
     const r = parsePipelineOverview(DETAIL);
     expect(r.pipelines).toHaveLength(1);
@@ -245,6 +266,10 @@ describe("the pipeline detail export", () => {
     expect(sourceTest("EQUALS", "F5:x")!("f5:x")).toBe(true);
     expect(sourceTest("MATCH", "/(/")).toBeUndefined();
     expect(sourceTest("NOT", "x")).toBeUndefined();
+    expect(sourceTest("EQUALS", "f5:*")!("F5:bigip")).toBe(true);
+    expect(sourceTest("EQUALS", "f5:*")!("xf5:bigip")).toBe(false);
+    expect(sourceTest("LIKE", "web%.example")!("web01.example")).toBe(true);
+    expect(sourceTest("EQUALS", "a.b")!("axb")).toBe(false);
   });
 
   it("adds the details to the catalog's pipeline, links what it reads and sends to, and takes them off again", () => {
