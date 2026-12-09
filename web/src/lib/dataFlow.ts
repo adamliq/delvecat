@@ -155,11 +155,6 @@ const building = new WeakMap<Catalog, Promise<DataFlowModel>>();
 
 /** dataFlow, worked out in slices of about 30 ms with the page responding in between (a
  * large catalog has millions of links to walk). */
-const shares = new WeakMap<Catalog, number>();
-
-/** How far dataFlowInSlices has got for this catalog, 0 to 1. */
-export const dataFlowProgress = (catalog: Catalog): number => (models.has(catalog) ? 1 : shares.get(catalog) ?? 0);
-
 export function dataFlowInSlices(catalog: Catalog): Promise<DataFlowModel> {
   const done = models.get(catalog);
   if (done) return Promise.resolve(done);
@@ -172,8 +167,7 @@ export function dataFlowInSlices(catalog: Catalog): Promise<DataFlowModel> {
         const until = performance.now() + 30;
         let r = steps.next();
         while (!r.done && performance.now() < until) r = steps.next();
-        if (!r.done) { shares.set(catalog, r.value); setTimeout(slice, 0); return; }
-        shares.delete(catalog);
+        if (!r.done) { setTimeout(slice, 0); return; }
         // Worked out meanwhile by a caller that could not wait: keep that one.
         const m = models.get(catalog) ?? r.value;
         models.set(catalog, m);
@@ -192,7 +186,7 @@ export function dataFlowInSlices(catalog: Catalog): Promise<DataFlowModel> {
 
 /** Works out the data flow, pausing (yield) after each slice of sourcetypes and after each
  * index, so it can be run in one go (dataFlow) or a little at a time (dataFlowInSlices). */
-function* flowSteps(catalog: Catalog): Generator<number, DataFlowModel> {
+function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
   const linked = (out: boolean) => (id: string, type: string) => {
     const es: Entity[] = [];
     catalog.eachLink(id, out, (t, e) => { if (t === type && e) es.push(e); });
@@ -204,9 +198,6 @@ function* flowSteps(catalog: Catalog): Generator<number, DataFlowModel> {
   // Readers of a sourcetype count for every index it is in.
   const stReaders = new Map<string, Entity[]>();
   const stCollect = new Map<string, CollectKind>();
-  // Shares of the work: a fifth for the sourcetypes, the rest for the indexes.
-  const stCount = Math.max(1, catalog.ofType("sourcetype").length);
-  const ixCount = Math.max(1, catalog.ofType("index").length);
   for (const st of catalog.ofType("sourcetype")) {
     // One pass over its links, nothing copied: a sourcetype can be fed by tens of
     // thousands of hosts, and only the first other feeder tells how it is collected.
@@ -221,7 +212,7 @@ function* flowSteps(catalog: Catalog): Generator<number, DataFlowModel> {
     });
     stReaders.set(st.id, readers);
     if (first) stCollect.set(st.id, collectKind(first));
-    if (stReaders.size % 200 === 0) yield (0.2 * stReaders.size) / stCount;
+    if (stReaders.size % 200 === 0) yield;
   }
 
   const indexes: FlowIndex[] = [];
@@ -285,7 +276,7 @@ function* flowSteps(catalog: Catalog): Generator<number, DataFlowModel> {
     if (perDay === 0 && readers.size) problems.push("empty");
     if (index.health?.status && index.health.status !== "ok") problems.push("unhealthy");
     indexes.push({ index, perDay, series, sourcetypes, hosts, collectors, routedBy, readers, internal, problems });
-    yield 0.2 + (0.8 * indexes.length) / ixCount;
+    yield;
   }
   indexes.sort((a, b) => b.perDay - a.perDay || a.index.name.localeCompare(b.index.name));
 

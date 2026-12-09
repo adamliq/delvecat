@@ -86,16 +86,6 @@ describe("word index built after the page appears", () => {
     expect(s.ready).toBe(true);
     expect(s.query("search_3").results.some((e) => e.name === "search_3")).toBe(true);
   });
-  it("says how far the index and browsing everything have got", async () => {
-    const s = new EntitySearch(many);
-    expect(s.progress).toBe(0);
-    expect(s.browseProgress()).toBe(0);
-    const done = s.indexInBackground();
-    const counted = s.browseInBackground(undefined, true);
-    await Promise.all([done, counted]);
-    expect(s.progress).toBe(1);
-    expect(s.browseProgress()).toBe(1);
-  });
 });
 
 describe("searching while the word index is still being built", () => {

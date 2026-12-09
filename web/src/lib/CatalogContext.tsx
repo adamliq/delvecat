@@ -21,7 +21,7 @@ import { tenantSignature, tenantStore, withTenantNames, type AzureTenantName } f
 import { fetchStaticPipelines, pipelineSignature, pipelineStore, withIngestPipelines, type IngestPipeline } from "./ingestPipelines";
 
 type State =
-  | { status: "loading"; stage?: string; /** How far it has got, 0 to 1, when known. */ share?: number }
+  | { status: "loading"; stage?: string }
   | { status: "error"; message: string }
   | { status: "ready"; catalog: Catalog; search: EntitySearch; origin: string };
 
@@ -36,8 +36,6 @@ interface Ctx {
   /** The stack chosen while the pages still show the previous one (its view is being
    * prepared), else "". */
   switching?: string;
-  /** How far the stack being switched to has got (0 to 1). */
-  switchShare?: number;
   /** Open a catalog from local files: true once it shows; false or undefined when it failed
    * (``openError`` says why, the catalog shown before stays) or a newer load replaced it. */
   openFiles: (files: File[]) => Promise<boolean | undefined>;
@@ -160,15 +158,10 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const prepareAndShow = useCallback(async (b: CatalogBundle, origin: string, current: () => boolean) => {
     if (!current()) return false;
     // Show "Preparing" before the set-up (seconds on large catalogs).
-    const stage = `Preparing ${b.entities.length.toLocaleString()} objects and ${edgeCount(b).toLocaleString()} relationships…`;
-    setState({ status: "loading", stage, share: 0 });
+    setState({ status: "loading", stage: `Preparing ${b.entities.length.toLocaleString()} objects and ${edgeCount(b).toLocaleString()} relationships…` });
     await pause(30);
     if (!current()) return false;
-    let shown = 0;
-    const c = await Catalog.load(b, (share) => {
-      // A new state at each whole percent, not at every pause.
-      if (current() && Math.floor(share * 100) > Math.floor(shown * 100)) { shown = share; setState({ status: "loading", stage, share }); }
-    });
+    const c = await Catalog.load(b);
     if (!current()) return false;
     setState(ready(b, origin, c));
     setOpenError(null);
@@ -182,7 +175,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       if (current()) setState(s);
     };
     const fail = (err: Error) => show({ status: "error", message: err.message });
-    const stage = (s: string, share?: number) => show({ status: "loading", stage: s, share });
+    const stage = (s: string) => show({ status: "loading", stage: s });
     const override = bundleOverride().url;
     if (IN_SPLUNK && !override) {
       return fetchSplunkCatalog(undefined, stage)
@@ -259,7 +252,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     try {
       setState({ status: "loading", stage: "Opening the catalog…" });
       published.current = null;
-      const stage = (s: string, share?: number) => { if (current()) setState({ status: "loading", stage: s, share }); };
+      const stage = (s: string) => { if (current()) setState({ status: "loading", stage: s }); };
       const { bundle, label } = await openLocalFiles(files, stage, signal);
       return await prepareAndShow(bundle, label, current);
     } catch (err) {
@@ -289,8 +282,6 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const applies = state.status === "ready" && !!scope && state.catalog.bundle.instances.length >= 2
     && state.catalog.bundle.instances.some((i) => i.id === scope);
   const [view, setView] = useState<{ from: State; scope: string; state: State } | null>(null);
-  // How far the stack's view has got (picking its objects, then preparing them).
-  const [prepShare, setPrepShare] = useState(0);
   const [startScope] = useState(() => latest());
   useEffect(() => {
     const current = startScope();
@@ -298,26 +289,20 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     let gone = false;
     const live = () => !gone && current();
     void (async () => {
-      setPrepShare(0);
       await pause(0); // the message first
       if (!live()) return;
       const b = scopedBundle(state.catalog.bundle, scope);
-      setPrepShare(0.2);
       await pause(0);
       if (!live()) return;
-      let shown = 0.2;
-      const built = await Catalog.load(b, (share) => {
-        const at = 0.2 + 0.8 * share;
-        if (live() && at - shown >= 0.01) { shown = at; setPrepShare(at); }
-      });
+      const built = await Catalog.load(b);
       if (!live()) return;
       setView({ from: state, scope, state: ready(b, state.origin, built, state.search) });
     })();
     return () => { gone = true; };
   }, [applies, state, scope, startScope]);
   const preparing = useMemo<State | null>(
-    () => (applies && state.status === "ready" ? { status: "loading", stage: `Preparing the stack ${stackName(state.catalog.bundle, scope)}…`, share: prepShare } : null),
-    [applies, state, scope, prepShare],
+    () => (applies && state.status === "ready" ? { status: "loading", stage: `Preparing the stack ${stackName(state.catalog.bundle, scope)}…` } : null),
+    [applies, state, scope],
   );
   let scoped: State = state;
   let effectiveScope = "";
@@ -335,8 +320,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   }
 
   const value = useMemo(
-    () => ({ state: scoped, full: state, scope: effectiveScope, setScope, switching, switchShare: prepShare, openFiles, openError, dismissOpenError, reload: load, showAzure, showTenantNames, showPipelines }),
-    [scoped, state, effectiveScope, setScope, switching, prepShare, openFiles, openError, dismissOpenError, load, showAzure, showTenantNames, showPipelines],
+    () => ({ state: scoped, full: state, scope: effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, reload: load, showAzure, showTenantNames, showPipelines }),
+    [scoped, state, effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, load, showAzure, showTenantNames, showPipelines],
   );
   return <CatalogCtx.Provider value={value}>{children}</CatalogCtx.Provider>;
 }

@@ -46,7 +46,7 @@ function Body() {
   const { pathname } = useLocation();
   // In the Splunk app the Build page works with or without a catalog.
   if (IN_SPLUNK && pathname === "/build") return <Suspense fallback={<p className="muted" role="status">Loading the page…</p>}><BuildPage /></Suspense>;
-  if (state.status === "loading") return <CatalogLoader stage={state.stage ?? "Loading catalog…"} share={state.share} />;
+  if (state.status === "loading") return <CatalogLoader stage={state.stage ?? "Loading catalog…"} />;
   if (state.status === "error") {
     return <WelcomePage problem={state.message} />;
   }

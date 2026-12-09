@@ -92,20 +92,3 @@ describe("a bundle's relationships", () => {
     expect(loaded.bundle.edges).toEqual(edges);
   });
 });
-
-describe("progress while opening", () => {
-  it("reports reading the files and preparing, rising to the end", async () => {
-    const body = new TextEncoder().encode(JSON.stringify({ edgeTable: compactEdges(edges) }));
-    const digest = await crypto.subtle.digest("SHA-256", body);
-    const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-    const manifest = { ...bundle([]), shards: [{ kind: "edges", path: "e.json", sha256, count: 4 }] } as unknown as CatalogBundle;
-    const seen: [number, number, number][] = [];
-    const loaded = await inlineShards(manifest, async () => body.buffer.slice(0) as ArrayBuffer, undefined, (s, d, f) => { seen.push([s, d, f]); });
-    expect(seen.length).toBeGreaterThan(1);
-    expect(seen.map(([s]) => s)).toEqual([...seen.map(([s]) => s)].sort((a, b) => a - b));
-    expect(seen.at(-1)).toEqual([1, 1, 1]);
-    const shares: number[] = [];
-    await Catalog.load(loaded, (s) => shares.push(s));
-    expect(shares.every((s, i) => s >= 0 && s <= 1 && (i === 0 || s >= shares[i - 1]))).toBe(true);
-  });
-});

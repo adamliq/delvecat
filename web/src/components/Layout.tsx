@@ -1,4 +1,3 @@
-import { Progress } from "./Progress";
 import icon from "../assets/delvecat-icon.png?inline";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
@@ -35,7 +34,7 @@ export function Layout({ children }: { children: ReactNode }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const { state, openFiles, full, scope, setScope, switching, switchShare, openError, dismissOpenError } = useCatalogState();
+  const { state, openFiles, full, scope, setScope, switching, openError, dismissOpenError } = useCatalogState();
   const navigate = useNavigate();
   const location = useLocation();
   const ready = state.status === "ready" ? state : null;
@@ -214,7 +213,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <option value="">All stacks</option>
               {allInstances.map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
             </select>
-            {switching ? <Progress compact share={switchShare} stage="switching stack" label="Switching stack" /> : <span className="muted small" role="status" />}
+            <span className="muted small" role="status">{switching ? "Switching stack…" : ""}</span>
           </label>
         )}
         {(() => {

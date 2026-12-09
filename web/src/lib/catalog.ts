@@ -203,23 +203,18 @@ const LIST_EDGES = 300_000;
 
 /** Work done between pauses by Catalog.load (objects or relationships). */
 const PREPARE_STEP = 50_000;
-const runToEnd = <T,>(g: Generator<unknown, T>): T => { for (;;) { const r = g.next(); if (r.done) return r.value; } };
+const runToEnd = <T,>(g: Generator<void, T>): T => { for (;;) { const r = g.next(); if (r.done) return r.value; } };
 
-/** Builds the lookups of a catalog, yielding every PREPARE_STEP items (Catalog.load pauses
- * there) the share of the work done, 0 to 1. */
-function* prepare(bundle: CatalogBundle): Generator<number, Prepared> {
+/** Builds the lookups of a catalog, yielding every PREPARE_STEP items (Catalog.load pauses there). */
+function* prepare(bundle: CatalogBundle): Generator<void, Prepared> {
   const byId = new Map<string, Entity>();
   const ents = bundle.entities;
-  const store = edgeStoreOf(bundle);
-  // Work: each object, each relationship end, and each relationship twice.
-  const total = ents.length + store.ids.length + 2 * store.length + 1;
-  let done = 0;
   for (let i = 0; i < ents.length; i++) {
     byId.set(ents[i].id, ents[i]);
-    if (i % PREPARE_STEP === PREPARE_STEP - 1) yield (done + i) / total;
+    if (i % PREPARE_STEP === PREPARE_STEP - 1) yield;
   }
-  done += ents.length;
   // The relationships as numbers (loaded that way, or made from bundle.edges once).
+  const store = edgeStoreOf(bundle);
   const { from, to, typeOf, ids } = store;
   const edges = { length: store.length };
   const n = ids.length;
@@ -233,22 +228,20 @@ function* prepare(bundle: CatalogBundle): Generator<number, Prepared> {
     if (e) ids[i] = e.id;
     num.set(ids[i], i);
     entityAt[i] = e;
-    if (i % PREPARE_STEP === PREPARE_STEP - 1) yield (done + i) / total;
+    if (i % PREPARE_STEP === PREPARE_STEP - 1) yield;
   }
-  done += n;
   const outStart = new Int32Array(n + 1);
   const inStart = new Int32Array(n + 1);
   for (let i = 0; i < edges.length; i++) {
     outStart[from[i] + 1]++;
     inStart[to[i] + 1]++;
-    if (i % (PREPARE_STEP * 5) === PREPARE_STEP * 5 - 1) yield (done + i) / total;
+    if (i % (PREPARE_STEP * 5) === PREPARE_STEP * 5 - 1) yield;
   }
-  done += edges.length;
   for (let i = 0; i < n; i++) {
     outStart[i + 1] += outStart[i];
     inStart[i + 1] += inStart[i];
   }
-  yield done / total;
+  yield;
   const outPos = new Int32Array(edges.length);
   const inPos = new Int32Array(edges.length);
   const o = outStart.slice(0, n);
@@ -256,7 +249,7 @@ function* prepare(bundle: CatalogBundle): Generator<number, Prepared> {
   for (let i = 0; i < edges.length; i++) {
     outPos[o[from[i]]++] = i; // in relationship order, as before
     inPos[k[to[i]]++] = i;
-    if (i % (PREPARE_STEP * 5) === PREPARE_STEP * 5 - 1) yield (done + i) / total;
+    if (i % (PREPARE_STEP * 5) === PREPARE_STEP * 5 - 1) yield;
   }
   return { byId, store, num, entityAt, outStart, outPos, inStart, inPos, from, to, typeOf, typeNames: store.typeNames };
 }
@@ -301,12 +294,11 @@ export class Catalog {
 
   /** The same catalog, built a part at a time with pauses between, so a large one does not
    * freeze the page while it is made ready (hundreds of milliseconds at 2 million links). */
-  static async load(bundle: CatalogBundle, onProgress?: (share: number) => void): Promise<Catalog> {
+  static async load(bundle: CatalogBundle): Promise<Catalog> {
     const run = prepare(bundle);
     for (;;) {
       const r = run.next();
       if (r.done) return new Catalog(bundle, r.value);
-      onProgress?.(r.value);
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
   }
@@ -525,91 +517,41 @@ export const SHARD_CONCURRENCY = 3;
 
 /** Inline a manifest's shards. `read` returns a shard's bytes given its relative path. They
  * are read a few at a time, and no more once ``signal`` is aborted. */
-/** About how many bytes an object and a relationship take in a catalog file. */
-const ENTITY_BYTES = 600;
-const EDGE_BYTES = 25;
-
-/** A response's body, saying how much of it has arrived (``of``: its length, else ``guess``). */
-async function readBody(r: Response, guess: number, onBytes?: (got: number, of: number) => void): Promise<ArrayBuffer> {
-  const of = Number(r.headers.get("content-length")) || guess;
-  if (!onBytes || !r.body) return r.arrayBuffer();
-  const reader = r.body.getReader();
-  const parts: Uint8Array[] = [];
-  let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    got += value.length;
-    onBytes(got, Math.max(of, got));
-  }
-  const out = new Uint8Array(got);
-  let at = 0;
-  for (const p of parts) { out.set(p, at); at += p.length; }
-  return out.buffer;
-}
-
 export async function inlineShards(
   manifest: CatalogBundle,
-  read: (shard: Shard, onBytes?: (got: number, of: number) => void) => Promise<ArrayBuffer>,
+  read: (shard: Shard) => Promise<ArrayBuffer>,
   signal?: AbortSignal,
-  onProgress?: (share: number, filesDone: number, files: number) => void,
 ): Promise<CatalogBundle> {
   if (!manifest.shards?.length) return manifest;
-  // How far each file has got (read 0.4, parsed 0.7, relationships taken in up to 1),
-  // weighted by its likely size: an object takes about 600 bytes, a relationship 25.
-  const shards = manifest.shards;
-  const weight = shards.map((s) => Math.max(1, (s.count ?? 1) * (s.kind === "edges" ? EDGE_BYTES : ENTITY_BYTES)));
-  const sum = weight.reduce((a, b) => a + b, 0);
-  const got = new Map<Shard, number>();
-  let filesDone = 0;
-  const report = (shard: Shard, share: number) => {
-    if (!onProgress) return;
-    got.set(shard, share);
-    let w = 0;
-    shards.forEach((s, i) => { w += (got.get(s) ?? 0) * weight[i]; });
-    onProgress(w / sum, filesDone, shards.length);
-  };
   const entities = [...manifest.entities];
   // Relationships go into one store as each file is read: its numbers are kept, not its
   // rows (millions of numbers as a JavaScript array) or one object per relationship.
   const builder = new EdgeStoreBuilder();
   const first = builder.chunkOfEdges(manifest.edges);
   const parts = await mapLimited(manifest.shards, SHARD_CONCURRENCY, async (shard) => {
-    let last = 0;
-    const data = await read(shard, (got, of) => {
-      const share = 0.4 * Math.min(1, got / Math.max(1, of));
-      if (share - last >= 0.01) { last = share; report(shard, share); }
-    });
+    const data = await read(shard);
     throwIfAborted(signal);
-    report(shard, 0.4);
     const hash = await sha256Hex(data);
     if (hash && hash !== shard.sha256) throw new BundleError(`Shard ${shard.path} is corrupt (sha256 mismatch).`);
     const body = (await parseJsonBytesAsync(new Uint8Array(data), undefined, signal)) as Record<string, unknown>;
-    const finished = <T,>(part: T): T => { filesDone++; report(shard, 1); return part; };
-    report(shard, 0.7);
     if (shard.kind === "edges") {
       if (body.edgeTable) {
-        const table = body.edgeTable as EdgeTable;
-        const steps = builder.tableSteps(table);
-        // tableSteps pauses every 100,000 ids and every 400,000 relationships.
-        const pauses = Math.max(1, table.ids.length / 100_000 + table.rows.length / 4 / 400_000);
-        for (let step = 1; ; step++) {
+        const steps = builder.tableSteps(body.edgeTable as EdgeTable);
+        for (;;) {
           let r: IteratorResult<void, EdgeChunk>;
           try {
             r = steps.next();
           } catch {
             throw new BundleError("The catalog's relationships are damaged (edgeTable).");
           }
-          if (r.done) return finished({ shard, chunk: r.value });
-          report(shard, 0.7 + 0.3 * Math.min(1, step / pauses));
+          if (r.done) return { shard, chunk: r.value };
           await new Promise((resolve) => setTimeout(resolve, 0));
           throwIfAborted(signal);
         }
       }
-      if (Array.isArray(body.edges)) return finished({ shard, chunk: builder.chunkOfEdges(body.edges as Edge[]) });
+      if (Array.isArray(body.edges)) return { shard, chunk: builder.chunkOfEdges(body.edges as Edge[]) };
     }
-    return finished({ shard, body, chunk: undefined });
+    return { shard, body, chunk: undefined };
   }, signal);
   const chunks: EdgeChunk[] = [first];
   for (const part of parts) {
@@ -633,26 +575,20 @@ export async function inlineShards(
 
 /** Download a catalog (and its shards). Aborting ``signal`` (a newer load) stops the
  * downloads and the reading. */
-/** What a catalog being opened is doing, and how far it has got (0 to 1) when that is known. */
-export type OnStage = (stage: string, share?: number) => void;
-
-const filesStage = (verb: string, files: number, done: number) =>
-  `${verb} ${files} catalog files (${done.toLocaleString()} of ${files.toLocaleString()} done)…`;
-
-export async function fetchBundle(url: string, onStage?: OnStage, signal?: AbortSignal): Promise<CatalogBundle> {
+export async function fetchBundle(url: string, onStage?: (stage: string) => void, signal?: AbortSignal): Promise<CatalogBundle> {
   onStage?.("Downloading the catalog…");
   const resp = await fetch(url, { cache: "no-cache", signal });
   if (!resp.ok) throw new BundleError(`Could not load ${url} (HTTP ${resp.status}).`);
   const bytes = new Uint8Array(await resp.arrayBuffer());
   onStage?.("Reading the catalog…");
   const manifest = await parseBundleBytesAsync(bytes, signal);
-  if (manifest.shards?.length) onStage?.(filesStage("Downloading and reading", manifest.shards.length, 0), 0);
+  if (manifest.shards?.length) onStage?.(`Downloading and reading ${manifest.shards.length} catalog files…`);
   const base = new URL(url, window.location.href);
-  const bundle = await inlineShards(manifest, async (shard, onBytes) => {
+  const bundle = await inlineShards(manifest, async (shard) => {
     const r = await fetch(new URL(shard.path, base), { cache: "no-cache", signal });
     if (!r.ok) throw new BundleError(`Could not load shard ${shard.path} (HTTP ${r.status}).`);
-    return readBody(r, (shard.count ?? 1) * (shard.kind === "edges" ? EDGE_BYTES : ENTITY_BYTES), onBytes);
-  }, signal, (share, done, files) => onStage?.(filesStage("Downloading and reading", files, done), share));
+    return r.arrayBuffer();
+  }, signal);
   // A manifest lists its shards' sha256 (checked as they are read): its fingerprint covers them.
   return withContentKey(bundle, fingerprint(bytes));
 }
@@ -663,7 +599,7 @@ export async function fetchBundle(url: string, onStage?: OnStage, signal?: Abort
  */
 export async function openLocalFiles(
   files: File[],
-  onStage?: OnStage,
+  onStage?: (stage: string) => void,
   signal?: AbortSignal,
 ): Promise<{ bundle: CatalogBundle; label: string }> {
   if (!files.length) throw new BundleError("No file selected.");
@@ -676,7 +612,7 @@ export async function openLocalFiles(
   const bytes = new Uint8Array(await manifestFile.arrayBuffer());
   throwIfAborted(signal);
   const manifest = await parseBundleBytesAsync(bytes, signal);
-  if (manifest.shards?.length) onStage?.(filesStage("Reading", manifest.shards.length, 0), 0);
+  if (manifest.shards?.length) onStage?.(`Reading ${manifest.shards.length} catalog files…`);
   const root = pathOf(manifestFile).replace(/catalog\.json$/, "");
   const bundle = await inlineShards(manifest, async (shard) => {
     const exact = files.find((f) => pathOf(f) === root + shard.path);
@@ -684,6 +620,6 @@ export async function openLocalFiles(
     const file = exact ?? (byName.length === 1 ? byName[0] : undefined);
     if (!file) throw new BundleError(`Missing shard file ${shard.path}. Open the whole bundle folder.`);
     return file.arrayBuffer();
-  }, signal, (share, done, files) => onStage?.(filesStage("Reading", files, done), share));
+  }, signal);
   return { bundle: withContentKey(bundle, fingerprint(bytes)), label: `local ${manifest.shards?.length ? "folder" : "file"}: ${pathOf(manifestFile)}` };
 }

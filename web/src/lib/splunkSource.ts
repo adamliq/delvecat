@@ -12,7 +12,7 @@ import { BundleError, parseBundle, parseBundleBytesAsync, withContentKey } from 
 import { clearCachedCatalog, readCachedCatalog, writeCachedCatalog } from "./browserCache";
 
 /** What loading is doing, for the loading screen. */
-export type OnStage = (stage: string, share?: number) => void;
+export type OnStage = (stage: string) => void;
 
 export const IN_SPLUNK = import.meta.env.MODE === "splunk";
 
@@ -113,14 +113,10 @@ async function readGeneration(pointer: Pointer, fetchFn: Fetch, onStage?: OnStag
       void clearCachedCatalog(); // damaged copy: fetch it again below
     }
   }
-  const mb = (pointer.bytes / 1048576).toFixed(1);
-  const downloading = (done: number) =>
-    onStage?.(`Downloading the catalog (${mb} MB compressed, part ${done.toLocaleString()} of ${pointer.parts.toLocaleString()})…`, done / Math.max(1, pointer.parts));
-  downloading(0);
-  let got = 0;
+  onStage?.(`Downloading the catalog (${(pointer.bytes / 1048576).toFixed(1)} MB compressed)…`);
   const parts = await Promise.all(
     Array.from({ length: pointer.parts }, (_, n) =>
-      getDoc<{ data: string }>(`${pointer.generation}-${n}`, fetchFn).then((d) => { downloading(++got); return d; }),
+      getDoc<{ data: string }>(`${pointer.generation}-${n}`, fetchFn),
     ),
   );
   // A part removed under us means a newer catalog was published meanwhile.

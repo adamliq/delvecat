@@ -1,7 +1,6 @@
 import { onTabKeys } from "../lib/tabKeys";
 import { useMemo, useState } from "react";
-import { useDataFlow, useDataFlowProgress } from "../lib/useDataFlow";
-import { Progress } from "../components/Progress";
+import { useDataFlow } from "../lib/useDataFlow";
 import { Link, Navigate } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
@@ -47,7 +46,6 @@ export function DataFlowPage() {
   const { catalog } = useCatalog();
   const [params, set] = useUrlState();
   const model = useDataFlow(catalog);
-  const share = useDataFlowProgress(catalog, !model);
   const fwd = useMemo(() => forwarding(catalog), [catalog]);
   const overview = useMemo(() => (model ? overviewIndexes(model) : undefined), [model]);
   // An unknown view (an old or mistyped link) shows the default one.
@@ -58,7 +56,7 @@ export function DataFlowPage() {
     return (
       <div className="dataflow-page">
         <h1>Data flow</h1>
-        <Progress share={share} label="Working out the data flow" stage={`working out how data flows through ${catalog.ofType("index").length.toLocaleString()} indexes…`} />
+        <p className="muted" role="status">Working out how data flows through {catalog.ofType("index").length.toLocaleString()} indexes…</p>
       </div>
     );
   }
