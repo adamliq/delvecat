@@ -26,7 +26,7 @@ export function PipelineDetailPanel({ catalog, entity }: { catalog: Catalog; ent
     <section className="pipeline-detail">
       <h2>Pipeline details</h2>
       <p className="muted small">
-        From the pipeline detail export imported on the Build page{props.overviewImportedAt ? ` (${[props.overviewImportedBy, props.overviewImportedAt.slice(0, 10)].filter(Boolean).join(", ")})` : ""}.
+        From the imported pipeline detail export{props.overviewImportedAt ? ` (${[props.overviewImportedBy, props.overviewImportedAt.slice(0, 10)].filter(Boolean).join(", ")})` : ""}.
       </p>
       <dl className="facts">
         {(d.runtimeProfile || d.version) && <div className="fact-pair"><dt>Runtime profile</dt><dd>{d.runtimeProfile ?? "—"}{d.version && <span className="muted"> · version {d.version}</span>}</dd></div>}

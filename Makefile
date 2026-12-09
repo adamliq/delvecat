@@ -37,6 +37,8 @@ demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA,
 	$(INGEST) merge $(PARTS)/search-head.json $(OTHER_PARTS) --previous $(PARTS)/merged-7d.json \
 		--annotations ../annotations --annotation-repo $(ANNOTATION_REPO) \
 		--annotation-branch $(ANNOTATION_BRANCH) --strict $(REDACT) --shard --out ../web/public/catalog
+	# Made-up Ingest Processor pipeline details, read by the page as if imported on the Build page.
+	cp ingestion/tests/fixtures/dm-pipeline-details.json web/public/catalog/ingest-pipelines.json
 
 dev: demo
 	cd web && npm run dev

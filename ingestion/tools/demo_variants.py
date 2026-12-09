@@ -129,6 +129,13 @@ VARIANTS: dict[str, dict[str, Any]] = {
                 (),
             ),
             ("savedSearch:acme_secops/Auth - Failures by Tag", [_top(sharing="app")], ()),
+            # Another Splunk Cloud stack: its pipelines have their own ids.
+            (
+                "dmPipeline:ingest-pipeline-normalize",
+                [_props(pipelineId="pipe-ingest-stg-001")],
+                (),
+            ),
+            ("dmPipeline:edge-pipeline-filter", [_props(pipelineId="pipe-edge-stg-001")], ()),
         ],
         "add": [
             (

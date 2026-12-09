@@ -3,7 +3,7 @@ import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog, contentKey, withContentKey } from "./catalog";
 import { EntitySearch, FACETS } from "./search";
 import {
-  changedSincePublished, mergeImported, parsePipelineOverview, sourceTest, PIPELINE_OVERVIEW, pipelineSignature, pipelineStore, runtimeOf, withIngestPipelines,
+  changedSincePublished, fetchStaticPipelines, mergeImported, parsePipelineOverview, sourceTest, PIPELINE_OVERVIEW, pipelineSignature, pipelineStore, runtimeOf, withIngestPipelines,
   type IngestPipeline,
 } from "./ingestPipelines";
 
@@ -296,5 +296,18 @@ describe("the pipeline detail export", () => {
     const none = withIngestPipelines(b, []);
     expect(new Catalog(none).edgesFrom(pipe.id).map((x) => x.to)).toEqual(["acme:sourcetype:f5:bigip:irule"]);
     expect(none.entities.find((x) => x.id === pipe.id)!.properties).not.toHaveProperty("pipelineDetail");
+  });
+});
+
+describe("next to a published catalog", () => {
+  it("reads ingest-pipelines.json beside catalog.json, and nothing when there is none", async () => {
+    const asked: string[] = [];
+    const ok = async (url: string) => { asked.push(url); return new Response(DETAIL); };
+    const got = await fetchStaticPipelines("https://example.test/demo/catalog/catalog.json", "2026-12-08T00:00:00Z", ok);
+    expect(asked).toEqual(["https://example.test/demo/catalog/ingest-pipelines.json"]);
+    expect(got.map((p) => [p.pipelineId, p.at, p.detail?.version])).toEqual([[F5, "2026-12-08T00:00:00Z", "9.3"]]);
+    expect(await fetchStaticPipelines("https://x.test/c/catalog.json", "", async () => new Response("", { status: 404 }))).toEqual([]);
+    expect(await fetchStaticPipelines("https://x.test/c/catalog.json", "", async () => new Response("<!doctype html>"))).toEqual([]);
+    expect(await fetchStaticPipelines("https://x.test/c/catalog.json", "", async () => { throw new Error("offline"); })).toEqual([]);
   });
 });

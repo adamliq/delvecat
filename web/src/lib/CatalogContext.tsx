@@ -18,7 +18,7 @@ import { roleCapabilities, userCapabilities } from "./capabilities";
 import { propertyDefs, propertyFacets } from "./structured";
 import { azureSignature, azureStore, withAzureSettings, type AzureDiagnostic } from "./azureDiagnostics";
 import { tenantSignature, tenantStore, withTenantNames, type AzureTenantName } from "./azureTenants";
-import { pipelineSignature, pipelineStore, withIngestPipelines, type IngestPipeline } from "./ingestPipelines";
+import { fetchStaticPipelines, pipelineSignature, pipelineStore, withIngestPipelines, type IngestPipeline } from "./ingestPipelines";
 
 type State =
   | { status: "loading"; stage?: string; /** How far it has got, 0 to 1, when known. */ share?: number }
@@ -216,7 +216,11 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     }
     const url = defaultBundleUrl();
     return fetchBundle(url, stage, signal)
-      .then((b) => prepareAndShow(b, url, current).then(() => undefined))
+      // Pipelines imported next to it (ingest-pipelines.json) join it, as in the Splunk app.
+      .then(async (b) => {
+        const pipelines = await fetchStaticPipelines(url, b.generatedAt ?? "");
+        return prepareAndShow(pipelines.length ? withIngestPipelines(b, pipelines) : b, url, current).then(() => undefined);
+      })
       .catch(fail);
   }, [begin, prepareAndShow]);
 

@@ -1,0 +1,145 @@
+[
+ {
+  "rootname": "ingest-pipeline-normalize",
+  "rootid": "pipe-ingest-001",
+  "id": "pipe-ingest-001-p",
+  "status": 200,
+  "filetype": "application/vnd.splunk.pipeline;runtime=cloud",
+  "body": {}
+ },
+ {
+  "rootname": "ingest-pipeline-normalize",
+  "rootid": "pipe-ingest-001",
+  "id": "pipe-ingest-001-m",
+  "status": 0,
+  "filetype": "application/vnd.splunk.search-module",
+  "body": "/* Normalise Windows security events before they are indexed. */\n$pipeline = | from $source\n    | where sourcetype == \"WinEventLog:Security\"\n    | eval ip_pipelines = \"ingest-pipeline-normalize\"\n    | into $destination;"
+ },
+ {
+  "rootname": "ingest-pipeline-normalize",
+  "rootid": "pipe-ingest-001",
+  "id": "pipe-ingest-001-mp",
+  "status": 0,
+  "filetype": "application/vnd.splunk.search-module-properties",
+  "body": {
+   "configuration": {
+    "preview": {
+     "source": {
+      "id": "/shared.pipelines/wineventlog_",
+      "kind": "Sampledata",
+      "metadata": {
+       "partition": "match(sourcetype, /^WinEventLog:.+$/)",
+       "max_events": 1000
+      }
+     }
+    },
+    "production": {
+     "destination": {
+      "name": "main_indexer",
+      "namespace": "splunk.gdi.cp"
+     },
+     "source": [
+      {
+       "field": "sourcetype",
+       "operator": "MATCH",
+       "values": [
+        "/^(WinEventLog|XmlWinEventLog):.+$/"
+       ]
+      },
+      {
+       "field": "host",
+       "operator": "EQUALS",
+       "values": [
+        "dc0*"
+       ]
+      },
+      {
+       "field": "index",
+       "operator": "IN",
+       "values": [
+        "wineventlog"
+       ]
+      }
+     ]
+    }
+   },
+   "globalTimeRange": {
+    "earliest": "-30m@m",
+    "latest": "now"
+   },
+   "parameters": {
+    "destination": "log_sink",
+    "metrics_destination": "metric_sink",
+    "source": "log_source"
+   },
+   "runtimeProfile": "ingestProcessor",
+   "version": "9.3"
+  }
+ },
+ {
+  "rootname": "f5irulesyslogfilter",
+  "rootid": "9b1e6c2a-4d7f-4e0b-8a53-2f6d1c0e7a91",
+  "id": "9b1e6c2a-4d7f-4e0b-8a53-2f6d1c0e7a91-p",
+  "status": 428,
+  "filetype": "application/vnd.splunk.pipeline;runtime=cloud",
+  "body": {
+   "code": "precondition-required",
+   "message": "file has not been uploaded yet"
+  }
+ },
+ {
+  "rootname": "f5irulesyslogfilter",
+  "rootid": "9b1e6c2a-4d7f-4e0b-8a53-2f6d1c0e7a91",
+  "id": "9b1e6c2a-4d7f-4e0b-8a53-2f6d1c0e7a91-m",
+  "status": 0,
+  "filetype": "application/vnd.splunk.search-module",
+  "body": "/* Keep only f5 iRule and syslog events that start with a priority or a timestamp. */\n$pipeline = | from $source\n    | where match(_raw, /^(<\\d+>|\\w{3}\\s+\\d{1,2})/)\n    | eval ip_pipelines = \"f5irulesyslogfilter\"\n    | into $destination;"
+ },
+ {
+  "rootname": "f5irulesyslogfilter",
+  "rootid": "9b1e6c2a-4d7f-4e0b-8a53-2f6d1c0e7a91",
+  "id": "9b1e6c2a-4d7f-4e0b-8a53-2f6d1c0e7a91-mp",
+  "status": 0,
+  "filetype": "application/vnd.splunk.search-module-properties",
+  "body": {
+   "configuration": {
+    "preview": {
+     "source": {
+      "id": "/shared.pipelines/f5_irules_",
+      "kind": "Sampledata",
+      "metadata": {
+       "partition": "match(sourcetype, /^f5:.+:irule$/)",
+       "max_events": 1000
+      }
+     }
+    },
+    "production": {
+     "destination": {
+      "name": "main_indexer",
+      "namespace": "splunk.gdi.cp"
+     },
+     "source": [
+      {
+       "field": "sourcetype",
+       "operator": "MATCH",
+       "values": [
+        "/^f5:.+:(irule|syslog)$/"
+       ]
+      }
+     ]
+    }
+   },
+   "globalTimeRange": {
+    "earliest": "-30m@m",
+    "latest": "now"
+   },
+   "parameters": {
+    "destination": "log_sink",
+    "metrics_destination": "metric_sink",
+    "source": "log_source"
+   },
+   "runtimeProfile": "ingestProcessor",
+   "version": "9.3"
+  }
+ }
+]

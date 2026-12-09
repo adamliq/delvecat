@@ -374,7 +374,15 @@ export function withIngestPipelines(bundle: CatalogBundle, pipelines: IngestPipe
         && linked.has(`${all.ids[all.from[p]]}\u0000${all.ids[all.to[p]]}\u0000${all.typeNames[all.typeOf[p]]}`)))
     : all;
   const built = base.filter((e) => e.type === PIPELINE_TYPE);
-  const instance = built[0]?.instance
+  // A pipeline not in the catalog goes on the stack the others imported with it are on (an
+  // export is from one stack), else the stack the catalog's pipelines are on.
+  const stacks = new Map<string, number>();
+  for (const p of pipelines) {
+    const m = matchPipeline(p, built);
+    if (m) stacks.set(m.instance, (stacks.get(m.instance) ?? 0) + 1);
+  }
+  const instance = [...stacks].sort((a, b) => b[1] - a[1])[0]?.[0]
+    ?? built[0]?.instance
     ?? (bundle.instances.find((i) => !i.imported && /^splunk/.test(i.kind)) ?? bundle.instances.find((i) => !i.imported) ?? bundle.instances[0])?.id;
   const index = new Map(base.map((e, i) => [e.id, i]));
   const added: Entity[] = [];
@@ -524,6 +532,34 @@ export function pipelineSignature(pipelines: IngestPipeline[]): string {
     for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193);
   }
   return (h >>> 0).toString(16);
+}
+
+// --- next to a published catalog (GitHub Pages, a web server) ---------------------------
+
+/** The file next to a catalog that holds its imported pipelines (an overview or detail export). */
+export const STATIC_PIPELINES = "ingest-pipelines.json";
+
+/**
+ * The pipelines a catalog served from a web server comes with: `ingest-pipelines.json` next to
+ * its `catalog.json`, read as if imported on the Build page (none if there is no such file).
+ */
+export async function fetchStaticPipelines(bundleUrl: string, at: string, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<IngestPipeline[]> {
+  let url: string;
+  try {
+    url = new URL(STATIC_PIPELINES, new URL(bundleUrl, globalThis.location?.href ?? "http://localhost/")).href;
+  } catch {
+    return [];
+  }
+  try {
+    const resp = await fetchFn(url, { cache: "no-cache" });
+    if (!resp.ok) return [];
+    const text = await resp.text();
+    // A server that answers every path with its page (a dev server) has no such file.
+    if (!/^\s*[[{]/.test(text)) return [];
+    return parsePipelineOverview(text).pipelines.map((p) => ({ ...p, at }));
+  } catch {
+    return [];
+  }
 }
 
 // --- kept in the Splunk app ---------------------------------------------------------------
