@@ -1,3 +1,4 @@
+import { Progress } from "../components/Progress";
 import { onTabKeys } from "../lib/tabKeys";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SqlEditor, type SqlEditorHandle } from "../components/SqlEditor";
@@ -239,16 +240,17 @@ export default function SqlPage() {
           {db.status === "loading" && <p className="muted">Loading SQLite…</p>}
           {running && !filling && <p className="muted" role="status">Running…</p>}
           {filling && (
-            <p className="muted" role="status">
-              Loading table <code>{filling.table}</code>
-              {filling.rows ? <> ({filling.rows.toLocaleString()} rows)</> : null}: {Math.round(filling.done * 100)}%
+            <Progress share={filling.done} label={`Loading table ${filling.table}`} stage={<>
+              loading table <code>{filling.table}</code>
+              {filling.rows ? <> ({filling.rows.toLocaleString()} rows)</> : null}
               {" "}· each table is loaded the first time a query uses it
-            </p>
+            </>} />
           )}
           {!filling && background && (
-            <p className="muted small" role="status">
-              Loading table <code>{background.table}</code> in the background: {Math.round(background.done * 100)}%
-            </p>
+            <div className="muted small">
+              <Progress compact share={background.done} label={`Loading table ${background.table} in the background`}
+                stage={<>loading table <code>{background.table}</code> in the background</>} />
+            </div>
           )}
           {db.status === "error" && (
             <p className="error">

@@ -1,3 +1,4 @@
+import { usePolled } from "./usePolled";
 import { sortSteps } from "./sliced";
 import { useEffect, useState } from "react";
 import { WordIndex, splitWords } from "./wordIndex";
@@ -374,6 +375,8 @@ export class EntitySearch {
   /** How many objects are in the word index (and the value map) so far. */
   private indexed = 0;
   private background: Promise<void> | null = null;
+  /** The background index has been put in its compact form. */
+  private sealed = false;
   /** Whole values (and their host:port / URL parts), lower-cased, to the objects holding them. */
   private readonly exact = new Map<string, Entity[]>();
   /** The last text match: changing filters or the sort keeps the query, and matching it again
@@ -384,6 +387,8 @@ export class EntitySearch {
    * (browseInBackground), as counting every facet of every object takes the most time. */
   private readonly browse = new Map<((e: Entity) => boolean) | undefined, Browse>();
   private browsing = new Map<((e: Entity) => boolean) | undefined, Promise<void>>();
+  /** How far counting browsing everything has got, 0 to 1 (browseProgress). */
+  private browseShare = new Map<((e: Entity) => boolean) | undefined, number>();
 
   readonly facets: Record<Facet, FacetFn>;
   readonly facetNames: Facet[];
@@ -416,6 +421,13 @@ export class EntitySearch {
     this.indexed = end;
   }
 
+  /** How far the word index has got, 0 to 1 (adding objects, then the compact form). */
+  get progress(): number {
+    if (this.within) return this.within.parent.progress;
+    if (this.ready && (this.sealed || !this.background)) return 1;
+    return this.ready ? 0.95 : (0.95 * this.indexed) / Math.max(1, this.entities.length);
+  }
+
   /** True once every object is in the word index. */
   get ready(): boolean {
     if (this.within) return this.within.parent.ready;
@@ -442,7 +454,7 @@ export class EntitySearch {
         do {
           if (this.ready) {
             sealing ??= this.index!.sealSteps();
-            if (sealing.next().done) return resolve();
+            if (sealing.next().done) { this.sealed = true; return resolve(); }
             continue;
           }
           this.indexTo(Math.min(this.entities.length, this.indexed + (deadline ? INDEX_BATCH : INDEX_STEP)));
@@ -546,6 +558,11 @@ export class EntitySearch {
     return !query.trim() && !this.facetNames.some((f) => filters[f]?.length) && !textNeedles(texts).length && (sort === "relevance" || sort === "name");
   }
 
+  /** How far counting browsing everything has got, 0 to 1. */
+  browseProgress(hide?: (e: Entity) => boolean): number {
+    return this.browse.has(hide) ? 1 : this.browseShare.get(hide) ?? 0;
+  }
+
   /** Whether browsing everything has been counted (query() answers it at once). */
   browseReady(hide?: (e: Entity) => boolean): boolean {
     return this.browse.has(hide);
@@ -596,6 +613,8 @@ export class EntitySearch {
             for (let k = 0; k < fns.length; k++) tally(tallies[k], fns[k](e));
           }
         } while (i < this.entities.length && (hurry ? performance.now() < until : deadline && deadline.timeRemaining() > 8));
+        // Counting is most of the work; sorting by name the rest.
+        this.browseShare.set(hide, (0.85 * i) / Math.max(1, this.entities.length));
         if (i < this.entities.length) {
           if (hurry || !idle) setTimeout(step, hurry ? 0 : 10); else idle(step, { timeout: 2000 });
           return;
@@ -613,6 +632,7 @@ export class EntitySearch {
           return;
         }
         for (let k = 0; k < sorted.length; k++) results[k] = sorted[k].e;
+        this.browseShare.delete(hide);
         this.browse.set(hide, { results, facets: this.merged([...byType.values()]), hidden: hiddenList.length, hiddenList, byType });
         this.hurried.delete(hide);
         resolve();
@@ -815,6 +835,11 @@ export function useSearchReady(search: EntitySearch | undefined): boolean {
     };
   }, [search]);
   return ready;
+}
+
+/** How far the word index has got (0 to 1), read a few times a second until it is ready. */
+export function useSearchProgress(search: EntitySearch | undefined, active: boolean): number {
+  return usePolled(() => search?.progress ?? 1, active && !!search, [search]);
 }
 
 export { sortSteps };

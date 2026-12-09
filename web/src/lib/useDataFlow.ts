@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Catalog } from "./catalog";
-import { dataFlow, dataFlowInSlices, dataFlowReady, type DataFlowModel } from "./dataFlow";
+import { dataFlow, dataFlowInSlices, dataFlowProgress, dataFlowReady, type DataFlowModel } from "./dataFlow";
+import { usePolled } from "./usePolled";
 
 /** Catalogs smaller than this work out their data flow at once (well under a second). */
 const AT_ONCE = 50_000;
@@ -19,3 +20,7 @@ export function useDataFlow(catalog: Catalog): DataFlowModel | undefined {
   }, [catalog, model]);
   return model;
 }
+
+/** How far the data flow being worked out for a page has got, 0 to 1. */
+export const useDataFlowProgress = (catalog: Catalog, active: boolean): number =>
+  usePolled(() => dataFlowProgress(catalog), active, [catalog]);

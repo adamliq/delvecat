@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import head from "../assets/delvecat-head.webp";
+import { Progress } from "./Progress";
 
 /** The loading screen: Max walks through a cave and his headlamp lights each crystal he
  * finds; on a find he turns to the viewer for a moment. With reduced motion it is a still
@@ -101,7 +102,7 @@ function sceneMarkup(rnd: (a: number, b: number) => number): string {
   );
 }
 
-export function CatalogLoader({ stage }: { stage: string }) {
+export function CatalogLoader({ stage, share }: { stage: string; share?: number }) {
   const svg = useRef<SVGSVGElement>(null);
   useEffect(() => {
     const el = svg.current;
@@ -175,7 +176,7 @@ export function CatalogLoader({ stage }: { stage: string }) {
   return (
     <div className="cat-loader">
       <svg ref={svg} viewBox="0 0 640 240" aria-hidden="true" />
-      <p className="muted" role="status">{stage}</p>
+      {typeof share === "number" ? <Progress share={share} stage={stage} label="Opening the catalog" /> : <p className="muted" role="status">{stage}</p>}
     </div>
   );
 }

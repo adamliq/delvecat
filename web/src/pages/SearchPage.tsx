@@ -1,3 +1,5 @@
+import { Progress } from "../components/Progress";
+import { usePolled } from "../lib/usePolled";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Entity, EntityType, Product } from "../generated/catalog";
 import { Link } from "react-router-dom";
@@ -9,7 +11,7 @@ import { entityPath } from "../lib/routes";
 import { StatusLabel } from "../components/StatusLabel";
 import { useCatalog } from "../lib/CatalogContext";
 import { plural, PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, splTitleClass, typeGroup, typeLabel } from "../lib/labels";
-import { isBuiltinSetting, matchSnippet, SETTING_TYPES, TEXT_FILTERS, type Facet, type Filters, type Match, type SearchResult, type Sort, type TextFilters, useSearchReady } from "../lib/search";
+import { isBuiltinSetting, matchSnippet, SETTING_TYPES, TEXT_FILTERS, type Facet, type Filters, type Match, type SearchResult, type Sort, type TextFilters, useSearchProgress, useSearchReady } from "../lib/search";
 import { exportFileName, resultHeader, resultRow } from "../lib/exportResults";
 import { downloadCsvRows } from "../lib/health";
 import { riskMap } from "../lib/risk";
@@ -303,12 +305,14 @@ export function SearchPage() {
   // origin filter, or "show built-in settings".
   const showSettings = params.has("settings") || Boolean(filters.origin?.length) || (filters.type ?? []).some((t) => SETTING_TYPES.has(t));
   const indexReady = useSearchReady(search); // search again once full-text search is ready
+  const indexShare = useSearchProgress(search, !indexReady);
   // One pass: the results, their counts, and how many built-in settings were left out.
   const hide = showSettings ? undefined : isBuiltinSetting;
   // Everything, before it has been counted in the background (Search opened right after
   // loading a large catalog): count it in short slices, the page responding, then list it.
   const counting = search.isEverything(q, filters, sort, texts) && !search.browseReady(hide);
   const [, setCounted] = useState(0);
+  const countShare = usePolled(() => search.browseProgress(hide), counting, [search, hide]);
   useEffect(() => {
     if (!counting) return;
     let live = true;
@@ -468,7 +472,8 @@ export function SearchPage() {
           <span className="muted" aria-live="polite">
             {plural(results.length, "result")}
             {view === "list" && results.length > limit && <> · showing {limit.toLocaleString()}</>}
-            {partial && <span className="muted small" role="status"> · full-text search is still being prepared: these match names, apps and descriptions; the list updates when it is ready</span>}
+            {partial && <span className="muted small"> · full-text search is still being prepared: these match names, apps and descriptions; the list updates when it is ready{" "}
+              <Progress compact share={indexShare} label="Preparing full-text search" /></span>}
           </span>
           <div className="results-actions">
             <button type="button" className="btn btn-small" onClick={() => void exportCsv()} disabled={!results.length || exporting}
@@ -498,7 +503,7 @@ export function SearchPage() {
           </div>
         </div>
         {counting ? (
-          <p className="muted" role="status">Counting {catalog.entities.length.toLocaleString()} objects for the filters…</p>
+          <Progress share={countShare} label="Counting objects for the filters" stage={`counting ${catalog.entities.length.toLocaleString()} objects for the filters…`} />
         ) : view === "table" ? (
           <ResultTable results={results} instances={names.instances} matches={matches} />
         ) : results.length === 0 ? (
