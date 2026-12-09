@@ -95,7 +95,11 @@ define vendor  # $(1) target dir, $(2) Python version, $(3) SDK requirement
 	find $(1) -name '*.so' -delete
 	rm -rf $(1)/bin $(1)/_yaml
 	cp -r ingestion/src/delvecat_ingest $(1)/delvecat_ingest
+	# Not the tools that make test data (a synthetic catalog, the parts list from the
+	# fixtures), and not the libraries' own tests.
+	rm -f $(1)/delvecat_ingest/synth.py $(1)/delvecat_ingest/parts_manifest.py
 	find $(1) -name __pycache__ -prune -exec rm -rf {} +
+	find $(1) -type d \( -name tests -o -name test \) -prune -exec rm -rf {} +
 endef
 splunk-app-lib:  ## the Python packages | delvecatbuild needs (pure Python)
 	$(call vendor,$(APP_LIB),3.13,$(SDK))
@@ -117,4 +121,6 @@ splunk-app: splunk-app-lib
 	# The same archives as .spl, Splunk's own extension for app packages.
 	cp dist/delvecat-$(APP_VERSION).tgz dist/delvecat-$(APP_VERSION).spl
 	cp dist/delvecat-$(APP_VERSION)-legacy.tgz dist/delvecat-$(APP_VERSION)-legacy.spl
+	# No demo catalog, test fixtures or anything made from them.
+	python3 -I ingestion/tools/check_package.py dist/delvecat-$(APP_VERSION).tgz dist/delvecat-$(APP_VERSION)-legacy.tgz
 	@ls -1 dist/delvecat-$(APP_VERSION)*.tgz dist/delvecat-$(APP_VERSION)*.spl

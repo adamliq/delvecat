@@ -21,6 +21,8 @@ from .transport import EndpointNotFound, FixtureTransport
 
 FIXTURE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "splunk-9.4-dev"
 OUT = Path(__file__).resolve().parents[3] / "web" / "src" / "generated" / "buildParts.json"
+# index="os", sourcetype="acme:uf:splunkd": a per-object search's values (shown as {index}).
+_OBJECT_VALUE = re.compile(r'\b(index|sourcetype|source|host)="(?:[^"\\]|\\.)*"')
 _STEP = re.compile(r"^(?:splunk|products)\.([A-Za-z0-9]+)$")
 
 
@@ -80,6 +82,8 @@ class _Noting:
         # example.
         key = name.split("/", 1)[0] + ("/{name}" if "/" in name else "")
         spl = " ".join(spl.split())
+        if "/" in name:  # the object's own names are the fixtures', not part of the search
+            spl = _OBJECT_VALUE.sub(lambda m: f'{m.group(1)}="{{{m.group(1)}}}"', spl)
         self._note("search", key, {"spl": spl, "earliest": earliest, "latest": latest})
         try:
             return self.inner.search(name, spl, earliest, latest)

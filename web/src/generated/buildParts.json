@@ -585,7 +585,7 @@
      "kind": "search",
      "latest": "now",
      "name": "fieldsummary/{name}",
-     "spl": "(index=\"os\") sourcetype=\"acme:uf:splunkd\" | head 1000 | fieldsummary maxvals=0 | fields field count distinct_count numeric_count"
+     "spl": "(index=\"{index}\") sourcetype=\"{sourcetype}\" | head 1000 | fieldsummary maxvals=0 | fields field count distinct_count numeric_count"
     }
    ]
   },
