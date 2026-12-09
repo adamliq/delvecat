@@ -1,4 +1,4 @@
-import icon from "../assets/delvecat-icon.png?inline";
+import icon from "../assets/delvecat-icon.png";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { CommandPalette, Menu, SearchBox, useNarrow } from "./NavParts";
