@@ -232,6 +232,26 @@ def test_failed_search_job_raises():
         _limited(handler, 5).search("q", "| nope")
 
 
+def test_a_broken_automatic_lookup_does_not_fail_every_search():
+    # Splunk 10.4: a search that extracts fields reports every automatic lookup it cannot
+    # load as an ERROR, yet runs and returns its results.
+    broken = {"type": "ERROR", "text": "Could not load lookup=LOOKUP-dctest"}
+
+    def oneshot(req):
+        return httpx.Response(200, json={"messages": [broken], "results": [{"a": "1"}]})
+
+    assert _http(oneshot).search("q", "| tstats count") == [{"a": "1"}]
+    handler, _ = _job_server([{"isDone": True, "messages": [broken]}], [{"a": "2"}])
+    assert _limited(handler, 5).search("q", "index=_internal") == [{"a": "2"}]
+    # With a real error too, the search still fails.
+    handler, _ = _job_server(
+        [{"isDone": True, "messages": [broken, {"type": "ERROR", "text": "bad field"}]}]
+    )
+    with pytest.raises(SearchError, match="bad field") as raised:
+        _limited(handler, 5).search("q", "index=_internal")
+    assert "LOOKUP-dctest" not in str(raised.value)
+
+
 def test_only_job_cancel_is_allowed_besides_searching():
     check_read_only("POST", "/services/search/jobs/1700.42/control")
     with pytest.raises(WriteAttemptError):

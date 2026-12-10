@@ -151,6 +151,9 @@ From each search's settings, SPL and lineage, and the alert action log:
 | Check | On | When |
 |---|---|---|
 | `alertActionFailed` | scheduled search, detection, alert action | an alert action run ended with an exit code other than 0 (`health_alert_actions`: splunkd's `sendmodalert` lines, the search named in the "Invoking" line carried to the "completed ... with exit code" line of the same thread; email errors from `python.log` `sendemail`, by action only). Counts by action and search only (`usage.alertActionFailures`, `usage.actionFailures`); critical |
+| `lookupErrors` | scheduled search, detection, scheduled view | at least one scheduled run logged a lookup error in the health window (`health_lookup_errors`: Splunk's search messages log, `_internal` `splunk_search_messages`, Splunk 9.x and later; message keys `LOOKUP:*`, `LOOKUPS:*`, `INPUT_CSV:*`, `OUTPUT_CSV:*` of runs whose sid starts `scheduler_`). The run's search is its sid's last part: the name, or `RMD5` and the last 16 hex digits of the MD5 of the name, matched to the saved searches of that instance when the catalog is assembled. Kept: the lookup's name, Splunk's error code, how many runs and when last (`observed.lookupErrors`), never the message; critical for a detection |
+| `lookupMissingFile` | lookup definition | an enabled definition names a file or KV store collection not found on its instance (checked only where the build listed lookup files, or collections: Splunk always has some); critical when an enabled automatic lookup, saved search, detection or dashboard uses it. The reference is in `lineage.unresolved` |
+| `automaticLookupMissing` | automatic lookup | an enabled automatic lookup names a lookup definition not found on its instance (checked only where the build listed definitions): every search of its sourcetype shows an error |
 | `windowOverlap` | scheduled search, detection | a regular schedule whose relative time range is more than 3 times the interval (the other side of `coverageGap`) |
 | `alertNoAction` | saved search | an enabled scheduled alert with no actions or SOAR target, `alert.track` off (kept as `alertTrack` on alerts) and no dashboard showing it |
 | `duplicateScheduled` | saved search, detection | another enabled scheduled search on the stack with the same SPL (comments and whitespace aside), cron and time range |
@@ -195,8 +198,8 @@ says a scheduled search's subsearch hit its limit reliably enough to judge from.
 Thresholds (also in the health report's `thresholds`): `parsingMinEventsPerDay` 1000,
 `queueBlockedWarningRatio` 0.01, `queueBlockedCriticalRatio` 0.1, `dataGapHours` 3,
 `dataGapRegularRatio` 0.8, `windowOverlapFactor` 3, `dispatchTtlLongSecs` 86400,
-`dispatchTtlMinRunsPerDay` 24. Parts `healthQueues`, `healthDataGaps` and
-`healthAlertActions` run with the other usage and health searches (not with `--no-usage`).
+`dispatchTtlMinRunsPerDay` 24. Parts `healthQueues`, `healthDataGaps`,
+`healthAlertActions` and `healthLookupErrors` run with the other usage and health searches (not with `--no-usage`).
 
 Part `healthPlatform` (Build page: Usage and health) reads the four platform
 endpoints and records them on one `instance` object, "Splunk platform"; an endpoint

@@ -688,6 +688,54 @@ def extract_alert_action_failures(ctx: Ctx, out: ExtractResult) -> int:
     return len(actions)
 
 
+# A lookup name as a message quotes it; Splunk's error codes ("LOOKUP:INVALID_LOOKUP").
+_LOOKUP_NAME = re.compile(r"^[^'\"\x00-\x1f]{1,200}$")
+_MESSAGE_KEY = re.compile(r"^[A-Z][A-Z0-9_]{0,40}:[A-Z][A-Z0-9_]{0,80}$")
+# What a scheduled run's sid names: the saved search, or "RMD5" and the last 16 hex
+# digits of the MD5 of its name.
+_SID_SEARCH = re.compile(r"^(?:RMD5(?P<hash>[0-9a-f]{16})|(?P<name>.+))$")
+
+
+def extract_lookup_errors(ctx: Ctx, out: ExtractResult) -> int:
+    """Scheduled runs that failed on a lookup, from Splunk's search messages log (_internal
+    splunk_search_messages, Splunk 9.x and later): per run's search, lookup and error code,
+    how many runs. The scheduler often records such a run as a success. The search is
+    found from the run's sid (its name, or a hash of it: matched to the saved searches when
+    the catalog is assembled). Only names, Splunk's error codes and counts are kept, never
+    the messages."""
+    rows = ctx.transport.search(
+        "health_lookup_errors",
+        'index=_internal sourcetype=splunk_search_messages sid="scheduler_*" '
+        '(message_key="LOOKUP:*" OR message_key="LOOKUPS:*" OR message_key="INPUT_CSV:*" '
+        'OR message_key="OUTPUT_CSV:*") '
+        "| rex field=message \"lookup(?: table)? '(?<lookup>[^',]+)\" "
+        '| rex field=sid "^scheduler__(?<run>.+)_at_\\d+_\\d+$" '
+        '| fillnull value="" lookup '
+        "| stats dc(sid) as runs max(_time) as last by run, message_key, lookup",
+        earliest=ctx.options.health_window,
+    )
+    errors = []
+    for r in rows:
+        run, key = str(r.get("run") or ""), str(r.get("message_key") or "")
+        m = _SID_SEARCH.match(run.rsplit("__", 1)[-1]) if run else None
+        if not m or not _MESSAGE_KEY.match(key):
+            continue
+        lookup = str(r.get("lookup") or "").strip()
+        errors.append(
+            {
+                **({"searchHash": m["hash"]} if m["hash"] else {"search": m["name"]}),
+                "lookup": lookup if _LOOKUP_NAME.match(lookup) else None,
+                "reason": key,
+                "runs": to_int(r.get("runs")) or 0,
+                "last": epoch_to_iso(r.get("last")),
+            }
+        )
+    props = out.instance_facts.setdefault("properties", {})
+    props["lookupErrors"] = errors
+    props["lookupErrorsWindow"] = ctx.options.health_window
+    return len(errors)
+
+
 # splunkd's own callers: internal services authenticate as these users.
 _INTERNAL_CALLERS = 'user!="-" user!="splunk-system-user" user!="sidecar*" user!="nobody"'
 
@@ -978,6 +1026,7 @@ USAGE_EXTRACTORS = {
     "healthQueues": extract_queue_blocked,
     "healthDataGaps": extract_hourly_gaps,
     "healthAlertActions": extract_alert_action_failures,
+    "healthLookupErrors": extract_lookup_errors,
     "usageHec": extract_hec_usage,
     "usageRestApi": extract_rest_api_calls,
     "usageAlerts": extract_alert_fires,

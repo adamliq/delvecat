@@ -1,0 +1,41 @@
+{
+ "earliest": "-7d",
+ "results": [
+  {
+   "run": "admin__search__RMD5eb58ccb3049ce786",
+   "message_key": "LOOKUP:TABLE_NOT_EXIST_OR_NOT_AVAILABLE",
+   "lookup": "error_owners",
+   "runs": "12",
+   "last": "1764050000"
+  },
+  {
+   "run": "admin__search__RMD5eb58ccb3049ce786",
+   "message_key": "LOOKUP:INVALID_LOOKUP",
+   "lookup": "error_owners",
+   "runs": "12",
+   "last": "1764050000"
+  },
+  {
+   "run": "nobody_RGFFU1MtQ29udGVudFVwZGF0ZQ__ESCU - Suspicious PowerShell Execution",
+   "message_key": "INPUT_CSV:INVALID_LOOKUP_TABLE_TYPE",
+   "lookup": "powershell_allowlist.csv",
+   "runs": "3",
+   "last": "1764040000"
+  },
+  {
+   "run": "nobody__search__RMD50000000000000000",
+   "message_key": "LOOKUP:TABLE_NOT_EXIST_OR_NOT_AVAILABLE",
+   "lookup": "gone",
+   "runs": "1",
+   "last": "1764040000"
+  },
+  {
+   "run": "admin__search__x",
+   "message_key": "not a key",
+   "lookup": "x",
+   "runs": "1",
+   "last": "1"
+  }
+ ],
+ "spl": "(see extract_lookup_errors)"
+}

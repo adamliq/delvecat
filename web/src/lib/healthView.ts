@@ -25,6 +25,7 @@ export interface Section {
 export const SECTIONS: Section[] = [
   { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub"], empty: "Every index, sourcetype and input looks healthy." },
   { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
+  { id: "lookups", title: "Lookups", checks: ["lookupErrors", "lookupMissingFile", "automaticLookupMissing"], empty: "No scheduled run failed on a lookup, and every lookup's file, collection and definition is there." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
@@ -572,6 +573,21 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "With no earliest offset and no time in its SPL, a drilldown may search all time: slow, and it mixes old events with those behind the finding.",
     fix: "Set the drilldown's earliest and latest offsets ($info_min_time$ and $info_max_time$ keep it to the finding's window), or add earliest= to its SPL.",
     spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title action.notable.param.drilldown_searches action.notable.param.drilldown_earliest_offset action.notable.param.drilldown_latest_offset`,
+  },
+  lookupErrors: {
+    why: "Runs that fail on a lookup stop, or go on without the fields it adds: results and alerts are wrong or missing, though the scheduler often counts the run as a success.",
+    fix: "Check the lookup is there and shared with the search's app (Settings, Lookups): restore or re-upload its file, fix the definition's file name or collection, or change the search to the lookup's current name.",
+    spl: () => `index=_internal sourcetype=splunk_search_messages sid="scheduler_*" (message_key="LOOKUP:*" OR message_key="INPUT_CSV:*") | rex field=message "lookup(?: table)? '(?<lookup>[^',]+)" | stats count dc(sid) as runs latest(_time) as last by message_key lookup | convert ctime(last)`,
+  },
+  lookupMissingFile: {
+    why: "The definition names a file (or KV store collection) that is not there: every search and automatic lookup using it fails with \"The lookup table ... does not exist\".",
+    fix: "Upload the file again (Settings, Lookups, Lookup table files), share it with the definition's app, or point the definition at the right file or collection; delete the definition if nothing needs it.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/data/transforms/lookups | search title=${q(e.name)} | table title eai:acl.app filename collection disabled`,
+  },
+  automaticLookupMissing: {
+    why: "The automatic lookup names a lookup definition that is not there: every search of its sourcetype shows an error, and the fields it should add are missing.",
+    fix: "Create the lookup definition it names (or share it with this app), point the automatic lookup at the right one, or disable the automatic lookup.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/data/props/lookups | search title=${q(e.name)} | table title eai:acl.app stanza transform disabled`,
   },
   alertActionFailed: {
     why: "The alert fired, but its action failed: the email, webhook or ticket never went out, so those who should act do not know.",

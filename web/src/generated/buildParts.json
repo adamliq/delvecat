@@ -742,6 +742,23 @@
     }
    ]
   },
+  "healthLookupErrors": {
+   "instanceFacts": [
+    "properties"
+   ],
+   "links": [],
+   "measures": [],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_lookup_errors",
+     "spl": "index=_internal sourcetype=splunk_search_messages sid=\"scheduler_*\" (message_key=\"LOOKUP:*\" OR message_key=\"LOOKUPS:*\" OR message_key=\"INPUT_CSV:*\" OR message_key=\"OUTPUT_CSV:*\") | rex field=message \"lookup(?: table)? '(?<lookup>[^',]+)\" | rex field=sid \"^scheduler__(?<run>.+)_at_\\d+_\\d+$\" | fillnull value=\"\" lookup | stats dc(sid) as runs max(_time) as last by run, message_key, lookup"
+    }
+   ]
+  },
   "healthParsing": {
    "instanceFacts": [],
    "links": [],

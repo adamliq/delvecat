@@ -114,6 +114,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "healthQueues", label: "Blocked queues (forwarders and indexers)", searches: true },
       { id: "healthDataGaps", label: "Hourly gaps in data", searches: true },
       { id: "healthAlertActions", label: "Failed alert actions", searches: true },
+      { id: "healthLookupErrors", label: "Lookup errors in scheduled runs (names and counts only)", searches: true },
       { id: "usageHec", label: "HTTP Event Collector token use", searches: true },
       { id: "usageRestApi", label: "REST API calls per endpoint (counts only, never who called)", searches: true },
       { id: "usageAlerts", label: "Fired alerts", searches: true },

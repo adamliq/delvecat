@@ -15,6 +15,7 @@ Thresholds are the constants below.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections import defaultdict
 from datetime import datetime
@@ -167,6 +168,45 @@ def _merge_usage(target: dict[str, Any], new: dict[str, Any]) -> None:
 
 
 # --- usage ----------------------------------------------------------------------------
+
+
+# Saved searches whose scheduled runs can fail on a lookup.
+_RUN_TYPES = ("savedSearch", "correlationSearch", "scheduledView")
+
+
+def attach_lookup_errors(entities: list[dict[str, Any]], instances: list[dict[str, Any]]) -> int:
+    """Put each instance's lookup errors (see usage.extract_lookup_errors) on the saved
+    searches they are of: by name, or by the hash a scheduled run's sid names it by (the
+    last 16 hex digits of the MD5 of its name). Taken off the instance. Returns how many
+    searches got some."""
+    found = 0
+    for inst in instances:
+        props = inst.get("properties") or {}
+        rows = props.pop("lookupErrors", None)
+        window = props.pop("lookupErrorsWindow", None)
+        if not rows:
+            continue
+        by_name: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        by_hash: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for e in entities:
+            if e["type"] in _RUN_TYPES and e.get("instance") == inst["id"]:
+                by_name[e["name"]].append(e)
+                by_hash[hashlib.md5(e["name"].encode("utf-8")).hexdigest()[-16:]].append(e)
+        for r in rows:
+            hit = (
+                by_hash.get(r["searchHash"], [])
+                if "searchHash" in r
+                else by_name.get(r.get("search") or "", [])
+            )
+            for e in hit:
+                obs = e.setdefault("properties", {}).setdefault("observed", {})
+                errs = obs.setdefault("lookupErrors", [])
+                if not errs:
+                    found += 1
+                errs.append({k: r[k] for k in ("lookup", "reason", "runs", "last") if r.get(k)})
+                if window:
+                    obs["lookupErrorsWindow"] = window
+    return found
 
 
 def apply_usage(
@@ -1602,6 +1642,68 @@ def _lookup_size_checks(
     )
 
 
+# Objects whose searches use a lookup, named in its finding.
+_LOOKUP_USERS = ("savedSearch", "correlationSearch", "dashboard")
+
+
+def _lookup_missing_checks(
+    e: dict[str, Any],
+    users: list[dict[str, Any]],
+    automatic: list[str],
+    checks: list[dict[str, str]],
+) -> None:
+    """A lookup definition whose file (or KV store collection) is not there: every search,
+    and every automatic lookup, using it fails with "lookup table ... does not exist"."""
+    if e.get("disabled"):
+        return
+    gone = [
+        r
+        for r in (e.get("lineage") or {}).get("unresolved") or []
+        if r.startswith(("lookup:", "kvCollection:"))
+    ]
+    if not gone:
+        return
+    what = "; ".join(f"{_label(r)} is not found" for r in gone)
+    searches = sorted(
+        {u["name"] for u in users if u["type"] in _LOOKUP_USERS and not u.get("disabled")}
+    )
+    used = []
+    if automatic:
+        used.append(f"automatic lookups apply it to every search of {', '.join(automatic[:5])}")
+    if searches:
+        shown = ", ".join(searches[:3]) + (
+            f" and {len(searches) - 3} more" if len(searches) > 3 else ""
+        )
+        used.append(f"used by {shown}")
+    _check(
+        checks,
+        "lookupMissingFile",
+        "critical" if used else "warning",
+        f"{what}: searches using this lookup fail with an error"
+        + (f" ({'; '.join(used)})" if used else ""),
+    )
+
+
+def _automatic_lookup_missing_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """An automatic lookup whose lookup definition is not there: every search of its
+    sourcetype shows an error, and the fields it should add are missing."""
+    if e.get("disabled"):
+        return
+    gone = [r for r in (e.get("lineage") or {}).get("unresolved") or [] if r.startswith("lookup:")]
+    if not gone:
+        return
+    names = ", ".join(r.partition(":")[2] for r in gone)
+    st = (e.get("properties") or {}).get("stanza")
+    _check(
+        checks,
+        "automaticLookupMissing",
+        "warning",
+        f"Applies the lookup {names}, which is not found: every search of "
+        + (f"sourcetype {st}" if st else "its sourcetype")
+        + " shows an error, and the fields it should add are missing",
+    )
+
+
 # --- data sources: parsing settings, made-up names, default index, duplicate monitors,
 # blocked queues, gaps, indexes nobody reads, data thrown away ------------------------
 
@@ -2082,6 +2184,59 @@ def _action_failure_checks(
         "critical",
         f"Its alert actions failed in {window}: {detail}. It fired, but those who should "
         "have been told were not",
+    )
+
+
+# Splunk's error codes for a lookup, in words.
+_LOOKUP_REASONS = {
+    "LOOKUP:TABLE_NOT_EXIST_OR_NOT_AVAILABLE": "does not exist or is not available",
+    "INPUT_CSV:INVALID_LOOKUP_TABLE_TYPE": "is not there (or is not a CSV or KV store lookup)",
+    "LOOKUP:INVALID_LOOKUP": "could not be set up",
+}
+
+
+def _lookup_error_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """Scheduled runs that failed on a lookup (Splunk's search messages log): the
+    scheduler may count them as successes, yet the search returned nothing useful."""
+    obs = (e.get("properties") or {}).get("observed") or {}
+    errors = obs.get("lookupErrors") or []
+    if not errors or e.get("disabled"):
+        return
+    # Per lookup: the most telling reason (a missing table also logs "could not be set
+    # up"), and the most runs of any of its reasons.
+    order = list(_LOOKUP_REASONS)
+    runs: dict[str, int] = {}
+    reason: dict[str, str] = {}
+    for r in errors:
+        name = r.get("lookup") or ""
+        runs[name] = max(runs.get(name, 0), r.get("runs") or 0)
+        key = r.get("reason") or ""
+        rank = order.index(key) if key in order else len(order)
+        if name not in reason or rank < (
+            order.index(reason[name]) if reason[name] in order else len(order)
+        ):
+            reason[name] = key
+    parts = []
+    for name in sorted(runs, key=lambda n: -runs[n]):
+        said = _LOOKUP_REASONS.get(reason[name]) or f"failed ({reason[name]})"
+        n = runs[name]
+        parts.append(
+            f"{f'lookup {name}' if name else 'a lookup'} {said} ({n:,} run{'s' if n != 1 else ''})"
+        )
+    window = _window(obs.get("lookupErrorsWindow") or f"-{HEALTH_WINDOW_DAYS}d")
+    detection = e["type"] == "correlationSearch"
+    _check(
+        checks,
+        "lookupErrors",
+        "critical" if detection else "warning",
+        f"Scheduled runs failed on lookups in {window}: "
+        + "; ".join(parts[:5])
+        + (f"; and {len(parts) - 5} more" if len(parts) > 5 else "")
+        + (
+            ". It can stay quiet when it should fire"
+            if detection
+            else ". Its results and alerts are missing what the lookup adds, or the run stopped"
+        ),
     )
 
 
@@ -2597,6 +2752,10 @@ def evaluate_health(
             _inactive_user_checks(e, as_of, risky_roles, searches_counted, checks)
         elif e["type"] == "lookup":
             _lookup_size_checks(e, obs, automatic_on(e["id"]), checks)
+            users = [by_id[u] for u in uses.get(e["id"], []) if u in by_id]
+            _lookup_missing_checks(e, users, automatic_on(e["id"]), checks)
+        elif e["type"] == "automaticLookup":
+            _automatic_lookup_missing_checks(e, checks)
         if e["type"] == "input":
             if _sets_no_index(e) and main_daily.get(e.get("instance")):
                 _check(
@@ -2621,6 +2780,8 @@ def evaluate_health(
             _queue_checks(e, usage, checks)
         if e["type"] in ("savedSearch", "correlationSearch", "adaptiveResponseAction"):
             _action_failure_checks(e, usage, checks)
+        if e["type"] in _RUN_TYPES:
+            _lookup_error_checks(e, checks)
         if e["type"] in ("searchCommand", "input", "adaptiveResponseAction"):
             _python2_checks(e, checks)
         if e["type"] in ("authStrategy", "authGroup"):

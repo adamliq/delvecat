@@ -32,6 +32,24 @@ _POST_ALLOWLIST = (
 
 
 SEARCH_MARKER = "```delvecat-ingest```"
+# Errors Splunk reports on a search that still ran and returned its results: an automatic
+# lookup that cannot be loaded (its definition or file is missing) is applied to every
+# search that extracts fields. The build reports the automatic lookup itself
+# (automaticLookupMissing); its searches keep their results.
+_NOT_FATAL = re.compile(r"Could not load lookup=LOOKUP-")
+
+
+def _fatal(messages: Any) -> list[str]:
+    """The texts of a search's messages that mean it failed."""
+    return [
+        str(m.get("text") or "")
+        for m in messages or []
+        if isinstance(m, dict)
+        and m.get("type") in ("FATAL", "ERROR")
+        and not _NOT_FATAL.search(str(m.get("text") or ""))
+    ]
+
+
 USER_AGENT = "delvecat-ingest"
 
 
@@ -407,11 +425,7 @@ class HttpTransport:
         )
         self._check(resp, f"search {name}")
         body = resp.json()
-        fatal = [
-            m.get("text", "")
-            for m in body.get("messages", [])
-            if m.get("type") in ("FATAL", "ERROR")
-        ]
+        fatal = _fatal(body.get("messages"))
         if fatal:
             raise SearchError(f"search {name}: {'; '.join(fatal)}")
         return body.get("results", [])
@@ -440,11 +454,7 @@ class HttpTransport:
         deadline = time.monotonic() + limit
         while True:
             content = self.get(job)["entry"][0]["content"]
-            fatal = [
-                m.get("text", "")
-                for m in content.get("messages") or []
-                if isinstance(m, dict) and m.get("type") in ("FATAL", "ERROR")
-            ]
+            fatal = _fatal(content.get("messages"))
             if content.get("isFailed") or content.get("dispatchState") == "FAILED":
                 raise SearchError(f"search {name}: {'; '.join(fatal) or 'failed'}")
             if content.get("isDone"):

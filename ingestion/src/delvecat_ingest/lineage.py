@@ -485,15 +485,56 @@ def transparent_providers(entities: Any) -> dict[str, list[str]]:
     return out
 
 
+# Configuration that names a lookup part: (its type, the type it names).
+CONFIG_LOOKUP_REFS = {
+    ("lookup", "lookup"),
+    ("lookup", "kvCollection"),
+    ("automaticLookup", "lookup"),
+}
+
+
+def _config_unresolved(e: dict[str, Any] | None, ref: Ref, listed: dict[str, set[str]]) -> int:
+    """A lookup definition whose file or collection, or an automatic lookup whose
+    definition, is not there: noted like a search's missing object (``unresolved``)."""
+    if e is None or e.get("disabled") or ref.target.pattern:
+        return 0
+    if (e["type"], ref.target.type) not in CONFIG_LOOKUP_REFS:
+        return 0
+    # Read where? The definition's file or collection; the automatic lookup's definition.
+    seen = listed[ref.target.type if e["type"] == "lookup" else "definition"]
+    if (e.get("instance") or "") not in seen:
+        return 0
+    lin = e.setdefault("lineage", {})
+    label = f"{ref.target.type}:{ref.target.name}"
+    lin.setdefault("unresolved", [])
+    if label in lin["unresolved"]:
+        return 0
+    lin["unresolved"].append(label)
+    return 1
+
+
 def record_unresolved(entities_by_id: dict[str, dict[str, Any]], unresolved: list[Ref]) -> int:
     """Attach SPL references the resolver could not match to their entity. An index not
     found on an instance with a transparent federated provider is noted as possibly
     federated (``maybeFederated``), not as broken."""
     n = 0
     transparent = transparent_providers(entities_by_id.values())
+    # What a lookup's configuration names (a definition's file or collection, an automatic
+    # lookup's definition) is broken only where the build could list those: on an instance
+    # whose lookup files (or collections) it read, Splunk always having some.
+    listed: dict[str, set[str]] = {"lookup": set(), "kvCollection": set(), "definition": set()}
+    for x in entities_by_id.values():
+        if x["type"] == "kvCollection":
+            listed["kvCollection"].add(x.get("instance") or "")
+        elif x["type"] == "lookup":
+            file = (x.get("properties") or {}).get("kind") == "file"
+            listed["lookup" if file else "definition"].add(x.get("instance") or "")
     for ref in unresolved:
+        if ref.origin != "spl":
+            n += _config_unresolved(entities_by_id.get(ref.known), ref, listed)
+            continue
         # Patterns may legitimately match nothing; written lookups appear on first run.
-        if ref.origin != "spl" or ref.target.pattern or ref.edge_type == "writes":
+        if ref.target.pattern or ref.edge_type == "writes":
             continue
         if ref.target.type == "externalTable":  # tables are created on demand, see derive()
             continue

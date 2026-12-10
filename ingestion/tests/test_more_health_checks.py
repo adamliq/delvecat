@@ -366,3 +366,130 @@ def test_the_build_finds_the_demo_cases():
     } <= found  # fmt: skip
     # A summary 2 hours behind its data is within the threshold.
     assert not any(c == "summaryBehind" for _, _, c in found)
+
+
+TRANSFORMS = "/servicesNS/-/-/data/transforms/lookups"
+PROPS = "/servicesNS/-/-/data/props/lookups"
+
+
+def _broken_lookups(break_files=True):
+    """The fixture with a KV store definition whose collection is missing, and either the
+    definition asset_owners' file renamed away or the automatic lookup pointing at a
+    definition not there."""
+    import copy
+
+    base = FixtureTransport(FIXTURE)
+    transforms = copy.deepcopy(base.get(TRANSFORMS))
+    props = copy.deepcopy(base.get(PROPS))
+    csv = next(e for e in transforms["entry"] if e["name"] == "asset_owners")
+    kv = copy.deepcopy(csv)
+    kv["name"], kv["content"] = "gone_kv", {"external_type": "kvstore", "collection": "nope"}
+    transforms["entry"].append(kv)
+    if break_files:
+        csv["content"]["filename"] = "renamed_away.csv"
+    else:
+        props["entry"][0]["content"]["transform"] = "no_such_definition"
+
+    class Broken(FixtureTransport):
+        def get(self, path, params=None):
+            if path == TRANSFORMS:
+                return copy.deepcopy(transforms)
+            if path == PROPS:
+                return copy.deepcopy(props)
+            return super().get(path, params)
+
+    bundle = build_here(Broken(FIXTURE), "acme")
+    return csv["name"], {(e["type"], e["name"]): e for e in bundle["entities"]}
+
+
+def test_a_lookup_definition_whose_file_or_collection_is_missing():
+    name, by = _broken_lookups()
+    definition = by[("lookup", name)]
+    assert "lookup:renamed_away.csv" in definition["lineage"]["unresolved"]
+    # The automatic lookup of acme:fw applies it: critical.
+    message = checks(definition)[("lookupMissingFile", "critical")]
+    assert message.startswith("lookup renamed_away.csv is not found: searches using this")
+    assert "automatic lookups apply it to every search of acme:fw" in message
+    kv = checks(by[("lookup", "gone_kv")])
+    ((status, message),) = [(s, m) for (c, s), m in kv.items() if c == "lookupMissingFile"]
+    assert status == "warning" and "nope is not found" in message
+
+
+def test_an_automatic_lookup_whose_definition_is_missing():
+    _, by = _broken_lookups(break_files=False)
+    auto = next(e for (t, _), e in by.items() if t == "automaticLookup")
+    message = checks(auto)[("automaticLookupMissing", "warning")]
+    assert message.startswith("Applies the lookup no_such_definition, which is not found")
+    assert "sourcetype acme:fw" in message
+
+
+def test_lookup_parts_not_read_are_not_reported_missing():
+    class NoFiles(FixtureTransport):
+        def get(self, path, params=None):
+            if path.endswith("/data/lookup-table-files"):
+                raise EndpointForbidden(path)
+            return super().get(path, params)
+
+    bundle = build_here(NoFiles(FIXTURE), "acme")
+    assert not [
+        c
+        for e in bundle["entities"]
+        for c in (e.get("health") or {}).get("checks", [])
+        if c["check"] in ("lookupMissingFile", "automaticLookupMissing")
+    ]
+
+
+def test_scheduled_runs_that_failed_on_lookups():
+    bundle = build_here(FixtureTransport(FIXTURE), "acme")
+    by = {(e["type"], e["name"]): e for e in bundle["entities"]}
+    # Found by the hash its runs' sids name it by: the missing table, not "could not be
+    # set up" as well.
+    web = checks(by[("savedSearch", "Web - Error Owners")])[("lookupErrors", "warning")]
+    assert web.startswith("Scheduled runs failed on lookups in the last 7 days: lookup ")
+    assert "error_owners does not exist or is not available (12 runs)" in web
+    assert "could not be set up" not in web
+    # Found by name; a detection: critical.
+    escu = by[("correlationSearch", "ESCU - Suspicious PowerShell Execution")]
+    message = checks(escu)[("lookupErrors", "critical")]
+    assert "powershell_allowlist.csv is not there" in message and "(3 runs)" in message
+    observed = escu["properties"]["observed"]
+    assert observed["lookupErrors"] == [
+        {
+            "lookup": "powershell_allowlist.csv",
+            "reason": "INPUT_CSV:INVALID_LOOKUP_TABLE_TYPE",
+            "runs": 3,
+            "last": "2025-11-25T03:06:40Z",
+        }
+    ]
+    # Rows of no search here, or not Splunk's, are dropped; nothing stays on the instance.
+    assert (
+        sum(
+            1
+            for e in bundle["entities"]
+            if checks(e).keys() & {("lookupErrors", "warning"), ("lookupErrors", "critical")}
+        )
+        == 2
+    )
+    assert not {k for k in bundle["instances"][0].get("properties") or {} if "lookupErrors" in k}
+
+
+def test_a_message_never_reaches_the_catalog():
+    from types import SimpleNamespace
+
+    from delvecat_ingest.connectors.splunk.usage import extract_lookup_errors
+
+    class One:
+        def search(self, name, spl, earliest="-24h", latest="now"):
+            assert "stats dc(sid) as runs" in spl and "message_key" in spl
+            return [
+                {"run": "a__b__RMD5" + "f" * 16, "message_key": "LOOKUP:INVALID_LOOKUP",
+                 "lookup": "x'; secret=1", "runs": "2", "last": "1764040000",
+                 "message": "contains secret"},
+            ]  # fmt: skip
+
+    out = ExtractResult()
+    ctx = SimpleNamespace(transport=One(), options=SimpleNamespace(health_window="-7d"))
+    assert extract_lookup_errors(ctx, out) == 1
+    (row,) = out.instance_facts["properties"]["lookupErrors"]
+    assert row == {"searchHash": "f" * 16, "lookup": None, "reason": "LOOKUP:INVALID_LOOKUP",
+                   "runs": 2, "last": "2025-11-25T03:06:40Z"}  # fmt: skip
