@@ -688,12 +688,16 @@ def extract_alert_action_failures(ctx: Ctx, out: ExtractResult) -> int:
     return len(actions)
 
 
-# A lookup name as a message quotes it; Splunk's error codes ("LOOKUP:INVALID_LOOKUP").
-_LOOKUP_NAME = re.compile(r"^[^'\"\x00-\x1f]{1,200}$")
+# Splunk's error codes ("LOOKUP:INVALID_LOOKUP").
 _MESSAGE_KEY = re.compile(r"^[A-Z][A-Z0-9_]{0,40}:[A-Z][A-Z0-9_]{0,80}$")
 # What a scheduled run's sid names: the saved search, or "RMD5" and the last 16 hex
 # digits of the MD5 of its name.
 _SID_SEARCH = re.compile(r"^(?:RMD5(?P<hash>[0-9a-f]{16})|(?P<name>.+))$")
+
+
+def _lookup_name(text: str) -> bool:
+    """A lookup name as a message quotes it: printable, no quotes, at most 200 characters."""
+    return 0 < len(text) <= 200 and text.isprintable() and not any(q in text for q in "'\"")
 
 
 def extract_lookup_errors(ctx: Ctx, out: ExtractResult) -> int:
@@ -724,7 +728,7 @@ def extract_lookup_errors(ctx: Ctx, out: ExtractResult) -> int:
         errors.append(
             {
                 **({"searchHash": m["hash"]} if m["hash"] else {"search": m["name"]}),
-                "lookup": lookup if _LOOKUP_NAME.match(lookup) else None,
+                "lookup": lookup if _lookup_name(lookup) else None,
                 "reason": key,
                 "runs": to_int(r.get("runs")) or 0,
                 "last": epoch_to_iso(r.get("last")),
