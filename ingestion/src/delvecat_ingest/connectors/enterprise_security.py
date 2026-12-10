@@ -29,7 +29,18 @@ from .soar import (
     playbook_metadata,
 )
 from .splunk import run_extractors
-from .splunk.common import NS, Ctx, acl, add_global, content, epoch_to_iso, ref, split_list, to_int
+from .splunk.common import (
+    NS,
+    Ctx,
+    acl,
+    add_global,
+    content,
+    epoch_to_iso,
+    permissions,
+    ref,
+    split_list,
+    to_int,
+)
 from .splunk.security import scrub_text
 
 PRODUCT = "enterpriseSecurity"
@@ -377,6 +388,75 @@ def extract_tim_workflows(ctx: Ctx, out: ExtractResult) -> int:
         for d in destinations:
             if d["enclave"]:
                 out.refs.append(ref(ent["id"], "timEnclave", d["enclave"], "feeds", app=TIM_APP))
+        n += 1
+    return n
+
+
+# Threat matching: the searches ES runs to find threat intelligence in data model data
+# (threatmatch:// inputs of DA-ESS-ThreatIntelligence), read from the inputs already read.
+def _match_spec(text: Any) -> dict[str, Any] | None:
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        spec = json.loads(text)
+    except ValueError:
+        return None
+    return spec if isinstance(spec, dict) else None
+
+
+def extract_threat_matching(ctx: Ctx, out: ExtractResult) -> int:
+    """Each threat matching search (``threatmatch://``): its schedule, time range, the data
+    models and objects it searches, the field it matches indicators against, the fields it
+    keeps, whether it uses summaries only, and the roles that may read and change it. It
+    ``reads`` the data models it searches. The host it reports is not kept."""
+    n = 0
+    for e, name, c in _inputs(ctx, "threatmatch"):
+        spec = _match_spec(c.get("threat_search_spec")) or {}
+        datasets = []
+        for d in spec.get("datasets") or []:
+            if not isinstance(d, dict):
+                continue
+            aggregates = [
+                a.get("attribute")
+                for a in d.get("aggregates") or []
+                if isinstance(a, dict) and isinstance(a.get("attribute"), str)
+            ]
+            datasets.append(
+                {
+                    k: v
+                    for k, v in {
+                        "dataModel": _tim_text(d.get("datamodel")),
+                        "object": _tim_text(d.get("object")),
+                        "matchField": _tim_text(d.get("match_field")),
+                        "keeps": aggregates[:50] or None,
+                        "summariesOnly": as_bool(d["summariesonly"])
+                        if "summariesonly" in d
+                        else None,
+                    }.items()
+                    if v is not None
+                }
+            )
+        app = acl(e)[0]
+        ent = add_global(
+            ctx,
+            out,
+            "threatMatch",
+            name,
+            product=PRODUCT,
+            app=app,
+            disabled=as_bool(c.get("disabled", False)),
+            permissions=permissions(e),
+            properties={
+                "interval": str(c.get("interval") or "").strip() or None,
+                "earliestTime": str(c.get("earliest_time") or "").strip() or None,
+                "latestTime": str(c.get("latest_time") or "").strip() or None,
+                "matchSource": _tim_text(spec.get("source")),
+                "datasets": datasets or None,
+                "maxAggregateValues": to_int(spec.get("max_aggregate_values")),
+            },
+        )
+        for model in sorted({d["dataModel"] for d in datasets if d.get("dataModel")}):
+            out.refs.append(ref(ent["id"], "dataModel", model, "reads", app=app))
         n += 1
     return n
 
@@ -1205,6 +1285,7 @@ EXTRACTORS = {
     "timSubscriptions": extract_tim_subscriptions,
     "timEnclaves": extract_tim_enclaves,  # after the subscriptions: they link to it
     "timWorkflows": extract_tim_workflows,  # after the enclaves: it links to them
+    "threatMatching": extract_threat_matching,
     "assetIdentity": extract_asset_identity,
     "analyticStories": extract_analytic_stories,
     "riskFactors": extract_risk_factors,
@@ -1220,10 +1301,46 @@ EXTRACTORS = {
 
 # SOAR as Enterprise Security's Mission Control shows it: a part of its own (Build page:
 # SOAR), so it can be read or left out apart from the rest of ES.
+def extract_soar_role_mapping(ctx: Ctx, out: ExtractResult) -> int:
+    """The SOAR roles Splunk roles are paired with (Mission Control's SOAR pairing): each
+    SOAR role, with its id and whether it can be changed; each Splunk role ``mapsTo`` the
+    SOAR roles it is given."""
+    items = _mc_get(ctx, "v1/soar_pairing/role-mapping")
+    roles: dict[str, dict[str, Any]] = {}
+    maps: list[tuple[str, str]] = []
+    for m in items:
+        splunk_role = str(m.get("splunk_role") or "").strip()
+        for r in m.get("soar_role_info") or []:
+            if not isinstance(r, dict):
+                continue
+            name = str(r.get("soar_role_name") or "").strip()
+            if not name:
+                continue
+            roles.setdefault(
+                name,
+                {
+                    "soarRoleId": to_int(r.get("soar_role_id")),
+                    "immutable": r["immutable"] if isinstance(r.get("immutable"), bool) else None,
+                },
+            )
+            if splunk_role:
+                maps.append((splunk_role, name))
+    ids = {
+        name: add_global(
+            ctx, out, "soarRole", name, product="soar", app="missioncontrol", properties=props
+        )["id"]
+        for name, props in roles.items()
+    }
+    for splunk_role, name in dict.fromkeys(maps):
+        out.refs.append(ref(ids[name], "role", splunk_role, "mapsTo", known_is_from=False))
+    return len(roles)
+
+
 SOAR_EXTRACTORS = {
     "apps": extract_soar_apps,
     "assets": extract_soar_assets,  # after the apps: an asset links to its app
     "playbooks": extract_soar_playbooks,
+    "roleMapping": extract_soar_role_mapping,
 }
 
 

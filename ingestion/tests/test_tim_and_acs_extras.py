@@ -7,8 +7,10 @@ import json
 from pathlib import Path
 
 from delvecat_ingest.connectors import splunk_cloud_acs
-from delvecat_ingest.connectors.enterprise_security import TIM_SEARCH
+from delvecat_ingest.connectors.enterprise_security import TIM_SEARCH, extract_threat_matching
+from delvecat_ingest.connectors.splunk.common import Ctx
 from delvecat_ingest.inapp import build_here
+from delvecat_ingest.model import ExtractResult
 from delvecat_ingest.transport import EndpointNotFound, FixtureTransport, SearchError
 
 HERE = Path(__file__).parent
@@ -332,3 +334,52 @@ def test_tim_workflows_read_and_feed_enclaves():
     for secret in ("7426aa8e", "64f34108", "b412d078"):
         assert secret not in public
     assert "SPLUNK_ES" in public and "nist" in public
+
+
+def test_threat_matching_searches():
+    bundle = build_here(FixtureTransport(FIXTURE), "acme")
+    by_id = {e["id"]: e for e in bundle["entities"]}
+    cert = by_id["acme:threatMatch:certificate_common_name"]
+    assert cert["product"] == "enterpriseSecurity" and cert["app"] == "DA-ESS-ThreatIntelligence"
+    p = cert["properties"]
+    assert p["interval"] == "0,30 * * * *" and p["earliestTime"] == "-40m@m"
+    assert p["latestTime"] == "-10m@m" and p["maxAggregateValues"] == 10
+    ds = p["datasets"][0]
+    assert ds["dataModel"] == "Certificates" and ds["object"] == "SSL"
+    assert ds["matchField"] and ds["keeps"] and isinstance(ds["summariesOnly"], bool)
+    assert cert["permissions"]["read"]
+    # It reads the data model it searches (resolved like any knowledge object).
+    out = ExtractResult()
+    extract_threat_matching(Ctx(FixtureTransport(FIXTURE), "acme"), out)
+    reads = {(r.known, r.edge_type, r.target.type, r.target.name) for r in out.refs}
+    assert reads == {(cert["id"], "reads", "dataModel", "Certificates")}
+    assert "host" not in p
+    lookups = by_id["acme:threatMatch:_dispatch_lookup_generating_searches"]["properties"]
+    assert lookups["interval"] == "600" and "datasets" not in lookups
+    report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
+    assert report["enterpriseSecurity.threatMatching"] == "ok"
+
+
+def test_soar_role_mapping():
+    bundle = build_here(FixtureTransport(FIXTURE), "acme")
+    by_id = {e["id"]: e for e in bundle["entities"]}
+    admin = by_id["acme:soarRole:Administrator"]
+    assert admin["product"] == "soar" and admin["properties"]["soarRoleId"] == 4
+    assert {e["name"] for e in bundle["entities"] if e["type"] == "soarRole"} == {
+        "Soar_admin",
+        "Administrator",
+        "Soar_analyst",
+        "Soar_operator",
+    }
+    maps = {(x["from"], x["to"]) for x in bundle["edges"] if x["type"] == "mapsTo"}
+    assert ("acme:role:admin", "acme:soarRole:Administrator") in maps
+    # Splunk roles not in this fixture stay references, resolved when the role is there.
+    pending = {
+        (r["target"]["name"], r["known"])
+        for r in bundle["references"]
+        if r["edgeType"] == "mapsTo" and r["known"].startswith("acme:soarRole:")
+    }
+    assert ("soar_admin", "acme:soarRole:Administrator") in pending
+    assert ("soar_admin", "acme:soarRole:Soar_admin") in pending
+    report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
+    assert report["soar.roleMapping"] == "ok"

@@ -551,6 +551,104 @@
    },
    "name": "fschange:/etc",
    "updated": "2026-11-06T01:54:28+00:00"
+  },
+  {
+   "acl": {
+    "app": "DA-ESS-ThreatIntelligence",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "user"
+     ],
+     "write": [
+      "admin",
+      "ess_admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "DA-ESS-ThreatIntelligence",
+    "eai:userName": "nobody",
+    "host": "sh-i-0fac453bfa742d92c.acme.splunkcloud.com",
+    "index": "default",
+    "interval": "600",
+    "earliest_time": "",
+    "latest_time": "",
+    "threat_search_spec": ""
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252F_dispatch_lookup_generating_searches",
+   "links": {
+    "_reload": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252F_dispatch_lookup_generating_searches/_reload",
+    "alternate": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252F_dispatch_lookup_generating_searches",
+    "disable": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252F_dispatch_lookup_generating_searches/disable",
+    "edit": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252F_dispatch_lookup_generating_searches",
+    "list": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252F_dispatch_lookup_generating_searches",
+    "move": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252F_dispatch_lookup_generating_searches/move",
+    "remove": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252F_dispatch_lookup_generating_searches"
+   },
+   "name": "threatmatch://_dispatch_lookup_generating_searches",
+   "updated": "2026-11-06T07:33:09+00:00"
+  },
+  {
+   "acl": {
+    "app": "DA-ESS-ThreatIntelligence",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "user"
+     ],
+     "write": [
+      "admin",
+      "ess_admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "DA-ESS-ThreatIntelligence",
+    "eai:userName": "nobody",
+    "host": "sh-i-0fac453bfa742d92c.acme.splunkcloud.com",
+    "index": "default",
+    "interval": "0,30 * * * *",
+    "earliest_time": "-40m@m",
+    "latest_time": "-10m@m",
+    "threat_search_spec": "{\n    \"source\": \"certificate_common_name\",\n    \"datasets\": [\n        {\n            \"datamodel\": \"Certificates\",\n            \"object\": \"SSL\",\n            \"aggregates\": [\n                {\n                    \"attribute\": \"sourcetype\",\n                    \"alias\": \"sourcetype\"\n                },\n                {\n                    \"attribute\": \"All_Certificates.src\",\n                    \"alias\": \"src\"\n                },\n                {\n                    \"attribute\": \"All_Certificates.SSL.ssl_subject_email\",\n                    \"alias\": \"user\"\n                }\n            ],\n            \"match_field\": \"All_Certificates.SSL.ssl_issuer_common_name\",\n            \"summariesonly\": \"true\"\n        },\n        {\n            \"datamodel\": \"Certificates\",\n            \"object\": \"SSL\",\n            \"aggregates\": [\n                {\n                    \"attribute\": \"sourcetype\",\n                    \"alias\": \"sourcetype\"\n                }\n            ],\n            \"match_field\": \"All_Certificates.SSL.ssl_subject_common_name\",\n            \"summariesonly\": \"true\"\n        }\n    ],\n    \"max_aggregate_values\": 10\n}"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fcertificate_common_name",
+   "links": {
+    "_reload": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fcertificate_common_name/_reload",
+    "alternate": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fcertificate_common_name",
+    "disable": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fcertificate_common_name/disable",
+    "edit": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fcertificate_common_name",
+    "list": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fcertificate_common_name",
+    "move": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fcertificate_common_name/move",
+    "remove": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fcertificate_common_name"
+   },
+   "name": "threatmatch://certificate_common_name",
+   "updated": "2026-11-06T07:33:09+00:00"
   }
  ],
  "generator": {
@@ -560,7 +658,7 @@
  "messages": [],
  "paging": {
   "offset": 0,
-  "total": 12
+  "total": 14
  },
  "updated": "2026-11-06T07:34:41+00:00"
 }

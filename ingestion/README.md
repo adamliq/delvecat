@@ -270,6 +270,18 @@ The `enterpriseSecurity` part also reads how findings are handled:
   on, unauthenticated and open to all. Plain settings are kept; anything named
   like a secret, token, password or key is not. ES 7 has no Mission Control: those
   are skipped.
+  `soarRole` (`v1/soar_pairing/role-mapping`, the SOAR pairing): each SOAR role a
+  Splunk role is paired with, its SOAR role id and whether it is built in; the
+  Splunk `role` `mapsTo` each SOAR role it is given (connector `soar.roleMapping`).
+
+- ES threat matching searches (`threatmatch://` inputs of
+  DA-ESS-ThreatIntelligence, from the inputs already read) as `threatMatch`:
+  interval (seconds or cron), earliest and latest time, read/write roles, and from
+  `threat_search_spec` the match source, the most values kept per field, and each
+  data model and object searched with the field it matches indicators against, the
+  fields it keeps and whether it uses summaries only; it `reads` each data model it
+  searches. The host it reports is not kept (connector
+  `enterpriseSecurity.threatMatching`).
 
 - ES 8 response plans (`missioncontrol/public/v2/responseplans`, the
   organisation's plans; ES 7 called them response templates) as

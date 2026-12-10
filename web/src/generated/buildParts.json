@@ -358,6 +358,7 @@
     "app contains esSuppression",
     "app contains riskFactor",
     "app contains threatIntelSource",
+    "app contains threatMatch",
     "app contains timEnclave",
     "app contains timSubscription",
     "app contains timWorkflow",
@@ -373,6 +374,7 @@
     "responseTemplate uses soarPlaybook",
     "threatIntelSource feeds lookup",
     "threatIntelSource feeds timSubscription",
+    "threatMatch reads dataModel",
     "timSubscription feeds timEnclave",
     "timWorkflow feeds timEnclave",
     "timWorkflow reads timEnclave"
@@ -389,6 +391,7 @@
     "responseTemplate",
     "riskFactor",
     "threatIntelSource",
+    "threatMatch",
     "timEnclave",
     "timSubscription",
     "timWorkflow"
@@ -1390,6 +1393,8 @@
   "soar": {
    "instanceFacts": [],
    "links": [
+    "app contains soarRole",
+    "role mapsTo soarRole",
     "soarAsset uses soarApp",
     "soarPlaybook uses soarApp",
     "soarPlaybook uses soarAsset",
@@ -1399,7 +1404,8 @@
    "objects": [
     "soarApp",
     "soarAsset",
-    "soarPlaybook"
+    "soarPlaybook",
+    "soarRole"
    ],
    "steps": [
     {
@@ -1413,6 +1419,10 @@
     {
      "kind": "rest",
      "name": "/services/{owner}/{app}/v1/soar/playbook"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/soar_pairing/role-mapping"
     }
    ]
   },

@@ -1,0 +1,6 @@
+{"count": 4, "num_pages": 1, "data": [
+ {"splunk_role": "soar_admin", "soar_role_info": [{"immutable": false, "soar_role_id": 10, "soar_role_name": "Soar_admin"}, {"immutable": false, "soar_role_id": 4, "soar_role_name": "Administrator"}]},
+ {"splunk_role": "soar_analyst", "soar_role_info": [{"immutable": false, "soar_role_id": 8, "soar_role_name": "Soar_analyst"}]},
+ {"splunk_role": "soar_operator", "soar_role_info": [{"immutable": false, "soar_role_id": 14, "soar_role_name": "Soar_operator"}]},
+ {"splunk_role": "admin", "soar_role_info": [{"immutable": true, "soar_role_id": 4, "soar_role_name": "Administrator"}]}
+]}
