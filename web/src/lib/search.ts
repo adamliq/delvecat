@@ -323,6 +323,27 @@ function sortByDisplayName(list: Entity[]): Entity[] {
   for (let i = 0; i < keyed.length; i++) list[i] = keyed[i].e;
   return list;
 }
+/** sortByDisplayName a slice at a time (for sortSteps' callers): the distinct names sorted
+ * (fields share names: fewer than the objects), then objects by number. Compared by name for
+ * every pair, 516,000 objects took 600 ms of the first visit to Browse. */
+function* byDisplayNameSteps(list: Entity[]): Generator<void, Entity[]> {
+  const rank = new Map<string, number>();
+  for (let i = 0; i < list.length; i++) {
+    rank.set(list[i].displayName ?? list[i].name, 0);
+    if ((i & 0xffff) === 0xffff) yield;
+  }
+  const names = yield* sortSteps([...rank.keys()], compare);
+  let n = 0;
+  for (let i = 0; i < names.length; i++) {
+    if (i && compare(names[i - 1], names[i]) !== 0) n++;
+    rank.set(names[i], n);
+    if ((i & 0xffff) === 0xffff) yield;
+  }
+  const keyed = list.map((e, i) => ({ e, k: internal(e) * (n + 1) + rank.get(e.displayName ?? e.name)!, i }));
+  yield;
+  const sorted = yield* sortSteps(keyed, (a, b) => a.k - b.k || a.i - b.i);
+  return sorted.map((x) => x.e);
+}
 const HEALTH_RANK: Record<string, number> = { critical: 0, warning: 1 };
 /** Critical first, then warnings, then the rest; by name within each. */
 const byProblems = (a: Entity, b: Entity) =>
@@ -578,7 +599,7 @@ export class EntitySearch {
     const results: Entity[] = [];
     const hiddenList: Entity[] = [];
     let i = 0;
-    let sorting: Generator<void, { e: Entity }[]> | undefined;
+    let sorting: Generator<void, Entity[]> | undefined;
     const idle = (globalThis as { requestIdleCallback?: (cb: (d: { timeRemaining(): number }) => void, o?: { timeout: number }) => number }).requestIdleCallback;
     running = new Promise<void>((resolve) => {
       const step = (deadline?: { timeRemaining(): number }) => {
@@ -601,8 +622,8 @@ export class EntitySearch {
           return;
         }
         // Then in name order, also a slice at a time (one sort of 266,000 names took 190 ms).
-        sorting ??= sortSteps(results.map((e) => ({ e, int: internal(e), name: e.displayName ?? e.name })), (a, b) => a.int - b.int || compare(a.name, b.name));
-        let sorted: { e: Entity }[] | undefined;
+        sorting ??= byDisplayNameSteps(results);
+        let sorted: Entity[] | undefined;
         for (;;) {
           const r = sorting.next();
           if (r.done) { sorted = r.value; break; }
@@ -612,7 +633,7 @@ export class EntitySearch {
           if (hurry || !idle) setTimeout(step, hurry ? 0 : 10); else idle(step, { timeout: 2000 });
           return;
         }
-        for (let k = 0; k < sorted.length; k++) results[k] = sorted[k].e;
+        for (let k = 0; k < sorted.length; k++) results[k] = sorted[k];
         this.browse.set(hide, { results, facets: this.merged([...byType.values()]), hidden: hiddenList.length, hiddenList, byType });
         this.hurried.delete(hide);
         resolve();

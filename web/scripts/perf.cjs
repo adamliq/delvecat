@@ -44,10 +44,17 @@ const ids = {
   const longest = async (since) => Math.round(Math.max(0, ...(await page.evaluate(() => window.__longTasks ?? [])).filter(([s]) => s >= since).map(([, d]) => d)));
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  // Optional files the page looks for beside the catalog: missing is normal.
+  const optional = (url) => /\/ingest-pipelines\.json(\?|$)/.test(url);
+  page.on("console", (m) => m.type() === "error" && !optional(m.location()?.url ?? "") && errors.push(m.text()));
+  page.on("response", (r) => r.status() >= 400 && !optional(r.url()) && errors.push(`${r.status()} ${r.url()}`));
   const cdp = await ctx.newCDPSession(page);
   await cdp.send("Performance.enable");
-  const heap = async () => Math.round((await cdp.send("Performance.getMetrics")).metrics.find((x) => x.name === "JSHeapUsedSize").value / 1e6);
+  // Live heap: garbage collected first, so the figure does not depend on when it last ran.
+  const heap = async () => {
+    await cdp.send("HeapProfiler.collectGarbage").catch(() => {});
+    return Math.round((await cdp.send("Performance.getMetrics")).metrics.find((x) => x.name === "JSHeapUsedSize").value / 1e6);
+  };
   const enc = encodeURIComponent;
   const nav = async (hash, sel) => {
     await page.evaluate((h) => { location.hash = h; }, hash);

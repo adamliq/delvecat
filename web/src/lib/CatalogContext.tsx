@@ -64,6 +64,7 @@ function ready(bundle: CatalogBundle, origin: string, built?: Catalog, parentSea
   // catalogs); the "at risk" filter computes it at once if used before that.
   void riskLater(catalog);
   const stFields = new Map<string, string[]>();
+  let risks: Map<string, Risk> | undefined;
   const serverRoles = new Map(bundle.instances.map((i) => [i.id, i.roles ?? []]));
   const search = new EntitySearch(bundle.entities, {
     ...propertyFacets(propertyDefs(bundle)),
@@ -85,7 +86,8 @@ function ready(bundle: CatalogBundle, origin: string, built?: Catalog, parentSea
       return names;
     },
     risk: (e) => {
-      const r = riskMap(catalog).get(e.id);
+      // The map once, not looked up (by catalog) for each of hundreds of thousands of objects.
+      const r = (risks ??= riskMap(catalog)).get(e.id);
       return r ? [r.severity] : [];
     },
     // Objects by the roles of the server they are on (deployment_server, indexer...).

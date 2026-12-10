@@ -224,6 +224,15 @@ describe("browsing everything counted ahead of time (R-20)", () => {
     // A filter or a text query is still worked out on the spot.
     expect(ahead.query("", { type: ["index"] }).results.every((e) => e.type === "index")).toBe(true);
   });
+  it("puts awkward names in the same order in the background as on the spot", async () => {
+    const names = ["b", "B", "a", "_internal", "/opt/x", "é", "e", "a", "10", "9", "Zeta", "zeta", "a-b", "a_b", "ab", "_audit", "é"];
+    const ents = names.map((name, i) => ({ id: `x:index:${i}`, type: "index", name, instance: "x", product: "splunk", ...(i % 5 === 0 ? { displayName: name.toUpperCase() } : {}) }) as Entity);
+    const want = new EntitySearch(ents).query("", {}, "relevance").results.map((e) => e.id);
+    const s = new EntitySearch(ents);
+    await s.browseInBackground();
+    expect(s.query("", {}, "relevance").results.map((e) => e.id)).toEqual(want);
+  });
+
   it("filters the counted list to the same results, counts and hidden number as starting over", async () => {
     const bundle = demoBundle();
     for (const hide of [isBuiltinSetting, undefined]) {
