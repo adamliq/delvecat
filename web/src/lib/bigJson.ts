@@ -62,21 +62,26 @@ function valueEnd(b: Uint8Array, i: number, end: number): number {
   return i;
 }
 
-/** valueEnd for a value that may be tens of MB (a shard's whole list): an object or list is
- * scanned a few MB at a time, yielding between, so finding its end does not freeze the page. */
-function* valueEndPaced(b: Uint8Array, i: number, end: number, every: number): Generator<void, number> {
-  const c = b[i];
-  if (c !== OPEN_OBJ && c !== OPEN_ARR) return valueEnd(b, i, end);
+/** The index just past the object or list that starts at i if it ends within `cap` bytes,
+ * else -1 (it is read piece by piece instead: no scan of the whole value first). */
+function valueEndWithin(b: Uint8Array, i: number, end: number, cap: number): number {
+  const stop = Math.min(end, i + cap);
   let depth = 0;
-  let next = i + every;
-  for (; i < end; i++) {
+  for (; i < stop; i++) {
     const x = b[i];
-    if (x === QUOTE) i = stringEnd(b, i, end) - 1;
-    else if (x === OPEN_OBJ || x === OPEN_ARR) depth++;
+    if (x === QUOTE) {
+      // A string that runs past the cap: the value is larger than the cap.
+      for (i++; i < stop; i++) {
+        const y = b[i];
+        if (y === BACKSLASH) i++;
+        else if (y === QUOTE) break;
+      }
+      if (i >= stop) return -1;
+    } else if (x === OPEN_OBJ || x === OPEN_ARR) depth++;
     else if ((x === CLOSE_OBJ || x === CLOSE_ARR) && --depth === 0) return i + 1;
-    if (i >= next) { next = i + every; yield; }
   }
-  throw new SyntaxError("Unterminated object or list in JSON");
+  if (stop === end) throw new SyntaxError("Unterminated object or list in JSON");
+  return -1;
 }
 
 const parseSlice = (b: Uint8Array, start: number, end: number) => JSON.parse(decoder.decode(b.subarray(start, end)));
@@ -85,14 +90,23 @@ function expect(b: Uint8Array, i: number, c: number) {
   if (b[i] !== c) throw new SyntaxError(`Expected '${String.fromCharCode(c)}' at byte ${i} in JSON`);
 }
 
-/** Parses a value, yielding after each group of list items so a caller can let the browser
- * breathe between groups (parseJsonBytesAsync); run to the end it is a plain parse. */
-function* parseRange(b: Uint8Array, start: number, end: number, limit: number): Generator<void, unknown> {
-  if (end - start <= limit) return parseSlice(b, start, end);
-  if (b[start] === OPEN_OBJ) {
+/** Parses the value that starts at i, returning it and the index just past it. A value
+ * that ends within `limit` bytes is parsed in one go; a larger object member by member and a
+ * larger list in groups of items, yielding after each group so a caller can let the browser
+ * breathe (parseJsonBytesAsync). Each byte is scanned once here (and once by JSON.parse). */
+function* parseValue(b: Uint8Array, i: number, end: number, limit: number): Generator<void, [unknown, number]> {
+  const c = b[i];
+  if (c !== OPEN_OBJ && c !== OPEN_ARR) {
+    const e = valueEnd(b, i, end);
+    if (e - i > limit) throw new TooLargeJson("A single value in the JSON is too large to read.");
+    return [parseSlice(b, i, e), e];
+  }
+  const whole = valueEndWithin(b, i, end, limit);
+  if (whole >= 0) return [parseSlice(b, i, whole), whole];
+  if (c === OPEN_OBJ) {
     const out: Record<string, unknown> = {};
-    let i = skipSpace(b, start + 1, end);
-    if (b[i] === CLOSE_OBJ) return out;
+    i = skipSpace(b, i + 1, end);
+    if (b[i] === CLOSE_OBJ) return [out, i + 1];
     for (;;) {
       expect(b, i, QUOTE);
       const keyEnd = stringEnd(b, i, end);
@@ -100,48 +114,48 @@ function* parseRange(b: Uint8Array, start: number, end: number, limit: number): 
       i = skipSpace(b, keyEnd, end);
       expect(b, i, COLON);
       i = skipSpace(b, i + 1, end);
-      const vEnd = yield* valueEndPaced(b, i, end, Math.min(BATCH, limit));
-      out[key] = yield* parseRange(b, i, vEnd, limit);
+      const [value, vEnd] = yield* parseValue(b, i, end, limit);
+      out[key] = value;
       i = skipSpace(b, vEnd, end);
-      if (b[i] === CLOSE_OBJ) return out;
+      if (b[i] === CLOSE_OBJ) return [out, i + 1];
       expect(b, i, COMMA);
       i = skipSpace(b, i + 1, end);
     }
   }
-  if (b[start] === OPEN_ARR) {
-    const out: unknown[] = [];
-    const batch = Math.min(BATCH, limit);
-    let from = -1; // the group of small items not parsed yet: bytes [from, last)
-    let last = -1;
-    const flush = () => {
-      if (from < 0) return false;
-      // a loop, not push(...items): hundreds of thousands of items overflow the stack
-      for (const item of JSON.parse("[" + decoder.decode(b.subarray(from, last)) + "]") as unknown[]) out.push(item);
-      from = last = -1;
-      return true;
-    };
-    let i = skipSpace(b, start + 1, end);
-    if (b[i] === CLOSE_ARR) return out;
-    for (;;) {
-      const vEnd = valueEnd(b, i, end);
-      if (vEnd - i > batch) {
-        if (flush()) yield;
-        out.push(yield* parseRange(b, i, vEnd, limit));
-      } else {
-        if (from < 0) from = i;
-        last = vEnd;
-        if (last - from >= batch && flush()) yield;
-      }
-      i = skipSpace(b, vEnd, end);
-      if (b[i] === CLOSE_ARR) {
-        flush();
-        return out;
-      }
-      expect(b, i, COMMA);
-      i = skipSpace(b, i + 1, end);
+  const out: unknown[] = [];
+  const batch = Math.min(BATCH, limit);
+  let from = -1; // the group of small items not parsed yet: bytes [from, last)
+  let last = -1;
+  const flush = () => {
+    if (from < 0) return false;
+    // a loop, not push(...items): hundreds of thousands of items overflow the stack
+    for (const item of JSON.parse("[" + decoder.decode(b.subarray(from, last)) + "]") as unknown[]) out.push(item);
+    from = last = -1;
+    return true;
+  };
+  i = skipSpace(b, i + 1, end);
+  if (b[i] === CLOSE_ARR) return [out, i + 1];
+  for (;;) {
+    const x = b[i];
+    let vEnd = x === OPEN_OBJ || x === OPEN_ARR ? valueEndWithin(b, i, end, batch) : valueEnd(b, i, end);
+    if (vEnd < 0) {
+      if (flush()) yield;
+      const [item, e] = yield* parseValue(b, i, end, limit);
+      out.push(item);
+      vEnd = e;
+    } else {
+      if (from < 0) from = i;
+      last = vEnd;
+      if (last - from >= batch && flush()) yield;
     }
+    i = skipSpace(b, vEnd, end);
+    if (b[i] === CLOSE_ARR) {
+      flush();
+      return [out, i + 1];
+    }
+    expect(b, i, COMMA);
+    i = skipSpace(b, i + 1, end);
   }
-  throw new TooLargeJson("A single value in the JSON is too large to read.");
 }
 
 function* parseAll(bytes: Uint8Array, limit: number): Generator<void, unknown> {
@@ -151,9 +165,10 @@ function* parseAll(bytes: Uint8Array, limit: number): Generator<void, unknown> {
   start = skipSpace(bytes, start, end);
   while (end > start && isSpace(bytes[end - 1])) end--;
   if (end - start <= limit) return parseSlice(bytes, start, end);
-  const vEnd = yield* valueEndPaced(bytes, start, end, Math.min(BATCH, limit));
-  if (vEnd !== end) throw new SyntaxError("Unexpected data after JSON");
-  return yield* parseRange(bytes, start, end, limit);
+  if (bytes[start] !== OPEN_OBJ && bytes[start] !== OPEN_ARR) throw new TooLargeJson("A single value in the JSON is too large to read.");
+  const [value, vEnd] = yield* parseValue(bytes, start, end, limit);
+  if (skipSpace(bytes, vEnd, end) !== end) throw new SyntaxError("Unexpected data after JSON");
+  return value;
 }
 
 /** Parse JSON given as UTF-8 bytes, however large. */

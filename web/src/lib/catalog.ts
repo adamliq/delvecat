@@ -505,10 +505,47 @@ export function defaultBundleUrl(location: Pick<Location, "search" | "href" | "o
 
 type Shard = NonNullable<CatalogBundle["shards"]>[number];
 
-async function sha256Hex(data: ArrayBuffer): Promise<string | null> {
+async function sha256Here(data: ArrayBuffer): Promise<string | null> {
   if (!globalThis.crypto?.subtle) return null; // not available outside secure contexts
   const digest = await crypto.subtle.digest("SHA-256", data);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+let hasher: Worker | null | undefined;
+let hashes = 0;
+const waiting = new Map<number, (r: { hex?: string; error?: string }) => void>();
+
+/** SHA-256 of a shard, worked out in a worker where there is one (the digest blocks the
+ * thread that asks for it: about half a second for a catalog of 500,000 objects). The worker
+ * gets a copy; the page goes on reading the shard meanwhile. */
+async function sha256Hex(data: ArrayBuffer): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) return null; // not available outside secure contexts
+  if (hasher === undefined) {
+    try {
+      hasher = typeof Worker === "undefined" ? null : new Worker(new URL("./hashWorker.ts", import.meta.url), { type: "module" });
+      hasher?.addEventListener("message", (ev: MessageEvent<{ id: number; hex?: string; error?: string }>) => {
+        waiting.get(ev.data.id)?.(ev.data);
+        waiting.delete(ev.data.id);
+      });
+      hasher?.addEventListener("error", () => {
+        // No worker after all (blocked by the page's policy): digest here from now on.
+        hasher = null;
+        for (const done of waiting.values()) done({ error: "worker" });
+        waiting.clear();
+      });
+    } catch {
+      hasher = null;
+    }
+  }
+  const worker = hasher;
+  if (!worker) return sha256Here(data);
+  const copy = data.slice(0);
+  const id = ++hashes;
+  const r = await new Promise<{ hex?: string; error?: string }>((resolve) => {
+    waiting.set(id, resolve);
+    worker.postMessage({ id, data: copy }, [copy]);
+  });
+  return r.hex ?? sha256Here(data);
 }
 
 /** Shards read at once: enough to keep the network busy, few enough that a catalog of
@@ -531,9 +568,15 @@ export async function inlineShards(
   const parts = await mapLimited(manifest.shards, SHARD_CONCURRENCY, async (shard) => {
     const data = await read(shard);
     throwIfAborted(signal);
-    const hash = await sha256Hex(data);
-    if (hash && hash !== shard.sha256) throw new BundleError(`Shard ${shard.path} is corrupt (sha256 mismatch).`);
-    const body = (await parseJsonBytesAsync(new Uint8Array(data), undefined, signal)) as Record<string, unknown>;
+    // The digest runs off the page's thread: check it while the shard is read, before using it.
+    const hashing = sha256Hex(data);
+    const parsing = parseJsonBytesAsync(new Uint8Array(data), undefined, signal);
+    const [hash, parsed] = await Promise.allSettled([hashing, parsing]);
+    if (hash.status === "rejected") throw hash.reason;
+    const digest = hash.value;
+    if (digest && digest !== shard.sha256) throw new BundleError(`Shard ${shard.path} is corrupt (sha256 mismatch).`);
+    if (parsed.status === "rejected") throw parsed.reason;
+    const body = parsed.value as Record<string, unknown>;
     if (shard.kind === "edges") {
       if (body.edgeTable) {
         const steps = builder.tableSteps(body.edgeTable as EdgeTable);

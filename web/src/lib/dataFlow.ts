@@ -215,6 +215,18 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
     if (stReaders.size % 200 === 0) yield;
   }
 
+  // How many indexes each sourcetype feeds: counted once, not again for every index it is in.
+  const stIndexes = new Map<string, number>();
+  const indexCount = (st: Entity) => {
+    let n = stIndexes.get(st.id);
+    if (n === undefined) {
+      n = 0;
+      catalog.eachLink(st.id, true, (type, e) => { if (type === "feeds" && e?.type === "index") n!++; });
+      stIndexes.set(st.id, n);
+    }
+    return n || 1;
+  };
+
   const indexes: FlowIndex[] = [];
   for (const index of catalog.ofType("index")) {
     const series = dailySeries(index);
@@ -225,16 +237,16 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
     const sts: Entity[] = [];
     // What feeds it, then what writes it, read off its links directly: a busy index has tens
     // of thousands of hosts, only counted.
-    const writes: string[] = [];
-    const sources: string[] = [];
-    catalog.eachLink(index.id, false, (type, _e, id) => {
-      if (type === "feeds") sources.push(id);
-      else if (type === "writes") writes.push(id);
+    // The link walk hands over each object: no lookup by id for each of millions of feeds.
+    const writes: Entity[] = [];
+    const sources: Entity[] = [];
+    catalog.eachLink(index.id, false, (type, e) => {
+      if (!e) return;
+      if (type === "feeds") sources.push(e);
+      else if (type === "writes") writes.push(e);
     });
-    for (const id of writes) sources.push(id);
-    for (const id of sources) {
-      const f = catalog.byId.get(id);
-      if (!f) continue;
+    for (const e of writes) sources.push(e);
+    for (const f of sources) {
       if (f.type === "host") hosts++;
       else if (f.type === "sourcetype") sts.push(f);
       else if (f.type === "transform") routedBy.push(f);
@@ -251,12 +263,13 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
       const o = observed(st);
       const byIndex = o.eventsByIndex as Record<string, number> | undefined;
       if (byIndex && index.name in byIndex) return byIndex[index.name];
-      const n = from(st.id, "feeds").filter((e) => e.type === "index").length || 1;
-      return ((o.eventCount as number | undefined) ?? 1) / n;
+      return ((o.eventCount as number | undefined) ?? 1) / indexCount(st);
     };
-    const total = sts.reduce((t, s) => t + weight(s), 0) || 1;
+    const weights = new Map<Entity, number>();
+    for (const st of sts) if (!weights.has(st)) weights.set(st, weight(st));
+    const total = sts.reduce((t, s) => t + weights.get(s)!, 0) || 1;
     const only = collectors.size === 1 ? [...collectors.keys()][0] : undefined;
-    const sourcetypes = uniq(sts).map((st) => ({ st, perDay: (perDay * weight(st)) / total, collect: stCollect.get(st.id) ?? only ?? "unknown" }));
+    const sourcetypes = uniq(sts).map((st) => ({ st, perDay: (perDay * weights.get(st)!) / total, collect: stCollect.get(st.id) ?? only ?? "unknown" }));
     sourcetypes.sort((a, b) => b.perDay - a.perDay);
 
     const readerSets = new Map<UseKind, Map<string, Entity>>();

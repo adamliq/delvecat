@@ -184,18 +184,24 @@ function* fromTableSteps(catalog: Catalog, table: { ids: string[]; rows: number[
     return p;
   };
   const out = new Map<string, Risk>();
+  // Each id looked up once, not once for every row that names it.
+  const at: (Entity | undefined)[] = new Array(ids.length);
+  for (let k = 0; k < ids.length; k++) {
+    at[k] = catalog.byId.get(ids[k]);
+    if ((k + 1) % (STEP * 10) === 0) yield;
+  }
   let count = 0;
   for (let i = 0; i < rows.length; ) {
     if (++count % STEP === 0) yield;
-    const entity = catalog.byId.get(ids[rows[i]]);
+    const entity = at[rows[i]];
     const severity: Severity = rows[i + 1] ? "critical" : "warning";
     const n = rows[i + 2];
     i += 3;
     const causes: RiskCause[] = [];
     for (let j = 0; j < n; j++, i += 4) {
-      const root = catalog.byId.get(ids[rows[i]]);
+      const root = at[rows[i]];
       if (!root) continue;
-      const via = rows[i + 2] >= 0 ? catalog.byId.get(ids[rows[i + 2]]) : undefined;
+      const via = rows[i + 2] >= 0 ? at[rows[i + 2]] : undefined;
       causes.push({ root, problems: problemsOf(root), depth: rows[i + 1], via, ...(rows[i + 3] ? { partial: true } : {}) });
     }
     if (entity && causes.length) out.set(entity.id, { severity, causes });
