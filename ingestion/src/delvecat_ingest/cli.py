@@ -257,7 +257,7 @@ def _build(args: argparse.Namespace) -> int:
     if args.previous:
         prev_path = Path(args.previous)
         if prev_path.exists():
-            previous = load_bundle(prev_path)
+            previous = load_bundle(prev_path, edge_view=True)
         else:
             print(f"note: previous bundle {prev_path} not found; starting fresh", file=sys.stderr)
     previous, redacted_ids = _comparable(previous, result.entities, args)
@@ -388,7 +388,7 @@ def _merge(args: argparse.Namespace) -> int:
     try:
         inputs = [(path, load_bundle(Path(path))) for path in args.bundles]
         previous = (
-            load_bundle(Path(args.previous))
+            load_bundle(Path(args.previous), edge_view=True)
             if args.previous and Path(args.previous).exists()
             else None
         )

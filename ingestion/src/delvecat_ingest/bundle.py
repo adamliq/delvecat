@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from array import array
 from datetime import datetime
 from itertools import chain
 from operator import itemgetter
@@ -323,7 +324,20 @@ def relationship_changes(
         types.setdefault(e["id"], e["type"])
     known = {e["type"] for e in previous.get("entities", [])}
 
-    def keys(es: list[dict[str, Any]]) -> set[tuple[str, str, str]]:
+    # Each relationship as one number (its ends' and type's numbers): two sets of millions
+    # of (from, type, to) tuples took over half a GB.
+    num: dict[str, int] = {}
+    names: list[str] = []
+    span = 1 << 32
+
+    def number(s: str) -> int:
+        n = num.get(s)
+        if n is None:
+            n = num[s] = len(names)
+            names.append(s)
+        return n
+
+    def keys(es: Any) -> set[int]:
         out = set()
         for x in es:
             if x["type"] in _QUIET_EDGES:
@@ -331,11 +345,18 @@ def relationship_changes(
             a, b = types.get(x["from"]), types.get(x["to"])
             if a in CHURN_TYPES or b in CHURN_TYPES or a not in known or b not in known:
                 continue
-            out.add((x["from"], x["type"], x["to"]))
+            out.add((number(x["from"]) * span + number(x["type"])) * span + number(x["to"]))
         return out
 
+    def triple(k: int) -> tuple[str, str, str]:
+        rest, to = divmod(k, span)
+        f, t = divmod(rest, span)
+        return names[f], names[t], names[to]
+
     now, before = keys(edges), keys(previous.get("edges", []))
-    added, removed = sorted(now - before), sorted(before - now)
+    added = sorted(triple(k) for k in now - before)
+    removed = sorted(triple(k) for k in before - now)
+    del now, before
     if not added and not removed:
         return
     counts: dict[str, dict[str, int]] = {}
@@ -691,6 +712,47 @@ def expand_edges(table: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+class EdgeView:
+    """A stored catalog's relationships kept as their compact tables, each made an edge dict
+    only while it is read (a loop over them). For the catalog a build replaces, which is
+    only read through: 3.5 million relationships as dicts took about 1 GB more."""
+
+    def __init__(self) -> None:
+        self._tables: list[tuple[list[str], list[str], list[str], array]] = []
+        self._extra: list[dict[str, Any]] = []
+        self._n = 0
+
+    def add_table(self, table: dict[str, Any]) -> None:
+        rows = table["rows"]
+        if len(rows) % 4:
+            raise ValueError("edgeTable rows are not groups of four")
+        self._tables.append((table["ids"], table["types"], table["origins"], array("q", rows)))
+        self._n += len(rows) // 4
+
+    def extend(self, edges: Any) -> None:
+        for e in edges:
+            self._extra.append(e)
+            self._n += 1
+
+    def __len__(self) -> int:
+        return self._n
+
+    def __bool__(self) -> bool:
+        return self._n > 0
+
+    def __iter__(self) -> Any:
+        yield from self._extra
+        for ids, types, origins, rows in self._tables:
+            for i in range(0, len(rows), 4):
+                o = rows[i + 3]
+                yield make_edge(
+                    ids[rows[i]],
+                    ids[rows[i + 1]],
+                    types[rows[i + 2]],
+                    origins[o] if o >= 0 else None,
+                )
+
+
 def _stored(bundle: dict[str, Any]) -> dict[str, Any]:
     """What is written of a bundle: a redacted one leaves out what a merge keeps to undo
     folded indexes (objects as they were before redaction; it is never merged again)."""
@@ -854,12 +916,19 @@ def write_bundle(
 
 
 @bulk
-def load_bundle(path: Path) -> dict[str, Any]:
+def load_bundle(path: Path, edge_view: bool = False) -> dict[str, Any]:
     """Read a bundle file, a manifest file, or a directory containing ``catalog.json``.
-    Shards are inlined so callers always see the full bundle."""
+    Shards are inlined so callers always see the full bundle. ``edge_view``: its
+    relationships as an EdgeView (read through only, as the catalog a build replaces)."""
     if path.is_dir():
         path = path / "catalog.json"
     bundle = json.loads(path.read_text(encoding="utf-8"))
+    view = EdgeView() if edge_view else None
+    if view is not None:
+        view.extend(bundle.get("edges") or [])
+        bundle["edges"] = view
+        if (table := bundle.pop("edgeTable", None)) is not None:
+            view.add_table(table)
     shards = bundle.pop("shards", None)
     if shards:
         for s in shards:
@@ -867,8 +936,12 @@ def load_bundle(path: Path) -> dict[str, Any]:
             if hashlib.sha256(data).hexdigest() != s["sha256"]:
                 raise ValueError(f"shard {s['path']} does not match its sha256")
             body = json.loads(data)
+            del data
             if "edgeTable" in body:
-                bundle[s["kind"]].extend(expand_edges(body["edgeTable"]))
+                if view is not None and s["kind"] == "edges":
+                    view.add_table(body["edgeTable"])
+                else:
+                    bundle[s["kind"]].extend(expand_edges(body["edgeTable"]))
             else:
                 bundle[s["kind"]].extend(body[s["kind"]])
     return expand_bundle(bundle)
