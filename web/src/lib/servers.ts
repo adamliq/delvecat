@@ -1,0 +1,320 @@
+/**
+ * Every Splunk server the catalog knows of, one row per machine: the stacks built (their
+ * server roles from server/info), forwarders seen sending, deployment clients, Stream
+ * forwarders, hosts that are one of these machines, Edge Processors and Splunk Cloud
+ * stacks. The roles of one machine are joined by the build's sameMachine links (by name)
+ * and by splunkServerOf (a host or forwarder that is a stack's own server).
+ */
+import type { Catalog } from "./catalog";
+import type { Entity, Instance } from "../generated/catalog";
+
+export type Health = "critical" | "warning" | "ok";
+
+export interface ServerCheck {
+  check: string;
+  status: string;
+  message: string;
+  /** The object the check is on. */
+  on: Entity;
+}
+
+export interface ServerRow {
+  key: string;
+  name: string;
+  /** Roles, in a fixed order (ROLE_ORDER). */
+  roles: string[];
+  version?: string;
+  /** Versions reported by different roles of the machine, when they disagree. */
+  otherVersions: string[];
+  os?: string;
+  ip?: string;
+  /** The stacks built on this server (one machine can hold several). */
+  built: Instance[];
+  /** The stacks that know of this machine (instance ids). */
+  stacks: string[];
+  lastSeen?: string;
+  /** KB received from it in the last 24 hours, the most any one stack received. */
+  kbReceived24h?: number;
+  indexes: string[];
+  sourcetypeCount?: number;
+  serverClasses: string[];
+  apps: string[];
+  /** Deployment servers that manage it (instance ids). */
+  managedBy: string[];
+  health?: Health;
+  checks: ServerCheck[];
+  /** Its objects in the catalog: forwarder, deployment client, host, platform object... */
+  objects: Entity[];
+}
+
+/** Splunk's server_roles, as the page names them (kv_store and the like are left out). */
+const SPLUNK_ROLES: Record<string, string> = {
+  search_head: "Search head",
+  cluster_search_head: "Search head",
+  shc_member: "SHC member",
+  shc_captain: "SHC captain",
+  shc_deployer: "SHC deployer",
+  indexer: "Indexer",
+  cluster_slave: "Cluster peer",
+  cluster_peer: "Cluster peer",
+  cluster_master: "Cluster manager",
+  cluster_manager: "Cluster manager",
+  deployment_server: "Deployment server",
+  license_master: "Licence manager",
+  license_manager: "Licence manager",
+  management_console: "Monitoring console",
+  heavyweight_forwarder: "Heavy forwarder",
+  lightweight_forwarder: "Light forwarder",
+  universal_forwarder: "Universal forwarder",
+};
+
+const FORWARDER_KINDS: Record<string, string> = { uf: "Universal forwarder", full: "Heavy forwarder", lwf: "Light forwarder" };
+
+export const ROLE_ORDER = [
+  "Splunk Cloud",
+  "Search head",
+  "SHC captain",
+  "SHC member",
+  "SHC deployer",
+  "Indexer",
+  "Cluster manager",
+  "Cluster peer",
+  "Licence manager",
+  "Monitoring console",
+  "Deployment server",
+  "Heavy forwarder",
+  "Light forwarder",
+  "Universal forwarder",
+  "Deployment client",
+  "Stream forwarder",
+  "Edge Processor",
+  "SOAR",
+  "UBA",
+  "Sends data",
+];
+
+const MACHINE_TYPES = new Set(["host", "forwarder", "deploymentClient", "streamForwarder"]);
+
+const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
+const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const props = (e: Entity): Record<string, unknown> => (e.properties ?? {}) as Record<string, unknown>;
+const observed = (e: Entity): Record<string, unknown> => (props(e).observed ?? {}) as Record<string, unknown>;
+
+function later(a: string | undefined, b: string | undefined): string | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return Date.parse(b) > Date.parse(a) ? b : a;
+}
+
+const RANK: Record<string, number> = { critical: 2, warning: 1, ok: 0 };
+
+/** Roles of a stack built here, from its server roles and kind. */
+export function stackRoles(inst: Instance): string[] {
+  if (inst.kind === "soar") return ["SOAR"];
+  if (inst.kind === "uba") return ["UBA"];
+  if (inst.kind === "deploymentServer") return ["Deployment server"];
+  const roles = new Set<string>();
+  if (inst.kind === "splunkCloud") roles.add("Splunk Cloud");
+  for (const r of (inst as { roles?: string[] }).roles ?? []) {
+    const label = SPLUNK_ROLES[r];
+    if (label) roles.add(label);
+  }
+  return [...roles];
+}
+
+function sortRoles(roles: Iterable<string>): string[] {
+  return [...new Set(roles)].sort((a, b) => ROLE_ORDER.indexOf(a) - ROLE_ORDER.indexOf(b));
+}
+
+const serverName = (inst: Instance | undefined): string | undefined =>
+  str((inst?.properties as Record<string, unknown> | undefined)?.serverName);
+
+/** The machine name an object stands for. */
+function nameOf(e: Entity): string {
+  return str(props(e).hostname) ?? str(e.displayName) ?? e.name;
+}
+
+/** Every server, one row per machine; most roles and worst health first is left to the page. */
+export function servers(catalog: Catalog): ServerRow[] {
+  const instances = catalog.bundle.instances ?? [];
+  const byInstance = new Map(instances.map((i) => [i.id, i]));
+  // Union-find over the machine objects, joined by sameMachine links.
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    while (parent.get(r) !== r) r = parent.get(r)!;
+    let y = x;
+    while (parent.get(y) !== r) { const next = parent.get(y)!; parent.set(y, r); y = next; }
+    return r;
+  };
+  const join = (a: string, b: string) => { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(rb, ra); };
+  const machines: Entity[] = [];
+  for (const t of MACHINE_TYPES) for (const e of catalog.ofType(t)) { machines.push(e); parent.set(e.id, e.id); }
+  for (const e of machines) {
+    catalog.eachEdgeOfType(e.id, true, "sameMachine", (_x, other) => { if (other && parent.has(other.id)) join(e.id, other.id); });
+  }
+  // A stack built on a machine: the hosts and forwarders that are its own server.
+  const builtOn = new Map<string, string>(); // instance id -> group root
+  for (const e of machines) {
+    const of = props(e).splunkServerOf;
+    if (Array.isArray(of)) for (const id of of) if (typeof id === "string" && !builtOn.has(id)) builtOn.set(id, e.id);
+  }
+  const groups = new Map<string, Entity[]>();
+  for (const e of machines) {
+    const root = find(e.id);
+    // A host alone is a data source, not a Splunk server: kept only with another role, or
+    // as a stack's own server.
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root)!.push(e);
+  }
+  const stackOf = new Map<string, Instance[]>();
+  for (const [inst, member] of builtOn) {
+    const i = byInstance.get(inst);
+    if (!i) continue;
+    const root = find(member);
+    if (!stackOf.has(root)) stackOf.set(root, []);
+    stackOf.get(root)!.push(i);
+  }
+  const platform = new Map<string, Entity>();
+  for (const e of catalog.ofType("instance")) if (e.instance) platform.set(e.instance, e);
+
+  const rows: ServerRow[] = [];
+  const builtRows = new Set<string>();
+  const row = (key: string, name: string): ServerRow => ({
+    key, name, roles: [], otherVersions: [], built: [], stacks: [], indexes: [], serverClasses: [], apps: [], managedBy: [], checks: [], objects: [],
+  });
+  const addHealth = (r: ServerRow, e: Entity) => {
+    const h = (e as { health?: { status?: string; checks?: { check: string; status: string; message: string }[] } }).health;
+    // Copies of one object in several stacks report the same finding: listed once.
+    for (const c of h?.checks ?? []) {
+      if (c.status !== "ok" && !r.checks.some((x) => x.check === c.check && x.message === c.message)) {
+        r.checks.push({ check: c.check, status: c.status, message: c.message, on: e });
+      }
+    }
+    const s = h?.status as Health | undefined;
+    if (s && (r.health === undefined || RANK[s] > RANK[r.health])) r.health = s;
+  };
+  const addVersion = (r: ServerRow, v: string | undefined) => {
+    if (!v) return;
+    if (!r.version) r.version = v;
+    else if (v !== r.version && !r.otherVersions.includes(v)) r.otherVersions.push(v);
+  };
+  const addBuilt = (r: ServerRow, inst: Instance) => {
+    r.built.push(inst);
+    builtRows.add(inst.id);
+    const p = (inst.properties ?? {}) as Record<string, unknown>;
+    r.roles.push(...stackRoles(inst));
+    addVersion(r, inst.version);
+    r.os = r.os ?? str(p.os);
+    const pe = platform.get(inst.id);
+    if (pe) { r.objects.push(pe); addHealth(r, pe); }
+    if (!r.stacks.includes(inst.id)) r.stacks.push(inst.id);
+  };
+
+  for (const [root, members] of groups) {
+    const built = stackOf.get(root) ?? [];
+    const roleful = members.some((e) => e.type !== "host");
+    if (!roleful && !built.length) continue;
+    const pick = members.find((e) => e.type === "deploymentClient") ?? members.find((e) => e.type === "forwarder") ?? members[0];
+    const r = row(root, serverName(built[0]) ?? nameOf(pick));
+    for (const i of built) addBuilt(r, i);
+    for (const e of members) {
+      r.objects.push(e);
+      addHealth(r, e);
+      if (e.instance && !r.stacks.includes(e.instance)) r.stacks.push(e.instance);
+      const p = props(e), o = observed(e);
+      if (e.type === "forwarder") {
+        r.roles.push(FORWARDER_KINDS[str(p.fwdType) ?? ""] ?? "Universal forwarder");
+        addVersion(r, str(p.version));
+        r.os = r.os ?? ([str(p.os), str(p.arch)].filter(Boolean).join(" ") || undefined);
+        r.lastSeen = later(r.lastSeen, str(o.lastSeen));
+        const kb = num(o.kbReceived24h);
+        // The most any one stack received: stacks merged into one catalog can each hold a
+        // copy of the same forwarder and its traffic.
+        if (kb !== undefined) r.kbReceived24h = Math.max(r.kbReceived24h ?? 0, kb);
+      } else if (e.type === "deploymentClient") {
+        r.roles.push("Deployment client");
+        if (str(p.package) === "universal_forwarder") r.roles.push("Universal forwarder");
+        addVersion(r, str(p.splunkVersion));
+        r.os = r.os ?? str(p.machineType);
+        r.ip = r.ip ?? str(p.ip);
+        r.lastSeen = later(r.lastSeen, str(o.lastPhoneHome));
+        for (const c of (p.serverClasses as string[] | undefined) ?? []) if (!r.serverClasses.includes(c)) r.serverClasses.push(c);
+        for (const a of Object.keys((o.apps as Record<string, unknown> | undefined) ?? {})) if (!r.apps.includes(a)) r.apps.push(a);
+        if (e.instance && !r.managedBy.includes(e.instance)) r.managedBy.push(e.instance);
+      } else if (e.type === "streamForwarder") {
+        r.roles.push("Stream forwarder");
+        r.lastSeen = later(r.lastSeen, str(o.lastSeen));
+        for (const i of (o.indexes as string[] | undefined) ?? []) if (!r.indexes.includes(i)) r.indexes.push(i);
+      } else if (e.type === "host") {
+        r.roles.push("Sends data");
+        r.lastSeen = later(r.lastSeen, str(o.lastSeen));
+        for (const i of (o.indexes as string[] | undefined) ?? []) if (!r.indexes.includes(i)) r.indexes.push(i);
+        const st = num(o.sourcetypeCount);
+        if (st !== undefined) r.sourcetypeCount = Math.max(r.sourcetypeCount ?? 0, st);
+      }
+    }
+    r.roles = sortRoles(r.roles);
+    rows.push(r);
+  }
+  // Stacks built on a machine no other object names: with a row of the same server name
+  // (another stack built on that machine), else a row of their own.
+  const byName = new Map(rows.map((r) => [r.name.toLowerCase(), r]));
+  for (const inst of instances) {
+    if (builtRows.has(inst.id)) continue;
+    const name = serverName(inst) ?? inst.name ?? inst.id;
+    let r = byName.get(name.toLowerCase());
+    if (!r) {
+      r = row(`instance:${inst.id}`, name);
+      rows.push(r);
+      byName.set(name.toLowerCase(), r);
+    }
+    addBuilt(r, inst);
+    r.roles = sortRoles(r.roles);
+  }
+  // Edge Processors and Splunk Cloud stacks: one row each however many stacks list them.
+  const shared = new Map<string, ServerRow>();
+  const sharedRow = (key: string, name: string, role: string, e: Entity, version?: string) => {
+    let r = shared.get(key);
+    if (!r) {
+      r = row(key, name);
+      r.roles = [role];
+      shared.set(key, r);
+      rows.push(r);
+    }
+    addVersion(r, version);
+    r.objects.push(e);
+    addHealth(r, e);
+    if (e.instance && !r.stacks.includes(e.instance)) r.stacks.push(e.instance);
+  };
+  for (const e of catalog.ofType("dmEdgeProcessor")) {
+    const id = str(props(e).processorId) ?? e.name;
+    sharedRow(`edge:${id}`, e.displayName ?? e.name, "Edge Processor", e);
+  }
+  for (const e of catalog.ofType("splunkCloudTenant")) {
+    const p = props(e);
+    const host = str(p.tenantHostname) ?? e.name;
+    sharedRow(`cloud:${host.toLowerCase()}`, host, "Splunk Cloud", e, str(p.version));
+  }
+  for (const r of rows) r.indexes.sort();
+  return rows.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** How many servers have each role, in ROLE_ORDER. */
+export function roleCounts(rows: ServerRow[]): [string, number][] {
+  const n = new Map<string, number>();
+  for (const r of rows) for (const role of r.roles) n.set(role, (n.get(role) ?? 0) + 1);
+  return ROLE_ORDER.filter((r) => n.has(r)).map((r) => [r, n.get(r)!]);
+}
+
+/** Servers per Splunk version, newest first. */
+export function versionCounts(rows: ServerRow[]): [string, number][] {
+  const n = new Map<string, number>();
+  for (const r of rows) if (r.version) n.set(r.version, (n.get(r.version) ?? 0) + 1);
+  const parts = (v: string) => v.split(/[.-]/).map((x) => Number.parseInt(x, 10) || 0);
+  return [...n].sort(([a], [b]) => {
+    const pa = parts(a), pb = parts(b);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pb[i] ?? 0) - (pa[i] ?? 0);
+    return 0;
+  });
+}

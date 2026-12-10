@@ -26,6 +26,7 @@ export const MENUS: NavMenu[] = [
       { to: "/graph", label: "Object graph", hint: "Every object and relationship, explored one hop at a time" },
       { to: "/dataflow", label: "Data flow", hint: "How data is collected, routed, stored and read" },
       { to: "/datasize", label: "Data size", hint: "Disk, licence and events by stack, index and sourcetype; indexes near their size cap" },
+      { to: "/servers", label: "Servers", hint: "Every Splunk server, one row per machine: roles, version, OS, data sent, deployment and findings" },
       { to: "/deployment", label: "Deployment", hint: "Deployment servers: tiers, server classes, apps, clients and where data goes" },
       { to: "/glossary", label: "Glossary", hint: "Business terms and the fields they name" },
     ],

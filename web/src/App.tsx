@@ -34,6 +34,7 @@ const ChecksPage = page(() => import("./pages/ChecksPage"), "ChecksPage");
 const ComparePage = page(() => import("./pages/ComparePage"), "ComparePage");
 const StacksPage = page(() => import("./pages/StacksPage"), "StacksPage");
 const DeploymentPage = page(() => import("./pages/DeploymentPage"), "DeploymentPage");
+const ServersPage = page(() => import("./pages/ServersPage"), "ServersPage");
 const DataFlowPage = page(() => import("./pages/DataFlowPage"), "DataFlowPage");
 const DataSizePage = page(() => import("./pages/DataSizePage"), "DataSizePage");
 const ObjectGraphPage = page(() => import("./pages/ObjectGraphPage"), "ObjectGraphPage");
@@ -66,6 +67,7 @@ function Body() {
       <Route path="/compare" element={<ComparePage />} />
       <Route path="/stacks" element={<StacksPage />} />
       <Route path="/deployment" element={<DeploymentPage />} />
+      <Route path="/servers" element={<ServersPage />} />
       <Route path="/dataflow" element={<DataFlowPage />} />
       <Route path="/datasize" element={<DataSizePage />} />
       <Route path="/graph" element={<ObjectGraphPage />} />

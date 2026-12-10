@@ -1907,3 +1907,8 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .imports-overview li.is-warning { border-left: 3px solid var(--status-warning); }
 .imports-overview li.is-critical .imports-mark { color: var(--status-critical); }
 .imports-overview li.is-warning .imports-mark { color: var(--status-warning); }
+
+.server-detail { margin: 12px 0 20px; }
+.server-detail-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.server-detail h3 { margin: 16px 0 6px; }
+.server-detail .plain-list li { padding: 3px 0; }
