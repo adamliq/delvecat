@@ -189,7 +189,9 @@ export function BuildPage() {
   const badImportIndex = !!opts.importIndex && !isImportIndex(opts.importIndex);
   const badHostName = !!opts.hostName?.trim() && !isHostName(opts.hostName.trim());
   // Only with an index to import from: otherwise the option is not sent.
-  const badImportHosts = opts.importIndex ? invalidHosts(opts.importHosts ?? "") : [];
+  // Saved options from before the switch: a host list meant importing new stacks.
+  const importNew = opts.importNew ?? !!opts.importHosts?.trim();
+  const badImportHosts = opts.importIndex && importNew ? invalidHosts(opts.importHosts ?? "") : [];
   const invalid = badIndexes.length > 0 || badImportIndex || badHostName || badImportHosts.length > 0;
   // A build of no part would publish (or schedule) a catalog of next to nothing.
   const cannotBuild = opts.parts.length === 0 || invalid;
@@ -536,25 +538,36 @@ export function BuildPage() {
           </div>
           {opts.importIndex && !badImportIndex && (
             <div className="field">
-              <label htmlFor="build-import-hosts">Also import new stacks sent by hosts</label>
-              <input
-                id="build-import-hosts"
-                value={opts.importHosts ?? ""}
-                placeholder="e.g. es-sh01, idx-cm.example.com"
-                onChange={(e) => edit({ importHosts: e.target.value })}
-                disabled={running}
-                aria-invalid={badImportHosts.length > 0}
-                aria-describedby="build-import-hosts-hint"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <span className="muted small" id="build-import-hosts-hint">
-                Comma-separated, as the Imports tab lists them; empty to import new stacks yourself. Each build also imports the stacks they send to{" "}
-                <code>{opts.importIndex}</code> that are not in the catalog yet (never this stack's own, nor one imported already). A sender can claim any host name: name only
-                hosts whose forwarding you control.
+              <label className="choice">
+                <input type="checkbox" checked={importNew} onChange={(e) => edit({ importNew: e.target.checked })} disabled={running} />
+                <span>Also import new stacks sent to <code>{opts.importIndex}</code></span>
+              </label>
+              <span className="muted small">
+                Each build also imports the stacks not in the catalog yet (never this stack's own, nor one imported already; a stack sent by two hosts waits for you).
+                Off: you import new stacks yourself (Imports tab).
               </span>
-              {badImportHosts.length > 0 && (
-                <span className="error">Not host names: {badImportHosts.join(", ")} (letters, digits, dots, - and _)</span>
+              {importNew && (
+                <>
+                  <label htmlFor="build-import-hosts">Only from hosts (optional)</label>
+                  <input
+                    id="build-import-hosts"
+                    value={opts.importHosts ?? ""}
+                    placeholder="any host; or e.g. es-sh01, idx-cm.example.com"
+                    onChange={(e) => edit({ importHosts: e.target.value })}
+                    disabled={running}
+                    aria-invalid={badImportHosts.length > 0}
+                    aria-describedby="build-import-hosts-hint"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  <span className="muted small" id="build-import-hosts-hint">
+                    Comma-separated, as the Imports tab lists them. Empty: from any host that forwards into the index. A sender can claim any host name: let only the stacks
+                    meant to send forward here, or name only hosts whose forwarding you control.
+                  </span>
+                  {badImportHosts.length > 0 && (
+                    <span className="error">Not host names: {badImportHosts.join(", ")} (letters, digits, dots, - and _)</span>
+                  )}
+                </>
               )}
             </div>
           )}

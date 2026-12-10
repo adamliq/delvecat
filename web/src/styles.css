@@ -1104,6 +1104,9 @@ main.content:focus { outline: none; }
 .build-form .field label { font-weight: 500; }
 .build-form .field input, .build-form .field select { width: 100%; max-width: 28rem; }
 .build-form .field .input-seconds { max-width: 8rem; }
+.build-form .field label.choice { display: flex; align-items: center; gap: 8px; }
+.build-form .field label.choice input, .build-form .build-grid .field label.choice input { width: auto; max-width: none; margin: 0; flex: none; }
+.build-form .field label.choice + .muted { margin-bottom: 6px; }
 .build-form .field select { height: auto; padding-top: 5px; padding-bottom: 5px; }
 .parts-details { margin: 4px 0 14px; }
 .parts-details > summary { cursor: pointer; padding: 6px 0; }

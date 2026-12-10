@@ -655,3 +655,28 @@ def test_parse_hosts():
     assert exchange.parse_hosts("es-sh, idx.example.com,es-sh") == ["es-sh", "idx.example.com"]
     with pytest.raises(ExchangeError, match="Not a host name: bad host"):
         exchange.parse_hosts("ok,bad host")
+
+
+def test_new_stacks_from_any_host_without_a_host_list(hub, es):
+    index = FakeIndex()
+    index.send(export_rows(es, now=T1), "es-sh")
+    index.send(export_rows(hub, now=T1), "hub-sh")
+    index.send(export_rows(hub, now=T2), "here")  # this stack's own, sent back: never added
+    empty = {"instances": [], "entities": [], "edges": []}
+    added, reports = refresh(
+        index, empty, INDEX, "scheduled build", "main", own_ids={"hub"}, import_new=True
+    )
+    assert [i["id"] for i in added["instances"]] == ["es"]
+    assert marks(added)["es"]["host"] == "es-sh"
+    assert [r["message"].split(",")[0] for r in reports] == ["ES search head: added"]
+    assert "allowed host" not in reports[0]["message"]
+    # Sent by two hosts: left for a person, whichever is right.
+    index.send(export_rows(hub, now=T3), "rogue-hf")
+    kept, reports = refresh(index, empty, INDEX, "s", "main", own_ids={"x"}, import_new=True)
+    assert "Main search head: new, sent by several hosts" in " | ".join(
+        r["message"] for r in reports
+    )
+    assert "hub" not in {i["id"] for i in kept["instances"]}
+    # Without import_new or hosts, nothing new is taken.
+    kept, reports = refresh(index, empty, INDEX, "s", "main")
+    assert kept is empty and "import them once" in reports[0]["message"]

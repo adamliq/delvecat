@@ -44,14 +44,21 @@ describe("the build search takes only values a build accepts", () => {
   it("adds new stacks only from valid host names, and only with an index", () => {
     const withIndex = { ...base, importIndex: "delvecat_exchange" };
     expect(buildSearch({ ...withIndex, importHosts: " es-sh01, idx.example.com,es-sh01 " }))
-      .toContain(' importindex=delvecat_exchange importhosts="es-sh01,idx.example.com"');
+      .toContain(' importindex=delvecat_exchange importnew=true importhosts="es-sh01,idx.example.com"');
     expect(buildSearch({ ...base, importHosts: "es-sh01" })).not.toContain("importhosts");
     expect(buildSearch({ ...withIndex, importHosts: "es-sh01, x | delete" })).not.toContain("importhosts");
     expect(buildSearch({ ...withIndex, importHosts: " , " })).not.toContain("importhosts");
+    // New stacks from any host: no host list.
+    expect(buildSearch({ ...withIndex, importNew: true })).toMatch(/ importindex=delvecat_exchange importnew=true$/);
+    expect(buildSearch({ ...withIndex, importNew: true, importHosts: "a, b" })).toContain(' importnew=true importhosts="a,b"');
+    expect(buildSearch({ ...withIndex, importNew: false, importHosts: "a" })).not.toMatch(/importnew|importhosts/);
+    expect(buildSearch({ ...base, importNew: true })).not.toContain("importnew");
     expect(invalidHosts("ok, bad host,\"q\"")).toEqual(["bad host", '"q"']);
     const last = (options: Record<string, unknown>) => lastBuildOptions({ options } as unknown as BuildStatus);
     expect(last({ importHosts: ["es-sh01", "x | y", 3, "idx"] })).toEqual({ importHosts: "es-sh01, idx" });
     expect(last({ importHosts: "es-sh01" })).toEqual({});
+    expect(last({ importNew: true, importHosts: null })).toEqual({ importNew: true });
+    expect(last({ importNew: "yes" })).toEqual({});
   });
 });
 

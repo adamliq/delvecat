@@ -17,15 +17,15 @@ many parts, the sha256 of the compressed catalog and its sizes. As sourcetype st
 What is imported: the newest complete copy of each stack (every part there, the sha256
 matching); a newer copy still arriving, or with parts lost, is passed over, and parts a
 forwarder sent twice are read once. The first import of a stack is a person's choice,
-made seeing which host sent it, or the person's choice of hosts made beforehand (builds
-with ``importhosts`` add the new stacks those hosts send); builds with ``importindex``
-then refresh it from that index, taking copies from that host only. A copy of the stack
-sent from any other host is not taken (the build reports it), so whatever can forward
-into the index cannot slip a catalog in for a stack already imported, nor hide or spoil
-the copies of the host it was imported from: copies, and their parts, are told apart by
-host. Nor does a copy bring in other stacks it holds: only those imported from that host
-(or new ones, from an allowed host) are taken. A copy that cannot be taken (damaged,
-redacted, from a newer version) is reported, and the last one kept.
+made seeing which host sent it, or made beforehand (builds with ``importnew`` add the new
+stacks sent there, from the hosts named in ``importhosts`` only when given); builds with
+``importindex`` then refresh it from that index, taking copies from that host only. A copy
+of the stack sent from any other host is not taken (the build reports it), so whatever can
+forward into the index cannot slip a catalog in for a stack already imported, nor hide or
+spoil the copies of the host it was imported from: copies, and their parts, are told apart
+by host. Nor does a copy bring in other stacks it holds: only those imported from that
+host (or new ones, from an allowed host, or any) are taken. A copy that cannot be taken
+(damaged, redacted, from a newer version) is reported, and the last one kept.
 """
 
 from __future__ import annotations
@@ -562,6 +562,7 @@ def refresh(
     *,
     new_hosts: Any = (),
     own_ids: Any = (),
+    import_new: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """For a build with ``importindex``: replace the stacks imported from ``index`` with
     their newest complete copy sent by the same host. Of a copy that holds other stacks
@@ -570,27 +571,31 @@ def refresh(
     be searched. Returns the catalog of imported stacks and the reports for the build
     report, one per copy. ``why_not``: why the build keeps no imported stack to refresh.
 
-    ``new_hosts`` (``importhosts``, chosen by a person): also import the stacks not in the
-    catalog yet whose newest complete copy was sent by one of these hosts (named exactly,
-    in any case); never this stack's own (``own_ids``), nor one in the catalog already, so
-    an allowed host cannot replace a stack imported from another. A new stack sent by more
-    than one allowed host is left for a person to import from the Build page."""
+    ``import_new`` (``importnew``, chosen by a person): also import the stacks not in the
+    catalog yet, from their newest complete copy; from any host, or, given ``new_hosts``
+    (``importhosts``, which imply it), only from these (named exactly, in any case). Never
+    this stack's own (``own_ids``), nor one in the catalog already, so a host cannot
+    replace a stack imported from another. A new stack sent by more than one of those
+    hosts is left for a person to import from the Build page."""
     check_index(index)
-    allowed = {h.casefold() for h in new_hosts if h}
+    hosts = {h.casefold() for h in new_hosts if h}
+    # None: from any host.
+    allowed: set[str] | None = hosts or None
+    adding = import_new or bool(hosts)
     targets = [
         i for i in kept.get("instances", []) if (i.get("imported") or {}).get("index") == index
     ]
-    if why_not and allowed:
+    if why_not and adding:
         return kept, [_report("skipped", f"not refreshed or added: {why_not}", own)]
-    if not targets and not allowed:
+    if not targets and not adding:
         if why_not:
             return kept, [_report("skipped", f"not refreshed: {why_not}", own)]
         return kept, [
             _report(
                 "skipped",
                 f"no stack is imported from index {index} yet: import them once from the "
-                "Build page (Imports, From an index), or allow the hosts sending them "
-                "(importhosts)",
+                "Build page (Imports, From an index), or have builds import new stacks "
+                "(importnew)",
                 own,
             )
         ]
@@ -600,7 +605,7 @@ def refresh(
         return kept, [
             _report(
                 "failed",
-                f"could not look for {'new or ' if allowed else ''}newer copies in index "
+                f"could not look for {'new or ' if adding else ''}newer copies in index "
                 f"{index} ({_why(exc)}); kept the imported stacks as they were",
                 own,
             )
@@ -675,7 +680,7 @@ def refresh(
             f"({offer.get('objects')} objects)"
         )
         reports.append(_report("ok", message, own))
-    if allowed:
+    if adding:
         present = {i["id"] for i in kept.get("instances", [])} | set(own_ids)
         kept, added = _add_new(transport, kept, index, user, found, allowed, present, own)
         reports.extend(added)
@@ -697,17 +702,19 @@ def _add_new(
     index: str,
     user: str,
     found: list[dict[str, Any]],
-    allowed: set[str],
+    allowed: set[str] | None,
     present: set[str],
     own: str | None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """``kept`` with the stacks not in it yet that an allowed host sent (see refresh)."""
+    """``kept`` with the stacks not in it yet that an allowed host (any, with ``allowed``
+    None) sent (see refresh)."""
     reports: list[dict[str, Any]] = []
+    which = "allowed hosts" if allowed is not None else "hosts"
     # New stack -> the copies holding it, from allowed hosts, newest first.
     by_stack: dict[str, list[dict[str, Any]]] = {}
     label: dict[str, str] = {}
     for o in found:
-        if str(o.get("host") or "").casefold() not in allowed:
+        if allowed is not None and str(o.get("host") or "").casefold() not in allowed:
             continue
         for inst in o["instances"]:
             if inst["id"] not in present:
@@ -735,7 +742,7 @@ def _add_new(
         ids = step["ids"]
         if key[0] == "several":
             message = (
-                f"{names(ids)}: new, sent by several allowed hosts ({', '.join(key[1:])}): "
+                f"{names(ids)}: new, sent by several {which} ({', '.join(key[1:])}): "
                 "not added (import it from the Build page from the right host)"
             )
             reports.append(_report("skipped", message, own))
@@ -759,7 +766,9 @@ def _add_new(
             reports.append(_report("failed", message, own))
             continue
         message = (
-            f"{names(ids)}: added, sent by {offer['host']} (an allowed host), copy sent "
+            f"{names(ids)}: added, sent by {offer['host']}"
+            + (" (an allowed host)" if allowed is not None else "")
+            + f", copy sent "
             f"{offer.get('sentAt')} ({offer.get('objects')} objects)"
         )
         reports.append(_report("ok", message, own))

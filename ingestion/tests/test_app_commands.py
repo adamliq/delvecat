@@ -475,3 +475,30 @@ def test_a_build_adds_the_new_stacks_its_allowed_hosts_send(app, monkeypatch, es
         r["message"] for r in catalog["ingestionReport"] if r["connector"] == "exchange.refresh"
     ]
     assert said and said[0].startswith("ES search head: added, sent by es-sh")
+
+
+def test_a_build_with_importnew_adds_new_stacks_from_any_host(app, monkeypatch, es):
+    from delvecat_ingest.exchange import export_rows
+
+    from .test_exchange import FakeIndex
+
+    index = FakeIndex()
+    index.send(export_rows(es), "any-host")
+
+    class WithIndex(Stack):
+        def search(self, name, *a, **kw):
+            if name.startswith("exchange"):
+                return index.search(name, *a, **kw)
+            return self._recorded.search(name, *a, **kw)
+
+    mod, kv = app("delvecatbuild"), FakeKV()
+    build(mod, Stack(kv), monkeypatch, sid="s1")
+    with pytest.raises(ValueError, match="importnew adds the new stacks"):
+        build(mod, WithIndex(kv), monkeypatch, sid="s2", importnew=True)
+    build(
+        mod, WithIndex(kv), monkeypatch, sid="s3", importindex="delvecat_exchange", importnew=True
+    )
+    catalog = read_back(kv)
+    assert {i["id"] for i in catalog["instances"]} == {"hub", "es"}
+    options = kv.docs["build"]["options"]
+    assert options["importNew"] is True and options["importHosts"] is None

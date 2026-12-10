@@ -200,8 +200,11 @@ export interface BuildOptions {
   /** Refresh the stacks imported from this index (other stacks send their catalogs
    * there) with their newest copy, from the same host only. */
   importIndex?: string;
-  /** With importIndex: also import the stacks not in the catalog yet that these hosts send
-   * there (comma-separated, as the copies' host field says them). */
+  /** With importIndex: also import the stacks not in the catalog yet sent there. Unset:
+   * as importHosts says (older options). */
+  importNew?: boolean;
+  /** With importNew: only from these hosts (comma-separated, as the copies' host field
+   * says them); empty for any. */
   importHosts?: string;
 }
 
@@ -288,9 +291,12 @@ export function buildSearch(o: BuildOptions): string {
   const importIndex = o.importIndex?.trim();
   if (importIndex && isImportIndex(importIndex)) {
     args.push(`importindex=${importIndex}`);
-    // The Build page does not start a build while a host name is not valid.
     const hosts = parseHostList(o.importHosts ?? "");
-    if (hosts.length && hosts.every(isHostName)) args.push(`importhosts=${splQuote(hosts.join(","))}`);
+    if (o.importNew ?? hosts.length > 0) {
+      args.push("importnew=true");
+      // The Build page does not start a build while a host name is not valid.
+      if (hosts.length && hosts.every(isHostName)) args.push(`importhosts=${splQuote(hosts.join(","))}`);
+    }
   }
   return `| delvecatbuild ${args.join(" ")}`;
 }
@@ -325,6 +331,7 @@ export function lastBuildOptions(status: BuildStatus | null | undefined): Partia
   if (typeof o.fieldIndexes === "string") out.fieldIndexes = o.fieldIndexes;
   if (o.redact !== undefined && o.redact !== null) out.redact = redactOption(o.redact);
   if (typeof o.importIndex === "string" && isImportIndex(o.importIndex)) out.importIndex = o.importIndex;
+  if (typeof o.importNew === "boolean") out.importNew = o.importNew;
   if (Array.isArray(o.importHosts)) {
     const hosts = o.importHosts.filter((h): h is string => typeof h === "string" && isHostName(h));
     if (hosts.length) out.importHosts = hosts.join(", ");

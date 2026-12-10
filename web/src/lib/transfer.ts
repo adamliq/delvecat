@@ -253,6 +253,13 @@ export function scheduledImportHosts(search: string | undefined): string[] {
   return [...new Set(text.split(",").map((h) => h.trim()).filter((h) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/.test(h)))];
 }
 
+/** Whether the scheduled build imports new stacks from that index (importnew=true, or
+ * importhosts=), with importindex=. */
+export function scheduledImportNew(search: string | undefined): boolean {
+  if (!scheduledImportIndex(search)) return false;
+  return /\bimportnew=("?)(true|t|1|yes|y)\1(?=\s|\||$)/i.test(search ?? "") || scheduledImportHosts(search).length > 0;
+}
+
 export type OfferState = "own" | "current" | "resent" | "newer" | "older" | "new" | "incomplete" | "unreadable";
 
 const time = (iso?: string) => Date.parse(iso ?? "") || 0;

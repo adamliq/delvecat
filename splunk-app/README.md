@@ -516,13 +516,14 @@ run on a schedule.
    host that sent one, with when it was built and sent; *Import* takes it and records
    that host. Then *Refresh stacks imported from index* (Options) makes every build,
    scheduled ones too, take newer copies of those stacks, from the same host only.
-   To have builds import new stacks too, name the hosts sending them in *Also import
-   new stacks sent by hosts* (Options; `importhosts="es-sh01,idx-cm01"` with
-   `importindex`): each build then imports the stacks not in the catalog yet whose
-   newest complete copy one of those hosts sent, recording that host, and refreshes
-   them from it afterwards. Never this stack's own, nor a stack imported already (from
-   any host: an allowed host cannot replace one imported from another); a new stack
-   that two allowed hosts send is left for a person to import. Not with
+   To have builds import new stacks too, turn on *Also import new stacks* (Options;
+   `importnew=true` with `importindex`), and optionally name the hosts they may come
+   from in *Only from hosts* (`importhosts="es-sh01,idx-cm01"`; empty: any host): each
+   build then imports the stacks not in the catalog yet from their newest complete
+   copy, recording the host that sent it, and refreshes them from it afterwards. Never
+   this stack's own, nor a stack imported already (from any host: another host cannot
+   replace one imported from elsewhere); a new stack that two hosts send is left for a
+   person to import. Not with
    `keepimported=false` or redaction. The build report says what it added and why not.
 
 Checks: every part must be there and the sha256 must match, or the copy is passed
@@ -534,8 +535,9 @@ host is listed as that host's and neither hides nor spoils the first, and an imp
 names the host it takes. A host name is whatever the sender says, though: these checks
 keep mistakes apart, they do not stop a forwarder set up to pretend, so let only the
 stacks meant to send forward to the main stack's indexers (forwarder certificates or
-tokens on the receiving port). Naming hosts in *Also import new stacks sent by hosts* trusts
-whatever forwards under those names, so name only hosts whose forwarding you control.
+tokens on the receiving port). *Also import new stacks* trusts whatever forwards into
+the index (with *Only from hosts*, whatever forwards under those names), so turn it on
+only where the forwarding into it is controlled.
 
 ## Without the web interface (heavy forwarders)
 

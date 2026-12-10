@@ -124,9 +124,11 @@ class DelveCatBuild(GeneratingCommand):
     importindex = Option(
         require=False, validate=validators.Match("importindex", INDEX_NAME.pattern)
     )
-    # With importindex: also import the stacks not in the catalog yet that these hosts send
-    # there (comma-separated host names, as the copies' host field says them). A person's
-    # choice: whatever can forward into the index can name itself any host.
+    # With importindex: also import the stacks not in the catalog yet sent there (a person's
+    # choice: whatever can forward into the index can then add a stack).
+    importnew = Option(require=False, validate=validators.Boolean(), default=False)
+    # Only from these hosts (comma-separated host names, as the copies' host field says
+    # them); implies importnew. Whatever can forward into the index can name itself any host.
     importhosts = Option(
         require=False,
         validate=validators.Match(
@@ -171,10 +173,11 @@ class DelveCatBuild(GeneratingCommand):
                 "parts out for all of them. Nothing was built."
             )
         hosts = parse_hosts(self.importhosts)
-        if hosts and not self.importindex:
+        import_new = bool(self.importnew) or bool(hosts)
+        if import_new and not self.importindex:
             raise ValueError(
-                "importhosts adds the stacks those hosts send to an index: name it with "
-                "importindex. Nothing was built."
+                f"{'importhosts' if hosts else 'importnew'} adds the new stacks sent to an "
+                "index: name it with importindex. Nothing was built."
             )
         status = {
             "_key": "build",
@@ -197,6 +200,7 @@ class DelveCatBuild(GeneratingCommand):
                 "searchTimeout": self.searchtimeout,
                 "fieldIndexes": self.fieldindexes or None,
                 "importIndex": self.importindex or None,
+                "importNew": import_new,
                 "importHosts": hosts or None,
                 "send": bool(self.send),
             },
@@ -322,10 +326,10 @@ class DelveCatBuild(GeneratingCommand):
                     "Replace it anyway with replacesmaller=true."
                 )
             refreshed = []
-            # New stacks from the allowed hosts: not when the build takes none from others.
-            if hosts and not not_kept:
+            # New stacks (from the allowed hosts): not when the build takes none from others.
+            if import_new and not not_kept:
                 not_kept = imports_refused(previous, bundle, bool(self.keepimported))
-            adding = bool(hosts) and not not_kept
+            adding = import_new and not not_kept
             if imported or adding:
                 progress("adding the instances imported from other stacks")
 
@@ -342,6 +346,7 @@ class DelveCatBuild(GeneratingCommand):
                         sorted(own)[0],
                         new_hosts=hosts,
                         own_ids=own,
+                        import_new=import_new,
                     )
 
                 # Compared with the whole previous catalog: this stack's objects keep their
@@ -368,6 +373,7 @@ class DelveCatBuild(GeneratingCommand):
                     why_not=not_kept,
                     new_hosts=hosts,
                     own_ids=own,
+                    import_new=import_new,
                 )
             bundle["ingestionReport"] = [*bundle.get("ingestionReport", []), *refreshed]
             progress("publishing")
