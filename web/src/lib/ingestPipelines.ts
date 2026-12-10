@@ -146,9 +146,25 @@ const parseMaybe = (v: unknown): unknown => {
   try { return JSON.parse(v); } catch { return v; }
 };
 
-/** A detail export: a list of files, each with the pipeline it belongs to (`rootid`, `rootname`). */
+/** The same object with its keys in lower case (`RootId`, `fileType` as `rootid`, `filetype`). */
+const lowerKeys = (o: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(o).map(([k, v]) => [k.toLowerCase(), v]));
+/** One file of a detail export: it names the pipeline it belongs to (`rootid` or `rootname`). */
+const isDetailFile = (it: unknown): boolean => {
+  if (!isObj(it)) return false;
+  const o = lowerKeys(it);
+  return typeof o.rootid === "string" || typeof o.rootname === "string";
+};
+/** An overview item: a pipeline with its title or media type, not one of its files. */
+const isOverviewItem = (it: unknown): boolean =>
+  isObj(it) && !isDetailFile(it) && ["title", "mediaType", "mimeType"].some((k) => k in it);
+
+/**
+ * A detail export: a list of files, each with the pipeline it belongs to (`rootid`, `rootname`).
+ * Any key case; one odd item does not make it an overview.
+ */
 export const isDetailExport = (items: unknown[]): boolean =>
-  items.length > 0 && items.every((it) => isObj(it) && typeof it.filetype === "string" && (typeof it.rootid === "string" || typeof it.rootname === "string"));
+  items.some(isDetailFile) && !items.some(isOverviewItem);
 
 function detailOf(files: Record<string, unknown>[], name: string, problems: string[]): { detail: PipelineDetail; runtime?: string } {
   const d: PipelineDetail = {};
@@ -166,6 +182,9 @@ function detailOf(files: Record<string, unknown>[], name: string, problems: stri
     list.push(entry);
     if (/vnd\.splunk\.pipeline/i.test(type)) runtime = runtimeOf({ mediaType: type }) ?? runtime;
     if (!okStatus(status)) continue;
+    if (/search-module-properties/i.test(type) && isObj(body) && Object.values(body).some((v) => typeof v === "string" && v.startsWith("@{"))) {
+      problems.push(`${name}: the module properties were cut short (text like "@{...}"): export with ConvertTo-Json -Depth 10.`);
+    }
     if (/search-module-properties/i.test(type) && isObj(body)) {
       const conf = isObj(body.configuration) ? body.configuration : {};
       const prod = isObj(conf.production) ? conf.production : {};
@@ -219,11 +238,17 @@ function detailOf(files: Record<string, unknown>[], name: string, problems: stri
 export function parsePipelineDetail(items: unknown[]): PipelineParseResult {
   const problems: string[] = [];
   const groups = new Map<string, { id: string; name?: string; files: Record<string, unknown>[] }>();
-  items.forEach((it, i) => {
-    if (!isObj(it)) { problems.push(`Item ${i + 1} is not an object.`); return; }
+  items.forEach((raw, i) => {
+    if (!isObj(raw)) { problems.push(`Item ${i + 1} is not an object.`); return; }
+    const it = lowerKeys(raw);
     const name = text(it.rootname, 300);
-    const id = typeof it.rootid === "string" && it.rootid.trim() && it.rootid.length <= 200 ? it.rootid.trim() : "";
-    if (!id) { problems.push(`Item ${i + 1}${name ? ` (${name})` : ""} has no pipeline id (rootid).`); return; }
+    // Without a rootid, the pipeline is matched by its name.
+    const id = typeof it.rootid === "string" && it.rootid.trim() && it.rootid.length <= 200 ? it.rootid.trim() : name ?? "";
+    if (!id) { problems.push(`Item ${i + 1} names no pipeline (rootid or rootname).`); return; }
+    if (typeof it.filetype !== "string" || !it.filetype.trim()) {
+      problems.push(`Item ${i + 1}${name ? ` (${name})` : ""} has no filetype: skipped.`);
+      return;
+    }
     const g = groups.get(id) ?? { id, name, files: [] };
     g.name ??= name;
     g.files.push(it);
@@ -273,11 +298,15 @@ export function parsePipelineOverview(raw: string): PipelineParseResult {
   if (raw.length > MAX_FILE) return { pipelines: [], problems: [`The file is too large (over ${MAX_FILE.toLocaleString()} characters).`] };
   let body: unknown;
   try {
-    body = JSON.parse(raw);
+    body = JSON.parse(raw.replace(/^\uFEFF/, ""));
   } catch {
     return { pipelines: [], problems: ["This is not JSON: export the pipeline overview as JSON (items, nextLink)."] };
   }
-  const items: unknown[] = Array.isArray(body) ? body : isObj(body) && Array.isArray(body.items) ? body.items : isObj(body) && body.id ? [body] : [];
+  // A list, {"items": [...]}, Windows PowerShell's {"value": [...], "Count": n}, or one object.
+  const items: unknown[] = Array.isArray(body) ? body
+    : isObj(body) && Array.isArray(body.items) ? body.items
+    : isObj(body) && Array.isArray(body.value) ? body.value
+    : isObj(body) && (body.id || isDetailFile(body)) ? [body] : [];
   if (!items.length) return { pipelines: [], problems: ["No pipelines found (expected a list under items)."] };
   if (isDetailExport(items)) return parsePipelineDetail(items);
   const problems: string[] = [];
@@ -288,7 +317,10 @@ export function parsePipelineOverview(raw: string): PipelineParseResult {
     const id = typeof it.id === "string" ? it.id.trim() : "";
     const title = text(it.title, 300) ?? text(it.name, 300);
     if (!id || id.length > 200) { problems.push(`Item ${n}${title ? ` (${title})` : ""} has no id.`); return; }
-    if (!title) { problems.push(`Item ${n} (${id}) has no title or name.`); return; }
+    if (!title) {
+      problems.push(`Item ${n} (${id}) has no title or name. A pipeline's detail export needs rootid or rootname on each file.`);
+      return;
+    }
     const media = [it.mediaType, it.mimeType].find((v) => typeof v === "string") as string | undefined;
     if (media && !/pipeline/i.test(media)) { problems.push(`Item ${n} (${title}) is not a pipeline (${media.slice(0, 80)}).`); return; }
     let description = text(it.description);

@@ -86,7 +86,7 @@ describe("reading the pipeline overview", () => {
     expect(r.pipelines).toEqual([]);
     expect(r.problems).toEqual([
       "Item 1 (no id) has no id.",
-      "Item 2 (x) has no title or name.",
+      "Item 2 (x) has no title or name. A pipeline's detail export needs rootid or rootname on each file.",
       "Item 3 (dash) is not a pipeline (application/vnd.splunk.dashboard).",
       "Item 4 is not an object.",
     ]);
@@ -197,6 +197,36 @@ const DETAIL = JSON.stringify([
 ]);
 
 describe("the pipeline detail export", () => {
+  it("is read in other shapes: any key case, PowerShell's value wrapper, one file, a BOM, an odd item", () => {
+    const files = JSON.parse(DETAIL) as Record<string, unknown>[];
+    const upper = files.map(({ rootname, rootid, filetype, ...rest }) => ({ RootName: rootname, RootId: rootid, FileType: filetype, ...rest }));
+    const spl2Of = (raw: string) => parsePipelineOverview(raw).pipelines[0]?.detail?.spl2 ?? "";
+    for (const raw of [
+      JSON.stringify(upper),
+      JSON.stringify({ value: files, Count: files.length }),
+      JSON.stringify(files[1]),
+      "\uFEFF" + DETAIL,
+      JSON.stringify([...files, { note: "exported by hand" }]),
+    ]) {
+      expect(spl2Of(raw)).toMatch(/^\/\* filter f5/);
+      expect(parsePipelineOverview(raw).pipelines[0]).toMatchObject({ pipelineId: F5, detailOnly: true });
+    }
+  });
+
+  it("matches by name when the files have no rootid, and says what is missing", () => {
+    const files = (JSON.parse(DETAIL) as Record<string, unknown>[]).map(({ rootid: _r, ...rest }) => rest);
+    expect(parsePipelineOverview(JSON.stringify(files)).pipelines[0]).toMatchObject({ pipelineId: "f5filternessus_scanning", title: "f5filternessus_scanning" });
+    const r = parsePipelineOverview(JSON.stringify([{ rootid: F5, status: 0, body: "x" }]));
+    expect(r.problems.join(" ")).toMatch(/no filetype/);
+    expect(parsePipelineOverview('[{"id": "a"}]').problems[0]).toMatch(/rootid or rootname/);
+  });
+
+  it("warns when PowerShell cut the module properties short", () => {
+    const cut = JSON.stringify([{ rootname: "p", rootid: "p1", status: 0, filetype: "application/vnd.splunk.search-module-properties",
+      body: { configuration: "@{preview=; production=}", runtimeProfile: "ingestProcessor" } }]);
+    expect(parsePipelineOverview(cut).problems.join(" ")).toMatch(/ConvertTo-Json -Depth 10/);
+  });
+
   it("links the hosts, sourcetypes and indexes its rules match", () => {
     const pipe = { id: "acme:dmPipeline:p", type: "dmPipeline", name: "p", instance: "acme", product: "splunk", properties: {} } as Entity;
     const mk = (type: string, name: string, instance = "acme") => ({ id: `${instance}:${type}:${name}`, type, name, instance, product: "splunk" }) as Entity;

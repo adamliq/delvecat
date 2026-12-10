@@ -109,6 +109,7 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
           yet, status 428, is shown). The hosts, sourcetypes and indexes in the catalog its rules match are linked as read by it, and the destination of
           its name as fed by it. SPL2 or a value with a key, secret or password is not kept; an email address is replaced with <code>&lt;user&gt;</code>.
           Importing the overview again keeps the details, and importing the details again keeps the overview.
+          Saved from Windows PowerShell, keep the whole file: <code>ConvertTo-Json -Depth 10</code> (the default depth cuts the properties short).
         </p>
         <p>
           Kept: each pipeline&apos;s id, title, name, description, runtime (<code>runtime=cloud</code> is Ingest Processor),
