@@ -436,3 +436,42 @@ def test_transfer_waits_for_a_live_build_only(app, monkeypatch, es):
     status, body = _post(handler, {"action": "remove", "instance": "es"})
     assert status == 409 and body["error"].startswith("An import by dave is in progress;")
     assert read_published(transport(kv))["instances"][0]["id"] == "es"
+
+
+def test_a_build_adds_the_new_stacks_its_allowed_hosts_send(app, monkeypatch, es):
+    from delvecat_ingest.exchange import export_rows
+
+    from .test_exchange import FakeIndex
+
+    index = FakeIndex()
+    index.send(export_rows(es), "es-sh")
+
+    class WithIndex(Stack):
+        def search(self, name, *a, **kw):
+            if name.startswith("exchange"):
+                return index.search(name, *a, **kw)
+            return self._recorded.search(name, *a, **kw)
+
+    mod, kv = app("delvecatbuild"), FakeKV()
+    build(mod, Stack(kv), monkeypatch, sid="s1")
+    with pytest.raises(ValueError, match="name it with importindex"):
+        build(mod, WithIndex(kv), monkeypatch, sid="s2", importhosts="es-sh")
+    with pytest.raises(ValueError, match="Expected importhosts"):
+        mod.DelveCatBuild().importhosts = "es sh"
+    build(
+        mod,
+        WithIndex(kv),
+        monkeypatch,
+        sid="s3",
+        importindex="delvecat_exchange",
+        importhosts="other, ES-SH",
+    )
+    catalog = read_back(kv)
+    assert {i["id"] for i in catalog["instances"]} == {"hub", "es"}
+    mark = next(i for i in catalog["instances"] if i["id"] == "es")["imported"]
+    assert mark["host"] == "es-sh" and mark["by"] == "alice"
+    assert kv.docs["build"]["options"]["importHosts"] == ["other", "ES-SH"]
+    said = [
+        r["message"] for r in catalog["ingestionReport"] if r["connector"] == "exchange.refresh"
+    ]
+    assert said and said[0].startswith("ES search head: added, sent by es-sh")

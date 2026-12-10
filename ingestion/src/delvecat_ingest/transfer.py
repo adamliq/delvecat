@@ -292,11 +292,20 @@ def imports_kept(
     imported = imported_instances(previous, {i["id"] for i in bundle["instances"]})
     if not imported:
         return set(), None
-    if not keep:
-        return set(), "keepimported=false builds this stack alone"
-    if (previous or {}).get("redaction") or bundle.get("redaction"):
-        return set(), "a redacted catalog keeps no stacks imported from others"
+    if why := imports_refused(previous, bundle, keep):
+        return set(), why
     return imported, None
+
+
+def imports_refused(
+    previous: dict[str, Any] | None, bundle: dict[str, Any], keep: bool = True
+) -> str | None:
+    """Why a build of this stack's ``bundle`` takes no stack from others (kept or new)."""
+    if not keep:
+        return "keepimported=false builds this stack alone"
+    if (previous or {}).get("redaction") or bundle.get("redaction"):
+        return "a redacted catalog keeps no stacks imported from others"
+    return None
 
 
 def rebuild(
@@ -313,13 +322,21 @@ def rebuild(
     returning reports: the app versions checked here). Compared with the whole previous catalog,
     this stack's part included: its objects keep their versions and first-seen dates, its
     findings when they were first seen, and the history of changes goes on. Returns the
-    catalog and the reports."""
-    if not imported:
+    catalog and the reports. With none ``imported``, ``refresh`` may still add stacks (a
+    build allowing the hosts that send them); with none added, ``bundle`` is published as
+    it is."""
+    if not imported and refresh is None:
         return bundle, []
-    kept = without_instances(previous, {i["id"] for i in previous["instances"]} - imported)
+    kept = (
+        without_instances(previous, {i["id"] for i in previous["instances"]} - imported)
+        if imported
+        else {"instances": [], "entities": [], "edges": []}
+    )
     reports: list[dict[str, Any]] = []
     if refresh is not None:
         kept, reports = refresh(kept)
+    if not kept["instances"]:
+        return bundle, reports
     if adjust is not None:
         reports.extend(adjust(kept))
     # This stack first, as an import combines them.

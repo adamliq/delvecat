@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { CatalogBundle } from "../generated/catalog";
 import {
   bytesToBase64, DEFAULT_EXCHANGE_INDEX, emptyIndexText, exportCatalog, importAgeDays, importCatalog, importedFromOtherHost, isIndexName, lookInIndex, newOffers, offerState,
-  removeImported, scheduledImportIndex, STALE_IMPORT_DAYS, type ImportMode, type ImportSummary, type IndexOffer, type OfferState,
+  removeImported, scheduledImportHosts, scheduledImportIndex, STALE_IMPORT_DAYS, type ImportMode, type ImportSummary, type IndexOffer, type OfferState,
 } from "../lib/transfer";
 import { readSchedule } from "../lib/schedule";
 import { readBuildStatus } from "../lib/splunkBuild";
@@ -36,6 +36,8 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
   const [found, setFound] = useState<{ index: string; offers: IndexOffer[]; indexEvents?: number | null } | null>(null);
   // The index scheduled builds refresh imported stacks from (undefined: none, or unknown).
   const [refreshIndex, setRefreshIndex] = useState<string | undefined>(undefined);
+  // The hosts whose new stacks scheduled builds import from that index (importhosts).
+  const [refreshHosts, setRefreshHosts] = useState<string[]>([]);
   const [scheduleKnown, setScheduleKnown] = useState(false);
   const [bulk, setBulk] = useState<{ done: number; of: number } | null>(null);
   const [looking, setLooking] = useState(false);
@@ -84,19 +86,24 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, inSplunk, canImport]);
 
-  // Whether scheduled builds refresh the stacks imported from an index.
+  // Whether scheduled builds refresh the stacks imported from an index, and add new ones.
   useEffect(() => {
-    if (!inSplunk || !fromIndex) return;
+    if (!inSplunk || (!fromIndex && from !== "index")) return;
     let live = true;
     readSchedule()
       .then((sch) => {
         if (!live) return;
         setRefreshIndex(sch?.enabled ? scheduledImportIndex(sch.search) : undefined);
+        setRefreshHosts(sch?.enabled ? scheduledImportHosts(sch.search) : []);
         setScheduleKnown(true);
       })
       .catch(() => undefined);
     return () => { live = false; };
-  }, [inSplunk, fromIndex]);
+  }, [inSplunk, fromIndex, from]);
+  const allowedHost = (host: string | undefined) => !!host && refreshHosts.some((h) => h.toLowerCase() === host.toLowerCase());
+  // A new stack that two allowed hosts send is left for a person to import.
+  const sentByOtherAllowed = (o: IndexOffer, all: IndexOffer[]) =>
+    all.some((x) => allowedHost(x.host) && x.host.toLowerCase() !== o.host.toLowerCase() && x.instances.some((i) => o.instances.some((j) => j.id === i.id)));
   const doRemove = async (id: string, name: string) => {
     if (!window.confirm(`Remove ${name} from this stack's catalog? Import it again to bring it back.`)) return;
     setBusy("import");
@@ -265,7 +272,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
           <p className="muted small">
             {fromIndex && scheduleKnown ? (
               refreshIndex ? (
-                <>Scheduled builds refresh the stacks imported from index <code>{refreshIndex}</code> with their newest copy.{imported.some((i) => i.imported?.index && i.imported.index !== refreshIndex) && " Stacks imported from another index change only when imported again."}</>
+                <>Scheduled builds refresh the stacks imported from index <code>{refreshIndex}</code> with their newest copy{refreshHosts.length > 0 && <>, and add the new stacks that {refreshHosts.map((h, n) => <span key={h}>{n > 0 && (n === refreshHosts.length - 1 ? " or " : ", ")}<code>{h}</code></span>)} send there</>}.{imported.some((i) => i.imported?.index && i.imported.index !== refreshIndex) && " Stacks imported from another index change only when imported again."}</>
               ) : (
                 <>Scheduled builds do not refresh them: turn on <em>Refresh stacks imported from index</em> in Options and save the schedule, or import them again (below).</>
               )
@@ -333,6 +340,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
                               {state === "incomplete" ? `${STATE_WORDS[state]} (${o.received} of ${o.parts} parts)` : STATE_WORDS[state]}
                               {otherHost !== undefined && state !== "incomplete" && <div className="muted small">The copy imported came from {otherHost ? <code>{otherHost}</code> : "an unknown host"}</div>}
                               {o.newerIncomplete && <div className="muted small">A newer copy is arriving ({o.newerIncomplete.received} of {o.newerIncomplete.parts} parts)</div>}
+                              {state === "new" && found.index === refreshIndex && allowedHost(o.host) && !sentByOtherAllowed(o, found.offers) && <div className="muted small">The next scheduled build adds it (an allowed host)</div>}
                             </td>
                             <td>
                               {state !== "own" && state !== "current" && state !== "incomplete" && state !== "unreadable" && (
@@ -359,7 +367,10 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
               )}
               <p className="muted small">
                 Importing records the host that sent the copy: builds that refresh from this index (Options: <em>Refresh stacks imported
-                from index</em>) take newer copies of that stack from that host only.
+                from index</em>) take newer copies of that stack from that host only.{" "}
+                {scheduleKnown && refreshIndex === found?.index && refreshHosts.length > 0
+                  ? <>Scheduled builds also add the new stacks sent by {refreshHosts.map((h, n) => <span key={h}>{n > 0 && ", "}<code>{h}</code></span>)} (Options: <em>Also import new stacks sent by hosts</em>).</>
+                  : <>To have builds add new stacks too, name the hosts sending them in Options: <em>Also import new stacks sent by hosts</em>.</>}
               </p>
             </>
           ) : from === "stack" ? (

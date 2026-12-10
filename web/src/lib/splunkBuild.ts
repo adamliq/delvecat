@@ -162,6 +162,16 @@ export function invalidIndexes(text: string): string[] {
 const IMPORT_INDEX = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$/;
 export const isImportIndex = (name: string) => IMPORT_INDEX.test(name);
 
+/** "es-sh, idx.example.com ,es-sh" -> ["es-sh", "idx.example.com"]. */
+export function parseHostList(text: string): string[] {
+  return [...new Set(text.split(",").map((s) => s.trim()).filter(Boolean))];
+}
+
+/** Host names that are not valid (letters, digits, dots, - and _ only). */
+export function invalidHosts(text: string): string[] {
+  return parseHostList(text).filter((h) => !isHostName(h));
+}
+
 /** Redaction as the build takes it: none or internal, nothing else. */
 export const redactOption = (value: unknown): BuildOptions["redact"] => (value === "internal" ? "internal" : "none");
 
@@ -189,6 +199,9 @@ export interface BuildOptions {
   /** Refresh the stacks imported from this index (other stacks send their catalogs
    * there) with their newest copy, from the same host only. */
   importIndex?: string;
+  /** With importIndex: also import the stacks not in the catalog yet that these hosts send
+   * there (comma-separated, as the copies' host field says them). */
+  importHosts?: string;
 }
 
 export interface BuildStatus {
@@ -272,7 +285,12 @@ export function buildSearch(o: BuildOptions): string {
   if (o.replaceSmaller) args.push("replacesmaller=true");
   // The Build page does not start a build while the name is not valid.
   const importIndex = o.importIndex?.trim();
-  if (importIndex && isImportIndex(importIndex)) args.push(`importindex=${importIndex}`);
+  if (importIndex && isImportIndex(importIndex)) {
+    args.push(`importindex=${importIndex}`);
+    // The Build page does not start a build while a host name is not valid.
+    const hosts = parseHostList(o.importHosts ?? "");
+    if (hosts.length && hosts.every(isHostName)) args.push(`importhosts=${splQuote(hosts.join(","))}`);
+  }
   return `| delvecatbuild ${args.join(" ")}`;
 }
 
@@ -306,6 +324,10 @@ export function lastBuildOptions(status: BuildStatus | null | undefined): Partia
   if (typeof o.fieldIndexes === "string") out.fieldIndexes = o.fieldIndexes;
   if (o.redact !== undefined && o.redact !== null) out.redact = redactOption(o.redact);
   if (typeof o.importIndex === "string" && isImportIndex(o.importIndex)) out.importIndex = o.importIndex;
+  if (Array.isArray(o.importHosts)) {
+    const hosts = o.importHosts.filter((h): h is string => typeof h === "string" && isHostName(h));
+    if (hosts.length) out.importHosts = hosts.join(", ");
+  }
   if (o.role === "master" || o.role === "slave") out.delvecatRole = o.role;
   if (typeof o.hostName === "string" && isHostName(o.hostName)) out.hostName = o.hostName;
   return out;

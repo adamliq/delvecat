@@ -595,3 +595,17 @@ def test_an_import_says_how_far_it_is_in_the_status_document(adhoc, es, monkeypa
         assert step in stages
     # Once done, the status is the last build's again: no progress left behind.
     assert "progress" not in (kv.docs.get("build") or {})
+
+
+def test_a_build_with_nothing_imported_publishes_what_the_allowed_hosts_add(es):
+    hub = build(None)
+    bundle = build_here(FixtureTransport(FIXTURE), "hub", "hub", previous=hub, generated_at=T1)
+    imported, _ = imports_kept(hub, bundle)
+    assert imported == set()
+    # Nothing added: this stack's catalog as built.
+    same, reports = rebuild(hub, bundle, imported, lambda k: (k, [{"status": "skipped"}]), now=T1)
+    assert same is bundle and reports == [{"status": "skipped"}]
+    added = mark_imported(es, "index x, sent by es-sh", "scheduled build")
+    catalog, reports = rebuild(hub, bundle, imported, lambda k: (added, []), now=T1)
+    assert sorted(i["id"] for i in catalog["instances"]) == ["es", "hub"]
+    assert own(catalog) and own(catalog, "es")

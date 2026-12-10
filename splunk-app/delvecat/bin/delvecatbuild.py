@@ -26,7 +26,7 @@ from splunklib.searchcommands import (  # noqa: E402
     validators,
 )
 
-from delvecat_ingest.exchange import INDEX_NAME, export_rows  # noqa: E402
+from delvecat_ingest.exchange import INDEX_NAME, export_rows, parse_hosts  # noqa: E402
 from delvecat_ingest.exchange import refresh as refresh_from_index  # noqa: E402
 from delvecat_ingest.inapp import PARTS, build_here, resolve_parts  # noqa: E402
 from delvecat_ingest.publish import (  # noqa: E402
@@ -41,6 +41,7 @@ from delvecat_ingest.publish import (  # noqa: E402
 from delvecat_ingest.transfer import (  # noqa: E402
     check_versions,
     imports_kept,
+    imports_refused,
     rebuild,
     versions_report,
     without_instances,
@@ -123,6 +124,15 @@ class DelveCatBuild(GeneratingCommand):
     importindex = Option(
         require=False, validate=validators.Match("importindex", INDEX_NAME.pattern)
     )
+    # With importindex: also import the stacks not in the catalog yet that these hosts send
+    # there (comma-separated host names, as the copies' host field says them). A person's
+    # choice: whatever can forward into the index can name itself any host.
+    importhosts = Option(
+        require=False,
+        validate=validators.Match(
+            "importhosts", r"^\s*([A-Za-z0-9][A-Za-z0-9._-]{0,252}\s*(,\s*|$))*$"
+        ),
+    )
     # Return this stack's catalog as events for | collect (to send it to a main stack
     # through an index) instead of the one-row summary.
     send = Option(require=False, validate=validators.Boolean(), default=False)
@@ -160,6 +170,12 @@ class DelveCatBuild(GeneratingCommand):
                 "parts names no part: name at least one (see the Build page), or leave "
                 "parts out for all of them. Nothing was built."
             )
+        hosts = parse_hosts(self.importhosts)
+        if hosts and not self.importindex:
+            raise ValueError(
+                "importhosts adds the stacks those hosts send to an index: name it with "
+                "importindex. Nothing was built."
+            )
         status = {
             "_key": "build",
             "state": "running",
@@ -181,6 +197,7 @@ class DelveCatBuild(GeneratingCommand):
                 "searchTimeout": self.searchtimeout,
                 "fieldIndexes": self.fieldindexes or None,
                 "importIndex": self.importindex or None,
+                "importHosts": hosts or None,
                 "send": bool(self.send),
             },
         }
@@ -305,13 +322,26 @@ class DelveCatBuild(GeneratingCommand):
                     "Replace it anyway with replacesmaller=true."
                 )
             refreshed = []
-            if imported:
+            # New stacks from the allowed hosts: not when the build takes none from others.
+            if hosts and not not_kept:
+                not_kept = imports_refused(previous, bundle, bool(self.keepimported))
+            adding = bool(hosts) and not not_kept
+            if imported or adding:
                 progress("adding the instances imported from other stacks")
 
                 def refresh(kept):
-                    progress(f"refreshing the stacks imported from index {self.importindex}")
+                    progress(
+                        f"{'refreshing and adding' if adding else 'refreshing'} the stacks "
+                        f"imported from index {self.importindex}"
+                    )
                     return refresh_from_index(
-                        transport, kept, self.importindex, who, sorted(own)[0]
+                        transport,
+                        kept,
+                        self.importindex,
+                        who,
+                        sorted(own)[0],
+                        new_hosts=hosts,
+                        own_ids=own,
                     )
 
                 # Compared with the whole previous catalog: this stack's objects keep their
@@ -336,6 +366,8 @@ class DelveCatBuild(GeneratingCommand):
                     who,
                     sorted(own)[0],
                     why_not=not_kept,
+                    new_hosts=hosts,
+                    own_ids=own,
                 )
             bundle["ingestionReport"] = [*bundle.get("ingestionReport", []), *refreshed]
             progress("publishing")

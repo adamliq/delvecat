@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle } from "../generated/catalog";
-import { bytesToBase64, emptyIndexText, exportName, gzipBundle, importCatalog, importedFromOtherHost, isIndexName, jsonPieces, listIndexOffers, lookInIndex, newOffers, offerState, scheduledImportIndex, sendSearch, type IndexOffer } from "./transfer";
+import { bytesToBase64, emptyIndexText, exportName, gzipBundle, importCatalog, importedFromOtherHost, isIndexName, jsonPieces, listIndexOffers, lookInIndex, newOffers, offerState, scheduledImportHosts, scheduledImportIndex, sendSearch, type IndexOffer } from "./transfer";
 import { sentTo } from "../components/SchedulePanel";
 import { buildSearch } from "./splunkBuild";
 
@@ -111,6 +111,13 @@ describe("catalogs through an index", () => {
     expect(scheduledImportIndex('| delvecatbuild parts="apps" importindex=hub_exchange send=true')).toBe("hub_exchange");
     expect(scheduledImportIndex('| delvecatbuild importindex="delvecat_exchange"')).toBe("delvecat_exchange");
     expect(scheduledImportIndex("| delvecatbuild parts=apps")).toBeUndefined();
+  });
+
+  it("reads which hosts' new stacks the scheduled build imports", () => {
+    expect(scheduledImportHosts('| delvecatbuild importindex=x importhosts="es-sh, idx.example.com" send=true')).toEqual(["es-sh", "idx.example.com"]);
+    expect(scheduledImportHosts("| delvecatbuild importindex=x importhosts=es-sh")).toEqual(["es-sh"]);
+    expect(scheduledImportHosts('| delvecatbuild importhosts="es-sh"')).toEqual([]); // no index: nothing imported
+    expect(scheduledImportHosts('| delvecatbuild importindex=x importhosts="ok,bad host"')).toEqual(["ok"]);
   });
 
   it("reads how many events an empty index holds", async () => {

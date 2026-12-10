@@ -18,6 +18,7 @@ import {
   STALE_BUILD_MS,
   startingOptions,
   type BuildStatus,
+  invalidHosts,
 } from "./splunkBuild";
 
 const base = { parts: ["apps"], searchTimeout: 300, redact: "none" as const, instance: "", instanceName: "" };
@@ -38,6 +39,19 @@ describe("the build search takes only values a build accepts", () => {
     expect(isImportIndex("-x")).toBe(false);
     expect(buildSearch({ ...base, importIndex: longest })).toContain(` importindex=${longest}`);
     expect(buildSearch({ ...base, importIndex: `${longest}c` })).not.toContain("importindex");
+  });
+
+  it("adds new stacks only from valid host names, and only with an index", () => {
+    const withIndex = { ...base, importIndex: "delvecat_exchange" };
+    expect(buildSearch({ ...withIndex, importHosts: " es-sh01, idx.example.com,es-sh01 " }))
+      .toContain(' importindex=delvecat_exchange importhosts="es-sh01,idx.example.com"');
+    expect(buildSearch({ ...base, importHosts: "es-sh01" })).not.toContain("importhosts");
+    expect(buildSearch({ ...withIndex, importHosts: "es-sh01, x | delete" })).not.toContain("importhosts");
+    expect(buildSearch({ ...withIndex, importHosts: " , " })).not.toContain("importhosts");
+    expect(invalidHosts("ok, bad host,\"q\"")).toEqual(["bad host", '"q"']);
+    const last = (options: Record<string, unknown>) => lastBuildOptions({ options } as unknown as BuildStatus);
+    expect(last({ importHosts: ["es-sh01", "x | y", 3, "idx"] })).toEqual({ importHosts: "es-sh01, idx" });
+    expect(last({ importHosts: "es-sh01" })).toEqual({});
   });
 });
 

@@ -17,13 +17,15 @@ many parts, the sha256 of the compressed catalog and its sizes. As sourcetype st
 What is imported: the newest complete copy of each stack (every part there, the sha256
 matching); a newer copy still arriving, or with parts lost, is passed over, and parts a
 forwarder sent twice are read once. The first import of a stack is a person's choice,
-made seeing which host sent it; builds with ``importindex`` then refresh it from that
-index, taking copies from that host only. A copy of the stack sent from any other host is
-not taken (the build reports it), so whatever can forward into the index cannot slip a
-catalog in for a stack already imported, nor hide or spoil the copies of the host it was
-imported from: copies, and their parts, are told apart by host. Nor does a copy bring in
-other stacks it holds: only those imported from that host are taken. A copy that cannot
-be taken (damaged, redacted, from a newer version) is reported, and the last one kept.
+made seeing which host sent it, or the person's choice of hosts made beforehand (builds
+with ``importhosts`` add the new stacks those hosts send); builds with ``importindex``
+then refresh it from that index, taking copies from that host only. A copy of the stack
+sent from any other host is not taken (the build reports it), so whatever can forward
+into the index cannot slip a catalog in for a stack already imported, nor hide or spoil
+the copies of the host it was imported from: copies, and their parts, are told apart by
+host. Nor does a copy bring in other stacks it holds: only those imported from that host
+(or new ones, from an allowed host) are taken. A copy that cannot be taken (damaged,
+redacted, from a newer version) is reported, and the last one kept.
 """
 
 from __future__ import annotations
@@ -61,6 +63,7 @@ PART_CHARS = 65536  # events this size pass every forwarding tier and parser unc
 DEFAULT_INDEX = "delvecat_exchange"
 LOOK_BACK = "-30d"  # how far back to look for copies (keep the index shorter than this)
 INDEX_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$")
+HOST_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$")
 # Not sent: see export_rows.
 OWN_HISTORY = ("changes", "changeHistory", "healthHistory", "resolvedFindings")
 GENERATION = re.compile(r"^x\d{8}T\d{6}Z-[0-9a-f]{12}$")
@@ -545,7 +548,8 @@ def _refreshed(
     fresh = mark_imported(
         fresh, f"index {index}, sent by {offer['host']}", user, _marker(index, offer)
     )
-    return combine(kept, fresh)[0]
+    # Nothing kept yet (the first stack added): the copy alone.
+    return combine(kept if kept.get("instances") else None, fresh)[0]
 
 
 def refresh(
@@ -555,25 +559,38 @@ def refresh(
     user: str,
     own: str | None = None,
     why_not: str | None = None,
+    *,
+    new_hosts: Any = (),
+    own_ids: Any = (),
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """For a build with ``importindex``: replace the stacks imported from ``index`` with
     their newest complete copy sent by the same host. Of a copy that holds other stacks
     too, only those imported from that host are taken. A copy that cannot be read or
     combined is reported and the last one kept; so are all of them when the index cannot
     be searched. Returns the catalog of imported stacks and the reports for the build
-    report, one per copy. ``why_not``: why the build keeps no imported stack to refresh."""
+    report, one per copy. ``why_not``: why the build keeps no imported stack to refresh.
+
+    ``new_hosts`` (``importhosts``, chosen by a person): also import the stacks not in the
+    catalog yet whose newest complete copy was sent by one of these hosts (named exactly,
+    in any case); never this stack's own (``own_ids``), nor one in the catalog already, so
+    an allowed host cannot replace a stack imported from another. A new stack sent by more
+    than one allowed host is left for a person to import from the Build page."""
     check_index(index)
+    allowed = {h.casefold() for h in new_hosts if h}
     targets = [
         i for i in kept.get("instances", []) if (i.get("imported") or {}).get("index") == index
     ]
-    if not targets:
+    if why_not and allowed:
+        return kept, [_report("skipped", f"not refreshed or added: {why_not}", own)]
+    if not targets and not allowed:
         if why_not:
             return kept, [_report("skipped", f"not refreshed: {why_not}", own)]
         return kept, [
             _report(
                 "skipped",
                 f"no stack is imported from index {index} yet: import them once from the "
-                "Build page (Export and import, From an index)",
+                "Build page (Imports, From an index), or allow the hosts sending them "
+                "(importhosts)",
                 own,
             )
         ]
@@ -583,8 +600,8 @@ def refresh(
         return kept, [
             _report(
                 "failed",
-                f"could not look for newer copies in index {index} ({_why(exc)}); kept the "
-                "imported stacks as they were",
+                f"could not look for {'new or ' if allowed else ''}newer copies in index "
+                f"{index} ({_why(exc)}); kept the imported stacks as they were",
                 own,
             )
         ]
@@ -656,6 +673,94 @@ def refresh(
         message = (
             f"{names(stale)}: refreshed with the copy sent {offer.get('sentAt')} "
             f"({offer.get('objects')} objects)"
+        )
+        reports.append(_report("ok", message, own))
+    if allowed:
+        present = {i["id"] for i in kept.get("instances", [])} | set(own_ids)
+        kept, added = _add_new(transport, kept, index, user, found, allowed, present, own)
+        reports.extend(added)
+    return kept, reports
+
+
+def parse_hosts(text: str | None) -> list[str]:
+    """``importhosts``: host names, comma-separated (each as the copies' host field says it,
+    in any case). Refused when one is not a host name."""
+    hosts = [h.strip() for h in (text or "").split(",") if h.strip()]
+    if bad := [h for h in hosts if not HOST_NAME.match(h)]:
+        raise ExchangeError(f"Not a host name: {', '.join(bad)} (letters, digits, dots, - and _).")
+    return list(dict.fromkeys(hosts))
+
+
+def _add_new(
+    transport: Any,
+    kept: dict[str, Any],
+    index: str,
+    user: str,
+    found: list[dict[str, Any]],
+    allowed: set[str],
+    present: set[str],
+    own: str | None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """``kept`` with the stacks not in it yet that an allowed host sent (see refresh)."""
+    reports: list[dict[str, Any]] = []
+    # New stack -> the copies holding it, from allowed hosts, newest first.
+    by_stack: dict[str, list[dict[str, Any]]] = {}
+    label: dict[str, str] = {}
+    for o in found:
+        if str(o.get("host") or "").casefold() not in allowed:
+            continue
+        for inst in o["instances"]:
+            if inst["id"] not in present:
+                by_stack.setdefault(inst["id"], []).append(o)
+                label.setdefault(inst["id"], inst.get("name") or inst["id"])
+    plan: dict[tuple[str, ...], dict[str, Any]] = {}
+    for sid, copies in by_stack.items():
+        hosts = sorted({str(o["host"]) for o in copies})
+        if len({h.casefold() for h in hosts}) > 1:
+            plan.setdefault(("several", *hosts), {"ids": []})["ids"].append(sid)
+            continue
+        offer = next((o for o in copies if o.get("importable") and o.get("readable")), None)
+        if offer is None:
+            newer = any(o.get("importable") and not o.get("readable") for o in copies)
+            why = "newer" if newer else "incomplete"
+            plan.setdefault((why, hosts[0]), {"ids": []})["ids"].append(sid)
+            continue
+        key = ("take", offer["generation"], offer["host"])
+        plan.setdefault(key, {"ids": [], "offer": offer})["ids"].append(sid)
+
+    def names(ids: list[str]) -> str:
+        return ", ".join(label[i] for i in ids)
+
+    for key, step in plan.items():
+        ids = step["ids"]
+        if key[0] == "several":
+            message = (
+                f"{names(ids)}: new, sent by several allowed hosts ({', '.join(key[1:])}): "
+                "not added (import it from the Build page from the right host)"
+            )
+            reports.append(_report("skipped", message, own))
+            continue
+        if key[0] == "newer":
+            message = (
+                f"{names(ids)}: new, sent by {key[1]} from a newer Licoryx Delvecat: not "
+                "added (upgrade the app here)"
+            )
+            reports.append(_report("skipped", message, own))
+            continue
+        if key[0] == "incomplete":
+            message = f"{names(ids)}: new, sent by {key[1]}, still incomplete: next build"
+            reports.append(_report("skipped", message, own))
+            continue
+        offer = step["offer"]
+        try:
+            kept = _refreshed(transport, kept, index, user, offer, set(ids))
+        except Exception as exc:  # noqa: BLE001 - one bad copy must not fail the whole build
+            message = f"{names(ids)}: new, sent by {offer['host']}: {_why(exc)}; not added"
+            reports.append(_report("failed", message, own))
+            continue
+        message = (
+            f"{names(ids)}: added, sent by {offer['host']} (an allowed host), copy sent "
+            f"{offer.get('sentAt')} ({offer.get('objects')} objects)"
         )
         reports.append(_report("ok", message, own))
     return kept, reports

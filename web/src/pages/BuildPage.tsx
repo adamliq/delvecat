@@ -18,6 +18,7 @@ import {
   buildJobState,
   buildSearch,
   type BuildOptions,
+  invalidHosts,
   invalidIndexes,
   isHostName,
   isImportIndex,
@@ -187,7 +188,9 @@ export function BuildPage() {
   // A build would leave the refresh out rather than run it with a name Splunk refuses.
   const badImportIndex = !!opts.importIndex && !isImportIndex(opts.importIndex);
   const badHostName = !!opts.hostName?.trim() && !isHostName(opts.hostName.trim());
-  const invalid = badIndexes.length > 0 || badImportIndex || badHostName;
+  // Only with an index to import from: otherwise the option is not sent.
+  const badImportHosts = opts.importIndex ? invalidHosts(opts.importHosts ?? "") : [];
+  const invalid = badIndexes.length > 0 || badImportIndex || badHostName || badImportHosts.length > 0;
   // A build of no part would publish (or schedule) a catalog of next to nothing.
   const cannotBuild = opts.parts.length === 0 || invalid;
   const indexNames = useMemo(() => [
@@ -531,6 +534,30 @@ export function BuildPage() {
               <span className="error">Not an index name (letters, digits, _ and -, up to 80 characters)</span>
             )}
           </div>
+          {opts.importIndex && !badImportIndex && (
+            <div className="field">
+              <label htmlFor="build-import-hosts">Also import new stacks sent by hosts</label>
+              <input
+                id="build-import-hosts"
+                value={opts.importHosts ?? ""}
+                placeholder="e.g. es-sh01, idx-cm.example.com"
+                onChange={(e) => edit({ importHosts: e.target.value })}
+                disabled={running}
+                aria-invalid={badImportHosts.length > 0}
+                aria-describedby="build-import-hosts-hint"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <span className="muted small" id="build-import-hosts-hint">
+                Comma-separated, as the Imports tab lists them; empty to import new stacks yourself. Each build also imports the stacks they send to{" "}
+                <code>{opts.importIndex}</code> that are not in the catalog yet (never this stack's own, nor one imported already). A sender can claim any host name: name only
+                hosts whose forwarding you control.
+              </span>
+              {badImportHosts.length > 0 && (
+                <span className="error">Not host names: {badImportHosts.join(", ")} (letters, digits, dots, - and _)</span>
+              )}
+            </div>
+          )}
           <div className="field">
             <label htmlFor="build-redact">Redaction</label>
             <select

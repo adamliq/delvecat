@@ -566,3 +566,92 @@ def test_how_many_events_an_index_holds():
     assert exchange.index_events(Counts([]), "x") is None  # not there, or not yours
     assert exchange.index_events(Counts([{"index": "x", "count": "0"}]), "x") == 0
     assert exchange.index_events(Counts([{"index": "x", "count": "12"}]), "x") == 12
+
+
+# --- new stacks from allowed hosts (importhosts) -----------------------------------------
+
+
+def test_allowed_hosts_add_new_stacks_and_nothing_else(hub, es):
+    index = FakeIndex()
+    index.send(export_rows(es, now=T1), "es-sh")
+    index.send(export_rows(hub, now=T1), "rogue-hf")  # not allowed
+    empty = {"instances": [], "entities": [], "edges": []}
+    added, reports = refresh(
+        index, empty, INDEX, "scheduled build", "main", new_hosts=["ES-SH"], own_ids={"main"}
+    )
+    assert [i["id"] for i in added["instances"]] == ["es"]
+    mark = marks(added)["es"]
+    assert mark["host"] == "es-sh" and mark["index"] == INDEX and mark["by"] == "scheduled build"
+    assert mark["from"] == f"index {INDEX}, sent by es-sh"
+    assert [r["status"] for r in reports] == ["ok"]
+    assert reports[0]["message"].startswith("ES search head: added, sent by es-sh")
+    # The next build refreshes it like any other, and adds nothing twice.
+    index.send(export_rows(es, now=T2), "es-sh")
+    fresh, reports = refresh(
+        index, added, INDEX, "scheduled build", "main", new_hosts=["es-sh"], own_ids={"main"}
+    )
+    assert [i["id"] for i in fresh["instances"]] == ["es"]
+    assert marks(fresh)["es"]["sentAt"] == "2026-11-21T03:00:00Z"
+    assert [r["status"] for r in reports] == ["ok"] and "refreshed" in reports[0]["message"]
+
+
+def test_allowed_hosts_never_add_this_stack_nor_replace_one_imported_elsewhere(hub, es, relay):
+    index = FakeIndex()
+    index.send(export_rows(hub, now=T1), "h2")
+    kept = imported(index, offers(index)[0])  # hub, imported from h2
+    index.send(export_rows(relay, {"es", "hub"}, now=T2), "h")  # h sends es with hub
+    index.send(export_rows(es, now=T2), "here")  # this stack's own catalog, sent back
+    fresh, reports = refresh(
+        index, kept, INDEX, "scheduled build", "main", new_hosts=["h", "here"], own_ids={"es"}
+    )
+    # es is this stack's own: not added from anywhere; hub stays as imported from h2.
+    assert [i["id"] for i in fresh["instances"]] == ["hub"]
+    assert marks(fresh)["hub"]["host"] == "h2"
+    assert any("newer copy came from h, not from h2" in r["message"] for r in reports)
+    assert not any("added" in r["message"] for r in reports)
+
+    # Without es being this stack's: only es is taken from h's copy, hub left out of it.
+    fresh, reports = refresh(
+        index, kept, INDEX, "scheduled build", "main", new_hosts=["h"], own_ids={"main"}
+    )
+    assert sorted(i["id"] for i in fresh["instances"]) == ["es", "hub"]
+    assert marks(fresh)["es"]["host"] == "h" and marks(fresh)["hub"]["host"] == "h2"
+    assert any(r["message"].startswith("ES search head: added, sent by h") for r in reports)
+
+
+def test_a_new_stack_from_several_allowed_hosts_or_still_arriving_waits(es, hub):
+    index = FakeIndex()
+    index.send(export_rows(es, now=T1), "a")
+    index.send(export_rows(es, now=T2), "b")
+    arriving = export_rows(hub, now=T1)
+    index.send(arriving[:-1], "a")  # its last part still on the way
+    empty = {"instances": []}
+    kept, reports = refresh(index, empty, INDEX, "s", "main", new_hosts=["a", "b"])
+    assert kept is empty and [r["status"] for r in reports] == ["skipped", "skipped"]
+    text = " | ".join(r["message"] for r in reports)
+    assert "ES search head: new, sent by several allowed hosts (a, b): not added" in text
+    assert "Main search head: new, sent by a, still incomplete: next build" in text
+
+
+def test_allowed_hosts_add_nothing_when_the_build_takes_no_stack_from_others(es):
+    index = FakeIndex()
+    index.send(export_rows(es, now=T1), "es-sh")
+    empty = {"instances": []}
+    kept, reports = refresh(
+        index,
+        empty,
+        INDEX,
+        "s",
+        "main",
+        "a redacted catalog keeps no stacks imported from others",
+        new_hosts=["es-sh"],
+    )
+    assert kept is empty and index.searches == []
+    assert reports[0]["message"].startswith("not refreshed or added: a redacted catalog")
+
+
+def test_parse_hosts():
+    assert exchange.parse_hosts(None) == [] and exchange.parse_hosts(" , ") == []
+    assert exchange.parse_hosts("es-sh, idx.example.com,es-sh") == ["es-sh", "idx.example.com"]
+    with pytest.raises(ExchangeError, match="Not a host name: bad host"):
+        exchange.parse_hosts("ok,bad host")

@@ -244,6 +244,15 @@ export function scheduledImportIndex(search: string | undefined): string | undef
   return m?.[2];
 }
 
+/** The hosts whose new stacks the scheduled build imports from that index (its
+ * importhosts=, with importindex=): none when it has no importindex. */
+export function scheduledImportHosts(search: string | undefined): string[] {
+  if (!scheduledImportIndex(search)) return [];
+  const m = /\bimporthosts=(?:"([^"]*)"|([^\s|"]+))/.exec(search ?? "");
+  const text = m?.[1] ?? m?.[2] ?? "";
+  return [...new Set(text.split(",").map((h) => h.trim()).filter((h) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/.test(h)))];
+}
+
 export type OfferState = "own" | "current" | "resent" | "newer" | "older" | "new" | "incomplete" | "unreadable";
 
 const time = (iso?: string) => Date.parse(iso ?? "") || 0;
