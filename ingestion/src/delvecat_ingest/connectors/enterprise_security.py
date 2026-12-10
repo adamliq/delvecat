@@ -30,6 +30,7 @@ from .soar import (
 )
 from .splunk import run_extractors
 from .splunk.common import NS, Ctx, acl, add_global, content, epoch_to_iso, ref, split_list, to_int
+from .splunk.security import scrub_text
 
 PRODUCT = "enterpriseSecurity"
 
@@ -173,6 +174,80 @@ def extract_tim_subscriptions(ctx: Ctx, out: ExtractResult) -> int:
             },
         )
     return len(by_source)
+
+
+# TIM enclaves: where TIM keeps intelligence (a marketplace source's indicators, a workflow's
+# prioritized ones), read through the same proxy.
+TIM_ENCLAVES = f"/servicesNS/nobody/{TIM_APP}/v1/xapiproxy/sint-station-api/v1alpha1/enclaves"
+_TIM_TEXT_MAX = 500
+
+
+def _tim_text(value: Any, max_len: int = 200) -> str | None:
+    text = " ".join(str(value or "").split())
+    return scrub_text(text)[:max_len] or None
+
+
+def extract_tim_enclaves(ctx: Ctx, out: ExtractResult) -> int:
+    """Each TIM enclave: its name, description, content type (INDICATOR,
+    PRIORITIZED_INDICATOR...), enclave type (MARKETPLACE, WORKFLOW_DESTINATION...),
+    whether it is active, its id and TIM tenant. A threat intelligence source whose
+    subscription names the enclave ``feeds`` it. Its icon is not kept. Skipped where ES has
+    no Threat Intelligence Management."""
+    try:
+        body = ctx.transport.get(TIM_ENCLAVES, {"ignore_segments": "True"})
+    except (EndpointNotFound, EndpointForbidden) as err:
+        raise EndpointNotFound(f"{TIM_APP} enclaves (TIM not enabled?): {err}") from err
+    items = [
+        x for x in (body if isinstance(body, list) else _mc_items(body)) if isinstance(x, dict)
+    ]
+    rows = []
+    for x in items:
+        eid = str(x.get("id") or "").strip()
+        name = _tim_text(x.get("name")) or eid
+        if name:
+            rows.append((name, eid, x))
+    # Two enclaves of one name (in two tenants) are told apart by their id.
+    counts: dict[str, int] = {}
+    for name, _, _ in rows:
+        counts[name] = counts.get(name, 0) + 1
+    by_id: dict[str, str] = {}
+    for name, eid, x in rows:
+        label = f"{name} ({eid[:8]})" if counts[name] > 1 and eid else name
+        active = x.get("isActive")
+        add_global(
+            ctx,
+            out,
+            "timEnclave",
+            label,
+            product=PRODUCT,
+            app=TIM_APP,
+            description=_tim_text(x.get("description"), _TIM_TEXT_MAX),
+            disabled=not as_bool(active) if active is not None else False,
+            properties={
+                "source": "TIM Cloud",
+                "enclaveId": eid or None,
+                "tenant": _tim_text(x.get("tenant")),
+                "contentType": _tim_text(x.get("contentType"), 100),
+                "enclaveType": _tim_text(x.get("enclaveType"), 100),
+            },
+        )
+        if eid:
+            by_id[eid] = label
+    # The sources whose subscriptions put intelligence in these enclaves.
+    for e in out.entities:
+        if e.get("type") != "threatIntelSource":
+            continue
+        subs = (e.get("properties") or {}).get("timSubscriptions") or []
+        names = {
+            by_id[i]
+            for s in subs
+            if isinstance(s, dict)
+            for i in s.get("enclaveIds") or []
+            if i in by_id
+        }
+        for label in sorted(names):
+            out.refs.append(ref(e["id"], "timEnclave", label, "feeds", app=TIM_APP))
+    return len(rows)
 
 
 def extract_asset_identity(ctx: Ctx, out: ExtractResult) -> int:
@@ -997,6 +1072,7 @@ EXTRACTORS = {
     "threatIntel": extract_threat_intel,
     "timCloud": extract_tim_cloud,
     "timSubscriptions": extract_tim_subscriptions,
+    "timEnclaves": extract_tim_enclaves,  # after the subscriptions: they link to it
     "assetIdentity": extract_asset_identity,
     "analyticStories": extract_analytic_stories,
     "riskFactors": extract_risk_factors,

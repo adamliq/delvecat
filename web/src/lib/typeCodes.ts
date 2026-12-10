@@ -11,7 +11,7 @@ export const TYPE_CODES: Record<EntityType, string> = {
   automaticLookup: "AL", kvCollection: "KV", savedSearch: "SS", adhocSearch: "AH", restEndpoint: "RE", macro: "M", searchCommand: "SC",
   eventtype: "ET", tag: "TG", fieldAlias: "FA", calculatedField: "CF", fieldExtraction: "FX", transform: "TR",
   workflowAction: "WA", dashboard: "D", scheduledView: "SV", input: "IP", forwarder: "FW",
-  correlationSearch: "CS", drilldownSearch: "DH", findingType: "FT", riskRule: "RR", threatIntelSource: "TI", assetIdentitySource: "AI",
+  correlationSearch: "CS", drilldownSearch: "DH", findingType: "FT", riskRule: "RR", threatIntelSource: "TI", timEnclave: "TE", assetIdentitySource: "AI",
   adaptiveResponseAction: "AR", analyticStory: "AY", responseTemplate: "RT",
   soarPlaybook: "PB", soarCustomFunction: "CU", soarApp: "SA", soarAsset: "SX", soarLabel: "SL", soarWorkbook: "WB",
   uebaDataSource: "UD", uebaModel: "UM", uebaAnomalyType: "UA", uebaThreatRule: "UT", uebaOutputConnector: "UO",

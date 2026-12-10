@@ -1,0 +1,34 @@
+{
+ "count": 3,
+ "items": [
+  {
+   "id": "b412d078-c856-4dec-92bc-fcecc0672dcd",
+   "name": "test",
+   "tenant": "tenant1",
+   "description": "Destination enclave for workflow: test",
+   "contentType": "PRIORITIZED_INDICATOR",
+   "enclaveType": "WORKFLOW_DESTINATION",
+   "isActive": true
+  },
+  {
+   "id": "64f34108-c851-4c57-889f-080a35e30d1f",
+   "name": "nist",
+   "tenant": "sintmktplcsyd10",
+   "description": "Marketplace enclave for source nist",
+   "contentType": "INDICATOR",
+   "enclaveType": "MARKETPLACE",
+   "isActive": true,
+   "iconUrl": "data:image/png;base64,iVBORw0KGgo="
+  },
+  {
+   "id": "11111111-aaaa-bbbb-cccc-000000000001",
+   "name": "osint",
+   "tenant": "tenant1",
+   "description": "Retired OSINT enclave, ask soc.lead@example.com",
+   "contentType": "INDICATOR",
+   "enclaveType": "MARKETPLACE",
+   "isActive": false
+  }
+ ],
+ "hasNext": false
+}

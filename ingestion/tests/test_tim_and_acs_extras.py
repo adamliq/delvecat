@@ -9,7 +9,7 @@ from pathlib import Path
 from delvecat_ingest.connectors import splunk_cloud_acs
 from delvecat_ingest.connectors.enterprise_security import TIM_SEARCH
 from delvecat_ingest.inapp import build_here
-from delvecat_ingest.transport import FixtureTransport, SearchError
+from delvecat_ingest.transport import EndpointNotFound, FixtureTransport, SearchError
 
 HERE = Path(__file__).parent
 FIXTURE = HERE / "fixtures" / "splunk-9.4-dev"
@@ -207,3 +207,74 @@ def test_acs_outbound_ports_and_maintenance_windows():
         {"dayOfWeek": "Saturday", "startHour": 2, "timeZone": "UTC"}
     ]
     assert json.dumps(facts)  # plain data
+
+
+def test_tim_enclaves_and_the_sources_that_feed_them():
+    bundle = build_here(FixtureTransport(FIXTURE), "acme")
+    by_id = {e["id"]: e for e in bundle["entities"]}
+    nist = by_id["acme:timEnclave:nist"]
+    assert nist["app"] == "DA-ESS-TIM" and nist["product"] == "enterpriseSecurity"
+    assert nist["description"] == "Marketplace enclave for source nist"
+    assert nist["properties"] == {
+        "source": "TIM Cloud",
+        "enclaveId": "64f34108-c851-4c57-889f-080a35e30d1f",
+        "tenant": "sintmktplcsyd10",
+        "contentType": "INDICATOR",
+        "enclaveType": "MARKETPLACE",
+    }
+    assert not nist.get("disabled")
+    test = by_id["acme:timEnclave:test"]["properties"]
+    assert (
+        test["enclaveType"] == "WORKFLOW_DESTINATION"
+        and test["contentType"] == "PRIORITIZED_INDICATOR"
+    )
+    osint = by_id["acme:timEnclave:osint"]
+    assert osint["disabled"] is True and "soc.lead@example.com" not in osint["description"]
+    # Its icon is not kept.
+    assert "iVBORw0KGgo" not in json.dumps(bundle)
+    # The sources whose subscriptions name an enclave feed it.
+    feeds = {(e["from"], e["to"]) for e in bundle["edges"] if e["type"] == "feeds"}
+    assert ("acme:threatIntelSource:nist", "acme:timEnclave:nist") in feeds
+    assert ("acme:threatIntelSource:tim_osint", "acme:timEnclave:osint") in feeds
+    assert not any(t == "acme:timEnclave:test" for _, t in feeds)
+    report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
+    assert report["enterpriseSecurity.timEnclaves"] == "ok"
+    # Public: no TIM tenant or enclave id.
+    from delvecat_ingest.redaction import load_profile, redact_bundle
+
+    redact_bundle(bundle, load_profile("public"), salt="t")
+    public = json.dumps([e for e in bundle["entities"] if e["type"] == "timEnclave"])
+    for secret in ("tenant1", "sintmktplcsyd10", "64f34108-c851", "b412d078"):
+        assert secret not in public
+    assert "MARKETPLACE" in public
+
+
+def test_tim_enclaves_of_one_name_are_told_apart():
+    from delvecat_ingest.connectors.enterprise_security import extract_tim_enclaves
+    from delvecat_ingest.connectors.splunk.common import Ctx
+    from delvecat_ingest.model import ExtractResult
+
+    class Two:
+        def get(self, path, params=None):
+            assert params == {"ignore_segments": "True"}
+            return [
+                {"id": "aaaaaaaa-1", "name": "intel", "tenant": "t1", "isActive": True},
+                {"id": "bbbbbbbb-2", "name": "intel", "tenant": "t2", "isActive": True},
+            ]
+
+    out = ExtractResult()
+    assert extract_tim_enclaves(Ctx(Two(), "acme"), out) == 2
+    assert sorted(e["name"] for e in out.entities) == ["intel (aaaaaaaa)", "intel (bbbbbbbb)"]
+
+
+def test_tim_enclaves_skipped_without_tim():
+    class NoEnclaves(FixtureTransport):
+        def get(self, path, params=None):
+            if path.endswith("/v1alpha1/enclaves"):
+                raise EndpointNotFound(path)
+            return super().get(path, params)
+
+    bundle = build_here(NoEnclaves(FIXTURE), "acme")
+    report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
+    assert report["enterpriseSecurity.timEnclaves"] == "skipped"
+    assert report["enterpriseSecurity.timSubscriptions"] == "ok"

@@ -17,6 +17,8 @@ const LABELS: Record<string, string> = {
   siteUserRealm: "Site user realm (stored credential)",
   timSubscribed: "Subscribed in TIM",
   enclaveIds: "Enclave ids",
+  enclaveId: "Enclave id",
+  enclaveType: "Enclave type",
   installState: "Installed on clients as",
   isConfigured: "Marked as set up",
   reloadTriggers: "Reload on change (by .conf)",

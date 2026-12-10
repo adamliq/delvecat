@@ -55,6 +55,7 @@ ENTITY_TYPES = frozenset(
         "findingType",
         "riskRule",
         "threatIntelSource",
+        "timEnclave",
         "assetIdentitySource",
         "adaptiveResponseAction",
         "analyticStory",

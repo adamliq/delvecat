@@ -62,6 +62,7 @@ export type EntityType =
   | "findingType"
   | "riskRule"
   | "threatIntelSource"
+  | "timEnclave"
   | "assetIdentitySource"
   | "adaptiveResponseAction"
   | "analyticStory"
