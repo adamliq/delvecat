@@ -51,6 +51,7 @@ GLOBAL_TYPES = frozenset(
         "adaptiveResponseAction",
         "analyticStory",
         "threatIntelSource",
+        "timSubscription",
         "timEnclave",
         "timWorkflow",
         "assetIdentitySource",

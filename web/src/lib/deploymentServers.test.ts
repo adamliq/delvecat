@@ -37,6 +37,13 @@ describe("deployment servers as objects", () => {
     expect(catalog.edgesTo("ds:serverClass:web").map((e) => e.from)).toContain("deploymentServer:ds");
   });
 
+  it("is used by its deployment clients", () => {
+    expect(catalog.edgesTo("deploymentServer:ds").filter((e) => e.type === "uses").map((e) => e.from).sort())
+      .toEqual(["ds:deploymentClient:web01", "ds:deploymentClient:web02"]);
+    // A client of a stack with no server classes or apps has no server to link to.
+    expect(catalog.edgesFrom("sh:deploymentClient:sh01")).toEqual([]);
+  });
+
   it("is not added twice, and leaves a catalog without one as it is", () => {
     expect(withDeploymentServers(b)).toBe(b);
     const none = { ...bundle, entities: bundle.entities.filter((e) => e.type === "index") } as CatalogBundle;

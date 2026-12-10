@@ -403,8 +403,8 @@ def redact_bundle(
                 for k in ("tenant", "enclaveIds", "id"):
                     if isinstance(s, dict) and s.pop(k, None) is not None:
                         counts["urls"] += 1
-        if profile.urls == "drop" and e["type"] == "timEnclave":
-            for k in ("tenant", "enclaveId"):
+        if profile.urls == "drop" and e["type"] in ("timEnclave", "timSubscription"):
+            for k in ("tenant", "enclaveId", "enclaveIds", "subscriptionId"):
                 if props.pop(k, None) is not None:
                     counts["urls"] += 1
         if profile.urls == "drop" and e["type"] == "timWorkflow":

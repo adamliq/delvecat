@@ -359,6 +359,7 @@
     "app contains riskFactor",
     "app contains threatIntelSource",
     "app contains timEnclave",
+    "app contains timSubscription",
     "app contains timWorkflow",
     "assetIdentitySource reads lookup",
     "esAggregationRule uses correlationSearch",
@@ -371,7 +372,8 @@
     "responseTemplate uses savedSearch",
     "responseTemplate uses soarPlaybook",
     "threatIntelSource feeds lookup",
-    "threatIntelSource feeds timEnclave",
+    "threatIntelSource feeds timSubscription",
+    "timSubscription feeds timEnclave",
     "timWorkflow feeds timEnclave",
     "timWorkflow reads timEnclave"
    ],
@@ -388,6 +390,7 @@
     "riskFactor",
     "threatIntelSource",
     "timEnclave",
+    "timSubscription",
     "timWorkflow"
    ],
    "steps": [

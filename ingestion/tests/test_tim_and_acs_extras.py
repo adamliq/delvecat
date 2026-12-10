@@ -232,20 +232,38 @@ def test_tim_enclaves_and_the_sources_that_feed_them():
     assert osint["disabled"] is True and "soc.lead@example.com" not in osint["description"]
     # Its icon is not kept.
     assert "iVBORw0KGgo" not in json.dumps(bundle)
-    # The sources whose subscriptions name an enclave feed it.
+    # A source feeds its subscriptions; a subscription feeds the enclaves its enclave ids name.
     feeds = {(e["from"], e["to"]) for e in bundle["edges"] if e["type"] == "feeds"}
-    assert ("acme:threatIntelSource:nist", "acme:timEnclave:nist") in feeds
-    assert ("acme:threatIntelSource:tim_osint", "acme:timEnclave:osint") in feeds
-    # No source subscribes to the workflow destination (a workflow feeds it).
-    assert not any(t == "acme:timEnclave:test" and "threatIntelSource" in f for f, t in feeds)
+    nist_sub = "acme:timSubscription:Subscription for nist"
+    osint_sub = "acme:timSubscription:Subscription for OSINT"
+    assert ("acme:threatIntelSource:nist", nist_sub) in feeds
+    assert (nist_sub, "acme:timEnclave:nist") in feeds
+    assert ("acme:threatIntelSource:tim_osint", osint_sub) in feeds
+    assert (osint_sub, "acme:timEnclave:osint") in feeds
+    # No subscription names the workflow destination (a workflow feeds it).
+    assert not any(t == "acme:timEnclave:test" and "timSubscription" in f for f, t in feeds)
+    sub = by_id[nist_sub]
+    assert sub["app"] == "DA-ESS-TIM" and not sub.get("disabled")
+    assert sub["properties"] == {
+        "source": "TIM Cloud",
+        "sourceName": "nist",
+        "subscriptionId": "cc8696f1-f0eb-4df0-89d1-54007e2df527",
+        "status": "SUBSCRIBED",
+        "enclaveIds": ["64f34108-c851-4c57-889f-080a35e30d1f"],
+        "tenant": "tenant1",
+        "created": "2026-01-05T00:56:28Z",
+    }
+    assert by_id[osint_sub]["disabled"] is True  # UNSUBSCRIBED
     report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
     assert report["enterpriseSecurity.timEnclaves"] == "ok"
     # Public: no TIM tenant or enclave id.
     from delvecat_ingest.redaction import load_profile, redact_bundle
 
     redact_bundle(bundle, load_profile("public"), salt="t")
-    public = json.dumps([e for e in bundle["entities"] if e["type"] == "timEnclave"])
-    for secret in ("tenant1", "sintmktplcsyd10", "64f34108-c851", "b412d078"):
+    public = json.dumps(
+        [e for e in bundle["entities"] if e["type"] in ("timEnclave", "timSubscription")]
+    )
+    for secret in ("tenant1", "sintmktplcsyd10", "64f34108-c851", "b412d078", "cc8696f1"):
         assert secret not in public
     assert "MARKETPLACE" in public
 

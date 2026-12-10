@@ -158,9 +158,14 @@ def extract_tim_subscriptions(ctx: Ctx, out: ExtractResult) -> int:
                 "updatedAt": _iso(s.get("updatedAt")),
             }
         )
+    names: dict[str, int] = {}
+    for subs in by_source.values():
+        for x in subs:
+            n = x["name"] or x["id"] or ""
+            names[n] = names.get(n, 0) + 1
     for source, subs in by_source.items():
         subs.sort(key=lambda x: (x["name"] or "", x["id"] or ""))
-        add_global(
+        src = add_global(
             ctx,
             out,
             "threatIntelSource",
@@ -173,6 +178,33 @@ def extract_tim_subscriptions(ctx: Ctx, out: ExtractResult) -> int:
                 "timSubscribed": any(x["active"] for x in subs),
             },
         )
+        # Each subscription as an object of its own: its source feeds it, and it feeds the
+        # enclaves it names (linked when the enclaves are read).
+        for x in subs:
+            n = x["name"] or x["id"]
+            if not n:
+                continue
+            label = f"{n} ({x['id'][:8]})" if names[n] > 1 and x["id"] else n
+            sub = add_global(
+                ctx,
+                out,
+                "timSubscription",
+                label,
+                product=PRODUCT,
+                app=TIM_APP,
+                disabled=x["active"] is False,
+                updatedAt=x["updatedAt"],
+                properties={
+                    "source": "TIM Cloud",
+                    "sourceName": source,
+                    "subscriptionId": x["id"],
+                    "status": x["status"],
+                    "enclaveIds": x["enclaveIds"],
+                    "tenant": x["tenant"],
+                    "created": x["createdAt"],
+                },
+            )
+            out.refs.append(ref(src["id"], sub["type"], label, "feeds", app=TIM_APP))
     return len(by_source)
 
 
@@ -233,19 +265,12 @@ def extract_tim_enclaves(ctx: Ctx, out: ExtractResult) -> int:
         )
         if eid:
             by_id[eid] = label
-    # The sources whose subscriptions put intelligence in these enclaves.
+    # The subscriptions that put intelligence in these enclaves (by their enclave ids).
     for e in out.entities:
-        if e.get("type") != "threatIntelSource":
+        if e.get("type") != "timSubscription":
             continue
-        subs = (e.get("properties") or {}).get("timSubscriptions") or []
-        names = {
-            by_id[i]
-            for s in subs
-            if isinstance(s, dict)
-            for i in s.get("enclaveIds") or []
-            if i in by_id
-        }
-        for label in sorted(names):
+        ids = (e.get("properties") or {}).get("enclaveIds") or []
+        for label in sorted({by_id[i] for i in ids if i in by_id}):
             out.refs.append(ref(e["id"], "timEnclave", label, "feeds", app=TIM_APP))
     return len(rows)
 
