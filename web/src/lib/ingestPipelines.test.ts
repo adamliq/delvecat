@@ -3,7 +3,7 @@ import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog, contentKey, withContentKey } from "./catalog";
 import { EntitySearch, FACETS } from "./search";
 import {
-  changedSincePublished, fetchStaticPipelines, mergeImported, parsePipelineOverview, sourceTest, PIPELINE_OVERVIEW, pipelineSignature, pipelineStore, runtimeOf, withIngestPipelines,
+  changedSincePublished, fetchStaticPipelines, mergeImported, overviewByName, planImport, parsePipelineOverview, sourceTest, PIPELINE_OVERVIEW, pipelineSignature, pipelineStore, runtimeOf, withIngestPipelines,
   type IngestPipeline,
 } from "./ingestPipelines";
 
@@ -197,6 +197,43 @@ const DETAIL = JSON.stringify([
 ]);
 
 describe("the pipeline detail export", () => {
+  it("goes with the overview whose title or name is its rootname, when the ids differ", () => {
+    const overview = parsePipelineOverview(OVERVIEW).pipelines;
+    const at = { by: "admin", at: "2026-12-08T00:00:00Z" };
+    const other = (rootname: string) => JSON.stringify((JSON.parse(DETAIL) as Record<string, unknown>[]).map((f) => ({ ...f, rootid: "another-id", rootname })));
+    for (const rootname of ["f5:filter:nessus_scanning", "F5:Filter:Nessus_Scanning", "f5filternessus_scanning"]) {
+      // Details after the overview: added to it, under the overview's key and id.
+      const after = planImport(parsePipelineOverview(other(rootname)).pipelines, overview.map((p) => ({ ...p, ...at })));
+      expect(after.remove).toEqual([]);
+      expect(after.save).toHaveLength(1);
+      expect(after.save[0]).toMatchObject({ _key: `ippipe-${F5}`, pipelineId: F5, title: "f5:filter:nessus_scanning" });
+      expect(after.save[0].detailOnly).toBeUndefined();
+      expect(after.save[0].detail?.spl2).toMatch(/\$pipeline/);
+      // Both in one import, details first.
+      const both = planImport([...parsePipelineOverview(other(rootname)).pipelines, ...overview], []);
+      expect(both.save.map((p) => p._key).sort()).toEqual(overview.map((p) => p._key).sort());
+      expect(both.save.find((p) => p.pipelineId === F5)?.detail?.spl2).toMatch(/\$pipeline/);
+      // Details before the overview: kept on their own, then moved to the overview and the old copy removed.
+      const alone = parsePipelineOverview(other(rootname)).pipelines.map((p) => ({ ...p, ...at }));
+      const later = planImport(overview, alone);
+      expect(later.remove).toEqual(["ippipe-another-id"]);
+      expect(later.save.find((p) => p.pipelineId === F5)?.detail?.spl2).toMatch(/\$pipeline/);
+      expect(later.save.some((p) => p._key === "ippipe-another-id")).toBe(false);
+    }
+  });
+
+  it("is not matched by a name two overviews share, or by none", () => {
+    const two = [{ _key: "a", title: "dup" }, { _key: "b", title: "dup" }];
+    expect(overviewByName("dup", two)).toBeUndefined();
+    expect(overviewByName("nothing", two)).toBeUndefined();
+    expect(overviewByName("x:y", [{ _key: "a", title: "x:y" }, { _key: "b", title: "xy" }])).toBe("a");
+    expect(overviewByName("other", [{ _key: "a", title: "t", name: "other" }])).toBe("a");
+    const detail = parsePipelineOverview(JSON.stringify([{ rootname: "dup", rootid: "d1", status: 0, filetype: "application/vnd.splunk.search-module", body: "$pipeline = | from $source | into $destination;" }])).pipelines;
+    const plan = planImport(detail, two.map((o, i) => ({ ...o, kind: "ingestPipelineOverview", pipelineId: `p${i}`, by: "admin", at: "2026-12-08T00:00:00Z" }) as IngestPipeline));
+    expect(plan.save.map((p) => p._key)).toEqual(["ippipe-d1"]);
+    expect(plan.remove).toEqual([]);
+  });
+
   it("is read in other shapes: any key case, PowerShell's value wrapper, one file, a BOM, an odd item", () => {
     const files = JSON.parse(DETAIL) as Record<string, unknown>[];
     const upper = files.map(({ rootname, rootid, filetype, ...rest }) => ({ RootName: rootname, RootId: rootid, FileType: filetype, ...rest }));

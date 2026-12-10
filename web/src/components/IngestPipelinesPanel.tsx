@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
-import { changedSincePublished, mergeImported, parsePipelineOverview, PIPELINE_OVERVIEW, pipelineStore, type IngestPipeline } from "../lib/ingestPipelines";
+import { changedSincePublished, parsePipelineOverview, planImport, PIPELINE_OVERVIEW, pipelineStore, type IngestPipeline } from "../lib/ingestPipelines";
 import { entityPath, searchPath } from "../lib/routes";
 import { useCatalogState } from "../lib/CatalogContext";
 
@@ -58,7 +58,10 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
     ]);
     try {
       if (read.length) {
-        await store.save(mergeImported(read, pipelines ?? (await store.list())));
+        const plan = planImport(read, pipelines ?? (await store.list()));
+        await store.save(plan.save);
+        // Details first kept on their own, now with the overview of their name.
+        for (const key of plan.remove) await store.remove(key);
         setText("");
         const details = read.filter((p) => p.detailOnly).length;
         setDone(`Imported ${read.length.toLocaleString()} pipeline${read.length === 1 ? "" : "s"}${details ? ` (${details.toLocaleString()} with details)` : ""}.`);
@@ -108,6 +111,7 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
           version, the preview data&apos;s source, partition, event limit and time range, and each file&apos;s status (a file not uploaded
           yet, status 428, is shown). The hosts, sourcetypes and indexes in the catalog its rules match are linked as read by it, and the destination of
           its name as fed by it. SPL2 or a value with a key, secret or password is not kept; an email address is replaced with <code>&lt;user&gt;</code>.
+          The details go with the overview pipeline of the same id (<code>rootid</code>), else the one whose title (else name) is their <code>rootname</code>, in any case or without punctuation.
           Importing the overview again keeps the details, and importing the details again keeps the overview.
           Saved from Windows PowerShell, keep the whole file: <code>ConvertTo-Json -Depth 10</code> (the default depth cuts the properties short).
         </p>

@@ -274,24 +274,81 @@ export function parsePipelineDetail(items: unknown[]): PipelineParseResult {
   return { pipelines, problems };
 }
 
+const exact = (v?: string) => (v ?? "").trim().toLowerCase();
+/** Without punctuation: "f5:filter:nessus_scanning" is "f5filternessus_scanning", Splunk's name for it. */
+const bare = (v?: string) => exact(v).replace(/[^a-z0-9_]/g, "");
+
 /**
- * The pipelines to save, given those already imported: details added to an overview keep the
- * overview's facts, and an overview imported again keeps the details imported before.
+ * The one overview whose title (else name) is this detail export's `rootname`: exactly (any case),
+ * else without punctuation. None when no overview, or more than one, has that name.
  */
-export function mergeImported(drafts: PipelineDraft[], stored: IngestPipeline[]): PipelineDraft[] {
-  const had = new Map(stored.map((p) => [p._key, p]));
+export function overviewByName(rootname: string, overviews: Pick<PipelineDraft, "_key" | "title" | "name">[]): string | undefined {
+  for (const norm of [exact, bare]) {
+    const n = norm(rootname);
+    if (!n) continue;
+    for (const field of ["title", "name"] as const) {
+      const hits = new Set(overviews.filter((o) => norm(o[field]) === n).map((o) => o._key));
+      if (hits.size === 1) return [...hits][0];
+      if (hits.size > 1) return undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * What to save, and the keys to remove, given the pipelines already imported. Details go to the
+ * overview with the same id (`rootid`), else to the one whose title or name is their `rootname`;
+ * they keep the overview's facts. An overview imported again keeps the details imported before,
+ * also those first kept on their own under another key (that copy is removed).
+ */
+export function planImport(drafts: PipelineDraft[], stored: IngestPipeline[]): { save: PipelineDraft[]; remove: string[] } {
+  const had = new Map(stored.map((p) => [p._key, p as PipelineDraft]));
   const out = new Map<string, PipelineDraft>();
-  for (const d of drafts) {
-    const prev = out.get(d._key) ?? (had.get(d._key) as PipelineDraft | undefined);
+  const remove = new Set<string>();
+  const current = (key: string) => out.get(key) ?? (remove.has(key) ? undefined : had.get(key));
+  const overviews = () => {
+    const all = new Map<string, PipelineDraft>();
+    for (const p of [...had.values(), ...out.values()]) if (!remove.has(p._key)) all.set(p._key, p);
+    return [...all.values()].filter((p) => !p.detailOnly);
+  };
+  // Overviews first, so details in the same import find them.
+  for (let d of [...drafts.filter((x) => !x.detailOnly), ...drafts.filter((x) => x.detailOnly)]) {
+    if (d.detailOnly) {
+      const same = current(d._key);
+      if (!same || same.detailOnly) {
+        const key = overviewByName(d.title, overviews());
+        if (key && key !== d._key) {
+          if (had.has(d._key)) remove.add(d._key);
+          out.delete(d._key);
+          d = { ...d, _key: key };
+        }
+      }
+    } else if (!current(d._key)?.detail) {
+      // Details kept on their own before, under another key, for the pipeline of this name.
+      const all = overviews().filter((o) => o._key !== d._key).concat(d);
+      const orphan = [...had.values(), ...out.values()].find(
+        (p) => p.detailOnly && p._key !== d._key && !remove.has(p._key) && overviewByName(p.title, all) === d._key,
+      );
+      if (orphan) {
+        d = { ...d, detail: orphan.detail };
+        if (had.has(orphan._key)) remove.add(orphan._key);
+        out.delete(orphan._key);
+      }
+    }
+    const prev = current(d._key);
     const base = prev ? (({ by: _b, at: _a, ...rest }) => rest)(prev as IngestPipeline) : undefined;
     if (d.detailOnly && base) {
       out.set(d._key, { ...base, ...(d.runtime && !base.runtime ? { runtime: d.runtime } : {}), detail: d.detail, ...(base.detailOnly ? { detailOnly: true } : {}) });
-    } else if (!d.detailOnly && base?.detail) {
+    } else if (!d.detailOnly && !d.detail && base?.detail) {
       out.set(d._key, { ...d, detail: base.detail });
     } else out.set(d._key, d);
   }
-  return [...out.values()];
+  for (const k of out.keys()) remove.delete(k);
+  return { save: [...out.values()], remove: [...remove] };
 }
+
+/** The pipelines to save, given those already imported (see {@link planImport}). */
+export const mergeImported = (drafts: PipelineDraft[], stored: IngestPipeline[]): PipelineDraft[] => planImport(drafts, stored).save;
 
 /** Read the pipeline overview (`{"items": [...]}`, a list, or one pipeline) or the detail export. */
 export function parsePipelineOverview(raw: string): PipelineParseResult {
