@@ -156,8 +156,17 @@ def extract_identities(ctx: Ctx, out: ExtractResult) -> int:
 
 def extract_connections(ctx: Ctx, out: ExtractResult) -> int:
     n = 0
+    servers: dict[str, dict[str, set[str]]] = {}
     for e, c in _stanzas(ctx, "db_connections"):
         jdbc = parse_jdbc_url(c.get("customizedJdbcUrl"))
+        host = str(c.get("host") or jdbc.get("host") or "").strip().lower()
+        if host:
+            s = servers.setdefault(host, {"ports": set(), "databaseTypes": set(), "conns": set()})
+            if port := str(c.get("port") or jdbc.get("port") or "").strip():
+                s["ports"].add(port)
+            if c.get("connection_type"):
+                s["databaseTypes"].add(str(c["connection_type"]))
+            s["conns"].add(e["name"])
         ent = add_global(
             ctx,
             out,
@@ -182,6 +191,24 @@ def extract_connections(ctx: Ctx, out: ExtractResult) -> int:
                 edge(ent["id"], fqn(ctx.instance, "dbIdentity", c["identity"]), "uses")
             )
         n += 1
+    # The database servers the connections reach (by host): each connection ``uses`` its own.
+    for host, s in sorted(servers.items()):
+        server = add_global(
+            ctx,
+            out,
+            "dbServer",
+            host,
+            product=PRODUCT,
+            app=APP,
+            properties={
+                "host": host,
+                "ports": sorted(s["ports"]) or None,
+                "databaseTypes": sorted(s["databaseTypes"]) or None,
+                "connections": len(s["conns"]),
+            },
+        )
+        for conn in sorted(s["conns"]):
+            out.edges.append(edge(fqn(ctx.instance, "dbConnection", conn), server["id"], "uses"))
     return n
 
 

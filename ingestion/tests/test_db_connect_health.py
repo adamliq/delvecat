@@ -346,3 +346,31 @@ def test_no_job_metrics_means_no_run_checks():
     dbs, _, _ = build(searches={})
     assert "dbRuns" not in (dbs["idle"].get("usage") or {})
     assert "dbNotRunning" not in checks(dbs["idle"])
+
+
+def test_db_servers_from_connection_hosts():
+    from pathlib import Path
+
+    from delvecat_ingest.inapp import build_here
+    from delvecat_ingest.redaction import PROFILES, redact_bundle
+    from delvecat_ingest.transport import FixtureTransport
+
+    fixture = Path(__file__).parent / "fixtures" / "splunk-9.4-dev"
+    b = build_here(FixtureTransport(fixture), "acme")
+    by_id = {e["id"]: e for e in b["entities"]}
+    srv = by_id["acme:dbServer:mysql.internal.example"]
+    assert srv["product"] == "dbConnect"
+    assert srv["properties"] == {
+        "host": "mysql.internal.example",
+        "ports": ["3306"],
+        "databaseTypes": ["mysql"],
+        "connections": 1,
+    }
+    edges = {(x["from"], x["type"], x["to"]) for x in b["edges"]}
+    assert ("acme:dbConnection:orders_mysql", "uses", srv["id"]) in edges
+    # The public profile treats a database server's name as a host's.
+    redact_bundle(b, PROFILES["public"], salt="s")
+    servers = [e for e in b["entities"] if e["type"] == "dbServer"]
+    assert servers and all(e["name"].startswith("host-") for e in servers)
+    assert all("host" not in e["properties"] and "ports" not in e["properties"] for e in servers)
+    assert "mysql.internal.example" not in str(b)

@@ -18,11 +18,11 @@ export const TYPE_CODES: Record<EntityType, string> = {
   ariSource: "XS", ariAssetType: "XA", ariMetric: "XM", ariExposure: "XE",
   streamForwarder: "SF", streamGroup: "SG", streamDefinition: "SD",
   deploymentServer: "DV", serverClass: "CL", deploymentApp: "DA", deploymentClient: "DC",
-  dbConnection: "DB", dbIdentity: "DY", dbInput: "DN", dbOutput: "DO", dbLookup: "DL",
+  dbConnection: "DB", dbServer: "DQ", dbIdentity: "DY", dbInput: "DN", dbOutput: "DO", dbLookup: "DL",
   externalTable: "XT", federatedProvider: "FP", federatedIndex: "FI",
   spl2Connection: "2C", spl2Module: "2M", spl2Dataset: "2D",
   esReviewStatus: "ES", esSuppression: "EP", esAggregationRule: "EA", esAutomationRule: "EU", esQueue: "EQ", riskFactor: "RF",
-  dmCatalogObject: "DK", dmEdgeProcessor: "EX", dmPipeline: "PI", dmDestination: "DS", addOnAccount: "AC", outputGroup: "OG", accelerationSummary: "AX",
+  dmCatalogObject: "DK", dmEdgeProcessor: "EX", dmPipeline: "PI", ipPipelines: "IQ", dmDestination: "DS", addOnAccount: "AC", outputGroup: "OG", accelerationSummary: "AX",
   fieldFilter: "FF", fieldDefinition: "FD", navMenu: "NV", timeRange: "TM", panel: "P", visualization: "V",
   multikvTable: "MK", segmenter: "SE", capability: "CA", azureDiagnosticSetting: "AZ", azureDiagnosticCategory: "ZC", azureTenant: "ZT", azureSubscription: "ZS", azureEventHub: "ZH", azureResourceGroup: "ZG", azureResourceType: "ZR", restDefinition: "RD", webExposeRule: "WX",
 };

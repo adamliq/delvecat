@@ -45,7 +45,7 @@ import yaml
 
 from .bulk import bulk
 
-HOST_TYPES = ("host", "forwarder", "deploymentClient", "streamForwarder")
+HOST_TYPES = ("host", "forwarder", "deploymentClient", "streamForwarder", "dbServer")
 HOST_PROPS = ("hostname", "dns", "host", "serverName")
 URL_PROPS = ("url", "webUrl", "linkUri")
 USER_PROPS = ("creator", "createdBy", "updatedBy")
@@ -571,6 +571,9 @@ def redact_bundle(
             for k in URL_PROPS:
                 if props.pop(k, None) is not None:
                     counts["urls"] += 1
+            if e["type"] == "dbServer":
+                props.pop("host", None)
+                props.pop("ports", None)
             if e["type"] == "dbConnection":
                 for k in DB_HOST_PROPS:
                     props.pop(k, None)

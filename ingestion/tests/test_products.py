@@ -142,7 +142,10 @@ def test_db_connect_objects_without_credentials(bundle, by_id):
     assert conn["properties"]["databaseType"] == "mysql"
     assert conn["properties"]["database"] == "shop"
     assert by_id["dev:dbConnection:legacy_oracle"]["disabled"] is True
-    assert out_edges(bundle, conn["id"], "uses") == [("uses", "dev:dbIdentity:orders_reader")]
+    assert out_edges(bundle, conn["id"], "uses") == [
+        ("uses", "dev:dbIdentity:orders_reader"),
+        ("uses", "dev:dbServer:mysql.internal.example"),
+    ]
     text = json.dumps(bundle)
     assert "dev-only-secret" not in text and "splunk_ro" not in text
 

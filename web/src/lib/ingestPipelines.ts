@@ -416,7 +416,7 @@ export function changedSincePublished(p: Pick<IngestPipeline, "updatedAt" | "pub
 }
 
 const OVERVIEW_PROPS = [
-  "overviewTitle", "overviewName", "pipelineCreatedBy", "pipelineUpdatedBy", "published", "publishedAt", "changedSincePublished", "overviewImportedBy", "overviewImportedAt", "pipelineDetail",
+  "overviewTitle", "overviewName", "pipelineCreatedBy", "pipelineUpdatedBy", "published", "publishedAt", "changedSincePublished", "overviewImportedBy", "overviewImportedAt", "pipelineDetail", "ipPipelines",
 ] as const;
 const lower = (s: unknown) => (typeof s === "string" ? s.toLowerCase() : "");
 
@@ -430,7 +430,20 @@ export function matchPipeline(p: Pick<IngestPipeline, "pipelineId" | "title" | "
   return byName.length === 1 ? byName[0] : undefined;
 }
 
-const imported = (e: Entity) => e.type === PIPELINE_TYPE && (e.properties as { importedFrom?: unknown } | undefined)?.importedFrom === PIPELINE_OVERVIEW;
+const imported = (e: Entity) => (e.type === PIPELINE_TYPE || e.type === IP_PIPELINES_TYPE) && (e.properties as { importedFrom?: unknown } | undefined)?.importedFrom === PIPELINE_OVERVIEW;
+
+const IP_PIPELINES_TYPE = "ipPipelines";
+
+/** The values a pipeline's SPL2 gives the ip_pipelines field (`eval ip_pipelines = "..."`). */
+export function ipPipelinesValues(spl2: string | undefined): string[] {
+  if (!spl2) return [];
+  const out = new Set<string>();
+  for (const m of spl2.matchAll(/\bip_pipelines\s*=\s*(?:"([^"\n]{1,200})"|'([^'\n]{1,200})')/g)) {
+    const v = (m[1] ?? m[2]).trim();
+    if (v) out.add(v);
+  }
+  return [...out];
+}
 
 /** The catalog with the imported pipelines in it (any added before are replaced). */
 export function withIngestPipelines(bundle: CatalogBundle, pipelines: IngestPipeline[]): CatalogBundle {
@@ -485,6 +498,7 @@ export function withIngestPipelines(bundle: CatalogBundle, pipelines: IngestPipe
       overviewImportedBy: p.by,
       overviewImportedAt: p.at,
       ...(p.detail && Object.keys(p.detail).length ? { pipelineDetail: { ...p.detail } } : {}),
+      ...(ipPipelinesValues(p.detail?.spl2).length ? { ipPipelines: ipPipelinesValues(p.detail?.spl2) } : {}),
     };
     const match = matchPipeline(p, built);
     if (match) {
@@ -525,8 +539,27 @@ export function withIngestPipelines(bundle: CatalogBundle, pipelines: IngestPipe
       },
     } as Entity);
   }
-  const entities = added.length ? [...base, ...added] : base;
-  const links = linkDetails(entities, edges);
+  // Each ip_pipelines value a pipeline's SPL2 sets is an object of its own: the pipeline writes it.
+  const tags = new Map<string, Entity>();
+  const tagEdges: Edge[] = [];
+  for (const e of [...base, ...added]) {
+    const values = e.type === PIPELINE_TYPE ? (e.properties as { ipPipelines?: unknown } | undefined)?.ipPipelines : undefined;
+    if (!Array.isArray(values)) continue;
+    for (const v of values) {
+      const id = `${e.instance}:${IP_PIPELINES_TYPE}:${v}`;
+      if (index.has(id)) continue;
+      if (!tags.has(id)) {
+        tags.set(id, {
+          id, type: IP_PIPELINES_TYPE, name: String(v), product: "splunk", instance: e.instance,
+          description: `ip_pipelines = "${v}", set by Ingest Processor pipelines`,
+          properties: { field: "ip_pipelines", importedFrom: PIPELINE_OVERVIEW },
+        } as Entity);
+      }
+      tagEdges.push({ from: e.id, to: id, type: "writes", origin: "inferred" });
+    }
+  }
+  const entities = added.length || tags.size ? [...base, ...added, ...tags.values()] : base;
+  const links = linkDetails(entities, edges).concat(tagEdges);
   const merged = rebundle(bundle, { entities }, links.length ? edges.concat(links) : edges);
   const key = contentKey(bundle);
   return withContentKey(merged, key && pipelines.length ? `${key}:ip${pipelineSignature(pipelines)}` : key);

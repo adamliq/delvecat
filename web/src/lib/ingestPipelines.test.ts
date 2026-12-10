@@ -3,7 +3,7 @@ import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog, contentKey, withContentKey } from "./catalog";
 import { EntitySearch, FACETS } from "./search";
 import {
-  changedSincePublished, fetchStaticPipelines, mergeImported, overviewByName, planImport, parsePipelineOverview, sourceTest, PIPELINE_OVERVIEW, pipelineSignature, pipelineStore, runtimeOf, withIngestPipelines,
+  changedSincePublished, fetchStaticPipelines, ipPipelinesValues, mergeImported, overviewByName, planImport, parsePipelineOverview, sourceTest, PIPELINE_OVERVIEW, pipelineSignature, pipelineStore, runtimeOf, withIngestPipelines,
   type IngestPipeline,
 } from "./ingestPipelines";
 
@@ -142,6 +142,27 @@ describe("in the catalog", () => {
     const b = withIngestPipelines({ ...bundle(), entities: [other] }, saved(OVERVIEW));
     expect(b.entities.find((e) => e.id === other.id)!.properties).toMatchObject({ overviewTitle: "prod_network:clone_route:azure" });
     expect(b.entities.filter((e) => e.properties?.importedFrom === PIPELINE_OVERVIEW).map((e) => e.name)).toEqual(["f5:filter:nessus_scanning"]);
+  });
+
+  it("makes each ip_pipelines value the SPL2 sets an object the pipeline writes", () => {
+    const spl2 = `$pipeline = | from $source\n    | eval ip_pipelines = "f5irulesyslogfilter"\n    | into $destination;`;
+    const list = saved(OVERVIEW).map((p) => (p.pipelineId === F5 ? { ...p, detail: { spl2 } } : p));
+    const b = withIngestPipelines(bundle(), list);
+    const tag = b.entities.find((e) => e.type === "ipPipelines")!;
+    expect(tag).toMatchObject({ id: "acme:ipPipelines:f5irulesyslogfilter", name: "f5irulesyslogfilter", instance: "acme" });
+    expect(b.entities.find((e) => e.id === built.id)!.properties).toMatchObject({ ipPipelines: ["f5irulesyslogfilter"] });
+    expect(b.edges).toContainEqual(expect.objectContaining({ from: built.id, to: tag.id, type: "writes" }));
+    // Imported again without it, or removed: it goes.
+    expect(withIngestPipelines(b, saved(OVERVIEW)).entities.some((e) => e.type === "ipPipelines")).toBe(false);
+    const none = withIngestPipelines(b, []);
+    expect(none.entities.some((e) => e.type === "ipPipelines")).toBe(false);
+    expect(none.entities.find((e) => e.id === built.id)!.properties).not.toHaveProperty("ipPipelines");
+  });
+
+  it("reads ip_pipelines values in either quote, once each", () => {
+    expect(ipPipelinesValues(`| eval ip_pipelines = "a" | eval ip_pipelines='b' | eval ip_pipelines = "a"`)).toEqual(["a", "b"]);
+    expect(ipPipelinesValues("| eval x = 1")).toEqual([]);
+    expect(ipPipelinesValues(undefined)).toEqual([]);
   });
 
   it("replaces pipelines added before and takes them away when removed", () => {
@@ -376,5 +397,13 @@ describe("next to a published catalog", () => {
     expect(await fetchStaticPipelines("https://x.test/c/catalog.json", "", async () => new Response("", { status: 404 }))).toEqual([]);
     expect(await fetchStaticPipelines("https://x.test/c/catalog.json", "", async () => new Response("<!doctype html>"))).toEqual([]);
     expect(await fetchStaticPipelines("https://x.test/c/catalog.json", "", async () => { throw new Error("offline"); })).toEqual([]);
+  });
+});
+
+describe("ip_pipelines label", () => {
+  it("is its own plural", async () => {
+    const { pluralTypeLabel } = await import("./labels");
+    expect(pluralTypeLabel("ipPipelines")).toBe("ip_pipelines");
+    expect(pluralTypeLabel("dbServer")).toBe("DB Servers");
   });
 });

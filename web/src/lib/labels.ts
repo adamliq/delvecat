@@ -30,6 +30,7 @@ const SPECIAL: Partial<Record<EntityType, string>> = {
   dmCatalogObject: "Data Management Catalog Object",
   dmEdgeProcessor: "Edge Processor",
   dmPipeline: "Pipeline",
+  ipPipelines: "ip_pipelines",
   dmDestination: "Data Destination",
   addOnAccount: "Add-on Account",
   outputGroup: "Output Group",
@@ -75,6 +76,7 @@ const SPECIAL: Partial<Record<EntityType, string>> = {
   ariMetric: "ARI Metric",
   ariExposure: "ARI Exposure",
   dbConnection: "DB Connection",
+  dbServer: "DB Server",
   dbIdentity: "DB Identity",
   dbInput: "DB Input",
   dbOutput: "DB Output",
@@ -95,6 +97,8 @@ export function typeLabel(type: EntityType): string {
 
 export function pluralTypeLabel(type: EntityType): string {
   const label = typeLabel(type);
+  // A field name (ip_pipelines) is its own plural.
+  if (label.includes("_")) return label;
   if (/(x|ch|sh|s)$/.test(label)) return `${label}es`;
   if (/[^aeiou]y$/.test(label)) return `${label.slice(0, -1)}ies`;
   return `${label}s`;
@@ -112,7 +116,7 @@ export const RESERVED_TYPES: ReadonlySet<string> = new Set([
 /** Areas object types fall into (the Browse page groups its type filter by them); reserved types are left out. */
 export const TYPE_GROUPS: [string, string[]][] = ([
   ["Data", ["index", "sourcetype", "source", "host", "field", "dataModel", "lookup", "automaticLookup", "kvCollection", "federatedIndex", "federatedProvider", "accelerationSummary"]],
-  ["Inputs and forwarding", ["input", "forwarder", "outputGroup", "addOnAccount", "streamForwarder", "streamGroup", "streamDefinition", "dmEdgeProcessor", "dmPipeline", "dmDestination", "azureDiagnosticSetting", "azureDiagnosticCategory", "azureTenant", "azureSubscription", "azureEventHub", "azureResourceGroup", "azureResourceType"]],
+  ["Inputs and forwarding", ["input", "forwarder", "outputGroup", "addOnAccount", "streamForwarder", "streamGroup", "streamDefinition", "dmEdgeProcessor", "dmPipeline", "ipPipelines", "dmDestination", "azureDiagnosticSetting", "azureDiagnosticCategory", "azureTenant", "azureSubscription", "azureEventHub", "azureResourceGroup", "azureResourceType"]],
   ["Deployment Server", ["deploymentServer", "serverClass", "deploymentApp", "deploymentClient"]],
   ["Searches, alerts and dashboards", ["savedSearch", "adhocSearch", "restEndpoint", "dashboard", "panel", "visualization", "navMenu", "timeRange", "scheduledView", "adaptiveResponseAction"]],
   ["Knowledge objects", ["macro", "eventtype", "tag", "fieldAlias", "calculatedField", "fieldExtraction", "transform", "workflowAction", "searchCommand", "fieldDefinition", "multikvTable", "segmenter"]],
@@ -120,7 +124,7 @@ export const TYPE_GROUPS: [string, string[]][] = ([
   ["Enterprise Security", ["correlationSearch", "drilldownSearch", "findingType", "riskRule", "threatIntelSource", "timSubscription", "timEnclave", "timWorkflow", "threatMatch", "assetIdentitySource", "analyticStory", "responseTemplate", "esReviewStatus", "esSuppression", "esAggregationRule", "esAutomationRule", "esQueue", "riskFactor"]],
   ["SOAR", ["soarPlaybook", "soarCustomFunction", "soarApp", "soarAsset", "soarLabel", "soarWorkbook", "soarRole"]],
   ["UEBA and Exposure Analytics", ["uebaDataSource", "uebaModel", "uebaAnomalyType", "uebaThreatRule", "uebaOutputConnector", "ariSource", "ariAssetType", "ariMetric", "ariExposure"]],
-  ["DB Connect", ["dbConnection", "dbIdentity", "dbInput", "dbOutput", "dbLookup", "externalTable"]],
+  ["DB Connect", ["dbServer", "dbConnection", "dbIdentity", "dbInput", "dbOutput", "dbLookup", "externalTable"]],
   ["SPL2 and Data Management", ["spl2Module", "spl2Dataset", "spl2Connection", "dmCatalogObject"]],
 ] as [string, string[]][]).map(([g, types]) => [g, types.filter((t) => !RESERVED_TYPES.has(t))]);
 
