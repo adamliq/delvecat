@@ -51,6 +51,8 @@ SECRETS = [
     "fw-edge-1",
     "dc01",
     "streamfwd-dmz-01",
+    "acme-idx02",
+    "acme.example",
     "dbx-hf-01",
     "mysql.internal.example",
     "intel.example.com",

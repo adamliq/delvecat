@@ -70,3 +70,31 @@ describe("stack roles", () => {
     expect(hf.kbReceived24h).toBe(10);
   });
 });
+
+describe("servers a stack reaches", () => {
+  it("joins a Splunk server with the forwarder of the same machine, with its resources and state", () => {
+    const b = {
+      schemaVersion: "0.1.2", generatedAt: "2026-01-01T00:00:00Z", generator: { name: "t", version: "0" },
+      instances: [{ id: "a", name: "A", kind: "splunkEnterprise", roles: ["search_head"], properties: { serverName: "sh1" } }],
+      entities: [
+        { id: "a:splunkServer:idx1", type: "splunkServer", name: "idx1", product: "splunk", instance: "a",
+          properties: { hostname: "idx1.example", roles: ["indexer", "cluster_slave"], version: "9.4.1", os: "Linux", cpuCores: 32, memoryMB: 65536, clusterLabel: "prod", site: "site1",
+            observed: { searchPeerStatus: "Down", cpuUsedPct: 40, health: "yellow" } },
+          health: { status: "critical", checks: [{ check: "serverDown", status: "critical", message: "down" }] } },
+        { id: "a:forwarder:idx1", type: "forwarder", name: "idx1", product: "splunk", instance: "a", properties: { fwdType: "full", version: "9.4.1" } },
+        { id: "a:splunkServer:sh1", type: "splunkServer", name: "sh1", product: "splunk", instance: "a", properties: { roles: ["search_head"], thisServer: true, splunkServerOf: ["a"] } },
+      ],
+      edges: [{ from: "a:splunkServer:idx1", to: "a:forwarder:idx1", type: "sameMachine", origin: "inferred" }],
+    } as unknown as CatalogBundle;
+    const rows = servers(new Catalog(b));
+    const idx = rows.find((r) => r.name === "idx1.example")!;
+    expect(idx.roles).toEqual(["Indexer", "Cluster peer", "Heavy forwarder"]);
+    expect([idx.cpuCores, idx.memoryMB, idx.clusterLabel, idx.site, idx.cpuUsedPct, idx.splunkdHealth]).toEqual([32, 65536, "prod", "site1", 40, "yellow"]);
+    expect(idx.states).toEqual(["search peer: Down"]);
+    expect(idx.health).toBe("critical");
+    // The stack's own server and the stack are one row.
+    const sh = rows.filter((r) => r.name === "sh1");
+    expect(sh).toHaveLength(1);
+    expect(sh[0].built.map((i) => i.id)).toEqual(["a"]);
+  });
+});

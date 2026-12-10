@@ -51,6 +51,7 @@ ENTITY_TYPES = frozenset(
         "scheduledView",
         "input",
         "forwarder",
+        "splunkServer",
         "correlationSearch",
         "findingType",
         "riskRule",

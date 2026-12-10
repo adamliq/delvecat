@@ -32,6 +32,7 @@ Extractor = Callable[[Ctx, ExtractResult], "int | tuple[int, str]"]
 EXTRACTORS: dict[str, Extractor] = {
     "serverInfo": server.extract_server_info,
     "healthPlatform": server.extract_platform_health,
+    "servers": server.extract_servers,
     "apps": access.extract_apps,
     "users": access.extract_users,
     "roles": access.extract_roles,

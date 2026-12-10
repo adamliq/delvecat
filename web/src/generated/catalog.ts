@@ -1,7 +1,7 @@
 /* Generated from schemas/catalog.schema.json by npm run gen:types. Do not edit. */
 
 /**
- * Direction conventions: app contains object; sourcetype/host/source/input feeds index; role grantsAccess index; user memberOf role; role inherits importedRole; object uses dependency (transform, lookup file, KV collection, field alias...); search (or field alias, calculated field, automatic lookup) readsField field; field extraction, alias, calculated field or automatic lookup definesField field; forwarder, deployment client or Stream forwarder sameMachine host (or each other): one machine by name; search drillsInto what its ES drilldown searches read (index, sourcetype, data model, lookup, macro, saved search); Azure subscription memberOf Azure tenant.
+ * Direction conventions: app contains object; sourcetype/host/source/input feeds index; role grantsAccess index; user memberOf role; role inherits importedRole; object uses dependency (transform, lookup file, KV collection, field alias...); search (or field alias, calculated field, automatic lookup) readsField field; field extraction, alias, calculated field or automatic lookup definesField field; Splunk server, forwarder, deployment client or Stream forwarder sameMachine host (or each other): one machine by name; search drillsInto what its ES drilldown searches read (index, sourcetype, data model, lookup, macro, saved search); Azure subscription memberOf Azure tenant.
  */
 export type EdgeType =
   | "reads"
@@ -86,6 +86,7 @@ export type EntityType =
   | "ariAssetType"
   | "ariMetric"
   | "ariExposure"
+  | "splunkServer"
   | "streamForwarder"
   | "streamGroup"
   | "streamDefinition"

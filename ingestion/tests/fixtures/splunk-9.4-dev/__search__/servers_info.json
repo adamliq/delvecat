@@ -1,0 +1,8 @@
+{
+ "earliest": "-24h",
+ "results": [
+  {"splunk_server": "9306d2af8296", "serverName": "9306d2af8296", "host_fqdn": "9306d2af8296", "version": "9.4.17", "server_roles": ["indexer", "license_master", "license_manager", "deployment_server", "kv_store"], "os_name": "Linux", "cpu_arch": "x86_64", "numberOfCores": "8", "numberOfVirtualCores": "16", "physicalMemoryMB": "32000", "startup_time": "1764040000", "product_type": "enterprise", "health_info": "green"},
+  {"splunk_server": "acme-idx01", "serverName": "acme-idx01", "host_fqdn": "acme-idx01.acme.example", "version": "9.4.17", "server_roles": ["indexer", "cluster_slave", "search_peer"], "os_name": "Linux", "cpu_arch": "x86_64", "numberOfCores": "16", "numberOfVirtualCores": "32", "physicalMemoryMB": "64000", "startup_time": "1764000000", "product_type": "enterprise", "cluster_label": "acme_idx", "health_info": "green"},
+  {"splunk_server": "acme-idx02", "serverName": "acme-idx02", "host_fqdn": "acme-idx02.acme.example", "version": "9.3.2", "server_roles": ["indexer", "cluster_slave", "search_peer"], "os_name": "Linux", "cpu_arch": "x86_64", "numberOfCores": "16", "numberOfVirtualCores": "32", "physicalMemoryMB": "64000", "startup_time": "1764030000", "product_type": "enterprise", "cluster_label": "acme_idx", "health_info": "yellow"}
+ ]
+}

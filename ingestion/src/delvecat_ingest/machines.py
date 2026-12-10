@@ -1,10 +1,11 @@
 """Link the objects of a catalog that are the same machine, by name.
 
 A host seen in the data, the forwarder that sends it, the deployment client a deployment
-server manages and a Stream forwarder can all be one machine. Splunk does not say so; the
+server manages, a Stream forwarder and a Splunk server (an indexer or search head a
+stack can reach) can all be one machine. Splunk does not say so; the
 names do. ``link.py`` already links a forwarder or client to the host it feeds; this step
-links every role of one machine to the others (``sameMachine``), and marks a host or
-forwarder that is one of the catalog's own Splunk servers (``splunkServerOf``).
+links every role of one machine to the others (``sameMachine``), and marks a host,
+forwarder or Splunk server that is one of the catalog's own stacks (``splunkServerOf``).
 
 A catalog is one deployment: the instances built and merged together and those imported
 into it (an imported indexer tier or search head is part of the same deployment, as its
@@ -28,7 +29,7 @@ from typing import Any
 
 from .model import edge
 
-MACHINE_TYPES = ("host", "forwarder", "deploymentClient", "streamForwarder")
+MACHINE_TYPES = ("host", "forwarder", "deploymentClient", "streamForwarder", "splunkServer")
 # What this step writes on objects' properties: worked out again by every build and merge.
 SAME_MACHINE_PROPERTIES = frozenset(
     {"splunkServerOf", "ambiguousMachineName", "machineGroupTooLarge"}
@@ -40,7 +41,7 @@ MAX_GROUP = 12
 _IP = re.compile(r"^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f:]*:[0-9a-f:]+)$", re.I)
 _LOOPBACK = frozenset({"localhost", "localhost.localdomain", "127.0.0.1", "::1"})
 # Linked from the role towards the host.
-_ORDER = {"forwarder": 0, "deploymentClient": 1, "streamForwarder": 2, "host": 3}
+_ORDER = {"splunkServer": 0, "forwarder": 1, "deploymentClient": 2, "streamForwarder": 3, "host": 4}
 
 
 def machine_name(name: Any) -> str | None:
@@ -141,7 +142,7 @@ def link_same_machine(
     for i, group in enumerate(groups):
         for inst_id in server_of.get(i, []):
             for e in group:
-                if e["type"] in ("host", "forwarder"):
+                if e["type"] in ("host", "forwarder", "splunkServer"):
                     p = e.setdefault("properties", {})
                     if inst_id not in p.setdefault("splunkServerOf", []):
                         p["splunkServerOf"].append(inst_id)

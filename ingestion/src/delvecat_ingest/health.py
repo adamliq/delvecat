@@ -2302,6 +2302,47 @@ def _action_failure_checks(
 
 
 # Splunk's error codes for a lookup, in words.
+_UP_STATES = frozenset({"up", "healthy", "ok", "green"})
+
+
+def _server_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """A Splunk server as the stack that reached it sees it: down or not searchable as a
+    search peer, indexer cluster peer or search head cluster member, and splunkd's own
+    health report."""
+    obs = (e.get("properties") or {}).get("observed") or {}
+    down = []
+    for key, what in (
+        ("searchPeerStatus", "search peer"),
+        ("clusterPeerStatus", "indexer cluster peer"),
+        ("shcStatus", "search head cluster member"),
+    ):
+        state = obs.get(key)
+        if state and str(state).lower() not in _UP_STATES:
+            down.append(f"as a {what}: {state}")
+    if obs.get("searchPeerDisabled"):
+        down.append("as a search peer: disabled")
+    if obs.get("searchable") is False:
+        down.append("its indexer cluster copies are not searchable")
+    if down:
+        _check(
+            checks,
+            "serverDown",
+            "critical",
+            "Not working as the stack that reached it expects ("
+            + "; ".join(down)
+            + "): searches can miss its data, or its cluster runs short",
+        )
+    health = str(obs.get("health") or "").lower()
+    if health in ("red", "yellow"):
+        _check(
+            checks,
+            "serverHealth",
+            "critical" if health == "red" else "warning",
+            f"splunkd's health report is {health}: open the server's health report "
+            "(Settings, Health report manager) for the feature that is not green",
+        )
+
+
 _FILE_REASONS = {
     "permission": ("Splunk may not read", "permission denied"),
     "checksum": (
@@ -2993,6 +3034,8 @@ def evaluate_health(
                 )
         if e["type"] in ("input", "instance"):
             _input_error_checks(e, checks)
+        if e["type"] == "splunkServer":
+            _server_checks(e, checks)
         if e["type"] == "input" and (e.get("properties") or {}).get("scriptMissing"):
             _check(
                 checks,

@@ -593,3 +593,44 @@ def test_script_keys_of_inputs():
     )
     assert key("aws_s3://one", kind="aws_s3", modular=True) == (None, "aws_s3")
     assert key("monitor:///var/log", kind="monitor") is None
+
+
+def test_every_splunk_server_the_stack_reaches():
+    bundle = build_here(FixtureTransport(FIXTURE), "acme")
+    servers = {e["name"]: e for e in bundle["entities"] if e["type"] == "splunkServer"}
+    assert sorted(servers) == ["9306d2af8296", "acme-idx01", "acme-idx02"]
+    idx1 = servers["acme-idx01"]
+    p = idx1["properties"]
+    assert p["hostname"] == "acme-idx01.acme.example"
+    assert p["roles"] == ["cluster_slave", "indexer", "search_peer"]
+    assert (p["version"], p["cpuCores"], p["memoryMB"], p["clusterLabel"]) == (
+        "9.4.17", 32, 64000, "acme_idx",
+    )  # fmt: skip
+    assert p["observed"] == {
+        "startedAt": "2025-11-24T16:00:00Z",
+        "health": "green",
+        "cpuUsedPct": 37.5,
+        "memUsedPct": 75.0,
+        "load1m": 0.41,
+        "searchPeerStatus": "Up",
+        "licenseWarnings": 2,
+    }
+    assert servers["9306d2af8296"]["properties"]["thisServer"] is True
+    # Down as a search peer, and a yellow health report.
+    assert ids(idx1) == set()
+    assert checks(servers["acme-idx02"])[("serverDown", "critical")].startswith(
+        "Not working as the stack that reached it expects (as a search peer: Down)"
+    )
+    assert ("serverHealth", "warning") in checks(servers["acme-idx02"])
+    # No GUIDs, addresses or management URIs are kept.
+    text = json.dumps([servers[n] for n in servers])
+    for secret in ("11111111-2222", "10.0.0.11", "127.0.0.1", ":8089", "74B5B297"):
+        assert secret not in text
+    # The stack's own server is one machine with its host.
+    host = next(
+        e for e in bundle["entities"] if e["type"] == "host" and e["name"] == "9306d2af8296"
+    )
+    own = servers["9306d2af8296"]
+    assert {(x["from"], x["to"]) for x in bundle["edges"] if x["type"] == "sameMachine"} >= {
+        (own["id"], host["id"])
+    }

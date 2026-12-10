@@ -1,0 +1,7 @@
+{
+ "entry": [
+  {"name": "74B5B297-4AF0-4EF1-B3EE-35BDD90CF513", "content": {"label": "9306d2af8296", "active_pool_ids": ["auto_generated_pool_enterprise"], "warning_count": 0, "uri": "https://127.0.0.1:8089"}},
+  {"name": "8C1E7F0A-1B2C-4D5E-8F90-ABCDEF012345", "content": {"label": "acme-idx01", "active_pool_ids": ["auto_generated_pool_enterprise"], "warning_count": 2, "uri": "https://10.0.0.11:8089"}}
+ ],
+ "paging": {"total": 2, "perPage": 30, "offset": 0}
+}

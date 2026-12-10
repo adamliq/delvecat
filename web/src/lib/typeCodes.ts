@@ -10,7 +10,7 @@ export const TYPE_CODES: Record<EntityType, string> = {
   index: "I", sourcetype: "ST", source: "S", host: "H", field: "F", dataModel: "DM", lookup: "L",
   automaticLookup: "AL", kvCollection: "KV", savedSearch: "SS", adhocSearch: "AH", restEndpoint: "RE", macro: "M", searchCommand: "SC",
   eventtype: "ET", tag: "TG", fieldAlias: "FA", calculatedField: "CF", fieldExtraction: "FX", transform: "TR",
-  workflowAction: "WA", dashboard: "D", scheduledView: "SV", input: "IP", forwarder: "FW",
+  workflowAction: "WA", dashboard: "D", scheduledView: "SV", input: "IP", forwarder: "FW", splunkServer: "SN",
   correlationSearch: "CS", drilldownSearch: "DH", findingType: "FT", riskRule: "RR", threatIntelSource: "TI", timSubscription: "TS", timEnclave: "TE", timWorkflow: "TW", threatMatch: "TQ", assetIdentitySource: "AI",
   adaptiveResponseAction: "AR", analyticStory: "AY", responseTemplate: "RT",
   soarPlaybook: "PB", soarCustomFunction: "CU", soarApp: "SA", soarAsset: "SX", soarLabel: "SL", soarWorkbook: "WB", soarRole: "SR",

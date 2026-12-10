@@ -45,7 +45,14 @@ import yaml
 
 from .bulk import bulk
 
-HOST_TYPES = ("host", "forwarder", "deploymentClient", "streamForwarder", "dbServer")
+HOST_TYPES = (
+    "host",
+    "forwarder",
+    "deploymentClient",
+    "streamForwarder",
+    "dbServer",
+    "splunkServer",
+)
 HOST_PROPS = ("hostname", "dns", "host", "serverName")
 URL_PROPS = ("url", "webUrl", "linkUri")
 USER_PROPS = ("creator", "createdBy", "updatedBy")
@@ -423,7 +430,8 @@ def redact_bundle(
                     props[k] = rename("user", str(props[k]))
         if profile.hosts == "pseudonymize":
             for k in HOST_PROPS:
-                if props.get(k) and str(props[k]) in hosts:
+                # A Splunk server's own names (its full name may be no host's name).
+                if props.get(k) and (str(props[k]) in hosts or e["type"] == "splunkServer"):
                     props[k] = rename("host", str(props[k]))
         if e["type"] in ("spl2Connection", "spl2Dataset") and profile.urls == "drop":
             # Where external data is, and the tenant it is in, identify the customer.

@@ -6,7 +6,7 @@ from typing import Any
 
 from ...model import ExtractResult
 from ...transport import EndpointForbidden, EndpointNotFound
-from .common import Ctx, add_global, as_bool, content, split_list, to_int
+from .common import Ctx, add_global, as_bool, content, epoch_to_iso, split_list, to_int
 
 
 def extract_server_info(ctx: Ctx, out: ExtractResult) -> int:
@@ -135,3 +135,214 @@ def extract_platform_health(ctx: Ctx, out: ExtractResult) -> int:
         observed=observed,
     )
     return 1
+
+
+# The other Splunk servers this one can reach, from its own view of the deployment.
+SERVER_INFO_FIELDS = (
+    "splunk_server serverName host_fqdn version server_roles os_name cpu_arch numberOfCores "
+    "numberOfVirtualCores physicalMemoryMB startup_time product_type cluster_label health_info"
+)
+HOSTWIDE_FIELDS = (
+    "splunk_server cpu_count virtual_cpu_count cpu_idle_pct mem mem_used normalized_load_avg_1min"
+)
+_MANAGER_ROLES = {"cluster_master", "cluster_manager"}
+_SHC_ROLES = {"shc_member", "shc_captain"}
+_LICENSE_ROLES = {"license_master", "license_manager"}
+# What a status of a peer or member counts as: up, or not.
+_UP = {"up", "healthy", "ok", "green"}
+
+
+def _num(v: Any) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _first(v: Any) -> str | None:
+    if isinstance(v, list):
+        v = v[0] if v else None
+    s = str(v).strip() if v is not None else ""
+    return s or None
+
+
+def _host_of_uri(uri: Any) -> str | None:
+    """The host of a management URI ("https://idx1.example:8089"), without the port."""
+    s = str(uri or "")
+    _, sep, rest = s.partition("://")
+    host = (rest if sep else s).split("/")[0].rsplit(":", 1)[0].strip("[]")
+    return host or None
+
+
+def extract_servers(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
+    """Every Splunk server this one can reach, one ``splunkServer`` each: itself and its
+    search peers from ``| rest splunk_server=* /services/server/info`` (roles, version, OS,
+    CPU cores, memory, start time, indexer cluster label, splunkd health), their CPU and
+    memory use (server/status/resource-usage/hostwide), and their state as this server
+    sees them: search peers (search/distributed/peers), indexer cluster peers (on a cluster
+    manager: site, searchable, buckets), search head cluster members (on a member: status,
+    captain) and licence peers (on a licence manager: warnings). Settings, counts and
+    states only: no GUIDs, addresses, ports, URIs or credentials are kept."""
+    from ...splunk_rest import iter_entries
+
+    servers: dict[str, dict[str, Any]] = {}
+    read: list[str] = []
+    missed: list[str] = []
+
+    def server(name: Any) -> dict[str, Any] | None:
+        n = _first(name)
+        if not n:
+            return None
+        key = n.lower()
+        return servers.setdefault(key, {"name": n, "properties": {}, "observed": {}})
+
+    def find(name: Any) -> dict[str, Any] | None:
+        n = _first(name)
+        if not n:
+            return None
+        n = n.lower()
+        if n in servers:
+            return servers[n]
+        short = n.split(".")[0]
+        for k, s in servers.items():
+            if k.split(".")[0] == short or (s["properties"].get("hostname") or "").lower() == n:
+                return s
+        return server(name)
+
+    def entries(path: str, what: str) -> list[dict[str, Any]]:
+        try:
+            got = list(iter_entries(ctx.transport, path))
+        except (EndpointNotFound, EndpointForbidden) as exc:
+            why = "permission denied" if isinstance(exc, EndpointForbidden) else "not available"
+            missed.append(f"{what} ({why})")
+            return []
+        except Exception as exc:  # noqa: BLE001 (a node not in that role answers 503)
+            missed.append(f"{what} ({type(exc).__name__})")
+            return []
+        read.append(what)
+        return got
+
+    try:
+        rows = ctx.transport.search(
+            "servers_info",
+            f"| rest splunk_server=* /services/server/info | fields {SERVER_INFO_FIELDS}",
+        )
+        read.append("server info")
+    except Exception as exc:  # noqa: BLE001
+        rows = []
+        missed.append(f"server info ({type(exc).__name__})")
+    for r in rows:
+        s = server(r.get("serverName") or r.get("splunk_server"))
+        if s is None:
+            continue
+        p, o = s["properties"], s["observed"]
+        fqdn = _first(r.get("host_fqdn"))
+        p.update(
+            {
+                "hostname": fqdn if fqdn and "." in fqdn else s["name"],
+                "roles": sorted(split_list(r.get("server_roles"))) or None,
+                "version": _first(r.get("version")),
+                "os": _first(r.get("os_name")),
+                "arch": _first(r.get("cpu_arch")),
+                "cpuCores": to_int(_first(r.get("numberOfVirtualCores")))
+                or to_int(_first(r.get("numberOfCores"))),
+                "memoryMB": to_int(_first(r.get("physicalMemoryMB"))),
+                "productType": _first(r.get("product_type")),
+                "clusterLabel": _first(r.get("cluster_label")),
+            }
+        )
+        o["startedAt"] = epoch_to_iso(_first(r.get("startup_time")))
+        o["health"] = (_first(r.get("health_info")) or "").lower() or None
+        own_name = str((out.instance_facts.get("properties") or {}).get("serverName") or "")
+        if own_name.lower() == s["name"].lower() or len(rows) == 1:
+            p["thisServer"] = True
+    try:
+        usage = ctx.transport.search(
+            "servers_hostwide",
+            "| rest splunk_server=* /services/server/status/resource-usage/hostwide "
+            f"| fields {HOSTWIDE_FIELDS}",
+        )
+    except Exception:  # noqa: BLE001 (resource use is a bonus)
+        usage = []
+    for r in usage:
+        s = find(r.get("splunk_server"))
+        if s is None:
+            continue
+        o = s["observed"]
+        idle, mem, used = _num(r.get("cpu_idle_pct")), _num(r.get("mem")), _num(r.get("mem_used"))
+        if idle is not None:
+            o["cpuUsedPct"] = round(100 - idle, 1)
+        if mem and used is not None:
+            o["memUsedPct"] = round(100 * used / mem, 1)
+        if (load := _num(r.get("normalized_load_avg_1min"))) is not None:
+            o["load1m"] = round(load, 2)
+
+    for e in entries("/services/search/distributed/peers", "search peers"):
+        c = content(e)
+        s = find(c.get("peerName") or _host_of_uri(e.get("name")))
+        if s is None:
+            continue
+        s["observed"]["searchPeerStatus"] = _first(c.get("status"))
+        if c.get("disabled") in (True, "1", "true"):
+            s["observed"]["searchPeerDisabled"] = True
+        s["properties"].setdefault("version", _first(c.get("version")))
+        if not s["properties"].get("roles") and c.get("server_roles"):
+            s["properties"]["roles"] = sorted(split_list(c.get("server_roles")))
+    own = set(out.instance_facts.get("roles") or [])
+    if own & _MANAGER_ROLES:
+        peers = entries("/services/cluster/manager/peers", "indexer cluster peers")
+        if not peers and missed and missed[-1].startswith("indexer cluster peers"):
+            missed.pop()
+            peers = entries("/services/cluster/master/peers", "indexer cluster peers")
+        for e in peers:
+            c = content(e)
+            s = find(c.get("label") or _host_of_uri(c.get("host_port_pair")))
+            if s is None:
+                continue
+            o = s["observed"]
+            o["clusterPeerStatus"] = _first(c.get("status"))
+            o["searchable"] = c.get("is_searchable") in (True, "1", "true", 1)
+            o["buckets"] = to_int(c.get("bucket_count"))
+            s["properties"]["site"] = _first(c.get("site"))
+            roles = set(s["properties"].get("roles") or []) | {"cluster_peer"}
+            s["properties"]["roles"] = sorted(roles)
+    if own & _SHC_ROLES:
+        for e in entries("/services/shcluster/member/members", "search head cluster members"):
+            c = content(e)
+            s = find(c.get("label") or _host_of_uri(c.get("mgmt_uri")))
+            if s is None:
+                continue
+            s["observed"]["shcStatus"] = _first(c.get("status"))
+            s["properties"]["site"] = s["properties"].get("site") or _first(c.get("site"))
+            roles = set(s["properties"].get("roles") or []) | {"shc_member"}
+            s["properties"]["roles"] = sorted(roles)
+        for e in entries("/services/shcluster/captain/info", "search head cluster captain"):
+            if s := find(content(e).get("label")):
+                s["observed"]["shcCaptain"] = True
+                s["properties"]["roles"] = sorted(
+                    set(s["properties"].get("roles") or []) | {"shc_captain"}
+                )
+    if own & _LICENSE_ROLES:
+        for e in entries("/services/licenser/peers", "licence peers"):
+            c = content(e)
+            s = find(c.get("label"))
+            if s is None:
+                continue
+            s["observed"]["licenseWarnings"] = to_int(c.get("warning_count")) or 0
+            s["properties"]["licensePools"] = len(c.get("active_pool_ids") or []) or None
+
+    if not read:
+        raise EndpointNotFound("no server list was readable: " + "; ".join(missed))
+    for s in servers.values():
+        add_global(
+            ctx,
+            out,
+            "splunkServer",
+            s["name"],
+            properties={k: v for k, v in s["properties"].items() if v is not None},
+            observed={k: v for k, v in s["observed"].items() if v is not None},
+        )
+    unread = [m for m in missed if "permission" in m or "server info" in m]
+    if unread:
+        return len(servers), "not read: " + "; ".join(unread)
+    return len(servers)

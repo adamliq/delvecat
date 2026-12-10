@@ -31,6 +31,7 @@ export const PART_GROUPS: PartGroup[] = [
     name: "Platform",
     parts: [
       { id: "serverInfo", label: "Server information" },
+      { id: "servers", label: "Splunk servers this one reaches (search peers, cluster and licence peers: roles, version, resources, state)" },
       { id: "apps", label: "Apps" },
       { id: "users", label: "Users" },
       { id: "roles", label: "Roles" },

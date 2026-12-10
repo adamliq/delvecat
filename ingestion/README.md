@@ -208,6 +208,26 @@ endpoints and records them on one `instance` object, "Splunk platform"; an endpo
 Splunk does not offer or the build user may not read is left out, and the part is
 skipped when none can be read.
 
+Part `servers` (Build page: Platform) records every Splunk server the stack reaches as a
+`splunkServer`: from `| rest splunk_server=* /services/server/info` (roles, version, OS
+and architecture, CPU cores, memory, start time, indexer cluster label, splunkd health;
+its full name as `hostname`) and `.../resource-usage/hostwide` (CPU and memory in use,
+load), then the stack's own lists: search peers (`search/distributed/peers`: status,
+disabled), on a cluster manager its peers (`cluster/manager/peers`, or `cluster/master/`
+on older Splunk: status, site, searchable, buckets), on a search head cluster member the
+members and captain (`shcluster/member/members`, `shcluster/captain/info`) and on a
+licence manager its peers (`licenser/peers`: warnings). The cluster lists are asked only
+where the stack's own server roles have them. No GUIDs, addresses, ports, management URIs
+or credentials are kept; the public profile pseudonymises the names like hosts. A server
+is one machine with the forwarder, deployment client and host of its name
+(`sameMachine`), and the stack's own server gets `splunkServerOf`. The Servers page shows
+them all, one row per machine.
+
+| Check | On | When |
+|---|---|---|
+| `serverDown` | Splunk server | critical: as the stack sees it, a search peer, indexer cluster peer or search head cluster member whose status is not Up (or Healthy), a disabled search peer, or a cluster peer that is not searchable |
+| `serverHealth` | Splunk server | splunkd's health report (`health_info`) is yellow (warning) or red (critical) |
+
 ### Modular inputs and identity groups
 
 Inputs that add-ons define (modular inputs: cloud services, APIs, journald...)

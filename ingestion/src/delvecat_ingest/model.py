@@ -21,6 +21,7 @@ GLOBAL_TYPES = frozenset(
         "user",
         "tag",
         "forwarder",
+        "splunkServer",
         "field",
         "fieldFilter",
         "fieldDefinition",

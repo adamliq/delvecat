@@ -1,0 +1,6 @@
+{
+ "earliest": "-24h",
+ "results": [
+  {"splunk_server": "acme-idx01", "cpu_count": "32", "cpu_idle_pct": "62.5", "mem": "64000", "mem_used": "48000", "normalized_load_avg_1min": "0.41"}
+ ]
+}

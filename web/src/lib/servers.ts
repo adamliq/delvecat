@@ -1,6 +1,7 @@
 /**
  * Every Splunk server the catalog knows of, one row per machine: the stacks built (their
- * server roles from server/info), forwarders seen sending, deployment clients, Stream
+ * server roles from server/info), the servers they reach (search peers, cluster and
+ * licence peers: the Servers part), forwarders seen sending, deployment clients, Stream
  * forwarders, hosts that are one of these machines, Edge Processors and Splunk Cloud
  * stacks. The roles of one machine are joined by the build's sameMachine links (by name)
  * and by splunkServerOf (a host or forwarder that is a stack's own server).
@@ -33,6 +34,17 @@ export interface ServerRow {
   /** The stacks that know of this machine (instance ids). */
   stacks: string[];
   lastSeen?: string;
+  cpuCores?: number;
+  memoryMB?: number;
+  cpuUsedPct?: number;
+  memUsedPct?: number;
+  clusterLabel?: string;
+  site?: string;
+  startedAt?: string;
+  /** splunkd's health report (green, yellow, red). */
+  splunkdHealth?: string;
+  /** How the stacks that reach it see it: "search peer: Up", "SHC captain"... */
+  states: string[];
   /** KB received from it in the last 24 hours, the most any one stack received. */
   kbReceived24h?: number;
   indexes: string[];
@@ -66,6 +78,7 @@ const SPLUNK_ROLES: Record<string, string> = {
   heavyweight_forwarder: "Heavy forwarder",
   lightweight_forwarder: "Light forwarder",
   universal_forwarder: "Universal forwarder",
+  search_peer: "Indexer",
 };
 
 const FORWARDER_KINDS: Record<string, string> = { uf: "Universal forwarder", full: "Heavy forwarder", lwf: "Light forwarder" };
@@ -90,10 +103,11 @@ export const ROLE_ORDER = [
   "Edge Processor",
   "SOAR",
   "UBA",
+  "Splunk server",
   "Sends data",
 ];
 
-const MACHINE_TYPES = new Set(["host", "forwarder", "deploymentClient", "streamForwarder"]);
+const MACHINE_TYPES = new Set(["splunkServer", "host", "forwarder", "deploymentClient", "streamForwarder"]);
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
@@ -181,7 +195,7 @@ export function servers(catalog: Catalog): ServerRow[] {
   const rows: ServerRow[] = [];
   const builtRows = new Set<string>();
   const row = (key: string, name: string): ServerRow => ({
-    key, name, roles: [], otherVersions: [], built: [], stacks: [], indexes: [], serverClasses: [], apps: [], managedBy: [], checks: [], objects: [],
+    key, name, roles: [], otherVersions: [], built: [], states: [], stacks: [], indexes: [], serverClasses: [], apps: [], managedBy: [], checks: [], objects: [],
   });
   const addHealth = (r: ServerRow, e: Entity) => {
     const h = (e as { health?: { status?: string; checks?: { check: string; status: string; message: string }[] } }).health;
@@ -215,7 +229,7 @@ export function servers(catalog: Catalog): ServerRow[] {
     const built = stackOf.get(root) ?? [];
     const roleful = members.some((e) => e.type !== "host");
     if (!roleful && !built.length) continue;
-    const pick = members.find((e) => e.type === "deploymentClient") ?? members.find((e) => e.type === "forwarder") ?? members[0];
+    const pick = members.find((e) => e.type === "splunkServer") ?? members.find((e) => e.type === "deploymentClient") ?? members.find((e) => e.type === "forwarder") ?? members[0];
     const r = row(root, serverName(built[0]) ?? nameOf(pick));
     for (const i of built) addBuilt(r, i);
     for (const e of members) {
@@ -223,7 +237,33 @@ export function servers(catalog: Catalog): ServerRow[] {
       addHealth(r, e);
       if (e.instance && !r.stacks.includes(e.instance)) r.stacks.push(e.instance);
       const p = props(e), o = observed(e);
-      if (e.type === "forwarder") {
+      if (e.type === "splunkServer") {
+        for (const role of (p.roles as string[] | undefined) ?? []) {
+          const label = SPLUNK_ROLES[role];
+          if (label) r.roles.push(label);
+        }
+        if (!r.roles.length) r.roles.push("Splunk server");
+        addVersion(r, str(p.version));
+        r.os = r.os ?? ([str(p.os), str(p.arch)].filter(Boolean).join(" ") || undefined);
+        r.cpuCores = r.cpuCores ?? num(p.cpuCores);
+        r.memoryMB = r.memoryMB ?? num(p.memoryMB);
+        r.clusterLabel = r.clusterLabel ?? str(p.clusterLabel);
+        r.site = r.site ?? str(p.site);
+        r.cpuUsedPct = r.cpuUsedPct ?? num(o.cpuUsedPct);
+        r.memUsedPct = r.memUsedPct ?? num(o.memUsedPct);
+        r.startedAt = later(r.startedAt, str(o.startedAt));
+        r.splunkdHealth = r.splunkdHealth ?? str(o.health);
+        const state = (what: string, v: unknown) => {
+          const s = str(v);
+          if (s && !r.states.includes(`${what}: ${s}`)) r.states.push(`${what}: ${s}`);
+        };
+        state("search peer", o.searchPeerStatus);
+        state("indexer cluster peer", o.clusterPeerStatus);
+        state("SHC member", o.shcStatus);
+        if (o.shcCaptain === true && !r.states.includes("SHC captain")) r.states.push("SHC captain");
+        if (o.searchable === false) state("indexer cluster", "not searchable");
+        if (typeof o.licenseWarnings === "number" && o.licenseWarnings > 0) state("licence warnings", String(o.licenseWarnings));
+      } else if (e.type === "forwarder") {
         r.roles.push(FORWARDER_KINDS[str(p.fwdType) ?? ""] ?? "Universal forwarder");
         addVersion(r, str(p.version));
         r.os = r.os ?? ([str(p.os), str(p.arch)].filter(Boolean).join(" ") || undefined);

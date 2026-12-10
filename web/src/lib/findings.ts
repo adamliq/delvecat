@@ -64,6 +64,8 @@ export const CHECK_TITLES: Record<string, string> = {
   alertActionFailed: "Alert action failed",
   lookupErrors: "Runs failed on a lookup",
   scriptErrors: "Input script errors",
+  serverDown: "Splunk server down or not searchable",
+  serverHealth: "Splunk server health report not green",
   fileErrors: "Files an input could not read",
   lookupMissingFile: "Lookup file missing",
   automaticLookupMissing: "Automatic lookup's definition missing",

@@ -1444,6 +1444,38 @@
     }
    ]
   },
+  "servers": {
+   "instanceFacts": [],
+   "links": [],
+   "measures": [],
+   "objects": [
+    "splunkServer"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/licenser/peers"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/search/distributed/peers"
+    },
+    {
+     "earliest": "-24h",
+     "kind": "search",
+     "latest": "now",
+     "name": "servers_hostwide",
+     "spl": "| rest splunk_server=* /services/server/status/resource-usage/hostwide | fields splunk_server cpu_count virtual_cpu_count cpu_idle_pct mem mem_used normalized_load_avg_1min"
+    },
+    {
+     "earliest": "-24h",
+     "kind": "search",
+     "latest": "now",
+     "name": "servers_info",
+     "spl": "| rest splunk_server=* /services/server/info | fields splunk_server serverName host_fqdn version server_roles os_name cpu_arch numberOfCores numberOfVirtualCores physicalMemoryMB startup_time product_type cluster_label health_info"
+    }
+   ]
+  },
   "soar": {
    "instanceFacts": [],
    "links": [

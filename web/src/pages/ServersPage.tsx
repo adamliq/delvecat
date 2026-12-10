@@ -66,10 +66,11 @@ export function ServersPage() {
       <h1>Servers</h1>
       <p className="muted small">
         Every Splunk server the catalog knows of, one row per machine with all its roles: the stacks built (roles from
-        Splunk&apos;s server info), forwarders seen sending, deployment clients, Stream forwarders, hosts that are one of
-        these machines, Edge Processors and Splunk Cloud stacks. Roles of one machine are joined by name, as the build
-        links them (<em>same machine</em>). Indexers and search heads that were not built themselves show only where they
-        forward or are deployment clients. Select a server for everything known of it.
+        Splunk&apos;s server info), the servers they reach (search peers, indexer cluster, search head cluster and licence
+        peers, from the <em>Splunk servers</em> build part: roles, version, CPU, memory and state), forwarders seen
+        sending, deployment clients, Stream forwarders, hosts that are one of these machines, Edge Processors and Splunk
+        Cloud stacks. Roles of one machine are joined by name, as the build links them (<em>same machine</em>). Select a
+        server for everything known of it.
       </p>
 
       <div className="chips" role="group" aria-label="Roles">
@@ -128,6 +129,10 @@ export function ServersPage() {
             { label: "Roles", value: (r) => r.roles.join(", ") },
             { label: "Version", value: (r) => r.version ?? "", render: (r) => <>{r.version}{r.otherVersions.length > 0 && <span className="muted" title={`Also reported: ${r.otherVersions.join(", ")}`}> *</span>}</> },
             { label: "OS", value: (r) => r.os ?? "" },
+            { label: "CPU cores", value: (r) => r.cpuCores, className: "num" },
+            { label: "Memory GB", value: (r) => (r.memoryMB ? Math.round(r.memoryMB / 1024) : undefined), className: "num" },
+            { label: "Cluster", value: (r) => [r.clusterLabel, r.site].filter(Boolean).join(" / ") },
+            { label: "State", value: (r) => r.states.join("; ") },
             { label: "IP", value: (r) => r.ip ?? "", csvOnly: true },
             { label: "Stacks", value: (r) => r.stacks.map(stackName).join(", ") },
             { label: "Last seen", value: (r) => r.lastSeen ?? "", render: (r) => when(r.lastSeen) },
@@ -166,6 +171,13 @@ function ServerDetail({ row, stackName, onClose }: { row: ServerRow; stackName: 
     ["Version", [row.version, ...row.otherVersions].filter(Boolean).join(", ")],
     ["OS", row.os],
     ["IP address", row.ip],
+    ["CPU cores", row.cpuCores?.toLocaleString()],
+    ["Memory", row.memoryMB ? `${(row.memoryMB / 1024).toFixed(1)} GB` : undefined],
+    ["CPU and memory in use", row.cpuUsedPct !== undefined || row.memUsedPct !== undefined ? [row.cpuUsedPct !== undefined ? `CPU ${row.cpuUsedPct}%` : "", row.memUsedPct !== undefined ? `memory ${row.memUsedPct}%` : ""].filter(Boolean).join(", ") : undefined],
+    ["Indexer cluster", [row.clusterLabel, row.site ? `site ${row.site}` : ""].filter(Boolean).join(", ")],
+    ["As other servers see it", row.states.join("; ")],
+    ["splunkd health", row.splunkdHealth],
+    ["Running since", when(row.startedAt)],
     ["Stacks built here", row.built.map((i) => stackName(i.id)).join(", ")],
     ["Known to stacks", row.stacks.map(stackName).join(", ")],
     ["Managed by", row.managedBy.map(stackName).join(", ")],

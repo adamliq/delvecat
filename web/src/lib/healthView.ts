@@ -26,7 +26,7 @@ export const SECTIONS: Section[] = [
   { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "scriptErrors", "fileErrors", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub"], empty: "Every index, sourcetype and input looks healthy." },
   { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "lookups", title: "Lookups", checks: ["lookupErrors", "lookupMissingFile", "automaticLookupMissing"], empty: "No scheduled run failed on a lookup, and every lookup's file, collection and definition is there." },
-  { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
+  { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2", "serverDown", "serverHealth"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
   { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider", "catalogDatasetUnhealthy"], empty: "Every federated provider is reachable, every federated index has one, and every catalogued dataset is found." },
@@ -573,6 +573,16 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "With no earliest offset and no time in its SPL, a drilldown may search all time: slow, and it mixes old events with those behind the finding.",
     fix: "Set the drilldown's earliest and latest offsets ($info_min_time$ and $info_max_time$ keep it to the finding's window), or add earliest= to its SPL.",
     spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title action.notable.param.drilldown_searches action.notable.param.drilldown_earliest_offset action.notable.param.drilldown_latest_offset`,
+  },
+  serverDown: {
+    why: "A search peer that is down or disabled is left out of searches: results miss its data, with only a warning in the search. An indexer cluster peer that is down or not searchable leaves the cluster short of copies until it returns; a search head cluster member that is down runs no scheduled searches.",
+    fix: "Check splunkd is running on the server and the management port is reachable from the stack (firewall, certificate, pass4SymmKey); then the peer or member's own splunkd.log. In the cluster manager or Monitoring Console, see whether the cluster is complete and searchable again.",
+    spl: (e) => `index=_internal sourcetype=splunkd (component=DistributedPeerManager OR component=CMPeer OR component=SHCMaster) ${q(e.name)} log_level!=INFO | stats count latest(_time) as last by component log_level | convert ctime(last)`,
+  },
+  serverHealth: {
+    why: "splunkd's own health report marks a feature yellow or red on this server: often ingestion latency, a blocked queue, disk space or a search scheduler behind.",
+    fix: "Open the server's health report (Settings, Health report manager, or the health badge in Splunk Web on that server) for the feature that is not green, and the reason it gives.",
+    spl: (e) => `| rest splunk_server=${q(e.name)} /services/server/health/splunkd/details | fields health features*`,
   },
   scriptErrors: {
     why: "The input's script wrote errors (or could not be started): it may collect only part of its data, or nothing. Splunk logs what a script writes to stderr at ERROR level; the scheduler of inputs does not stop it.",
