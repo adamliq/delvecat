@@ -40,7 +40,7 @@ export function StacksPage() {
         <p>
           This catalog has {stacks.length ? "one Splunk stack" : "no Splunk stack"}.{" "}
           {IN_SPLUNK
-            ? <>Import another (<Link to="/build">Build</Link>, Export and import)</>
+            ? <>Import another (<Link to="/build?tab=imports">Build, Imports</Link>, Export and import)</>
             : <>Combine its catalog with another stack&apos;s (<code>delvecat-ingest merge</code>) and open the result with <em>Load catalog</em></>}{" "}
           to see which of their knowledge objects are the same, which differ, and which are on one only.
         </p>

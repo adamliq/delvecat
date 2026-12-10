@@ -8,6 +8,7 @@ import {
 import { entityPath, searchPath } from "../lib/routes";
 import { useCatalogState } from "../lib/CatalogContext";
 import { RowsFind, RowsFoot, useRowsShown } from "./RowsShown";
+import type { ImportSummary } from "./ImportsOverview";
 
 const STATUS = AZURE_STATUS;
 
@@ -60,7 +61,12 @@ function Categories({ s, object }: { s: AzureDiagnostic; object?: string }) {
 }
 
 /** Import Azure diagnostic settings and check them against the add-on's Event Hub inputs. */
-export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entity[] | null; canImport: boolean }) {
+export function AzureDiagnosticsPanel({ entities, canImport, onSummary }: {
+  entities: Entity[] | null;
+  canImport: boolean;
+  /** What it holds, in a line, for the overview of the imports. */
+  onSummary?: (s: ImportSummary | null) => void;
+}) {
   const store = useMemo(() => azureStore(), []);
   const [settings, setSettings] = useState<AzureDiagnostic[] | null>(null);
   const [text, setText] = useState("");
@@ -69,6 +75,9 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const filesRef = useRef<HTMLInputElement>(null);
+  // The box to paste into: open while nothing is imported (or text is in it), else behind
+  // "Paste to import…" so the card stays short; files import either way.
+  const [pasting, setPasting] = useState(false);
   const { showAzure } = useCatalogState();
 
   /** Show a list of settings, here and in the rest of the app. */
@@ -109,6 +118,16 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
   const shownRows = useRowsShown(rows, (r) => `${r.s.name} ${r.s.resourceName} ${resourceLabel(r.s.resourceType)} ${r.s.resourceGroup ?? ""} ${r.s.eventHubNamespace ?? ""} ${r.s.eventHubName ?? ""} ${STATUS[r.status].label}`);
   const shownInputs = useRowsShown(inputRows, (r) => `${r.input.name} ${r.input.namespace}/${r.input.hub} ${r.settings.map((s) => s.name).join(" ")}`);
   const counts = rows.reduce<Record<HubStatus, number>>((n, r) => ({ ...n, [r.status]: (n[r.status] ?? 0) + 1 }), {} as Record<HubStatus, number>);
+  // For the overview: how many, and how many no input reads (to fix) or to check.
+  useEffect(() => {
+    if (!settings) return onSummary?.(null);
+    const unread = counts.unread ?? 0;
+    const check = settings.length - unread - (counts.read ?? 0);
+    onSummary?.(!settings.length ? { text: "none imported" } : {
+      text: [`${settings.length.toLocaleString()} imported`, unread ? `${unread.toLocaleString()} no input reads` : "", check ? `${check.toLocaleString()} to check` : ""].filter(Boolean).join(" · "),
+      tone: unread ? "critical" : check ? "warning" : undefined,
+    });
+  }, [settings, rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const importText = async (all: string[]) => {
     setBusy(true);
@@ -160,6 +179,7 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
     }
   };
 
+  const showPaste = pasting || !!text.trim() || settings?.length === 0;
   return (
     <section className="card azure-diag" id="build-azure">
       <h2>Azure diagnostic settings</h2>
@@ -186,7 +206,9 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
 
       {canImport && (
         <div className="azure-import">
-          <label htmlFor="azure-json">Diagnostic settings (JSON)</label>
+          {showPaste && (
+            <>
+            <label htmlFor="azure-json">Diagnostic settings (JSON)</label>
           <textarea
             id="azure-json"
             rows={6}
@@ -195,10 +217,16 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
             onChange={(e) => setText(e.target.value)}
             placeholder='{ "id": "/subscriptions/…/providers/microsoft.insights/diagnosticSettings/…", "name": "…", "properties": { "logs": […], "eventHubName": "…" } }'
           />
+            </>
+          )}
           <div className="actions">
-            <button type="button" className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void importText([text])}>
-              {busy ? "Importing…" : "Import"}
-            </button>
+            {showPaste ? (
+              <button type="button" className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void importText([text])}>
+                {busy ? "Importing…" : "Import"}
+              </button>
+            ) : (
+              <button type="button" className="btn" disabled={busy} onClick={() => setPasting(true)}>Paste to import…</button>
+            )}
             <button type="button" className="btn" disabled={busy} onClick={() => filesRef.current?.click()}>Import files…</button>
             <input ref={filesRef} id="azure-files" type="file" accept=".json,application/json" multiple hidden tabIndex={-1}
               onChange={(e) => { void onFiles(e.target.files); e.target.value = ""; }} />

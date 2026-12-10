@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-/** Rows a long table on the Build page shows at first, and adds with Show more. */
+/** Rows a long table on the Build page shows at first (the page stays short to move
+ * around), and adds with Show more. */
+export const FIRST_ROWS = 50;
 export const ROW_STEP = 200;
 
 export interface RowsShown<T> {
@@ -19,16 +21,16 @@ export function matchRows<T>(rows: readonly T[], query: string, textOf: (row: T)
   return q ? rows.filter((r) => textOf(r).toLowerCase().includes(q)) : rows;
 }
 
-/** A long table drawn ROW_STEP rows at a time, with a box to find rows by their text:
+/** A long table drawn FIRST_ROWS rows, then ROW_STEP at a time, with a box to find rows by their text:
  * thousands of imported rows otherwise make every change to the page slow. */
 export function useRowsShown<T>(rows: readonly T[], textOf: (row: T) => string): RowsShown<T> {
   const [query, setQueryState] = useState("");
-  const [limit, setLimit] = useState(ROW_STEP);
+  const [limit, setLimit] = useState(FIRST_ROWS);
   const text = useRef(textOf);
   text.current = textOf;
   const matching = useMemo(() => matchRows(rows, query, text.current), [rows, query]);
   // A new list (an import, a removal) starts again from the first rows.
-  useEffect(() => setLimit(ROW_STEP), [rows]);
+  useEffect(() => setLimit(FIRST_ROWS), [rows]);
   return {
     shown: matching.slice(0, limit),
     matching: matching.length,
@@ -36,7 +38,7 @@ export function useRowsShown<T>(rows: readonly T[], textOf: (row: T) => string):
     query,
     setQuery: (q: string) => {
       setQueryState(q);
-      setLimit(ROW_STEP);
+      setLimit(FIRST_ROWS);
     },
     more: () => setLimit((n) => n + ROW_STEP),
   };
@@ -44,7 +46,7 @@ export function useRowsShown<T>(rows: readonly T[], textOf: (row: T) => string):
 
 /** The find box, once there are more rows than shown at first. */
 export function RowsFind<T>({ r, label, placeholder }: { r: RowsShown<T>; label: string; placeholder: string }) {
-  if (r.total <= ROW_STEP) return null;
+  if (r.total <= FIRST_ROWS) return null;
   return (
     <input
       type="search"

@@ -5,9 +5,15 @@ import { parseTenantCsv, tenantIdOf, tenantStore, type AzureTenantName } from ".
 import { entityPath, searchPath } from "../lib/routes";
 import { useCatalogState } from "../lib/CatalogContext";
 import { RowsFind, RowsFoot, useRowsShown } from "./RowsShown";
+import type { ImportSummary } from "./ImportsOverview";
 
 /** Import names for the Azure tenants the Microsoft add-on inputs and accounts name by id. */
-export function AzureTenantsPanel({ entities, canImport }: { entities: Entity[] | null; canImport: boolean }) {
+export function AzureTenantsPanel({ entities, canImport, onSummary }: {
+  entities: Entity[] | null;
+  canImport: boolean;
+  /** What it holds, in a line, for the overview of the imports. */
+  onSummary?: (s: ImportSummary | null) => void;
+}) {
   const store = useMemo(() => tenantStore(), []);
   const [names, setNames] = useState<AzureTenantName[] | null>(null);
   const [text, setText] = useState("");
@@ -16,6 +22,9 @@ export function AzureTenantsPanel({ entities, canImport }: { entities: Entity[] 
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const filesRef = useRef<HTMLInputElement>(null);
+  // The box to paste into: open while nothing is imported (or text is in it), else behind
+  // "Paste to import…" so the card stays short; files import either way.
+  const [pasting, setPasting] = useState(false);
   const { showTenantNames } = useCatalogState();
 
   /** Show a list of names, here and in the rest of the app. */
@@ -51,6 +60,14 @@ export function AzureTenantsPanel({ entities, canImport }: { entities: Entity[] 
     return [...tenants.keys()].filter((id) => !named.has(id)).sort();
   }, [names, tenants]);
   const rows = useRowsShown(names ?? [], (n) => `${n.name} ${n.tenantId}`);
+  useEffect(() => {
+    if (!names) return onSummary?.(null);
+    const named = tenants.size - unnamed.length;
+    onSummary?.({
+      text: `${names.length ? `${names.length.toLocaleString()} names imported` : "none imported"}${tenants.size ? ` · ${named.toLocaleString()} of ${tenants.size.toLocaleString()} tenants named` : ""}`,
+      tone: unnamed.length && names.length ? "warning" : undefined,
+    });
+  }, [names, tenants, unnamed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const importText = async (all: string[]) => {
     setBusy(true);
@@ -102,6 +119,7 @@ export function AzureTenantsPanel({ entities, canImport }: { entities: Entity[] 
     }
   };
 
+  const showPaste = pasting || !!text.trim() || names?.length === 0;
   return (
     <section className="card azure-tenants" id="build-azure-tenants">
       <h2>Azure tenant names</h2>
@@ -124,7 +142,9 @@ export function AzureTenantsPanel({ entities, canImport }: { entities: Entity[] 
 
       {canImport && (
         <div className="azure-import">
-          <label htmlFor="azure-tenants-csv">Tenant names (CSV)</label>
+          {showPaste && (
+            <>
+            <label htmlFor="azure-tenants-csv">Tenant names (CSV)</label>
           <textarea
             id="azure-tenants-csv"
             rows={4}
@@ -133,10 +153,16 @@ export function AzureTenantsPanel({ entities, canImport }: { entities: Entity[] 
             onChange={(e) => setText(e.target.value)}
             placeholder={"tenant_id,tenant_name\n72f988bf-86f1-41af-91ab-2d7cd011db47,Contoso production"}
           />
+            </>
+          )}
           <div className="actions">
-            <button type="button" className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void importText([text])}>
-              {busy ? "Importing…" : "Import"}
-            </button>
+            {showPaste ? (
+              <button type="button" className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void importText([text])}>
+                {busy ? "Importing…" : "Import"}
+              </button>
+            ) : (
+              <button type="button" className="btn" disabled={busy} onClick={() => setPasting(true)}>Paste to import…</button>
+            )}
             <button type="button" className="btn" disabled={busy} onClick={() => filesRef.current?.click()}>Import CSV files…</button>
             <input ref={filesRef} id="azure-tenants-files" type="file" accept=".csv,.txt,text/csv,text/plain" multiple hidden tabIndex={-1}
               onChange={(e) => { void onFiles(e.target.files); e.target.value = ""; }} />

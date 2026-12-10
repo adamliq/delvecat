@@ -229,7 +229,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
   const toTake = found && found.index === index ? newOffers(found.offers, bundle) : [];
 
   return (
-    <section className="card transfer">
+    <section className="card transfer" id="build-transfer">
       <h2>Export and import</h2>
       <p className="muted small">
         Move a catalog between stacks, for example to see the Enterprise Security search head&apos;s objects on the ad

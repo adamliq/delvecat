@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useCatalogState } from "../lib/CatalogContext";
 import { PartsPicker } from "../components/PartsPicker";
 import { TransferPanel } from "../components/TransferPanel";
@@ -11,6 +11,8 @@ import { DEFAULT_EXCHANGE_INDEX } from "../lib/transfer";
 import { SchedulePanel } from "../components/SchedulePanel";
 import { CoverageReport } from "../components/CoverageReport";
 import { SectionNav } from "../components/SectionNav";
+import { ImportsOverview, type ImportSummary } from "../components/ImportsOverview";
+import { onTabKeys } from "../lib/tabKeys";
 import { partRows } from "../lib/buildReport";
 import {
   buildJobState,
@@ -231,6 +233,22 @@ export function BuildPage() {
     </button>
   );
 
+  // Build (the catalog, its options and schedule) and Imports (other stacks, Azure, pipelines):
+  // two shorter pages, in the address so a link opens the right one.
+  const [params, setParams] = useSearchParams();
+  const tab: "build" | "imports" = params.get("tab") === "imports" ? "imports" : "build";
+  const setTab = (t: typeof tab) => setParams((p) => {
+    const n = new URLSearchParams(p);
+    if (t === "build") n.delete("tab"); else n.set("tab", t);
+    return n;
+  }, { replace: true });
+  const [summaries, setSummaries] = useState<Record<string, ImportSummary | null>>({});
+  const reportFor = useCallback((id: string) => (s: ImportSummary | null) => setSummaries((m) => (m[id] === s ? m : { ...m, [id]: s })), []);
+  const onDiag = useMemo(() => reportFor("build-azure"), [reportFor]);
+  const onTenants = useMemo(() => reportFor("build-azure-tenants"), [reportFor]);
+  const onPipes = useMemo(() => reportFor("build-ingest-pipelines"), [reportFor]);
+  const stacks = (bundle?.instances ?? []).filter((i) => i.imported).length;
+
   return (
     <div className="stack build-page" data-sections>
       <h1>Build the catalog</h1>
@@ -239,8 +257,18 @@ export function BuildPage() {
         publishes the catalog to this app for everyone with the <code>delvecat_user</code> role. It runs as a
         Splunk search, usually in under a minute.
       </p>
-      <SectionNav deps={`${!!allowed}`} />
+      <div className="tabs topo-tabs" role="tablist" aria-label="Build page" onKeyDown={onTabKeys}>
+        {([["build", "Build"], ["imports", "Imports"]] as const).map(([id, label]) => (
+          <button key={id} id={`build-tab-${id}`} type="button" role="tab" aria-selected={tab === id} aria-controls={`build-panel-${id}`}
+            tabIndex={tab === id ? 0 : -1} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <SectionNav deps={`${!!allowed}:${tab}`} />
 
+      {/* Both stay mounted (what is typed, found or opened stays); the other is hidden. */}
+      <div id="build-panel-build" role="tabpanel" aria-labelledby="build-tab-build" className="stack" hidden={tab !== "build"}>
       <section className="card" id="build-current">
         <h2>Current catalog</h2>
         {bundle ? (
@@ -596,11 +624,26 @@ export function BuildPage() {
         />
       )}
 
+      </div>
+
+      <div id="build-panel-imports" role="tabpanel" aria-labelledby="build-tab-imports" className="stack" hidden={tab !== "imports"}>
+      <p className="muted small">
+        Add to what the build reads: catalogs of other stacks, and what Splunk cannot read itself (Azure diagnostic
+        settings and tenant names, Ingest Processor pipelines). Imports are kept in this app and join the catalog for everyone.
+      </p>
+      <ImportsOverview items={[
+        { id: "build-transfer", title: "Export and import", summary: { text: stacks ? `${stacks.toLocaleString()} stack${stacks === 1 ? "" : "s"} imported from others` : "no other stacks imported" } },
+        { id: "build-azure", title: "Azure diagnostic settings", summary: summaries["build-azure"] },
+        { id: "build-azure-tenants", title: "Azure tenant names", summary: summaries["build-azure-tenants"] },
+        { id: "build-ingest-pipelines", title: "Ingest Processor pipelines", summary: summaries["build-ingest-pipelines"] },
+      ]} />
+
       <TransferPanel bundle={bundle} canImport={!!allowed} inSplunk onImported={() => { void refresh(); reload(); }} />
 
-      <AzureDiagnosticsPanel entities={entities} canImport={!!allowed} />
-      <AzureTenantsPanel entities={entities} canImport={!!allowed} />
-      <IngestPipelinesPanel entities={entities} canImport={!!allowed} />
+      <AzureDiagnosticsPanel entities={entities} canImport={!!allowed} onSummary={onDiag} />
+      <AzureTenantsPanel entities={entities} canImport={!!allowed} onSummary={onTenants} />
+      <IngestPipelinesPanel entities={entities} canImport={!!allowed} onSummary={onPipes} />
+      </div>
     </div>
   );
 }

@@ -5,11 +5,17 @@ import { changedSincePublished, parsePipelineOverview, planImport, PIPELINE_OVER
 import { entityPath, searchPath } from "../lib/routes";
 import { useCatalogState } from "../lib/CatalogContext";
 import { RowsFind, RowsFoot, useRowsShown } from "./RowsShown";
+import type { ImportSummary } from "./ImportsOverview";
 
 const RUNTIME: Record<string, string> = { INGEST: "Ingest Processor", EDGE: "Edge Processor" };
 
 /** Import the Ingest Processor pipeline overview (JSON) into the catalog's pipelines. */
-export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity[] | null; canImport: boolean }) {
+export function IngestPipelinesPanel({ entities, canImport, onSummary }: {
+  entities: Entity[] | null;
+  canImport: boolean;
+  /** What it holds, in a line, for the overview of the imports. */
+  onSummary?: (s: ImportSummary | null) => void;
+}) {
   const store = useMemo(() => pipelineStore(), []);
   const [pipelines, setPipelines] = useState<IngestPipeline[] | null>(null);
   const [text, setText] = useState("");
@@ -21,6 +27,9 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
   // waits for the catalog, so it never says one just imported is not in it.
   const [adding, setAdding] = useState<number | null>(null);
   const filesRef = useRef<HTMLInputElement>(null);
+  // The box to paste into: open while nothing is imported (or text is in it), else behind
+  // "Paste to import…" so the card stays short; files import either way.
+  const [pasting, setPasting] = useState(false);
   const { showPipelines } = useCatalogState();
 
   /** Show a list of pipelines once the rest of the app (search, object pages, graph) has them. */
@@ -55,6 +64,13 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
   }, [entities]);
   const total = useMemo(() => (entities ?? []).filter((e) => e.type === "dmPipeline").length, [entities]);
   const rows = useRowsShown(pipelines ?? [], (p) => `${p.title} ${p.name ?? ""} ${p.description ?? ""} ${p.pipelineId}`);
+  useEffect(() => {
+    if (!pipelines) return onSummary?.(null);
+    const details = pipelines.filter((p) => p.detail).length;
+    onSummary?.({
+      text: `${pipelines.length ? `${pipelines.length.toLocaleString()} imported${details ? ` (${details.toLocaleString()} with details)` : ""}` : "none imported"} · ${total.toLocaleString()} in the catalog`,
+    });
+  }, [pipelines, total]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const importText = async (all: string[]) => {
     setBusy(true);
@@ -114,6 +130,7 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
     }
   };
 
+  const showPaste = pasting || !!text.trim() || pipelines?.length === 0;
   return (
     <section className="card ingest-pipelines" id="build-ingest-pipelines">
       <h2>Ingest Processor pipelines</h2>
@@ -152,7 +169,9 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
 
       {canImport && (
         <div className="azure-import">
-          <label htmlFor="ingest-pipelines-json">Pipeline overview or details (JSON)</label>
+          {showPaste && (
+            <>
+            <label htmlFor="ingest-pipelines-json">Pipeline overview or details (JSON)</label>
           <textarea
             id="ingest-pipelines-json"
             rows={4}
@@ -161,10 +180,16 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
             onChange={(e) => setText(e.target.value)}
             placeholder={'{"items": [{"id": "…", "title": "f5:filter:nessus_scanning", "mediaType": "application/vnd.splunk.pipeline;runtime=cloud", …}]}'}
           />
+            </>
+          )}
           <div className="actions">
-            <button type="button" className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void importText([text])}>
-              {busy ? "Importing…" : "Import"}
-            </button>
+            {showPaste ? (
+              <button type="button" className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void importText([text])}>
+                {busy ? "Importing…" : "Import"}
+              </button>
+            ) : (
+              <button type="button" className="btn" disabled={busy} onClick={() => setPasting(true)}>Paste to import…</button>
+            )}
             <button type="button" className="btn" disabled={busy} onClick={() => filesRef.current?.click()}>Import pipeline files…</button>
             <input ref={filesRef} id="ingest-pipelines-files" type="file" accept=".json,.txt,application/json,text/plain" multiple hidden tabIndex={-1}
               onChange={(e) => { void onFiles(e.target.files); e.target.value = ""; }} />

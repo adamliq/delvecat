@@ -9,7 +9,8 @@ export function SectionNav({ deps }: { deps: string }) {
     const root = document.querySelector("[data-sections]");
     if (!root) return;
     const read = () => {
-      const heads = [...root.querySelectorAll<HTMLHeadingElement>("section > h2")];
+      // Not those of a hidden tab.
+      const heads = [...root.querySelectorAll<HTMLHeadingElement>("section > h2")].filter((h) => !h.closest("[hidden]"));
       const used = new Set<string>();
       const next = heads.map((h) => {
         const title = (h.firstChild?.textContent ?? h.textContent ?? "").trim();
