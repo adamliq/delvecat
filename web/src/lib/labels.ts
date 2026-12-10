@@ -52,6 +52,7 @@ const SPECIAL: Partial<Record<EntityType, string>> = {
   adaptiveResponseAction: "Alert Action",
   threatIntelSource: "Threat Intel Source",
   timEnclave: "TIM Enclave",
+  timWorkflow: "TIM Workflow",
   assetIdentitySource: "Asset / Identity Source",
   automaticLookup: "Automatic Lookup",
   soarApp: "SOAR App",
@@ -108,11 +109,12 @@ export const RESERVED_TYPES: ReadonlySet<string> = new Set([
 /** Areas object types fall into (the Browse page groups its type filter by them); reserved types are left out. */
 export const TYPE_GROUPS: [string, string[]][] = ([
   ["Data", ["index", "sourcetype", "source", "host", "field", "dataModel", "lookup", "automaticLookup", "kvCollection", "federatedIndex", "federatedProvider", "accelerationSummary"]],
-  ["Inputs and forwarding", ["input", "forwarder", "outputGroup", "addOnAccount", "serverClass", "deploymentApp", "deploymentClient", "streamForwarder", "streamGroup", "streamDefinition", "dmEdgeProcessor", "dmPipeline", "dmDestination", "azureDiagnosticSetting", "azureDiagnosticCategory", "azureTenant", "azureSubscription", "azureEventHub", "azureResourceGroup", "azureResourceType"]],
+  ["Inputs and forwarding", ["input", "forwarder", "outputGroup", "addOnAccount", "streamForwarder", "streamGroup", "streamDefinition", "dmEdgeProcessor", "dmPipeline", "dmDestination", "azureDiagnosticSetting", "azureDiagnosticCategory", "azureTenant", "azureSubscription", "azureEventHub", "azureResourceGroup", "azureResourceType"]],
+  ["Deployment Server", ["deploymentServer", "serverClass", "deploymentApp", "deploymentClient"]],
   ["Searches, alerts and dashboards", ["savedSearch", "adhocSearch", "restEndpoint", "dashboard", "panel", "visualization", "navMenu", "timeRange", "scheduledView", "adaptiveResponseAction"]],
   ["Knowledge objects", ["macro", "eventtype", "tag", "fieldAlias", "calculatedField", "fieldExtraction", "transform", "workflowAction", "searchCommand", "fieldDefinition", "multikvTable", "segmenter"]],
   ["Platform and access", ["instance", "splunkCloudTenant", "app", "user", "role", "authGroup", "authStrategy", "authToken", "capability", "fieldFilter", "restDefinition", "webExposeRule"]],
-  ["Enterprise Security", ["correlationSearch", "drilldownSearch", "findingType", "riskRule", "threatIntelSource", "timEnclave", "assetIdentitySource", "analyticStory", "responseTemplate", "esReviewStatus", "esSuppression", "esAggregationRule", "esAutomationRule", "esQueue", "riskFactor"]],
+  ["Enterprise Security", ["correlationSearch", "drilldownSearch", "findingType", "riskRule", "threatIntelSource", "timEnclave", "timWorkflow", "assetIdentitySource", "analyticStory", "responseTemplate", "esReviewStatus", "esSuppression", "esAggregationRule", "esAutomationRule", "esQueue", "riskFactor"]],
   ["SOAR", ["soarPlaybook", "soarCustomFunction", "soarApp", "soarAsset", "soarLabel", "soarWorkbook"]],
   ["UEBA and Exposure Analytics", ["uebaDataSource", "uebaModel", "uebaAnomalyType", "uebaThreatRule", "uebaOutputConnector", "ariSource", "ariAssetType", "ariMetric", "ariExposure"]],
   ["DB Connect", ["dbConnection", "dbIdentity", "dbInput", "dbOutput", "dbLookup", "externalTable"]],

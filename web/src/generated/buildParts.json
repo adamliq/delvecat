@@ -359,6 +359,7 @@
     "app contains riskFactor",
     "app contains threatIntelSource",
     "app contains timEnclave",
+    "app contains timWorkflow",
     "assetIdentitySource reads lookup",
     "esAggregationRule uses correlationSearch",
     "esAutomationRule uses correlationSearch",
@@ -370,7 +371,9 @@
     "responseTemplate uses savedSearch",
     "responseTemplate uses soarPlaybook",
     "threatIntelSource feeds lookup",
-    "threatIntelSource feeds timEnclave"
+    "threatIntelSource feeds timEnclave",
+    "timWorkflow feeds timEnclave",
+    "timWorkflow reads timEnclave"
    ],
    "measures": [],
    "objects": [
@@ -384,7 +387,8 @@
     "responseTemplate",
     "riskFactor",
     "threatIntelSource",
-    "timEnclave"
+    "timEnclave",
+    "timWorkflow"
    ],
    "steps": [
     {
@@ -430,6 +434,10 @@
     {
      "kind": "rest",
      "name": "/services/{owner}/{app}/v1/xapiproxy/sint-station-api/v1alpha1/enclaves"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/xapiproxy/sint-station-api/v1alpha1/workflows/indicator-prioritization"
     },
     {
      "kind": "rest",

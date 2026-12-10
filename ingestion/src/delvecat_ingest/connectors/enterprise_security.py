@@ -250,6 +250,112 @@ def extract_tim_enclaves(ctx: Ctx, out: ExtractResult) -> int:
     return len(rows)
 
 
+# TIM workflows: indicator prioritization, from source enclaves (each with a weight) to
+# destination enclaves (Splunk ES...), read through the same proxy.
+TIM_WORKFLOWS = (
+    f"/servicesNS/nobody/{TIM_APP}/v1/xapiproxy/sint-station-api/v1alpha1/workflows/"
+    "indicator-prioritization"
+)
+
+
+def _words(value: Any, max_items: int = 50) -> list[str] | None:
+    items = value if isinstance(value, list) else []
+    out = [w for w in (_tim_text(v, 100) for v in items) if w][:max_items]
+    return out or None
+
+
+def extract_tim_workflows(ctx: Ctx, out: ExtractResult) -> int:
+    """Each TIM indicator prioritization workflow: its type, the observable types and
+    priority scores it keeps, how many safelists it applies, its source enclaves (with their
+    weights) and destinations (with their kind, such as SPLUNK_ES), id, and when it was made
+    and last changed. It ``reads`` its source enclaves and ``feeds`` its destination ones.
+    Skipped where ES has no Threat Intelligence Management."""
+    try:
+        body = ctx.transport.get(TIM_WORKFLOWS, {"ignore_segments": "True"})
+    except (EndpointNotFound, EndpointForbidden) as err:
+        raise EndpointNotFound(f"{TIM_APP} workflows (TIM not enabled?): {err}") from err
+    items = [
+        x for x in (body if isinstance(body, list) else _mc_items(body)) if isinstance(x, dict)
+    ]
+    enclaves = {
+        (e.get("properties") or {}).get("enclaveId"): e["name"]
+        for e in out.entities
+        if e.get("type") == "timEnclave" and (e.get("properties") or {}).get("enclaveId")
+    }
+    seen: dict[str, int] = {}
+    n = 0
+    for x in items:
+        wid = str(x.get("id") or "").strip()
+        name = _tim_text(x.get("name")) or wid
+        if not name:
+            continue
+        seen[name] = seen.get(name, 0) + 1
+        label = f"{name} ({wid[:8]})" if seen[name] > 1 and wid else name
+        conf = x.get("workflowConfig") if isinstance(x.get("workflowConfig"), dict) else {}
+        src = conf.get("workflowSource") if isinstance(conf.get("workflowSource"), dict) else {}
+        dst = (
+            conf.get("workflowDestination")
+            if isinstance(conf.get("workflowDestination"), dict)
+            else {}
+        )
+        sources = []
+        for c in src.get("enclaveSourceConfig") or []:
+            if isinstance(c, dict) and c.get("enclaveId"):
+                eid = str(c["enclaveId"]).strip()
+                weight = c.get("weight")
+                sources.append(
+                    {
+                        "enclave": enclaves.get(eid),
+                        "enclaveId": eid,
+                        "weight": weight if isinstance(weight, (int, float)) else None,
+                    }
+                )
+        destinations = []
+        for c in dst.get("enclaveDestinationConfigs") or []:
+            if isinstance(c, dict) and c.get("enclaveId"):
+                eid = str(c["enclaveId"]).strip()
+                destinations.append(
+                    {
+                        "enclave": enclaves.get(eid),
+                        "enclaveId": eid,
+                        "destinationType": _tim_text(c.get("destinationType"), 100),
+                    }
+                )
+        safelists = x.get("safelistIds")
+        ent = add_global(
+            ctx,
+            out,
+            "timWorkflow",
+            label,
+            product=PRODUCT,
+            app=TIM_APP,
+            updatedAt=_iso(x.get("updated")),
+            properties={
+                "source": "TIM Cloud",
+                "workflowId": wid or None,
+                "workflowType": _tim_text(conf.get("type"), 100),
+                "created": _iso(x.get("created")),
+                "observableTypes": _words(conf.get("observableTypes")),
+                "priorityScores": _words(conf.get("priorityScores")),
+                "safelists": len(safelists) if isinstance(safelists, list) else None,
+                "sourceEnclaves": [{k: v for k, v in s.items() if v is not None} for s in sources]
+                or None,
+                "destinations": [
+                    {k: v for k, v in d.items() if v is not None} for d in destinations
+                ]
+                or None,
+            },
+        )
+        for s in sources:
+            if s["enclave"]:
+                out.refs.append(ref(ent["id"], "timEnclave", s["enclave"], "reads", app=TIM_APP))
+        for d in destinations:
+            if d["enclave"]:
+                out.refs.append(ref(ent["id"], "timEnclave", d["enclave"], "feeds", app=TIM_APP))
+        n += 1
+    return n
+
+
 def extract_asset_identity(ctx: Ctx, out: ExtractResult) -> int:
     n = 0
     for e, name, c in _inputs(ctx, "identity_manager"):
@@ -1073,6 +1179,7 @@ EXTRACTORS = {
     "timCloud": extract_tim_cloud,
     "timSubscriptions": extract_tim_subscriptions,
     "timEnclaves": extract_tim_enclaves,  # after the subscriptions: they link to it
+    "timWorkflows": extract_tim_workflows,  # after the enclaves: it links to them
     "assetIdentity": extract_asset_identity,
     "analyticStories": extract_analytic_stories,
     "riskFactors": extract_risk_factors,

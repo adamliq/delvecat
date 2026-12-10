@@ -18,6 +18,7 @@ import { roleCapabilities, userCapabilities } from "./capabilities";
 import { propertyDefs, propertyFacets } from "./structured";
 import { azureSignature, azureStore, withAzureSettings, type AzureDiagnostic } from "./azureDiagnostics";
 import { tenantSignature, tenantStore, withTenantNames, type AzureTenantName } from "./azureTenants";
+import { withDeploymentServers } from "./deploymentServers";
 import { fetchStaticPipelines, pipelineSignature, pipelineStore, withIngestPipelines, type IngestPipeline } from "./ingestPipelines";
 
 type State =
@@ -157,6 +158,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
    * on large ones); true once it shows. */
   const prepareAndShow = useCallback(async (b: CatalogBundle, origin: string, current: () => boolean) => {
     if (!current()) return false;
+    b = withDeploymentServers(b);
     // Show "Preparing" before the set-up (seconds on large catalogs).
     setState({ status: "loading", stage: `Preparing ${b.entities.length.toLocaleString()} objects and ${edgeCount(b).toLocaleString()} relationships…` });
     await pause(30);
@@ -232,7 +234,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     const nextNames = names ?? p.names;
     const nextPipelines = pipelines ?? p.pipelines;
     const { current } = begin();
-    const b = withTenantNames(withAzureSettings(withIngestPipelines(p.bundle, nextPipelines), nextSettings), nextNames);
+    const b = withDeploymentServers(withTenantNames(withAzureSettings(withIngestPipelines(p.bundle, nextPipelines), nextSettings), nextNames));
     const c = await Catalog.load(b);
     if (!current()) return;
     Object.assign(p, { azure, tenants, pipes, settings: nextSettings, names: nextNames, pipelines: nextPipelines });

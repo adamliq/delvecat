@@ -321,11 +321,12 @@ function graphOf(catalog: Catalog): Graph {
       const t = types.get(n);
       return t ? catalog.ofType(t as Entity["type"]) : [];
     },
-    all: () => [...catalog.entities, ...servers],
+    // Deployment servers are in the catalog when it was loaded with them (withDeploymentServers).
+    all: () => [...catalog.entities, ...servers.filter((s) => !catalog.byId.has(s.id))],
     byName: (name) => {
       if (!names) {
         names = new Map();
-        for (const e of [...catalog.entities, ...servers]) {
+        for (const e of [...catalog.entities, ...servers.filter((s) => !catalog.byId.has(s.id))]) {
           const k = e.name.toLowerCase();
           const l = names.get(k); if (l) l.push(e); else names.set(k, [e]);
         }

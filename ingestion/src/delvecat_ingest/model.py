@@ -52,6 +52,7 @@ GLOBAL_TYPES = frozenset(
         "analyticStory",
         "threatIntelSource",
         "timEnclave",
+        "timWorkflow",
         "assetIdentitySource",
         "soarPlaybook",
         "soarCustomFunction",

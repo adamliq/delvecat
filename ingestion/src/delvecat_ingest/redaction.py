@@ -407,6 +407,13 @@ def redact_bundle(
             for k in ("tenant", "enclaveId"):
                 if props.pop(k, None) is not None:
                     counts["urls"] += 1
+        if profile.urls == "drop" and e["type"] == "timWorkflow":
+            if props.pop("workflowId", None) is not None:
+                counts["urls"] += 1
+            for k in ("sourceEnclaves", "destinations"):
+                for x in props.get(k) or []:
+                    if isinstance(x, dict) and x.pop("enclaveId", None) is not None:
+                        counts["urls"] += 1
         if profile.urls == "drop" and isinstance(props.get("nextSteps"), str):
             # ES next steps often link internal runbooks and wikis.
             props["nextSteps"] = URL_TEXT.sub("<url>", props["nextSteps"])

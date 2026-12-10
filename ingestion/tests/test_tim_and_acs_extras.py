@@ -236,7 +236,8 @@ def test_tim_enclaves_and_the_sources_that_feed_them():
     feeds = {(e["from"], e["to"]) for e in bundle["edges"] if e["type"] == "feeds"}
     assert ("acme:threatIntelSource:nist", "acme:timEnclave:nist") in feeds
     assert ("acme:threatIntelSource:tim_osint", "acme:timEnclave:osint") in feeds
-    assert not any(t == "acme:timEnclave:test" for _, t in feeds)
+    # No source subscribes to the workflow destination (a workflow feeds it).
+    assert not any(t == "acme:timEnclave:test" and "threatIntelSource" in f for f, t in feeds)
     report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
     assert report["enterpriseSecurity.timEnclaves"] == "ok"
     # Public: no TIM tenant or enclave id.
@@ -278,3 +279,38 @@ def test_tim_enclaves_skipped_without_tim():
     report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
     assert report["enterpriseSecurity.timEnclaves"] == "skipped"
     assert report["enterpriseSecurity.timSubscriptions"] == "ok"
+
+
+def test_tim_workflows_read_and_feed_enclaves():
+    bundle = build_here(FixtureTransport(FIXTURE), "acme")
+    by_id = {e["id"]: e for e in bundle["entities"]}
+    wf = by_id["acme:timWorkflow:test"]
+    assert wf["app"] == "DA-ESS-TIM" and wf["updatedAt"].startswith("2026-")
+    p = wf["properties"]
+    assert p["workflowType"] == "INDICATOR_PRIORITIZATION"
+    assert p["workflowId"] == "7426aa8e-3ba6-456c-bccc-3e206125151c"
+    assert p["priorityScores"] == ["HIGH"] and len(p["observableTypes"]) == 13
+    assert "EMAIL_ADDRESS" in p["observableTypes"] and p["safelists"] == 0
+    assert p["created"].startswith("2026-01-05")
+    assert p["sourceEnclaves"] == [
+        {"enclave": "nist", "enclaveId": "64f34108-c851-4c57-889f-080a35e30d1f", "weight": 1}
+    ]
+    assert p["destinations"] == [
+        {
+            "enclave": "test",
+            "enclaveId": "b412d078-c856-4dec-92bc-fcecc0672dcd",
+            "destinationType": "SPLUNK_ES",
+        }
+    ]
+    edges = {(e["from"], e["type"], e["to"]) for e in bundle["edges"]}
+    assert ("acme:timWorkflow:test", "reads", "acme:timEnclave:nist") in edges
+    assert ("acme:timWorkflow:test", "feeds", "acme:timEnclave:test") in edges
+    report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
+    assert report["enterpriseSecurity.timWorkflows"] == "ok"
+    from delvecat_ingest.redaction import load_profile, redact_bundle
+
+    redact_bundle(bundle, load_profile("public"), salt="t")
+    public = json.dumps([e for e in bundle["entities"] if e["type"] == "timWorkflow"])
+    for secret in ("7426aa8e", "64f34108", "b412d078"):
+        assert secret not in public
+    assert "SPLUNK_ES" in public and "nist" in public

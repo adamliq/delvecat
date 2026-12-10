@@ -1,0 +1,28 @@
+{
+ "count": 1,
+ "items": [
+  {
+   "id": "7426aa8e-3ba6-456c-bccc-3e206125151c",
+   "created": 1767571310839,
+   "updated": 1796882400032,
+   "name": "test",
+   "workflowConfig": {
+    "type": "INDICATOR_PRIORITIZATION",
+    "workflowSource": {
+     "enclaveSourceConfig": [
+      {"enclaveId": "64f34108-c851-4c57-889f-080a35e30d1f", "weight": 1}
+     ]
+    },
+    "workflowDestination": {
+     "enclaveDestinationConfigs": [
+      {"enclaveId": "b412d078-c856-4dec-92bc-fcecc0672dcd", "destinationType": "SPLUNK_ES"}
+     ]
+    },
+    "observableTypes": ["IP4", "IP6", "CIDR_BLOCK", "EMAIL_ADDRESS", "URL", "MD5", "SHA1", "SHA256", "REGISTRY_KEY", "SOFTWARE", "BITCOIN_ADDRESS", "PHONE_NUMBER", "DOMAIN"],
+    "priorityScores": ["HIGH"]
+   },
+   "safelistIds": []
+  }
+ ],
+ "hasNext": false
+}

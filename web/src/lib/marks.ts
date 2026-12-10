@@ -31,6 +31,7 @@ export const SURFACE = { light: "#ffffff", dark: "#171a20" } as const;
 const AREA_OF_GROUP: Record<string, AreaId> = {
   "Platform and access": "access",
   "Inputs and forwarding": "inputs",
+  "Deployment Server": "inputs",
   Data: "data",
   "Knowledge objects": "knowledge",
   "Searches, alerts and dashboards": "use",
@@ -39,9 +40,9 @@ const AREA_OF_GROUP: Record<string, AreaId> = {
   "UEBA and Exposure Analytics": "security",
 };
 
-/** A type's area. A deployment server (a type the catalog does not have) is a machine that
- * sends out inputs: with inputs and forwarding. */
-export const areaOfType = (type: string): AreaId => (type === "deploymentServer" ? "inputs" : AREA_OF_GROUP[typeGroup(type)] ?? "other");
+/** A type's area. Deployment servers, their classes, apps and clients send out inputs: with
+ * inputs and forwarding. */
+export const areaOfType = (type: string): AreaId => AREA_OF_GROUP[typeGroup(type)] ?? "other";
 export const areaDef = (id: string) => AREAS.find((a) => a.id === id) ?? AREAS[AREAS.length - 1];
 
 // --- colour arithmetic (sRGB, as CSS color-mix in srgb) --------------------------------------
