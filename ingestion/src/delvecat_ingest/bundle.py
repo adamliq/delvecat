@@ -627,8 +627,11 @@ def validate(bundle: dict[str, Any], schema_path: Path | None = None) -> list[st
     if not isinstance(entities, list) or not isinstance(edges, list):
         return _schema_errors(bundle, schema)  # wrong shape: let the schema say how
     problems = _schema_errors(top, schema)
+    # Each job checks objects only: it gets the top level's required fields alone, not the
+    # change and health history (megabytes, copied to every job and checked again in each).
+    shell = {k: top[k] for k in schema.get("required", ()) if k in top}
     jobs = [
-        ({**top, "entities": entities[i : i + _CHUNK]}, schema, i)
+        ({**shell, "entities": entities[i : i + _CHUNK]}, schema, i)
         for i in range(0, len(entities), _CHUNK)
     ]
     results: list[list[str]] = []
