@@ -36,6 +36,13 @@ describe("servers", () => {
     expect(by("acme.api.scs.splunk.com").version).toBe("10.6.2.5");
   });
 
+  it("marks the stack with the Stream app, and what a Stream forwarder sends", () => {
+    expect(rows.find((r) => r.built.some((i) => i.id === "acme-stg"))!.roles).toContain("Stream app");
+    const fwd = by("streamfwd-dmz-01");
+    expect(fwd.streams).toEqual(["stream:dns", "stream:http"]);
+    expect(fwd.streamEvents).toBeGreaterThan(0);
+  });
+
   it("leaves out hosts that only send data", () => {
     expect(rows.some((r) => r.roles.length === 1 && r.roles[0] === "Sends data")).toBe(false);
   });

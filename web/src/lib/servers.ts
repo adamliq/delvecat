@@ -47,6 +47,9 @@ export interface ServerRow {
   states: string[];
   /** KB received from it in the last 24 hours, the most any one stack received. */
   kbReceived24h?: number;
+  /** Stream sourcetypes a Stream forwarder sent (stream:dns...), and how many events, in its window. */
+  streams: string[];
+  streamEvents?: number;
   indexes: string[];
   sourcetypeCount?: number;
   serverClasses: string[];
@@ -95,6 +98,7 @@ export const ROLE_ORDER = [
   "Licence manager",
   "Monitoring console",
   "Deployment server",
+  "Stream app",
   "Heavy forwarder",
   "Light forwarder",
   "Universal forwarder",
@@ -189,13 +193,16 @@ export function servers(catalog: Catalog): ServerRow[] {
     if (!stackOf.has(root)) stackOf.set(root, []);
     stackOf.get(root)!.push(i);
   }
+  // Stacks with the Stream app: its streams and forwarder groups are configured there.
+  const streamApp = new Set<string>();
+  for (const t of ["streamDefinition", "streamGroup"]) for (const e of catalog.ofType(t)) if (e.instance) streamApp.add(e.instance);
   const platform = new Map<string, Entity>();
   for (const e of catalog.ofType("instance")) if (e.instance) platform.set(e.instance, e);
 
   const rows: ServerRow[] = [];
   const builtRows = new Set<string>();
   const row = (key: string, name: string): ServerRow => ({
-    key, name, roles: [], otherVersions: [], built: [], states: [], stacks: [], indexes: [], serverClasses: [], apps: [], managedBy: [], checks: [], objects: [],
+    key, name, roles: [], otherVersions: [], built: [], states: [], streams: [], stacks: [], indexes: [], serverClasses: [], apps: [], managedBy: [], checks: [], objects: [],
   });
   const addHealth = (r: ServerRow, e: Entity) => {
     const h = (e as { health?: { status?: string; checks?: { check: string; status: string; message: string }[] } }).health;
@@ -218,6 +225,7 @@ export function servers(catalog: Catalog): ServerRow[] {
     builtRows.add(inst.id);
     const p = (inst.properties ?? {}) as Record<string, unknown>;
     r.roles.push(...stackRoles(inst));
+    if (streamApp.has(inst.id)) r.roles.push("Stream app");
     addVersion(r, inst.version);
     r.os = r.os ?? str(p.os);
     const pe = platform.get(inst.id);
@@ -285,6 +293,9 @@ export function servers(catalog: Catalog): ServerRow[] {
       } else if (e.type === "streamForwarder") {
         r.roles.push("Stream forwarder");
         r.lastSeen = later(r.lastSeen, str(o.lastSeen));
+        for (const st of (o.sourcetypes as string[] | undefined) ?? []) if (!r.streams.includes(st)) r.streams.push(st);
+        const n = num(o.eventCount);
+        if (n !== undefined) r.streamEvents = Math.max(r.streamEvents ?? 0, n);
         for (const i of (o.indexes as string[] | undefined) ?? []) if (!r.indexes.includes(i)) r.indexes.push(i);
       } else if (e.type === "host") {
         r.roles.push("Sends data");
