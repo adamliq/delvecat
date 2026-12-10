@@ -7,6 +7,7 @@ import {
 } from "../lib/azureDiagnostics";
 import { entityPath, searchPath } from "../lib/routes";
 import { useCatalogState } from "../lib/CatalogContext";
+import { RowsFind, RowsFoot, useRowsShown } from "./RowsShown";
 
 const STATUS = AZURE_STATUS;
 
@@ -70,6 +71,11 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
   const filesRef = useRef<HTMLInputElement>(null);
   const { showAzure } = useCatalogState();
 
+  /** Show a list of settings, here and in the rest of the app. */
+  const show = (list: AzureDiagnostic[]) => {
+    setSettings(list);
+    void showAzure?.(list);
+  };
   const refresh = async () => {
     try {
       const list = await store.list();
@@ -100,6 +106,8 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
     return { s, checks, status: settingStatus(checks) };
   }), [settings, inputs]);
   const inputRows = useMemo(() => checkInputs(inputs, settings ?? []), [inputs, settings]);
+  const shownRows = useRowsShown(rows, (r) => `${r.s.name} ${r.s.resourceName} ${resourceLabel(r.s.resourceType)} ${r.s.resourceGroup ?? ""} ${r.s.eventHubNamespace ?? ""} ${r.s.eventHubName ?? ""} ${STATUS[r.status].label}`);
+  const shownInputs = useRowsShown(inputRows, (r) => `${r.input.name} ${r.input.namespace}/${r.input.hub} ${r.settings.map((s) => s.name).join(" ")}`);
   const counts = rows.reduce<Record<HubStatus, number>>((n, r) => ({ ...n, [r.status]: (n[r.status] ?? 0) + 1 }), {} as Record<HubStatus, number>);
 
   const importText = async (all: string[]) => {
@@ -131,7 +139,22 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
     setError(null);
     try {
       await store.remove(s._key);
-      await refresh();
+      // The rest stay as read: no need to read them all again.
+      show((settings ?? []).filter((x) => x._key !== s._key));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const removeAll = async () => {
+    const n = settings?.length ?? 0;
+    if (!window.confirm(`Remove all ${n.toLocaleString()} imported diagnostic settings? Import them again to check them again.`)) return;
+    setError(null);
+    setDone(null);
+    try {
+      await store.removeAll();
+      show([]);
+      setDone(`Removed ${n.toLocaleString()} diagnostic setting${n === 1 ? "" : "s"}.`);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -217,14 +240,18 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
               <span key={k}>{i > 0 && " · "}<Status status={k} /> {counts[k]}</span>
             ))}
           </p>
-          <div className="table-wrap">
+          <div className="rows-tools">
+            <RowsFind r={shownRows} label="Find imported diagnostic settings" placeholder="Find by resource, setting, event hub or status" />
+            {canImport && <button type="button" className="btn btn-small" onClick={() => void removeAll()} disabled={busy}>Remove all {settings.length.toLocaleString()}</button>}
+          </div>
+          {shownRows.shown.length > 0 && <div className="table-wrap">
             <table className="mini-table azure-table azure-settings">
               <caption className="visually-hidden">Imported diagnostic settings and the inputs that read them</caption>
               <thead>
                 <tr><th scope="col">Resource</th><th scope="col">Setting</th><th scope="col">Categories</th><th scope="col">Event hub and Splunk input</th>{canImport && <th scope="col"><span className="visually-hidden">Remove</span></th>}</tr>
               </thead>
               <tbody>
-                {rows.map(({ s, checks, status }) => (
+                {shownRows.shown.map(({ s, checks, status }) => (
                   <tr key={s._key} className={`azure-${status}`}>
                     <td>
                       <strong>{s.resourceName || resourceLabel(s.resourceType)}</strong>
@@ -256,21 +283,25 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
+          <RowsFoot r={shownRows} noun="settings" />
         </>
       )}
 
       {inputRows.length > 0 && (
         <>
           <h3>Event Hub inputs <span className="muted">({inputRows.length.toLocaleString()})</span></h3>
-          <div className="table-wrap">
+          <div className="rows-tools">
+            <RowsFind r={shownInputs} label="Find Event Hub inputs" placeholder="Find by input, namespace, event hub or setting" />
+          </div>
+          {shownInputs.shown.length > 0 && <div className="table-wrap">
             <table className="mini-table azure-table">
               <caption className="visually-hidden">Event Hub inputs of the Splunk Add-on for Microsoft Cloud Services and the imported settings that feed them</caption>
               <thead>
                 <tr><th scope="col">Input</th><th scope="col">Namespace / event hub</th><th scope="col">Fed by imported settings</th></tr>
               </thead>
               <tbody>
-                {inputRows.map(({ input, settings: feeding, sharedWith }) => (
+                {shownInputs.shown.map(({ input, settings: feeding, sharedWith }) => (
                   <tr key={input.id}>
                     <td><InputLink i={input} /></td>
                     <td><code>{input.namespace}/{input.hub}</code></td>
@@ -290,7 +321,8 @@ export function AzureDiagnosticsPanel({ entities, canImport }: { entities: Entit
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
+          <RowsFoot r={shownInputs} noun="inputs" />
         </>
       )}
     </section>

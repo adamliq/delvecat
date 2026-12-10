@@ -4,6 +4,7 @@ import type { Entity } from "../generated/catalog";
 import { parseTenantCsv, tenantIdOf, tenantStore, type AzureTenantName } from "../lib/azureTenants";
 import { entityPath, searchPath } from "../lib/routes";
 import { useCatalogState } from "../lib/CatalogContext";
+import { RowsFind, RowsFoot, useRowsShown } from "./RowsShown";
 
 /** Import names for the Azure tenants the Microsoft add-on inputs and accounts name by id. */
 export function AzureTenantsPanel({ entities, canImport }: { entities: Entity[] | null; canImport: boolean }) {
@@ -17,6 +18,12 @@ export function AzureTenantsPanel({ entities, canImport }: { entities: Entity[] 
   const filesRef = useRef<HTMLInputElement>(null);
   const { showTenantNames } = useCatalogState();
 
+  /** Show a list of names, here and in the rest of the app. */
+  const show = (list: AzureTenantName[]) => {
+    setNames(list);
+    // The rest of the app (search, object pages, graph) shows the names too.
+    void showTenantNames?.(list);
+  };
   const refresh = async () => {
     try {
       const list = await store.list();
@@ -39,8 +46,11 @@ export function AzureTenantsPanel({ entities, canImport }: { entities: Entity[] 
     }
     return m;
   }, [entities]);
-  const named = new Map((names ?? []).map((n) => [n.tenantId, n]));
-  const unnamed = [...tenants.keys()].filter((id) => !named.has(id)).sort();
+  const unnamed = useMemo(() => {
+    const named = new Set((names ?? []).map((n) => n.tenantId));
+    return [...tenants.keys()].filter((id) => !named.has(id)).sort();
+  }, [names, tenants]);
+  const rows = useRowsShown(names ?? [], (n) => `${n.name} ${n.tenantId}`);
 
   const importText = async (all: string[]) => {
     setBusy(true);
@@ -63,6 +73,19 @@ export function AzureTenantsPanel({ entities, canImport }: { entities: Entity[] 
       setBusy(false);
     }
   };
+  const removeAll = async () => {
+    const n = names?.length ?? 0;
+    if (!window.confirm(`Remove all ${n.toLocaleString()} imported tenant names? The tenants show by their ids again until names are imported again.`)) return;
+    setError(null);
+    setDone(null);
+    try {
+      await store.removeAll();
+      show([]);
+      setDone(`Removed ${n.toLocaleString()} tenant name${n === 1 ? "" : "s"}.`);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
   const onFiles = async (files: FileList | null) => {
     if (!files?.length) return;
     await importText(await Promise.all([...files].map((f) => f.text())));
@@ -72,7 +95,8 @@ export function AzureTenantsPanel({ entities, canImport }: { entities: Entity[] 
     setError(null);
     try {
       await store.remove(n._key);
-      await refresh();
+      // The rest stay as read: no need to read thousands again.
+      show((names ?? []).filter((m) => m._key !== n._key));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -143,6 +167,12 @@ export function AzureTenantsPanel({ entities, canImport }: { entities: Entity[] 
             </p>
           )}
           {names.length > 0 && (
+            <div className="rows-tools">
+              <RowsFind r={rows} label="Find imported tenant names" placeholder="Find by name or id" />
+              {canImport && <button type="button" className="btn btn-small" onClick={() => void removeAll()} disabled={busy}>Remove all {names.length.toLocaleString()}</button>}
+            </div>
+          )}
+          {names.length > 0 && rows.shown.length > 0 && (
             <div className="table-wrap">
               <table className="mini-table azure-table">
                 <caption className="visually-hidden">Imported Azure tenant names</caption>
@@ -150,7 +180,7 @@ export function AzureTenantsPanel({ entities, canImport }: { entities: Entity[] 
                   <tr><th scope="col">Tenant name</th><th scope="col">Tenant id</th><th scope="col">In the catalog</th><th scope="col">Imported</th>{canImport && <th scope="col"><span className="visually-hidden">Remove</span></th>}</tr>
                 </thead>
                 <tbody>
-                  {names.map((n) => {
+                  {rows.shown.map((n) => {
                     const e = tenants.get(n.tenantId);
                     return (
                       <tr key={n._key}>
@@ -166,6 +196,7 @@ export function AzureTenantsPanel({ entities, canImport }: { entities: Entity[] 
               </table>
             </div>
           )}
+          <RowsFoot r={rows} noun="tenant names" />
         </>
       )}
     </section>

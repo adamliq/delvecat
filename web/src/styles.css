@@ -1887,3 +1887,9 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 
 /* Build page: explanations at a readable line length (forms and tables keep their width). */
 .build-page > p, .build-page .card > p { max-width: 90ch; }
+
+/* Build page: long tables of imports (a find box, Remove all; 200 rows at a time). */
+.rows-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.rows-tools .rows-find { flex: 1 1 16rem; max-width: 28rem; }
+.rows-tools .btn { margin-left: auto; }
+.rows-foot { margin-top: 6px; }

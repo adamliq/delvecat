@@ -175,6 +175,64 @@ describe("aligning settings with the add-on's Event Hub inputs", () => {
   });
 });
 
+describe("checking many settings against many inputs", () => {
+  // What the lookups must give: every input compared with every hub, as written plainly.
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const readers = (inputs: ReturnType<typeof hubInputs>, ns: string, hub: string) =>
+    inputs.filter((i) => same(i.namespace, namespaceName(ns)) && same(i.hub, hub));
+
+  it("gives the same answers as comparing each input with each hub, in the same order", () => {
+    let seed = 11;
+    const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+    const NS = ["acme-eh", "ACME-EH", "prod-eh", "test-eh"];
+    const HUBS = ["kv-logs", "KV-Logs", "aad", "insights-logs-auditevent", "insights-metrics-pt1m", "nsg"];
+    const inputs = hubInputs(Array.from({ length: 120 }, (_, i) => input(`in${i}`, {
+      event_hub_namespace: `${NS[rnd(4)]}.servicebus.windows.net`, event_hub_name: HUBS[rnd(6)], ...(rnd(3) ? {} : { consumer_group: rnd(2) ? "splunk" : "SPLUNK" }),
+    }, { disabled: rnd(5) === 0 })));
+    const settings: AzureDiagnostic[] = Array.from({ length: 80 }, (_, i) => ({
+      ...saved(JSON.stringify(KEYVAULT))[0], _key: `azdiag-${i}`, name: `s${i}`,
+      eventHubNamespace: rnd(6) ? NS[rnd(4)] : undefined,
+      eventHubName: rnd(2) ? HUBS[rnd(6)] : undefined,
+      logs: rnd(5) ? ["AuditEvent", "SignInLogs"].slice(0, 1 + rnd(2)) : [],
+      metrics: rnd(2) ? ["AllMetrics"] : [],
+    }));
+    for (const s of settings) {
+      for (const c of checkSetting(s, inputs)) {
+        if (c.status === "noEventHub") continue;
+        const exact = readers(inputs, c.namespace, c.hub);
+        const on = exact.filter((i) => !i.disabled);
+        const expected = c.status === "nothingEnabled" ? exact
+          : on.length ? [...on, ...exact.filter((i) => i.disabled)]
+          : exact.length ? exact
+          : inputs.filter((i) => same(i.hub, c.hub));
+        expect(c.inputs.map((i) => i.id)).toEqual(expected.map((i) => i.id));
+      }
+    }
+    const cg = (i: (typeof inputs)[number]) => (i.consumerGroup ?? "$Default").toLowerCase();
+    for (const row of checkInputs(inputs, settings)) {
+      const { input: i } = row;
+      expect(row.settings.map((s) => s._key)).toEqual(settings
+        .filter((s) => hubsOf(s).some((h) => same(namespaceName(h.namespace), i.namespace) && same(h.hub, i.hub))).map((s) => s._key));
+      expect(row.sharedWith.map((o) => o.id)).toEqual(i.disabled ? [] : inputs
+        .filter((o) => o !== i && !o.disabled && same(o.namespace, i.namespace) && same(o.hub, i.hub) && cg(o) === cg(i)).map((o) => o.id));
+    }
+  });
+
+  it("checks a thousand settings against three thousand inputs quickly", () => {
+    const inputs = hubInputs(Array.from({ length: 3000 }, (_, i) => input(`in${i}`, {
+      event_hub_namespace: `ns${i % 30}.servicebus.windows.net`, event_hub_name: `hub-${i % 1200}`,
+    })));
+    const settings: AzureDiagnostic[] = Array.from({ length: 1000 }, (_, i) => ({
+      ...saved(JSON.stringify(KEYVAULT))[0], _key: `azdiag-${i}`, name: `s${i}`, eventHubNamespace: `ns${i % 30}`,
+      eventHubName: i % 2 ? `hub-${i % 1500}` : undefined, logs: Array.from({ length: 8 }, (_, k) => `Cat${k}`), metrics: ["AllMetrics"],
+    }));
+    const t = performance.now();
+    settings.forEach((s) => checkSetting(s, inputs));
+    checkInputs(inputs, settings);
+    expect(performance.now() - t).toBeLessThan(500);
+  });
+});
+
 describe("kept in the app's KV store", () => {
   it("lists only diagnostic settings, saves in batches, removes only its own documents", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];

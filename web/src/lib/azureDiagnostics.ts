@@ -22,6 +22,7 @@ import { attachEdges, edgeStoreOf, rebundle } from "./edgeStore";
 import { azureSettingSecret } from "./secretText";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
+import { listKind, removeKind } from "./kvImports";
 
 export const AZURE_KIND = "azureDiagnosticSetting";
 /** A log or metric category a setting has switched on, as its own catalog object. */
@@ -311,14 +312,35 @@ export interface HubCheck {
   inputs: HubInput[];
 }
 
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const hubKey = (namespace: string, hub: string) => `${namespace.toLowerCase()}\n${hub.toLowerCase()}`;
+
+/** The inputs by namespace and event hub, and by event hub alone (each in the inputs' order):
+ * a thousand settings checked against thousands of inputs look each up rather than scan. */
+interface HubIndex { size: number; exact: Map<string, HubInput[]>; byHub: Map<string, HubInput[]> }
+const hubIndexes = new WeakMap<readonly HubInput[], HubIndex>();
+function hubIndex(inputs: readonly HubInput[]): HubIndex {
+  let x = hubIndexes.get(inputs);
+  if (x && x.size === inputs.length) return x;
+  x = { size: inputs.length, exact: new Map(), byHub: new Map() };
+  for (const i of inputs) {
+    const k = hubKey(i.namespace, i.hub);
+    const h = i.hub.toLowerCase();
+    (x.exact.get(k) ?? x.exact.set(k, []).get(k)!).push(i);
+    (x.byHub.get(h) ?? x.byHub.set(h, []).get(h)!).push(i);
+  }
+  hubIndexes.set(inputs, x);
+  return x;
+}
+/** Inputs reading this namespace's event hub of this name. */
+const readersOf = (inputs: readonly HubInput[], namespace: string, hub: string): HubInput[] =>
+  hubIndex(inputs).exact.get(hubKey(namespaceName(namespace), hub)) ?? [];
 
 /** For each event hub a setting sends to: which inputs read it, and how well. */
 export function checkSetting(s: AzureDiagnostic | ParseResult["settings"][number], inputs: HubInput[]): HubCheck[] {
   if (s.eventHubNamespace && !s.logs.length && !s.metrics.length) {
     // Every category switched off: it sends nothing, whichever input reads the hub.
     const hub = s.eventHubName ?? "";
-    return [{ namespace: s.eventHubNamespace, hub, perCategory: !hub, status: "nothingEnabled", inputs: hub ? inputs.filter((i) => same(i.namespace, namespaceName(s.eventHubNamespace!)) && same(i.hub, hub)) : [] }];
+    return [{ namespace: s.eventHubNamespace, hub, perCategory: !hub, status: "nothingEnabled", inputs: hub ? readersOf(inputs, s.eventHubNamespace, hub) : [] }];
   }
   const hubs = hubsOf(s);
   if (!hubs.length) return [{ namespace: "", hub: "", perCategory: false, status: "noEventHub", inputs: [] }];
@@ -327,11 +349,11 @@ export function checkSetting(s: AzureDiagnostic | ParseResult["settings"][number
 
 /** Which inputs read one event hub (namespace and name), whatever sends to it. */
 export function checkHub<H extends { namespace: string; hub: string }>(h: H, inputs: HubInput[]): H & { status: HubStatus; inputs: HubInput[] } {
-  const exact = inputs.filter((i) => same(i.namespace, namespaceName(h.namespace)) && same(i.hub, h.hub));
+  const exact = readersOf(inputs, h.namespace, h.hub);
   const on = exact.filter((i) => !i.disabled);
   if (on.length) return { ...h, status: "read", inputs: [...on, ...exact.filter((i) => i.disabled)] };
   if (exact.length) return { ...h, status: "disabled", inputs: exact };
-  const elsewhere = inputs.filter((i) => same(i.hub, h.hub));
+  const elsewhere = hubIndex(inputs).byHub.get(h.hub.toLowerCase()) ?? [];
   return { ...h, status: elsewhere.length ? "otherNamespace" : "unread", inputs: elsewhere };
 }
 
@@ -352,13 +374,23 @@ export interface InputCheck {
 /** For each Event Hub input: the imported settings that feed it, and consumer groups shared. */
 export function checkInputs(inputs: HubInput[], settings: AzureDiagnostic[]): InputCheck[] {
   const cg = (i: HubInput) => (i.consumerGroup ?? "$Default").toLowerCase();
-  return inputs.map((input) => ({
-    input,
-    settings: settings.filter((s) => hubsOf(s).some((h) => same(namespaceName(h.namespace), input.namespace) && same(h.hub, input.hub))),
-    sharedWith: input.disabled
-      ? []
-      : inputs.filter((o) => o !== input && !o.disabled && same(o.namespace, input.namespace) && same(o.hub, input.hub) && cg(o) === cg(input)),
-  }));
+  // The settings sending to each namespace and event hub, in the settings' order, once each.
+  const feeding = new Map<string, AzureDiagnostic[]>();
+  for (const s of settings) {
+    for (const k of new Set(hubsOf(s).map((h) => hubKey(namespaceName(h.namespace), h.hub)))) {
+      (feeding.get(k) ?? feeding.set(k, []).get(k)!).push(s);
+    }
+  }
+  return inputs.map((input) => {
+    const k = hubKey(input.namespace, input.hub);
+    return {
+      input,
+      settings: feeding.get(k) ?? [],
+      sharedWith: input.disabled
+        ? []
+        : (hubIndex(inputs).exact.get(k) ?? []).filter((o) => o !== input && !o.disabled && cg(o) === cg(input)),
+    };
+  });
 }
 
 /** What each status means, and what to do about it. */
@@ -619,17 +651,15 @@ export interface AzureStore {
   list(): Promise<AzureDiagnostic[]>;
   save(settings: ParseResult["settings"]): Promise<AzureDiagnostic[]>;
   remove(key: string): Promise<void>;
+  /** Remove every one imported. */
+  removeAll(): Promise<void>;
 }
 
 export function azureStore(fetchFn: Fetch = (u, i) => fetch(u, i)): AzureStore {
   let user: Promise<string> | undefined;
   return {
     async list() {
-      const q = encodeURIComponent(JSON.stringify({ kind: AZURE_KIND }));
-      const resp = await fetchFn(splunkdUrl(`${path()}?output_mode=json&query=${q}`), { credentials: "same-origin", cache: "no-store" });
-      if (resp.status === 404 || resp.status === 403) return [];
-      if (!resp.ok) throw new Error(`Could not read the imported diagnostic settings (HTTP ${resp.status})`);
-      const rows = (await resp.json()) as AzureDiagnostic[];
+      const rows = await listKind<AzureDiagnostic>(AZURE_KIND, "diagnostic settings", fetchFn);
       return rows.filter((r) => r.kind === AZURE_KIND && r.name).sort((a, b) =>
         resourceLabel(a.resourceType).localeCompare(resourceLabel(b.resourceType)) || a.resourceName.localeCompare(b.resourceName) || a.name.localeCompare(b.name));
     },
@@ -650,6 +680,7 @@ export function azureStore(fetchFn: Fetch = (u, i) => fetch(u, i)): AzureStore {
       }
       return docs;
     },
+    removeAll: () => removeKind(AZURE_KIND, "Only catalog publishers and admins can remove imported settings.", fetchFn),
     async remove(key) {
       if (!key.startsWith("azdiag-")) throw new Error("Not an imported diagnostic setting.");
       const resp = await fetchFn(splunkdUrl(`${path(`/${encodeURIComponent(key)}`)}?output_mode=json`), {

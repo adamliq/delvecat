@@ -4,6 +4,7 @@ import type { Entity } from "../generated/catalog";
 import { changedSincePublished, parsePipelineOverview, planImport, PIPELINE_OVERVIEW, pipelineStore, type IngestPipeline } from "../lib/ingestPipelines";
 import { entityPath, searchPath } from "../lib/routes";
 import { useCatalogState } from "../lib/CatalogContext";
+import { RowsFind, RowsFoot, useRowsShown } from "./RowsShown";
 
 const RUNTIME: Record<string, string> = { INGEST: "Ingest Processor", EDGE: "Edge Processor" };
 
@@ -16,16 +17,25 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
   const [problems, setProblems] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // Pipelines read and being added to the catalog (seconds on a large one): the table
+  // waits for the catalog, so it never says one just imported is not in it.
+  const [adding, setAdding] = useState<number | null>(null);
   const filesRef = useRef<HTMLInputElement>(null);
   const { showPipelines } = useCatalogState();
 
+  /** Show a list of pipelines once the rest of the app (search, object pages, graph) has them. */
+  const show = async (list: IngestPipeline[]) => {
+    setAdding(list.length);
+    try {
+      await showPipelines?.(list).catch(() => undefined);
+    } finally {
+      setAdding(null);
+    }
+    setPipelines(list);
+  };
   const refresh = async () => {
     try {
-      const list = await store.list();
-      // The rest of the app (search, object pages, graph) shows them too; the table waits for
-      // it, so it never says a pipeline just imported is not in the catalog.
-      await showPipelines?.(list).catch(() => undefined);
-      setPipelines(list);
+      await show(await store.list());
     } catch (e) {
       setError((e as Error).message);
       setPipelines([]);
@@ -44,6 +54,7 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
     return m;
   }, [entities]);
   const total = useMemo(() => (entities ?? []).filter((e) => e.type === "dmPipeline").length, [entities]);
+  const rows = useRowsShown(pipelines ?? [], (p) => `${p.title} ${p.name ?? ""} ${p.description ?? ""} ${p.pipelineId}`);
 
   const importText = async (all: string[]) => {
     setBusy(true);
@@ -82,7 +93,22 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
     setError(null);
     try {
       await store.remove(p._key);
-      await refresh();
+      // The rest stay as read: no need to read thousands again.
+      await show((pipelines ?? []).filter((q) => q._key !== p._key));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const removeAll = async () => {
+    const n = pipelines?.length ?? 0;
+    if (!window.confirm(`Remove all ${n.toLocaleString()} imported pipelines? The catalog keeps only what the build found until they are imported again.`)) return;
+    setError(null);
+    setDone(null);
+    try {
+      await store.removeAll();
+      await show([]);
+      setDone(`Removed ${n.toLocaleString()} pipeline${n === 1 ? "" : "s"}.`);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -157,11 +183,20 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
         <p className="muted small" role="status">Reading the imported pipelines…</p>
       ) : (
         <>
+          {adding !== null && adding !== pipelines.length && (
+            <p className="muted small" role="status">Adding {adding.toLocaleString()} imported pipeline{adding === 1 ? "" : "s"} to the catalog…</p>
+          )}
           <p className="small">
             {pipelines.length.toLocaleString()} pipeline{pipelines.length === 1 ? "" : "s"} imported; {total.toLocaleString()} in the catalog
             {total > 0 && <> (<Link to={searchPath({ type: "dmPipeline" })}>search the pipelines</Link>)</>}.
           </p>
           {pipelines.length > 0 && (
+            <div className="rows-tools">
+              <RowsFind r={rows} label="Find imported pipelines" placeholder="Find by title, description or id" />
+              {canImport && <button type="button" className="btn btn-small" onClick={() => void removeAll()} disabled={busy}>Remove all {pipelines.length.toLocaleString()}</button>}
+            </div>
+          )}
+          {pipelines.length > 0 && rows.shown.length > 0 && (
             <div className="table-wrap">
               <table className="mini-table azure-table">
                 <caption className="visually-hidden">Imported Ingest Processor pipelines</caption>
@@ -172,7 +207,7 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
                   </tr>
                 </thead>
                 <tbody>
-                  {pipelines.map((p) => {
+                  {rows.shown.map((p) => {
                     const e = byId.get(p.pipelineId.toLowerCase());
                     const added = (e?.properties as { importedFrom?: unknown } | undefined)?.importedFrom === PIPELINE_OVERVIEW;
                     return (
@@ -195,6 +230,7 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
               </table>
             </div>
           )}
+          <RowsFoot r={rows} noun="pipelines" />
         </>
       )}
     </section>

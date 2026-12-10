@@ -21,6 +21,7 @@ import { edgeStoreOf, rebundle } from "./edgeStore";
 import { pipelineSecret, SECRET_KINDS } from "./secretText";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
+import { listKind, removeKind } from "./kvImports";
 
 export const PIPELINE_KIND = "ingestPipelineOverview";
 const PIPELINE_TYPE = "dmPipeline";
@@ -311,6 +312,16 @@ export function planImport(drafts: PipelineDraft[], stored: IngestPipeline[]): {
     for (const p of [...had.values(), ...out.values()]) if (!remove.has(p._key)) all.set(p._key, p);
     return [...all.values()].filter((p) => !p.detailOnly);
   };
+  // The names details kept on their own can go by (theirs, or those they take): an overview
+  // whose title and name are none of them has no such details to take, without looking.
+  const detailNames = { exact: new Set<string>(), bare: new Set<string>() };
+  for (const p of [...stored, ...drafts]) {
+    if (!p.detailOnly) continue;
+    detailNames.exact.add(exact(p.title));
+    detailNames.bare.add(bare(p.title));
+  }
+  const mayHaveDetails = (d: PipelineDraft) =>
+    [d.title, d.name].some((n) => detailNames.exact.has(exact(n)) || detailNames.bare.has(bare(n)));
   // Overviews first, so details in the same import find them.
   for (let d of [...drafts.filter((x) => !x.detailOnly), ...drafts.filter((x) => x.detailOnly)]) {
     if (d.detailOnly) {
@@ -323,7 +334,7 @@ export function planImport(drafts: PipelineDraft[], stored: IngestPipeline[]): {
           d = { ...d, _key: key };
         }
       }
-    } else if (!current(d._key)?.detail) {
+    } else if (!current(d._key)?.detail && mayHaveDetails(d)) {
       // Details kept on their own before, under another key, for the pipeline of this name.
       const all = overviews().filter((o) => o._key !== d._key).concat(d);
       const orphan = [...had.values(), ...out.values()].find(
@@ -701,17 +712,15 @@ export interface PipelineStore {
   list(): Promise<IngestPipeline[]>;
   save(pipelines: PipelineDraft[]): Promise<IngestPipeline[]>;
   remove(key: string): Promise<void>;
+  /** Remove every one imported. */
+  removeAll(): Promise<void>;
 }
 
 export function pipelineStore(fetchFn: Fetch = (u, i) => fetch(u, i)): PipelineStore {
   let user: Promise<string> | undefined;
   return {
     async list() {
-      const q = encodeURIComponent(JSON.stringify({ kind: PIPELINE_KIND }));
-      const resp = await fetchFn(splunkdUrl(`${path()}?output_mode=json&query=${q}`), { credentials: "same-origin", cache: "no-store" });
-      if (resp.status === 404 || resp.status === 403) return [];
-      if (!resp.ok) throw new Error(`Could not read the imported pipelines (HTTP ${resp.status})`);
-      const rows = (await resp.json()) as IngestPipeline[];
+      const rows = await listKind<IngestPipeline>(PIPELINE_KIND, "pipelines", fetchFn);
       return rows
         .filter((r) => r.kind === PIPELINE_KIND && typeof r.pipelineId === "string" && typeof r.title === "string" && r._key?.startsWith(KEY_PREFIX))
         .sort((a, b) => a.title.localeCompare(b.title) || a.pipelineId.localeCompare(b.pipelineId));
@@ -733,6 +742,7 @@ export function pipelineStore(fetchFn: Fetch = (u, i) => fetch(u, i)): PipelineS
       }
       return docs;
     },
+    removeAll: () => removeKind(PIPELINE_KIND, "Only catalog publishers and admins can remove imported pipelines.", fetchFn),
     async remove(key) {
       if (!key.startsWith(KEY_PREFIX)) throw new Error("Not an imported pipeline.");
       const resp = await fetchFn(splunkdUrl(`${path(`/${encodeURIComponent(key)}`)}?output_mode=json`), {

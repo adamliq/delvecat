@@ -217,6 +217,28 @@ const DETAIL = JSON.stringify([
     } },
 ]);
 
+describe("importing many pipelines", () => {
+  const overview = (n: number, from = 0) => JSON.stringify({ items: Array.from({ length: n }, (_, k) => {
+    const i = k + from;
+    return { id: `p-${i}`, title: `team:filter:pipeline_${i}`, name: `teamfilterpipeline_${i}`, mediaType: "application/vnd.splunk.pipeline;runtime=cloud" };
+  }) });
+  const stored = (raw: string) => parsePipelineOverview(raw).pipelines.map((p) => ({ ...p, kind: "ingestPipelineOverview" }) as unknown as IngestPipeline);
+
+  it("plans ten thousand onto ten thousand quickly, and still finds details kept on their own by name", () => {
+    // Details imported first, by a name only (no overview yet): kept on their own.
+    const detail = JSON.stringify([{ rootname: "teamfilterpipeline_9999", rootid: "unknown-id", status: 0, filetype: "application/vnd.splunk.search-module", body: "$pipeline = | from $source | into $destination;" }]);
+    const alone = parsePipelineOverview(detail).pipelines;
+    expect(alone[0].detailOnly).toBe(true);
+    const before = [...stored(overview(10000)), { ...alone[0], kind: "ingestPipelineOverview" } as unknown as IngestPipeline];
+    const t = performance.now();
+    const plan = planImport(parsePipelineOverview(overview(10000)).pipelines, before);
+    expect(performance.now() - t).toBeLessThan(1500);
+    expect(plan.save).toHaveLength(10000);
+    expect(plan.save.find((p) => p.pipelineId === "p-9999")?.detail?.spl2).toMatch(/\$pipeline/);
+    expect(plan.remove).toEqual([alone[0]._key]);
+  });
+});
+
 describe("the pipeline detail export", () => {
   it("goes with the overview whose title or name is its rootname, when the ids differ", () => {
     const overview = parsePipelineOverview(OVERVIEW).pipelines;

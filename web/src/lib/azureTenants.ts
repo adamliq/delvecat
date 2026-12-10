@@ -16,6 +16,7 @@ import { rebundle } from "./edgeStore";
 import { azureTenantSecret, SECRET_KINDS } from "./secretText";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
+import { listKind, removeKind } from "./kvImports";
 
 export const TENANT_NAME_KIND = "azureTenantName";
 const TENANT_TYPE = "azureTenant";
@@ -196,17 +197,15 @@ export interface TenantStore {
   list(): Promise<AzureTenantName[]>;
   save(tenants: TenantParseResult["tenants"]): Promise<AzureTenantName[]>;
   remove(key: string): Promise<void>;
+  /** Remove every one imported. */
+  removeAll(): Promise<void>;
 }
 
 export function tenantStore(fetchFn: Fetch = (u, i) => fetch(u, i)): TenantStore {
   let user: Promise<string> | undefined;
   return {
     async list() {
-      const q = encodeURIComponent(JSON.stringify({ kind: TENANT_NAME_KIND }));
-      const resp = await fetchFn(splunkdUrl(`${path()}?output_mode=json&query=${q}`), { credentials: "same-origin", cache: "no-store" });
-      if (resp.status === 404 || resp.status === 403) return [];
-      if (!resp.ok) throw new Error(`Could not read the imported tenant names (HTTP ${resp.status})`);
-      const rows = (await resp.json()) as AzureTenantName[];
+      const rows = await listKind<AzureTenantName>(TENANT_NAME_KIND, "tenant names", fetchFn);
       return rows
         .filter((r) => r.kind === TENANT_NAME_KIND && typeof r.tenantId === "string" && TENANT_ID.test(r.tenantId) && r.name)
         .sort((a, b) => a.name.localeCompare(b.name) || a.tenantId.localeCompare(b.tenantId));
@@ -228,6 +227,7 @@ export function tenantStore(fetchFn: Fetch = (u, i) => fetch(u, i)): TenantStore
       }
       return docs;
     },
+    removeAll: () => removeKind(TENANT_NAME_KIND, "Only catalog publishers and admins can remove imported tenant names.", fetchFn),
     async remove(key) {
       if (!key.startsWith(KEY_PREFIX)) throw new Error("Not an imported tenant name.");
       const resp = await fetchFn(splunkdUrl(`${path(`/${encodeURIComponent(key)}`)}?output_mode=json`), {
