@@ -23,7 +23,7 @@ export interface Section {
 
 /** Every check belongs to one section; a check not listed goes to "Other". */
 export const SECTIONS: Section[] = [
-  { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub"], empty: "Every index, sourcetype and input looks healthy." },
+  { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "scriptErrors", "fileErrors", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub"], empty: "Every index, sourcetype and input looks healthy." },
   { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "lookups", title: "Lookups", checks: ["lookupErrors", "lookupMissingFile", "automaticLookupMissing"], empty: "No scheduled run failed on a lookup, and every lookup's file, collection and definition is there." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
@@ -573,6 +573,20 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "With no earliest offset and no time in its SPL, a drilldown may search all time: slow, and it mixes old events with those behind the finding.",
     fix: "Set the drilldown's earliest and latest offsets ($info_min_time$ and $info_max_time$ keep it to the finding's window), or add earliest= to its SPL.",
     spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title action.notable.param.drilldown_searches action.notable.param.drilldown_earliest_offset action.notable.param.drilldown_latest_offset`,
+  },
+  scriptErrors: {
+    why: "The input's script wrote errors (or could not be started): it may collect only part of its data, or nothing. Splunk logs what a script writes to stderr at ERROR level; the scheduler of inputs does not stop it.",
+    fix: "Read the script's errors in splunkd.log (component ExecProcessor) on the hosts that run it: often an expired account or key, a proxy, a certificate, a moved API, or a missing Python module. For a modular input, also check its add-on's own log in var/log/splunk.",
+    spl: (e) => {
+      const rows = ((e.properties as Record<string, unknown> | undefined)?.observed as Record<string, unknown> | undefined)?.scriptErrors as { script?: string }[] | undefined;
+      const script = rows?.[0]?.script ?? e.name.split("/").pop() ?? e.name;
+      return `index=_internal sourcetype=splunkd component=ExecProcessor log_level=ERROR ${q(script)} | stats count latest(_time) as last by host | convert ctime(last)`;
+    },
+  },
+  fileErrors: {
+    why: "Splunk could not read some files under the input's path: their events are missing. Files that start like a file already read (the same header, a copy or a renamed file) are skipped as already read; files the splunk user may not open are never read.",
+    fix: "For files left unread as already read, set crcSalt = <SOURCE> on the input (or a larger initCrcLength, for files with a long common header). For permission denied, give the user Splunk runs as read access (group membership or an ACL), then restart the forwarder or let it retry.",
+    spl: () => `index=_internal sourcetype=splunkd (component=TailReader OR component=WatchedFile OR component=TailingProcessor) (log_level=ERROR OR "Insufficient permissions") | stats count latest(_time) as last by host component | convert ctime(last)`,
   },
   lookupErrors: {
     why: "Runs that fail on a lookup stop, or go on without the fields it adds: results and alerts are wrong or missing, though the scheduler often counts the run as a success.",

@@ -1,0 +1,9 @@
+{
+ "earliest": "-7d",
+ "results": [
+  {"app": "search", "script": "quarantine_files.py", "errors": "14", "hosts": "1", "started": "1", "last": "1764050000"},
+  {"app": "Splunk_TA_aws", "script": "aws_cloudtrail.py", "errors": "3", "hosts": "2", "started": "0", "last": "1764040000"},
+  {"app": "TA-old", "script": "gone.sh", "errors": "5", "hosts": "1", "started": "1", "last": "1764040000"},
+  {"app": "x", "script": "/etc/passwd", "errors": "1", "hosts": "1", "started": "1", "last": "1764040000"}
+ ]
+}

@@ -209,6 +209,120 @@ def attach_lookup_errors(entities: list[dict[str, Any]], instances: list[dict[st
     return found
 
 
+def _script_key(e: dict[str, Any]) -> tuple[str | None, str] | None:
+    """(app, script file name) a scripted input runs; (None, scheme) for a modular input,
+    whose script is named after its scheme. None for other inputs."""
+    p = e.get("properties") or {}
+    if p.get("modular"):
+        return (None, str(p.get("kind") or "")) if p.get("kind") else None
+    if p.get("kind") != "script":
+        return None
+    stanza = str(p.get("stanza") or e["name"])
+    _, sep, target = stanza.partition("://")
+    if not sep or not target.strip():
+        return None
+    parts = target.replace("\\", "/").split("/")
+    script = parts[-1].split()[0] if parts[-1].split() else ""
+    app = None
+    for i in range(len(parts) - 3, -1, -1):
+        if parts[i].endswith("apps") and parts[i + 2] == "bin":
+            app = parts[i + 1]
+            break
+    return (app or p.get("deploymentApp") or e.get("app"), script) if script else None
+
+
+def _read_path(e: dict[str, Any]) -> str | None:
+    """The path a monitor or batch input reads."""
+    p = e.get("properties") or {}
+    if p.get("kind") == "batch":
+        p = {**p, "kind": "monitor"}
+        e = {**e, "properties": p}
+    return _monitor_path(e)
+
+
+def _file_key(path: str) -> str:
+    path = path.replace("\\", "/").rstrip("/")
+    return path.lower() if len(path) > 1 and path[1] == ":" else path
+
+
+def attach_input_errors(entities: list[dict[str, Any]], instances: list[dict[str, Any]]) -> int:
+    """Put each instance's script and file errors (see usage.extract_script_errors and
+    extract_file_errors) on the inputs they are of: a script's errors on the scripted
+    input that runs it (by app and file name) or on the modular inputs of its scheme; a
+    file's on the monitor or batch inputs that read it (the most specific path). Inputs
+    of the same instance are tried first, then any. What matches no input goes on the
+    instance object, by app and script name, or as counts per reason for files. File
+    names are dropped either way; everything is taken off the instance. Returns how many
+    inputs got some."""
+    inputs = [e for e in entities if e["type"] == "input" and not e.get("disabled")]
+    instance_objs = {e.get("instance"): e for e in entities if e["type"] == "instance"}
+    touched: set[str] = set()
+
+    def obs_of(e: dict[str, Any], window: Any) -> dict[str, Any]:
+        o = e.setdefault("properties", {}).setdefault("observed", {})
+        if window:
+            o["inputErrorsWindow"] = window
+        return o
+
+    def pick(inst_id: Any, match: Any) -> list[dict[str, Any]]:
+        own = [e for e in inputs if e.get("instance") == inst_id and match(e)]
+        return own or [e for e in inputs if match(e)]
+
+    for inst in instances:
+        props = inst.get("properties") or {}
+        scripts = props.pop("scriptErrors", None) or []
+        files = props.pop("fileErrors", None) or []
+        window = props.pop("inputErrorsWindow", None)
+        unmatched_scripts: list[dict[str, Any]] = []
+        unmatched_files: dict[str, dict[str, Any]] = {}
+        for r in scripts:
+            app, script = r.get("app"), str(r.get("script") or "")
+            stem = script.rsplit(".", 1)[0] if "." in script else script
+
+            def is_of(e: dict[str, Any], app: Any = app, script: str = script, stem: str = stem):
+                k = _script_key(e)
+                if not k:
+                    return False
+                if k[0] is None:  # modular: its scheme's script
+                    return k[1] == stem
+                return k[1] == script and (not app or not k[0] or k[0] == app)
+
+            row = {k: r[k] for k in ("errors", "hosts", "notStarted", "last") if r.get(k)}
+            hit = pick(inst["id"], is_of)
+            for e in hit:
+                obs_of(e, window).setdefault("scriptErrors", []).append({"script": script, **row})
+                touched.add(e["id"])
+            if not hit:
+                unmatched_scripts.append({"app": app, "script": script, **row})
+        paths = [(e, p) for e in inputs if (p := _read_path(e))]
+        for r in files:
+            file = _file_key(str(r.get("file") or ""))
+            reason = str(r.get("reason") or "error")
+            covering = [(e, p) for e, p in paths if _covers(p, file)]
+            own = [(e, p) for e, p in covering if e.get("instance") == inst["id"]]
+            covering = own or covering
+            longest = max((len(p) for _, p in covering), default=0)
+            hit = [e for e, p in covering if len(p) == longest]
+            targets = [obs_of(e, window).setdefault("fileErrors", {}) for e in hit] or [
+                unmatched_files
+            ]
+            for e in hit:
+                touched.add(e["id"])
+            for t in targets:
+                agg = t.setdefault(reason, {"files": 0, "times": 0, "hosts": 0})
+                agg["files"] += 1
+                agg["times"] += r.get("times") or 0
+                agg["hosts"] = max(agg["hosts"], r.get("hosts") or 0)
+                agg["last"] = _later(agg.get("last"), r.get("last"))
+        if (unmatched_scripts or unmatched_files) and (io := instance_objs.get(inst["id"])):
+            o = obs_of(io, window)
+            if unmatched_scripts:
+                o["scriptErrors"] = unmatched_scripts
+            if unmatched_files:
+                o["fileErrors"] = unmatched_files
+    return len(touched)
+
+
 def apply_usage(
     entities: list[dict[str, Any]], records: list[dict[str, Any]], adhoc: list[dict[str, Any]]
 ) -> None:
@@ -2188,6 +2302,73 @@ def _action_failure_checks(
 
 
 # Splunk's error codes for a lookup, in words.
+_FILE_REASONS = {
+    "permission": ("Splunk may not read", "permission denied"),
+    "checksum": (
+        "left unread",
+        "they start like a file already read: set crcSalt = <SOURCE> or a larger initCrcLength",
+    ),
+    "error": ("had read errors", None),
+}
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n:,} {word}{'' if n == 1 else 's'}"
+
+
+def _input_error_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """Errors splunkd logged for an input's script or the files it reads (or, on the
+    instance, for scripts and files no input in the catalog matched): the input feeds
+    less than it should, or nothing."""
+    obs = (e.get("properties") or {}).get("observed") or {}
+    window = _window(obs.get("inputErrorsWindow") or f"-{HEALTH_WINDOW_DAYS}d")
+    scripts = obs.get("scriptErrors") or []
+    if scripts and not e.get("disabled"):
+        stopped = any(r.get("notStarted") for r in scripts)
+        if e["type"] == "instance":
+            shown = [
+                f"{r.get('app') + '/' if r.get('app') else ''}{r.get('script')} "
+                f"({_plural(r.get('errors') or 0, 'error')})"
+                for r in sorted(scripts, key=lambda r: -(r.get("errors") or 0))
+            ]
+            text = (
+                f"Scripts no input in the catalog runs logged errors in {window}: "
+                + ", ".join(shown[:5])
+                + (f", and {len(shown) - 5} more" if len(shown) > 5 else "")
+            )
+        else:
+            r = scripts[0]
+            errors = sum(x.get("errors") or 0 for x in scripts)
+            hosts = max(x.get("hosts") or 0 for x in scripts)
+            text = (
+                f"Its script {r.get('script')} "
+                + ("could not be started" if stopped else "logged errors")
+                + f" in {window}: {_plural(errors, 'error')}"
+                + (f" on {_plural(hosts, 'host')}" if hosts else "")
+                + ". It may be sending less than it should, or nothing"
+            )
+        _check(checks, "scriptErrors", "critical" if stopped else "warning", text)
+    files = obs.get("fileErrors") or {}
+    if files and not e.get("disabled"):
+        parts = []
+        for reason, (said, why) in _FILE_REASONS.items():
+            if a := files.get(reason):
+                parts.append(
+                    f"{_plural(a.get('files') or 0, 'file')} {said}"
+                    + (f" ({why})" if why else "")
+                    + (f" on {_plural(a['hosts'], 'host')}" if a.get("hosts") else "")
+                )
+        where = "Files it reads" if e["type"] == "input" else "Files no input in the catalog reads"
+        _check(
+            checks,
+            "fileErrors",
+            "critical" if "permission" in files else "warning",
+            f"{where} could not all be read in {window}: "
+            + "; ".join(parts)
+            + ". Their events are missing from its index",
+        )
+
+
 _LOOKUP_REASONS = {
     "LOOKUP:TABLE_NOT_EXIST_OR_NOT_AVAILABLE": "does not exist or is not available",
     "INPUT_CSV:INVALID_LOOKUP_TABLE_TYPE": "is not there (or is not a CSV or KV store lookup)",
@@ -2810,6 +2991,8 @@ def evaluate_health(
                     f"yet it goes to {dp['clientCount']} deployment client"
                     f"{'s' if dp['clientCount'] != 1 else ''}",
                 )
+        if e["type"] in ("input", "instance"):
+            _input_error_checks(e, checks)
         if e["type"] == "input" and (e.get("properties") or {}).get("scriptMissing"):
             _check(
                 checks,

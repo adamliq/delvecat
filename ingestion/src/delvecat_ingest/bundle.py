@@ -26,6 +26,7 @@ from .fields import define_fields, fill_lookup_fields, link_fields
 from .health import (
     apply_health_history,
     apply_usage,
+    attach_input_errors,
     attach_lookup_errors,
     evaluate_health,
     fill_alert_fires,
@@ -512,6 +513,7 @@ def assemble(
         (x for x in instance_since if x), None
     )
     attach_lookup_errors(entities, instances)
+    attach_input_errors(entities, instances)
     evaluate_health(entities, result.as_of or generated, since, edges, available)
     unused = mark_unused(entities, edges, available)
     if result.usage or result.adhoc_searches or any(k.startswith("health") for k in available):

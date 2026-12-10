@@ -1,0 +1,9 @@
+{
+ "earliest": "-7d",
+ "results": [
+  {"file": "/var/log/acme/batch/export.log", "reason": "permission", "times": "4", "hosts": "1", "last": "1764050000"},
+  {"file": "/var/log/acme/batch/a.log", "reason": "checksum", "times": "2", "hosts": "1", "last": "1764040000"},
+  {"file": "/var/log/acme/batch/b.log", "reason": "checksum", "times": "1", "hosts": "2", "last": "1764045000"},
+  {"file": "/srv/elsewhere/secret-name.log", "reason": "error", "times": "1", "hosts": "1", "last": "1764040000"}
+ ]
+}

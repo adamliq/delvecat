@@ -740,6 +740,105 @@ def extract_lookup_errors(ctx: Ctx, out: ExtractResult) -> int:
     return len(errors)
 
 
+# A script's name as a log quotes it: a file name, printable, at most 200 characters.
+_SCRIPT_NAME = re.compile(r"^[^/\\\s'\"]{1,200}$")
+# An app folder name.
+_APP_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
+INPUT_ERROR_ROWS = 500
+# A path separator, and a character of a path part, in a rex (SPL text: "\\\\" is one
+# backslash to the regex).
+_SEP = r"[/\\\\]"
+_PART = r"[^/\\\\]"
+
+
+def extract_script_errors(ctx: Ctx, out: ExtractResult) -> int:
+    """Scripted and modular inputs whose scripts logged errors, from splunkd's log
+    (_internal, ExecProcessor): what a script writes to stderr at ERROR level, and scripts
+    that could not be started. Per app and script: how many errors, on how many hosts,
+    when last. Only the app and script file names and counts are kept: never the
+    messages, the command line or its arguments, or the hosts."""
+    rows = ctx.transport.search(
+        "health_script_errors",
+        "index=_internal sourcetype=splunkd component=ExecProcessor log_level=ERROR "
+        '| rex "\\"(?<cmd>[^\\"]+)\\"" '
+        f'| rex field=cmd "apps{_SEP}(?<app>{_PART}+){_SEP}bin{_SEP}(?<script>{_PART[:-1]} ]+)" '
+        f'| rex field=cmd "^(?:[^ ]*{_SEP})?(?<command>{_PART[:-1]} ]+)" '
+        "| eval script=coalesce(script, command), started=if(match(_raw, "
+        '"(?i)couldn.t start|failed to start|unable to start|cannot start"), 0, 1) '
+        '| fillnull value="" app '
+        "| stats count as errors dc(host) as hosts min(started) as started "
+        "max(_time) as last by app, script "
+        f"| sort 0 - errors | head {INPUT_ERROR_ROWS}",
+        earliest=ctx.options.health_window,
+    )
+    errors = []
+    for r in rows:
+        app, script = str(r.get("app") or ""), str(r.get("script") or "")
+        if not _SCRIPT_NAME.match(script) or (app and not _APP_NAME.match(app)):
+            continue
+        errors.append(
+            {
+                "app": app or None,
+                "script": script,
+                "errors": to_int(r.get("errors")) or 0,
+                "hosts": to_int(r.get("hosts")) or 0,
+                "notStarted": str(r.get("started")) == "0" or None,
+                "last": epoch_to_iso(r.get("last")),
+            }
+        )
+    props = out.instance_facts.setdefault("properties", {})
+    props["scriptErrors"] = errors
+    props["inputErrorsWindow"] = ctx.options.health_window
+    return len(errors)
+
+
+# What a file-reading error is about, as Health words it.
+FILE_ERROR_REASONS = ("checksum", "permission", "error")
+
+
+def extract_file_errors(ctx: Ctx, out: ExtractResult) -> int:
+    """Files that monitor and batch inputs could not read, from splunkd's log (_internal:
+    TailReader, WatchedFile, TailingProcessor): files left unread because they start like
+    a file already read (the crcSalt or initCrcLength problem), files Splunk has no
+    permission to read, and other read errors. Per file and reason: how many times, on
+    how many hosts, when last. The file is matched to the input that reads it when the
+    catalog is assembled and then dropped: only the input, the reason and counts are
+    kept, never the file names, the messages or the hosts."""
+    rows = ctx.transport.search(
+        "health_file_errors",
+        "index=_internal sourcetype=splunkd "
+        "(component=TailReader OR component=WatchedFile OR component=TailingProcessor "
+        "OR component=FilesystemChangeWatcher) "
+        '(log_level=ERROR OR (log_level=WARN "Insufficient permissions")) '
+        "| rex \"file='(?<f1>[^']+)'\" "
+        '| rex "\\(file=(?<f2>[^)]+)\\)" '
+        "| eval file=coalesce(f1, f2) | where isnotnull(file) "
+        '| eval reason=case(match(_raw, "seekptr checksum|initCrcLen|crcSalt"), "checksum", '
+        'match(_raw, "(?i)permission"), "permission", true(), "error") '
+        "| stats count as times dc(host) as hosts max(_time) as last by file, reason "
+        f"| sort 0 - times | head {INPUT_ERROR_ROWS}",
+        earliest=ctx.options.health_window,
+    )
+    errors = []
+    for r in rows:
+        file, reason = str(r.get("file") or "").strip(), str(r.get("reason") or "")
+        if not file or reason not in FILE_ERROR_REASONS:
+            continue
+        errors.append(
+            {
+                "file": file,  # matched to an input, then dropped (health.attach_input_errors)
+                "reason": reason,
+                "times": to_int(r.get("times")) or 0,
+                "hosts": to_int(r.get("hosts")) or 0,
+                "last": epoch_to_iso(r.get("last")),
+            }
+        )
+    props = out.instance_facts.setdefault("properties", {})
+    props["fileErrors"] = errors
+    props["inputErrorsWindow"] = ctx.options.health_window
+    return len(errors)
+
+
 # splunkd's own callers: internal services authenticate as these users.
 _INTERNAL_CALLERS = 'user!="-" user!="splunk-system-user" user!="sidecar*" user!="nobody"'
 
@@ -1031,6 +1130,8 @@ USAGE_EXTRACTORS = {
     "healthDataGaps": extract_hourly_gaps,
     "healthAlertActions": extract_alert_action_failures,
     "healthLookupErrors": extract_lookup_errors,
+    "healthScriptErrors": extract_script_errors,
+    "healthFileErrors": extract_file_errors,
     "usageHec": extract_hec_usage,
     "usageRestApi": extract_rest_api_calls,
     "usageAlerts": extract_alert_fires,

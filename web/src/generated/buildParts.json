@@ -700,6 +700,23 @@
     }
    ]
   },
+  "healthFileErrors": {
+   "instanceFacts": [
+    "properties"
+   ],
+   "links": [],
+   "measures": [],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_file_errors",
+     "spl": "index=_internal sourcetype=splunkd (component=TailReader OR component=WatchedFile OR component=TailingProcessor OR component=FilesystemChangeWatcher) (log_level=ERROR OR (log_level=WARN \"Insufficient permissions\")) | rex \"file='(?<f1>[^']+)'\" | rex \"\\(file=(?<f2>[^)]+)\\)\" | eval file=coalesce(f1, f2) | where isnotnull(file) | eval reason=case(match(_raw, \"seekptr checksum|initCrcLen|crcSalt\"), \"checksum\", match(_raw, \"(?i)permission\"), \"permission\", true(), \"error\") | stats count as times dc(host) as hosts max(_time) as last by file, reason | sort 0 - times | head 500"
+    }
+   ]
+  },
   "healthIngestDelay": {
    "instanceFacts": [],
    "links": [],
@@ -851,6 +868,23 @@
      "latest": "now",
      "name": "health_scheduler_skips",
      "spl": "index=_internal sourcetype=scheduler savedsearch_name=* status=skipped | stats count by app, savedsearch_name, user, reason"
+    }
+   ]
+  },
+  "healthScriptErrors": {
+   "instanceFacts": [
+    "properties"
+   ],
+   "links": [],
+   "measures": [],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_script_errors",
+     "spl": "index=_internal sourcetype=splunkd component=ExecProcessor log_level=ERROR | rex \"\\\"(?<cmd>[^\\\"]+)\\\"\" | rex field=cmd \"apps[/\\\\\\\\](?<app>[^/\\\\\\\\]+)[/\\\\\\\\]bin[/\\\\\\\\](?<script>[^/\\\\\\\\ ]+)\" | rex field=cmd \"^(?:[^ ]*[/\\\\\\\\])?(?<command>[^/\\\\\\\\ ]+)\" | eval script=coalesce(script, command), started=if(match(_raw, \"(?i)couldn.t start|failed to start|unable to start|cannot start\"), 0, 1) | fillnull value=\"\" app | stats count as errors dc(host) as hosts min(started) as started max(_time) as last by app, script | sort 0 - errors | head 500"
     }
    ]
   },

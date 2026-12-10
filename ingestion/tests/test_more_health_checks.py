@@ -262,7 +262,13 @@ def test_the_build_records_the_platform():
     obs = inst["properties"]["observed"]
     # The active licence only (the forwarder pool is left out), its messages by category.
     assert obs["licenseQuotaMB"] == 5120.0 and obs["licenseMessages"] == {"WARN pool_over_quota": 2}
-    assert ids(inst) == {"splunkdHealth", "license", "defaultCertificate"}
+    assert ids(inst) == {
+        "splunkdHealth",
+        "license",
+        "defaultCertificate",
+        "scriptErrors",
+        "fileErrors",
+    }
     assert obs["kvStoreEngine"] == "wiredTiger"
     assert inst["usage"]["defaultCertHosts"] == ["acme-idx01", "acme-sh01"]
     text = json.dumps(bundle)
@@ -493,3 +499,97 @@ def test_a_message_never_reaches_the_catalog():
     (row,) = out.instance_facts["properties"]["lookupErrors"]
     assert row == {"searchHash": "f" * 16, "lookup": None, "reason": "LOOKUP:INVALID_LOOKUP",
                    "runs": 2, "last": "2025-11-25T03:06:40Z"}  # fmt: skip
+
+
+def test_scripts_and_files_inputs_could_not_run_or_read():
+    bundle = build_here(FixtureTransport(FIXTURE), "acme")
+    by = {(e["type"], e["name"]): e for e in bundle["entities"]}
+    # A scripted input, by its app and script file name.
+    script = checks(by[("input", "script:///opt/splunk/etc/apps/search/bin/quarantine_files.py")])
+    assert script[("scriptErrors", "warning")] == (
+        "Its script quarantine_files.py logged errors in the last 7 days: 14 errors on 1 "
+        "host. It may be sending less than it should, or nothing"
+    )
+    # A modular input, by its scheme; a script that could not start is critical.
+    trail = checks(by[("input", "aws_cloudtrail://acme_prod_trail")])
+    assert (
+        "could not be started in the last 7 days: 3 errors on 2 hosts"
+        in (trail[("scriptErrors", "critical")])
+    )
+    # Files: on the most specific monitor input reading them.
+    export = checks(by[("input", "monitor:///var/log/acme/batch/export.log")])
+    assert export[("fileErrors", "critical")] == (
+        "Files it reads could not all be read in the last 7 days: 1 file Splunk may not "
+        "read (permission denied) on 1 host. Their events are missing from its index"
+    )
+    batch = by[("input", "monitor:///var/log/acme/batch")]
+    assert (
+        "2 files left unread (they start like a file already read: set crcSalt"
+        in (checks(batch)[("fileErrors", "warning")])
+    )
+    assert batch["properties"]["observed"]["fileErrors"] == {
+        "checksum": {"files": 2, "times": 3, "hosts": 2, "last": "2025-11-25T04:30:00Z"}
+    }
+    # What no input matches goes on the instance, without file names; nothing stays on
+    # the instance's own facts.
+    (inst,) = [e for e in bundle["entities"] if e["type"] == "instance"]
+    assert checks(inst)[("scriptErrors", "warning")] == (
+        "Scripts no input in the catalog runs logged errors in the last 7 days: "
+        "TA-old/gone.sh (5 errors)"
+    )
+    assert "1 file had read errors" in checks(inst)[("fileErrors", "warning")]
+    assert "secret-name" not in json.dumps(bundle)
+    assert not {
+        k
+        for k in bundle["instances"][0].get("properties") or {}
+        if k in ("scriptErrors", "fileErrors", "inputErrorsWindow")
+    }
+
+
+def test_script_errors_keep_names_and_counts_only():
+    from types import SimpleNamespace
+
+    from delvecat_ingest.connectors.splunk.usage import extract_script_errors
+
+    class One:
+        def search(self, name, spl, earliest="-24h", latest="now"):
+            assert "component=ExecProcessor log_level=ERROR" in spl and "_raw" in spl
+            assert 'rex field=cmd "apps[/\\\\\\\\](?<app>' in spl  # one backslash, to the regex
+            return [
+                {"app": "TA-x", "script": "poll.py", "errors": "2", "hosts": "3",
+                 "started": "1", "last": "1764040000", "cmd": "poll.py --password=hunter2"},
+                {"app": "", "script": "run me.sh", "errors": "1", "hosts": "1",
+                 "started": "0", "last": "1764040000"},
+                {"app": "../x", "script": "a.py", "errors": "1", "hosts": "1"},
+            ]  # fmt: skip
+
+    out = ExtractResult()
+    ctx = SimpleNamespace(transport=One(), options=SimpleNamespace(health_window="-7d"))
+    assert extract_script_errors(ctx, out) == 1
+    assert out.instance_facts["properties"]["scriptErrors"] == [
+        {"app": "TA-x", "script": "poll.py", "errors": 2, "hosts": 3, "notStarted": None,
+         "last": "2025-11-25T03:06:40Z"}
+    ]  # fmt: skip
+
+
+def test_script_keys_of_inputs():
+    from delvecat_ingest.health import _script_key
+
+    def key(name, **props):
+        return _script_key({"name": name, "app": "own", "properties": props})
+
+    assert key("script://$SPLUNK_HOME/etc/apps/TA-x/bin/poll.py", kind="script") == (
+        "TA-x",
+        "poll.py",
+    )
+    assert key("script://./bin/run.sh --fast", kind="script") == ("own", "run.sh")
+    assert key("x", kind="script", stanza="script://./bin/r.sh", deploymentApp="dep") == (
+        "dep",
+        "r.sh",
+    )
+    assert key("script://C:\\Program Files\\Splunk\\etc\\apps\\w\\bin\\a.bat", kind="script") == (
+        "w",
+        "a.bat",
+    )
+    assert key("aws_s3://one", kind="aws_s3", modular=True) == (None, "aws_s3")
+    assert key("monitor:///var/log", kind="monitor") is None

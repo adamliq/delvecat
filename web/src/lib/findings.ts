@@ -63,6 +63,8 @@ export const CHECK_TITLES: Record<string, string> = {
   riskFactorOverlap: "Risk factors that overlap",
   alertActionFailed: "Alert action failed",
   lookupErrors: "Runs failed on a lookup",
+  scriptErrors: "Input script errors",
+  fileErrors: "Files an input could not read",
   lookupMissingFile: "Lookup file missing",
   automaticLookupMissing: "Automatic lookup's definition missing",
   duplicateScheduled: "Duplicate scheduled search",
