@@ -261,7 +261,7 @@ describe("the pipeline detail export", () => {
   it("warns when PowerShell cut the module properties short", () => {
     const cut = JSON.stringify([{ rootname: "p", rootid: "p1", status: 0, filetype: "application/vnd.splunk.search-module-properties",
       body: { configuration: "@{preview=; production=}", runtimeProfile: "ingestProcessor" } }]);
-    expect(parsePipelineOverview(cut).problems.join(" ")).toMatch(/ConvertTo-Json -Depth 10/);
+    expect(parsePipelineOverview(cut).problems.join(" ")).toMatch(/every level deep/);
   });
 
   it("links the hosts, sourcetypes and indexes its rules match", () => {

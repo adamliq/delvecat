@@ -113,7 +113,7 @@ export function IngestPipelinesPanel({ entities, canImport }: { entities: Entity
           its name as fed by it. SPL2 or a value with a key, secret or password is not kept; an email address is replaced with <code>&lt;user&gt;</code>.
           The details go with the overview pipeline of the same id (<code>rootid</code>), else the one whose title (else name) is their <code>rootname</code>, in any case or without punctuation.
           Importing the overview again keeps the details, and importing the details again keeps the overview.
-          Saved from Windows PowerShell, keep the whole file: <code>ConvertTo-Json -Depth 10</code> (the default depth cuts the properties short).
+          Save the whole file, every level deep: a file cut short shows <code>{"@{…}"}</code> in place of the properties (see Help).
         </p>
         <p>
           Kept: each pipeline&apos;s id, title, name, description, runtime (<code>runtime=cloud</code> is Ingest Processor),

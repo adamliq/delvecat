@@ -183,7 +183,7 @@ function detailOf(files: Record<string, unknown>[], name: string, problems: stri
     if (/vnd\.splunk\.pipeline/i.test(type)) runtime = runtimeOf({ mediaType: type }) ?? runtime;
     if (!okStatus(status)) continue;
     if (/search-module-properties/i.test(type) && isObj(body) && Object.values(body).some((v) => typeof v === "string" && v.startsWith("@{"))) {
-      problems.push(`${name}: the module properties were cut short (text like "@{...}"): export with ConvertTo-Json -Depth 10.`);
+      problems.push(`${name}: the module properties were cut short (text like "@{...}"): save the whole file again, every level deep (see Help).`);
     }
     if (/search-module-properties/i.test(type) && isObj(body)) {
       const conf = isObj(body.configuration) ? body.configuration : {};

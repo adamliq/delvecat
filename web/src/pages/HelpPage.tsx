@@ -240,6 +240,8 @@ const SECTIONS: Section[] = [
           changed it (as Splunk gives them, often an email address), and whether it was changed after it was published. A pipeline the build already found (by its id, else by its name) gets these facts
           added and keeps its relationships. Its folder and your permissions are not read; an email address in a title or description is replaced with <code>&lt;user&gt;</code>, and a description
           with a key, secret or password is not kept. Importing a pipeline again replaces it; <em>Remove</em> deletes one.
+          A file saved from Windows PowerShell needs <code>ConvertTo-Json -Depth 10</code>: the default depth cuts the
+          pipeline details short (they show as <code>{"@{…}"}</code>).
         </p>
       </>
     ),
