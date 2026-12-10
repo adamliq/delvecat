@@ -806,7 +806,7 @@ a.spl-link:hover { text-decoration-style: solid; }
 }
 .nav-link { display: inline-block; }
 .menu-button:hover, .nav-link:hover { background: var(--accent-soft); color: var(--text); text-decoration: none; }
-.menu.active > .menu-button, .nav-link.active { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.menu.active > .menu-button, .nav-link.active, .open-buttons .btn.active { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
 .menu-caret { font-size: 0.7em; margin-left: 4px; opacity: 0.7; }
 .menu-panel {
   position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; min-width: 280px; padding: 6px;
@@ -883,7 +883,10 @@ a.spl-link:hover { text-decoration-style: solid; }
 .help-toc input { padding: 6px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
 .testing-form > label.sort { display: inline-flex; gap: 6px; align-items: center; }
 .testing-form > .seg { width: fit-content; }
-.transfer-mode { display: grid; gap: 4px; border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin: 0; }
+.transfer-mode { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; }
+.transfer-mode legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.transfer-mode .choice { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 500; }
+.transfer-mode .choice input { width: auto; max-width: none; margin: 0; flex: none; }
 .instance-badge { display: inline-block; margin-left: 6px; padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px; font-size: 0.75rem; color: var(--muted); vertical-align: middle; }
 .instance-badge:hover { color: var(--accent); border-color: var(--accent); text-decoration: none; }
 .stack-counts { margin: 6px 0 2px; }
@@ -1101,6 +1104,7 @@ main.content:focus { outline: none; }
 .build-form .field label { font-weight: 500; }
 .build-form .field input, .build-form .field select { width: 100%; max-width: 28rem; }
 .build-form .field .input-seconds { max-width: 8rem; }
+.build-form .field select { height: auto; padding-top: 5px; padding-bottom: 5px; }
 .parts-details { margin: 4px 0 14px; }
 .parts-details > summary { cursor: pointer; padding: 6px 0; }
 .parts-details > summary .link-like { color: var(--accent); }
@@ -1501,7 +1505,11 @@ a mark { color: var(--text); }
 /* Build page (design review): one Build now, a status card, options in two columns. */
 .build-problems { border-radius: 6px; padding: 8px 12px; margin: 8px 0; border: 1px solid var(--border); }
 .build-problems p { margin: 0 0 4px; }
-.build-problems ul { margin: 4px 0 0; padding-left: 20px; }
+.build-problems ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.build-problems li { display: flex; gap: 6px; align-items: baseline; margin: 2px 0; }
+.build-problems .problem-mark { flex: none; width: 1.1em; text-align: center; }
+.build-problems li.is-failed .problem-mark { color: var(--status-critical); }
+.build-problems li.is-partial .problem-mark { color: var(--status-warning); }
 .build-problems.partial { border-color: var(--status-warning); background: color-mix(in srgb, var(--status-warning) 10%, var(--surface)); }
 .build-problems.partial > p { color: var(--warn-text, var(--text)); }
 .build-problems.failed { border-color: var(--status-critical); background: color-mix(in srgb, var(--status-critical) 8%, var(--surface)); }
@@ -1876,3 +1884,6 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .welcome-invite .link-btn { font-size: 1.2rem; min-width: 24px; justify-content: center; color: var(--muted); }
 /* A tap target larger than a small mark: not drawn, still hit. */
 .bloom-hit { fill: transparent; stroke: none; pointer-events: all; }
+
+/* Build page: explanations at a readable line length (forms and tables keep their width). */
+.build-page > p, .build-page .card > p { max-width: 90ch; }

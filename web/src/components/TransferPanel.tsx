@@ -386,8 +386,8 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
           )}
           <fieldset className="transfer-mode">
             <legend>How</legend>
-            <label className="sort"><input type="radio" name="mode" checked={mode === "combine"} onChange={() => setMode("combine")} /> Combine with this stack&apos;s catalog</label>
-            <label className="sort"><input type="radio" name="mode" checked={mode === "replace"} onChange={() => setMode("replace")} /> Replace this stack&apos;s catalog</label>
+            <label className="choice"><input type="radio" name="mode" checked={mode === "combine"} onChange={() => setMode("combine")} /> Combine with this stack&apos;s catalog</label>
+            <label className="choice"><input type="radio" name="mode" checked={mode === "replace"} onChange={() => setMode("replace")} /> Replace this stack&apos;s catalog</label>
           </fieldset>
           {from !== "index" && (
             <div>

@@ -250,7 +250,7 @@ export function Layout({ children }: { children: ReactNode }) {
             )}
             {/* Build has its own button; the Admin menu holds the rest. */}
             {/* A dropdown even on phones: it sits in the header bar, not in the folded menu sheet. */}
-            {builder && <Menu label="Admin" items={ADMIN.filter((i) => i.to !== "/build")} active={section === "admin"} align="right" />}
+            {builder && <Menu label="Admin" items={ADMIN.filter((i) => i.to !== "/build")} active={section === "admin" && location.pathname !== "/build"} align="right" />}
             <a className="btn" href={splunkHomeUrl()} title="Back to Splunk's home page">
               Splunk
             </a>

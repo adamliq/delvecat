@@ -321,17 +321,27 @@ export function BuildPage() {
                   {failed.length > 0 && (() => {
                     // In the names the Build page and the coverage report use, not connector ids.
                     const rows = partRows(failed.map((p) => ({ connector: p.connector, status: p.status as "partial", message: p.message })));
-                    const anyFailed = failed.some((p) => p.status === "failed");
+                    const nFailed = failed.filter((p) => p.status === "failed").length;
+                    const nPartial = failed.length - nFailed;
+                    const anyFailed = nFailed > 0;
+                    const parts = (n: number) => `${n} part${n === 1 ? "" : "s"}`;
+                    // Failed and partly read told apart: each line has its own mark too.
+                    const heading = [nFailed ? `${parts(nFailed)} failed` : "", nPartial ? `${nFailed ? nPartial : parts(nPartial)} only partly read` : ""]
+                      .filter(Boolean).join(", ");
                     return (
                       <div className={anyFailed ? "build-problems failed" : "build-problems partial"}>
                         <p>
                           <span aria-hidden="true">{anyFailed ? "✖ " : "⚠ "}</span>
-                          <strong>{anyFailed ? `${failed.length} part${failed.length === 1 ? "" : "s"} failed or were only partly read` : `${failed.length} part${failed.length === 1 ? " was" : "s were"} only partly read`}</strong>
+                          <strong>{heading}</strong>
                         </p>
                         <ul>
                           {rows.map((r) => (
-                            <li key={r.connector}>
-                              <strong>{r.part}</strong>{r.area !== "Splunk" && r.area !== "Processing" ? <span className="muted"> ({r.area})</span> : null}: {r.reason}
+                            <li key={r.connector} className={r.status === "failed" ? "is-failed" : "is-partial"}>
+                              <span className="problem-mark" aria-hidden="true">{r.status === "failed" ? "✖" : "⚠"}</span>
+                              <span>
+                                <strong>{r.part}</strong>
+                                <span className="visually-hidden"> ({r.status === "failed" ? "failed" : "partly read"})</span>{r.area !== "Splunk" && r.area !== "Processing" ? <span className="muted"> ({r.area})</span> : null}: {r.reason}
+                              </span>
                             </li>
                           ))}
                         </ul>
@@ -566,7 +576,7 @@ export function BuildPage() {
           )}
           {/* One Build now, at the top: these options are what it uses. */}
           <p className="muted small build-form-foot">
-            {summary}. <strong>Build now</strong> under{" "}
+            <strong>Build now</strong> under{" "}
             <a href="#build-current" onClick={(e) => { e.preventDefault(); document.getElementById("build-current")?.scrollIntoView({ block: "start" }); }}>Current catalog</a>{" "}
             uses these options, and so does the schedule.
           </p>
