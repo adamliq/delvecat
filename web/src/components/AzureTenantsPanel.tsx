@@ -61,13 +61,14 @@ export function AzureTenantsPanel({ entities, canImport, onSummary }: {
   }, [names, tenants]);
   const rows = useRowsShown(names ?? [], (n) => `${n.name} ${n.tenantId}`);
   useEffect(() => {
-    if (!names) return onSummary?.(null);
+    // Until the catalog is ready nothing can be compared with it: no figures yet.
+    if (!names || !entities) return onSummary?.(null);
     const named = tenants.size - unnamed.length;
     onSummary?.({
       text: `${names.length ? `${names.length.toLocaleString()} names imported` : "none imported"}${tenants.size ? ` · ${named.toLocaleString()} of ${tenants.size.toLocaleString()} tenants named` : ""}`,
       tone: unnamed.length && names.length ? "warning" : undefined,
     });
-  }, [names, tenants, unnamed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [names, tenants, unnamed, entities]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const importText = async (all: string[]) => {
     setBusy(true);

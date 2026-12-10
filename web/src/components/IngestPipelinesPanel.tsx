@@ -65,12 +65,13 @@ export function IngestPipelinesPanel({ entities, canImport, onSummary }: {
   const total = useMemo(() => (entities ?? []).filter((e) => e.type === "dmPipeline").length, [entities]);
   const rows = useRowsShown(pipelines ?? [], (p) => `${p.title} ${p.name ?? ""} ${p.description ?? ""} ${p.pipelineId}`);
   useEffect(() => {
-    if (!pipelines) return onSummary?.(null);
+    // Until the catalog is ready nothing can be compared with it: no figures yet.
+    if (!pipelines || !entities) return onSummary?.(null);
     const details = pipelines.filter((p) => p.detail).length;
     onSummary?.({
       text: `${pipelines.length ? `${pipelines.length.toLocaleString()} imported${details ? ` (${details.toLocaleString()} with details)` : ""}` : "none imported"} · ${total.toLocaleString()} in the catalog`,
     });
-  }, [pipelines, total]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pipelines, total, entities]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const importText = async (all: string[]) => {
     setBusy(true);

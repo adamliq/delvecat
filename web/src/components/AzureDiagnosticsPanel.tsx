@@ -120,14 +120,15 @@ export function AzureDiagnosticsPanel({ entities, canImport, onSummary }: {
   const counts = rows.reduce<Record<HubStatus, number>>((n, r) => ({ ...n, [r.status]: (n[r.status] ?? 0) + 1 }), {} as Record<HubStatus, number>);
   // For the overview: how many, and how many no input reads (to fix) or to check.
   useEffect(() => {
-    if (!settings) return onSummary?.(null);
+    // Until the catalog is ready nothing can be compared with it: no figures yet.
+    if (!settings || !entities) return onSummary?.(null);
     const unread = counts.unread ?? 0;
     const check = settings.length - unread - (counts.read ?? 0);
     onSummary?.(!settings.length ? { text: "none imported" } : {
       text: [`${settings.length.toLocaleString()} imported`, unread ? `${unread.toLocaleString()} no input reads` : "", check ? `${check.toLocaleString()} to check` : ""].filter(Boolean).join(" · "),
       tone: unread ? "critical" : check ? "warning" : undefined,
     });
-  }, [settings, rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings, rows, entities]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const importText = async (all: string[]) => {
     setBusy(true);
