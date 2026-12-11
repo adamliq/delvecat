@@ -196,13 +196,15 @@ describe("narrowing by sourcetype through an index", () => {
   const inA = ent("input", "monitor:///a.log"), inB = ent("input", "monitor:///b.log");
   const stA = ent("sourcetype", "a"), stB = ent("sourcetype", "b");
   const srcA = ent("source", "/a.log");
+  const host = ent("host", "web01");
   const sA = ent("savedSearch", "reads a"), sB = ent("savedSearch", "reads b"), sAny = ent("savedSearch", "index only");
   const nc = new Catalog({
     ...bundle,
-    entities: [idx, inA, inB, stA, stB, srcA, sA, sB, sAny],
+    entities: [idx, inA, inB, stA, stB, srcA, host, sA, sB, sAny],
     edges: [
       E(inA, "feeds", idx), E(inA, "feeds", stA), E(inA, "feeds", srcA),
       E(srcA, "feeds", idx), E(stA, "feeds", idx), E(stB, "feeds", idx),
+      E(inA, "feeds", host), E(inB, "feeds", host), E(host, "feeds", idx), E(host, "feeds", stA), E(host, "feeds", stB),
       E(inB, "feeds", idx), E(inB, "feeds", stB),
       E(sA, "reads", idx), E(sA, "reads", stA),
       E(sB, "reads", idx), E(sB, "reads", stB),
@@ -212,14 +214,14 @@ describe("narrowing by sourcetype through an index", () => {
   const names = (es: Entity[]) => es.map((e) => e.name).sort();
 
   it("downstream of an input keeps searches of its sourcetype and searches of the index only", () => {
-    expect(names(impact(nc, inA.id))).toEqual(["/a.log", "a", "index only", "reads a", "shared"]);
-    expect(names(reach(nc, inA.id, "down").map((r) => r.entity))).toEqual(["/a.log", "a", "index only", "reads a", "shared"]);
-    expect(names(lineageGraph(nc, inA.id, 3, 3).nodes.map((n) => n.entity))).toEqual(["/a.log", "a", "index only", "monitor:///a.log", "reads a", "shared"]);
+    expect(names(impact(nc, inA.id))).toEqual(["/a.log", "a", "index only", "reads a", "shared", "web01"]);
+    expect(names(reach(nc, inA.id, "down").map((r) => r.entity))).toEqual(["/a.log", "a", "index only", "reads a", "shared", "web01"]);
+    expect(names(lineageGraph(nc, inA.id, 3, 3).nodes.map((n) => n.entity))).toEqual(["/a.log", "a", "index only", "monitor:///a.log", "reads a", "shared", "web01"]);
   });
 
   it("upstream of a search keeps inputs, sources and sourcetypes of its sourcetype", () => {
-    expect(names(upstreamOf(nc, sB.id))).toEqual(["b", "monitor:///b.log", "shared"]);
-    expect(names(upstreamOf(nc, sAny.id))).toEqual(["/a.log", "a", "b", "monitor:///a.log", "monitor:///b.log", "shared"]);
+    expect(names(upstreamOf(nc, sB.id))).toEqual(["b", "monitor:///b.log", "shared", "web01"]);
+    expect(names(upstreamOf(nc, sAny.id))).toEqual(["/a.log", "a", "b", "monitor:///a.log", "monitor:///b.log", "shared", "web01"]);
   });
 
   it("an index itself is not narrowed", () => {

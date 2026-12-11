@@ -304,6 +304,50 @@ def link_input_sources(entities: list[dict[str, Any]], edges: list[dict[str, Any
     return n
 
 
+def link_input_hosts(
+    entities: list[dict[str, Any]], edges: list[dict[str, Any]], instances: list[dict[str, Any]]
+) -> int:
+    """Each enabled input ``feeds`` the observed host its events carry: the input's own
+    ``host`` setting when it names one, else (unset or ``$decideOnStartup``) the name of
+    the server it runs on. Names match regardless of case. When the input names a sourcetype and the
+    host is known to send other sourcetypes only, no link is made. Other ``$...`` settings
+    are left out. How many links."""
+    hosts: dict[str, list[str]] = defaultdict(list)
+    for e in entities:
+        if e["type"] == "host":
+            hosts[str(e["name"]).casefold()].append(e["id"])
+    if not hosts:
+        return 0
+    server = {i["id"]: str((i.get("properties") or {}).get("serverName") or "") for i in instances}
+    by_id = {e["id"]: e for e in entities}
+    sends: dict[str, set[str]] = defaultdict(set)
+    have: set[tuple[str, str]] = set()
+    for x in edges:
+        if x["type"] == "feeds":
+            have.add((x["from"], x["to"]))
+            to = by_id.get(x["to"])
+            if to is not None and to["type"] == "sourcetype":
+                sends[x["from"]].add(str(to["name"]))
+    n = 0
+    for e in entities:
+        if e["type"] != "input" or e.get("disabled"):
+            continue
+        props = e.get("properties") or {}
+        name = str(props.get("host") or "")
+        if not name or name == "$decideOnStartup":  # the server's own name
+            name = server.get(e.get("instance"), "")
+        if not name or name.startswith("$"):
+            continue
+        st = props.get("sourcetype")
+        for hid in hosts.get(name.casefold(), []):
+            if (e["id"], hid) in have or (st and sends[hid] and st not in sends[hid]):
+                continue
+            edges.append(make_edge(e["id"], hid, "feeds", "inferred"))
+            have.add((e["id"], hid))
+            n += 1
+    return n
+
+
 def attach_input_errors(entities: list[dict[str, Any]], instances: list[dict[str, Any]]) -> int:
     """Put each instance's script and file errors (see usage.extract_script_errors and
     extract_file_errors) on the inputs they are of: a script's errors on the scripted

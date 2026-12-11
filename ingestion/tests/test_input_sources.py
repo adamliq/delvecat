@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from delvecat_ingest.health import link_input_sources
+from delvecat_ingest.health import link_input_hosts, link_input_sources
 from delvecat_ingest.inapp import build_here
 from delvecat_ingest.transport import FixtureTransport
 
@@ -66,3 +66,23 @@ def test_the_build_links_an_input_to_its_file_and_source_searches_to_it():
         t == "acme:source:/opt/splunk/var/log/splunk/splunkd.log" and k == "reads"
         for _, t, k in edges
     )
+
+
+def test_inputs_feed_the_host_their_events_carry():
+    h1, h2 = ent("host", "Web01"), ent("host", "db01")
+    st_a, st_b = ent("sourcetype", "a"), ent("sourcetype", "b")
+    default = ent("input", "monitor:///x", properties={"sourcetype": "a"})
+    named = ent("input", "udp://514", properties={"host": "db01"})
+    other_st = ent("input", "monitor:///y", properties={"sourcetype": "b"})
+    from_event = ent("input", "monitor:///z", properties={"host": "$decideOnStartup"})
+    off = ent("input", "monitor:///w", disabled=True)
+    entities = [h1, h2, st_a, st_b, default, named, other_st, from_event, off]
+    edges = [{"from": h1["id"], "to": st_a["id"], "type": "feeds"}]
+    instances = [{"id": "i", "properties": {"serverName": "web01"}}]
+    assert link_input_hosts(entities, edges, instances) == 3
+    got = {(x["from"], x["to"]) for x in edges if x["to"] in (h1["id"], h2["id"])}
+    assert got == {
+        (default["id"], h1["id"]),  # the server's name, any case
+        (named["id"], h2["id"]),  # its own host setting
+        (from_event["id"], h1["id"]),  # $... is not a name: the server's
+    }

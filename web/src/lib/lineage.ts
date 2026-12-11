@@ -178,7 +178,7 @@ const meets = (a: Set<string>, b: Set<string>) => [...a].some((x) => b.has(x));
  * than the data that actually flows. Downstream from an object that feeds known sourcetypes
  * (an input, a host, a sourcetype itself), a step from an index to a search that reads other
  * sourcetypes only is not taken. Upstream from a search that reads known sourcetypes, a step
- * from an index up to an input that feeds other sourcetypes only is not taken. Searches and
+ * from an index (or a host) up to an input that feeds other sourcetypes only is not taken. Searches and
  * inputs with no known sourcetype are kept.
  */
 export function narrowing(catalog: Catalog, id: string, direction: "down" | "up"): Allow {
@@ -189,6 +189,9 @@ export function narrowing(catalog: Catalog, id: string, direction: "down" | "up"
     const fed = start.type === "sourcetype" ? new Set([id]) : sourcetypesOf(catalog, id, "feeds");
     if (!fed.size) return undefined;
     return (from, to) => {
+      const other = catalog.byId.get(to);
+      // Through a host (an input feeds its host), not on to the host's other sourcetypes.
+      if (other?.type === "sourcetype") return fed.has(to);
       if (!isIndex(from)) return true;
       const read = sourcetypesOf(catalog, to, "reads");
       return !read.size || meets(read, fed);
@@ -209,8 +212,9 @@ export function narrowing(catalog: Catalog, id: string, direction: "down" | "up"
     }
     return fed;
   };
+  const isHost = (n: string) => catalog.byId.get(n)?.type === "host";
   return (from, to) => {
-    if (!isIndex(from)) return true;
+    if (!isIndex(from) && !isHost(from)) return true;
     const fed = fedBy(to);
     return !fed.size || meets(fed, read);
   };
