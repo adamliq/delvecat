@@ -31,6 +31,22 @@ export function dayLabel(start: string, offset: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** A day-by-day list (``[{day: "2026-11-04", events: 3}, ...]``, as HEC's daily use is
+ * kept) as a series with no gaps: days with no row count 0. Null when there are none. */
+export function seriesOfDays(days: unknown, key: string): DailySeries | null {
+  if (!Array.isArray(days)) return null;
+  const by = new Map<string, number>();
+  for (const d of days as Record<string, unknown>[]) {
+    if (typeof d?.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.day)) by.set(d.day, Number(d[key] ?? 0) || 0);
+  }
+  if (!by.size) return null;
+  const sorted = [...by.keys()].sort();
+  const start = sorted[0], end = sorted[sorted.length - 1];
+  const counts: number[] = [];
+  for (let i = 0; dayLabel(start, i) <= end && i < 400; i++) counts.push(by.get(dayLabel(start, i)) ?? 0);
+  return { start, counts };
+}
+
 /**
  * CSV with a header row; values are quoted so names with commas survive.
  * Text starting with = + - @ (or a tab / carriage return) gets a leading

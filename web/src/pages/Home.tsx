@@ -5,6 +5,7 @@ import type { CatalogBundle, Entity, EntityType } from "../generated/catalog";
 import { CoverageReport } from "../components/CoverageReport";
 import { BROWSER_USAGE_NOTE, BrowserUsagePanel } from "../components/BrowserUsagePanel";
 import { PropValue } from "../components/PropValue";
+import { HecSummary } from "../components/HecSummary";
 import { effectiveDescription } from "../lib/annotate";
 import { detectionStatus, isDetection } from "../lib/coverage";
 import { useCountedInSlices } from "../lib/useAfterPaint";
@@ -321,29 +322,6 @@ export function Home() {
         </section>
       )}
     </div>
-  );
-}
-
-/** HTTP Event Collector on an instance: on or off, port, and requests with invalid tokens. */
-function HecSummary({ hec }: { hec: unknown }) {
-  if (!hec || typeof hec !== "object") return null;
-  const h = hec as { enabled?: boolean; port?: number; ssl?: boolean; invalidTokenRequests?: number; usageWindow?: string };
-  const invalid = h.invalidTokenRequests ?? 0;
-  return (
-    <p className="small">
-      HTTP Event Collector:{" "}
-      {h.enabled === false ? (
-        <span className="status-label status-critical">✕ off</span>
-      ) : (
-        <>on{h.port ? `, port ${h.port}` : ""}{h.ssl === false ? " (no SSL)" : ""}</>
-      )}
-      {invalid > 0 && (
-        <>
-          {" "}
-          · <span className="status-label status-warning">! {invalid.toLocaleString()} requests with an invalid token</span>
-        </>
-      )}
-    </p>
   );
 }
 

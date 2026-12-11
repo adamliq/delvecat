@@ -1,6 +1,7 @@
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
-import { dailySeries } from "../lib/health";
+import { dailySeries, seriesOfDays } from "../lib/health";
+import { fmtBytes, fmtWindow, sendersText, type Sender } from "./HecSummary";
 import { alertSeries, problemSeries } from "../lib/healthView";
 import { usagePercentile } from "../lib/insights";
 import { pluralTypeLabel } from "../lib/labels";
@@ -9,15 +10,6 @@ import { StatusLabel } from "./StatusLabel";
 import { Sparkline } from "./Sparkline";
 
 const fmtDate = (s?: string) => (s ? new Date(s).toLocaleString() : "—");
-/** Splunk's relative time ("-30d") in words ("the last 30 days"). */
-const fmtWindow = (w: string) => {
-  const m = /^-(\d+)([dhm])$/.exec(w);
-  if (!m) return w;
-  const unit = { d: "day", h: "hour", m: "minute" }[m[2] as "d" | "h" | "m"];
-  return `the last ${m[1]} ${unit}${m[1] === "1" ? "" : "s"}`;
-};
-const fmtBytes = (n: number) =>
-  n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`;
 
 /** Kinds of client calling the REST API, from their user agent (the agent is not kept). */
 const API_CLIENTS: Record<string, string> = { script: "scripts and tools", browser: "browsers", splunk: "Splunk", unknown: "unknown clients" };
@@ -46,6 +38,21 @@ export function UsagePanel({ entity }: { entity: Entity }) {
       `${hec.hecEvents.toLocaleString()} (${fmtBytes(bytes)})${hec.hecWindow ? ` in ${fmtWindow(String(hec.hecWindow))}` : ""}`,
     ]);
   }
+  if (typeof hec?.hecEvents === "number") {
+    const n = (k: string) => Number(hec[k] ?? 0);
+    if (n("hecRequests")) facts.push(["Requests", n("hecRequests").toLocaleString()]);
+    if (n("hecBytesIndexed")) facts.push(["Indexed", fmtBytes(n("hecBytesIndexed"))]);
+    if (n("hecAckQueries") || n("hecAcked") || n("hecWaitingAck")) {
+      facts.push(["Acknowledgement", `${n("hecAckQueries").toLocaleString()} ack queries; ${n("hecAcked").toLocaleString()} requests acknowledged, ${n("hecWaitingAck").toLocaleString()} waiting`]);
+    }
+    const problems = [
+      n("hecErrors") && `${n("hecErrors").toLocaleString()} with errors`,
+      n("hecRequestsToDisabled") && `${n("hecRequestsToDisabled").toLocaleString()} while disabled`,
+      n("hecOversizedEvents") && `${n("hecOversizedEvents").toLocaleString()} oversized events`,
+    ].filter(Boolean);
+    if (problems.length) facts.push(["Problems", problems.join("; ")]);
+  }
+  const hecDaily = seriesOfDays(hec?.hecDaily, "events");
   const rejections = (hec?.hecRejections as { reason: string; index?: string; count: number }[] | undefined) ?? [];
   if (rejections.length) {
     facts.push([
@@ -53,6 +60,8 @@ export function UsagePanel({ entity }: { entity: Entity }) {
       rejections.map((r) => `${r.count.toLocaleString()} × ${r.reason}${r.index ? ` (index ${r.index})` : ""}`).join("; "),
     ]);
   }
+  const senders = (hec?.hecRejectedSenders as Sender[] | null | undefined) ?? [];
+  if (senders.length) facts.push(["Rejected from", sendersText(senders)]);
   // REST endpoints: calls to splunkd's API (counts only; never who called).
   if (typeof hec?.apiCalls === "number") {
     const clients = Object.entries((hec.apiClients as Record<string, number> | undefined) ?? {})
@@ -93,7 +102,7 @@ export function UsagePanel({ entity }: { entity: Entity }) {
     facts.push(["Scheduler", `${s.success ?? 0} succeeded, ${s.skipped ?? 0} skipped, ${s.failed ?? 0} failed of ${s.total} (${s.window})`]);
     if (s.avgRuntimeSecs != null) facts.push(["Run time", `avg ${Number(s.avgRuntimeSecs).toFixed(1)}s, max ${Number(s.maxRuntimeSecs ?? 0).toFixed(1)}s`]);
   }
-  if (!h && !facts.length && !series && !u?.unused) return null;
+  if (!h && !facts.length && !series && !hecDaily && !u?.unused) return null;
   return (
     <section>
       <h2>Usage and health</h2>
@@ -103,9 +112,10 @@ export function UsagePanel({ entity }: { entity: Entity }) {
         </ul>
       ) : <p><StatusLabel status="ok" /> <span className="muted small">No problems found.</span></p>}
       {u?.unused && <p><span className="status-label status-warning">! Unused</span> {u.reason}{u.builtin && <span className="muted small"> (Splunk built-in)</span>}</p>}
-      {(facts.length > 0 || series) && (
+      {(facts.length > 0 || series || hecDaily) && (
         <dl className="facts">
           {series && (<><dt>Daily events</dt><dd><Sparkline series={series} width={220} label={`Daily events for ${entity.name}`} /></dd></>)}
+          {hecDaily && (<><dt>HEC events a day</dt><dd><Sparkline series={hecDaily} width={220} label={`HEC events per day for ${entity.name}`} /></dd></>)}
           {problems && (<><dt>Skipped or failed runs a day</dt><dd><Sparkline series={problems} width={220} unit="skipped or failed runs" label={`Skipped or failed runs per day for ${entity.name}`} /></dd></>)}
           {fires && (<><dt>Alerts fired a day</dt><dd><Sparkline series={fires} width={220} unit="alerts fired" label={`Alerts fired per day for ${entity.name}`} /></dd></>)}
           {facts.map(([k, v]) => <div key={k} className="fact-pair"><dt>{k}</dt><dd>{v}</dd></div>)}
