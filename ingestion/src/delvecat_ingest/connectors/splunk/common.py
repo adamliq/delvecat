@@ -51,7 +51,7 @@ def parse_addon_settings(text: str | None) -> dict[str, tuple[str, ...]] | None:
 
 @dataclass
 class Options:
-    inventory_window: str = "-7d"
+    inventory_window: str = "-24h"  # observed sourcetypes, hosts, sources, streams (daily builds)
     max_hosts: int = 5000
     max_sources: int = 5000
     # Hosts linked to each sourcetype (those that sent it the most events); 0 for none.
@@ -65,7 +65,7 @@ class Options:
     field_indexes: tuple[str, ...] | None = None
     usage: bool = True
     usage_window: str = "-30d"  # audit, dashboard views, license
-    health_window: str = "-7d"  # scheduler, parsing warnings
+    health_window: str = "-24h"  # scheduler, parsing warnings (daily builds)
     volume_days: int = 14
     max_adhoc_searches: int = 5000
     # Lookup table files with no lookup definition listing their fields: read the header

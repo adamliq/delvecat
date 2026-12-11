@@ -270,9 +270,9 @@ def test_deployment_app_monitors_overlap_where_the_apps_reach_the_same_machines(
 def test_blocked_queues_go_to_the_forwarder_else_the_host():
     t = Rows(
         [
-            {"host": "uf1", "name": "parsingqueue", "blocked": "4032"},  # 20% of a week
-            {"host": "idx1", "name": "indexqueue", "blocked": "200"},  # under 1%: nothing
-            {"host": "idx2", "name": "typingqueue", "blocked": "1000"},  # 5%
+            {"host": "uf1", "name": "parsingqueue", "blocked": "576"},  # 20% of a day
+            {"host": "idx1", "name": "indexqueue", "blocked": "20"},  # under 1%: nothing
+            {"host": "idx2", "name": "typingqueue", "blocked": "144"},  # 5%
         ]
     )
     out = ExtractResult()

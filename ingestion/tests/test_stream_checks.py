@@ -224,7 +224,7 @@ def test_group_naming_a_missing_stream():
 
 def test_streams_and_forwarders_without_data():
     s, _ = build()
-    assert checks(s["ftp"])["streamNoData"] == "No forwarder sent stream:ftp in the last 7 days"
+    assert checks(s["ftp"])["streamNoData"] == "No forwarder sent stream:ftp in the last 24 hours"
     assert "streamNoData" not in checks(s["http_slow"])
     assert "health" not in s["smtp"]  # disabled
     # dmz-02 does not send dns; http_slow is filtered, so its silence can be normal

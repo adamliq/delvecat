@@ -578,8 +578,8 @@ def main(argv: list[str] | None = None) -> int:
     inv = b.add_argument_group("data inventory")
     inv.add_argument(
         "--inventory-window",
-        default="-7d",
-        help="time window for observed sourcetypes/hosts/sources (default -7d)",
+        default="-24h",
+        help="time window for observed sourcetypes/hosts/sources (default -24h: a build a day)",
     )
     inv.add_argument("--max-hosts", type=int, default=5000)
     inv.add_argument("--max-sources", type=int, default=5000)
@@ -670,8 +670,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     use.add_argument(
         "--health-window",
-        default="-7d",
-        help="time range for scheduler and parsing checks (default -7d)",
+        default="-24h",
+        help="time range for scheduler and parsing checks (default -24h: a build a day)",
     )
 
     def annotation_args(p: argparse.ArgumentParser) -> None:

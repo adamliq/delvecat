@@ -1545,7 +1545,8 @@ def _stream_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
                 checks,
                 "streamNoData",
                 "warning",
-                f"No forwarder sent {p.get('sourcetype')} in the last 7 days",
+                f"No forwarder sent {p.get('sourcetype')} in "
+                f"{_window(p.get('observedWindow') or '-24h')}",
             )
     elif e["type"] == "streamForwarder" and p.get("notSending"):
         _check(
@@ -1553,7 +1554,8 @@ def _stream_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
             "streamsNotArriving",
             "warning",
             "Its groups deploy " + ", ".join(p["notSending"]) + " but it sent none of that "
-            "data in the last 7 days (it may see no such traffic)",
+            f"data in {_window((p.get('observed') or {}).get('window') or '-24h')} (it may see "
+            "no such traffic)",
         )
 
 

@@ -185,7 +185,7 @@ function ServerDetail({ row, stackName, onClose }: { row: ServerRow; stackName: 
     ["Last seen", when(row.lastSeen)],
     ["Received in the last 24 h", row.kbReceived24h !== undefined ? `${row.kbReceived24h.toLocaleString()} KB` : undefined],
     ["Sends to indexes", row.indexes.join(", ")],
-    ["Streams sent (last 7 days)", row.streams.length ? `${row.streams.join(", ")}${row.streamEvents !== undefined ? ` (${row.streamEvents.toLocaleString()} events)` : ""}` : undefined],
+    ["Streams sent (inventory window)", row.streams.length ? `${row.streams.join(", ")}${row.streamEvents !== undefined ? ` (${row.streamEvents.toLocaleString()} events)` : ""}` : undefined],
     ["Sourcetypes sent", row.sourcetypeCount?.toLocaleString()],
     ["Server classes", row.serverClasses.join(", ")],
     ["Deployed apps", row.apps.join(", ")],

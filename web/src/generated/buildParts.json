@@ -265,7 +265,7 @@
      "name": "/services/{owner}/{app}/configs/conf-identities"
     },
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "dbx_job_metrics",
@@ -564,7 +564,7 @@
    ],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "fieldsummary/{name}",
@@ -616,7 +616,7 @@
    "objects": [],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "health_alert_actions",
@@ -651,7 +651,7 @@
    ],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "health_hourly_gaps",
@@ -668,7 +668,7 @@
    "objects": [],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "health_file_errors",
@@ -727,7 +727,7 @@
    "objects": [],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "health_lookup_errors",
@@ -744,7 +744,7 @@
    ],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "health_parsing",
@@ -796,7 +796,7 @@
    "objects": [],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "health_queue_blocked",
@@ -815,14 +815,14 @@
    "objects": [],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "health_scheduler",
      "spl": "index=_internal sourcetype=scheduler savedsearch_name=* | eval lag=if(isnum(dispatch_time) AND isnum(scheduled_time), dispatch_time-scheduled_time, null()) | bin _time span=1d | stats count(eval(status=\"success\")) as success count(eval(status=\"skipped\")) as skipped count(eval(status=\"continued\")) as continued count(eval(like(status, \"%fail%\") OR status=\"abandoned\")) as failed count as total avg(run_time) as avgRuntime max(run_time) as maxRuntime min(_time) as first max(_time) as last avg(lag) as avgLag max(lag) as maxLag count(lag) as lagRuns count(eval(status=\"success\" AND result_count>0)) as withResults count(eval(status=\"delegated_remote_error\")) as remoteErrors latest(reason) as lastReason by app, savedsearch_name, user, _time"
     },
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "health_scheduler_skips",
@@ -839,7 +839,7 @@
    "objects": [],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "health_script_errors",
@@ -856,7 +856,7 @@
    "objects": [],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "inventory_host_sourcetypes",
@@ -875,7 +875,7 @@
    ],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "inventory_hosts",
@@ -979,7 +979,7 @@
    ],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "inventory_sourcetypes",
@@ -1528,7 +1528,7 @@
    ],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "inventory_sources",
@@ -1658,7 +1658,7 @@
      "name": "/services/{owner}/{app}/storage/collections/data/streams"
     },
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "stream_forwarders",
@@ -1679,7 +1679,7 @@
      "name": "/services/server/settings"
     },
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "inventory_streams",
@@ -1795,7 +1795,7 @@
    "objects": [],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "usage_default_certs",
@@ -1844,7 +1844,7 @@
      "spl": "index=_introspection sourcetype=http_event_collector_metrics data.series=http_event_collector_token | rename data.token_name as token | eval used=if('data.num_of_events'>0, _time, null()) | stats sum(data.num_of_events) as events sum(data.total_bytes_received) as bytes sum(data.num_of_requests) as requests sum(data.num_of_errors) as errors sum(data.num_of_parser_errors) as parserErrors sum(data.num_of_requests_to_disabled_token) as toDisabled max(used) as last by token"
     },
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "usage_hec_rejections",
@@ -1881,7 +1881,7 @@
    "objects": [],
    "steps": [
     {
-     "earliest": "-7d",
+     "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "usage_risk_events",

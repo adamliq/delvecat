@@ -322,7 +322,7 @@ def test_missing_or_disabled_identity_and_connection_are_critical():
 
 def test_run_status_from_job_metrics():
     dbs, _, t = build()
-    assert t.ran[0][0] == "dbx_job_metrics" and t.ran[0][2] == "-7d"
+    assert t.ran[0][0] == "dbx_job_metrics" and t.ran[0][2] == "-24h"
     u = dbs["orders"]["usage"]
     assert (u["dbRuns"], u["dbFailedRuns"], u["dbRowsRead"], u["dbLastStatus"]) == (
         288,
@@ -334,11 +334,11 @@ def test_run_status_from_job_metrics():
     assert "dbFailed" not in checks(dbs["orders"])
     assert checks(dbs["kpis"])["dbFailed"] == (
         "critical",
-        "7 of 7 runs failed in the last 7d (last run: failed)",
+        "7 of 7 runs failed in the last 24h (last run: failed)",
     )
     assert checks(dbs["fraud"])["dbFailed"][0] == "warning"
     # enabled with no run while the log has runs: not running; disabled: nothing
-    assert checks(dbs["idle"])["dbNotRunning"] == ("warning", "No runs recorded in the last 7d")
+    assert checks(dbs["idle"])["dbNotRunning"] == ("warning", "No runs recorded in the last 24h")
     assert "health" not in dbs["parked"]
 
 

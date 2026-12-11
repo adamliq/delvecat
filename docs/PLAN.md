@@ -694,18 +694,20 @@ Next phases:
 ### Future features (planned, not started)
 
 - **Choosing 24 hours or 7 days for the build's search windows.** The searches a
-  build runs over Splunk's data each look back a fixed time. Some can be set
-  outside Splunk: usage (`--usage-window`, default 30 days: `_audit`, dashboard
-  views, licence), health (`health_window`, 7 days: scheduler, parsing warnings)
-  and inventory (`inventory_window`, 7 days). Others are fixed at 24 hours (index
-  and metric volumes). Plan:
-  - offer **24 hours** and **7 days** as choices, keeping the current defaults, on
-    the Splunk app's Build page and as `delvecat-ingest build` options for each window;
+  build runs over Splunk's data each look back a fixed time. Builds run once a day, so
+  inventory (`--inventory-window`: observed sourcetypes, hosts, sources, streams, Stream
+  forwarders) and health (`--health-window`: scheduler, parsing and error logs) look
+  back **24 hours** by default. Usage (`--usage-window`, 30 days: `_audit`, dashboard
+  views, licence) stays longer on purpose: each build recounts usage, so a 24-hour
+  window would call anything used less than daily unused. The daily volume series
+  (`volume_days`, 14 days) is a trend, not a window. Plan:
+  - offer **24 hours** and **7 days** as choices on the Splunk app's Build page (the
+    `delvecat-ingest build` options exist);
   - show the window used on every page that reports from it (as "usage window"
     does today), and keep it in the catalog so two builds with different windows
     are not compared as if they were alike (Changes, health over time);
-  - a shorter window gives a faster, lighter build on busy stacks but finds fewer
-    unused objects: say so next to the choice.
+  - a longer window finds data that arrives less than daily but makes a slower,
+    heavier build on busy stacks: say so next to the choice.
 
   This changes only how far back the build's own searches look. It never changes
   Splunk's inputs or any other Splunk setting (the app stays read-only).

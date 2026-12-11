@@ -141,7 +141,7 @@ def extract_forwarders(ctx: Ctx, out: ExtractResult) -> int:
         "stream_forwarders",
         "| tstats count max(_time) as lastSeen where (index=* OR index=_*) sourcetype=stream:* "
         "by host, sourcetype, index",
-        earliest="-7d",
+        earliest=ctx.options.inventory_window,
     )
     hosts: dict[str, dict] = {}
     for r in rows:
@@ -162,6 +162,7 @@ def extract_forwarders(ctx: Ctx, out: ExtractResult) -> int:
             p = s.get("properties") or {}
             if p.get("sendsData"):
                 p["observedSending"] = p.get("sourcetype") in seen_types
+                p["observedWindow"] = ctx.options.inventory_window
     for host, h in hosts.items():
         ent = add_global(
             ctx,
@@ -175,7 +176,7 @@ def extract_forwarders(ctx: Ctx, out: ExtractResult) -> int:
                 "indexes": sorted(filter(None, h["indexes"])),
                 "lastSeen": epoch_to_iso(h["last"]),
                 "eventCount": h["count"],
-                "window": "-7d",
+                "window": ctx.options.inventory_window,
             },
         )
         expected: set[str] = set()

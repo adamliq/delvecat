@@ -451,7 +451,7 @@ def test_scheduled_runs_that_failed_on_lookups():
     # Found by the hash its runs' sids name it by: the missing table, not "could not be
     # set up" as well.
     web = checks(by[("savedSearch", "Web - Error Owners")])[("lookupErrors", "warning")]
-    assert web.startswith("Scheduled runs failed on lookups in the last 7 days: lookup ")
+    assert web.startswith("Scheduled runs failed on lookups in the last 24 hours: lookup ")
     assert "error_owners does not exist or is not available (12 runs)" in web
     assert "could not be set up" not in web
     # Found by name; a detection: critical.
@@ -507,19 +507,19 @@ def test_scripts_and_files_inputs_could_not_run_or_read():
     # A scripted input, by its app and script file name.
     script = checks(by[("input", "script:///opt/splunk/etc/apps/search/bin/quarantine_files.py")])
     assert script[("scriptErrors", "warning")] == (
-        "Its script quarantine_files.py logged errors in the last 7 days: 14 errors on 1 "
+        "Its script quarantine_files.py logged errors in the last 24 hours: 14 errors on 1 "
         "host. It may be sending less than it should, or nothing"
     )
     # A modular input, by its scheme; a script that could not start is critical.
     trail = checks(by[("input", "aws_cloudtrail://acme_prod_trail")])
     assert (
-        "could not be started in the last 7 days: 3 errors on 2 hosts"
+        "could not be started in the last 24 hours: 3 errors on 2 hosts"
         in (trail[("scriptErrors", "critical")])
     )
     # Files: on the most specific monitor input reading them.
     export = checks(by[("input", "monitor:///var/log/acme/batch/export.log")])
     assert export[("fileErrors", "critical")] == (
-        "Files it reads could not all be read in the last 7 days: 1 file Splunk may not "
+        "Files it reads could not all be read in the last 24 hours: 1 file Splunk may not "
         "read (permission denied) on 1 host. Their events are missing from its index"
     )
     batch = by[("input", "monitor:///var/log/acme/batch")]
@@ -534,7 +534,7 @@ def test_scripts_and_files_inputs_could_not_run_or_read():
     # the instance's own facts.
     (inst,) = [e for e in bundle["entities"] if e["type"] == "instance"]
     assert checks(inst)[("scriptErrors", "warning")] == (
-        "Scripts no input in the catalog runs logged errors in the last 7 days: "
+        "Scripts no input in the catalog runs logged errors in the last 24 hours: "
         "TA-old/gone.sh (5 errors)"
     )
     assert "1 file had read errors" in checks(inst)[("fileErrors", "warning")]

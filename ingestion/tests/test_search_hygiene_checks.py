@@ -89,7 +89,7 @@ def test_failed_alert_actions_by_search_and_action():
     msg = checks(disk)[("alertActionFailed", "critical")]
     assert "webhook 4 times, email 1 time" in msg
     assert checks(webhook)[("alertActionFailed", "critical")].startswith(
-        "Failed 6 times in the last 7 days (for 1 search the log names)"
+        "Failed 6 times in the last 24 hours (for 1 search the log names)"
     )
     assert ("alertActionFailed", "critical") in checks(email)
 
