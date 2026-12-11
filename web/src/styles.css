@@ -1960,7 +1960,7 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-panel-links { margin: 0 0 8px; }
 .server-panel h3 { margin: 18px 0 6px; font-size: 0.95rem; }
 .server-panel .plain-list li { padding: 3px 0; }
-.server-panel .facts { grid-template-columns: minmax(9rem, auto) 1fr; }
+.server-panel .facts { grid-template-columns: 10rem minmax(0, 1fr); }
 @media (min-width: 1100px) {
   .servers-page.has-server-panel { padding-right: 500px; }
 }

@@ -110,7 +110,7 @@ export function ServersPage() {
         : <span className="nowrap" title={when(r.lastSeen)}>{ageText(r.lastSeen, builtAt)}</span>
     ) : EMPTY },
     { id: "received", label: "Received (24 h)", value: (r) => r.kbReceived24h, render: (r) => (r.kbReceived24h === undefined ? EMPTY : <span className="nowrap">{kbText(r.kbReceived24h)}</span>), className: "num" },
-    { id: "stacks", label: "Stacks", value: (r) => r.stacks.map(stackName).join(", "), render: (r) => r.stacks.length === 1 ? stackName(r.stacks[0]) : <span title={r.stacks.map(stackName).join(", ")}>{plural(r.stacks.length, "stack")}</span> },
+    { id: "stacks", label: "Stacks", value: (r) => r.stacks.map(stackName).join(", "), render: (r) => r.stacks.length === 1 ? <span className="nowrap">{stackName(r.stacks[0])}</span> : <span title={r.stacks.map(stackName).join(", ")}>{plural(r.stacks.length, "stack")}</span> },
     { id: "cpu", label: "CPU cores", value: (r) => r.cpuCores, render: (r) => orEmpty(r.cpuCores), className: "num" },
     { id: "memory", label: "Memory GB", value: (r) => (r.memoryMB ? Math.round(r.memoryMB / 1024) : undefined), render: (r) => orEmpty(r.memoryMB ? Math.round(r.memoryMB / 1024) : undefined), className: "num" },
     { id: "cluster", label: "Cluster", value: (r) => [r.clusterLabel, r.site].filter(Boolean).join(" / "), render: (r) => orEmpty([r.clusterLabel, r.site].filter(Boolean).join(" / ")) },
@@ -327,7 +327,7 @@ function ServerDetail({ row, stackName, builtAt, onClose }: { row: ServerRow; st
       ["Running since", when(row.startedAt)],
     ]],
     ["Data", [
-      ["Received in the last 24 h", kbText(row.kbReceived24h)],
+      ["Received (24 h)", kbText(row.kbReceived24h)],
       ["Sends to indexes", row.indexes.join(", ")],
       ["Sourcetypes sent", row.sourcetypeCount?.toLocaleString()],
       ["Streams sent (inventory window)", row.streams.length ? `${row.streams.join(", ")}${row.streamEvents !== undefined ? ` (${row.streamEvents.toLocaleString()} events)` : ""}` : undefined],
