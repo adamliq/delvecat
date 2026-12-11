@@ -188,10 +188,17 @@ export function narrowing(catalog: Catalog, id: string, direction: "down" | "up"
   if (direction === "down") {
     const fed = start.type === "sourcetype" ? new Set([id]) : sourcetypesOf(catalog, id, "feeds");
     if (!fed.size) return undefined;
+    // The indexes the start writes to itself (an input), for the step on from its host.
+    const indexes = new Set<string>();
+    catalog.eachEdgeOfType(id, true, "feeds", (_e, other) => {
+      if (other?.type === "index") indexes.add(other.id);
+    });
     return (from, to) => {
       const other = catalog.byId.get(to);
-      // Through a host (an input feeds its host), not on to the host's other sourcetypes.
+      // Through a host (an input feeds its host), not on to the host's other sourcetypes,
+      // nor to indexes the input does not write to.
       if (other?.type === "sourcetype") return fed.has(to);
+      if (other?.type === "index" && indexes.size && catalog.byId.get(from)?.type === "host") return indexes.has(to);
       if (!isIndex(from)) return true;
       const read = sourcetypesOf(catalog, to, "reads");
       return !read.size || meets(read, fed);

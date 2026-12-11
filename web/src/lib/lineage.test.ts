@@ -197,14 +197,15 @@ describe("narrowing by sourcetype through an index", () => {
   const stA = ent("sourcetype", "a"), stB = ent("sourcetype", "b");
   const srcA = ent("source", "/a.log");
   const host = ent("host", "web01");
+  const other = ent("index", "other");
   const sA = ent("savedSearch", "reads a"), sB = ent("savedSearch", "reads b"), sAny = ent("savedSearch", "index only");
   const nc = new Catalog({
     ...bundle,
-    entities: [idx, inA, inB, stA, stB, srcA, host, sA, sB, sAny],
+    entities: [idx, other, inA, inB, stA, stB, srcA, host, sA, sB, sAny],
     edges: [
       E(inA, "feeds", idx), E(inA, "feeds", stA), E(inA, "feeds", srcA),
       E(srcA, "feeds", idx), E(stA, "feeds", idx), E(stB, "feeds", idx),
-      E(inA, "feeds", host), E(inB, "feeds", host), E(host, "feeds", idx), E(host, "feeds", stA), E(host, "feeds", stB),
+      E(inA, "feeds", host), E(inB, "feeds", host), E(host, "feeds", idx), E(host, "feeds", stA), E(host, "feeds", stB), E(host, "feeds", other),
       E(inB, "feeds", idx), E(inB, "feeds", stB),
       E(sA, "reads", idx), E(sA, "reads", stA),
       E(sB, "reads", idx), E(sB, "reads", stB),
@@ -222,6 +223,11 @@ describe("narrowing by sourcetype through an index", () => {
   it("upstream of a search keeps inputs, sources and sourcetypes of its sourcetype", () => {
     expect(names(upstreamOf(nc, sB.id))).toEqual(["b", "monitor:///b.log", "shared", "web01"]);
     expect(names(upstreamOf(nc, sAny.id))).toEqual(["/a.log", "a", "b", "monitor:///a.log", "monitor:///b.log", "shared", "web01"]);
+  });
+
+  it("from an input through its host, only to the indexes the input writes to", () => {
+    expect(names(impact(nc, inA.id))).not.toContain("other");
+    expect(names(impact(nc, host.id))).toContain("other");
   });
 
   it("an index itself is not narrowed", () => {
