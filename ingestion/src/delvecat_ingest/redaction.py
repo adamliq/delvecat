@@ -58,6 +58,11 @@ URL_PROPS = ("url", "webUrl", "linkUri", "streamAppLocation")
 USER_PROPS = ("creator", "createdBy", "updatedBy")
 DB_HOST_PROPS = ("host", "port")
 GUID_TEXT = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I)
+WIN_FILTER_USER = re.compile(
+    r"\b(user|user_?name|account_?name|account_?domain|subject|target_?user\w*|sid|security_?id)\s*="
+    r"|\baccount\s+name\s*:",
+    re.I,
+)
 URL_TEXT = re.compile(r"\b(?:https?|ftp)://[^\s<>\"'\])]+", re.I)
 IPV4 = re.compile(r"\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b")
 IPV6 = re.compile(r"\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b")
@@ -528,6 +533,18 @@ def redact_bundle(
             for k in ("servers", "uri", "clusterManager", "path", "bucket", "storageAccount"):
                 if props.pop(k, None):
                     counts["urls"] += 1
+        if profile.users == "pseudonymize" and isinstance(props.get("eventFilters"), dict):
+            # A Windows event filter can name an account (User="ACME\\svc_backup"): in the
+            # public profile, filters naming a user or account are dropped.
+            for k, rules in list(props["eventFilters"].items()):
+                kept = [r for r in rules if not WIN_FILTER_USER.search(r)]
+                counts["users"] += len(rules) - len(kept)
+                if kept:
+                    props["eventFilters"][k] = kept
+                else:
+                    props["eventFilters"].pop(k)
+            if not props["eventFilters"]:
+                props.pop("eventFilters")
         if props.get("streamServer"):
             # The search head a Stream forwarder takes its configuration from.
             if profile.ips == "mask" and (

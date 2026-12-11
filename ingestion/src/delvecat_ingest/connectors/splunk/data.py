@@ -652,6 +652,25 @@ def _conf_inputs(ctx: Ctx) -> list[dict[str, Any]]:
     return ctx.cache["conf-inputs"]
 
 
+_FILTER_KEY = re.compile(r"^(whitelist|blacklist)([1-9])?$")
+_FILTER_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def event_filters(c: dict[str, Any]) -> dict[str, list[str]] | None:
+    """A Windows event log input's event filters: ``whitelist`` and ``blacklist`` and their
+    numbered forms (``whitelist1`` to ``whitelist9``), in Splunk's order: a list of event
+    codes (``4624,4625``) or ``key=regex`` pairs (``EventCode="4662" Message="..."``).
+    Email addresses in them are replaced with ``<user>``."""
+    got: dict[str, list[tuple[int, str]]] = {}
+    for k, v in c.items():
+        m = _FILTER_KEY.match(k)
+        if m and isinstance(v, str) and v.strip():
+            got.setdefault(m[1], []).append(
+                (int(m[2] or 0), _FILTER_EMAIL.sub("<user>", v.strip()))
+            )
+    return {k: [v for _, v in sorted(vs)] for k, vs in sorted(got.items())} or None
+
+
 def extract_conf_inputs(ctx: Ctx, out: ExtractResult) -> int:
     """Batch, Windows (event logs, perfmon, registry, AD, host, network, print),
     PowerShell, SSL and file-change inputs, from inputs.conf."""
@@ -691,7 +710,12 @@ def extract_conf_inputs(ctx: Ctx, out: ExtractResult) -> int:
                 "deletesFilesAfterReading": (c.get("move_policy") == "sinkhole")
                 if kind == "batch"
                 else None,
+                # Which files under a batch input's path it reads.
+                "whitelist": (c.get("whitelist") or None) if kind == "batch" else None,
+                "blacklist": (c.get("blacklist") or None) if kind == "batch" else None,
                 "renderXml": as_bool(c.get("renderXml", False)) if kind == "WinEventLog" else None,
+                # Which events a Windows event log input keeps or drops.
+                "eventFilters": event_filters(c) if kind == "WinEventLog" else None,
                 "counters": (c.get("counters") or None) if kind == "perfmon" else None,
             },
         )
