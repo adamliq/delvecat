@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Edge, Entity, EntityType } from "../generated/catalog";
 import { Catalog } from "./catalog";
-import { dependents, flow, hasLineage, impact, lineageGraph, reach, reachFirst, reachGroups, reliers, upstreamOf } from "./lineage";
+import { dependents, flow, hasLineage, impact, lineageGraph, narrowing, reach, reachFirst, reachGroups, reliers, upstreamOf } from "./lineage";
 import { demoBundle } from "./demoCatalog.testutil";
 
 const ent = (type: EntityType, name: string): Entity => ({ id: `i:${type}:${name}`, type, name, product: "splunk", instance: "i" });
@@ -98,16 +98,18 @@ describe("dependents (Used by)", () => {
 });
 
 describe("reach order", () => {
-  // The order reach() always had: a breadth-first walk sorted by hops, type and name.
+  // The order reach() always had: a breadth-first walk sorted by hops, type and name
+  // (with the same sourcetype narrowing).
   const reference = (cat: Catalog, id: string, direction: "up" | "down") => {
     const g = direction === "down" ? flow(cat).down : flow(cat).up;
+    const allow = narrowing(cat, id, direction);
     const seen = new Map<string, { depth: number; via?: string }>([[id, { depth: 0 }]]);
     let frontier = [id];
     for (let d = 1; d <= 20 && frontier.length; d++) {
       const next: string[] = [];
       for (const n of frontier) for (const e of g.get(n) ?? []) {
         const m = direction === "down" ? e.to : e.from;
-        if (!seen.has(m)) { seen.set(m, { depth: d, via: n === id ? undefined : n }); next.push(m); }
+        if (!seen.has(m) && (!allow || allow(n, m))) { seen.set(m, { depth: d, via: n === id ? undefined : n }); next.push(m); }
       }
       frontier = next;
     }
@@ -186,5 +188,39 @@ describe("reliers (Used by without data flow)", () => {
     expect(reliers(k, user.id).map((r) => `${r.type}:${r.entity.name}`).sort()).toEqual(["inherits:power", "memberOf:alice"]);
     expect(reliers(k, field.id).map((r) => r.entity.name)).toEqual(["det"]);
     expect(reliers(k, power.id)).toEqual([]);
+  });
+});
+
+describe("narrowing by sourcetype through an index", () => {
+  const idx = ent("index", "shared");
+  const inA = ent("input", "monitor:///a.log"), inB = ent("input", "monitor:///b.log");
+  const stA = ent("sourcetype", "a"), stB = ent("sourcetype", "b");
+  const sA = ent("savedSearch", "reads a"), sB = ent("savedSearch", "reads b"), sAny = ent("savedSearch", "index only");
+  const nc = new Catalog({
+    ...bundle,
+    entities: [idx, inA, inB, stA, stB, sA, sB, sAny],
+    edges: [
+      E(inA, "feeds", idx), E(inA, "feeds", stA),
+      E(inB, "feeds", idx), E(inB, "feeds", stB),
+      E(sA, "reads", idx), E(sA, "reads", stA),
+      E(sB, "reads", idx), E(sB, "reads", stB),
+      E(sAny, "reads", idx),
+    ],
+  });
+  const names = (es: Entity[]) => es.map((e) => e.name).sort();
+
+  it("downstream of an input keeps searches of its sourcetype and searches of the index only", () => {
+    expect(names(impact(nc, inA.id))).toEqual(["a", "index only", "reads a", "shared"]);
+    expect(names(reach(nc, inA.id, "down").map((r) => r.entity))).toEqual(["a", "index only", "reads a", "shared"]);
+    expect(names(lineageGraph(nc, inA.id, 3, 3).nodes.map((n) => n.entity))).toEqual(["a", "index only", "monitor:///a.log", "reads a", "shared"]);
+  });
+
+  it("upstream of a search keeps inputs of its sourcetype", () => {
+    expect(names(upstreamOf(nc, sB.id))).toEqual(["b", "monitor:///b.log", "shared"]);
+    expect(names(upstreamOf(nc, sAny.id))).toEqual(["monitor:///a.log", "monitor:///b.log", "shared"]);
+  });
+
+  it("an index itself is not narrowed", () => {
+    expect(names(impact(nc, idx.id))).toEqual(["index only", "reads a", "reads b"]);
   });
 });

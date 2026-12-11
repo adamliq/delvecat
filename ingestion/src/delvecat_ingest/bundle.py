@@ -30,6 +30,7 @@ from .health import (
     attach_lookup_errors,
     evaluate_health,
     fill_alert_fires,
+    link_input_sources,
     mark_unused,
     thresholds,
 )
@@ -514,6 +515,7 @@ def assemble(
     )
     attach_lookup_errors(entities, instances)
     attach_input_errors(entities, instances)
+    link_input_sources(entities, edges)
     evaluate_health(entities, result.as_of or generated, since, edges, available)
     unused = mark_unused(entities, edges, available)
     if result.usage or result.adhoc_searches or any(k.startswith("health") for k in available):

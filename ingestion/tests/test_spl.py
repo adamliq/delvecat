@@ -337,6 +337,7 @@ def test_command_names_end_at_any_whitespace():
 def test_escaped_backslash_before_a_closing_quote():
     assert refs(r'index=a source="C:\\temp\\" sourcetype=win') == [
         R("reads", "index", "a"),
+        R("reads", "source", "C:\\temp\\"),
         R("reads", "sourcetype", "win"),
     ]
     # An escaped quote still does not end the string, after an escaped backslash too.
@@ -344,7 +345,8 @@ def test_escaped_backslash_before_a_closing_quote():
         r'index=a source="say \"hi\" sourcetype=x" sourcetype=win',
         r'index=a source="C:\\\" sourcetype=x" sourcetype=win',
     ):
-        assert refs(spl) == [R("reads", "index", "a"), R("reads", "sourcetype", "win")], spl
+        not_source = [r for r in refs(spl) if r[1] != "source"]
+        assert not_source == [R("reads", "index", "a"), R("reads", "sourcetype", "win")], spl
 
 
 def test_metadata_and_eventcount_wildcard_index_is_only_a_pattern():
@@ -382,3 +384,9 @@ def test_dollar_in_a_macro_argument_is_not_a_token():
     assert not a.dynamic
     assert a.macros == ["strip(1)"]
     assert analyze("index=a | eval x=`strip($tok$)`", macros.get).dynamic
+
+
+def test_source_terms_are_read():
+    assert R("reads", "source", "/var/log/app.log") in refs("index=a source=/var/log/app.log")
+    assert ("reads", "source", "*splunkd.log", True) in analyze("source=*splunkd.log").refs
+    assert not [r for r in refs("index=a NOT source=/tmp/x") if r[1] == "source"]

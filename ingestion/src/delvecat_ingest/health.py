@@ -35,6 +35,7 @@ from .lineage import (
     federated_refs,
 )
 from .model import Target
+from .model import edge as make_edge
 from .rba import RISK_NOISY_PER_DAY, evaluate_rba
 from .resolve import Resolver
 from .spl import analyze
@@ -243,6 +244,64 @@ def _read_path(e: dict[str, Any]) -> str | None:
 def _file_key(path: str) -> str:
     path = path.replace("\\", "/").rstrip("/")
     return path.lower() if len(path) > 1 and path[1] == ":" else path
+
+
+# The most sources one input is linked to (a directory monitor can read thousands of files).
+INPUT_SOURCE_LINKS = 1000
+
+
+def _monitor_pattern(path: str) -> re.Pattern[str]:
+    """A monitor path as Splunk matches files under it: ``*`` within one directory level,
+    ``...`` across any number; a file the path names, or any file below a directory it
+    names (a monitored directory is read recursively)."""
+    out = []
+    i = 0
+    while i < len(path):
+        if path.startswith("...", i):
+            out.append(".*")
+            i += 3
+        elif path[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif path[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(path[i]))
+            i += 1
+    return re.compile("".join(out) + "(?:/.*)?", re.S)
+
+
+def link_input_sources(entities: list[dict[str, Any]], edges: list[dict[str, Any]]) -> int:
+    """Each enabled monitor or batch input ``feeds`` the observed sources (files Splunk saw
+    events from) its path covers, on the same instance: the file is linked to the input
+    that reads it, so a search on ``source=`` reaches the input. Inferred by path; an input
+    with a whitelist or blacklist may read fewer of them. How many links were added."""
+    sources: dict[Any, list[tuple[str, str]]] = defaultdict(list)
+    for e in entities:
+        if e["type"] == "source":
+            sources[e.get("instance")].append((_file_key(e["name"]), e["id"]))
+    if not sources:
+        return 0
+    have = {(x["from"], x["to"]) for x in edges if x["type"] == "feeds"}
+    n = 0
+    for e in entities:
+        if e["type"] != "input" or e.get("disabled"):
+            continue
+        path = _read_path(e)
+        if not path:
+            continue
+        key, linked = _file_key(path), 0
+        pattern = _monitor_pattern(key)
+        for name, sid in sources.get(e.get("instance"), []):
+            if (e["id"], sid) not in have and pattern.fullmatch(name):
+                edges.append(make_edge(e["id"], sid, "feeds", "inferred"))
+                have.add((e["id"], sid))
+                n += 1
+                linked += 1
+                if linked >= INPUT_SOURCE_LINKS:
+                    break
+    return n
 
 
 def attach_input_errors(entities: list[dict[str, Any]], instances: list[dict[str, Any]]) -> int:

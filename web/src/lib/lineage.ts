@@ -159,8 +159,52 @@ export function flowLater(catalog: Catalog): Promise<Flow> {
 }
 const building = new WeakMap<Catalog, Promise<Flow>>();
 
-function walk(side: FlowSide, start: string, depth: number) {
-  return finish(walkSteps(side, start, depth));
+/** Whether a walk may take the step from ``from`` to ``to`` (undefined: every step). */
+type Allow = ((from: string, to: string) => boolean) | undefined;
+
+/** Sourcetypes an object reads (``reads``) or feeds (``feeds``). */
+function sourcetypesOf(catalog: Catalog, id: string, type: "reads" | "feeds"): Set<string> {
+  const out = new Set<string>();
+  catalog.eachEdgeOfType(id, true, type, (_e, other) => {
+    if (other?.type === "sourcetype") out.add(other.id);
+  });
+  return out;
+}
+
+const meets = (a: Set<string>, b: Set<string>) => [...a].some((x) => b.has(x));
+
+/**
+ * Narrowing by sourcetype: an index holds many sourcetypes, so lineage through it is wider
+ * than the data that actually flows. Downstream from an object that feeds known sourcetypes
+ * (an input, a host, a sourcetype itself), a step from an index to a search that reads other
+ * sourcetypes only is not taken. Upstream from a search that reads known sourcetypes, a step
+ * from an index up to an input that feeds other sourcetypes only is not taken. Searches and
+ * inputs with no known sourcetype are kept.
+ */
+export function narrowing(catalog: Catalog, id: string, direction: "down" | "up"): Allow {
+  const start = catalog.byId.get(id);
+  if (!start) return undefined;
+  const isIndex = (n: string) => catalog.byId.get(n)?.type === "index";
+  if (direction === "down") {
+    const fed = start.type === "sourcetype" ? new Set([id]) : sourcetypesOf(catalog, id, "feeds");
+    if (!fed.size) return undefined;
+    return (from, to) => {
+      if (!isIndex(from)) return true;
+      const read = sourcetypesOf(catalog, to, "reads");
+      return !read.size || meets(read, fed);
+    };
+  }
+  const read = sourcetypesOf(catalog, id, "reads");
+  if (!read.size) return undefined;
+  return (from, to) => {
+    if (!isIndex(from)) return true;
+    const fed = sourcetypesOf(catalog, to, "feeds");
+    return !fed.size || meets(fed, read);
+  };
+}
+
+function walk(side: FlowSide, start: string, depth: number, allow?: Allow) {
+  return finish(walkSteps(side, start, depth, allow));
 }
 
 /** Objects visited between the points a walk may pause at (runSliced). */
@@ -168,7 +212,7 @@ const WALK_STEP = 2000;
 
 /** The objects within ``depth`` steps along ``side`` (downstream or upstream), by id, with
  * their distance. */
-function* walkSteps(side: FlowSide, start: string, depth: number): Generator<void, Map<string, number>> {
+function* walkSteps(side: FlowSide, start: string, depth: number, allow?: Allow): Generator<void, Map<string, number>> {
   const level = new Map<string, number>([[start, 0]]);
   let frontier = [start];
   let steps = 0;
@@ -177,7 +221,7 @@ function* walkSteps(side: FlowSide, start: string, depth: number): Generator<voi
     for (const id of frontier) {
       if (++steps % WALK_STEP === 0) yield;
       side.each(id, (n) => {
-        if (!level.has(n)) {
+        if (!level.has(n) && (!allow || allow(id, n))) {
           level.set(n, d);
           nextFrontier.push(n);
         }
@@ -199,8 +243,8 @@ export interface LineageGraph {
 /** Nodes within `up`/`down` hops; level < 0 upstream, 0 the entity, > 0 downstream. */
 export function lineageGraph(catalog: Catalog, id: string, up: number, down: number): LineageGraph {
   const f = flow(catalog);
-  const upstream = walk(f.up, id, up);
-  const downstream = walk(f.down, id, down);
+  const upstream = walk(f.up, id, up, narrowing(catalog, id, "up"));
+  const downstream = walk(f.down, id, down, narrowing(catalog, id, "down"));
   const levels = new Map<string, number>([[id, 0]]);
   upstream.forEach((d, n) => levels.set(n, -d));
   downstream.forEach((d, n) => {
@@ -256,7 +300,7 @@ export function lineageGraph(catalog: Catalog, id: string, up: number, down: num
 
 /** Everything downstream of an entity (what could break if it changes). */
 export function impact(catalog: Catalog, id: string, maxDepth = 20): Entity[] {
-  const down = walk(flow(catalog).down, id, maxDepth);
+  const down = walk(flow(catalog).down, id, maxDepth, narrowing(catalog, id, "down"));
   return [...down.keys()].map((n) => catalog.byId.get(n)!).filter(Boolean);
 }
 
@@ -402,6 +446,7 @@ export function dependents(catalog: Catalog, id: string, cap = 10000, maxDepth =
 function* reachUncached(catalog: Catalog, id: string, direction: "down" | "up", maxDepth: number): Generator<void, ReachGroups> {
   const f = flow(catalog);
   const side = direction === "down" ? f.down : f.up;
+  const allow = narrowing(catalog, id, direction);
   // Breadth first, so objects are met in order of depth; each is put in its (depth, type)
   // group as it is met; the names within a group are sorted when they are listed.
   const seen = new Set<string>([id]);
@@ -416,7 +461,7 @@ function* reachUncached(catalog: Catalog, id: string, direction: "down" | "up", 
       const via = n === id ? undefined : catalog.byId.get(n);
       if (++steps % WALK_STEP === 0) yield;
       side.each(n, (m) => {
-        if (seen.has(m)) return;
+        if (seen.has(m) || (allow && !allow(n, m))) return;
         seen.add(m);
         nextFrontier.push(m);
         const entity = catalog.byId.get(m);
@@ -448,7 +493,7 @@ export function upstreamOf(catalog: Catalog, id: string, maxDepth = 20): Entity[
 
 /** upstreamOf a step at a time (useSliced). */
 export function* upstreamSteps(catalog: Catalog, id: string, maxDepth = 20): Generator<void, Entity[]> {
-  const up = yield* walkSteps(flow(catalog).up, id, maxDepth);
+  const up = yield* walkSteps(flow(catalog).up, id, maxDepth, narrowing(catalog, id, "up"));
   return [...up.keys()].map((n) => catalog.byId.get(n)!).filter(Boolean);
 }
 

@@ -330,6 +330,7 @@ _TERM = re.compile(r"^([A-Za-z_][\w.]*)(::|!=|=)(.*)$", re.S)
 _TERM_TARGETS = {
     "index": ("reads", "index"),
     "sourcetype": ("reads", "sourcetype"),
+    "source": ("reads", "source"),
     "eventtype": ("uses", "eventtype"),
     "tag": ("uses", "tag"),
 }
