@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle } from "../generated/catalog";
 import { Catalog } from "./catalog";
-import { demoBundle } from "./demoCatalog.testutil";
+import { demoBundleWithEdge } from "./demoCatalog.testutil";
 import { indexAndForwardOf, roleCounts, servers, stackRoles, versionCounts } from "./servers";
 
 describe("servers", () => {
-  const rows = servers(new Catalog(demoBundle()));
+  const rows = servers(new Catalog(demoBundleWithEdge()));
   const by = (name: string) => rows.find((r) => r.name === name)!;
 
   it("joins one machine's roles into one row", () => {

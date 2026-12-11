@@ -3,12 +3,102 @@
  "results": [
   {
    "token": "acme_storefront",
-   "day": "2026-11-05",
-   "events": "640000",
-   "bytes": "450000000",
-   "requests": "106000",
+   "day": "2026-10-24",
+   "events": "44044",
+   "bytes": "30962932",
+   "requests": "7340",
    "errors": "0",
-   "parserErrors": "20"
+   "parserErrors": "12"
+  },
+  {
+   "token": "acme_storefront",
+   "day": "2026-10-25",
+   "events": "45500",
+   "bytes": "31986500",
+   "requests": "7583",
+   "errors": "0",
+   "parserErrors": "3"
+  },
+  {
+   "token": "acme_storefront",
+   "day": "2026-10-26",
+   "events": "101920",
+   "bytes": "71649760",
+   "requests": "16986",
+   "errors": "0",
+   "parserErrors": "3"
+  },
+  {
+   "token": "acme_storefront",
+   "day": "2026-10-27",
+   "events": "85540",
+   "bytes": "60134620",
+   "requests": "14256",
+   "errors": "0",
+   "parserErrors": "12"
+  },
+  {
+   "token": "acme_storefront",
+   "day": "2026-10-28",
+   "events": "96460",
+   "bytes": "67811380",
+   "requests": "16076",
+   "errors": "0",
+   "parserErrors": "3"
+  },
+  {
+   "token": "acme_storefront",
+   "day": "2026-10-29",
+   "events": "80080",
+   "bytes": "56296240",
+   "requests": "13346",
+   "errors": "0",
+   "parserErrors": "3"
+  },
+  {
+   "token": "acme_storefront",
+   "day": "2026-10-30",
+   "events": "91000",
+   "bytes": "63973000",
+   "requests": "15166",
+   "errors": "0",
+   "parserErrors": "12"
+  },
+  {
+   "token": "acme_storefront",
+   "day": "2026-10-31",
+   "events": "56056",
+   "bytes": "39407368",
+   "requests": "9342",
+   "errors": "0",
+   "parserErrors": "3"
+  },
+  {
+   "token": "acme_storefront",
+   "day": "2026-11-01",
+   "events": "42770",
+   "bytes": "30067310",
+   "requests": "7128",
+   "errors": "0",
+   "parserErrors": "3"
+  },
+  {
+   "token": "acme_storefront",
+   "day": "2026-11-02",
+   "events": "96460",
+   "bytes": "67811380",
+   "requests": "16076",
+   "errors": "0",
+   "parserErrors": "12"
+  },
+  {
+   "token": "acme_storefront",
+   "day": "2026-11-03",
+   "events": "80080",
+   "bytes": "56296240",
+   "requests": "13346",
+   "errors": "0",
+   "parserErrors": "3"
   },
   {
    "token": "acme_storefront",
@@ -20,22 +110,526 @@
    "parserErrors": "22"
   },
   {
+   "token": "acme_storefront",
+   "day": "2026-11-05",
+   "events": "640000",
+   "bytes": "450000000",
+   "requests": "106000",
+   "errors": "0",
+   "parserErrors": "20"
+  },
+  {
+   "token": "acme_storefront",
+   "day": "2026-11-06",
+   "events": "85540",
+   "bytes": "60134620",
+   "requests": "14256",
+   "errors": "0",
+   "parserErrors": "3"
+  },
+  {
+   "token": "k8s_cluster_logs",
+   "day": "2026-10-24",
+   "events": "1240800",
+   "bytes": "508728000",
+   "requests": "24816",
+   "errors": "0",
+   "parserErrors": "0"
+  },
+  {
+   "token": "k8s_cluster_logs",
+   "day": "2026-10-25",
+   "events": "1272000",
+   "bytes": "521520000",
+   "requests": "25440",
+   "errors": "0",
+   "parserErrors": "0"
+  },
+  {
+   "token": "k8s_cluster_logs",
+   "day": "2026-10-26",
+   "events": "2112000",
+   "bytes": "865920000",
+   "requests": "42240",
+   "errors": "0",
+   "parserErrors": "0"
+  },
+  {
+   "token": "k8s_cluster_logs",
+   "day": "2026-10-27",
+   "events": "2400000",
+   "bytes": "984000000",
+   "requests": "48000",
+   "errors": "0",
+   "parserErrors": "0"
+  },
+  {
+   "token": "k8s_cluster_logs",
+   "day": "2026-10-28",
+   "events": "2688000",
+   "bytes": "1102080000",
+   "requests": "53760",
+   "errors": "0",
+   "parserErrors": "0"
+  },
+  {
+   "token": "k8s_cluster_logs",
+   "day": "2026-10-29",
+   "events": "2256000",
+   "bytes": "924960000",
+   "requests": "45120",
+   "errors": "0",
+   "parserErrors": "0"
+  },
+  {
+   "token": "k8s_cluster_logs",
+   "day": "2026-10-30",
+   "events": "2544000",
+   "bytes": "1043040000",
+   "requests": "50880",
+   "errors": "0",
+   "parserErrors": "0"
+  },
+  {
+   "token": "k8s_cluster_logs",
+   "day": "2026-10-31",
+   "events": "1161600",
+   "bytes": "476256000",
+   "requests": "23232",
+   "errors": "0",
+   "parserErrors": "0"
+  },
+  {
+   "token": "k8s_cluster_logs",
+   "day": "2026-11-01",
+   "events": "1200000",
+   "bytes": "492000000",
+   "requests": "24000",
+   "errors": "0",
+   "parserErrors": "0"
+  },
+  {
+   "token": "k8s_cluster_logs",
+   "day": "2026-11-02",
+   "events": "2688000",
+   "bytes": "1102080000",
+   "requests": "53760",
+   "errors": "0",
+   "parserErrors": "0"
+  },
+  {
+   "token": "k8s_cluster_logs",
+   "day": "2026-11-03",
+   "events": "3045600",
+   "bytes": "1248696000",
+   "requests": "60912",
+   "errors": "0",
+   "parserErrors": "0"
+  },
+  {
+   "token": "k8s_cluster_logs",
+   "day": "2026-11-04",
+   "events": "3434400",
+   "bytes": "1408104000",
+   "requests": "68688",
+   "errors": "0",
+   "parserErrors": "0"
+  },
+  {
+   "token": "k8s_cluster_logs",
+   "day": "2026-11-05",
+   "events": "2851200",
+   "bytes": "1168992000",
+   "requests": "57024",
+   "errors": "0",
+   "parserErrors": "0"
+  },
+  {
+   "token": "k8s_cluster_logs",
+   "day": "2026-11-06",
+   "events": "3240000",
+   "bytes": "1328400000",
+   "requests": "64800",
+   "errors": "0",
+   "parserErrors": "0"
+  },
+  {
+   "token": "aws_firehose",
+   "day": "2026-10-24",
+   "events": "352000",
+   "bytes": "344960000",
+   "requests": "704",
+   "errors": "0",
+   "parserErrors": "4"
+  },
+  {
+   "token": "aws_firehose",
+   "day": "2026-10-25",
+   "events": "358400",
+   "bytes": "351232000",
+   "requests": "716",
+   "errors": "0",
+   "parserErrors": "1"
+  },
+  {
+   "token": "aws_firehose",
+   "day": "2026-10-26",
+   "events": "601600",
+   "bytes": "589568000",
+   "requests": "1203",
+   "errors": "0",
+   "parserErrors": "1"
+  },
+  {
+   "token": "aws_firehose",
+   "day": "2026-10-27",
+   "events": "678400",
+   "bytes": "664832000",
+   "requests": "1356",
+   "errors": "0",
+   "parserErrors": "4"
+  },
+  {
+   "token": "aws_firehose",
+   "day": "2026-10-28",
+   "events": "563200",
+   "bytes": "551936000",
+   "requests": "1126",
+   "errors": "0",
+   "parserErrors": "1"
+  },
+  {
+   "token": "aws_firehose",
+   "day": "2026-10-29",
+   "events": "640000",
+   "bytes": "627200000",
+   "requests": "1280",
+   "errors": "0",
+   "parserErrors": "1"
+  },
+  {
+   "token": "aws_firehose",
+   "day": "2026-10-30",
+   "events": "716800",
+   "bytes": "702464000",
+   "requests": "1433",
+   "errors": "0",
+   "parserErrors": "4"
+  },
+  {
+   "token": "aws_firehose",
+   "day": "2026-10-31",
+   "events": "330880",
+   "bytes": "324262400",
+   "requests": "661",
+   "errors": "0",
+   "parserErrors": "1"
+  },
+  {
+   "token": "aws_firehose",
+   "day": "2026-11-01",
+   "events": "339200",
+   "bytes": "332416000",
+   "requests": "678",
+   "errors": "0",
+   "parserErrors": "1"
+  },
+  {
+   "token": "aws_firehose",
+   "day": "2026-11-02",
+   "events": "563200",
+   "bytes": "551936000",
+   "requests": "1126",
+   "errors": "0",
+   "parserErrors": "4"
+  },
+  {
+   "token": "aws_firehose",
+   "day": "2026-11-03",
+   "events": "640000",
+   "bytes": "627200000",
+   "requests": "1280",
+   "errors": "0",
+   "parserErrors": "1"
+  },
+  {
+   "token": "aws_firehose",
+   "day": "2026-11-04",
+   "events": "716800",
+   "bytes": "702464000",
+   "requests": "1433",
+   "errors": "0",
+   "parserErrors": "1"
+  },
+  {
+   "token": "aws_firehose",
+   "day": "2026-11-05",
+   "events": "601600",
+   "bytes": "589568000",
+   "requests": "1203",
+   "errors": "0",
+   "parserErrors": "4"
+  },
+  {
+   "token": "aws_firehose",
+   "day": "2026-11-06",
+   "events": "678400",
+   "bytes": "664832000",
+   "requests": "1356",
+   "errors": "0",
+   "parserErrors": "1"
+  },
+  {
+   "token": "payments_api",
+   "day": "2026-10-24",
+   "events": "28600",
+   "bytes": "34320000",
+   "requests": "28600",
+   "errors": "0",
+   "parserErrors": "56"
+  },
+  {
+   "token": "payments_api",
+   "day": "2026-10-25",
+   "events": "29120",
+   "bytes": "34944000",
+   "requests": "29120",
+   "errors": "0",
+   "parserErrors": "14"
+  },
+  {
+   "token": "payments_api",
+   "day": "2026-10-26",
+   "events": "48880",
+   "bytes": "58656000",
+   "requests": "48880",
+   "errors": "0",
+   "parserErrors": "14"
+  },
+  {
+   "token": "payments_api",
+   "day": "2026-10-27",
+   "events": "55120",
+   "bytes": "66144000",
+   "requests": "55120",
+   "errors": "0",
+   "parserErrors": "56"
+  },
+  {
+   "token": "payments_api",
+   "day": "2026-10-28",
+   "events": "45760",
+   "bytes": "54912000",
+   "requests": "45760",
+   "errors": "0",
+   "parserErrors": "14"
+  },
+  {
+   "token": "payments_api",
+   "day": "2026-10-29",
+   "events": "52000",
+   "bytes": "62400000",
+   "requests": "52000",
+   "errors": "0",
+   "parserErrors": "14"
+  },
+  {
+   "token": "payments_api",
+   "day": "2026-10-30",
+   "events": "58240",
+   "bytes": "69888000",
+   "requests": "58240",
+   "errors": "0",
+   "parserErrors": "56"
+  },
+  {
+   "token": "payments_api",
+   "day": "2026-10-31",
+   "events": "26884",
+   "bytes": "32260800",
+   "requests": "26884",
+   "errors": "0",
+   "parserErrors": "14"
+  },
+  {
+   "token": "payments_api",
+   "day": "2026-11-01",
+   "events": "27560",
+   "bytes": "33072000",
+   "requests": "27560",
+   "errors": "0",
+   "parserErrors": "14"
+  },
+  {
+   "token": "payments_api",
+   "day": "2026-11-02",
+   "events": "45760",
+   "bytes": "54912000",
+   "requests": "45760",
+   "errors": "0",
+   "parserErrors": "56"
+  },
+  {
+   "token": "payments_api",
+   "day": "2026-11-03",
+   "events": "52000",
+   "bytes": "62400000",
+   "requests": "52000",
+   "errors": "0",
+   "parserErrors": "14"
+  },
+  {
+   "token": "payments_api",
+   "day": "2026-11-04",
+   "events": "58240",
+   "bytes": "69888000",
+   "requests": "58240",
+   "errors": "0",
+   "parserErrors": "14"
+  },
+  {
+   "token": "payments_api",
+   "day": "2026-11-05",
+   "events": "48880",
+   "bytes": "58656000",
+   "requests": "48880",
+   "errors": "0",
+   "parserErrors": "56"
+  },
+  {
+   "token": "payments_api",
+   "day": "2026-11-06",
+   "events": "55120",
+   "bytes": "66144000",
+   "requests": "55120",
+   "errors": "0",
+   "parserErrors": "14"
+  },
+  {
+   "token": "*",
+   "day": "2026-10-24",
+   "events": "1665444",
+   "bytes": "918970932",
+   "requests": "61460",
+   "errors": "0",
+   "parserErrors": "72"
+  },
+  {
+   "token": "*",
+   "day": "2026-10-25",
+   "events": "1705020",
+   "bytes": "939682500",
+   "requests": "62859",
+   "errors": "0",
+   "parserErrors": "18"
+  },
+  {
+   "token": "*",
+   "day": "2026-10-26",
+   "events": "2864400",
+   "bytes": "1585793760",
+   "requests": "109309",
+   "errors": "0",
+   "parserErrors": "18"
+  },
+  {
+   "token": "*",
+   "day": "2026-10-27",
+   "events": "3219060",
+   "bytes": "1775110620",
+   "requests": "118732",
+   "errors": "0",
+   "parserErrors": "72"
+  },
+  {
+   "token": "*",
+   "day": "2026-10-28",
+   "events": "3393420",
+   "bytes": "1776739380",
+   "requests": "116722",
+   "errors": "0",
+   "parserErrors": "18"
+  },
+  {
+   "token": "*",
+   "day": "2026-10-29",
+   "events": "3028080",
+   "bytes": "1670856240",
+   "requests": "111746",
+   "errors": "0",
+   "parserErrors": "18"
+  },
+  {
+   "token": "*",
+   "day": "2026-10-30",
+   "events": "3410040",
+   "bytes": "1879365000",
+   "requests": "125719",
+   "errors": "0",
+   "parserErrors": "72"
+  },
+  {
+   "token": "*",
+   "day": "2026-10-31",
+   "events": "1575420",
+   "bytes": "872186568",
+   "requests": "60119",
+   "errors": "0",
+   "parserErrors": "18"
+  },
+  {
+   "token": "*",
+   "day": "2026-11-01",
+   "events": "1609530",
+   "bytes": "887555310",
+   "requests": "59366",
+   "errors": "0",
+   "parserErrors": "18"
+  },
+  {
+   "token": "*",
+   "day": "2026-11-02",
+   "events": "3393420",
+   "bytes": "1776739380",
+   "requests": "116722",
+   "errors": "0",
+   "parserErrors": "72"
+  },
+  {
+   "token": "*",
+   "day": "2026-11-03",
+   "events": "3817680",
+   "bytes": "1994592240",
+   "requests": "127538",
+   "errors": "0",
+   "parserErrors": "18"
+  },
+  {
    "token": "*",
    "day": "2026-11-04",
-   "events": "645000",
-   "bytes": "454000000",
-   "requests": "106500",
+   "events": "4853952",
+   "bytes": "2633877877",
+   "requests": "234768",
    "errors": "0",
-   "parserErrors": "22"
+   "parserErrors": "37"
   },
   {
    "token": "*",
    "day": "2026-11-05",
-   "events": "645000",
-   "bytes": "451000000",
-   "requests": "106500",
+   "events": "4141680",
+   "bytes": "2267216000",
+   "requests": "213107",
    "errors": "0",
-   "parserErrors": "20"
+   "parserErrors": "80"
+  },
+  {
+   "token": "*",
+   "day": "2026-11-06",
+   "events": "4059060",
+   "bytes": "2119510620",
+   "requests": "135532",
+   "errors": "0",
+   "parserErrors": "18"
   },
   {
    "token": "bad",

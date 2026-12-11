@@ -3,8 +3,8 @@
  "results": [
   {
    "maxSizeKb": "500",
-   "peakKb": "120",
-   "peakEvents": "88",
+   "peakKb": "460",
+   "peakEvents": "3920",
    "blocked": "2",
    "samples": "1440",
    "insertionFailures": "0",

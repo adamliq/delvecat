@@ -5,17 +5,9 @@
    "token": "acme_storefront",
    "reason": "Incorrect index",
    "badIndex": "web_debug",
+   "sender": "10.20.30.40",
    "count": "42",
-   "last": "1793921400.112",
-   "sender": "10.20.30.40"
-  },
-  {
-   "token": "unknown",
-   "reason": "Invalid token",
-   "badIndex": "",
-   "count": "17",
-   "last": "1793930011.004",
-   "sender": "203.0.113.9"
+   "last": "1793921400.112"
   },
   {
    "token": "acme_storefront",
@@ -24,6 +16,38 @@
    "sender": "10.20.30.41",
    "count": "8",
    "last": "1793921000.000"
+  },
+  {
+   "token": "payments_api",
+   "reason": "Incorrect index",
+   "badIndex": "payments_test",
+   "sender": "10.40.2.17",
+   "count": "126",
+   "last": "1793940100.000"
+  },
+  {
+   "token": "payments_api",
+   "reason": "Invalid data format",
+   "badIndex": "",
+   "sender": "10.40.2.18",
+   "count": "14",
+   "last": "1793939000.000"
+  },
+  {
+   "token": "mobile_app",
+   "reason": "Token disabled",
+   "badIndex": "",
+   "sender": "198.51.100.23",
+   "count": "1830",
+   "last": "1793942000.000"
+  },
+  {
+   "token": "unknown",
+   "reason": "Invalid token",
+   "badIndex": "",
+   "sender": "203.0.113.9",
+   "count": "17",
+   "last": "1793930011.004"
   }
  ]
 }

@@ -90,18 +90,33 @@ def test_ack_daily_totals_queue_and_senders():
     u = by_id[TOKEN_ID]["usage"]
     assert (u["hecAckQueries"], u["hecAcked"], u["hecWaitingAck"]) == (5120, 5100, 20)
     assert u["hecBytesIndexed"] == 881204330 and u["hecOversizedEvents"] == 3
-    assert [d["day"] for d in u["hecDaily"]] == ["2026-11-04", "2026-11-05"]  # sorted
-    assert u["hecDaily"][0]["errors"] == 22  # errors plus parser errors
+    days = [d["day"] for d in u["hecDaily"]]
+    assert days == sorted(days) and len(days) == 14 and days[-1] == "2026-11-06"
+    by_day = {d["day"]: d for d in u["hecDaily"]}
+    assert by_day["2026-11-04"]["errors"] == 22  # errors plus parser errors
     assert [s["ip"] for s in u["hecRejectedSenders"]] == ["10.20.30.40", "10.20.30.41"]
     hec = bundle["instances"][0]["properties"]["httpEventCollector"]
-    assert hec["totals"]["authFailures"] == 17 and hec["totals"]["acked"] == 5100
-    assert [d["day"] for d in hec["daily"]] == ["2026-11-04", "2026-11-05"]
+    assert hec["totals"]["authFailures"] == 17 and hec["totals"]["acked"] == 663327
+    assert [d["day"] for d in hec["daily"]][-3:] == ["2026-11-04", "2026-11-05", "2026-11-06"]
     assert hec["invalidTokenSenders"] == [
         {"ip": "203.0.113.9", "count": 17, "last": hec["invalidTokenSenders"][0]["last"]}
     ]
     assert hec["queue"]["maxSizeKb"] == 500 and hec["queue"]["blockedSamples"] == 2
     assert hec["usageWindow"] == "-30d" and hec["queue"]["window"] == "-24h"
     assert not any(x["name"] == "http://bad" for x in bundle["entities"])
+
+
+def test_demo_tokens_show_each_kind_of_use():
+    _, by_id = _build(FixtureTransport(FIXTURE))
+
+    def tok(name):
+        return by_id[f"acme:input:splunk_httpinput/http://{name}"]
+
+    checks = lambda name: {c["check"] for c in tok(name).get("health", {}).get("checks", [])}  # noqa: E731
+    assert tok("k8s_cluster_logs")["usage"]["hecEvents"] > 30_000_000
+    assert tok("legacy_iot")["usage"].get("unused") is True
+    assert "hecRejected" in checks("payments_api")
+    assert "hecDisabledInUse" in checks("mobile_app")
 
 
 def test_sender_addresses_are_dropped_in_public():
@@ -113,7 +128,7 @@ def test_sender_addresses_are_dropped_in_public():
     for ip in ("10.20.30.40", "10.20.30.41", "203.0.113.9"):
         assert ip not in text
     hec = bundle["instances"][0]["properties"]["httpEventCollector"]
-    assert hec["totals"]["requests"] == 213000  # counts stay
+    assert hec["totals"]["requests"] == 1504628  # counts stay
 
 
 def test_token_value_never_reaches_the_catalog():

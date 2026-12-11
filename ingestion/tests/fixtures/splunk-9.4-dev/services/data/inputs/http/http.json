@@ -1,0 +1,23 @@
+{
+ "entry": [
+  {
+   "name": "http",
+   "acl": {
+    "app": "splunk_httpinput",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "disabled": false,
+    "port": "8088",
+    "enableSSL": "1",
+    "dedicatedIoThreads": "2",
+    "maxThreads": "0",
+    "maxSockets": "0",
+    "ackIdleCleanup": "1",
+    "backpressureState": "disabled",
+    "jsonParserMaxEventSize": "8MiB"
+   }
+  }
+ ]
+}

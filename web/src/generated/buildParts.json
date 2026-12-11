@@ -927,7 +927,9 @@
    ]
   },
   "inputs": {
-   "instanceFacts": [],
+   "instanceFacts": [
+    "properties"
+   ],
    "links": [
     "app contains input",
     "input feeds index",

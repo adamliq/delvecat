@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { Catalog } from "../lib/catalog";
 import { CatalogCtx } from "../lib/CatalogContext";
-import { demoBundle } from "../lib/demoCatalog.testutil";
+import { demoBundle, demoBundleWithEdge } from "../lib/demoCatalog.testutil";
 import { ageText, byHealth, eventsSeen, isStale, licencePct, serverFacts, kbText, objectsByType, servers, versionMismatches, type ServerRow } from "../lib/servers";
 import { ServersPage } from "./ServersPage";
 
@@ -63,7 +63,7 @@ describe("servers page helpers", () => {
 });
 
 describe("more of what a server's objects say", () => {
-  const all = servers(demo);
+  const all = servers(new Catalog(demoBundleWithEdge()));
   const by = (n: string) => all.find((r) => r.name === n)!;
   const facts = (n: string, group: string) => Object.fromEntries(serverFacts(by(n))[group]);
 
@@ -71,7 +71,7 @@ describe("more of what a server's objects say", () => {
     expect(facts("uf-linux-01", "Identity")).toMatchObject({ "Forwarder type": "Universal forwarder", Architecture: "x86_64", Package: "universal forwarder" });
     expect(facts("uf-linux-01", "Deployment")["App states"]).toBe("acme_all_outputs: Ok, acme_linux_inputs: Ok");
     expect(facts("uf-linux-01", "Deployment")["Last phoned home"]).toBe("2026-11-06 07:34 (every 30 s)");
-    expect(facts("uf-linux-01", "Data")).toMatchObject({ "Events seen (7 days)": "5,278", "Queues blocked (7 days)": "parsingqueue, tcpout_primary_indexers" });
+    expect(facts("uf-linux-01", "Data")).toMatchObject({ "Events seen (24 hours)": "5,278", "Queues blocked (24 hours)": "parsingqueue, tcpout_primary_indexers" });
     expect(eventsSeen(by("uf-linux-01"))).toBe(5278);
   });
 
@@ -94,13 +94,14 @@ describe("more of what a server's objects say", () => {
 });
 
 describe("servers page", () => {
-  it("shows tiles, puts health next to the name and hides columns no server has a value for", () => {
+  it("shows tiles, puts health next to the name and leaves IP off until chosen", () => {
     const html = page("/servers");
     expect(html).toContain("With findings");
     expect(html).toContain("Not seen in 24 h");
     const heads = [...html.matchAll(/<th[^>]*>.*?<button[^>]*>([^<]+)</g)].map((m) => m[1]);
     expect(heads.slice(0, 3)).toEqual(["Server", "Health", "Roles"]);
-    expect(heads).not.toContain("CPU cores"); // empty for every demo server
+    expect(heads).toContain("CPU cores");
+    expect(heads).not.toContain("IP"); // off until chosen
     expect(html).toContain("Columns (");
     expect(html).not.toContain("server-panel");
   });
