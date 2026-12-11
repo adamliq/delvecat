@@ -22,6 +22,7 @@ import { pipelineSecret, SECRET_KINDS } from "./secretText";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
 import { listKind, removeKind } from "./kvImports";
+import { singleFieldTest } from "./partition";
 
 export const PIPELINE_KIND = "ingestPipelineOverview";
 const PIPELINE_TYPE = "dmPipeline";
@@ -618,7 +619,8 @@ export function ruleTests(rules: SourceRule[] | undefined): [RuleField, (name: s
 
 /**
  * Relationships the imported details give (each pipeline's `pipelineDetail.linked` lists them):
- * the sourcetypes, hosts and indexes its source rules match read by it, and it feeds the destination of its name.
+ * the sourcetypes, hosts and indexes its source rules match read by it (with no source rules, what its preview
+ * partition matches when that tests one of sourcetype, host, index or source), and it feeds the destination of its name.
  * Only ones the catalog does not already have. Mutates the pipelines' `pipelineDetail`.
  */
 function linkDetails(entities: Entity[], edges: ReturnType<typeof edgeStoreOf>): Edge[] {
@@ -630,7 +632,7 @@ function linkDetails(entities: Entity[], edges: ReturnType<typeof edgeStoreOf>):
     const f = edges.ids[edges.from[i]];
     if (ids.has(f)) have.add(`${f}\u0000${edges.ids[edges.to[i]]}\u0000${edges.typeNames[edges.typeOf[i]]}`);
   }
-  const byType = new Map<string, Entity[]>(RULE_FIELDS.map((f) => [f, []]));
+  const byType = new Map<string, Entity[]>([...RULE_FIELDS, "source"].map((f) => [f, []]));
   for (const e of entities) byType.get(e.type)?.push(e);
   const destinations = entities.filter((e) => e.type === "dmDestination");
   const out: Edge[] = [];
@@ -644,7 +646,9 @@ function linkDetails(entities: Entity[], edges: ReturnType<typeof edgeStoreOf>):
       linkedHere.push({ to, type });
       out.push({ from: p.id, to, type, origin: "inferred" });
     };
-    for (const [field, test] of ruleTests(d.source)) {
+    const rules = ruleTests(d.source);
+    const partition = rules.length ? undefined : singleFieldTest(d.preview?.partition);
+    for (const [field, test] of partition ? [partition] : rules) {
       const of = byType.get(field)!;
       const own = of.filter((e) => e.instance === p.instance);
       let n = 0;

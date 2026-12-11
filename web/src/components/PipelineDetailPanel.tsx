@@ -2,9 +2,71 @@ import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { ruleTests, type PipelineDetail } from "../lib/ingestPipelines";
+import { matchPartition, parsePartition, PartitionError, type PartitionField, type PartitionMatch } from "../lib/partition";
 import { entityPath } from "../lib/routes";
 
 const LABEL = { sourcetype: "sourcetype", host: "host", index: "index" } as const;
+const FIELD_PLURAL: Record<PartitionField, string> = { sourcetype: "sourcetypes", host: "hosts", index: "indexes", source: "sources" };
+
+function partitionOf(catalog: Catalog, text: string, instance?: string): { match?: PartitionMatch; error?: string } {
+  try {
+    return { match: matchPartition(catalog, parsePartition(text), instance) };
+  } catch (e) {
+    return { error: e instanceof PartitionError ? e.message : String(e) };
+  }
+}
+
+/** What a partition selects in the catalog: each field's objects, and the combinations it holds on. */
+function PartitionMatches({ text, catalog, instance }: { text: string; catalog: Catalog; instance?: string }) {
+  const { match: m, error } = partitionOf(catalog, text, instance);
+  if (!m) return <div className="muted small">Not read as a partition ({error}): nothing matched.</div>;
+  const sure = m.rows.filter((r) => r.result);
+  const maybe = m.rows.length - sure.length;
+  const shown = [...sure, ...m.rows.filter((r) => !r.result)].slice(0, 25);
+  const link = (e: Entity | undefined, v: string | undefined) => (e ? <Link to={entityPath(e.id)}>{e.name}</Link> : v ? <code>{v}</code> : <span className="muted">?</span>);
+  return (
+    <div className="partition-matches">
+      {m.fields.map((f) => {
+        const found = m.byField[f];
+        if (!found) return <div key={f} className="muted small">Only excludes {FIELD_PLURAL[f]} (NOT).</div>;
+        return found.length ? (
+          <div key={f} className="small">
+            Matches {found.length.toLocaleString()} {found.length === 1 ? f : FIELD_PLURAL[f]}:{" "}
+            {found.slice(0, 20).map((e, i) => <span key={e.id}>{i > 0 && ", "}<Link to={entityPath(e.id)}>{e.name}</Link></span>)}
+            {found.length > 20 && <> and {(found.length - 20).toLocaleString()} more</>}
+          </div>
+        ) : <div key={f} className="muted small">No {f} in the catalog matches its {f} tests.</div>;
+      })}
+      {m.otherFields.length > 0 && (
+        <div className="muted small">Also tests {m.otherFields.map((f) => <code key={f}>{f}</code>)}, which the catalog does not hold: what it selects may be less.</div>
+      )}
+      {m.fields.length > 1 && (
+        <>
+          <div className="small">
+            {sure.length ? <>All its tests hold on {sure.length.toLocaleString()}{m.truncated ? "+" : ""} combination{sure.length === 1 ? "" : "s"} the catalog knows</> : <>No combination the catalog knows passes all its tests</>}
+            {maybe > 0 && <>; {maybe.toLocaleString()} more may match (a field it tests is not linked there)</>}.
+          </div>
+          {shown.length > 0 && (
+            <div className="table-wrap">
+              <table className="mini-table">
+                <thead><tr>{m.fields.map((f) => <th key={f}>{f}</th>)}<th /></tr></thead>
+                <tbody>
+                  {shown.map((r, i) => (
+                    <tr key={i}>
+                      {m.fields.map((f) => <td key={f}>{link(r.objects[f], r.values[f])}</td>)}
+                      <td className="muted small">{r.result ? "" : "may match"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {m.rows.length > shown.length && <div className="muted small">and {(m.rows.length - shown.length).toLocaleString()}{m.truncated ? "+" : ""} more</div>}
+        </>
+      )}
+    </div>
+  );
+}
 const ok = (s: number) => s === 0 || (s >= 200 && s < 300);
 
 /** What the imported pipeline detail export says about a pipeline: SPL2, source, destination. */
@@ -66,7 +128,12 @@ export function PipelineDetailPanel({ catalog, entity }: { catalog: Catalog; ent
             <dt>Preview data</dt>
             <dd>
               {pv.source && <div><code>{pv.source}</code>{pv.kind && <span className="muted"> ({pv.kind})</span>}</div>}
-              {pv.partition && <div>Partition <code>{pv.partition}</code></div>}
+              {pv.partition && (
+                <>
+                  <div>Partition <code>{pv.partition}</code></div>
+                  <PartitionMatches text={pv.partition} catalog={catalog} instance={entity.instance} />
+                </>
+              )}
               {(pv.maxEvents !== undefined || pv.earliest) && (
                 <div className="muted small">
                   {[pv.maxEvents !== undefined && `at most ${pv.maxEvents.toLocaleString()} events`, pv.earliest && `from ${pv.earliest} to ${pv.latest ?? "now"}`].filter(Boolean).join(", ")}

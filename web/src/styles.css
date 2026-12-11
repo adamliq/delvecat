@@ -1912,3 +1912,4 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-detail-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .server-detail h3 { margin: 16px 0 6px; }
 .server-detail .plain-list li { padding: 3px 0; }
+.partition-matches { display: grid; gap: 4px; margin: 4px 0 8px; }

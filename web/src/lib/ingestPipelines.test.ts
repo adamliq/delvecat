@@ -407,6 +407,20 @@ describe("the pipeline detail export", () => {
     expect(new Catalog(none).edgesFrom(pipe.id).map((x) => x.to)).toEqual(["acme:sourcetype:f5:bigip:irule"]);
     expect(none.entities.find((x) => x.id === pipe.id)!.properties).not.toHaveProperty("pipelineDetail");
   });
+
+  it("with no source rules, reads what a one-field preview partition matches", () => {
+    const pipe = { id: "acme:dmPipeline:f5filternessus_scanning", type: "dmPipeline", name: "f5filternessus_scanning", instance: "acme", product: "splunk", properties: {} } as Entity;
+    const sts = ["f5:bigip:irule", "f5:bigip:syslog", "cisco:asa"].map((n) => ({ id: `acme:sourcetype:${n}`, type: "sourcetype", name: n, instance: "acme", product: "splunk" }) as Entity);
+    const start = { schemaVersion: "0.2", generatedAt: "2026-12-08T00:00:00Z", instances: [{ id: "acme", name: "Acme", kind: "splunkCloud" }],
+      entities: [pipe, ...sts], edges: [] } as never as CatalogBundle;
+    const [p] = parsePipelineOverview(DETAIL).pipelines;
+    const noRules = { ...p, detail: { ...p.detail!, source: [] }, by: "admin", at: "2026-12-08T00:00:00Z" };
+    const c = new Catalog(withIngestPipelines(start, [noRules]));
+    expect(c.edgesFrom(pipe.id).map((x) => [x.to, x.type])).toEqual([["acme:sourcetype:f5:bigip:irule", "reads"]]);
+    // A partition testing more than one field links nothing.
+    const two = { ...noRules, detail: { ...noRules.detail, preview: { ...noRules.detail.preview, partition: 'match(sourcetype, /^f5:/) AND index == "x"' } } };
+    expect(new Catalog(withIngestPipelines(start, [two])).edgesFrom(pipe.id)).toEqual([]);
+  });
 });
 
 describe("next to a published catalog", () => {
