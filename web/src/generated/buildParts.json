@@ -167,51 +167,6 @@
     }
    ]
   },
-  "dataManagement": {
-   "instanceFacts": [],
-   "links": [
-    "dmEdgeProcessor deploys dmPipeline",
-    "dmEdgeProcessor feeds dmDestination",
-    "dmPipeline feeds dmDestination",
-    "dmPipeline reads sourcetype"
-   ],
-   "measures": [],
-   "objects": [
-    "dmDestination",
-    "dmEdgeProcessor",
-    "dmPipeline"
-   ],
-   "steps": [
-    {
-     "kind": "rest",
-     "name": "/services/authentication/current-context"
-    },
-    {
-     "kind": "rest",
-     "name": "/services/{owner}/{app}/v1/data/destinations"
-    },
-    {
-     "kind": "rest",
-     "name": "/services/{owner}/{app}/v1/data/edge-processors"
-    },
-    {
-     "kind": "rest",
-     "name": "/services/{owner}/{app}/v1/data/edge-processors/{name}"
-    },
-    {
-     "kind": "rest",
-     "name": "/services/{owner}/{app}/v1/data/pipelines"
-    },
-    {
-     "kind": "rest",
-     "name": "/services/{owner}/{app}/v1/data/pipelines/{name}"
-    },
-    {
-     "kind": "rest",
-     "name": "/services/{owner}/{app}/v1/data/pipelines/{name}/status"
-    }
-   ]
-  },
   "dataManagementCatalog": {
    "instanceFacts": [],
    "links": [

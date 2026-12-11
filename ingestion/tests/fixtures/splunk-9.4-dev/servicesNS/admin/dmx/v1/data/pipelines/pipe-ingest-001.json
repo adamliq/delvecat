@@ -1,8 +1,0 @@
-{
- "id": "pipe-ingest-001",
- "name": "ingest-pipeline-normalize",
- "runtime": "INGEST",
- "body": "$pipeline = | from $source | into $destination",
- "sourceFilter": "sourcetype=WinEventLog:Security",
- "destinationId": "dest-s3-456"
-}

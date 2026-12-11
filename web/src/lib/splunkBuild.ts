@@ -94,7 +94,6 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "segmenters", label: "Segmenters" },
       { id: "spl2", label: "SPL2 modules, datasets and connections (Splunk 10+)" },
       { id: "dataManagementCatalog", label: "Data Management catalog (Splunk Cloud)" },
-      { id: "dataManagement", label: "Edge and Ingest Processor pipelines and destinations (Splunk Cloud)" },
     ],
   },
   {

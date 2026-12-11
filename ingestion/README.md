@@ -477,27 +477,11 @@ Splunk Enterprise 10.4 has the app but not the service, and the part is skipped.
 
 ### Edge Processor and Ingest Processor
 
-Part `dataManagement` reads Splunk Cloud's Data Management inventory at
-`/servicesNS/<build user>/dmx/v1/data` (GET only, paged):
-
-- `destinations` (and `?runtime=EDGE` / `?runtime=INGEST`) as `dmDestination`: id,
-  kind, which runtimes can send to it, and `leavesSplunk` for a kind other than a
-  Splunk indexer (S3 and the like);
-- `edge-processors` and each `edge-processors/{id}` as `dmEdgeProcessor`: default
-  destination (a `feeds` edge), whether HEC is on, the S2S TLS mode (only the mode:
-  no certificate or key is read), created and updated times;
-- `pipelines`, each `pipelines/{id}` and `pipelines/{id}/status` as `dmPipeline`:
-  runtime (EDGE or INGEST), source filter, SPL2 body (`definition`), destination when
-  the pipeline names one (a `feeds` edge), status, and each processor it is applied to
-  with that processor's status (a `deploys` edge from the processor). A
-  `sourcetype=` in the source filter `reads` that sourcetype; a wildcard reads every
-  sourcetype it matches.
-
-Checks: `pipelineNotApplied` (warning: status other than applied) and
-`pipelineNotRunning` (critical: applied, but not running on a processor). Splunk
-Enterprise has no such service: the part is skipped. The part was written from
-Splunk's published request and response shapes and tested with recorded responses,
-not against a live Splunk Cloud stack; a field named otherwise is left out.
+The build no longer reads Splunk Cloud's Data Management service
+(`/servicesNS/<build user>/dmx/v1/data`): the `dataManagement` part was removed in
+0.131.0, as the service answered the in-app build with 502 Bad Gateway. A saved or
+scheduled build that still names the part runs without it. Ingest Processor pipelines
+come from the pipeline overview and detail exports imported on the Build page.
 
 Federated indexes on an AWS Glue table also keep `timeField` and `timeFormat`
 (`federated.timefield`, `federated.timeformat`).

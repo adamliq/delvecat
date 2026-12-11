@@ -50,10 +50,15 @@ NEEDS: dict[str, tuple[str, ...]] = {
 }
 
 
+# Parts a build no longer has: a saved or scheduled build naming one runs without it.
+REMOVED_PARTS = frozenset({"dataManagement"})
+
+
 def resolve_parts(parts: set[str] | None) -> set[str]:
     """The parts to run: all of them when none are named, plus what the named ones need."""
     if parts is None:
         return set(PARTS)
+    parts = parts - REMOVED_PARTS
     if unknown := parts - set(PARTS):
         raise ValueError(f"unknown part(s): {', '.join(sorted(unknown))}")
     return parts | {n for p in parts for n in NEEDS.get(p, ())}
