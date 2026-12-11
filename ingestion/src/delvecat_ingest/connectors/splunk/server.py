@@ -36,6 +36,7 @@ def extract_server_info(ctx: Ctx, out: ExtractResult) -> int:
 
 
 SPLUNKD_HEALTH = "/services/server/health/splunkd/details"
+SPLUNKD_HEALTH_OVERALL = "/services/server/health/splunkd"
 LICENSE_MESSAGES = "/services/licenser/messages"
 LICENSE_POOLS = "/services/licenser/pools"
 LICENSE_GROUPS = "/services/licenser/groups"
@@ -59,6 +60,25 @@ def _features(tree: dict[str, Any], path: str = "") -> dict[str, str]:
     return out
 
 
+def _flat_features(row: dict[str, Any]) -> dict[str, str]:
+    """``_features`` of a ``| rest`` row, where the report's tree comes flattened into
+    fields such as ``features.Index Processor.features.Disk Space.health``."""
+    tree: dict[str, Any] = {}
+    for key, value in row.items():
+        if not key.startswith("features.") or not key.endswith((".health", ".disabled")):
+            continue
+        path, leaf = key[len("features.") :].rsplit(".", 1)
+        node = tree
+        parts = path.split(".features.")
+        for i, part in enumerate(parts):
+            node = node.setdefault(part, {})
+            if i < len(parts) - 1:
+                node = node.setdefault("features", {})
+        v = _first(value)
+        node[leaf] = v in ("1", "true", True) if leaf == "disabled" else v
+    return _features(tree)
+
+
 def _optional(ctx: Ctx, path: str) -> dict[str, Any] | None:
     """A response, or None where this Splunk does not offer it or the build user may not
     read it (Splunk Cloud keeps the licence to itself)."""
@@ -79,6 +99,11 @@ def extract_platform_health(ctx: Ctx, out: ExtractResult) -> int:
         c = content((body.get("entry") or [{}])[0])
         observed["splunkdHealth"] = str(c.get("health") or "").lower() or None
         observed["splunkdFeatures"] = _features(c.get("features") or {}) or None
+    elif (body := _optional(ctx, SPLUNKD_HEALTH_OVERALL)) is not None:
+        # The details not readable: the overall colour alone.
+        read += 1
+        c = content((body.get("entry") or [{}])[0])
+        observed["splunkdHealth"] = str(c.get("health") or "").lower() or None
     if (body := _optional(ctx, LICENSE_MESSAGES)) is not None:
         read += 1
         counts: dict[str, int] = {}
@@ -142,6 +167,9 @@ SERVER_INFO_FIELDS = (
     "splunk_server serverName host_fqdn version server_roles os_name cpu_arch numberOfCores "
     "numberOfVirtualCores physicalMemoryMB startup_time product_type cluster_label health_info"
 )
+# splunkd's health report of each server: colours and disabled flags only, never the
+# messages (they name file paths, hosts and addresses).
+HEALTH_FIELDS = 'splunk_server health "features*.health" "features*.disabled"'
 HOSTWIDE_FIELDS = (
     "splunk_server cpu_count virtual_cpu_count cpu_idle_pct mem mem_used normalized_load_avg_1min"
 )
@@ -264,6 +292,22 @@ def extract_servers(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
         )
     except Exception:  # noqa: BLE001 (resource use is a bonus)
         usage = []
+    try:
+        health = ctx.transport.search(
+            "servers_health",
+            f"| rest splunk_server=* {SPLUNKD_HEALTH} | fields {HEALTH_FIELDS}",
+        )
+        read.append("health reports")
+    except Exception as exc:  # noqa: BLE001
+        health = []
+        missed.append(f"health reports ({type(exc).__name__})")
+    for r in health:
+        s = find(r.get("splunk_server"))
+        if s is None:
+            continue
+        if colour := str(_first(r.get("health")) or "").lower():
+            s["observed"]["health"] = colour
+        s["observed"]["healthFeatures"] = _flat_features(r) or None
     for r in usage:
         s = find(r.get("splunk_server"))
         if s is None:

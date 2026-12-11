@@ -621,7 +621,12 @@ def test_every_splunk_server_the_stack_reaches():
     assert checks(servers["acme-idx02"])[("serverDown", "critical")].startswith(
         "Not working as the stack that reached it expects (as a search peer: Down)"
     )
-    assert ("serverHealth", "warning") in checks(servers["acme-idx02"])
+    assert checks(servers["acme-idx02"])[("serverHealth", "warning")] == (
+        "splunkd's health report is yellow: yellow: Index Processor / Disk Space"
+    )
+    assert servers["acme-idx02"]["properties"]["observed"]["healthFeatures"] == {
+        "Index Processor / Disk Space": "yellow"
+    }
     # No GUIDs, addresses or management URIs are kept.
     text = json.dumps([servers[n] for n in servers])
     for secret in ("11111111-2222", "10.0.0.11", "127.0.0.1", ":8089", "74B5B297"):
@@ -634,3 +639,43 @@ def test_every_splunk_server_the_stack_reaches():
     assert {(x["from"], x["to"]) for x in bundle["edges"] if x["type"] == "sameMachine"} >= {
         (own["id"], host["id"])
     }
+
+
+def test_server_health_from_the_report_flattened_by_rest():
+    from delvecat_ingest.connectors.splunk.server import _flat_features
+
+    row = {
+        "splunk_server": "x",
+        "health": "red",
+        "features.Index Processor.health": "red",
+        "features.Index Processor.features.Disk Space.health": "red",
+        "features.Index Processor.features.Buckets.health": "green",
+        "features.Search Scheduler.health": "yellow",
+        "features.Workload Management.health": "red",
+        "features.Workload Management.disabled": "1",
+    }
+    assert _flat_features(row) == {
+        "Index Processor / Disk Space": "red",
+        "Search Scheduler": "yellow",
+    }
+    s = ent("splunkServer", "x", properties={"observed": {"health": "red"}})
+    evaluate_health([s], AS_OF)
+    assert "Health report manager" in checks(s)[("serverHealth", "critical")]
+
+
+def test_platform_overall_health_when_the_details_are_not_readable():
+    class NoDetails(FixtureTransport):
+        def get(self, path, params=None):
+            if path.endswith("/health/splunkd/details"):
+                raise EndpointForbidden(path)
+            return super().get(path, params)
+
+    out = ExtractResult()
+    extract_platform_health(Ctx(NoDetails(FIXTURE), "acme"), out)
+    obs = out.entities[0]["properties"]["observed"]
+    assert obs["splunkdHealth"] == "yellow" and "splunkdFeatures" not in obs
+    inst = platform(splunkdHealth="red")
+    evaluate_health([inst], AS_OF)
+    assert checks(inst)[("splunkdHealth", "critical")].startswith(
+        "splunkd's health report is red: open its health report"
+    )

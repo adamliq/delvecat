@@ -1,0 +1,25 @@
+{
+ "earliest": "-24h",
+ "results": [
+  {
+   "splunk_server": "9306d2af8296",
+   "health": "green",
+   "features.Index Processor.health": "green",
+   "features.Index Processor.features.Disk Space.health": "green",
+   "features.Workload Management.health": "red",
+   "features.Workload Management.disabled": "1"
+  },
+  {
+   "splunk_server": "acme-idx01",
+   "health": "green",
+   "features.Index Processor.health": "green"
+  },
+  {
+   "splunk_server": "acme-idx02",
+   "health": "yellow",
+   "features.Index Processor.health": "yellow",
+   "features.Index Processor.features.Disk Space.health": "yellow",
+   "features.Index Processor.features.Buckets.health": "green"
+  }
+ ]
+}

@@ -177,7 +177,7 @@ says a scheduled search's subsearch hit its limit reliably enough to judge from.
 | `indexUnwritten` | index | no events (`totalEventCount` 0), yet inputs send to it or scheduled searches read it |
 | `inactivePrivileged` | user | no searches in the usage window, or none for 90 days, and a role with high-risk capabilities beyond what Splunk's own `user` role grants |
 | `futureEvents` | sourcetype | events stamped more than 5 minutes ahead (`health_future_events`: `tstats` from `+5m` to `+10y`; `futureEvents`, `futureSecs`); critical a day or more ahead |
-| `splunkdHealth` | instance | features of splunkd's health report (`server/health/splunkd/details`) red (critical) or yellow; only the feature names and colours are kept, not its messages (they name paths and hosts) |
+| `splunkdHealth` | instance | features of splunkd's health report (`server/health/splunkd/details`) red (critical) or yellow; when no feature is named (or the details cannot be read: then `server/health/splunkd`, the overall colour), the report's overall colour; only the feature names and colours are kept, not its messages (they name paths and hosts) |
 | `license` | instance | licence warnings or errors (`licenser/messages`, counted by category and severity, descriptions not kept), or 90% of the active licence's daily quota used (`licenser/groups`, `licenser/pools`); critical for errors or over quota |
 | `kvStore` | instance | the KV store (`kvstore/status`) is not ready (critical), or disabled while KV store collections are defined |
 | `summaryBehind` | acceleration summary | suspended; its newest data 6 hours or more older than the newest events of what its data model reads; or under 95% built and not building |
@@ -226,7 +226,7 @@ them all, one row per machine.
 | Check | On | When |
 |---|---|---|
 | `serverDown` | Splunk server | critical: as the stack sees it, a search peer, indexer cluster peer or search head cluster member whose status is not Up (or Healthy), a disabled search peer, or a cluster peer that is not searchable |
-| `serverHealth` | Splunk server | splunkd's health report (`health_info`) is yellow (warning) or red (critical) |
+| `serverHealth` | Splunk server | splunkd's health report is yellow (warning) or red (critical), naming the features that are not green (`servers_health`: `\| rest splunk_server=* /services/server/health/splunkd/details`, colours and disabled flags only, never the messages; else `health_info` from server info) |
 
 ### Modular inputs and identity groups
 

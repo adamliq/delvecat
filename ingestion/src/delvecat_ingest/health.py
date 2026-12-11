@@ -1657,6 +1657,15 @@ def _platform_checks(
     features = obs.get("splunkdFeatures") or {}
     red = sorted(f for f, c in features.items() if c == "red")
     yellow = sorted(f for f, c in features.items() if c == "yellow")
+    overall = str(obs.get("splunkdHealth") or "").lower()
+    if not (red or yellow) and overall in ("red", "yellow"):
+        _check(
+            checks,
+            "splunkdHealth",
+            "critical" if overall == "red" else "warning",
+            f"splunkd's health report is {overall}: open its health report (Settings, Health "
+            "report manager) for the feature that is not green",
+        )
     if red or yellow:
         _check(
             checks,
@@ -2333,13 +2342,23 @@ def _server_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
             + "): searches can miss its data, or its cluster runs short",
         )
     health = str(obs.get("health") or "").lower()
-    if health in ("red", "yellow"):
+    features = obs.get("healthFeatures") or {}
+    red = sorted(f for f, c in features.items() if c == "red")
+    yellow = sorted(f for f, c in features.items() if c == "yellow")
+    if health in ("red", "yellow") or red or yellow:
+        named = "; ".join(
+            [f"red: {', '.join(red)}"] * bool(red) + [f"yellow: {', '.join(yellow)}"] * bool(yellow)
+        )
         _check(
             checks,
             "serverHealth",
-            "critical" if health == "red" else "warning",
-            f"splunkd's health report is {health}: open the server's health report "
-            "(Settings, Health report manager) for the feature that is not green",
+            "critical" if health == "red" or red else "warning",
+            f"splunkd's health report is {health or ('red' if red else 'yellow')}: "
+            + (
+                named
+                or "open the server's health report (Settings, Health report manager) "
+                "for the feature that is not green"
+            ),
         )
 
 

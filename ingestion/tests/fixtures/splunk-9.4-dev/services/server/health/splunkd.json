@@ -1,0 +1,17 @@
+{
+ "entry": [
+  {
+   "name": "splunkd",
+   "id": "https://127.0.0.1:8089/services/server/health/splunkd/splunkd",
+   "acl": {},
+   "content": {
+    "health": "yellow"
+   }
+  }
+ ],
+ "paging": {
+  "offset": 0,
+  "perPage": 0,
+  "total": 1
+ }
+}

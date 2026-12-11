@@ -1500,6 +1500,13 @@
      "earliest": "-24h",
      "kind": "search",
      "latest": "now",
+     "name": "servers_health",
+     "spl": "| rest splunk_server=* /services/server/health/splunkd/details | fields splunk_server health \"features*.health\" \"features*.disabled\""
+    },
+    {
+     "earliest": "-24h",
+     "kind": "search",
+     "latest": "now",
      "name": "servers_hostwide",
      "spl": "| rest splunk_server=* /services/server/status/resource-usage/hostwide | fields splunk_server cpu_count virtual_cpu_count cpu_idle_pct mem mem_used normalized_load_avg_1min"
     },
