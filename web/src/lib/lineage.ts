@@ -196,9 +196,22 @@ export function narrowing(catalog: Catalog, id: string, direction: "down" | "up"
   }
   const read = sourcetypesOf(catalog, id, "reads");
   if (!read.size) return undefined;
+  // What an object feeds into the index: a sourcetype itself; a source, the sourcetypes of
+  // the inputs that read its file; anything else, the sourcetypes it feeds.
+  const fedBy = (n: string): Set<string> => {
+    const e = catalog.byId.get(n);
+    if (e?.type === "sourcetype") return new Set([n]);
+    const fed = sourcetypesOf(catalog, n, "feeds");
+    if (e?.type === "source") {
+      catalog.eachEdgeOfType(n, false, "feeds", (_e, other) => {
+        if (other?.type === "input") sourcetypesOf(catalog, other.id, "feeds").forEach((t) => fed.add(t));
+      });
+    }
+    return fed;
+  };
   return (from, to) => {
     if (!isIndex(from)) return true;
-    const fed = sourcetypesOf(catalog, to, "feeds");
+    const fed = fedBy(to);
     return !fed.size || meets(fed, read);
   };
 }
