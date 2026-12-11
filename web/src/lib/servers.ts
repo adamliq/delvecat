@@ -385,3 +385,88 @@ export function versionCounts(rows: ServerRow[]): [string, number][] {
     return 0;
   });
 }
+
+const HEALTH_RANK: Record<string, number> = { critical: 0, warning: 1, ok: 2 };
+
+/** Worst health first (critical, warning, OK, unknown), then by name. */
+export function byHealth(rows: ServerRow[]): ServerRow[] {
+  return [...rows].sort((a, b) => (HEALTH_RANK[a.health ?? ""] ?? 3) - (HEALTH_RANK[b.health ?? ""] ?? 3) || a.name.localeCompare(b.name));
+}
+
+const DAY_MS = 86_400_000;
+
+/** Not seen in the 24 hours before ``ref`` (the catalog's build time): catalogs are built
+ * daily, so a server last seen before that sent nothing in the last build's window. */
+export function isStale(row: ServerRow, ref: string | undefined): boolean {
+  const seen = row.lastSeen ? Date.parse(row.lastSeen) : NaN;
+  const at = ref ? Date.parse(ref) : NaN;
+  return Number.isFinite(seen) && Number.isFinite(at) && at - seen > DAY_MS;
+}
+
+/** "3 hours ago", "35 days ago" (before ``ref``, the build time, or now). */
+export function ageText(iso: string | undefined, ref?: string): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return "";
+  const at = ref && Number.isFinite(Date.parse(ref)) ? Date.parse(ref) : Date.now();
+  const min = Math.max(0, Math.round((at - t) / 60_000));
+  const say = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  if (min < 60) return min <= 1 ? "just now" : say(min, "minute");
+  if (min < 48 * 60) return say(Math.round(min / 60), "hour");
+  return say(Math.round(min / 1440), "day");
+}
+
+/** KB in the unit that reads best: "820 KB", "1.4 MB", "2.1 GB". */
+export function kbText(kb: number | undefined): string {
+  if (kb === undefined) return "";
+  if (kb < 1024) return `${Math.round(kb).toLocaleString()} KB`;
+  if (kb < 1024 ** 2) return `${(kb / 1024).toFixed(1)} MB`;
+  return `${(kb / 1024 ** 2).toFixed(1)} GB`;
+}
+
+// Roles whose version is Splunk Enterprise's (or Cloud's): SOAR, UBA and Edge Processor
+// have versions of their own.
+const RECEIVERS = new Set(["Indexer", "Cluster peer", "Splunk Cloud"]);
+const SENDERS = new Set(["Heavy forwarder", "Light forwarder", "Universal forwarder"]);
+const OWN_VERSIONS = new Set(["SOAR", "UBA", "Edge Processor"]);
+
+const versionParts = (v: string) => v.split(/[.-]/).map((x) => Number.parseInt(x, 10) || 0);
+function newer(a: string, b: string): boolean {
+  const pa = versionParts(a), pb = versionParts(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0);
+  return false;
+}
+
+export interface VersionMismatch { stack: string; message: string; servers: string[] }
+
+/** Per stack: forwarders newer than every indexer they may send to (Splunk supports
+ * forwarders up to the indexers' version), and more than one major version in use. */
+export function versionMismatches(rows: ServerRow[]): VersionMismatch[] {
+  const out: VersionMismatch[] = [];
+  const stacks = [...new Set(rows.flatMap((r) => r.stacks))].sort();
+  for (const s of stacks) {
+    const inStack = rows.filter((r) => r.stacks.includes(s) && r.version && !r.roles.some((x) => OWN_VERSIONS.has(x)));
+    const receivers = inStack.filter((r) => r.roles.some((x) => RECEIVERS.has(x)));
+    const newest = receivers.reduce<string | undefined>((m, r) => (!m || newer(r.version!, m) ? r.version : m), undefined);
+    if (newest) {
+      const ahead = inStack.filter((r) => r.roles.some((x) => SENDERS.has(x)) && !r.roles.some((x) => RECEIVERS.has(x)) && newer(r.version!, newest));
+      if (ahead.length) out.push({ stack: s, servers: ahead.map((r) => r.name), message: `forwarders newer than the indexers (${newest})` });
+    }
+    // Splunk Cloud is upgraded by Splunk, on its own schedule: not counted here.
+    const majors = [...new Set(inStack.filter((r) => !r.roles.includes("Splunk Cloud")).map((r) => versionParts(r.version!)[0]))].sort((a, b) => a - b);
+    if (majors.length > 1) {
+      out.push({ stack: s, servers: inStack.filter((r) => !r.roles.includes("Splunk Cloud")).map((r) => r.name), message: `${majors.length} major versions in use (${majors.map((m) => `${m}.x`).join(", ")})` });
+    }
+  }
+  return out;
+}
+
+/** A server's catalog objects by type, each with the stacks it is in: "Host · 2 stacks". */
+export function objectsByType(objects: Entity[]): { type: Entity["type"]; first: Entity; instances: string[] }[] {
+  const by = new Map<string, { type: Entity["type"]; first: Entity; instances: string[] }>();
+  for (const e of objects) {
+    const g = by.get(e.type) ?? { type: e.type, first: e, instances: [] };
+    if (e.instance && !g.instances.includes(e.instance)) g.instances.push(e.instance);
+    by.set(e.type, g);
+  }
+  return [...by.values()];
+}

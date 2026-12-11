@@ -1,14 +1,26 @@
-import { Fragment, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { DataTable } from "../components/DataTable";
+import { DataTable, type Column } from "../components/DataTable";
+import { StatTile, StatTiles } from "../components/StatTile";
 import { useCatalog } from "../lib/CatalogContext";
+import { downloadCsvRows } from "../lib/health";
 import { plural, typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
-import { roleCounts, servers, versionCounts, type ServerRow } from "../lib/servers";
+import {
+  ageText, byHealth, isStale, kbText, objectsByType, roleCounts, servers, versionCounts, versionMismatches, type ServerRow,
+} from "../lib/servers";
 import { useUrlState } from "../lib/urlState";
 import { CHECK_TITLES } from "../lib/findings";
 
 const HEALTH_LABEL: Record<string, string> = { critical: "Critical", warning: "Warning", ok: "OK" };
+/** Role chips shown before "More roles". */
+const TOP_ROLES = 5;
+/** Role tags shown in a table cell before "+N". */
+const CELL_ROLES = 2;
+
+/** An empty cell: a dash in the table, left out of a phone card. */
+const EMPTY = <span className="cell-empty" aria-label="none">—</span>;
+const orEmpty = (v: number | string | undefined) => (v === undefined || v === "" ? EMPTY : typeof v === "number" ? v.toLocaleString() : v);
 
 const tone = (s: string) => (s === "ok" ? "good" : s);
 
@@ -18,13 +30,36 @@ function when(iso: string | undefined): string {
   return Number.isNaN(t) ? iso : new Date(t).toISOString().slice(0, 16).replace("T", " ");
 }
 
+function HealthLabel({ row }: { row: ServerRow }) {
+  if (!row.health) return null;
+  return <span className={`status-label status-${tone(row.health)}`}>{HEALTH_LABEL[row.health]}{row.checks.length ? ` (${row.checks.length})` : ""}</span>;
+}
+
+function RoleTags({ roles }: { roles: string[] }) {
+  const shown = roles.slice(0, CELL_ROLES), rest = roles.slice(CELL_ROLES);
+  return (
+    <span className="role-tags">
+      {shown.map((r) => <span key={r} className="role-tag">{r}</span>)}
+      {rest.length > 0 && <span className="role-tag role-more" title={rest.join(", ")} aria-label={`and ${rest.join(", ")}`}>+{rest.length}</span>}
+    </span>
+  );
+}
+
+interface ServerColumn extends Column<ServerRow> {
+  id: string;
+  /** Always shown (the server's name). */
+  fixed?: boolean;
+}
+
 /** Every Splunk server in the catalog, one row per machine with all its roles. */
 export function ServersPage() {
   const { catalog } = useCatalog();
   const [params, setParam] = useUrlState();
-  const all = useMemo(() => servers(catalog), [catalog]);
+  const all = useMemo(() => byHealth(servers(catalog)), [catalog]);
   const roles = useMemo(() => roleCounts(all), [all]);
   const versions = useMemo(() => versionCounts(all), [all]);
+  const mismatches = useMemo(() => versionMismatches(all), [all]);
+  const builtAt = catalog.bundle.generatedAt;
   const stackName = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
   const stacks = useMemo(() => [...new Set(all.flatMap((r) => r.stacks))].sort(), [all]);
 
@@ -33,6 +68,7 @@ export function ServersPage() {
   const version = params.get("version") ?? "";
   const stack = params.get("stack") ?? "";
   const health = params.get("health") ?? "";
+  const seen = params.get("seen") ?? "";
   const rows = useMemo(
     () =>
       all.filter(
@@ -41,12 +77,57 @@ export function ServersPage() {
           (!role || r.roles.includes(role)) &&
           (!version || r.version === version) &&
           (!stack || r.stacks.includes(stack)) &&
-          (!health || (health === "problems" ? r.health === "critical" || r.health === "warning" : r.health === health)),
+          (!health || (health === "problems" ? r.health === "critical" || r.health === "warning" : r.health === health)) &&
+          (seen !== "stale" || isStale(r, builtAt)),
       ),
-    [all, q, role, version, stack, health],
+    [all, q, role, version, stack, health, seen, builtAt],
   );
   const selected = all.find((r) => r.key === params.get("sel"));
   const problems = all.filter((r) => r.health === "critical" || r.health === "warning").length;
+  const stale = all.filter((r) => isStale(r, builtAt)).length;
+  const filterCount = [q, role, version, stack, health, seen].filter(Boolean).length;
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  // Which columns show: those with a value in a row shown, unless the reader chose otherwise.
+  const [chosen, setChosen] = useState<Record<string, boolean>>({});
+  const select = (r: ServerRow) => setParam({ sel: r.key });
+  const columns: ServerColumn[] = [
+    {
+      id: "name", fixed: true, label: "Server", value: (r) => r.name,
+      render: (r) => (
+        <button type="button" className="link-btn server-name" data-server={r.key} aria-current={r.key === selected?.key ? "true" : undefined} onClick={() => select(r)}>
+          {r.name}
+        </button>
+      ),
+    },
+    { id: "health", label: "Health", value: (r) => (r.health ? HEALTH_LABEL[r.health] : ""), render: (r) => <HealthLabel row={r} /> },
+    { id: "roles", label: "Roles", value: (r) => r.roles.join(", "), render: (r) => <RoleTags roles={r.roles} /> },
+    { id: "version", label: "Version", value: (r) => r.version ?? "", render: (r) => !r.version ? EMPTY : <>{r.version}{r.otherVersions.length > 0 && <span className="muted" title={`Also reported: ${r.otherVersions.join(", ")}`}> *</span>}</> },
+    { id: "os", label: "OS", value: (r) => r.os ?? "", render: (r) => orEmpty(r.os) },
+    { id: "lastSeen", label: "Last seen", value: (r) => r.lastSeen ?? "", render: (r) => r.lastSeen ? (
+      isStale(r, builtAt)
+        ? <span className="status-label status-warning nowrap" title={`${when(r.lastSeen)}: not seen in the 24 hours before the build`}>{ageText(r.lastSeen, builtAt)}</span>
+        : <span className="nowrap" title={when(r.lastSeen)}>{ageText(r.lastSeen, builtAt)}</span>
+    ) : EMPTY },
+    { id: "received", label: "Received (24 h)", value: (r) => r.kbReceived24h, render: (r) => (r.kbReceived24h === undefined ? EMPTY : <span className="nowrap">{kbText(r.kbReceived24h)}</span>), className: "num" },
+    { id: "stacks", label: "Stacks", value: (r) => r.stacks.map(stackName).join(", "), render: (r) => r.stacks.length === 1 ? stackName(r.stacks[0]) : <span title={r.stacks.map(stackName).join(", ")}>{plural(r.stacks.length, "stack")}</span> },
+    { id: "cpu", label: "CPU cores", value: (r) => r.cpuCores, render: (r) => orEmpty(r.cpuCores), className: "num" },
+    { id: "memory", label: "Memory GB", value: (r) => (r.memoryMB ? Math.round(r.memoryMB / 1024) : undefined), render: (r) => orEmpty(r.memoryMB ? Math.round(r.memoryMB / 1024) : undefined), className: "num" },
+    { id: "cluster", label: "Cluster", value: (r) => [r.clusterLabel, r.site].filter(Boolean).join(" / "), render: (r) => orEmpty([r.clusterLabel, r.site].filter(Boolean).join(" / ")) },
+    { id: "state", label: "State", value: (r) => r.states.join("; "), render: (r) => orEmpty(r.states.join("; ")) },
+    { id: "indexes", label: "Indexes", value: (r) => r.indexes.length || undefined, render: (r) => orEmpty(r.indexes.length || undefined), className: "num" },
+    { id: "classes", label: "Server classes", value: (r) => r.serverClasses.join(", "), render: (r) => orEmpty(r.serverClasses.join(", ")) },
+    { id: "apps", label: "Apps", value: (r) => r.apps.length || undefined, render: (r) => orEmpty(r.apps.length || undefined), className: "num" },
+    { id: "ip", label: "IP", value: (r) => r.ip ?? "", render: (r) => orEmpty(r.ip) },
+  ];
+  const hasValue = (c: ServerColumn) => rows.some((r) => { const v = c.value(r); return v !== undefined && v !== null && v !== ""; });
+  const visible = (c: ServerColumn) => c.fixed || (chosen[c.id] ?? (c.id !== "ip" && hasValue(c)));
+  // Hidden columns still go to the CSV.
+  const tableColumns = columns.map((c) => (visible(c) ? c : { ...c, csvOnly: true }));
+  const hidden = columns.filter((c) => !c.fixed && !visible(c)).length;
+
+  const topRoles = [...roles].sort((a, b) => b[1] - a[1]).slice(0, TOP_ROLES).map(([r]) => r);
+  const moreRoles = roles.filter(([r]) => !topRoles.includes(r));
 
   if (!all.length) {
     return (
@@ -62,163 +143,257 @@ export function ServersPage() {
   }
 
   return (
-    <div className="page servers-page">
+    <div className={`page servers-page${selected ? " has-server-panel" : ""}`}>
       <h1>Servers</h1>
-      <p className="muted small">
-        Every Splunk server the catalog knows of, one row per machine with all its roles: the stacks built (roles from
-        Splunk&apos;s server info), the servers they reach (search peers, indexer cluster, search head cluster and licence
-        peers, from the <em>Splunk servers</em> build part: roles, version, CPU, memory and state), forwarders seen
-        sending, deployment clients, Stream forwarders, hosts that are one of these machines, Edge Processors and Splunk
-        Cloud stacks. Roles of one machine are joined by name, as the build links them (<em>same machine</em>). Select a
-        server for everything known of it.
-      </p>
+      <p className="muted servers-intro">One row per machine, with all its roles. Select a server for everything known of it.</p>
+      <details className="servers-sources small">
+        <summary>Where servers come from</summary>
+        <p className="muted">
+          The stacks built (roles from Splunk&apos;s server info), the servers they reach (search peers, indexer cluster,
+          search head cluster and licence peers, from the <em>Splunk servers</em> build part: roles, version, CPU, memory
+          and state), forwarders seen sending, deployment clients, Stream forwarders, hosts that are one of these
+          machines, Edge Processors and Splunk Cloud stacks. Roles of one machine are joined by name, as the build links
+          them (<em>same machine</em>).
+        </p>
+      </details>
 
-      <div className="chips" role="group" aria-label="Roles">
-        <button type="button" className={`btn btn-small${!role ? " btn-selected" : ""}`} aria-pressed={!role} onClick={() => setParam({ role: null })}>
-          All <span className="muted">({all.length.toLocaleString()})</span>
-        </button>
-        {roles.map(([r, n]) => (
-          <button key={r} type="button" className={`btn btn-small${r === role ? " btn-selected" : ""}`} aria-pressed={r === role} onClick={() => setParam({ role: r === role ? null : r })}>
-            {r} <span className="muted">({n.toLocaleString()})</span>
-          </button>
-        ))}
-        {problems > 0 && (
-          <button type="button" className={`btn btn-small chip-warn${health === "problems" ? " btn-selected" : ""}`} aria-pressed={health === "problems"} onClick={() => setParam({ health: health === "problems" ? null : "problems" })}>
-            {plural(problems, "server")} with findings
-          </button>
-        )}
-      </div>
+      <StatTiles label="Servers at a glance" className="servers-tiles">
+        <StatTile value={all.length.toLocaleString()} label="Servers" onClick={() => setParam({ health: null, seen: null, role: null, version: null, stack: null, q: null })} active={!filterCount} />
+        <StatTile value={problems.toLocaleString()} label="With findings" severity={problems ? "warning" : undefined}
+          onClick={() => setParam({ health: health === "problems" ? null : "problems" })} active={health === "problems"} />
+        <StatTile value={stale.toLocaleString()} label="Not seen in 24 h" note="before the last build" severity={stale ? "warning" : undefined}
+          onClick={() => setParam({ seen: seen === "stale" ? null : "stale" })} active={seen === "stale"} />
+        <StatTile value={versions.length.toLocaleString()} label={versions.length === 1 ? "Version in use" : "Versions in use"}
+          note={mismatches.length ? plural(mismatches.length, "mismatch", "mismatches") : undefined} severity={mismatches.length ? "warning" : undefined}
+          onClick={() => document.getElementById("server-versions")?.scrollIntoView({ behavior: "smooth", block: "start" })} />
+      </StatTiles>
 
-      <div className="filters">
-        <label>Find{" "}
-          <input type="search" value={params.get("q") ?? ""} placeholder="Name, IP, OS, role or server class" onChange={(e) => setParam({ q: e.target.value })} />
-        </label>
-        <label>Version{" "}
-          <select value={version} onChange={(e) => setParam({ version: e.target.value })}>
-            <option value="">All versions</option>
-            {versions.map(([v, n]) => <option key={v} value={v}>{v} ({n})</option>)}
-          </select>
-        </label>
-        {stacks.length > 1 && (
-          <label>Stack{" "}
-            <select value={stack} onChange={(e) => setParam({ stack: e.target.value })}>
-              <option value="">All stacks</option>
-              {stacks.map((s) => <option key={s} value={s}>{stackName(s)}</option>)}
+      <button type="button" className="btn btn-small servers-filter-toggle" aria-expanded={filtersOpen} aria-controls="server-filters" onClick={() => setFiltersOpen(!filtersOpen)}>
+        Filters{filterCount ? ` (${filterCount})` : ""}
+      </button>
+      <div id="server-filters" className={`servers-filters${filtersOpen ? " open" : ""}`}>
+        <div className="chips" role="group" aria-label="Roles">
+          <button type="button" className={`btn btn-small${!role ? " btn-selected" : ""}`} aria-pressed={!role} onClick={() => setParam({ role: null })}>
+            All roles
+          </button>
+          {roles.filter(([r]) => topRoles.includes(r)).map(([r, n]) => (
+            <button key={r} type="button" className={`btn btn-small${r === role ? " btn-selected" : ""}`} aria-pressed={r === role} onClick={() => setParam({ role: r === role ? null : r })}>
+              {r} <span className="muted">({n.toLocaleString()})</span>
+            </button>
+          ))}
+          {moreRoles.length > 0 && (
+            <select className={`more-roles${moreRoles.some(([r]) => r === role) ? " btn-selected" : ""}`} aria-label="More roles"
+              value={moreRoles.some(([r]) => r === role) ? role : ""} onChange={(e) => setParam({ role: e.target.value || null })}>
+              <option value="">More roles…</option>
+              {moreRoles.map(([r, n]) => <option key={r} value={r}>{r} ({n})</option>)}
+            </select>
+          )}
+        </div>
+        <div className="filters">
+          <label>Find
+            <input type="search" value={params.get("q") ?? ""} placeholder="Name, IP, OS, role or server class" onChange={(e) => setParam({ q: e.target.value })} />
+          </label>
+          <label className="filter-fit">Version
+            <select value={version} onChange={(e) => setParam({ version: e.target.value })}>
+              <option value="">All versions</option>
+              {versions.map(([v, n]) => <option key={v} value={v}>{v} ({n})</option>)}
             </select>
           </label>
-        )}
-        <label>Health{" "}
-          <select value={health} onChange={(e) => setParam({ health: e.target.value })}>
-            <option value="">Any</option>
-            <option value="problems">Critical or warning</option>
-            <option value="critical">Critical</option>
-            <option value="warning">Warning</option>
-            <option value="ok">OK</option>
-          </select>
-        </label>
+          {stacks.length > 1 && (
+            <label className="filter-fit">Stack
+              <select value={stack} onChange={(e) => setParam({ stack: e.target.value })}>
+                <option value="">All stacks</option>
+                {stacks.map((s) => <option key={s} value={s}>{stackName(s)}</option>)}
+              </select>
+            </label>
+          )}
+          <label className="filter-fit">Health
+            <select value={health} onChange={(e) => setParam({ health: e.target.value })}>
+              <option value="">Any</option>
+              <option value="problems">Critical or warning</option>
+              <option value="critical">Critical</option>
+              <option value="warning">Warning</option>
+              <option value="ok">OK</option>
+            </select>
+          </label>
+        </div>
       </div>
 
-      {selected && <ServerDetail row={selected} stackName={stackName} onClose={() => setParam({ sel: null })} />}
-
-      <section>
-        <h2>{rows.length === all.length ? "All servers" : "Servers shown"} <span className="muted">({rows.length.toLocaleString()})</span></h2>
-        <DataTable rows={rows} rowKey={(r) => r.key} csvName="delvecat-servers.csv" limit={300} label="Servers"
-          empty="No server matches these filters."
-          columns={[
-            { label: "Server", value: (r) => r.name, render: (r) => <button type="button" className="link-btn" onClick={() => setParam({ sel: r.key })}>{r.name}</button> },
-            { label: "Roles", value: (r) => r.roles.join(", ") },
-            { label: "Version", value: (r) => r.version ?? "", render: (r) => <>{r.version}{r.otherVersions.length > 0 && <span className="muted" title={`Also reported: ${r.otherVersions.join(", ")}`}> *</span>}</> },
-            { label: "OS", value: (r) => r.os ?? "" },
-            { label: "CPU cores", value: (r) => r.cpuCores, className: "num" },
-            { label: "Memory GB", value: (r) => (r.memoryMB ? Math.round(r.memoryMB / 1024) : undefined), className: "num" },
-            { label: "Cluster", value: (r) => [r.clusterLabel, r.site].filter(Boolean).join(" / ") },
-            { label: "State", value: (r) => r.states.join("; ") },
-            { label: "IP", value: (r) => r.ip ?? "", csvOnly: true },
-            { label: "Stacks", value: (r) => r.stacks.map(stackName).join(", ") },
-            { label: "Last seen", value: (r) => r.lastSeen ?? "", render: (r) => when(r.lastSeen) },
-            { label: "KB in 24 h", value: (r) => r.kbReceived24h, className: "num" },
-            { label: "Indexes", value: (r) => r.indexes.length || undefined, className: "num" },
-            { label: "Server classes", value: (r) => r.serverClasses.join(", ") },
-            { label: "Apps", value: (r) => r.apps.length || undefined, className: "num" },
-            { label: "Health", value: (r) => (r.health ? HEALTH_LABEL[r.health] : ""), render: (r) => r.health ? <span className={`status-label status-${tone(r.health)}`}>{HEALTH_LABEL[r.health]}{r.checks.length ? ` (${r.checks.length})` : ""}</span> : null },
-          ]} />
-      </section>
-
-      <section>
-        <h2>Versions</h2>
-        <div className="table-wrap">
-          <table className="mini-table">
-            <thead><tr><th>Version</th><th className="num">Servers</th><th>Roles</th></tr></thead>
-            <tbody>
-              {versions.map(([v, n]) => (
-                <tr key={v}>
-                  <td><button type="button" className="link-btn" onClick={() => setParam({ version: v })}>{v}</button></td>
-                  <td className="num">{n}</td>
-                  <td>{[...new Set(all.filter((r) => r.version === v).flatMap((r) => r.roles))].join(", ")}</td>
-                </tr>
+      <section className="servers-list">
+        <div className="servers-list-head">
+          <h2>{rows.length === all.length ? "All servers" : "Servers shown"} <span className="muted">({rows.length.toLocaleString()}{rows.length === all.length ? "" : ` of ${all.length.toLocaleString()}`})</span></h2>
+          <span className="servers-list-tools">
+          <details className="columns-menu">
+            <summary className="btn btn-small">Columns{hidden ? ` (${hidden} hidden)` : ""}</summary>
+            <div className="columns-menu-list" role="group" aria-label="Columns shown">
+              {columns.filter((c) => !c.fixed).map((c) => (
+                <label key={c.id}>
+                  <input type="checkbox" checked={visible(c)} onChange={(e) => setChosen({ ...chosen, [c.id]: e.target.checked })} />
+                  {" "}{c.label}{!hasValue(c) && <span className="muted"> (empty)</span>}
+                </label>
               ))}
-            </tbody>
-          </table>
+              {Object.keys(chosen).length > 0 && <button type="button" className="btn btn-small" onClick={() => setChosen({})}>Reset</button>}
+            </div>
+          </details>
+          <button type="button" className="btn btn-small" disabled={!rows.length}
+            onClick={() => void downloadCsvRows("delvecat-servers.csv", columns.map((c) => c.label), rows, (r) => columns.map((c) => {
+              const v = c.value(r);
+              return typeof v === "boolean" ? (v ? "yes" : "no") : (v ?? undefined) as string | number | undefined;
+            }))}>
+            Download CSV
+          </button>
+          </span>
         </div>
+        <DataTable rows={rows} rowKey={(r) => r.key} limit={300} label="Servers" scroll
+          className="mini-table servers-table" rowClassName={(r) => (r.key === selected?.key ? "row-selected" : undefined)}
+          empty={<p className="muted">No server matches these filters.</p>}
+          columns={tableColumns} />
       </section>
+
+      <VersionChart versions={versions} all={all} active={version} mismatches={mismatches} stackName={stackName}
+        onPick={(v) => setParam({ version: v === version ? null : v })} />
+
+      {selected && <ServerDetail row={selected} stackName={stackName} builtAt={builtAt} onClose={() => setParam({ sel: null })} />}
     </div>
   );
 }
 
-function ServerDetail({ row, stackName, onClose }: { row: ServerRow; stackName: (id: string) => string; onClose: () => void }) {
-  const facts: [string, ReactNode][] = [
-    ["Roles", row.roles.join(", ")],
-    ["Version", [row.version, ...row.otherVersions].filter(Boolean).join(", ")],
-    ["OS", row.os],
-    ["IP address", row.ip],
-    ["CPU cores", row.cpuCores?.toLocaleString()],
-    ["Memory", row.memoryMB ? `${(row.memoryMB / 1024).toFixed(1)} GB` : undefined],
-    ["CPU and memory in use", row.cpuUsedPct !== undefined || row.memUsedPct !== undefined ? [row.cpuUsedPct !== undefined ? `CPU ${row.cpuUsedPct}%` : "", row.memUsedPct !== undefined ? `memory ${row.memUsedPct}%` : ""].filter(Boolean).join(", ") : undefined],
-    ["Indexer cluster", [row.clusterLabel, row.site ? `site ${row.site}` : ""].filter(Boolean).join(", ")],
-    ["As other servers see it", row.states.join("; ")],
-    ["splunkd health", row.splunkdHealth],
-    ["Indexes what it forwards", row.indexAndForward],
-    ["Running since", when(row.startedAt)],
-    ["Stacks built here", row.built.map((i) => stackName(i.id)).join(", ")],
-    ["Known to stacks", row.stacks.map(stackName).join(", ")],
-    ["Managed by", row.managedBy.map(stackName).join(", ")],
-    ["Last seen", when(row.lastSeen)],
-    ["Received in the last 24 h", row.kbReceived24h !== undefined ? `${row.kbReceived24h.toLocaleString()} KB` : undefined],
-    ["Sends to indexes", row.indexes.join(", ")],
-    ["Streams sent (inventory window)", row.streams.length ? `${row.streams.join(", ")}${row.streamEvents !== undefined ? ` (${row.streamEvents.toLocaleString()} events)` : ""}` : undefined],
-    ["Sourcetypes sent", row.sourcetypeCount?.toLocaleString()],
-    ["Server classes", row.serverClasses.join(", ")],
-    ["Deployed apps", row.apps.join(", ")],
-  ];
+function VersionChart({ versions, all, active, mismatches, stackName, onPick }: {
+  versions: [string, number][]; all: ServerRow[]; active: string;
+  mismatches: ReturnType<typeof versionMismatches>; stackName: (id: string) => string; onPick: (v: string) => void;
+}) {
+  if (!versions.length) return null;
+  const max = Math.max(...versions.map(([, n]) => n));
   return (
-    <section className="card server-detail" aria-label={`Server ${row.name}`}>
-      <div className="server-detail-head">
-        <h2>{row.name}</h2>
-        <button type="button" className="btn btn-small" onClick={onClose}>Close</button>
-      </div>
-      <dl className="facts">
-        {facts.filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => (
-          <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>
-        ))}
-      </dl>
-      <h3>In the catalog</h3>
-      <ul className="plain-list">
-        {row.objects.map((e) => (
-          <li key={e.id}><Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link> <span className="muted">({typeLabel(e.type)}{e.instance ? `, ${stackName(e.instance)}` : ""})</span></li>
-        ))}
+    <section id="server-versions" className="server-versions">
+      <h2>Versions</h2>
+      <ul className="version-bars" aria-label="Servers per version">
+        {versions.map(([v, n]) => {
+          const vRoles = [...new Set(all.filter((r) => r.version === v).flatMap((r) => r.roles))].join(", ");
+          return (
+            <li key={v}>
+              <button type="button" className={`version-bar${v === active ? " active" : ""}`} aria-pressed={v === active} title={vRoles} onClick={() => onPick(v)}>
+                <span className="version-name">{v}</span>
+                <span className="version-track" aria-hidden="true"><span className="version-fill" style={{ width: `${(n / max) * 100}%` }} /></span>
+                <span className="version-count">{plural(n, "server")}</span>
+                <span className="version-roles muted">{vRoles}</span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
-      <h3>Findings</h3>
-      {row.checks.length ? (
-        <ul className="plain-list">
-          {row.checks.map((c, i) => (
+      {mismatches.length > 0 && (
+        <ul className="plain-list version-mismatches">
+          {mismatches.map((m, i) => (
             <li key={i}>
-              <span className={`status-label status-${tone(c.status)}`}>{HEALTH_LABEL[c.status] ?? c.status}</span>{" "}
-              <strong>{CHECK_TITLES[c.check] ?? c.check}</strong>: {c.message}{" "}
-              <span className="muted">(on <Link to={entityPath(c.on.id)}>{typeLabel(c.on.type)}</Link>)</span>
+              <span className="status-label status-warning">! Warning</span> {stackName(m.stack)}: {m.message}
+              <span className="muted"> ({m.servers.join(", ")})</span>
             </li>
           ))}
         </ul>
-      ) : <p className="muted">None.</p>}
+      )}
     </section>
+  );
+}
+
+function ServerDetail({ row, stackName, builtAt, onClose }: { row: ServerRow; stackName: (id: string) => string; builtAt?: string; onClose: () => void }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  // The panel takes focus when a server is chosen; Escape closes it and focus goes back to
+  // the server's name in the table.
+  useEffect(() => { heading.current?.focus(); }, [row.key]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
+  const close = () => {
+    onClose();
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-server="${CSS.escape(row.key)}"]`)?.focus());
+  };
+  const groups: [string, [string, ReactNode][]][] = [
+    ["Identity", [
+      ["Roles", row.roles.join(", ")],
+      ["Version", [row.version, ...row.otherVersions].filter(Boolean).join(", ")],
+      ["OS", row.os],
+      ["IP address", row.ip],
+      ["Stacks built here", row.built.map((i) => stackName(i.id)).join(", ")],
+    ]],
+    ["Resources", [
+      ["CPU cores", row.cpuCores?.toLocaleString()],
+      ["Memory", row.memoryMB ? `${(row.memoryMB / 1024).toFixed(1)} GB` : undefined],
+      ["In use", row.cpuUsedPct !== undefined || row.memUsedPct !== undefined ? [row.cpuUsedPct !== undefined ? `CPU ${row.cpuUsedPct}%` : "", row.memUsedPct !== undefined ? `memory ${row.memUsedPct}%` : ""].filter(Boolean).join(", ") : undefined],
+      ["Indexer cluster", [row.clusterLabel, row.site ? `site ${row.site}` : ""].filter(Boolean).join(", ")],
+      ["splunkd health", row.splunkdHealth],
+      ["Running since", when(row.startedAt)],
+    ]],
+    ["Data", [
+      ["Received in the last 24 h", kbText(row.kbReceived24h)],
+      ["Sends to indexes", row.indexes.join(", ")],
+      ["Sourcetypes sent", row.sourcetypeCount?.toLocaleString()],
+      ["Streams sent (inventory window)", row.streams.length ? `${row.streams.join(", ")}${row.streamEvents !== undefined ? ` (${row.streamEvents.toLocaleString()} events)` : ""}` : undefined],
+      ["Indexes what it forwards", row.indexAndForward],
+    ]],
+    ["Deployment", [
+      ["Managed by", row.managedBy.map(stackName).join(", ")],
+      ["Server classes", row.serverClasses.join(", ")],
+      ["Deployed apps", row.apps.join(", ")],
+    ]],
+    ["Seen by", [
+      ["Stacks", row.stacks.map(stackName).join(", ")],
+      ["As they see it", row.states.join("; ")],
+      ["Last seen", row.lastSeen ? `${ageText(row.lastSeen, builtAt)} (${when(row.lastSeen)})` : undefined],
+    ]],
+  ];
+  const main = row.objects.find((e) => e.type === "forwarder" || e.type === "splunkServer") ?? row.objects[0];
+  return (
+    <>
+      <div className="server-panel-backdrop" aria-hidden="true" onClick={close} />
+      <aside className="server-panel" aria-labelledby="server-panel-title">
+        <div className="server-panel-head">
+          <h2 id="server-panel-title" ref={heading} tabIndex={-1}>{row.name}</h2>
+          <button type="button" className="btn btn-small" onClick={close} aria-label={`Close ${row.name}`}>Close</button>
+        </div>
+        <p className="server-panel-sub">
+          <HealthLabel row={row} /> <RoleTags roles={row.roles} />
+        </p>
+        <p className="server-panel-links small">
+          {main && <Link to={`${entityPath(main.id)}?tab=lineage`}>Open lineage</Link>}
+          {row.checks.length > 0 && <> · <Link to={`/findings?q=${encodeURIComponent(row.name)}`}>Show its findings</Link></>}
+        </p>
+        <h3>Findings</h3>
+        {row.checks.length ? (
+          <ul className="plain-list">
+            {row.checks.map((c, i) => (
+              <li key={i}>
+                <span className={`status-label status-${tone(c.status)}`}>{HEALTH_LABEL[c.status] ?? c.status}</span>{" "}
+                <strong>{CHECK_TITLES[c.check] ?? c.check}</strong>: {c.message}{" "}
+                <span className="muted">(on <Link to={entityPath(c.on.id)}>{typeLabel(c.on.type)}</Link>)</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="muted">None.</p>}
+        {groups.map(([title, facts]) => {
+          const shown = facts.filter(([, v]) => v !== undefined && v !== "");
+          if (!shown.length) return null;
+          return (
+            <div key={title}>
+              <h3>{title}</h3>
+              <dl className="facts">
+                {shown.map(([k, v]) => <div key={k} className="fact-pair"><dt>{k}</dt><dd>{v}</dd></div>)}
+              </dl>
+            </div>
+          );
+        })}
+        <h3>In the catalog</h3>
+        <ul className="plain-list">
+          {objectsByType(row.objects).map((g) => (
+            <li key={g.type}>
+              <Link to={entityPath(g.first.id)}>{typeLabel(g.type)}</Link>
+              {g.instances.length > 0 && <span className="muted"> · {g.instances.length === 1 ? stackName(g.instances[0]) : <span title={g.instances.map(stackName).join(", ")}>{plural(g.instances.length, "stack")}</span>}</span>}
+            </li>
+          ))}
+        </ul>
+      </aside>
+    </>
   );
 }

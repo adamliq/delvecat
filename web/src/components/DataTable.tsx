@@ -82,6 +82,8 @@ export function DataTable<T>({
   className = "mini-table",
   empty,
   label,
+  rowClassName,
+  scroll,
 }: {
   rows: T[];
   columns: Column<T>[];
@@ -97,6 +99,10 @@ export function DataTable<T>({
   empty?: ReactNode;
   /** Accessible name of the table (a visually hidden caption). */
   label?: string;
+  /** A class for a row (e.g. the selected one). */
+  rowClassName?: (row: T) => string | undefined;
+  /** Always scroll inside the table with the header kept in view, however few rows. */
+  scroll?: boolean;
 }) {
   // Large tables show a page at a time: rendering thousands of rows can exhaust the browser.
   const [paged, setShown] = useState(limit);
@@ -134,7 +140,7 @@ export function DataTable<T>({
   };
   if (!rows.length && empty) return <>{empty}</>;
   return (
-    <div className={`data-table${Math.min(shown, rows.length) > 25 ? " data-table-scroll" : ""}`}>
+    <div className={`data-table${scroll || Math.min(shown, rows.length) > 25 ? " data-table-scroll" : ""}`}>
       {csvName && (
         <div className="data-table-bar">
           <span className="muted small">{rows.length.toLocaleString()} row{rows.length === 1 ? "" : "s"}</span>
@@ -161,7 +167,7 @@ export function DataTable<T>({
           </thead>
           <tbody>
             {sorted.slice(0, shown).map((r) => (
-              <tr key={rowKey(r)}>
+              <tr key={rowKey(r)} className={rowClassName?.(r)}>
                 {columns.map((c, i) => c.csvOnly ? null : <td key={i} className={c.className} data-label={c.label}>{c.render ? c.render(r) : String(c.value(r) ?? "—")}</td>)}
               </tr>
             ))}

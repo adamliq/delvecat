@@ -1908,8 +1908,84 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .imports-overview li.is-critical .imports-mark { color: var(--status-critical); }
 .imports-overview li.is-warning .imports-mark { color: var(--status-warning); }
 
-.server-detail { margin: 12px 0 20px; }
-.server-detail-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.server-detail h3 { margin: 16px 0 6px; }
-.server-detail .plain-list li { padding: 3px 0; }
+/* Servers page */
+.servers-intro { margin: 0 0 4px; }
+.servers-sources { margin: 0 0 14px; }
+.servers-sources summary { cursor: pointer; color: var(--accent); }
+.servers-sources p { margin: 6px 0 0; max-width: 80ch; }
+.servers-tiles { margin: 0 0 16px; }
+.servers-filters { display: grid; gap: 12px; margin: 0 0 20px; }
+.servers-filters .chips { align-items: center; }
+.servers-filters .filters label.filter-fit { flex: 0 1 auto; min-width: 150px; }
+.servers-filters .more-roles { width: auto; padding: 3px 8px; font-size: 0.85rem; border-radius: 6px; }
+.servers-filter-toggle { display: none; }
+.servers-list-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.servers-list-tools { display: inline-flex; gap: 8px; align-items: center; }
+.columns-menu { position: relative; }
+.columns-menu summary { list-style: none; cursor: pointer; }
+.columns-menu summary::-webkit-details-marker { display: none; }
+.columns-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; display: grid; gap: 4px; min-width: 220px; padding: 8px 12px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); font-size: 0.9rem; }
+.columns-menu-list label { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.servers-table .server-name { font-weight: 600; text-align: left; }
+.servers-table tr.row-selected td { background: var(--accent-soft); }
+.servers-table tr.row-selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.cell-empty { color: var(--muted); }
+.role-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.servers-table .role-tags { flex-wrap: nowrap; }
+@media (max-width: 700px) { .servers-table .role-tags { flex-wrap: wrap; } }
+.role-tag { display: inline-block; padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px; font-size: 0.8rem; white-space: nowrap; background: var(--bg); }
+.role-tag.role-more { color: var(--muted); cursor: help; }
+.server-versions { margin-top: 28px; }
+.version-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.version-bar { display: grid; grid-template-columns: 7rem minmax(120px, 1fr) 6.5rem minmax(0, 2fr); gap: 12px; align-items: center; width: 100%;
+  padding: 6px 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.version-bar:hover { border-color: var(--border); }
+.version-bar.active { border-color: var(--accent); background: var(--accent-soft); }
+.version-name { font-weight: 600; font-variant-numeric: tabular-nums; }
+.version-track { height: 10px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; }
+.version-fill { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; }
+.version-count { font-variant-numeric: tabular-nums; }
+.version-roles { font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.version-mismatches { margin-top: 10px; }
+/* The chosen server: a panel on the right (a sheet over the page on a phone). */
+.server-panel { position: fixed; top: var(--header-h, 60px); right: 0; bottom: 0; z-index: 40; width: min(480px, 100vw); overflow-y: auto;
+  padding: 16px 20px 24px; background: var(--surface); border-left: 1px solid var(--border); box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12); }
+.server-panel-backdrop { display: none; }
+.server-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.server-panel-head h2 { margin: 0; overflow-wrap: anywhere; }
+.server-panel-head h2:focus { outline: none; }
+.server-panel-head h2:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.server-panel-sub { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 4px; }
+.server-panel-links { margin: 0 0 8px; }
+.server-panel h3 { margin: 18px 0 6px; font-size: 0.95rem; }
+.server-panel .plain-list li { padding: 3px 0; }
+.server-panel .facts { grid-template-columns: minmax(9rem, auto) 1fr; }
+@media (min-width: 1100px) {
+  .servers-page.has-server-panel { padding-right: 500px; }
+}
+@media (max-width: 1099px) {
+  .server-panel-backdrop { display: block; position: fixed; inset: 0; z-index: 39; background: rgba(0, 0, 0, 0.35); }
+}
+@media (max-width: 700px) {
+  .server-panel { top: 0; width: 100vw; border-left: 0; box-shadow: none; z-index: 60; }
+  .servers-filter-toggle { display: inline-block; margin: 0 0 12px; }
+  .servers-filters:not(.open) { display: none; }
+  .servers-filters .filters label, .servers-filters .filters label.filter-fit { flex: 1 1 100%; }
+  /* Each server as a card. */
+  .servers-table, .servers-table tbody, .servers-table tr, .servers-table td { display: block; width: 100%; }
+  .servers-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .servers-table tr { padding: 10px 12px; margin: 0 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  .servers-table td { padding: 2px 0; border: 0; text-align: left; }
+  .servers-table td.num { text-align: left; }
+  .servers-table td:empty, .servers-table td:has(> .cell-empty:only-child) { display: none; }
+  .servers-table td:not([data-label="Server"]):not([data-label="Health"]):not([data-label="Roles"])::before { content: attr(data-label) ": "; color: var(--muted); font-size: 0.85rem; }
+  .servers-table td[data-label="Server"] { font-size: 1.05rem; }
+  .servers-page .data-table-scroll .table-wrap { max-height: none; overflow: visible; }
+  .version-bar { grid-template-columns: 5.5rem 1fr 5.5rem; }
+  .version-roles { grid-column: 1 / -1; white-space: normal; }
+}
+@media print {
+  .server-panel, .server-panel-backdrop, .columns-menu { display: none; }
+}
 .partition-matches { display: grid; gap: 4px; margin: 4px 0 8px; }

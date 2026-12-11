@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
+import type { Entity } from "../generated/catalog";
+import { Catalog } from "../lib/catalog";
+import { CatalogCtx } from "../lib/CatalogContext";
+import { demoBundle } from "../lib/demoCatalog.testutil";
+import { ageText, byHealth, isStale, kbText, objectsByType, servers, versionMismatches, type ServerRow } from "../lib/servers";
+import { ServersPage } from "./ServersPage";
+
+const demo = new Catalog(demoBundle());
+
+function page(path: string): string {
+  const state = { status: "ready" as const, catalog: demo, search: {} as never, origin: "test" };
+  const ctx = { state, full: state, scope: "", setScope: () => undefined, openFiles: async () => undefined, reload: async () => undefined };
+  return renderToStaticMarkup(<CatalogCtx.Provider value={ctx}><MemoryRouter initialEntries={[path]}><ServersPage /></MemoryRouter></CatalogCtx.Provider>);
+}
+
+const row = (name: string, extra: Partial<ServerRow>): ServerRow => ({
+  key: name, name, roles: [], otherVersions: [], built: [], stacks: ["s"], states: [], streams: [], indexes: [],
+  serverClasses: [], apps: [], managedBy: [], checks: [], objects: [], ...extra,
+});
+
+describe("servers page helpers", () => {
+  it("puts the worst health first", () => {
+    const sorted = byHealth([row("b", { health: "ok" }), row("a", {}), row("c", { health: "critical" }), row("d", { health: "warning" })]);
+    expect(sorted.map((r) => r.name)).toEqual(["c", "d", "b", "a"]);
+  });
+
+  it("says how long ago, and flags servers not seen in the day before the build", () => {
+    const built = "2026-12-10T08:00:00Z";
+    expect(ageText("2026-12-10T05:00:00Z", built)).toBe("3 hours ago");
+    expect(ageText("2026-11-06T07:34:00Z", built)).toBe("34 days ago");
+    expect(isStale(row("x", { lastSeen: "2026-12-09T07:00:00Z" }), built)).toBe(true);
+    expect(isStale(row("x", { lastSeen: "2026-12-09T09:00:00Z" }), built)).toBe(false);
+    expect(isStale(row("x", {}), built)).toBe(false);
+  });
+
+  it("shows sizes in the unit that reads best", () => {
+    expect([kbText(820), kbText(1448), kbText(3 * 1024 * 1024)]).toEqual(["820 KB", "1.4 MB", "3.0 GB"]);
+    expect(kbText(undefined)).toBe("");
+  });
+
+  it("finds forwarders newer than their indexers and mixed major versions, leaving Splunk Cloud, SOAR and UBA out", () => {
+    const m = versionMismatches([
+      row("idx", { roles: ["Indexer"], version: "9.2.1" }),
+      row("uf", { roles: ["Universal forwarder"], version: "9.4.0" }),
+      row("old", { roles: ["Universal forwarder"], version: "8.2.12" }),
+      row("cloud", { roles: ["Splunk Cloud"], version: "10.6.2" }),
+      row("soar", { roles: ["SOAR"], version: "6.4.0" }),
+    ]);
+    // Splunk Cloud is the newest receiver, so no forwarder is ahead; it is not counted in the majors.
+    expect(m.map((x) => x.message)).toEqual(["2 major versions in use (8.x, 9.x)"]);
+    expect(m[0].servers).toEqual(["idx", "uf", "old"]);
+    const ahead = versionMismatches([row("idx", { roles: ["Indexer"], version: "9.2.1" }), row("uf", { roles: ["Universal forwarder"], version: "9.4.0" })]);
+    expect(ahead).toEqual([{ stack: "s", servers: ["uf"], message: "forwarders newer than the indexers (9.2.1)" }]);
+  });
+
+  it("groups a server's catalog objects by type", () => {
+    const e = (id: string, type: string, instance: string) => ({ id, type, name: "h", instance }) as unknown as Entity;
+    expect(objectsByType([e("1", "host", "a"), e("2", "host", "b"), e("3", "forwarder", "a")]).map((g) => [g.type, g.instances])).toEqual([["host", ["a", "b"]], ["forwarder", ["a"]]]);
+  });
+});
+
+describe("servers page", () => {
+  it("shows tiles, puts health next to the name and hides columns no server has a value for", () => {
+    const html = page("/servers");
+    expect(html).toContain("With findings");
+    expect(html).toContain("Not seen in 24 h");
+    const heads = [...html.matchAll(/<th[^>]*>.*?<button[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(heads.slice(0, 3)).toEqual(["Server", "Health", "Roles"]);
+    expect(heads).not.toContain("CPU cores"); // empty for every demo server
+    expect(html).toContain("Columns (");
+    expect(html).not.toContain("server-panel");
+  });
+
+  it("opens the chosen server in a panel, findings first", () => {
+    const key = servers(demo).find((r) => r.name === "uf-linux-01")!.key;
+    const html = page(`/servers?sel=${encodeURIComponent(key)}`);
+    expect(html).toContain('aria-labelledby="server-panel-title"');
+    expect(html).toContain('class="row-selected"');
+    expect(html.indexOf("<h3>Findings</h3>")).toBeLessThan(html.indexOf("<h3>Identity</h3>"));
+    expect(html).toContain("Open lineage");
+  });
+});
