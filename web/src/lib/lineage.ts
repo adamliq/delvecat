@@ -203,13 +203,18 @@ function sourcesFed(catalog: Catalog, id: string): Set<string> {
   return e?.type === "input" ? linked(catalog, id, "feeds", "source") : new Set();
 }
 
-/** The sourcetypes (by name) and sources (by id) a search or other object reads. */
+/** The sourcetypes (by name) and sources (by id) a search or other object reads. One that
+ * names sources but no sourcetype reads the sourcetypes those sources carry. */
 function readsOf(catalog: Catalog, id: string): { sourcetypes: Set<string>; sources: Set<string> } {
   const st = linked(catalog, id, "reads", "sourcetype");
-  return {
-    sourcetypes: new Set([...st].map((n) => catalog.byId.get(n)?.name ?? n)),
-    sources: linked(catalog, id, "reads", "source"),
-  };
+  const sources = linked(catalog, id, "reads", "source");
+  const sourcetypes = new Set([...st].map((n) => catalog.byId.get(n)?.name ?? n));
+  if (!sourcetypes.size) {
+    const fed = [...sources].map((s) => sourcetypesFed(catalog, s));
+    // Only when every source's sourcetypes are known (else one of them could be any).
+    if (fed.length && fed.every((f) => f.size)) fed.forEach((f) => f.forEach((t) => sourcetypes.add(t)));
+  }
+  return { sourcetypes, sources };
 }
 
 /** Whether data of these sourcetypes and sources can be what a reader reads: each side

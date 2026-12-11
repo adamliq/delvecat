@@ -267,6 +267,20 @@ describe("narrowing by source", () => {
     expect(names(upstreamOf(nc, byA.id))).toEqual(["/a.log", "logs", "monitor:///a.log"]);
   });
 
+  it("a search on a source reads the sourcetypes the source carries", () => {
+    const byC = ent("savedSearch", "source c");
+    const hostD = ent("host", "h");
+    const c2 = new Catalog({
+      ...nc.bundle,
+      entities: [...nc.bundle.entities, byC, hostD],
+      edges: [...nc.bundle.edges, E(byC, "reads", idx), E(byC, "reads", seen), E(stD, "feeds", idx), E(hostD, "feeds", idx), E(hostD, "feeds", stD)],
+    });
+    const up = names(upstreamOf(c2, byC.id));
+    expect(up).toContain("/c.log");
+    expect(up).not.toContain("d"); // a sourcetype the file does not carry
+    expect(up).not.toContain("h"); // a host that sends only that sourcetype
+  });
+
   it("a source's observed sourcetypes narrow like an input's", () => {
     expect(names(impact(nc, seen.id))).not.toContain("reads d");
     expect(names(upstreamOf(nc, readsD.id))).not.toContain("/c.log");
