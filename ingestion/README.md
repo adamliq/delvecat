@@ -240,6 +240,17 @@ add-on account an input reads with (`account = Account`, `global_account`,
 their usernames, passwords or endpoints), or for each account an input names when that
 file cannot be read.
 
+The Splunk Add-on for Microsoft Cloud Services' inputs are also read from the add-on's
+own handlers, as its Inputs page reads them:
+`/servicesNS/nobody/Splunk_TA_microsoft-cloudservices/splunk_ta_mscs_<kind>` for
+`mscs_azure_event_hub`, `mscs_storage_table`, `mscs_storage_blob`, `mscs_azure_audit`,
+`mscs_azure_resource`, `mscs_azure_metrics`, `mscs_azure_kql` and
+`mscs_azure_consumption`. A stanza `data/inputs/<kind>` did not give (a kind
+`data/modular-inputs` does not list, or one the account may not read there) is added the
+same way; one it gave is not added twice, and a kind read from the add-on does not make
+the part partial. A handler that is missing (the add-on is not installed, or is older than
+that kind) is skipped.
+
 Each LDAP strategy is an `authStrategy` object, read from `authentication.conf`
 (so the LDAP server need not answer): whether it is in use and in which order,
 port, SSL and certificate checking, nested and dynamic groups, the attributes

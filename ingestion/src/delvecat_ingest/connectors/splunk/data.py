@@ -841,6 +841,21 @@ def threatlist_input(c: dict[str, Any]) -> dict[str, Any] | None:
     return out or None
 
 
+# The Splunk Add-on for Microsoft Cloud Services and its input kinds, each with a handler of
+# its own (/servicesNS/nobody/<app>/splunk_ta_mscs_<kind>, as the add-on's Inputs page reads them).
+MSCS_APP = "Splunk_TA_microsoft-cloudservices"
+MSCS_INPUT_KINDS = (
+    "mscs_azure_event_hub",
+    "mscs_storage_table",
+    "mscs_storage_blob",
+    "mscs_azure_audit",
+    "mscs_azure_resource",
+    "mscs_azure_metrics",
+    "mscs_azure_kql",
+    "mscs_azure_consumption",
+)
+
+
 def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     """Inputs of the kinds add-ons define (modular inputs: cloud services, APIs, journald,
     ...): one per configured stanza, feeding its index and sourcetype like other inputs.
@@ -854,6 +869,116 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
     forbidden: list[tuple[str, Exception]] = []
     accounts: dict[str, set[str]] = {}
     credentials: dict[str, set[str]] = {}  # app -> realms of stored credentials
+    seen: set[tuple[str, str]] = set()
+
+    def add_input(scheme: str, title: str | None, e: dict[str, Any]) -> None:
+        nonlocal n
+        c = content(e)
+        acl_app = (e.get("acl") or {}).get("app")
+        named = input_accounts(c)
+        # The Cisco Meraki add-on's inputs do not name their sourcetype: its reference does.
+        mk = meraki_input(scheme, title) if acl_app == MERAKI_APP else None
+        sourcetype = c.get("sourcetype") or (mk.sourcetype if mk else None) or None
+        own = sorted(
+            k
+            for k, v in c.items()
+            if not k.startswith("eai:") and k not in _STANDARD_INPUT_KEYS and v not in (None, "")
+        )
+        ent = add_ko(
+            ctx,
+            out,
+            "input",
+            e,
+            name=f"{scheme}://{e['name']}",
+            properties={
+                "kind": scheme,
+                "modular": True,
+                "pythonVersion": c.get("python.version") or None,
+                "modularInputTitle": title,
+                "index": c.get("index") or None,
+                "sourcetype": sourcetype,
+                "sourcetypeFrom": "add-on reference"
+                if mk and not c.get("sourcetype") and sourcetype
+                else None,
+                # What the add-on's reference says of this input: its API call, the OAuth
+                # scopes it needs, its group, default interval and the version it came in.
+                "addOnInput": {
+                    "title": mk.title,
+                    "group": mk.group,
+                    "apiOperation": mk.operation,
+                    "oauthScopes": mk.scopes or None,
+                    "defaultInterval": mk.interval,
+                    "sinceVersion": mk.ta_version,
+                }
+                if mk
+                else None,
+                "host": c.get("host") or None,
+                "source": c.get("source") or None,
+                "interval": c.get("interval") or None,
+                "settingNames": own or None,
+                # The add-on account(s) it reads with, by name.
+                "account": named[0] if len(named) == 1 else None,
+                "accounts": named if len(named) > 1 else None,
+                "microsoft": (ms := microsoft_input(scheme, acl_app, c)),
+                # ES intelligence downloads: where from (without keys) and how.
+                "threatlist": (tl := threatlist_input(c) if scheme == "threatlist" else None),
+                "url": source_url(c.get("url")) if scheme == "threatlist" else None,
+                # Values of the settings a build keeps for this add-on.
+                "addOnSettings": (kept := addon_setting_values(ctx, acl_app, c)),
+            },
+            fingerprinted=False,
+        )
+        # Its own settings by name only, as the catalog lists them: values only of
+        # the settings the catalog stores.
+        stored = {"index", "sourcetype", "source", "interval", *(ms or {}).get("settings", {})}
+        stored |= {k for k in c if _ACCOUNT_KEY.match(k) and "email" not in k.lower()}
+        stored |= set(kept or {})
+        if ms and ms.get("resourceGraphQuery"):
+            stored.add("resource_graph_query")
+        if ms and ms.get("startTime"):
+            stored.add("start_time")
+        fp_content = c
+        if scheme == "threatlist":
+            stored |= {"url", *_THREATLIST_KEEP}
+            # Compared by what the catalog keeps: a key in the URL or a user that is an
+            # email address changes nothing (a new feed key is no configuration change).
+            fp_content = {
+                **c,
+                "url": source_url(c.get("url")) or "",
+                **{k: (tl or {}).get(prop, "") for k, prop in _THREATLIST_KEEP.items()},
+            }
+            # It uses the stored credential of its realm; the ES threat intelligence source
+            # of the same name is linked when the build assembles (threatlist_sources).
+            if tl and tl.get("siteUserRealm"):
+                credentials.setdefault(acl_app or "", set()).add(tl["siteUserRealm"])
+                out.refs.append(
+                    ref(ent["id"], "addOnAccount", tl["siteUserRealm"], "uses", app=acl_app)
+                )
+        if fp := fingerprint("input", fp_content, values=stored):
+            ent["fingerprint"] = fp
+        # The Entra ID tenant it names (its account's tenant is added when the build
+        # assembles: tenant_via_account).
+        if ms and ms.get("subscriptionIds"):
+            link_subscriptions(
+                ctx, out, ent["id"], ",".join(ms["subscriptionIds"]), add_on=ms.get("addOn")
+            )
+        if ms and (ms.get("settings") or {}).get("tenant_id"):
+            link_tenant(ctx, out, ent["id"], ms["settings"]["tenant_id"], add_on=ms.get("addOn"))
+        for account in dict.fromkeys(
+            [*([ms["account"]] if ms and ms.get("account") else []), *named]
+        ):
+            out.refs.append(ref(ent["id"], "addOnAccount", account, "uses", app=acl_app))
+        if named and acl_app:
+            accounts.setdefault(acl_app, set()).update(named)
+        if not ent.get("disabled"):
+            index = c.get("index")
+            target = index if index and index != "default" else "main"
+            out.refs.append(ref(ent["id"], "index", target, "feeds"))
+            if sourcetype:
+                out.refs.append(ref(ent["id"], "sourcetype", sourcetype, "feeds"))
+        n += 1
+        seen.add((scheme, e["name"]))
+
     for kind in kinds:
         scheme = kind["name"]
         title = content(kind).get("title") or None
@@ -865,114 +990,28 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
             forbidden.append((scheme, exc))
             continue
         for e in entries:
-            c = content(e)
-            acl_app = (e.get("acl") or {}).get("app")
-            named = input_accounts(c)
-            # The Cisco Meraki add-on's inputs do not name their sourcetype: its reference does.
-            mk = meraki_input(scheme, title) if acl_app == MERAKI_APP else None
-            sourcetype = c.get("sourcetype") or (mk.sourcetype if mk else None) or None
-            own = sorted(
-                k
-                for k, v in c.items()
-                if not k.startswith("eai:")
-                and k not in _STANDARD_INPUT_KEYS
-                and v not in (None, "")
-            )
-            ent = add_ko(
-                ctx,
-                out,
-                "input",
-                e,
-                name=f"{scheme}://{e['name']}",
-                properties={
-                    "kind": scheme,
-                    "modular": True,
-                    "pythonVersion": c.get("python.version") or None,
-                    "modularInputTitle": title,
-                    "index": c.get("index") or None,
-                    "sourcetype": sourcetype,
-                    "sourcetypeFrom": "add-on reference"
-                    if mk and not c.get("sourcetype") and sourcetype
-                    else None,
-                    # What the add-on's reference says of this input: its API call, the OAuth
-                    # scopes it needs, its group, default interval and the version it came in.
-                    "addOnInput": {
-                        "title": mk.title,
-                        "group": mk.group,
-                        "apiOperation": mk.operation,
-                        "oauthScopes": mk.scopes or None,
-                        "defaultInterval": mk.interval,
-                        "sinceVersion": mk.ta_version,
-                    }
-                    if mk
-                    else None,
-                    "host": c.get("host") or None,
-                    "source": c.get("source") or None,
-                    "interval": c.get("interval") or None,
-                    "settingNames": own or None,
-                    # The add-on account(s) it reads with, by name.
-                    "account": named[0] if len(named) == 1 else None,
-                    "accounts": named if len(named) > 1 else None,
-                    "microsoft": (ms := microsoft_input(scheme, acl_app, c)),
-                    # ES intelligence downloads: where from (without keys) and how.
-                    "threatlist": (tl := threatlist_input(c) if scheme == "threatlist" else None),
-                    "url": source_url(c.get("url")) if scheme == "threatlist" else None,
-                    # Values of the settings a build keeps for this add-on.
-                    "addOnSettings": (kept := addon_setting_values(ctx, acl_app, c)),
-                },
-                fingerprinted=False,
-            )
-            # Its own settings by name only, as the catalog lists them: values only of
-            # the settings the catalog stores.
-            stored = {"index", "sourcetype", "source", "interval", *(ms or {}).get("settings", {})}
-            stored |= {k for k in c if _ACCOUNT_KEY.match(k) and "email" not in k.lower()}
-            stored |= set(kept or {})
-            if ms and ms.get("resourceGraphQuery"):
-                stored.add("resource_graph_query")
-            if ms and ms.get("startTime"):
-                stored.add("start_time")
-            fp_content = c
-            if scheme == "threatlist":
-                stored |= {"url", *_THREATLIST_KEEP}
-                # Compared by what the catalog keeps: a key in the URL or a user that is an
-                # email address changes nothing (a new feed key is no configuration change).
-                fp_content = {
-                    **c,
-                    "url": source_url(c.get("url")) or "",
-                    **{k: (tl or {}).get(prop, "") for k, prop in _THREATLIST_KEEP.items()},
-                }
-                # It uses the stored credential of its realm; the ES threat intelligence source
-                # of the same name is linked when the build assembles (threatlist_sources).
-                if tl and tl.get("siteUserRealm"):
-                    credentials.setdefault(acl_app or "", set()).add(tl["siteUserRealm"])
-                    out.refs.append(
-                        ref(ent["id"], "addOnAccount", tl["siteUserRealm"], "uses", app=acl_app)
-                    )
-            if fp := fingerprint("input", fp_content, values=stored):
-                ent["fingerprint"] = fp
-            # The Entra ID tenant it names (its account's tenant is added when the build
-            # assembles: tenant_via_account).
-            if ms and ms.get("subscriptionIds"):
-                link_subscriptions(
-                    ctx, out, ent["id"], ",".join(ms["subscriptionIds"]), add_on=ms.get("addOn")
+            add_input(scheme, title, e)
+    # The Microsoft Cloud Services add-on's own input handlers (as its Inputs page reads them):
+    # stanzas the inputs endpoints did not give (a kind not listed, or not readable there).
+    titles = {k["name"]: content(k).get("title") or None for k in kinds}
+    for scheme in MSCS_INPUT_KINDS:
+        try:
+            entries = list(
+                iter_entries(
+                    ctx.transport, f"/servicesNS/nobody/{MSCS_APP}/splunk_ta_mscs_{scheme}"
                 )
-            if ms and (ms.get("settings") or {}).get("tenant_id"):
-                link_tenant(
-                    ctx, out, ent["id"], ms["settings"]["tenant_id"], add_on=ms.get("addOn")
-                )
-            for account in dict.fromkeys(
-                [*([ms["account"]] if ms and ms.get("account") else []), *named]
-            ):
-                out.refs.append(ref(ent["id"], "addOnAccount", account, "uses", app=acl_app))
-            if named and acl_app:
-                accounts.setdefault(acl_app, set()).update(named)
-            if not ent.get("disabled"):
-                index = c.get("index")
-                target = index if index and index != "default" else "main"
-                out.refs.append(ref(ent["id"], "index", target, "feeds"))
-                if sourcetype:
-                    out.refs.append(ref(ent["id"], "sourcetype", sourcetype, "feeds"))
-            n += 1
+            )
+        except (EndpointNotFound, EndpointForbidden):
+            continue
+        forbidden = [(k, x) for k, x in forbidden if k != scheme]
+        for e in entries:
+            if e.get("name") in (None, "", "default") or (scheme, e["name"]) in seen:
+                continue
+            e = {
+                **e,
+                "acl": {**(e.get("acl") or {}), "app": (e.get("acl") or {}).get("app") or MSCS_APP},
+            }
+            add_input(scheme, titles.get(scheme), e)
     # The add-ons a build keeps settings of: their accounts and settings stanzas too.
     for app in ctx.options.addon_settings:
         accounts.setdefault(app, set())

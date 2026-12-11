@@ -1,0 +1,36 @@
+{
+ "entry": [
+  {
+   "name": "acme_blob_flowlogs",
+   "id": "https://127.0.0.1:8089/servicesNS/nobody/Splunk_TA_microsoft-cloudservices/splunk_ta_mscs_mscs_storage_blob/acme_blob_flowlogs",
+   "acl": {
+    "app": "Splunk_TA_microsoft-cloudservices",
+    "owner": "nobody",
+    "sharing": "app",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": "1",
+    "index": "azure",
+    "sourcetype": "mscs:storage:blob",
+    "interval": "3600",
+    "account": "acme_storage",
+    "container_name": "insights-logs-networksecuritygroupflowevent",
+    "prefix": "resourceId=",
+    "account_secret": "******"
+   }
+  }
+ ],
+ "paging": {
+  "offset": 0,
+  "perPage": 0,
+  "total": 1
+ }
+}

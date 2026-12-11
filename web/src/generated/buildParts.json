@@ -1217,6 +1217,38 @@
     {
      "kind": "rest",
      "name": "/services/{owner}/{app}/data/inputs/{name}"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/splunk_ta_mscs_mscs_azure_audit"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/splunk_ta_mscs_mscs_azure_consumption"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/splunk_ta_mscs_mscs_azure_event_hub"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/splunk_ta_mscs_mscs_azure_kql"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/splunk_ta_mscs_mscs_azure_metrics"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/splunk_ta_mscs_mscs_azure_resource"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/splunk_ta_mscs_mscs_storage_blob"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/splunk_ta_mscs_mscs_storage_table"
     }
    ]
   },

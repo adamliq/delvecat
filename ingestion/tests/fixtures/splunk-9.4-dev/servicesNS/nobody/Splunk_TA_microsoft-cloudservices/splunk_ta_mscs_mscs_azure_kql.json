@@ -1,0 +1,36 @@
+{
+ "entry": [
+  {
+   "name": "acme_law_heartbeat",
+   "id": "https://127.0.0.1:8089/servicesNS/nobody/Splunk_TA_microsoft-cloudservices/splunk_ta_mscs_mscs_azure_kql/acme_law_heartbeat",
+   "acl": {
+    "app": "Splunk_TA_microsoft-cloudservices",
+    "owner": "nobody",
+    "sharing": "app",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "disabled": "0",
+    "index": "main",
+    "sourcetype": "mscs:kql",
+    "interval": "300",
+    "account": "prod_app",
+    "workspace_id": "aa11bb22-cc33-dd44-ee55-ff6677889900",
+    "kql_query": "Heartbeat | take 10",
+    "client_secret": "******"
+   }
+  }
+ ],
+ "paging": {
+  "offset": 0,
+  "perPage": 0,
+  "total": 1
+ }
+}

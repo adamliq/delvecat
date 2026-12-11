@@ -15,7 +15,7 @@ from delvecat_ingest.connectors.splunk.microsoft import (
 )
 from delvecat_ingest.inapp import build_here
 from delvecat_ingest.redaction import load_profile, redact_bundle
-from delvecat_ingest.transport import EndpointNotFound, FixtureTransport
+from delvecat_ingest.transport import EndpointForbidden, EndpointNotFound, FixtureTransport
 
 FIXTURE = Path(__file__).parent / "fixtures" / "splunk-9.4-dev"
 TENANT = "0f1e2d3c-aaaa-bbbb-cccc-111122223333"
@@ -343,3 +343,46 @@ def test_every_subscription_an_input_names_is_kept_and_linked():
     public = copy.deepcopy(bundle)
     redact_bundle(public, load_profile("public"), salt="t")
     assert audit_sub not in json.dumps(public)
+
+
+MSCS = "acme:input:Splunk_TA_microsoft-cloudservices/"
+
+
+def test_cloud_services_inputs_from_the_add_on_handlers():
+    bundle, by_id, edges = _build()
+    # Kinds /services/data/modular-inputs does not list: the add-on's handlers give them.
+    kql = by_id[MSCS + "mscs_azure_kql://acme_law_heartbeat"]["properties"]
+    assert kql["kind"] == "mscs_azure_kql" and kql["modular"] is True
+    assert kql["microsoft"]["service"] == "Log Analytics (KQL)"
+    assert kql["microsoft"]["settings"] == {"workspace_id": "aa11bb22-cc33-dd44-ee55-ff6677889900"}
+    assert "client_secret" in kql["settingNames"] and "kql_query" in kql["settingNames"]
+    assert (
+        MSCS + "mscs_azure_kql://acme_law_heartbeat",
+        "acme:addOnAccount:Splunk_TA_microsoft-cloudservices/prod_app",
+        "uses",
+    ) in edges
+    assert (MSCS + "mscs_azure_kql://acme_law_heartbeat", "acme:index:main", "feeds") in edges
+    blob = by_id[MSCS + "mscs_storage_blob://acme_blob_flowlogs"]
+    assert blob["disabled"] is True
+    assert blob["properties"]["microsoft"]["service"] == "Azure Storage (Blob)"
+    assert blob["properties"]["microsoft"]["settings"]["container_name"].startswith("insights-logs")
+    # One the inputs endpoint gave already is not added twice.
+    assert sum(e["name"] == "mscs_azure_event_hub://prod_signins" for e in bundle["entities"]) == 1
+    text = json.dumps(bundle)
+    assert "******" not in text and "Heartbeat | take 10" not in text
+
+
+class InputsForbidden(FixtureTransport):
+    def get(self, path, params=None):
+        if path.endswith("/data/inputs/mscs_azure_event_hub"):
+            raise EndpointForbidden(path)
+        return super().get(path, params)
+
+
+def test_cloud_services_inputs_when_the_inputs_endpoint_is_forbidden():
+    bundle, by_id, _ = _build(InputsForbidden(FIXTURE))
+    eh = by_id[MSCS + "mscs_azure_event_hub://prod_signins"]["properties"]
+    assert eh["microsoft"]["service"] == "Event Hubs" and eh["microsoft"]["account"] == "prod_app"
+    # Read from the add-on instead: the part is not partial.
+    report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
+    assert report["splunk.modularInputs"] == "ok"
