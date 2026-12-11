@@ -69,6 +69,8 @@ def extract_users(ctx: Ctx, out: ExtractResult) -> int:
             },
         )
         out.refs.extend(ref(ent["id"], "role", r, "memberOf") for r in roles)
+        if str(c.get("type") or "").lower() == "splunk":  # a local account
+            out.refs.append(ref(ent["id"], "authStrategy", SPLUNK_STRATEGY, "uses"))
         n += 1
     return n
 
@@ -132,6 +134,31 @@ def _is_saml(name: str, c: dict[str, Any]) -> bool:
 # Stanzas mapping groups, users or attributes: not strategies.
 _MAP_PREFIXES = ("roleMap_", "userToRoleMap_", "authenticationResponseAttrMap_")
 
+# Splunk's own authentication (local accounts), as a strategy of this name.
+SPLUNK_STRATEGY = "Splunk"
+# Its password and lockout policy ([splunk_auth] in authentication.conf).
+# Property names leave out "password": the catalog drops any property so named.
+_PASSWORD_POLICY_INTS = {
+    "minPasswordLength": "minLength",
+    "minPasswordUppercase": "minUppercase",
+    "minPasswordLowercase": "minLowercase",
+    "minPasswordDigit": "minDigits",
+    "minPasswordSpecial": "minSpecial",
+    "expirePasswordDays": "expiryDays",
+    "expireAlertDays": "expiryAlertDays",
+    "lockoutAttempts": "lockoutAttempts",
+    "lockoutThresholdMins": "lockoutThresholdMins",
+    "lockoutMins": "lockoutMins",
+    "passwordHistoryCount": "historyCount",
+}
+_PASSWORD_POLICY_BOOLS = {
+    "expireUserAccounts": "expireUserAccounts",
+    "forceWeakPasswordChange": "forceWeakChange",
+    "lockoutUsers": "lockoutUsers",
+    "enablePasswordHistory": "historyEnabled",
+    "verboseLoginFailMsg": "verboseLoginFailMsg",
+}
+
 # Identity providers told by their sign-in address (the address itself is not kept).
 _IDP_VENDORS = (
     ("okta.com", "Okta"),
@@ -186,19 +213,29 @@ def _attribute(v: Any) -> str | None:
 
 def _auth_conf(ctx: Ctx) -> dict[str, dict[str, Any]]:
     """authentication.conf by stanza; when the file cannot be listed, its [authentication]
-    stanza and Splunk's list of LDAP strategies."""
+    and [splunk_auth] stanzas. Splunk's list of LDAP strategies adds those the file does not
+    give (all of them when it cannot be listed)."""
     base = "/servicesNS/nobody/system/configs/conf-authentication"
+    conf: dict[str, dict[str, Any]] = {}
     with contextlib.suppress(EndpointNotFound, EndpointForbidden):
         conf = {e["name"]: content(e) for e in iter_entries(ctx.transport, base)}
-        if conf:
-            return conf
-    conf = {}
-    with contextlib.suppress(EndpointNotFound, EndpointForbidden):
-        for e in iter_entries(ctx.transport, f"{base}/authentication"):
-            conf["authentication"] = content(e)
+    if not conf:
+        for stanza in ("authentication", "splunk_auth"):
+            with contextlib.suppress(EndpointNotFound, EndpointForbidden):
+                for e in iter_entries(ctx.transport, f"{base}/{stanza}"):
+                    conf[stanza] = content(e)
+    if "splunk_auth" not in conf:
+        # The password policy as Settings > Password Policy Management reads it.
+        with contextlib.suppress(EndpointNotFound, EndpointForbidden):
+            for e in iter_entries(ctx.transport, "/services/admin/Splunk-auth"):
+                if e["name"] == "splunk_auth":
+                    conf["splunk_auth"] = content(e)
+                elif content(e).get("authType") and "authentication" not in conf:
+                    conf["authentication"] = {"authType": content(e)["authType"]}
     with contextlib.suppress(EndpointNotFound, EndpointForbidden):
         for e in iter_entries(ctx.transport, "/services/authentication/providers/LDAP"):
-            conf[e["name"]] = {"host": None, "userNameAttribute": None, **content(e)}
+            if e["name"] not in conf:
+                conf[e["name"]] = {"host": None, "userNameAttribute": None, **content(e)}
     return conf
 
 
@@ -299,6 +336,8 @@ def _strategies(ctx: Ctx, out: ExtractResult, conf: dict[str, dict[str, Any]]) -
                 "mailAttribute": _attribute(attrs.get("mail")),
             },
         )
+    if conf and SPLUNK_STRATEGY not in names:
+        _splunk_strategy(ctx, out, conf, info)
     if names:  # kept on the instance too, for older readers of the catalog
         info["ldapStrategies"] = [
             {
@@ -314,6 +353,38 @@ def _strategies(ctx: Ctx, out: ExtractResult, conf: dict[str, dict[str, Any]]) -
             k: v for k, v in info.items() if v not in (None, [])
         }
     return names
+
+
+def _splunk_strategy(
+    ctx: Ctx, out: ExtractResult, conf: dict[str, dict[str, Any]], info: dict[str, Any]
+) -> None:
+    """Splunk's own authentication (local accounts) as a strategy: in use when the
+    authentication type is Splunk, and always there for local accounts; its password and
+    lockout policy ([splunk_auth]). Passwords and their hashes are never read."""
+    sp = conf.get("splunk_auth") or {}
+    props: dict[str, Any] = {
+        "provider": "Splunk",
+        "active": str(info.get("type") or "Splunk").lower() == "splunk",
+        "localAccounts": True,
+    }
+    for key, prop in _PASSWORD_POLICY_INTS.items():
+        props[prop] = _int(sp.get(key))
+    for key, prop in _PASSWORD_POLICY_BOOLS.items():
+        props[prop] = as_bool(sp[key]) if key in sp else None
+    # Every login takes at least this long (seconds), so its time tells nothing.
+    with contextlib.suppress(TypeError, ValueError):
+        props["constantLoginTimeSecs"] = (
+            float(sp["constantLoginTime"]) if "constantLoginTime" in sp else None
+        )
+    add_global(
+        ctx,
+        out,
+        "authStrategy",
+        SPLUNK_STRATEGY,
+        displayName="Splunk authentication",
+        disabled=False,
+        properties={k: v for k, v in props.items() if v is not None},
+    )
 
 
 def _role_maps(conf: dict[str, dict[str, Any]]) -> dict[tuple[str, str | None, str], list[str]]:
@@ -369,6 +440,24 @@ def extract_auth_groups(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
             c = content(e)
             strategy = c.get("strategy") or None
             seen[(provider, strategy if provider == "LDAP" else None, e["name"])] = c
+    # LDAP strategies only the group list names (authentication.conf and the strategy
+    # list not readable): known by name, whether in use and in which order.
+    main = conf.get("authentication") or {}
+    ldap_on = str(main.get("authType") or "").upper() == "LDAP"
+    for strat in sorted({s for p, s, _ in seen if p == "LDAP" and s} - strategies):
+        add_global(
+            ctx,
+            out,
+            "authStrategy",
+            strat,
+            properties={
+                "provider": "LDAP",
+                "active": (strat in active and ldap_on) if main else None,
+                "order": active.index(strat) + 1 if strat in active else None,
+                "knownFrom": "LDAP groups",
+            },
+        )
+        strategies.add(strat)
     n = 0
     keys = sorted(set(mapped) | set(seen), key=lambda k: (k[0], k[1] or "", k[2]))
     for provider, strategy, name in keys:

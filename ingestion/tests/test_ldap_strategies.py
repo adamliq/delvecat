@@ -89,15 +89,18 @@ GROUPS = [
 
 
 class Mem:
-    def __init__(self, ldap_up=True):
+    def __init__(self, ldap_up=True, routes=None, groups=None):
         self.ldap_up = ldap_up
+        self.routes = routes
+        self.groups = GROUPS if groups is None else groups
 
     def get(self, path, params=None):
-        routes = {CONF: AUTH, "/services/authorization/roles": [("admin", {}), ("user", {})]}
+        routes = self.routes or {CONF: AUTH}
+        routes = {**routes, "/services/authorization/roles": [("admin", {}), ("user", {})]}
         if path == "/services/admin/LDAP-groups":
             if not self.ldap_up:
                 raise RuntimeError("500 Server Error: please check your LDAP configuration")
-            return _body(GROUPS)
+            return _body(self.groups)
         if path not in routes:
             raise EndpointNotFound(path)
         return _body(routes[path])
@@ -107,10 +110,12 @@ def _body(rows):
     return {"entry": [{"name": n, "content": c, "acl": {}} for n, c in rows]}
 
 
-def build(ldap_up=True):
-    t, out = Mem(ldap_up), ExtractResult()
+def build(ldap_up=True, routes=None, groups=None, users=False):
+    t, out = Mem(ldap_up, routes, groups), ExtractResult()
     ctx = Ctx(t, "sh")
     access.extract_roles(ctx, out)
+    if users:
+        access.extract_users(ctx, out)
     result = access.extract_auth_groups(ctx, out)
     inst = {
         "id": "sh",
@@ -192,3 +197,95 @@ def test_checks():
         "Not found in LDAP strategy corp_ldap"
         in checks(ents["ldap:corp_ldap:helpdesk"])["authGroupNotFound"]
     )
+
+
+LDAP_LIST = "/services/authentication/providers/LDAP"
+USERS = "/services/authentication/users"
+
+
+def test_splunk_authentication_is_a_strategy_with_its_policy():
+    users = [("admin", {"type": "Splunk", "roles": ["admin"]}), ("jane", {"type": "LDAP"})]
+    ents, b, _ = build(routes={CONF: AUTH, USERS: users}, users=True)
+    sp = ents["Splunk"]
+    assert sp["displayName"] == "Splunk authentication" and not sp["disabled"]
+    # LDAP is the authentication type: local accounts still sign in with Splunk's own.
+    assert sp["properties"] == {
+        "provider": "Splunk",
+        "active": False,
+        "localAccounts": True,
+        "minLength": 8,
+    }
+    uses = {(x["from"], x["to"]) for x in b["edges"] if x["type"] == "uses"}
+    assert ("sh:user:admin", "sh:authStrategy:Splunk") in uses
+    assert not [u for u in uses if u[0] == "sh:user:jane"]
+    assert "health" not in sp
+
+
+def test_splunk_policy_from_the_password_policy_endpoint():
+    """authentication.conf not readable: the type and policy as Splunk's Password Policy
+    Management page reads them (/services/admin/Splunk-auth)."""
+    policy = {
+        "minPasswordLength": 12,
+        "minPasswordDigit": 1,
+        "expirePasswordDays": 90,
+        "passwordHistoryCount": 24,
+        "enablePasswordHistory": True,
+        "lockoutUsers": True,
+        "lockoutAttempts": 5,
+        "constantLoginTime": "0.5",
+        "forceWeakPasswordChange": False,
+    }
+    routes = {
+        "/services/admin/Splunk-auth": [("Splunk", {"authType": "Splunk"}), ("splunk_auth", policy)]
+    }
+    ents, b, _ = build(routes=routes, groups=[])
+    p = ents["Splunk"]["properties"]
+    assert p["active"] is True and p["minLength"] == 12 and p["minDigits"] == 1
+    assert (p["expiryDays"], p["historyCount"], p["historyEnabled"]) == (90, 24, True)
+    assert (p["lockoutUsers"], p["lockoutAttempts"], p["constantLoginTimeSecs"]) == (True, 5, 0.5)
+    assert p["forceWeakChange"] is False
+    assert b["instances"][0]["properties"]["authentication"]["type"] == "Splunk"
+
+
+def test_ldap_strategies_splunk_lists_that_the_file_does_not_give():
+    listed = [
+        (
+            "dr_ldap",
+            {
+                "host": "ldap9.corp.example",
+                "port": "389",
+                "SSLEnabled": "0",
+                "bindDNpassword": "Bind-Pass-1!",
+            },
+        )
+    ]
+    ents, b, _ = build(routes={CONF: AUTH, LDAP_LIST: listed})
+    dr = ents["dr_ldap"]["properties"]
+    assert (dr["provider"], dr["port"], dr["ssl"], dr["active"]) == ("LDAP", 389, False, False)
+    assert ents["corp_ldap"]["properties"]["port"] == 636  # the file's, not replaced
+    assert not [s for s in SECRETS if s in json.dumps(b)] and "ldap9" not in json.dumps(b)
+
+
+def test_ldap_strategies_the_group_list_names():
+    """Neither authentication.conf nor the strategy list readable: the LDAP group list
+    still names each group's strategy."""
+    routes = {
+        f"{CONF}/authentication": [
+            ("authentication", {"authType": "LDAP", "authSettings": "corp_ldap"})
+        ]
+    }
+    ents, b, _ = build(routes=routes)
+    corp = ents["corp_ldap"]
+    assert corp["properties"] == {
+        "provider": "LDAP",
+        "active": True,
+        "order": 1,
+        "knownFrom": "LDAP groups",
+    }
+    contains = {x["to"] for x in b["edges"] if x["from"] == "sh:authStrategy:corp_ldap"}
+    assert contains == {
+        "sh:authGroup:ldap:corp_ldap:soc",
+        "sh:authGroup:ldap:corp_ldap:splunk-admins",
+    }
+    # Its settings are not known: no TLS warning.
+    assert "ldapTls" not in checks(corp)

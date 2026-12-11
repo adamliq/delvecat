@@ -256,6 +256,20 @@ Each LDAP strategy is an `authStrategy` object, read from `authentication.conf`
 port, SSL and certificate checking, nested and dynamic groups, the attributes
 used for users and groups, whether filters are set, and limits. Never kept: the
 server's name, bind DN, bind password, base DNs and the filters themselves.
+Strategies Splunk lists (`/services/authentication/providers/LDAP`) that the file
+does not give are added from that list; when neither can be read, each strategy the
+LDAP group list names (a group's `strategy`) is an `authStrategy` known by name, with
+`knownFrom: LDAP groups`, whether it is in use and its order (no TLS warning: its
+settings are unknown).
+Splunk's own authentication is an `authStrategy` named `Splunk` (`provider: Splunk`,
+"Splunk authentication"): in use when the authentication type is Splunk, and always
+there for local accounts, each of which (a user of type Splunk) `uses` it. It keeps
+the password and lockout policy of `[splunk_auth]` (or, when the file cannot be read,
+`/services/admin/Splunk-auth`): `minLength`, `minUppercase`, `minLowercase`,
+`minDigits`, `minSpecial`, `expiryDays`, `expiryAlertDays`, `expireUserAccounts`,
+`forceWeakChange`, `historyEnabled`, `historyCount`, `lockoutUsers`, `lockoutAttempts`,
+`lockoutThresholdMins`, `lockoutMins`, `verboseLoginFailMsg` and
+`constantLoginTimeSecs`. Passwords and their hashes are never read.
 The SAML configuration is an `authStrategy` too (`provider: SAML`): whether it
 is in use, SSO and SLO bindings, request and assertion signing, the signature
 algorithm, name ID format, attribute query and scripted lookups (whether set),

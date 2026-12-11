@@ -76,6 +76,10 @@
     {
      "kind": "rest",
      "name": "/services/{owner}/{app}/configs/conf-authentication/authentication"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-authentication/splunk_auth"
     }
    ]
   },
@@ -1936,7 +1940,8 @@
   "users": {
    "instanceFacts": [],
    "links": [
-    "user memberOf role"
+    "user memberOf role",
+    "user uses authStrategy"
    ],
    "measures": [],
    "objects": [

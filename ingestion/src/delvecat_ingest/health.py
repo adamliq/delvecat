@@ -1197,8 +1197,8 @@ def _auth_checks(e: dict[str, Any], roles: set[tuple] | None, checks: list[dict[
     not exist, or of groups the directory does not have."""
     p = e.get("properties") or {}
     if e["type"] == "authStrategy":
-        if not p.get("active") or (p.get("provider") or "LDAP") != "LDAP":
-            return
+        if not p.get("active") or (p.get("provider") or "LDAP") != "LDAP" or "ssl" not in p:
+            return  # not in use, not LDAP, or its settings not read
         if not p.get("ssl"):
             _check(
                 checks,
