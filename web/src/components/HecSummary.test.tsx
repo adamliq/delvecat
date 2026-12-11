@@ -22,7 +22,7 @@ describe("HEC on an instance", () => {
         totals: { events: 125, bytes: 5000, requests: 130, parserErrors: 5, authFailures: 5, ackQueries: 70, acked: 60, waitingAck: 0, servers: 1 },
         daily: [{ day: "2026-12-09", events: 50 }, { day: "2026-12-11", events: 75 }],
         queue: { maxSizeKb: 500, peakKb: 12, peakEvents: 3, blockedSamples: 2, samples: 1440, insertionFailures: 0, window: "-24h" },
-        dedicatedIoThreads: 2, maxThreads: 0, maxSockets: 0, ackIdleCleanup: true,
+        dedicatedIoThreads: 2, maxThreads: 0, maxSockets: 0, ackIdleCleanup: true, maxEventSize: "8MiB", backpressure: "disabled",
         invalidTokenSenders: [{ ip: "127.0.0.1", count: 10 }],
       }} />,
     );
@@ -30,9 +30,10 @@ describe("HEC on an instance", () => {
     expect(html).toContain("queue blocked");
     expect(html).toContain("125 events, 5 KB in 130 requests in the last 30 days");
     expect(html).toContain("5 with errors; 5 failed authentication");
-    expect(html).toContain("70 ack queries; 60 requests acknowledged, 0 waiting");
+    expect(html).toContain("0 requests waited for acknowledgement, 60 acknowledged; 70 ack status queries");
     expect(html).toContain("500 KB, peak 12 KB / 3 events; blocked in 2 of 1,440 samples");
     expect(html).toContain("2 I/O threads, max threads auto");
+    expect(html).toContain("max JSON event 8MiB, back-pressure disabled");
     expect(html).toContain("127.0.0.1 (10)");
     expect(html).toContain("HEC events per day");
   });
@@ -63,7 +64,7 @@ describe("HEC on a token", () => {
       },
     } as unknown as Entity);
     expect(html).toContain("HEC events a day");
-    expect(html).toContain("70 ack queries; 60 requests acknowledged, 0 waiting");
+    expect(html).toContain("0 requests waited for acknowledgement, 60 acknowledged; 70 ack status queries");
     expect(html).toContain("2.9 MB");
     expect(html).toContain("5 with errors; 1 oversized events");
     expect(html).toContain("10.0.0.5 (5)");

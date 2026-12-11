@@ -1,7 +1,7 @@
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
 import { dailySeries, seriesOfDays } from "../lib/health";
-import { fmtBytes, fmtWindow, sendersText, type Sender } from "./HecSummary";
+import { ackText, fmtBytes, fmtWindow, sendersText, type Sender } from "./HecSummary";
 import { alertSeries, problemSeries } from "../lib/healthView";
 import { usagePercentile } from "../lib/insights";
 import { pluralTypeLabel } from "../lib/labels";
@@ -43,7 +43,7 @@ export function UsagePanel({ entity }: { entity: Entity }) {
     if (n("hecRequests")) facts.push(["Requests", n("hecRequests").toLocaleString()]);
     if (n("hecBytesIndexed")) facts.push(["Indexed", fmtBytes(n("hecBytesIndexed"))]);
     if (n("hecAckQueries") || n("hecAcked") || n("hecWaitingAck")) {
-      facts.push(["Acknowledgement", `${n("hecAckQueries").toLocaleString()} ack queries; ${n("hecAcked").toLocaleString()} requests acknowledged, ${n("hecWaitingAck").toLocaleString()} waiting`]);
+      facts.push(["Acknowledgement", ackText(n("hecAckQueries"), n("hecAcked"), n("hecWaitingAck"))]);
     }
     const problems = [
       n("hecErrors") && `${n("hecErrors").toLocaleString()} with errors`,

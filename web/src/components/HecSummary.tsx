@@ -11,6 +11,10 @@ export const fmtWindow = (w: string) => {
 export const fmtBytes = (n: number) =>
   n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`;
 
+/** Indexer acknowledgement, from HEC's counters (Splunk records no acknowledgement times). */
+export const ackText = (queries = 0, acked = 0, waited = 0) =>
+  `${waited.toLocaleString()} requests waited for acknowledgement, ${acked.toLocaleString()} acknowledged; ${queries.toLocaleString()} ack status queries`;
+
 export interface Sender { ip: string; count: number; last?: string | null }
 /** The addresses that sent rejected requests, busiest first ("10.0.0.5 (42)"). */
 export const sendersText = (s: Sender[]) => s.map((x) => `${x.ip} (${x.count.toLocaleString()})`).join(", ");
@@ -20,7 +24,7 @@ interface Hec {
   rejectionWindow?: string; invalidTokenSenders?: Sender[];
   totals?: Record<string, number>; daily?: unknown;
   queue?: { maxSizeKb?: number | null; peakKb?: number | null; peakEvents?: number | null; blockedSamples?: number; samples?: number; insertionFailures?: number; window?: string };
-  dedicatedIoThreads?: number; maxThreads?: number; maxSockets?: number; ackIdleCleanup?: boolean; backpressure?: number; maxEventSize?: number;
+  dedicatedIoThreads?: number; maxThreads?: number; maxSockets?: number; ackIdleCleanup?: boolean; backpressure?: string; maxEventSize?: string | number;
 }
 
 /** HTTP Event Collector on an instance: on or off, port, requests with invalid tokens, and
@@ -48,7 +52,7 @@ export function HecSummary({ hec }: { hec: unknown }) {
     ].filter(Boolean);
     if (refused.length) facts.push(["Problems", refused.join("; ")]);
     if (t.ackQueries || t.acked || t.waitingAck) {
-      facts.push(["Acknowledgement", `${n(t.ackQueries)} ack queries; ${n(t.acked)} requests acknowledged, ${n(t.waitingAck)} waiting`]);
+      facts.push(["Acknowledgement", ackText(t.ackQueries, t.acked, t.waitingAck)]);
     }
   }
   if (q) {
@@ -64,7 +68,8 @@ export function HecSummary({ hec }: { hec: unknown }) {
     h.maxThreads != null && `max threads ${h.maxThreads || "auto"}`,
     h.maxSockets != null && `max sockets ${h.maxSockets || "auto"}`,
     h.ackIdleCleanup != null && `ack idle cleanup ${h.ackIdleCleanup ? "on" : "off"}`,
-    h.maxEventSize != null && `max event ${fmtBytes(h.maxEventSize)}`,
+    h.maxEventSize != null && `max JSON event ${typeof h.maxEventSize === "number" ? fmtBytes(h.maxEventSize) : h.maxEventSize}`,
+    h.backpressure && `back-pressure ${h.backpressure}`,
   ].filter(Boolean);
   if (threads.length) facts.push(["Settings", threads.join(", ")]);
   if (h.invalidTokenSenders?.length) facts.push(["Invalid-token senders", sendersText(h.invalidTokenSenders)]);
