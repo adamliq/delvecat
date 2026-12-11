@@ -5,7 +5,7 @@ import type { Entity } from "../generated/catalog";
 import { Catalog } from "../lib/catalog";
 import { CatalogCtx } from "../lib/CatalogContext";
 import { demoBundle, demoBundleWithEdge } from "../lib/demoCatalog.testutil";
-import { ageText, byHealth, eventsSeen, isStale, licencePct, serverFacts, kbText, objectsByType, servers, versionMismatches, type ServerRow } from "../lib/servers";
+import { ageText, byHealth, eventsSeen, hecTokens, isStale, licencePct, serverFacts, kbText, objectsByType, servers, versionMismatches, type ServerRow } from "../lib/servers";
 import { ServersPage } from "./ServersPage";
 
 const demo = new Catalog(demoBundle());
@@ -123,5 +123,22 @@ describe("servers page", () => {
     expect(html).toContain("server-panel server-panel-max");
     expect(html).toContain("Restore");
     expect(html).toContain("server-panel-groups");
+  });
+
+  it("shows HTTP Event Collector on the server a stack was built on, with each token", () => {
+    const row = servers(demo).find((r) => r.name === "9306d2af8296")!;
+    const tokens = hecTokens(demo, row);
+    expect(tokens.map((t) => t.name.replace("http://", ""))).toEqual(["k8s_cluster_logs", "aws_firehose", "acme_storefront", "payments_api", "mobile_app", "legacy_iot"]);
+    const html = page(`/servers?sel=${encodeURIComponent(row.key)}`);
+    expect(html).toContain("<h3>HEC</h3>");
+    expect(html.indexOf("<h3>Data</h3>")).toBeLessThan(html.indexOf("<h3>HEC</h3>"));
+    expect(html).toContain("on, port 8088");
+    expect(html).toContain("Tokens (6)");
+    expect(html).toContain("32,133,600 events");
+    expect(html).toContain("1 disabled, 1 with no events");
+    // A forwarder has no stack built on it: no HEC group.
+    const uf = servers(demo).find((r) => r.name === "uf-linux-01")!;
+    expect(hecTokens(demo, uf)).toEqual([]);
+    expect(page(`/servers?sel=${encodeURIComponent(uf.key)}`)).not.toContain("<h3>HEC</h3>");
   });
 });

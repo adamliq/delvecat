@@ -19,7 +19,7 @@ export interface Sender { ip: string; count: number; last?: string | null }
 /** The addresses that sent rejected requests, busiest first ("10.0.0.5 (42)"). */
 export const sendersText = (s: Sender[]) => s.map((x) => `${x.ip} (${x.count.toLocaleString()})`).join(", ");
 
-interface Hec {
+export interface HecInfo {
   enabled?: boolean; port?: number; ssl?: boolean; invalidTokenRequests?: number; usageWindow?: string;
   rejectionWindow?: string; invalidTokenSenders?: Sender[];
   totals?: Record<string, number>; daily?: unknown;
@@ -27,14 +27,14 @@ interface Hec {
   dedicatedIoThreads?: number; maxThreads?: number; maxSockets?: number; ackIdleCleanup?: boolean; backpressure?: string; maxEventSize?: string | number;
 }
 
-/** HTTP Event Collector on an instance: on or off, port, requests with invalid tokens, and
- * (in a fold) its totals, a day at a time, its queue and its thread settings. */
-export function HecSummary({ hec }: { hec: unknown }) {
-  if (!hec || typeof hec !== "object") return null;
-  const h = hec as Hec;
-  const invalid = h.invalidTokenRequests ?? 0;
+/** HEC on or off, its port and whether it uses SSL ("on, port 8088"). */
+export const hecStatusText = (h: HecInfo) =>
+  h.enabled === false ? "off" : `on${h.port ? `, port ${h.port}` : ""}${h.ssl === false ? " (no SSL)" : ""}`;
+
+/** What HEC's counters say, as label and text: totals, problems, acknowledgement, queue,
+ * settings and the addresses that sent invalid tokens. */
+export function hecFacts(h: HecInfo): [string, string][] {
   const t = h.totals;
-  const daily = seriesOfDays(h.daily, "events");
   const q = h.queue;
   const n = (v?: number | null) => (v ?? 0).toLocaleString();
   const facts: [string, string][] = [];
@@ -73,6 +73,18 @@ export function HecSummary({ hec }: { hec: unknown }) {
   ].filter(Boolean);
   if (threads.length) facts.push(["Settings", threads.join(", ")]);
   if (h.invalidTokenSenders?.length) facts.push(["Invalid-token senders", sendersText(h.invalidTokenSenders)]);
+  return facts;
+}
+
+/** HTTP Event Collector on an instance: on or off, port, requests with invalid tokens, and
+ * (in a fold) its totals, a day at a time, its queue and its thread settings. */
+export function HecSummary({ hec }: { hec: unknown }) {
+  if (!hec || typeof hec !== "object") return null;
+  const h = hec as HecInfo;
+  const invalid = h.invalidTokenRequests ?? 0;
+  const daily = seriesOfDays(h.daily, "events");
+  const q = h.queue;
+  const facts = hecFacts(h);
   const blockedQueue = Boolean(q && ((q.blockedSamples ?? 0) > 0 || (q.insertionFailures ?? 0) > 0));
   return (
     <div className="small hec-summary">

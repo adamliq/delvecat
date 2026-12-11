@@ -554,6 +554,16 @@ export function serverFacts(row: ServerRow): FactGroups {
   return g;
 }
 
+/** HTTP Event Collector tokens of the stacks built on this server, busiest first. */
+export function hecTokens(catalog: Catalog, row: ServerRow): Entity[] {
+  const here = new Set(row.built.map((i) => i.id));
+  if (!here.size) return [];
+  const events = (e: Entity) => num((e.usage as Record<string, unknown> | undefined)?.hecEvents) ?? -1;
+  return catalog.ofType("input")
+    .filter((e) => e.instance !== undefined && here.has(e.instance) && props(e).kind === "http")
+    .sort((a, b) => events(b) - events(a) || a.name.localeCompare(b.name));
+}
+
 /** Events seen from the server's hosts in their window (the most any stack saw). */
 export function eventsSeen(row: ServerRow): number | undefined {
   let n: number | undefined;

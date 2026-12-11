@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { Entity } from "../generated/catalog";
 import { Link } from "react-router-dom";
 import { DataTable, type Column } from "../components/DataTable";
+import { hecFacts, hecStatusText, type HecInfo } from "../components/HecSummary";
+import { Sparkline } from "../components/Sparkline";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { useCatalog } from "../lib/CatalogContext";
-import { downloadCsvRows } from "../lib/health";
+import { downloadCsvRows, seriesOfDays } from "../lib/health";
 import { plural, typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 import {
-  ageText, byHealth, eventsSeen, isStale, licencePct, serverFacts, kbText, objectsByType, roleCounts, servers, versionCounts, versionMismatches, type ServerRow,
+  ageText, byHealth, eventsSeen, hecTokens, isStale, licencePct, serverFacts, kbText, objectsByType, roleCounts, servers, versionCounts, versionMismatches, type ServerRow,
 } from "../lib/servers";
 import { useUrlState } from "../lib/urlState";
 import { CHECK_TITLES } from "../lib/findings";
@@ -259,7 +262,7 @@ export function ServersPage() {
         onPick={(v) => setParam({ version: v === version ? null : v })} />
 
       {selected && (
-        <ServerDetail row={selected} stackName={stackName} builtAt={builtAt} maximised={params.get("panel") === "max"}
+        <ServerDetail row={selected} tokens={hecTokens(catalog, selected)} stackName={stackName} builtAt={builtAt} maximised={params.get("panel") === "max"}
           onMaximise={(on) => setParam({ panel: on ? "max" : null })} onClose={() => setParam({ sel: null, panel: null })} />
       )}
     </div>
@@ -304,8 +307,48 @@ function VersionChart({ versions, all, active, mismatches, stackName, onPick }: 
   );
 }
 
-function ServerDetail({ row, stackName, builtAt, maximised, onMaximise, onClose }: {
-  row: ServerRow; stackName: (id: string) => string; builtAt?: string;
+/** HTTP Event Collector on a server a stack was built on: on or off, events a day, its
+ * counters, and each token with what it received. */
+function hecGroup(row: ServerRow, tokens: Entity[]): [string, ReactNode][] {
+  const inst = row.built.find((i) => (i.properties as Record<string, unknown> | undefined)?.httpEventCollector);
+  const h = (inst?.properties as Record<string, unknown> | undefined)?.httpEventCollector as HecInfo | undefined;
+  if (!h && !tokens.length) return [];
+  const facts: [string, ReactNode][] = [];
+  if (h) {
+    facts.push(["Status", h.enabled === false ? <span className="status-label status-critical">✕ off</span> : hecStatusText(h)]);
+    const daily = seriesOfDays(h.daily, "events");
+    if (daily) facts.push(["Events a day", <Sparkline series={daily} width={140} label="HEC events per day" />]);
+    for (const [k, v] of hecFacts(h)) facts.push([k, v]);
+    if (h.invalidTokenRequests && !h.totals?.authFailures) facts.push(["Invalid tokens", <span className="status-label status-warning">! {h.invalidTokenRequests.toLocaleString()} requests</span>]);
+  }
+  if (tokens.length) {
+    const unused = tokens.filter((t) => t.usage?.unused).length, off = tokens.filter((t) => t.disabled).length;
+    facts.push([`Tokens (${tokens.length})`, (
+      <ul className="plain-list hec-token-list">
+        {tokens.map((t) => {
+          const u = (t.usage ?? {}) as Record<string, unknown>;
+          const ev = typeof u.hecEvents === "number" ? u.hecEvents : undefined;
+          const note = t.disabled ? "disabled" : t.usage?.unused ? "no events" : ev !== undefined ? `${ev.toLocaleString()} events` : undefined;
+          return (
+            <li key={t.id}>
+              {t.health && t.health.status !== "ok" && <><span className={`status-label status-${tone(t.health.status)}`} title={HEALTH_LABEL[t.health.status] ?? t.health.status}>{t.health.status === "critical" ? "✕" : "!"}</span>{" "}</>}
+              <Link to={entityPath(t.id)}>{t.name.replace(/^http:\/\//, "")}</Link>
+              {note && <span className="muted"> · {note}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    )]);
+    if (unused || off) facts.push(["Not in use", [off && `${off} disabled`, unused && `${unused} with no events`].filter(Boolean).join(", ")]);
+  }
+  return facts;
+}
+
+function ServerDetail({ row, tokens, stackName, builtAt, maximised, onMaximise, onClose }: {
+  row: ServerRow;
+  /** HEC tokens of the stacks built here. */
+  tokens: Entity[];
+  stackName: (id: string) => string; builtAt?: string;
   /** Over the whole page (the facts in columns), not a panel on the side. */
   maximised: boolean; onMaximise: (on: boolean) => void; onClose: () => void;
 }) {
@@ -357,8 +400,8 @@ function ServerDetail({ row, stackName, builtAt, maximised, onMaximise, onClose 
     ]],
   ];
   // The rest of what its objects say, added to the same groups (and Service, Licence).
-  const extra = serverFacts(row);
-  const order = ["Identity", "Service", "Resources", "Licence", "Data", "Deployment", "Seen by"];
+  const extra: Record<string, [string, ReactNode][]> = { ...serverFacts(row), HEC: hecGroup(row, tokens) };
+  const order = ["Identity", "Service", "Resources", "Licence", "Data", "HEC", "Deployment", "Seen by"];
   const groups: [string, [string, ReactNode][]][] = order.map((t) => [t, [...(base.find(([b]) => b === t)?.[1] ?? []), ...(extra[t] ?? [])]]);
   const main = row.objects.find((e) => e.type === "forwarder" || e.type === "splunkServer") ?? row.objects[0];
   return (
