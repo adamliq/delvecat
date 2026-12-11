@@ -91,6 +91,8 @@ const LABELS: Record<string, string> = {
   outputGroup: "Output group",
   settingNames: "Own settings (names only)",
   modularInputTitle: "Input type",
+  streamAppLocation: "Stream app location",
+  streamServer: "Stream server",
   srchIndexesAllowed: "Searchable indexes",
   srchIndexesDefault: "Default indexes",
   importedSrchIndexesAllowed: "Searchable indexes (inherited)",

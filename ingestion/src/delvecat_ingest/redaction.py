@@ -54,7 +54,7 @@ HOST_TYPES = (
     "splunkServer",
 )
 HOST_PROPS = ("hostname", "dns", "host", "serverName")
-URL_PROPS = ("url", "webUrl", "linkUri")
+URL_PROPS = ("url", "webUrl", "linkUri", "streamAppLocation")
 USER_PROPS = ("creator", "createdBy", "updatedBy")
 DB_HOST_PROPS = ("host", "port")
 GUID_TEXT = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I)
@@ -528,6 +528,15 @@ def redact_bundle(
             for k in ("servers", "uri", "clusterManager", "path", "bucket", "storageAccount"):
                 if props.pop(k, None):
                     counts["urls"] += 1
+        if props.get("streamServer"):
+            # The search head a Stream forwarder takes its configuration from.
+            if profile.ips == "mask" and (
+                IPV4.fullmatch(str(props["streamServer"])) or ":" in str(props["streamServer"])
+            ):
+                props.pop("streamServer")
+            elif profile.hosts == "pseudonymize":
+                props["streamServer"] = rename("host", str(props["streamServer"]))
+                props.pop("streamAppLocation", None)  # it names the host too
         if e["type"] == "forwarder" and profile.hosts == "pseudonymize":
             # The machines a forwarder sent to are hosts too.
             for hop in props.get("receivers") or []:

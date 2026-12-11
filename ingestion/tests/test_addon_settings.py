@@ -206,3 +206,39 @@ def test_meraki_inputs_take_their_sourcetype_from_the_add_on_reference():
         "addOnInput"
         not in by_id[f"sh:input:{IVANTI}/ivanti_neurons_mdm_devices://prod"]["properties"]
     )
+
+
+def test_stream_forwarder_keeps_where_it_takes_its_configuration_from():
+    from delvecat_ingest.redaction import load_profile, redact_bundle
+
+    app = "Splunk_TA_stream"
+    ROUTES["/services/data/modular-inputs"].append(_entry("streamfwd", {"title": "Stream"}, app))
+    ROUTES["/servicesNS/-/-/data/inputs/streamfwd"] = [
+        _entry(
+            "streamfwd",
+            {
+                "splunk_stream_app_location": "https://svc:pw@sh01.acme.local:8000/en-us/custom/splunk_app_stream/?k=1",
+                "stream_forwarder_id": "",
+                "sslVerifyServerCert": "false",
+                "index": "_internal",
+            },
+            app,
+        )
+    ]
+    try:
+        by_id, b = build()
+        p = by_id[f"sh:input:{app}/streamfwd://streamfwd"]["properties"]
+        assert (
+            p["streamAppLocation"] == "https://sh01.acme.local:8000/en-us/custom/splunk_app_stream/"
+        )
+        assert p["streamServer"] == "sh01.acme.local"
+        assert "pw" not in json.dumps(p) and "k=1" not in json.dumps(p)
+        redact_bundle(b, load_profile("public"), salt="t")
+        assert "sh01.acme.local" not in json.dumps(b)
+        p = {e["id"]: e for e in b["entities"]}[f"sh:input:{app}/streamfwd://streamfwd"][
+            "properties"
+        ]
+        assert "streamAppLocation" not in p and p["streamServer"] != "sh01.acme.local"
+    finally:
+        ROUTES["/services/data/modular-inputs"].pop()
+        ROUTES.pop("/servicesNS/-/-/data/inputs/streamfwd")

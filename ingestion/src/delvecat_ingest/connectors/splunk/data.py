@@ -929,6 +929,19 @@ MSCS_INPUT_KINDS = (
 )
 
 
+STREAM_APP_LOCATION = "splunk_stream_app_location"
+
+
+def stream_app_location(scheme: str, c: dict[str, Any]) -> str | None:
+    """Where a Stream forwarder (``streamfwd://``, Splunk_TA_stream) takes its configuration
+    from: ``splunk_stream_app_location``, the Stream app on a search head
+    (``https://<host>:8000/en-us/custom/splunk_app_stream/``), as scheme, host and path."""
+    if scheme != "streamfwd":
+        return None
+    url = source_url(c.get(STREAM_APP_LOCATION))
+    return url if url and urlsplit(url).hostname else None
+
+
 def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     """Inputs of the kinds add-ons define (modular inputs: cloud services, APIs, journald,
     ...): one per configured stanza, feeding its index and sourcetype like other inputs.
@@ -996,6 +1009,10 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                 # ES intelligence downloads: where from (without keys) and how.
                 "threatlist": (tl := threatlist_input(c) if scheme == "threatlist" else None),
                 "url": source_url(c.get("url")) if scheme == "threatlist" else None,
+                # Splunk Stream's forwarder: the Stream app it takes its configuration from
+                # (scheme, host and path; no credentials or query), and that server's name.
+                "streamAppLocation": (sal := stream_app_location(scheme, c)),
+                "streamServer": urlsplit(sal).hostname if sal else None,
                 # Values of the settings a build keeps for this add-on.
                 "addOnSettings": (kept := addon_setting_values(ctx, acl_app, c)),
             },
@@ -1011,6 +1028,9 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
         if ms and ms.get("startTime"):
             stored.add("start_time")
         fp_content = c
+        if sal:
+            stored.add(STREAM_APP_LOCATION)
+            fp_content = {**c, STREAM_APP_LOCATION: sal}
         if scheme == "threatlist":
             stored |= {"url", *_THREATLIST_KEEP}
             # Compared by what the catalog keeps: a key in the URL or a user that is an
