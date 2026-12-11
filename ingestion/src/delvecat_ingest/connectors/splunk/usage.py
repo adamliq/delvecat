@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from ...compat import UTC
@@ -418,6 +418,40 @@ def extract_license(ctx: Ctx, out: ExtractResult) -> int:
         add_global(
             ctx, out, "sourcetype", st, observed={"licenseMBPerDay": round(b / days / 2**20, 3)}
         )
+    return len(rows) + _license_daily(ctx, out)
+
+
+def _license_daily(ctx: Ctx, out: ExtractResult) -> int:
+    """The licence used a day, from the licence manager's daily rollover summaries: totals
+    only (MB a day), for a trend beside today's use against the quota. A rollover summary is
+    written just after midnight for the day before, so it counts for that day."""
+    try:
+        rows = ctx.transport.search(
+            "health_license_daily",
+            "index=_internal source=*license_usage.log* type=RolloverSummary "
+            '| eval day=strftime(_time - 43200, "%Y-%m-%d") '
+            "| stats sum(b) as bytes by day | sort 0 day",
+            earliest=ctx.options.usage_window,
+        )
+    except EndpointNotFound:
+        return 0
+    per_day: dict[str, float] = {}
+    for r in rows:
+        day, b = str(r.get("day") or ""), _float(r.get("bytes"))
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) and b is not None:
+            per_day[day] = per_day.get(day, 0) + b
+    if not per_day:
+        return 0
+    first = date.fromisoformat(min(per_day))
+    last = date.fromisoformat(max(per_day))
+    span = (last - first).days + 1
+    counts = [
+        round(per_day.get((first + timedelta(days=i)).isoformat(), 0) / 2**20, 1)
+        for i in range(span)
+    ]
+    props = out.instance_facts.setdefault("properties", {})
+    props["licenseDaily"] = {"start": first.isoformat(), "counts": counts}
+    props["licenseDailyWindow"] = ctx.options.usage_window
     return len(rows)
 
 

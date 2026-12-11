@@ -7,6 +7,7 @@ import { CatalogCtx } from "../lib/CatalogContext";
 import { demoBundle, demoBundleWithEdge } from "../lib/demoCatalog.testutil";
 import { ageText, byHealth, eventsSeen, hecTokens, serverInputs, isStale, licencePct, serverFacts, kbText, objectsByType, servers, versionMismatches, type ServerRow } from "../lib/servers";
 import { ServersPage } from "./ServersPage";
+import { serverExport, serverGroups } from "./ServerPanel";
 
 const demo = new Catalog(demoBundle());
 
@@ -160,4 +161,53 @@ describe("servers page", () => {
     expect(sent.every((x) => x.deploymentApp && uf.apps.includes(x.deploymentApp))).toBe(true);
     expect(page(`/servers?sel=${encodeURIComponent(uf.key)}`)).toContain("from acme_linux_inputs");
   });
+
+  it("shows every group in order, with jump links and folding", () => {
+    const sh = servers(demo).find((r) => r.name === "9306d2af8296")!;
+    const html = page(`/servers?sel=${encodeURIComponent(sh.key)}&panel=max`);
+    const titles = [...html.matchAll(/<summary><h3>([^<]+)<\/h3><\/summary>/g)].map((m) => m[1].replace("&amp;", "&"));
+    expect(titles).toEqual(["Identity", "Resources", "Licence", "Data", "Data flow", "Indexes", "Inputs", "HEC", "Searches", "Apps",
+      "Data models and summaries", "Access", "Exposure", "Deployment server", "Changes since the last build", "Seen by"]);
+    expect(html).toContain('aria-label="Jump to"');
+    expect(html).toContain("Fold all");
+    expect(html).toContain("Used a day (30 days)");
+    expect(html).toContain("27 (18.8 GB");
+    expect(html).toContain("Receives from (2)");
+    expect(html).toContain("Download JSON");
+  });
+
+  it("sets two servers side by side, marking the facts that differ", () => {
+    const all = servers(demo);
+    const sh = all.find((r) => r.name === "9306d2af8296")!, uf = all.find((r) => r.name === "uf-linux-01")!;
+    const html = page(`/servers?sel=${encodeURIComponent(sh.key)}&cmp=${encodeURIComponent(uf.key)}`);
+    expect(html).toContain("server-compare-table");
+    expect(html).toContain('class="server-panel server-panel-max"'); // over the whole page
+    expect(html).toContain("server-compare-differs");
+    // Counted labels line up: one File monitor row for both.
+    expect(html.match(/<th scope="row">(?:<span[^>]*>Differs: <\/span>)?File monitor<\/th>/g)).toHaveLength(1);
+  });
+
+  it("downloads a server as JSON and CSV from the facts it shows", () => {
+    const sh = servers(demo).find((r) => r.name === "9306d2af8296")!;
+    const stackName = (id: string) => demo.bundle.instances.find((i) => i.id === id)?.name ?? id;
+    const groups = serverGroups(sh, { catalog: demo, stackName, builtAt: demo.bundle.generatedAt });
+    const x = serverExport(sh, groups);
+    const j = JSON.parse(x.json);
+    expect(j.name).toBe("9306d2af8296");
+    expect(j.groups.HEC.Status).toBe("on, port 8088");
+    expect(j.groups.Apps.Apps).toBe("42, 4 disabled");
+    expect(x.csv.split("\n")[0]).toBe('"Group","Fact","Value"');
+    expect(x.csv).toContain('"Licence","Licence used today","4.7 GB of 5.0 GB (94%)"');
+  });
+
+  it("adds the Receives HEC role and the inputs and HEC token columns", () => {
+    const all = servers(demo);
+    expect(all.find((r) => r.name === "9306d2af8296")!.roles).toContain("Receives HEC");
+    expect(all.find((r) => r.name === "uf-linux-01")!.roles).not.toContain("Receives HEC");
+    expect(all.find((r) => r.name === "uf-linux-01")!.inputCount).toBe(2);
+    const html = page("/servers");
+    const heads = [...html.matchAll(/<th[^>]*>.*?<button[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(heads).toEqual(expect.arrayContaining(["Inputs", "HEC tokens"]));
+  });
 });
+

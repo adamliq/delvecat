@@ -75,6 +75,9 @@ export interface ServerRow {
   checks: ServerCheck[];
   /** Its objects in the catalog: forwarder, deployment client, host, platform object... */
   objects: Entity[];
+  /** Inputs on it (HEC tokens apart), and its HEC tokens, where the catalog knows them. */
+  inputCount?: number;
+  hecTokenCount?: number;
 }
 
 /** Splunk's server_roles, as the page names them (kv_store and the like are left out). */
@@ -114,6 +117,7 @@ export const ROLE_ORDER = [
   "Monitoring console",
   "Deployment server",
   "Stream app",
+  "Receives HEC",
   "Heavy forwarder",
   "Light forwarder",
   "Universal forwarder",
@@ -128,10 +132,10 @@ export const ROLE_ORDER = [
 
 const MACHINE_TYPES = new Set(["splunkServer", "host", "forwarder", "deploymentClient", "streamForwarder"]);
 
-const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
-const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-const props = (e: Entity): Record<string, unknown> => (e.properties ?? {}) as Record<string, unknown>;
-const observed = (e: Entity): Record<string, unknown> => (props(e).observed ?? {}) as Record<string, unknown>;
+export const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
+export const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+export const props = (e: Entity): Record<string, unknown> => (e.properties ?? {}) as Record<string, unknown>;
+export const observed = (e: Entity): Record<string, unknown> => (props(e).observed ?? {}) as Record<string, unknown>;
 
 function later(a: string | undefined, b: string | undefined): string | undefined {
   if (!a) return b;
@@ -363,7 +367,17 @@ export function servers(catalog: Catalog): ServerRow[] {
     const host = str(p.tenantHostname) ?? e.name;
     sharedRow(`cloud:${host.toLowerCase()}`, host, "Splunk Cloud", e, str(p.version));
   }
-  for (const r of rows) r.indexes.sort();
+  for (const r of rows) {
+    r.indexes.sort();
+    const inputs = serverInputs(catalog, r).reduce((n, [, xs]) => n + xs.length, 0);
+    if (inputs) r.inputCount = inputs;
+    const tokens = hecTokens(catalog, r);
+    if (tokens.length) r.hecTokenCount = tokens.length;
+    // HEC on, with a token that takes data: it receives over HTTP.
+    const hecOn = r.built.some((i) => ((i.properties as Record<string, unknown> | undefined)?.httpEventCollector as { enabled?: boolean } | undefined)?.enabled !== false
+      && (i.properties as Record<string, unknown> | undefined)?.httpEventCollector !== undefined);
+    if (hecOn && tokens.some((t) => !t.disabled)) r.roles = sortRoles([...r.roles, "Receives HEC"]);
+  }
   return rows.sort((a, b) => a.name.localeCompare(b.name));
 }
 

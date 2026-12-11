@@ -1966,6 +1966,29 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-panel h3 { margin: 18px 0 6px; font-size: 0.95rem; }
 .server-panel .plain-list li { padding: 3px 0; }
 .server-input-list a, .hec-token-list a { overflow-wrap: anywhere; }
+.server-link-list a { overflow-wrap: anywhere; }
+/* Jump links to each group, and folding them. */
+.server-panel-jump { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 6px; padding: 8px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.server-panel-fold { margin-left: auto; }
+.server-compare-pick select { width: auto; padding: 2px 6px; font-size: inherit; }
+.server-group > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 6px; }
+.server-group > summary::-webkit-details-marker { display: none; }
+.server-group > summary::before { content: "▾"; color: var(--muted); font-size: 0.8rem; width: 0.8rem; }
+.server-group:not([open]) > summary::before { content: "▸"; }
+.server-group > summary h3 { display: inline; }
+.server-group { scroll-margin-top: 8px; }
+.server-index-table { width: 100%; margin: 2px 0 4px; }
+.server-index-table td.num { white-space: nowrap; }
+.server-panel .facts .fact-wide > dt, .server-panel .facts .fact-wide > dd { grid-column: 1 / -1; }
+.server-panel .facts .fact-wide > dd { margin-left: 0; }
+.server-spark-note { display: block; }
+.server-index-table td, .server-index-table th { padding: 2px 6px; }
+/* Two servers side by side. */
+.server-compare-table { width: 100%; }
+.server-compare-table th[scope="row"] { font-weight: normal; color: var(--muted); width: 14rem; }
+.server-compare-group th { padding-top: 14px; text-align: left; font-size: 0.95rem; }
+.server-compare-differs td, .server-compare-differs th[scope="row"] { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.server-compare-differs th[scope="row"] { border-left: 3px solid var(--warn); }
 .server-panel .facts { grid-template-columns: 10rem minmax(0, 1fr); }
 @media (min-width: 1100px) {
   .servers-page.has-server-panel { padding-right: 500px; }

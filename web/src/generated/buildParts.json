@@ -701,7 +701,9 @@
    ]
   },
   "healthLicense": {
-   "instanceFacts": [],
+   "instanceFacts": [
+    "properties"
+   ],
    "links": [],
    "measures": [],
    "objects": [
@@ -715,6 +717,13 @@
      "latest": "now",
      "name": "health_license",
      "spl": "index=_internal source=*license_usage.log* type=Usage | stats sum(b) as bytes min(_time) as first max(_time) as last by idx, st"
+    },
+    {
+     "earliest": "-30d",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_license_daily",
+     "spl": "index=_internal source=*license_usage.log* type=RolloverSummary | eval day=strftime(_time - 43200, \"%Y-%m-%d\") | stats sum(b) as bytes by day | sort 0 day"
     }
    ]
   },

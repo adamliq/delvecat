@@ -1,52 +1,25 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Entity } from "../generated/catalog";
-import { Link } from "react-router-dom";
+import { useMemo, useState } from "react";
 import { DataTable, type Column } from "../components/DataTable";
-import { hecFacts, hecStatusText, type HecInfo } from "../components/HecSummary";
-import { Sparkline } from "../components/Sparkline";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { useCatalog } from "../lib/CatalogContext";
-import { downloadCsvRows, seriesOfDays } from "../lib/health";
-import { plural, typeLabel } from "../lib/labels";
-import { entityPath } from "../lib/routes";
+import { downloadCsvRows } from "../lib/health";
+import { plural } from "../lib/labels";
 import {
-  ageText, byHealth, eventsSeen, hecTokens, INPUT_KINDS, inputKindLabel, serverInputs, type ServerInput, isStale, licencePct, serverFacts, kbText, objectsByType, roleCounts, servers, versionCounts, versionMismatches, type ServerRow,
+  ageText, byHealth, eventsSeen, isStale, licencePct, kbText, roleCounts, servers, versionCounts, versionMismatches, type ServerRow,
 } from "../lib/servers";
 import { useUrlState } from "../lib/urlState";
-import { CHECK_TITLES } from "../lib/findings";
+import { HEALTH_LABEL, HealthLabel, RoleTags, ServerPanel, when } from "./ServerPanel";
 
-const HEALTH_LABEL: Record<string, string> = { critical: "Critical", warning: "Warning", ok: "OK" };
 /** Role chips shown before "More roles". */
 const TOP_ROLES = 5;
-/** Role tags shown in a table cell before "+N". */
-const CELL_ROLES = 2;
 
 /** An empty cell: a dash in the table, left out of a phone card. */
 const EMPTY = <span className="cell-empty" aria-label="none">—</span>;
 const orEmpty = (v: number | string | undefined) => (v === undefined || v === "" ? EMPTY : typeof v === "number" ? v.toLocaleString() : v);
 
-const tone = (s: string) => (s === "ok" ? "good" : s);
 
-function when(iso: string | undefined): string {
-  if (!iso) return "";
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? iso : new Date(t).toISOString().slice(0, 16).replace("T", " ");
-}
 
-function HealthLabel({ row }: { row: ServerRow }) {
-  if (!row.health) return null;
-  return <span className={`status-label status-${tone(row.health)}`}>{HEALTH_LABEL[row.health]}{row.checks.length ? ` (${row.checks.length})` : ""}</span>;
-}
 
-function RoleTags({ roles }: { roles: string[] }) {
-  const shown = roles.slice(0, CELL_ROLES), rest = roles.slice(CELL_ROLES);
-  return (
-    <span className="role-tags">
-      {shown.map((r) => <span key={r} className="role-tag">{r}</span>)}
-      {rest.length > 0 && <span className="role-tag role-more" title={rest.join(", ")} aria-label={`and ${rest.join(", ")}`}>+{rest.length}</span>}
-    </span>
-  );
-}
 
 interface ServerColumn extends Column<ServerRow> {
   id: string;
@@ -125,6 +98,8 @@ export function ServersPage() {
     { id: "state", label: "State", value: (r) => r.states.join("; "), render: (r) => orEmpty(r.states.join("; ")) },
     { id: "indexes", label: "Indexes", value: (r) => r.indexes.length || undefined, render: (r) => orEmpty(r.indexes.length || undefined), className: "num" },
     { id: "classes", label: "Server classes", value: (r) => r.serverClasses.join(", "), render: (r) => orEmpty(r.serverClasses.join(", ")) },
+    { id: "inputs", label: "Inputs", value: (r) => r.inputCount, render: (r) => orEmpty(r.inputCount), className: "num" },
+    { id: "hecTokens", label: "HEC tokens", value: (r) => r.hecTokenCount, render: (r) => orEmpty(r.hecTokenCount), className: "num" },
     { id: "apps", label: "Apps", value: (r) => r.apps.length || undefined, render: (r) => orEmpty(r.apps.length || undefined), className: "num" },
     { id: "ip", label: "IP", value: (r) => r.ip ?? "", render: (r) => orEmpty(r.ip) },
   ];
@@ -262,8 +237,10 @@ export function ServersPage() {
         onPick={(v) => setParam({ version: v === version ? null : v })} />
 
       {selected && (
-        <ServerDetail row={selected} tokens={hecTokens(catalog, selected)} inputs={serverInputs(catalog, selected)} stackName={stackName} builtAt={builtAt} maximised={params.get("panel") === "max"}
-          onMaximise={(on) => setParam({ panel: on ? "max" : null })} onClose={() => setParam({ sel: null, panel: null })} />
+        <ServerPanel row={selected} all={all} compareWith={all.find((r) => r.key === params.get("cmp") && r.key !== selected.key)}
+          ctx={{ catalog, stackName, builtAt }} maximised={params.get("panel") === "max"}
+          onMaximise={(on) => setParam({ panel: on ? "max" : null })} onCompare={(key) => setParam({ cmp: key })}
+          onClose={() => setParam({ sel: null, panel: null, cmp: null })} />
       )}
     </div>
   );
@@ -304,200 +281,5 @@ function VersionChart({ versions, all, active, mismatches, stackName, onPick }: 
         </ul>
       )}
     </section>
-  );
-}
-
-/** HTTP Event Collector on a server a stack was built on: on or off, events a day, its
- * counters, and each token with what it received. */
-function hecGroup(row: ServerRow, tokens: Entity[]): [string, ReactNode][] {
-  const inst = row.built.find((i) => (i.properties as Record<string, unknown> | undefined)?.httpEventCollector);
-  const h = (inst?.properties as Record<string, unknown> | undefined)?.httpEventCollector as HecInfo | undefined;
-  if (!h && !tokens.length) return [];
-  const facts: [string, ReactNode][] = [];
-  if (h) {
-    facts.push(["Status", h.enabled === false ? <span className="status-label status-critical">✕ off</span> : hecStatusText(h)]);
-    const daily = seriesOfDays(h.daily, "events");
-    if (daily) facts.push(["Events a day", <Sparkline series={daily} width={140} label="HEC events per day" />]);
-    for (const [k, v] of hecFacts(h)) facts.push([k, v]);
-    if (h.invalidTokenRequests && !h.totals?.authFailures) facts.push(["Invalid tokens", <span className="status-label status-warning">! {h.invalidTokenRequests.toLocaleString()} requests</span>]);
-  }
-  if (tokens.length) {
-    const unused = tokens.filter((t) => t.usage?.unused).length, off = tokens.filter((t) => t.disabled).length;
-    facts.push([`Tokens (${tokens.length})`, (
-      <ul className="plain-list hec-token-list">
-        {tokens.map((t) => {
-          const u = (t.usage ?? {}) as Record<string, unknown>;
-          const ev = typeof u.hecEvents === "number" ? u.hecEvents : undefined;
-          const note = t.disabled ? "disabled" : t.usage?.unused ? "no events" : ev !== undefined ? `${ev.toLocaleString()} events` : undefined;
-          return (
-            <li key={t.id}>
-              <HealthMark e={t} />
-              <Link to={entityPath(t.id)}>{t.name.replace(/^http:\/\//, "")}</Link>
-              {note && <span className="muted"> · {note}</span>}
-            </li>
-          );
-        })}
-      </ul>
-    )]);
-    if (unused || off) facts.push(["Not in use", [off && `${off} disabled`, unused && `${unused} with no events`].filter(Boolean).join(", ")]);
-  }
-  return facts;
-}
-
-/** A finding mark before an object's link: ! for a warning, ✕ for critical. */
-function HealthMark({ e }: { e: Entity }) {
-  if (!e.health || e.health.status === "ok") return null;
-  return <><span className={`status-label status-${tone(e.health.status)}`} title={HEALTH_LABEL[e.health.status] ?? e.health.status}>{e.health.status === "critical" ? "✕" : "!"}</span>{" "}</>;
-}
-
-/** Every input on the server: a line per Splunk input kind and one for add-ons' modular inputs,
- * each linked; disabled ones say so, and inputs a deployment server sends say which app they come in. */
-function inputsGroup(inputs: [string, ServerInput[]][], stackName: (id: string) => string): [string, ReactNode][] {
-  const all = inputs.flatMap(([, xs]) => xs);
-  if (!all.length) return [];
-  const off = all.filter((x) => x.input.disabled).length;
-  const builtIn = inputs.filter(([k]) => k in INPUT_KINDS);
-  const modular = inputs.filter(([k]) => !(k in INPUT_KINDS)).flatMap(([k, xs]) => xs.map((x) => ({ ...x, scheme: k })));
-  const list = (xs: (ServerInput & { scheme?: string })[]) => (
-    <ul className="plain-list server-input-list">
-      {xs.map(({ input: e, deploymentApp, scheme }) => (
-        <li key={e.id}>
-          <HealthMark e={e} />
-          <Link to={entityPath(e.id)}>{(e.displayName ?? e.name).replace(/^[\w.-]+:\/\//, "")}</Link>
-          {scheme && <span className="muted"> · {scheme}</span>}
-          {e.disabled && <span className="muted"> · disabled</span>}
-          {deploymentApp && <span className="muted"> · from {deploymentApp} ({stackName(e.instance ?? "")})</span>}
-        </li>
-      ))}
-    </ul>
-  );
-  const facts: [string, ReactNode][] = [
-    ["Inputs", `${all.length.toLocaleString()} (${plural(inputs.length, "kind")})${off ? `, ${off} disabled` : ""}`],
-    ...builtIn.map(([kind, xs]): [string, ReactNode] => [`${inputKindLabel(kind)} (${xs.length})`, list(xs)]),
-  ];
-  if (modular.length) facts.push([`Modular inputs (${modular.length})`, list(modular)]);
-  return facts;
-}
-
-function ServerDetail({ row, tokens, inputs, stackName, builtAt, maximised, onMaximise, onClose }: {
-  row: ServerRow;
-  /** HEC tokens of the stacks built here. */
-  tokens: Entity[];
-  /** Its inputs, by kind. */
-  inputs: [string, ServerInput[]][];
-  stackName: (id: string) => string; builtAt?: string;
-  /** Over the whole page (the facts in columns), not a panel on the side. */
-  maximised: boolean; onMaximise: (on: boolean) => void; onClose: () => void;
-}) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  // The panel takes focus when a server is chosen; Escape closes it and focus goes back to
-  // the server's name in the table.
-  useEffect(() => { heading.current?.focus(); }, [row.key]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  });
-  const close = () => {
-    onClose();
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-server="${CSS.escape(row.key)}"]`)?.focus());
-  };
-  const base: [string, [string, ReactNode][]][] = [
-    ["Identity", [
-      ["Roles", row.roles.join(", ")],
-      ["Version", [row.version, ...row.otherVersions].filter(Boolean).join(", ")],
-      ["OS", row.os],
-      ["IP address", row.ip],
-      ["Stacks built here", row.built.map((i) => stackName(i.id)).join(", ")],
-    ]],
-    ["Resources", [
-      ["CPU cores", row.cpuCores?.toLocaleString()],
-      ["Memory", row.memoryMB ? `${(row.memoryMB / 1024).toFixed(1)} GB` : undefined],
-      ["In use", row.cpuUsedPct !== undefined || row.memUsedPct !== undefined ? [row.cpuUsedPct !== undefined ? `CPU ${row.cpuUsedPct}%` : "", row.memUsedPct !== undefined ? `memory ${row.memUsedPct}%` : ""].filter(Boolean).join(", ") : undefined],
-      ["Indexer cluster", [row.clusterLabel, row.site ? `site ${row.site}` : ""].filter(Boolean).join(", ")],
-      ["splunkd health", row.splunkdHealth],
-      ["Running since", when(row.startedAt)],
-    ]],
-    ["Data", [
-      ["Received (24 h)", kbText(row.kbReceived24h)],
-      ["Sends to indexes", row.indexes.join(", ")],
-      ["Sourcetypes sent", row.sourcetypeCount?.toLocaleString()],
-      ["Streams sent (inventory window)", row.streams.length ? `${row.streams.join(", ")}${row.streamEvents !== undefined ? ` (${row.streamEvents.toLocaleString()} events)` : ""}` : undefined],
-      ["Indexes what it forwards", row.indexAndForward],
-    ]],
-    ["Deployment", [
-      ["Managed by", row.managedBy.map(stackName).join(", ")],
-      ["Server classes", row.serverClasses.join(", ")],
-      ["Deployed apps", row.apps.join(", ")],
-    ]],
-    ["Seen by", [
-      ["Stacks", row.stacks.map(stackName).join(", ")],
-      ["As they see it", row.states.join("; ")],
-      ["Last seen", row.lastSeen ? `${ageText(row.lastSeen, builtAt)} (${when(row.lastSeen)})` : undefined],
-    ]],
-  ];
-  // The rest of what its objects say, added to the same groups (and Service, Licence).
-  const extra: Record<string, [string, ReactNode][]> = { ...serverFacts(row), HEC: hecGroup(row, tokens), Inputs: inputsGroup(inputs, stackName) };
-  const order = ["Identity", "Service", "Resources", "Licence", "Data", "Inputs", "HEC", "Deployment", "Seen by"];
-  const groups: [string, [string, ReactNode][]][] = order.map((t) => [t, [...(base.find(([b]) => b === t)?.[1] ?? []), ...(extra[t] ?? [])]]);
-  const main = row.objects.find((e) => e.type === "forwarder" || e.type === "splunkServer") ?? row.objects[0];
-  return (
-    <>
-      {!maximised && <div className="server-panel-backdrop" aria-hidden="true" onClick={close} />}
-      <aside className={`server-panel${maximised ? " server-panel-max" : ""}`} aria-labelledby="server-panel-title">
-        <div className="server-panel-head">
-          <h2 id="server-panel-title" ref={heading} tabIndex={-1}>{row.name}</h2>
-          <span className="server-panel-actions">
-            <button type="button" className="btn btn-small server-panel-maximise" aria-pressed={maximised}
-              title={maximised ? "Back to a panel beside the list" : "Show over the whole page"} onClick={() => onMaximise(!maximised)}>
-              <span aria-hidden="true">{maximised ? "⤡ " : "⤢ "}</span>{maximised ? "Restore" : "Maximise"}
-            </button>
-            <button type="button" className="btn btn-small" onClick={close} aria-label={`Close ${row.name}`}>Close</button>
-          </span>
-        </div>
-        <p className="server-panel-sub">
-          <HealthLabel row={row} /> <RoleTags roles={row.roles} />
-        </p>
-        <p className="server-panel-links small">
-          {main && <Link to={`${entityPath(main.id)}?tab=lineage`}>Open lineage</Link>}
-          {row.checks.length > 0 && <> · <Link to={`/findings?q=${encodeURIComponent(row.name)}`}>Show its findings</Link></>}
-        </p>
-        <h3>Findings</h3>
-        {row.checks.length ? (
-          <ul className="plain-list">
-            {row.checks.map((c, i) => (
-              <li key={i}>
-                <span className={`status-label status-${tone(c.status)}`}>{HEALTH_LABEL[c.status] ?? c.status}</span>{" "}
-                <strong>{CHECK_TITLES[c.check] ?? c.check}</strong>: {c.message}{" "}
-                <span className="muted">(on <Link to={entityPath(c.on.id)}>{typeLabel(c.on.type)}</Link>)</span>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="muted">None.</p>}
-        <div className="server-panel-groups">
-        {groups.map(([title, facts]) => {
-          const shown = facts.filter(([, v]) => v !== undefined && v !== "");
-          if (!shown.length) return null;
-          return (
-            <div key={title}>
-              <h3>{title}</h3>
-              <dl className="facts">
-                {shown.map(([k, v]) => <div key={k} className="fact-pair"><dt>{k}</dt><dd>{v}</dd></div>)}
-              </dl>
-            </div>
-          );
-        })}
-        </div>
-        <h3>In the catalog</h3>
-        <ul className="plain-list">
-          {objectsByType(row.objects).map((g) => (
-            <li key={g.type}>
-              <Link to={entityPath(g.first.id)}>{typeLabel(g.type)}</Link>
-              {g.instances.length > 0 && <span className="muted"> · {g.instances.length === 1 ? stackName(g.instances[0]) : <span title={g.instances.map(stackName).join(", ")}>{plural(g.instances.length, "stack")}</span>}</span>}
-            </li>
-          ))}
-        </ul>
-      </aside>
-    </>
   );
 }
