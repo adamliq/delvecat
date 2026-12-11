@@ -1,0 +1,3415 @@
+{
+ "earliest": "-7d",
+ "note": "Written by hand from this recording's sources (the search was added after it was recorded): one host, a sourcetype per index.",
+ "results": [
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/metrics.log",
+   "host": "splunk",
+   "count": "20854"
+  },
+  {
+   "index": "_audit",
+   "sourcetype": "audittrail",
+   "source": "audittrail",
+   "host": "splunk",
+   "count": "15576"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/splunkd.log",
+   "host": "splunk",
+   "count": "10162"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/log/introspection/resource_usage.log",
+   "host": "splunk",
+   "count": "6509"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/health.log",
+   "host": "splunk",
+   "count": "4986"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/splunkd_access.log",
+   "host": "splunk",
+   "count": "4950"
+  },
+  {
+   "index": "os",
+   "sourcetype": "acme:app",
+   "source": "/opt/splunkforwarder/var/log/splunk/splunkd.log",
+   "host": "splunk",
+   "count": "2762"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/mongod.log",
+   "host": "splunk",
+   "count": "2620"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunkforwarder/var/log/splunk/metrics.log",
+   "host": "splunk",
+   "count": "2118"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/web_service.log",
+   "host": "splunk",
+   "count": "1085"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/python.log",
+   "host": "splunk",
+   "count": "1047"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/log/introspection/kvstore.log",
+   "host": "splunk",
+   "count": "1037"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/log/introspection/disk_objects.log",
+   "host": "splunk",
+   "count": "411"
+  },
+  {
+   "index": "_configtracker",
+   "sourcetype": "acme:app",
+   "source": "/opt/splunk/var/log/splunk/configuration_change.log",
+   "host": "splunk",
+   "count": "394"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/supervisor.log",
+   "host": "splunk",
+   "count": "325"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunkforwarder/var/log/splunk/splunkd_access.log",
+   "host": "splunk",
+   "count": "291"
+  },
+  {
+   "index": "db_orders",
+   "sourcetype": "acme:app",
+   "source": "http-simple",
+   "host": "splunk",
+   "count": "217"
+  },
+  {
+   "index": "firewall",
+   "sourcetype": "acme:app",
+   "source": "http-simple",
+   "host": "splunk",
+   "count": "217"
+  },
+  {
+   "index": "stream",
+   "sourcetype": "acme:app",
+   "source": "http-simple",
+   "host": "splunk",
+   "count": "217"
+  },
+  {
+   "index": "web",
+   "sourcetype": "acme:app",
+   "source": "http-simple",
+   "host": "splunk",
+   "count": "217"
+  },
+  {
+   "index": "wineventlog",
+   "sourcetype": "acme:app",
+   "source": "http-simple",
+   "host": "splunk",
+   "count": "217"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/sup-pkg-identity-stdout.log",
+   "host": "splunk",
+   "count": "215"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/splunkd-utility.log",
+   "host": "splunk",
+   "count": "194"
+  },
+  {
+   "index": "main",
+   "sourcetype": "acme:app",
+   "source": "/opt/splunk/var/log/splunk/splunkd-utility.log",
+   "host": "splunk",
+   "count": "194"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/migration.log.2026-11-06.03-33-26",
+   "host": "splunk",
+   "count": "127"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/log/introspection/http_event_collector_metrics.log",
+   "host": "splunk",
+   "count": "97"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/scheduler.log",
+   "host": "splunk",
+   "count": "90"
+  },
+  {
+   "index": "_dsphonehome",
+   "sourcetype": "acme:app",
+   "source": "/opt/splunk/var/log/client_events/phonehomes_93D348A9-E8C3-401C-9360-FD5FFB5B0B89.log",
+   "host": "splunk",
+   "count": "77"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/license_usage.log",
+   "host": "splunk",
+   "count": "48"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunkforwarder/var/log/splunk/splunkd-utility.log",
+   "host": "splunk",
+   "count": "48"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/sup-pkg-agent-manager-stdout.log",
+   "host": "splunk",
+   "count": "35"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/watchdog/watchdog.log",
+   "host": "splunk",
+   "count": "25"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunkforwarder/var/log/splunk/health.log",
+   "host": "splunk",
+   "count": "19"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/splunk_shc_upgrade_completion_script.log",
+   "host": "splunk",
+   "count": "18"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "telemetry_api",
+   "host": "splunk",
+   "count": "16"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunkforwarder/var/log/splunk/splunkd_stdout.log",
+   "host": "splunk",
+   "count": "15"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunkforwarder/var/log/watchdog/watchdog.log",
+   "host": "splunk",
+   "count": "8"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/conf.log",
+   "host": "splunk",
+   "count": "7"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/splunkd_stderr.log",
+   "host": "splunk",
+   "count": "7"
+  },
+  {
+   "index": "_dsappevent",
+   "sourcetype": "acme:app",
+   "source": "/opt/splunk/var/log/client_events/appevents_93D348A9-E8C3-401C-9360-FD5FFB5B0B89.log",
+   "host": "splunk",
+   "count": "6"
+  },
+  {
+   "index": "_dsclient",
+   "sourcetype": "acme:app",
+   "source": "/opt/splunk/var/log/client_events/clients_93D348A9-E8C3-401C-9360-FD5FFB5B0B89.log",
+   "host": "splunk",
+   "count": "6"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunkforwarder/var/log/splunk/scheduler.log",
+   "host": "splunk",
+   "count": "6"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/search_messages.log",
+   "host": "splunk",
+   "count": "5"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/splunkd_ui_access.log",
+   "host": "splunk",
+   "count": "5"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/web_access.log",
+   "host": "splunk",
+   "count": "5"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunkforwarder/var/log/splunk/splunkd_stderr.log",
+   "host": "splunk",
+   "count": "5"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/first_install.log",
+   "host": "splunk",
+   "count": "4"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "http-stream",
+   "host": "splunk",
+   "count": "4"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunkforwarder/var/log/splunk/conf.log",
+   "host": "splunk",
+   "count": "3"
+  },
+  {
+   "index": "_telemetry",
+   "sourcetype": "splunk_telemetry",
+   "source": "instrumentation_scripted_input",
+   "host": "splunk",
+   "count": "3"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/b9d540de1bac9d0a_1793930068.6_search_telemetry.json",
+   "host": "splunk",
+   "count": "2"
+  },
+  {
+   "index": "_configtracker",
+   "sourcetype": "acme:app",
+   "source": "/opt/splunkforwarder/var/log/splunk/configuration_change.log",
+   "host": "splunk",
+   "count": "2"
+  },
+  {
+   "index": "summary_web",
+   "sourcetype": "acme:app",
+   "source": "Web - Hourly Status Summary",
+   "host": "splunk",
+   "count": "2"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/etc/splunk.version",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/log/introspection/kvstore.log.1",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunk/var/log/splunk/splunk_archiver.log",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/001130f9c7497c35_1793943143.71_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/006eff8142305b15_1793930409.75_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/012c4b2128210c96_1793930409.76_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/013c496d3749cc7e_1793937278.102_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/019e9e729636dd03_1793930082.8_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/03a3f16fcd65ca60_1793943726.117_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/040e0804898df52e_1793944063.192_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0455f61ce6756302_1793937278.104_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/055266e34ffa3241_1793930355.50_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/058b8ac67fbca7bf_1793930342.45_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/05c1e0a18c67ee22_1793943811.153_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/06bfb1a52d372f42_1793944061.184_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/073944842f39e04a_1793930112.13_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/08a811ba5b525ef8_1793930310.24_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/08b06b7cbe6f8098_1793943827.160_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/08c2795ee36d1dd1_1793932947.4_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/08e674905a4047ce_1793930033.3_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0a32539c3ae123aa_1793936105.7_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0a9b8795de9370b3_1793937072.62_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0afa68a43910242d_1793943163.92_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0b16bbf546438f47_1793937101.83_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0bbb2bd2087dd2de_1793933293.37_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0bd048819b0480dc_1793933294.38_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0c219e80caf2efcf_1793942785.14_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0d42b5cb083068ee_1793933293.34_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0dbbc20222e0a2db_1793942831.26_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0e416201dd6204fb_1793943826.155_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0e644c16c618a8f0_DeploymentServer_1793936754.31_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0e6873717c0b77f2_1793933294.41_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0f3a1111775e6acf_1793930061.5_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0f5cdbb6cca1f777_1793943781.126_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0f9954037d14a401_1793943782.130_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/0fc0314c7b2d88c7_1793944064.198_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/106655d7aae0ebc6_1793943830.171_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/10e655610b00a02a_1793943781.125_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/11eeb2bbb8aededf_1793930342.44_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/122fe3fdf6ff1cda_1793942786.18_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/12f628b6d3a25e78_1793936105.4_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/13f67676211c43f3_1793943782.129_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/144c4385293bfd22_1793930393.60_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/1467c08ecabaf66e_1793930362.54_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/146f1d3c1d5de37e_1793936762.34_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/147d39b4e2be15a5_1793933038.19_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/14abe54976aa29ec_1793930382.58_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/15478de0fe11cb5e_1793933052.20_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/15549760be408fa4_1793933294.40_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/15ad4a351e80ab67_1793933053.26_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/16150829e1c68fd8_1793930671.83_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/16239dd1cce7725d_scheduler__admin_YWNtZV93ZWI__RMD593b89b6e7b16e0a9_at_1793930700_2_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/16d4003913b1b31f_1793937189.96_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/18759a237f884f0b_1793930342.46_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/18eab37305f5fc83_1793930082.10_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/18f9fcd2455eb56d_1793943142.70_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/1a424a74de72926a_DeploymentServer_1793936541.16_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/1b6173bad84979b7_1793930665.77_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/1b61eeef1525fa48_1793937039.48_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/1bb20f0ac1987c84_1793932948.8_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/1bff69a8a4eb805d_1793943830.172_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/1e0932057b998777_1793936174.14_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/1f3134b99da30e60_1793943809.145_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/1f76db0a87dad289_1793943164.93_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/210c08da06865a79_1793943808.141_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/214c9f67d0bbe83f_1793942786.16_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/2281b460362681c9_scheduler__admin_YWNtZV9zZWNvcHM__RMD5951d4df69b4e1e8f_at_1793943000_4_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/22a97b3dc3ddc9ce_1793944064.199_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/243176cfb15e39da_alertsmanager_1793929840.1_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/25b6555998a58129_1793943153.86_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/25d2377ee3a7ddce_1793937055.55_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/26bfe8ee33a1ee7c_1793930355.49_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/277370bad39078b9_1793936105.8_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/28455674abba06b4_1793933293.33_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/2a04f01557662e5e_1793936999.37_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/2a1b951bd0b5872e_1793930408.70_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/2a5ee5e084d78a13_1793937000.38_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/2a9bc03b5a58cf47_1793943537.107_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/2a9f3e5eb05e964b_1793942834.38_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/2c012d503be7d2f1_1793944062.186_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/2c699f4cfe581b6d_DeploymentServer_1793936583.24_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/2cb65b0074fd1469_1793932947.6_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/2cbdf256c14f15a7_1793930671.82_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/2cf0562f7eeaea9d_DeploymentServer_1793936653.26_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/2f417d2900542f30_1793943151.78_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/2fbef29484404601_1793937279.107_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/2ff1079a0d7266c0_1793943827.159_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/30b362aa16686e85_scheduler__admin_YWNtZV9zZWNvcHM__RMD5951d4df69b4e1e8f_at_1793936700_1_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/30d5425ca3a6859b_1793943143.73_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/311183a8634a8c65_1793943165.97_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/31126993afb22562_DeploymentServer_1793936551.18_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/31d3e1f47d28baf3_1793930355.51_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/31df0ec1a78a5399_scheduler__nobody_c3BsdW5rX21vbml0b3JpbmdfY29uc29sZQ__RMD54740dfff07b17ef1_at_1793932898_0_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/31e02e7f1ac908f1_1793942786.17_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/32340437bfc45934_1793930311.30_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/359465d81f05ba34_1793930341.40_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/35de2e848c41529f_1793937055.54_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/36713538d07d444e_1793937188.90_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/36f6b8fc2cc19cac_alertsmanager_1793932909.1_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/37c4bf8236dee271_1793937100.79_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/39642a73da8533cd_DeploymentServer_1793943165.98_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/396645829b596c25_1793937073.64_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/3be75bbcf8183a56_1793936103.3_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/3c1c01d90138e799_1793943163.89_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/3c7333c94571bb09_1793937037.43_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/3ca19609c95d77ad_DeploymentServer_1793942788.24_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/3cb272ab3f7272d5_1793937037.44_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/3d138211e075d2f9_1793943828.161_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/3d65fffb42760b84_1793943144.75_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/3e60e2b77287d4eb_1793944063.193_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/3e6c40df16a4ea4d_1793930166.16_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/3e922e480c5eee0a_1793943536.102_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/408ef4478598b740_1793937037.45_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/409ac982aebeb50f_1793937187.87_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/40c2fe264a82e9cd_1793930320.39_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/41130647e361cbfe_1793943726.115_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4359b9fef72f4ad1_1793930310.25_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/43b2eb616ee70d02_1793936760.32_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/44102ad9739e887e_1793930166.19_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/465865d2983504c0_1793930111.12_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/46bc1105f989c210_1793930319.37_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/46dfa0ff05b6b1cf_1793943152.82_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/47addd68155294f2_1793933053.25_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4a0ccf893b490746_1793930112.14_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4a95b68b18d65486_1793933293.35_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4b14df6a83654e42_DeploymentServer_1793936588.25_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4b59033c5d8afe05_1793937362.111_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4c20e661c83d0f24_1793943536.100_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4c429da6d4c9b770_alertsmanager_1793950367.1_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4cf5813703ad1712_1793937099.75_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4d2a25c52f4db99e_1793930375.56_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4d73914fe23e396a_1793942581.6_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4e32e4c82ff09426_1793942551.2_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4e38d087b396f714_scheduler__nobody_c3BsdW5rX21vbml0b3JpbmdfY29uc29sZQ__RMD54740dfff07b17ef1_at_1793942530_0_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4e723c0f0e78df01_1793943828.162_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4e8e7d58a6ea0836_1793930408.72_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4ed2d9327421a47d_DeploymentServer_1793943810.152_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4ee8677bf926ddc3_1793933037.13_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/4fb09b9e29641ddd_1793943827.158_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/50c8023ad8023387_DeploymentServer_1793944065.201_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/51cfc05f064b1307_1793937056.60_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/5202567883f7c24a_1793937101.85_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/536a0681945e9ba4_1793943829.165_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/538a27b912e9b901_1793933038.17_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/538bbc081b3f1880_1793950389.3_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/54883da184d6f5c9_1793937074.69_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/54cba6dfa502d910_1793943829.167_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/54e0cb790dfcfee2_1793937100.80_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/55a98fda3368768a_1793937188.93_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/55afd200d0419f29_1793937037.46_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/58b09c978b5baee3_1793930382.57_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/58ce0d8372c6b244_1793930091.11_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/595bcf87526fd855_1793937001.42_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/5989769bff7bc5fe_1793930081.7_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/59c5c50280391e8b_1793937054.53_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/59e2f6276c7bd9f9_1793937362.112_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/59f5163a7bc827ab_1793943830.170_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/5a32804bf16e6e35_1793937039.49_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/5a4e02284bebc168_1793943810.150_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/5ac2ed5a679e54e2_1793943537.104_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/5b43f9872c24b31e_1793944064.196_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/5b8e4cf467d4dd34_1793937278.101_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/5be7721b632b1114_1793944065.202_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/5cbbecc5201e19c3_1793943726.118_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/5da46f3814abc7b9_1793930319.38_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/5dd82684675e1a54_1793937055.56_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/5eadd7720c4e1cdf_1793943144.77_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/5efbf4bf73c8877d_1793943783.134_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/60b12083e89e3127_1793932949.10_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/60bd31e7bcb797e7_1793937187.88_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/610a3e6a61520ed2_1793937361.108_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/6205e968e2877bef_1793942787.21_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/620c81675426f62a_1793930310.27_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/628c9c0cc2f15421_1793943725.112_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/6379502ea0a6f4ea_1793943810.151_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/63da4802cdcffb62_1793943726.116_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/63f4718b51883dc2_1793930356.53_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/64ef57cc2a8d6145_1793943536.103_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/65160aa6e74e584d_1793937277.99_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/6569b08c9bfd4573_1793943829.168_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/66ab09cf8a95fffd_1793930354.48_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/67269b7fb1754c84_1793943151.80_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/676aedc0318537b1_1793937098.72_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/677d597c88546179_1793942784.13_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/69eeffe2b1c68e91_1793937098.70_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/6c5a4a2e0cab19a1_1793930312.32_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/6dda1b8f644484a4_DeploymentServer_1793937189.95_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/6df1a2962ea1b310_1793931420.91_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/6e149b251fb44bc0_1793943164.94_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/6e1635c9840fe583_1793937362.110_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/6e192f2636dabe7e_1793942787.20_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/6e6ac7621fd7be41_1793943725.111_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/6f3cd174835469b6_1793930319.35_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/6f6929a6d3616c5d_1793943151.81_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/6f94ae66050e18ab_DeploymentServer_1793937074.68_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/6f9bbdf41dd18695_SummaryDirector_1793931630.92_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7095b0995fca4e0b_1793944061.183_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/70d6e33f2bfbab29_1793937278.103_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7100ec63a3edb896_1793943153.84_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/71e0321204b3fd73_1793937188.92_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7226d76390e46ef7_DeploymentServer_1793936125.10_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7295fb1b61e51928_scheduler__admin_YWNtZV9zZWNvcHM__RMD5951d4df69b4e1e8f_at_1793930400_1_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7537b9f5bde79996_DeploymentServer_1793936578.23_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/761afd5108762ead_1793942833.34_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/763b080d6f15ec03_1793930310.26_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7643615e0d975aed_DeploymentServer_1793936567.21_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7751e195b23d8e75_scheduler__admin_YWNtZV9zZWNvcHM__RMD5951d4df69b4e1e8f_at_1793933100_1_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/77724355fd5a72a4_1793943781.124_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/78ad1292e9393f46_1793930311.29_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/78d8d2772740d4f4_DeploymentServer_1793942835.40_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/79519f9ce2924bca_1793932925.2_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7a56856914ca277b_1793943829.166_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7a91614a692a0639_1793942788.25_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7ac5d953f23a6ae7_1793936160.12_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7bf04d277e813265_1793942832.28_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7c7343d2473de035_1793930319.36_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7c77a00285d0115d_1793930395.65_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7c88a78dc02cfbbc_1793943143.72_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7dfe70c234604fdf_1793933052.22_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7e0037863c86912a_1793930355.52_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7e5b2a78ed841bea_1793942834.36_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7fa6aadb7ffc3919_1793942581.9_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/7fc3bf4a9abe9599_1793943164.95_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/803ed4c324b28634_1793930186.20_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/80d02d3d4098c13b_1793930408.73_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/81154e37b2b5c958_1793943144.74_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8118f81b648ad89f_1793944063.191_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/814bb5e7f8d0b694_1793933038.18_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/81e06c87f2dd707b_DeploymentServer_1793943727.122_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/82c0ba60cfbf7996_1793942833.33_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/83d6bf1bcf388716_1793942581.7_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/84b726222dabef38_1793930166.18_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/84c163d739365ab1_1793944064.197_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/85512cda90a4f619_DeploymentServer_1793936546.17_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8649e001b94f7945_1793930672.86_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/86a7679c796880f6_1793936161.13_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/87bfa26c8e0be62d_1793943831.178_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8837818be9736742_1793943828.164_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/88c25731c1e811fe_1793943808.140_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8983175121e650e0_1793943151.79_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/89c166fbc758d386_1793932947.5_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/89ca99372893f717_1793930394.62_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8a9f4536f8156175_scheduler__nobody_c3BsdW5rX21vbml0b3JpbmdfY29uc29sZQ__RMD54740dfff07b17ef1_at_1793936024_0_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8ab87cffdfd89553_1793930318.34_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8ae693cc1eb49a5b_1793930671.81_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8c30e505b1864803_1793936774.35_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8d07481a2ef1b3fd_1793930394.63_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8d4e333c8940b185_1793943808.139_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8d8be55d7c7bcf8c_1793943727.123_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8db2e06dddc70a7b_1793943783.133_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8ee9a53a2776d8a7_1793943830.176_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8ef446b29bd2d2ec_1793937279.105_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/8f5ec329e161ea95_1793933052.23_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/9081ee04cc8fd043_1793930022.2_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/90eac19f7f7cc0c8_1793930408.71_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/910eaa904e9fe421_1793943783.131_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/91acdfaf4fe0bbac_1793944064.200_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/925556f1e348c6f8_1793930166.17_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/925b02e1e406de9c_1793943783.136_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/925c57064b2284a2_1793930082.9_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/92e9a7e10173e56d_1793944064.195_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/92f7b4954b4dd0db_1793942576.3_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/931eadd108b3bb98_DeploymentServer_1793936557.19_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/9333fa54d42d276f_1793930311.28_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/93445daa94eafb12_1793943153.85_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/93a05f80f3889e95_1793943727.121_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/93db49fa9221c147_1793937039.51_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/94096d0226486438_1793937074.66_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/991fffde27d704d5_1793933053.27_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/99260b3e71662e60_1793950390.7_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/99a21edd91098679_DeploymentServer_1793943831.177_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/99cae8fe863ad9cb_1793942834.39_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/99d6730012c5f48e_1793937187.86_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/99fec0fd2c8017ae_alertsmanager_1793942541.1_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/9a768caf68292cee_SummaryDirector_1793944331.204_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/9a9bc686744cdf8d_1793943830.175_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/9a9ea3cd914a2302_DeploymentServer_1793937101.84_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/9b1043e70de424f0_1793950383.2_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/9b4bc09bfbb8e443_scheduler__nobody_c3BsdW5rX2FyY2hpdmVy__RMD5473cbac83d6c9db7_at_1793931420_4_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/9b6e0e255f9ad66a_1793930362.55_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/9cbbd0716f3893c4_1793944064.194_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/9e3cbd73d6ea0308_1793930186.22_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/a0db65df15f2a99e_1793933037.12_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/a2fb3cf64a8af181_1793930318.33_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/a3b068d1ec734699_1793943725.109_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/a40d0adf46540ac9_scheduler__nobody_c3BsdW5rX21vbml0b3JpbmdfY29uc29sZQ__RMD54740dfff07b17ef1_at_1793950356_0_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/a48f33763585ec43_1793942581.5_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/a5c209cd0f410cdf_1793943826.156_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/a5d0a5c79ed20c15_1793943781.127_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/a71e38aaf6c1d795_1793937363.113_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/a8430952818749eb_scheduler__admin_YWNtZV9zZWNvcHM__RMD5951d4df69b4e1e8f_at_1793931300_3_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/aa781cdb4ff7ff9a_1793943165.99_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/aac08fd68edccf5a_1793937188.91_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/ab76b7e07b70b760_1793942787.22_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/ad112093144fe11d_1793930311.31_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/adc91cf0f5c76864_DeploymentServer_1793936852.36_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/adece7c8274b9805_1793942832.30_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/adf8eb1ab55954a1_1793942831.27_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/ae24ac74b52c437d_1793942833.32_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/af0b6e0464928a13_1793950390.4_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/af581c21cce722de_1793937054.52_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/b0b1aa1fd68fc7fa_1793930354.47_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/b1cd41801b2f8e4c_1793936105.9_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/b21df36c9fa9b8e6_1793933037.14_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/b3b1d0a01caa3e39_1793937099.76_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/b3beab4390eee82b_1793943809.146_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/b4ebd1d0dcc6e02f_alertsmanager_1793936035.1_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/b531573f6e111853_1793937098.71_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/b5db7ef33b4f75be_1793937361.109_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/b6c20ff891534cc2_DeploymentServer_1793937279.106_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/b872f8d911df06ad_1793943152.83_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/b88e6dbfb1f26371_DeploymentServer_1793943144.76_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/b89266dc6a808d20_SummaryDirector_1793931630.93_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/b8eefcea6743d83b_1793937187.89_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/ba9e2e43f340c30b_1793944063.189_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/baeb0f1ba03b8def_1793933293.36_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/bb27ffb358aebec7_1793942835.41_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/bb9229ec7af5a541_1793942581.8_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/bbdb5aa9d3560327_1793937277.97_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/bbe00af43ba65529_1793943828.163_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/bc10e93641298ac4_1793932948.9_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/bc4121b42ea1cd07_1793943810.148_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/bcac0169337fc7c9_1793930186.21_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/bcae3ac1efdc7c51_DeploymentServer_1793937039.50_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/bd2bec8c43f441fd_1793943153.88_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/bf38066cfab613d3_1793937074.67_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/c0394361a469c527_1793950390.6_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/c196a7e2583c2cad_1793937100.78_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/c237e378b2fa8277_1793942786.15_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/c25f379aeaf83259_1793933052.21_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/c63dd3ab1185cc2f_1793943142.68_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/c6db351725807d25_1793943809.143_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/c6ddc2704fe5c559_1793933037.15_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/c84c112a24779179_1793942787.23_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/c91880ed317f9295_1793942787.19_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/c9cf75d8c3cb4c1e_1793933038.16_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/ca7b2fd38f2644e7_1793944063.190_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/ca81859185ab6d41_1793937000.39_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/caa9c9fe02503344_1793930409.74_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/cab5f86bc467aa80_1793943142.67_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/cb2819f671e9dcd4_1793943538.108_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/cb5903aba3a4abf5_1793942833.35_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/cc164d2b756e03c1_1793937101.82_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/cdfcb44e0445e434_1793944062.187_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/ceea2857973a55a7_1793937277.100_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/cefe311d1b0093c6_1793943783.132_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/cf274bfed8be9d08_1793936761.33_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/cf934073ad278ec8_1793930341.42_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/cfd830b238a40174_1793936092.2_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/d0afd25666ea30e5_1793943725.110_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/d117cc3392f0fe1e_SummaryDirector_1793944331.203_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/d1402aa0e9944e52_1793943810.147_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/d29fdb741aed91da_1793943783.135_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/d2cdb6773db3cc26_1793942833.31_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/d359484357dcae65_1793933053.24_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/d4c7fe28f73231a8_1793942784.10_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/d532d125c2796c49_DeploymentServer_1793936572.22_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/d634448fa074ae56_1793937000.40_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/d8018c65fd786ebe_1793937100.77_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/d86a31641f15d4d6_1793933054.28_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/da25cfef24e54903_1793937277.98_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/da37b6a003189def_1793943830.174_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/da902853e5282d07_1793936160.11_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/dba8364c611d8a96_DeploymentServer_1793943783.137_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/dbe1352272ba68f6_1793937100.81_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/dd35b82894dbe10d_scheduler__admin_REEtRVNTLUNvbnRlbnRVcGRhdGU__RMD5af5a415ff2648c59_at_1793943000_2_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/dd448705424d06f9_1793937072.63_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/dec001ac26af20e7_1793937072.61_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/df43166d1421cba1_1793950390.8_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/df473183e2c153b5_scheduler__nobody_c3BsdW5rX21vbml0b3JpbmdfY29uc29sZQ__RMD54740dfff07b17ef1_at_1793929829_0_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e088a05e0fa195b6_1793937189.94_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e08f72df544afeae_DeploymentServer_1793937056.59_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e0aaea520b1e4d39_1793930393.61_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e102253c804d3039_1793932947.7_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e103b4c29a925324_1793937099.74_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e17cdb09e17cf885_1793936105.5_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e19bcfb0316dd289_DeploymentServer_1793936491.15_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e29811f40353f3c6_1793937098.73_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e29da80fa9f5fa14_1793944061.185_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e2b9405f1d278dbe_1793930670.80_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e3ec17fd0bd7826e_scheduler__admin_YWNtZV9zZWNvcHM__RMD5951d4df69b4e1e8f_at_1793943900_5_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e46922e3be60e5ed_1793937073.65_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e47204e9fd8d948b_1793943163.91_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e47fbeeb5001d05f_1793943809.144_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e59c17e1de620fd6_1793943782.128_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e613adc1d9cfba86_1793933294.39_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e652fedaa1f6e536_1793937038.47_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e77a355a5b6eb1ee_1793943537.105_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e7d448b9d39baa73_1793930393.59_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e8366c38b2175e51_1793943830.173_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e8b98c9fcf7e487b_1793937056.57_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/e8bad15162ade76a_1793943826.157_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/ea9f610a4d2f6b09_1793930670.79_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/eb3ae4b51441cd58_1793942784.12_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/ed029f2a830d1e8f_1793944062.188_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/ed2abfa2ed4bba29_1793930672.84_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/edd21fbcb2b32390_DeploymentServer_1793943153.87_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/ee0f306854667c3b_1793937056.58_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/eff86d3f67c09dd8_1793943810.149_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f02d0efb3e009e14_1793943784.138_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f15321c2e4be9cbf_1793932938.3_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f15d847244dccf0c_1793943829.169_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f16793d65a438b4a_1793942581.4_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f22a44b8dfdb8428_1793930187.23_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f2e257cd0e669564_1793930112.15_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f3e330961ef0e3de_1793943165.96_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f3eb91314d40c2cb_1793943726.113_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f5796b4bd80dbbe8_1793930053.4_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f583e78372d4c8cf_1793943808.142_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f6b7aad217ab2619_1793942784.11_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f6c47c9b1b6b493c_1793942832.29_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f72ee45e462a3d65_1793933036.11_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f790fcd98b351586_1793942834.37_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f796c835d65cac0f_1793950390.5_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f7f209acc461dc54_1793943142.69_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f82897934515031f_1793930341.41_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f8423d359b5ebf7d_1793943163.90_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f848f5d2cfcbcc35_DeploymentServer_1793936562.20_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/f8dc9149d6c77f0b_1793943726.114_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/fae4c2aa599bf8ca_1793930672.85_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/fb2e2cd4f0e3c326_1793930670.78_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/fb434ec479d96af3_scheduler__admin_REEtRVNTLUNvbnRlbnRVcGRhdGU__RMD50e2023e0f2c23880_at_1793943000_3_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/fb45e86f5ed03802_1793943727.120_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/fc159193b67c955e_1793943826.154_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/fccf546ccf886f67_1793930342.43_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/fd5869ac53d75e04_1793943536.101_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/fdd4fedb01dba49a_DeploymentServer_1793937001.41_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/fdfa1675a58a5da0_1793937376.114_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/fe3d56169d671458_1793943726.119_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/fe5ba1e9aed0e971_1793930394.64_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/ff70de889dc2bac4_1793943537.106_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/ff78c176e909af92_1793936105.6_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_introspection",
+   "sourcetype": "splunk_resource_usage",
+   "source": "/opt/splunk/var/run/splunk/search_telemetry/ff82152bcef150c7_scheduler__admin_REEtRVNTLUNvbnRlbnRVcGRhdGU__RMD561be4e0880042fa4_at_1793943000_1_search_telemetry.json",
+   "host": "splunk",
+   "count": "1"
+  },
+  {
+   "index": "_internal",
+   "sourcetype": "splunkd",
+   "source": "/opt/splunkforwarder/var/log/splunk/migration.log.2026-11-06.05-21-17",
+   "host": "splunk",
+   "count": "1"
+  }
+ ]
+}

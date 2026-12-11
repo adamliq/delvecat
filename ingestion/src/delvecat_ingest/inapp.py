@@ -47,6 +47,7 @@ NEEDS: dict[str, tuple[str, ...]] = {
     "indexTimeRules": ("transforms",),
     "capabilities": ("roles",),
     "hostSourcetypes": ("inventory", "hosts"),
+    "streams": ("sources",),
 }
 
 

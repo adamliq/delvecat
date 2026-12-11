@@ -1666,6 +1666,27 @@
     }
    ]
   },
+  "streams": {
+   "instanceFacts": [
+    "properties"
+   ],
+   "links": [],
+   "measures": [],
+   "objects": [],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/server/settings"
+    },
+    {
+     "earliest": "-7d",
+     "kind": "search",
+     "latest": "now",
+     "name": "inventory_streams",
+     "spl": "| tstats count where (index=* OR index=_*) by index, sourcetype, source, host | sort 0 - count | head 50001"
+    }
+   ]
+  },
   "tags": {
    "instanceFacts": [],
    "links": [

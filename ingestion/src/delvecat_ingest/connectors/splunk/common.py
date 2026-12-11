@@ -56,6 +56,7 @@ class Options:
     max_sources: int = 5000
     # Hosts linked to each sourcetype (those that sent it the most events); 0 for none.
     max_hosts_per_sourcetype: int = 500
+    max_streams: int = 50000
     max_forwarders: int = 10000
     fields: bool = False
     max_field_sourcetypes: int = 100

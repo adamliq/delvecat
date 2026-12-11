@@ -449,6 +449,64 @@ def extract_host_sourcetypes(ctx: Ctx, out: ExtractResult) -> int | tuple[int, s
     return links
 
 
+# The most (index, sourcetype, source, host) combinations a build reads, those with the
+# most events (a few hundred bytes each while the build runs; none are kept).
+STREAMS_KEY = "observedStreams"
+
+
+def extract_streams(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
+    """Which (index, sourcetype, source, host) combinations carried events in the inventory
+    window, from one tstats search (index metadata only). They confirm the source and host
+    each input's events carry (health.link_input_sources, link_input_hosts) and are then
+    taken off the instance: the combinations themselves are not kept. Each source this
+    build kept gets the sourcetypes it was seen with (``observed.sourcetypes``), and the
+    instance's install folder ($SPLUNK_HOME, for input paths) is read for the same use."""
+    limit = ctx.options.max_streams
+    if limit <= 0:
+        return 0
+    rows = ctx.transport.search(
+        "inventory_streams",
+        f"| tstats count where {ALL_INDEXES} by index, sourcetype, source, host "
+        f"| sort 0 - count | head {int(limit) + 1}",
+        earliest=ctx.options.inventory_window,
+    )
+    streams: list[list[str]] = []
+    for r in rows:
+        row = [str(r.get(k) or "") for k in ("index", "sourcetype", "source", "host")]
+        if all(row):
+            streams.append(row)
+    complete = len(streams) <= limit
+    streams = streams[:limit]
+    props = out.instance_facts.setdefault("properties", {})
+    props[STREAMS_KEY] = {"rows": streams, "complete": complete}
+    try:
+        home = content((ctx.transport.get("/services/server/settings").get("entry") or [{}])[0])
+        if home.get("SPLUNK_HOME"):
+            props[STREAMS_KEY]["splunkHome"] = str(home["SPLUNK_HOME"])
+    except (EndpointNotFound, EndpointForbidden):
+        pass
+    by_source: dict[str, set[str]] = {}
+    for _, st, source, _ in streams:
+        by_source.setdefault(source, set()).add(st)
+    for e in out.entities:
+        if e["type"] == "source" and e.get("instance") == ctx.instance:
+            sts = by_source.get(e["name"])
+            obs = (e.get("properties") or {}).get("observed")
+            if sts and isinstance(obs, dict):
+                obs["sourcetypes"] = sorted(sts)[:SOURCE_SOURCETYPES]
+    if not complete:
+        return len(streams), (
+            f"only the {limit:,} index, sourcetype, source and host combinations with the most "
+            "events were read; inputs whose data is in the rest are linked to their source and "
+            "host by their settings alone (raise --max-streams to read more)"
+        )
+    return len(streams)
+
+
+# The most sourcetypes kept on a source (a file read as several is rare).
+SOURCE_SOURCETYPES = 20
+
+
 # Input endpoints on this instance (search heads usually have few; heavy forwarders many).
 INPUT_ENDPOINTS = {
     "monitor": "data/inputs/monitor",
@@ -519,6 +577,11 @@ def extract_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
                     "allowedIndexes": split_list(c.get("indexes")),
                     "sourcetype": c.get("sourcetype") or None,
                     "host": c.get("host") or None,
+                    # How the host is set when not by "host": from the sender (tcp/udp),
+                    # or from the file path (monitor).
+                    "connectionHost": c.get("connection_host") or None,
+                    "hostSegment": c.get("host_segment") or None,
+                    "hostRegex": c.get("host_regex") or None,
                     "source": c.get("source") or None,
                     "interval": c.get("interval") or None,
                     # A monitor input's file filters (which files under its path it reads).
@@ -612,6 +675,8 @@ def extract_conf_inputs(ctx: Ctx, out: ExtractResult) -> int:
                 "index": c.get("index") or None,
                 "sourcetype": c.get("sourcetype") or None,
                 "host": c.get("host") or None,
+                "hostSegment": c.get("host_segment") or None,
+                "hostRegex": c.get("host_regex") or None,
                 "source": c.get("source") or None,
                 "interval": c.get("interval") or None,
                 # batch inputs delete each file once read ("sinkhole")

@@ -272,54 +272,158 @@ def _monitor_pattern(path: str) -> re.Pattern[str]:
     return re.compile("".join(out) + "(?:/.*)?", re.S)
 
 
-def link_input_sources(entities: list[dict[str, Any]], edges: list[dict[str, Any]]) -> int:
-    """Each enabled monitor or batch input ``feeds`` the observed sources (files Splunk saw
-    events from) its path covers, on the same instance: the file is linked to the input
-    that reads it, so a search on ``source=`` reaches the input. Inferred by path; an input
-    with a whitelist or blacklist may read fewer of them. How many links were added."""
-    sources: dict[Any, list[tuple[str, str]]] = defaultdict(list)
-    for e in entities:
-        if e["type"] == "source":
-            sources[e.get("instance")].append((_file_key(e["name"]), e["id"]))
-    if not sources:
-        return 0
-    have = {(x["from"], x["to"]) for x in edges if x["type"] == "feeds"}
-    n = 0
-    for e in entities:
-        if e["type"] != "input" or e.get("disabled"):
-            continue
-        path = _read_path(e)
-        if not path:
-            continue
-        key, linked = _file_key(path), 0
-        pattern = _monitor_pattern(key)
-        for name, sid in sources.get(e.get("instance"), []):
-            if (e["id"], sid) not in have and pattern.fullmatch(name):
-                edges.append(make_edge(e["id"], sid, "feeds", "inferred"))
-                have.add((e["id"], sid))
-                n += 1
-                linked += 1
-                if linked >= INPUT_SOURCE_LINKS:
-                    break
-    return n
+# Where Splunk is installed when the build did not read it (server/settings): the defaults.
+SPLUNK_HOMES = (
+    "/opt/splunk",
+    "/opt/splunkforwarder",
+    "c:/program files/splunk",
+    "c:/program files/splunkuniversalforwarder",
+)
+# Sourcetypes whose host Splunk takes from the event at index time out of the box.
+HOST_FROM_EVENT = frozenset({"syslog"})
+# Inputs whose events often set their own host: linked to a host only when the data shows it.
+HOST_PER_EVENT = frozenset({"http"})
+FILE_INPUTS = frozenset({"monitor", "batch"})
 
 
-def link_input_hosts(
+def _scheme_and_path(e: dict[str, Any]) -> tuple[str, str]:
+    p = e.get("properties") or {}
+    stanza = str(p.get("stanza") or e["name"])
+    scheme, sep, rest = stanza.partition("://")
+    if not sep:
+        return str(p.get("kind") or ""), stanza
+    return scheme, rest
+
+
+def _expand_home(path: str, home: str | None) -> list[str]:
+    """A path with $SPLUNK_HOME filled in: the instance's own install folder when known,
+    else each default one."""
+    if "$SPLUNK_HOME" not in path:
+        return [path]
+    homes = [home] if home else list(SPLUNK_HOMES)
+    return [path.replace("$SPLUNK_HOME", h.replace("\\", "/").rstrip("/")) for h in homes]
+
+
+def _file_pattern(path: str) -> re.Pattern[str]:
+    """_monitor_pattern, also matching a member of an archive it reads (``x.tar.gz:a.log``)."""
+    return re.compile(_monitor_pattern(path).pattern + "(?::.*)?", re.S)
+
+
+def _regex(text: Any) -> re.Pattern[str] | None:
+    try:
+        return re.compile(str(text)) if text else None
+    except re.error:
+        return None
+
+
+def _specificity(path: str) -> int:
+    """How much of a monitor path is literal (before its first wildcard): the input with
+    the most literal path reads a file two inputs cover."""
+    cut = min(
+        [i for i in (path.find("*"), path.find("..."), path.find("?")) if i >= 0] or [len(path)]
+    )
+    return cut
+
+
+def _source_rule(e: dict[str, Any], home: str | None):
+    """How an input names its events' source: ("exact", names) or ("files", patterns,
+    whitelist, blacklist, specificity) or None when it cannot be told."""
+    p = e.get("properties") or {}
+    if p.get("source"):
+        return ("exact", {str(p["source"])})
+    scheme, path = _scheme_and_path(e)
+    kind = str(p.get("kind") or scheme)
+    if kind in FILE_INPUTS:
+        keys = [_file_key(x) for x in _expand_home(path, home)]
+        return (
+            "files",
+            [_file_pattern(k) for k in keys],
+            _regex(p.get("whitelist")),
+            _regex(p.get("blacklist")),
+            max(_specificity(k) for k in keys),
+        )
+    if kind == "WinEventLog":
+        return ("exact", {f"{'XmlWinEventLog' if p.get('renderXml') else 'WinEventLog'}:{path}"})
+    if kind == "perfmon":
+        return ("exact", {f"Perfmon:{path}"})
+    if kind == "http":
+        return ("exact", {f"http:{path.removeprefix('http://')}"})
+    if kind in ("tcp", "udp"):
+        return ("exact", {f"{kind}:{path.rsplit(':', 1)[-1]}"})
+    if kind == "script":
+        script = path.split(" ")[0].replace("\\", "/")
+        if script.startswith("./"):
+            tail = f"/etc/apps/{e.get('app') or ''}/{script[2:]}"
+            return ("files", [re.compile(".*" + re.escape(tail), re.S)], None, None, len(tail))
+        keys = [_file_key(x) for x in _expand_home(script, home)]
+        return ("files", [re.compile(re.escape(k)) for k in keys], None, None, 1 << 29)
+    if scheme and path:
+        return ("exact", {f"{scheme}://{path}"})
+    return None
+
+
+def _rule_host(e: dict[str, Any], server: str, host_rewrites: set[str]) -> str | None:
+    """The host Splunk gives an input's events by its settings alone, or None when the
+    event, the sender or the file path decides it (see Splunk's order of precedence)."""
+    p = e.get("properties") or {}
+    scheme, _ = _scheme_and_path(e)
+    kind = str(p.get("kind") or scheme)
+    if p.get("sourcetype") in host_rewrites or kind in HOST_PER_EVENT:
+        return None
+    if p.get("hostSegment") or p.get("hostRegex"):
+        return None
+    if kind in ("tcp", "udp") and str(p.get("connectionHost") or "ip").lower() != "none":
+        return None
+    name = str(p.get("host") or "")
+    if not name or name == "$decideOnStartup":
+        name = server
+    return None if not name or name.startswith("$") else name
+
+
+def link_inputs(
     entities: list[dict[str, Any]], edges: list[dict[str, Any]], instances: list[dict[str, Any]]
-) -> int:
-    """Each enabled input ``feeds`` the observed host its events carry: the input's own
-    ``host`` setting when it names one, else (unset or ``$decideOnStartup``) the name of
-    the server it runs on. Names match regardless of case. When the input names a sourcetype and the
-    host is known to send other sourcetypes only, no link is made. Other ``$...`` settings
-    are left out. How many links."""
-    hosts: dict[str, list[str]] = defaultdict(list)
-    for e in entities:
-        if e["type"] == "host":
-            hosts[str(e["name"]).casefold()].append(e["id"])
-    if not hosts:
-        return 0
+) -> tuple[int, int]:
+    """Each enabled input ``feeds`` the observed sources and hosts its events carry.
+
+    The source by how Splunk names it: the input's ``source`` setting; a monitor or batch
+    input's files (its path with $SPLUNK_HOME filled in, ``...`` and ``*``, a member of an
+    archive, its whitelist and blacklist; a file two inputs cover goes to the more
+    specific); ``WinEventLog:<channel>``, ``Perfmon:<object>``, ``http:<token>``,
+    ``tcp:<port>``, ``udp:<port>``, a script's path; a modular input's ``scheme://name``.
+
+    The build's observed streams (the streams part: index, sourcetype, source and host
+    together) decide: a source is linked when its events went to the input's index
+    (``observed``), and the hosts are those the input's sources were seen with, whatever
+    set them (a syslog header, the sender of a network input, the file path, HEC). Without
+    the streams, or for data beyond their limit, the settings alone decide (``inferred``):
+    the input's ``host`` or the server's name, but not when the host comes from the
+    event, the sender or the path. The streams are then taken off the instances.
+    Returns how many source and host links were added."""
+    from .connectors.splunk.data import STREAMS_KEY
+
+    seen = {}
+    for inst in instances:
+        props = inst.get("properties") or {}
+        got = props.pop(STREAMS_KEY, None)
+        if isinstance(got, dict):
+            seen[inst["id"]] = got
     server = {i["id"]: str((i.get("properties") or {}).get("serverName") or "") for i in instances}
     by_id = {e["id"]: e for e in entities}
+    sources: dict[Any, dict[str, str]] = defaultdict(dict)
+    hosts: dict[Any, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    all_hosts: dict[str, list[str]] = defaultdict(list)
+    for e in entities:
+        if e["type"] == "source":
+            sources[e.get("instance")][e["name"]] = e["id"]
+        elif e["type"] == "host":
+            hosts[e.get("instance")][str(e["name"]).casefold()].append(e["id"])
+            all_hosts[str(e["name"]).casefold()].append(e["id"])
+    host_rewrites = set(HOST_FROM_EVENT)
+    for e in entities:
+        if e["type"] == "sourcetype":
+            for rule in (e.get("properties") or {}).get("indexTime") or []:
+                if isinstance(rule, dict) and "setHost" in (rule.get("actions") or []):
+                    host_rewrites.add(e["name"])
     sends: dict[str, set[str]] = defaultdict(set)
     have: set[tuple[str, str]] = set()
     for x in edges:
@@ -328,24 +432,102 @@ def link_input_hosts(
             to = by_id.get(x["to"])
             if to is not None and to["type"] == "sourcetype":
                 sends[x["from"]].add(str(to["name"]))
-    n = 0
+    # The streams by source, per instance: (index, sourcetype, host).
+    streams: dict[Any, dict[str, list[tuple[str, str, str]]]] = {}
+    for inst, got in seen.items():
+        per: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
+        for row in got.get("rows") or []:
+            if isinstance(row, list) and len(row) == 4:
+                per[str(row[2])].append((str(row[0]), str(row[1]), str(row[3])))
+        streams[inst] = per
+
+    def add(a: str, b: str, origin: str) -> bool:
+        if (a, b) in have:
+            return False
+        edges.append(make_edge(a, b, "feeds", origin))
+        have.add((a, b))
+        return True
+
+    # Sources: which input names each observed source (a file the most specific).
+    claims: dict[tuple[Any, str], list[tuple[int, dict[str, Any]]]] = defaultdict(list)
     for e in entities:
         if e["type"] != "input" or e.get("disabled"):
             continue
-        props = e.get("properties") or {}
-        name = str(props.get("host") or "")
-        if not name or name == "$decideOnStartup":  # the server's own name
-            name = server.get(e.get("instance"), "")
-        if not name or name.startswith("$"):
+        inst = e.get("instance")
+        rule = _source_rule(e, (seen.get(inst) or {}).get("splunkHome"))
+        names = sources.get(inst) or {}
+        if rule is None or not names:
             continue
-        st = props.get("sourcetype")
-        for hid in hosts.get(name.casefold(), []):
-            if (e["id"], hid) in have or (st and sends[hid] and st not in sends[hid]):
+        if rule[0] == "exact":
+            for n in rule[1]:
+                if n in names:
+                    claims[(inst, n)].append((1 << 30, e))
+            continue
+        _, patterns, white, black, spec = rule
+        linked = 0
+        for n in names:
+            key = _file_key(n)
+            if not any(pt.fullmatch(key) for pt in patterns):
                 continue
-            edges.append(make_edge(e["id"], hid, "feeds", "inferred"))
-            have.add((e["id"], hid))
-            n += 1
-    return n
+            path = key.split(":", 1)[0] if not re.match(r"^[a-z]:/", key) else key
+            if (white and not white.search(path)) or (black and black.search(path)):
+                continue
+            claims[(inst, n)].append((spec, e))
+            linked += 1
+            if linked >= INPUT_SOURCE_LINKS:
+                break
+
+    def indexes_of(e: dict[str, Any]) -> set[str]:
+        p = e.get("properties") or {}
+        idx = str(p.get("index") or "")
+        out = {idx if idx and idx != "default" else "main"}
+        out.update(str(i) for i in p.get("allowedIndexes") or [])
+        return out
+
+    n_sources = 0
+    input_sources: dict[str, list[str]] = defaultdict(list)
+    for (inst, name), got in claims.items():
+        best = max(s for s, _ in got)
+        rows = streams.get(inst, {}).get(name)
+        for _, e in (x for x in got if x[0] == best):
+            if rows:
+                if not any(r[0] in indexes_of(e) for r in rows):
+                    continue  # another input's data: it went elsewhere
+                origin = "observed"
+            else:
+                origin = "inferred"
+            input_sources[e["id"]].append(name)
+            n_sources += add(e["id"], sources[inst][name], origin)
+
+    # Hosts: those its sources were seen with; else by its settings.
+    n_hosts = 0
+    for e in entities:
+        if e["type"] != "input" or e.get("disabled"):
+            continue
+        inst = e.get("instance")
+        per = streams.get(inst)
+        found: set[str] = set()
+        if per is not None:
+            for name in input_sources.get(e["id"], []):
+                for idx, _, h in per.get(name, []):
+                    if idx in indexes_of(e):
+                        found.add(h.casefold())
+        if found:
+            for h in sorted(found)[:INPUT_SOURCE_LINKS]:
+                for hid in hosts[inst].get(h) or all_hosts.get(h, []):
+                    n_hosts += add(e["id"], hid, "observed")
+            continue
+        if per is not None and seen[inst].get("complete"):
+            continue  # the streams were read in full: no host seen, none linked
+        name = _rule_host(e, server.get(inst, ""), host_rewrites)
+        if not name:
+            continue
+        st = (e.get("properties") or {}).get("sourcetype")
+        for hid in all_hosts.get(name.casefold(), []):
+            if st and sends[hid] and st not in sends[hid]:
+                continue
+            n_hosts += add(e["id"], hid, "inferred")
+    return n_sources, n_hosts
 
 
 def attach_input_errors(entities: list[dict[str, Any]], instances: list[dict[str, Any]]) -> int:

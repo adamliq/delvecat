@@ -50,6 +50,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "hosts", label: "Hosts", searches: true },
       { id: "hostSourcetypes", label: "Which hosts send which sourcetypes", searches: true, needs: ["inventory", "hosts"] },
       { id: "sources", label: "Sources", searches: true },
+      { id: "streams", label: "Which index, sourcetype, source and host each input's events carry (confirms input links)", searches: true, needs: ["sources"] },
       { id: "inputs", label: "Inputs" },
       { id: "otherInputs", label: "Batch, Windows and other inputs (inputs.conf)" },
       { id: "modularInputs", label: "Modular inputs (add-ons)" },

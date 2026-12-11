@@ -45,6 +45,7 @@ EXTRACTORS: dict[str, Extractor] = {
     "hosts": data.extract_hosts,
     "sources": data.extract_sources,
     "hostSourcetypes": data.extract_host_sourcetypes,
+    "streams": data.extract_streams,
     "inputs": data.extract_inputs,
     "otherInputs": data.extract_conf_inputs,
     "modularInputs": data.extract_modular_inputs,

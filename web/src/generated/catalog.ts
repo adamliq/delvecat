@@ -630,9 +630,9 @@ export interface Edge {
   to: string;
   type: EdgeType;
   /**
-   * How the edge was derived. inferred: matched by name, not reported by Splunk (the roles of one machine, a machine to its host). inherited: a role's access to an index only through a role it imports.
+   * How the edge was derived. inferred: matched by name, not reported by Splunk (the roles of one machine, a machine to its host). observed: inferred from configuration and confirmed by the indexed data (an input to the source and host its events carry). inherited: a role's access to an index only through a role it imports.
    */
-  origin?: "config" | "spl" | "connector" | "annotation" | "inferred" | "inherited";
+  origin?: "config" | "spl" | "connector" | "annotation" | "inferred" | "observed" | "inherited";
 }
 export interface ConnectorReport {
   connector: string;
