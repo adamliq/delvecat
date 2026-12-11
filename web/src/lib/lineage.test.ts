@@ -234,3 +234,41 @@ describe("narrowing by sourcetype through an index", () => {
     expect(names(impact(nc, idx.id))).toEqual(["index only", "reads a", "reads b"]);
   });
 });
+
+describe("narrowing by source", () => {
+  const idx = ent("index", "logs");
+  const inA = ent("input", "monitor:///a.log"), inB = ent("input", "monitor:///b.log");
+  const srcA = ent("source", "/a.log"), srcB = ent("source", "/b.log");
+  const byA = ent("savedSearch", "source a"), any = ent("savedSearch", "index only");
+  // Sourcetype set by props, not the input: known only from the streams part.
+  const seen = { ...ent("source", "/c.log"), properties: { observed: { sourcetypes: ["c"] } } };
+  const stC = ent("sourcetype", "c"), stD = ent("sourcetype", "d");
+  const readsD = ent("savedSearch", "reads d");
+  const nc = new Catalog({
+    ...bundle,
+    entities: [idx, inA, inB, srcA, srcB, byA, any, seen, stC, stD, readsD],
+    edges: [
+      E(inA, "feeds", idx), E(inA, "feeds", srcA), E(srcA, "feeds", idx),
+      E(inB, "feeds", idx), E(inB, "feeds", srcB), E(srcB, "feeds", idx),
+      E(seen, "feeds", idx),
+      E(byA, "reads", idx), E(byA, "reads", srcA),
+      E(any, "reads", idx),
+      E(readsD, "reads", idx), E(readsD, "reads", stD),
+    ],
+  });
+  const names = (es: Entity[]) => es.map((e) => e.name).sort();
+
+  it("downstream of an input keeps searches of its file and of the index only", () => {
+    expect(names(impact(nc, inB.id))).toEqual(["/b.log", "index only", "logs", "reads d"]);
+    expect(names(impact(nc, inA.id))).toContain("source a");
+  });
+
+  it("upstream of a search on a source keeps that file and its input", () => {
+    expect(names(upstreamOf(nc, byA.id))).toEqual(["/a.log", "logs", "monitor:///a.log"]);
+  });
+
+  it("a source's observed sourcetypes narrow like an input's", () => {
+    expect(names(impact(nc, seen.id))).not.toContain("reads d");
+    expect(names(upstreamOf(nc, readsD.id))).not.toContain("/c.log");
+  });
+});

@@ -162,68 +162,98 @@ const building = new WeakMap<Catalog, Promise<Flow>>();
 /** Whether a walk may take the step from ``from`` to ``to`` (undefined: every step). */
 type Allow = ((from: string, to: string) => boolean) | undefined;
 
-/** Sourcetypes an object reads (``reads``) or feeds (``feeds``). */
-function sourcetypesOf(catalog: Catalog, id: string, type: "reads" | "feeds"): Set<string> {
+/** The objects of one type an object reads (``reads``) or feeds (``feeds``), by id. */
+function linked(catalog: Catalog, id: string, type: "reads" | "feeds", to: string): Set<string> {
   const out = new Set<string>();
   catalog.eachEdgeOfType(id, true, type, (_e, other) => {
-    if (other?.type === "sourcetype") out.add(other.id);
+    if (other?.type === to) out.add(other.id);
   });
   return out;
 }
 
 const meets = (a: Set<string>, b: Set<string>) => [...a].some((x) => b.has(x));
 
+/** The sourcetypes, by name, of the data an object puts into an index: a sourcetype itself;
+ * an input, those it sets, else those its sources were seen with; a source, those it was
+ * seen with (the build's streams part) and those of the inputs that read it; a host, those
+ * it was seen sending. Empty when not known. */
+function sourcetypesFed(catalog: Catalog, id: string): Set<string> {
+  const e = catalog.byId.get(id);
+  if (!e) return new Set();
+  if (e.type === "sourcetype") return new Set([e.name]);
+  const names = (ids: Set<string>) => new Set([...ids].map((n) => catalog.byId.get(n)?.name ?? n));
+  const out = names(linked(catalog, id, "feeds", "sourcetype"));
+  if (e.type === "source") {
+    const seen = (e.properties?.observed as { sourcetypes?: unknown } | undefined)?.sourcetypes;
+    if (Array.isArray(seen)) seen.forEach((t) => out.add(String(t)));
+    catalog.eachEdgeOfType(id, false, "feeds", (_x, other) => {
+      if (other?.type === "input") names(linked(catalog, other.id, "feeds", "sourcetype")).forEach((t) => out.add(t));
+    });
+  } else if (e.type === "input" && !out.size) {
+    linked(catalog, id, "feeds", "source").forEach((s) => sourcetypesFed(catalog, s).forEach((t) => out.add(t)));
+  }
+  return out;
+}
+
+/** The sources (by id) of the data an object puts into an index: a source itself, the files
+ * an input reads. Empty when not known. */
+function sourcesFed(catalog: Catalog, id: string): Set<string> {
+  const e = catalog.byId.get(id);
+  if (e?.type === "source") return new Set([id]);
+  return e?.type === "input" ? linked(catalog, id, "feeds", "source") : new Set();
+}
+
+/** The sourcetypes (by name) and sources (by id) a search or other object reads. */
+function readsOf(catalog: Catalog, id: string): { sourcetypes: Set<string>; sources: Set<string> } {
+  const st = linked(catalog, id, "reads", "sourcetype");
+  return {
+    sourcetypes: new Set([...st].map((n) => catalog.byId.get(n)?.name ?? n)),
+    sources: linked(catalog, id, "reads", "source"),
+  };
+}
+
+/** Whether data of these sourcetypes and sources can be what a reader reads: each side
+ * known on both ends must share one. */
+const fits = (fedSt: Set<string>, fedSrc: Set<string>, r: { sourcetypes: Set<string>; sources: Set<string> }) =>
+  (!fedSt.size || !r.sourcetypes.size || meets(fedSt, r.sourcetypes)) &&
+  (!fedSrc.size || !r.sources.size || meets(fedSrc, r.sources));
+
 /**
- * Narrowing by sourcetype: an index holds many sourcetypes, so lineage through it is wider
- * than the data that actually flows. Downstream from an object that feeds known sourcetypes
- * (an input, a host, a sourcetype itself), a step from an index to a search that reads other
- * sourcetypes only is not taken. Upstream from a search that reads known sourcetypes, a step
- * from an index (or a host) up to an input that feeds other sourcetypes only is not taken. Searches and
- * inputs with no known sourcetype are kept.
+ * Narrowing by stream: an index holds the events of many sourcetypes, sources and hosts, so
+ * lineage through it is wider than the data that actually flows. Downstream from an object
+ * whose data is known (an input, a source, a host, a sourcetype), a step from an index to a
+ * search that reads only other sourcetypes or only other sources is not taken; through a
+ * host, only the start's own sourcetypes and indexes are followed. Upstream from a search
+ * that reads known sourcetypes or sources, a step from an index (or a host) up to an object
+ * whose data is other sourcetypes or other sources only is not taken. What is not known is
+ * kept.
  */
 export function narrowing(catalog: Catalog, id: string, direction: "down" | "up"): Allow {
   const start = catalog.byId.get(id);
   if (!start) return undefined;
-  const isIndex = (n: string) => catalog.byId.get(n)?.type === "index";
+  const typeOf = (n: string) => catalog.byId.get(n)?.type;
   if (direction === "down") {
-    const fed = start.type === "sourcetype" ? new Set([id]) : sourcetypesOf(catalog, id, "feeds");
-    if (!fed.size) return undefined;
+    const fedSt = sourcetypesFed(catalog, id);
+    const fedSrc = sourcesFed(catalog, id);
+    if (!fedSt.size && !fedSrc.size) return undefined;
     // The indexes the start writes to itself (an input), for the step on from its host.
-    const indexes = new Set<string>();
-    catalog.eachEdgeOfType(id, true, "feeds", (_e, other) => {
-      if (other?.type === "index") indexes.add(other.id);
-    });
+    const indexes = linked(catalog, id, "feeds", "index");
     return (from, to) => {
       const other = catalog.byId.get(to);
       // Through a host (an input feeds its host), not on to the host's other sourcetypes,
       // nor to indexes the input does not write to.
-      if (other?.type === "sourcetype") return fed.has(to);
-      if (other?.type === "index" && indexes.size && catalog.byId.get(from)?.type === "host") return indexes.has(to);
-      if (!isIndex(from)) return true;
-      const read = sourcetypesOf(catalog, to, "reads");
-      return !read.size || meets(read, fed);
+      if (other?.type === "sourcetype") return !fedSt.size || fedSt.has(other.name);
+      if (other?.type === "index" && indexes.size && typeOf(from) === "host") return indexes.has(to);
+      if (typeOf(from) !== "index") return true;
+      return fits(fedSt, fedSrc, readsOf(catalog, to));
     };
   }
-  const read = sourcetypesOf(catalog, id, "reads");
-  if (!read.size) return undefined;
-  // What an object feeds into the index: a sourcetype itself; a source, the sourcetypes of
-  // the inputs that read its file; anything else, the sourcetypes it feeds.
-  const fedBy = (n: string): Set<string> => {
-    const e = catalog.byId.get(n);
-    if (e?.type === "sourcetype") return new Set([n]);
-    const fed = sourcetypesOf(catalog, n, "feeds");
-    if (e?.type === "source") {
-      catalog.eachEdgeOfType(n, false, "feeds", (_e, other) => {
-        if (other?.type === "input") sourcetypesOf(catalog, other.id, "feeds").forEach((t) => fed.add(t));
-      });
-    }
-    return fed;
-  };
-  const isHost = (n: string) => catalog.byId.get(n)?.type === "host";
+  const read = readsOf(catalog, id);
+  if (!read.sourcetypes.size && !read.sources.size) return undefined;
   return (from, to) => {
-    if (!isIndex(from) && !isHost(from)) return true;
-    const fed = fedBy(to);
-    return !fed.size || meets(fed, read);
+    const f = typeOf(from);
+    if (f !== "index" && f !== "host") return true;
+    return fits(sourcetypesFed(catalog, to), sourcesFed(catalog, to), read);
   };
 }
 
