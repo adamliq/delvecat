@@ -5,7 +5,7 @@ import type { Entity } from "../generated/catalog";
 import { Catalog } from "../lib/catalog";
 import { CatalogCtx } from "../lib/CatalogContext";
 import { demoBundle } from "../lib/demoCatalog.testutil";
-import { ageText, byHealth, isStale, kbText, objectsByType, servers, versionMismatches, type ServerRow } from "../lib/servers";
+import { ageText, byHealth, eventsSeen, isStale, licencePct, serverFacts, kbText, objectsByType, servers, versionMismatches, type ServerRow } from "../lib/servers";
 import { ServersPage } from "./ServersPage";
 
 const demo = new Catalog(demoBundle());
@@ -59,6 +59,37 @@ describe("servers page helpers", () => {
   it("groups a server's catalog objects by type", () => {
     const e = (id: string, type: string, instance: string) => ({ id, type, name: "h", instance }) as unknown as Entity;
     expect(objectsByType([e("1", "host", "a"), e("2", "host", "b"), e("3", "forwarder", "a")]).map((g) => [g.type, g.instances])).toEqual([["host", ["a", "b"]], ["forwarder", ["a"]]]);
+  });
+});
+
+describe("more of what a server's objects say", () => {
+  const all = servers(demo);
+  const by = (n: string) => all.find((r) => r.name === n)!;
+  const facts = (n: string, group: string) => Object.fromEntries(serverFacts(by(n))[group]);
+
+  it("a forwarder: type, deployment client, events and blocked queues", () => {
+    expect(facts("uf-linux-01", "Identity")).toMatchObject({ "Forwarder type": "Universal forwarder", Architecture: "x86_64", Package: "universal forwarder" });
+    expect(facts("uf-linux-01", "Deployment")["App states"]).toBe("acme_all_outputs: Ok, acme_linux_inputs: Ok");
+    expect(facts("uf-linux-01", "Deployment")["Last phoned home"]).toBe("2026-11-06 07:34 (every 30 s)");
+    expect(facts("uf-linux-01", "Data")).toMatchObject({ "Events seen (7 days)": "5,278", "Queues blocked (7 days)": "parsingqueue, tcpout_primary_indexers" });
+    expect(eventsSeen(by("uf-linux-01"))).toBe(5278);
+  });
+
+  it("a server a stack was built on: licence, KV store, splunkd features", () => {
+    expect(facts("9306d2af8296", "Licence")["Licence used today"]).toBe("4.7 GB of 5.0 GB (94%)");
+    expect(facts("9306d2af8296", "Resources")["KV store"]).toBe("ready, wiredTiger");
+    expect(facts("9306d2af8296", "Resources")["splunkd features not green"]).toContain("Ingestion Latency (yellow)");
+    expect(licencePct(by("9306d2af8296"))).toBe(94);
+    // Two stacks are built on this machine: each fact once.
+    const identity = serverFacts(by("9306d2af8296")).Identity.map(([k]) => k);
+    expect(identity.filter((k) => k === "Server name")).toHaveLength(1);
+    expect(facts("9306d2af8296", "Identity").Product).toBe("Splunk Enterprise");
+  });
+
+  it("Splunk Cloud, Edge Processor and Stream details", () => {
+    expect(facts("acme.api.scs.splunk.com", "Service")).toMatchObject({ Region: "region-syd10", Stack: "acme" });
+    expect(facts("edge-processor-prod", "Service")).toMatchObject({ HEC: "on", "Forwarder traffic (S2S)": "not encrypted" });
+    expect(facts("streamfwd-dmz-01", "Data")["Stream sourcetypes"]).toBe("stream:dns, stream:http");
   });
 });
 

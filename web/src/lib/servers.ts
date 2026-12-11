@@ -470,3 +470,101 @@ export function objectsByType(objects: Entity[]): { type: Entity["type"]; first:
   }
   return [...by.values()];
 }
+
+const PRODUCT_TYPES: Record<string, string> = { enterprise: "Splunk Enterprise", splunk: "Splunk Enterprise", cloud: "Splunk Cloud", hunk: "Hunk", lite: "Splunk Light" };
+
+export type FactGroups = Record<string, [string, string | undefined][]>;
+
+const windowText = (w: unknown) => {
+  const m = typeof w === "string" ? /^-(\d+)([dh])$/.exec(w) : null;
+  return m ? `${m[1]} ${m[2] === "d" ? "day" : "hour"}${m[1] === "1" ? "" : "s"}` : undefined;
+};
+const list = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === "string").join(", ") || undefined : undefined);
+
+/** What a server's catalog objects say beyond the table's columns, by group: the stack
+ * built on it (product, licence, KV store, splunkd's health by feature), what its hosts
+ * and forwarders sent (events, blocked queues), its deployment client (phone home, app
+ * states), and Splunk Cloud, Edge Processor and Stream details. */
+export function serverFacts(row: ServerRow): FactGroups {
+  const g: FactGroups = { Identity: [], Resources: [], Licence: [], Data: [], Deployment: [], Service: [] };
+  const first = <T,>(f: (e: Entity) => T | undefined, type?: string) => {
+    for (const e of row.objects) if (!type || e.type === type) { const v = f(e); if (v !== undefined && v !== null && v !== "") return v; }
+    return undefined;
+  };
+  for (const inst of row.built) {
+    const p = (inst.properties ?? {}) as Record<string, unknown>;
+    g.Identity.push(["Server name", str(p.serverName)], ["Product", PRODUCT_TYPES[str(p.productType) ?? ""] ?? str(p.productType)], ["Build", str(p.build)]);
+    g.Licence.push(["Licence state", str(p.licenseState)]);
+  }
+  const inst = row.objects.find((e) => e.type === "instance");
+  if (inst) {
+    const o = observed(inst);
+    const used = num(o.licenseUsedMB), quota = num(o.licenseQuotaMB);
+    if (used !== undefined) g.Licence.push(["Licence used today", `${(used / 1024).toFixed(1)} GB${quota ? ` of ${(quota / 1024).toFixed(1)} GB (${Math.round((used / quota) * 100)}%)` : ""}`]);
+    const msgs = o.licenseMessages as Record<string, number> | undefined;
+    if (msgs && Object.keys(msgs).length) g.Licence.push(["Licence messages", Object.entries(msgs).map(([k, n]) => `${k} ×${n}`).join(", ")]);
+    const features = o.splunkdFeatures as Record<string, string> | undefined;
+    if (features && Object.keys(features).length) g.Resources.push(["splunkd features not green", Object.entries(features).map(([k, c]) => `${k} (${c})`).join("; ")]);
+    if (str(o.kvStoreStatus)) g.Resources.push(["KV store", [str(o.kvStoreStatus), str(o.kvStoreEngine)].filter(Boolean).join(", ")]);
+    const u = (inst.usage ?? {}) as Record<string, unknown>;
+    if (num(u.defaultCertHostCount)) g.Resources.push(["Default certificate in use", `${u.defaultCertHostCount} host${u.defaultCertHostCount === 1 ? "" : "s"}${list(u.defaultCertHosts) ? `: ${list(u.defaultCertHosts)}` : ""}`]);
+  }
+  const fwd = row.objects.find((e) => e.type === "forwarder");
+  if (fwd) {
+    const p = props(fwd);
+    const kind = { uf: "Universal forwarder", hf: "Heavy forwarder", lwf: "Light forwarder" }[str(p.fwdType) ?? ""] ?? str(p.fwdType);
+    g.Identity.push(["Forwarder type", kind], ["Architecture", str(p.arch)]);
+  }
+  const events = first((e) => num(observed(e).eventCount), "host");
+  const hostWin = first((e) => windowText(observed(e).window), "host");
+  if (events !== undefined) g.Data.push([`Events seen${hostWin ? ` (${hostWin})` : ""}`, events.toLocaleString()]);
+  const blocked = first((e) => {
+    const q = (e.usage as Record<string, unknown> | undefined)?.queueBlocked as Record<string, number> | undefined;
+    return q && Object.keys(q).length ? { q, w: windowText((e.usage as Record<string, unknown>).queueWindow) } : undefined;
+  });
+  if (blocked) g.Data.push([`Queues blocked${blocked.w ? ` (${blocked.w})` : ""}`, Object.keys(blocked.q).sort().join(", ")]);
+  g.Data.push(["Stream sourcetypes", first((e) => list(observed(e).sourcetypes), "streamForwarder")]);
+  const dc = row.objects.find((e) => e.type === "deploymentClient");
+  if (dc) {
+    const p = props(dc), o = observed(dc);
+    g.Identity.push(["DNS name", str(p.dns)], ["Package", str(p.package)?.replace(/_/g, " ")], ["Machine type", str(p.machineType)]);
+    const last = str(o.lastPhoneHome), every = num(o.phoneHomeIntervalSecs);
+    if (last) g.Deployment.push(["Last phoned home", `${new Date(last).toISOString().slice(0, 16).replace("T", " ")}${every ? ` (every ${every} s)` : ""}`]);
+    const apps = o.apps as Record<string, string> | undefined;
+    if (apps && Object.keys(apps).length) g.Deployment.push(["App states", Object.entries(apps).map(([a, s]) => `${a}: ${s}`).join(", ")]);
+  }
+  const cloud = row.objects.find((e) => e.type === "splunkCloudTenant");
+  if (cloud) {
+    const p = props(cloud);
+    g.Service.push(["Stack", str(p.cloudStack)], ["Region", str(p.ecRegion)], ["Build", str(p.build)]);
+  }
+  const ep = row.objects.find((e) => e.type === "dmEdgeProcessor");
+  if (ep) {
+    const p = props(ep);
+    g.Service.push(["Processor id", str(p.processorId)], ["Default destination", str(p.defaultDestination)],
+      ["HEC", p.hecEnabled === true ? "on" : p.hecEnabled === false ? "off" : undefined],
+      ["Forwarder traffic (S2S)", str(p.s2sTls) === "NON_SECURE" ? "not encrypted" : str(p.s2sTls)?.toLowerCase().replace(/_/g, " ")],
+      ["Created", str(p.created)?.slice(0, 10)]);
+  }
+  // Several stacks built on one machine say the same things once each: kept once.
+  for (const k of Object.keys(g)) {
+    const seen = new Set<string>();
+    g[k] = g[k].filter(([l, v]) => v !== undefined && v !== "" && !seen.has(`${l}\u0000${v}`) && Boolean(seen.add(`${l}\u0000${v}`)));
+  }
+  return g;
+}
+
+/** Events seen from the server's hosts in their window (the most any stack saw). */
+export function eventsSeen(row: ServerRow): number | undefined {
+  let n: number | undefined;
+  for (const e of row.objects) if (e.type === "host") { const c = num(observed(e).eventCount); if (c !== undefined) n = Math.max(n ?? 0, c); }
+  return n;
+}
+
+/** Licence used today as a share of the quota, on a server a stack was built on. */
+export function licencePct(row: ServerRow): number | undefined {
+  const inst = row.objects.find((e) => e.type === "instance");
+  if (!inst) return undefined;
+  const o = observed(inst), used = num(o.licenseUsedMB), quota = num(o.licenseQuotaMB);
+  return used !== undefined && quota ? Math.round((used / quota) * 100) : undefined;
+}

@@ -7,7 +7,7 @@ import { downloadCsvRows } from "../lib/health";
 import { plural, typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 import {
-  ageText, byHealth, isStale, kbText, objectsByType, roleCounts, servers, versionCounts, versionMismatches, type ServerRow,
+  ageText, byHealth, eventsSeen, isStale, licencePct, serverFacts, kbText, objectsByType, roleCounts, servers, versionCounts, versionMismatches, type ServerRow,
 } from "../lib/servers";
 import { useUrlState } from "../lib/urlState";
 import { CHECK_TITLES } from "../lib/findings";
@@ -110,6 +110,11 @@ export function ServersPage() {
         : <span className="nowrap" title={when(r.lastSeen)}>{ageText(r.lastSeen, builtAt)}</span>
     ) : EMPTY },
     { id: "received", label: "Received (24 h)", value: (r) => r.kbReceived24h, render: (r) => (r.kbReceived24h === undefined ? EMPTY : <span className="nowrap">{kbText(r.kbReceived24h)}</span>), className: "num" },
+    { id: "events", label: "Events seen", value: (r) => eventsSeen(r), render: (r) => orEmpty(eventsSeen(r)), className: "num" },
+    { id: "licence", label: "Licence used", value: (r) => licencePct(r), render: (r) => {
+      const pct = licencePct(r);
+      return pct === undefined ? EMPTY : <span className={pct >= 90 ? "status-label status-warning" : undefined}>{pct}%</span>;
+    }, className: "num" },
     { id: "stacks", label: "Stacks", value: (r) => r.stacks.map(stackName).join(", "), render: (r) => r.stacks.length === 1 ? <span className="nowrap">{stackName(r.stacks[0])}</span> : <span title={r.stacks.map(stackName).join(", ")}>{plural(r.stacks.length, "stack")}</span> },
     { id: "cpu", label: "CPU cores", value: (r) => r.cpuCores, render: (r) => orEmpty(r.cpuCores), className: "num" },
     { id: "memory", label: "Memory GB", value: (r) => (r.memoryMB ? Math.round(r.memoryMB / 1024) : undefined), render: (r) => orEmpty(r.memoryMB ? Math.round(r.memoryMB / 1024) : undefined), className: "num" },
@@ -317,7 +322,7 @@ function ServerDetail({ row, stackName, builtAt, maximised, onMaximise, onClose 
     onClose();
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-server="${CSS.escape(row.key)}"]`)?.focus());
   };
-  const groups: [string, [string, ReactNode][]][] = [
+  const base: [string, [string, ReactNode][]][] = [
     ["Identity", [
       ["Roles", row.roles.join(", ")],
       ["Version", [row.version, ...row.otherVersions].filter(Boolean).join(", ")],
@@ -351,6 +356,10 @@ function ServerDetail({ row, stackName, builtAt, maximised, onMaximise, onClose 
       ["Last seen", row.lastSeen ? `${ageText(row.lastSeen, builtAt)} (${when(row.lastSeen)})` : undefined],
     ]],
   ];
+  // The rest of what its objects say, added to the same groups (and Service, Licence).
+  const extra = serverFacts(row);
+  const order = ["Identity", "Service", "Resources", "Licence", "Data", "Deployment", "Seen by"];
+  const groups: [string, [string, ReactNode][]][] = order.map((t) => [t, [...(base.find(([b]) => b === t)?.[1] ?? []), ...(extra[t] ?? [])]]);
   const main = row.objects.find((e) => e.type === "forwarder" || e.type === "splunkServer") ?? row.objects[0];
   return (
     <>
