@@ -253,7 +253,10 @@ export function ServersPage() {
       <VersionChart versions={versions} all={all} active={version} mismatches={mismatches} stackName={stackName}
         onPick={(v) => setParam({ version: v === version ? null : v })} />
 
-      {selected && <ServerDetail row={selected} stackName={stackName} builtAt={builtAt} onClose={() => setParam({ sel: null })} />}
+      {selected && (
+        <ServerDetail row={selected} stackName={stackName} builtAt={builtAt} maximised={params.get("panel") === "max"}
+          onMaximise={(on) => setParam({ panel: on ? "max" : null })} onClose={() => setParam({ sel: null, panel: null })} />
+      )}
     </div>
   );
 }
@@ -296,7 +299,11 @@ function VersionChart({ versions, all, active, mismatches, stackName, onPick }: 
   );
 }
 
-function ServerDetail({ row, stackName, builtAt, onClose }: { row: ServerRow; stackName: (id: string) => string; builtAt?: string; onClose: () => void }) {
+function ServerDetail({ row, stackName, builtAt, maximised, onMaximise, onClose }: {
+  row: ServerRow; stackName: (id: string) => string; builtAt?: string;
+  /** Over the whole page (the facts in columns), not a panel on the side. */
+  maximised: boolean; onMaximise: (on: boolean) => void; onClose: () => void;
+}) {
   const heading = useRef<HTMLHeadingElement>(null);
   // The panel takes focus when a server is chosen; Escape closes it and focus goes back to
   // the server's name in the table.
@@ -347,11 +354,17 @@ function ServerDetail({ row, stackName, builtAt, onClose }: { row: ServerRow; st
   const main = row.objects.find((e) => e.type === "forwarder" || e.type === "splunkServer") ?? row.objects[0];
   return (
     <>
-      <div className="server-panel-backdrop" aria-hidden="true" onClick={close} />
-      <aside className="server-panel" aria-labelledby="server-panel-title">
+      {!maximised && <div className="server-panel-backdrop" aria-hidden="true" onClick={close} />}
+      <aside className={`server-panel${maximised ? " server-panel-max" : ""}`} aria-labelledby="server-panel-title">
         <div className="server-panel-head">
           <h2 id="server-panel-title" ref={heading} tabIndex={-1}>{row.name}</h2>
-          <button type="button" className="btn btn-small" onClick={close} aria-label={`Close ${row.name}`}>Close</button>
+          <span className="server-panel-actions">
+            <button type="button" className="btn btn-small server-panel-maximise" aria-pressed={maximised}
+              title={maximised ? "Back to a panel beside the list" : "Show over the whole page"} onClick={() => onMaximise(!maximised)}>
+              <span aria-hidden="true">{maximised ? "⤡ " : "⤢ "}</span>{maximised ? "Restore" : "Maximise"}
+            </button>
+            <button type="button" className="btn btn-small" onClick={close} aria-label={`Close ${row.name}`}>Close</button>
+          </span>
         </div>
         <p className="server-panel-sub">
           <HealthLabel row={row} /> <RoleTags roles={row.roles} />
@@ -372,6 +385,7 @@ function ServerDetail({ row, stackName, builtAt, onClose }: { row: ServerRow; st
             ))}
           </ul>
         ) : <p className="muted">None.</p>}
+        <div className="server-panel-groups">
         {groups.map(([title, facts]) => {
           const shown = facts.filter(([, v]) => v !== undefined && v !== "");
           if (!shown.length) return null;
@@ -384,6 +398,7 @@ function ServerDetail({ row, stackName, builtAt, onClose }: { row: ServerRow; st
             </div>
           );
         })}
+        </div>
         <h3>In the catalog</h3>
         <ul className="plain-list">
           {objectsByType(row.objects).map((g) => (

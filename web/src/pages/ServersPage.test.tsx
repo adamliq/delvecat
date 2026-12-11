@@ -81,5 +81,15 @@ describe("servers page", () => {
     expect(html).toContain('class="row-selected"');
     expect(html.indexOf("<h3>Findings</h3>")).toBeLessThan(html.indexOf("<h3>Identity</h3>"));
     expect(html).toContain("Open lineage");
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).not.toContain("server-panel server-panel-max");
+  });
+
+  it("maximises the panel over the page, with the facts in columns", () => {
+    const key = servers(demo).find((r) => r.name === "uf-linux-01")!.key;
+    const html = page(`/servers?sel=${encodeURIComponent(key)}&panel=max`);
+    expect(html).toContain("server-panel server-panel-max");
+    expect(html).toContain("Restore");
+    expect(html).toContain("server-panel-groups");
   });
 });

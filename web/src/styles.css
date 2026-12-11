@@ -1952,6 +1952,11 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-panel { position: fixed; top: var(--header-h, 60px); right: 0; bottom: 0; z-index: 40; width: min(480px, 100vw); overflow-y: auto;
   padding: 16px 20px 24px; background: var(--surface); border-left: 1px solid var(--border); box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12); }
 .server-panel-backdrop { display: none; }
+.server-panel-actions { display: inline-flex; gap: 6px; flex: none; }
+/* Maximised: over the whole page below the top bar, the facts in columns. */
+.server-panel.server-panel-max { left: 0; width: auto; border-left: 0; box-shadow: none; padding: 20px max(24px, calc((100vw - 1400px) / 2)) 32px; }
+.server-panel-max .server-panel-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 0 32px; align-items: start; }
+.server-panel-max .server-panel-head h2 { font-size: 1.4rem; }
 .server-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .server-panel-head h2 { margin: 0; overflow-wrap: anywhere; }
 .server-panel-head h2:focus { outline: none; }
@@ -1969,6 +1974,7 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 }
 @media (max-width: 700px) {
   .server-panel { top: 0; width: 100vw; border-left: 0; box-shadow: none; z-index: 60; }
+  .server-panel-maximise { display: none; }
   .servers-filter-toggle { display: inline-block; margin: 0 0 12px; }
   .servers-filters:not(.open) { display: none; }
   .servers-filters .filters label, .servers-filters .filters label.filter-fit { flex: 1 1 100%; }
