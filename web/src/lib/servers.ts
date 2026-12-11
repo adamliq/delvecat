@@ -568,13 +568,27 @@ export function serverFacts(row: ServerRow): FactGroups {
   return g;
 }
 
+/** The catalog's inputs by the stack they belong to, worked out once per catalog: every
+ * server looks its own up instead of going through every input. */
+const inputIndex = new WeakMap<Catalog, Map<string, Entity[]>>();
+export function inputsByInstance(catalog: Catalog): Map<string, Entity[]> {
+  let m = inputIndex.get(catalog);
+  if (!m) {
+    m = new Map();
+    for (const e of catalog.ofType("input")) if (e.instance) m.set(e.instance, [...(m.get(e.instance) ?? []), e]);
+    inputIndex.set(catalog, m);
+  }
+  return m;
+}
+
 /** HTTP Event Collector tokens of the stacks built on this server, busiest first. */
 export function hecTokens(catalog: Catalog, row: ServerRow): Entity[] {
   const here = new Set(row.built.map((i) => i.id));
   if (!here.size) return [];
   const events = (e: Entity) => num((e.usage as Record<string, unknown> | undefined)?.hecEvents) ?? -1;
-  return catalog.ofType("input")
-    .filter((e) => e.instance !== undefined && here.has(e.instance) && props(e).kind === "http")
+  const byInstance = inputsByInstance(catalog);
+  return [...here].flatMap((id) => byInstance.get(id) ?? [])
+    .filter((e) => props(e).kind === "http")
     .sort((a, b) => events(b) - events(a) || a.name.localeCompare(b.name));
 }
 
@@ -599,7 +613,8 @@ export function serverInputs(catalog: Catalog, row: ServerRow): [string, ServerI
   const here = new Set(row.built.map((i) => i.id));
   const managers = new Set(row.managedBy), apps = new Set(row.apps);
   const out: ServerInput[] = [];
-  for (const e of catalog.ofType("input")) {
+  const byInstance = inputsByInstance(catalog);
+  for (const e of [...new Set([...here, ...managers])].flatMap((id) => byInstance.get(id) ?? [])) {
     const p = props(e), kind = str(p.kind);
     if (!e.instance || kind === "http") continue;
     const app = str(p.deploymentApp);

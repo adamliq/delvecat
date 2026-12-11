@@ -3,7 +3,7 @@
  * facts per subject (identity, data, inputs, HEC, searches, apps, access...), each one that
  * can be folded and jumped to; downloaded as JSON or CSV; or set beside another server.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { hecFacts, hecStatusText, type HecInfo } from "../components/HecSummary";
@@ -15,7 +15,7 @@ import { plural, typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 import {
   accessStats, appStats, appUpdateText, deploymentServing, exposure, indexStats, licenceDaily, outputText, outputsOf,
-  searchStats, sendersTo, serverChanges, summaries,
+  HEAVY_SECS, searchStats, sendersTo, serverChanges, summaries,
 } from "../lib/serverDetail";
 import {
   ageText, hecTokens, INPUT_KINDS, inputKindLabel, kbText, num, objectsByType, props, serverFacts, serverInputs, str,
@@ -63,7 +63,7 @@ const fact = (label: string, v: string | number | undefined | null): Fact | unde
 const rich = (label: string, node: ReactNode, text: string): Fact => ({ label, node, text });
 const facts = (...xs: (Fact | undefined | false)[]): Fact[] => xs.filter((x): x is Fact => !!x);
 const nameOf = (e: Entity) => e.displayName ?? e.name;
-const mb = (n: number) => (n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`);
+const mb = (n: number) => (n > 0 && n < 0.1 ? "< 0.1 MB" : n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`);
 
 /** Linked objects, one a line, each with its finding mark and a note. */
 function Links({ items, note, max = 12 }: { items: Entity[]; note?: (e: Entity) => ReactNode; max?: number }) {
@@ -79,13 +79,18 @@ function Links({ items, note, max = 12 }: { items: Entity[]; note?: (e: Entity) 
 }
 const linksText = (items: Entity[]) => items.map(nameOf).join(", ");
 
-/** The groups, in the order the panel shows them. */
-export const GROUP_ORDER = [
-  "Identity", "Service", "Resources", "Licence", "Data", "Data flow", "Indexes", "Inputs", "HEC", "Searches", "Apps",
-  "Data models and summaries", "Access", "Exposure", "Deployment", "Deployment server", "Changes since the last build", "Seen by",
+/** The panel's sections and the groups in each, in the order it shows them. */
+export const SECTIONS: [section: string, groups: string[]][] = [
+  ["Overview", ["Identity", "Service", "Resources", "Licence"]],
+  ["Data", ["Data", "Data flow", "Indexes", "Inputs", "HEC"]],
+  ["Workload", ["Searches", "Apps", "Data models and summaries"]],
+  ["Security", ["Access", "Exposure"]],
+  ["Management", ["Deployment", "Deployment server", "Changes since the last build", "Seen by"]],
 ];
+/** The groups, in the order the panel shows them. */
+export const GROUP_ORDER = SECTIONS.flatMap(([, gs]) => gs);
 
-interface Ctx { catalog: Catalog; stackName: (id: string) => string; builtAt?: string }
+export interface Ctx { catalog: Catalog; stackName: (id: string) => string; builtAt?: string }
 
 /** Every group of facts about a server, in the panel's order. Empty groups are left out. */
 export function serverGroups(row: ServerRow, { catalog, stackName, builtAt }: Ctx): Group[] {
@@ -113,7 +118,7 @@ export function serverGroups(row: ServerRow, { catalog, stackName, builtAt }: Ct
     ["Licence", licenceGroup(row, more("Licence"))],
     ["Data", facts(
       fact("Received (24 h)", kbText(row.kbReceived24h)),
-      fact("Sends to indexes", row.indexes.join(", ")),
+      fact("Forwards into indexes", row.indexes.join(", ")),
       fact("Sourcetypes sent", row.sourcetypeCount),
       fact("Streams sent (inventory window)", row.streams.length ? `${row.streams.join(", ")}${row.streamEvents !== undefined ? ` (${row.streamEvents.toLocaleString()} events)` : ""}` : undefined),
       fact("Indexes what it forwards", row.indexAndForward),
@@ -190,16 +195,18 @@ function indexesGroup(catalog: Catalog, row: ServerRow): Fact[] {
   const size = stats.reduce((n, s) => n + (s.sizeMB ?? 0), 0), events = stats.reduce((n, s) => n + (s.events ?? 0), 0);
   const empty = stats.filter((s) => s.empty && !s.index.name.startsWith("_"));
   const top = stats.slice(0, 10);
+  // A search head or forwarder knows of the stack's indexes; only an indexer holds them.
+  const stores = row.roles.some((r) => r === "Indexer" || r === "Cluster peer");
   const table = (rows: typeof stats) => (
     <table className="mini-table server-index-table">
-      <thead><tr><th>Index</th><th className="num">Size</th><th className="num">Events</th><th className="num">Retention</th><th className="num">Licence a day</th></tr></thead>
+      <thead><tr><th>Index</th><th className="num">Size</th><th className="num">Events</th><th className="num col-retention">Retention</th><th className="num">Licence/day</th></tr></thead>
       <tbody>
         {rows.map((s) => (
           <tr key={s.index.id}>
-            <td><HealthMark e={s.index} /><Link to={entityPath(s.index.id)}>{s.index.name}</Link></td>
+            <td className="server-index-name"><HealthMark e={s.index} /><Link to={entityPath(s.index.id)}>{s.index.name}</Link></td>
             <td className="num">{s.sizeMB !== undefined ? mb(s.sizeMB) : "—"}</td>
             <td className="num">{s.events?.toLocaleString() ?? "—"}</td>
-            <td className="num">{s.retentionDays !== undefined ? `${Math.round(s.retentionDays).toLocaleString()} d` : "—"}</td>
+            <td className="num col-retention">{s.retentionDays !== undefined ? `${Math.round(s.retentionDays).toLocaleString()} d` : "—"}</td>
             <td className="num">{s.licenceMBPerDay !== undefined ? mb(s.licenceMBPerDay) : "—"}</td>
           </tr>
         ))}
@@ -207,7 +214,7 @@ function indexesGroup(catalog: Catalog, row: ServerRow): Fact[] {
     </table>
   );
   return facts(
-    fact("Indexes", `${stats.length} (${mb(size)}, ${events.toLocaleString()} events)`),
+    fact(stores ? "Stored here" : "Known to the stack", `${stats.length} (${mb(size)}, ${events.toLocaleString()} events)`),
     empty.length > 0 && rich("Receiving nothing", <Links items={empty.map((s) => s.index)} />, linksText(empty.map((s) => s.index))),
     { ...rich(stats.length > top.length ? "Largest" : "By size", (
       <>
@@ -291,11 +298,15 @@ function searchesGroup(catalog: Catalog, row: ServerRow): Fact[] {
     fact("Scheduled searches", s.scheduled.length),
     fact("Correlation searches", s.correlation.length || undefined),
     s.runs > 0 && fact(`Scheduler${window}`, `${s.runs.toLocaleString()} runs, ${s.skipped.toLocaleString()} skipped, ${s.failed.toLocaleString()} failed`),
-    s.problems.length > 0 && rich(`Needing attention (${s.problems.length})`, <Links items={s.problems} />, linksText(s.problems)),
-    s.heaviest.length > 0 && rich("Heaviest", <Links items={s.heaviest.map((h) => h.search)} note={(e) => ` · ${(s.heaviest.find((h) => h.search === e)!.secs).toFixed(1)} s`} />,
+    s.attention.length > 0 && fact("By check", s.attention.map((a) => `${attentionLabel(a.reason)} ${a.searches.length}`).join(", ")),
+    s.problems.length > 0 && rich(`Needing attention (${s.problems.length})`, <Links items={s.problems} max={8} />, linksText(s.problems)),
+    s.heaviest.length > 0 && rich(`Heaviest (over ${HEAVY_SECS} s)`, <Links items={s.heaviest.map((h) => h.search)} note={(e) => ` · ${(s.heaviest.find((h) => h.search === e)!.secs).toFixed(1)} s`} />,
       s.heaviest.map((h) => `${nameOf(h.search)} ${h.secs.toFixed(1)} s`).join(", ")),
   );
 }
+
+const attentionLabel = (reason: string) =>
+  reason === "skipped" ? "Skipped by the scheduler" : reason === "failed" ? "Failed" : CHECK_TITLES[reason] ?? reason;
 
 function appsGroup(catalog: Catalog, row: ServerRow): Fact[] {
   const a = appStats(catalog, row);
@@ -376,12 +387,37 @@ function changesGroup(catalog: Catalog, row: ServerRow): Fact[] {
   );
 }
 
-const groupId = (title: string) => `server-group-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+const groupId = (title: string) => `server-group-${slug(title)}`;
+const sectionId = (name: string) => `server-section-${slug(name)}`;
 
-/** The server as plain text: its groups' facts, as JSON or CSV rows. */
-export function serverExport(row: ServerRow, groups: Group[]) {
+/** A count at the top of the panel and the group it opens. */
+export interface Glance { label: string; value: number; group: string; tone?: "warning" | "critical" }
+
+/** The server at a glance: what it has the most of, each leading to its group. Zeroes are left out. */
+export function serverGlance(row: ServerRow, { catalog, builtAt }: Ctx): Glance[] {
+  const s = searchStats(catalog, row);
+  const expiring = accessStats(catalog, row, builtAt).expiring.length;
+  const worst = row.checks.some((c) => c.status === "critical") ? "critical" : "warning";
+  const xs: (Glance | false)[] = [
+    row.checks.length > 0 && { label: row.checks.length === 1 ? "finding" : "findings", value: row.checks.length, group: "Findings", tone: worst },
+    { label: "indexes", value: indexStats(catalog, row).length, group: "Indexes" },
+    { label: "inputs", value: row.inputCount ?? 0, group: "Inputs" },
+    { label: "HEC tokens", value: row.hecTokenCount ?? 0, group: "HEC" },
+    { label: "searches", value: s.scheduled.length + s.correlation.length, group: "Searches" },
+    { label: "apps", value: appStats(catalog, row).all.length, group: "Apps" },
+    expiring > 0 && { label: expiring === 1 ? "token expiring" : "tokens expiring", value: expiring, group: "Access", tone: "warning" },
+  ];
+  return xs.filter((x): x is Glance => !!x && x.value > 0);
+}
+
+/** The server as plain text: its groups' facts, as JSON or CSV rows. The JSON says which
+ * build it comes from, so a file kept for later still says when it was true. */
+export function serverExport(row: ServerRow, groups: Group[], ctx?: Pick<Ctx, "builtAt" | "stackName">) {
   return {
     json: JSON.stringify({
+      generator: "Licoryx Delvecat", schema: "delvecat-server/1",
+      builtAt: ctx?.builtAt, stacks: row.stacks.map((id) => ctx?.stackName(id) ?? id),
       name: row.name, roles: row.roles, version: row.version, health: row.health,
       findings: row.checks.map((c) => ({ check: c.check, status: c.status, message: c.message, on: c.on.id })),
       groups: Object.fromEntries(groups.map(([t, fs]) => [t, Object.fromEntries(fs.filter((f) => f.text).map((f) => [f.label, f.text]))])),
@@ -393,21 +429,65 @@ export function serverExport(row: ServerRow, groups: Group[]) {
 
 const fileName = (row: ServerRow, ext: string) => `delvecat-server-${row.name.replace(/[^\w.-]+/g, "_")}.${ext}`;
 
-export function ServerPanel({ row, all, compareWith, ctx, maximised, onMaximise, onCompare, onClose }: {
+/** Groups the reader folded or opened, kept in this browser for the next server. */
+const FOLDS_KEY = "delvecat.serverPanel.folds";
+function loadFolds(): Record<string, boolean> {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(FOLDS_KEY) ?? "{}");
+    return v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).filter(([k, b]) => GROUP_ORDER.includes(k) && typeof b === "boolean")) as Record<string, boolean>
+      : {};
+  } catch { return {}; }
+}
+function saveFolds(f: Record<string, boolean>) {
+  try { localStorage.setItem(FOLDS_KEY, JSON.stringify(f)); } catch { /* kept for this visit only */ }
+}
+/** Beside the list only the overview starts open; over the whole page, everything. */
+const foldedAtFirst = (title: string, wide: boolean) => !wide && !SECTIONS[0][1].includes(title);
+
+/** Scroll to an element, then put focus on it (or its first button) without scrolling again. */
+function goTo(id: string) {
+  requestAnimationFrame(() => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    // Clear of the jump bar, which stays at the top of the panel.
+    const bar = el.closest(".server-panel")?.querySelector<HTMLElement>(".server-panel-jump");
+    if (bar) el.style.scrollMarginTop = `${bar.offsetHeight + 8}px`;
+    el.scrollIntoView({ block: "start", behavior: "smooth" });
+    (el.querySelector<HTMLElement>("h3[tabindex], h4 button") ?? el).focus({ preventScroll: true });
+  });
+}
+
+export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGroup, onMaximise, onCompare, onClose }: {
   row: ServerRow;
   /** Every server, to pick one to compare with. */
   all: ServerRow[];
   compareWith?: ServerRow;
   ctx: Ctx;
   /** Over the whole page (the facts in columns), not a panel on the side. */
-  maximised: boolean; onMaximise: (on: boolean) => void;
+  maximised: boolean;
+  /** The group to open and go to (from the address), and where to say one was gone to. */
+  group?: string; onGroup?: (title: string | null) => void;
+  onMaximise: (on: boolean) => void;
   onCompare: (key: string | null) => void; onClose: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const [folded, setFolded] = useState<Record<string, boolean>>({});
-  // The panel takes focus when a server is chosen; Escape closes it and focus goes back to
-  // the server's name in the table.
-  useEffect(() => { heading.current?.focus(); }, [row.key]);
+  const { catalog, stackName, builtAt } = ctx;
+  const groups = useMemo(() => serverGroups(row, { catalog, stackName, builtAt }), [row, catalog, stackName, builtAt]);
+  const groupsB = useMemo(() => (compareWith ? serverGroups(compareWith, { catalog, stackName, builtAt }) : []), [compareWith, catalog, stackName, builtAt]);
+  const glance = useMemo(() => serverGlance(row, { catalog, stackName, builtAt }), [row, catalog, stackName, builtAt]);
+  const wide = maximised || !!compareWith;
+  const [folds, setFolds] = useState<Record<string, boolean>>(() => ({ ...loadFolds(), ...(group && GROUP_ORDER.includes(group) ? { [group]: false } : {}) }));
+  const isFolded = (t: string) => folds[t] ?? foldedAtFirst(t, wide);
+  const setFold = (patch: Record<string, boolean>) => setFolds((f) => { const n = { ...f, ...patch }; saveFolds(n); return n; });
+  // The panel takes focus when a server is chosen (or goes to the group the address names);
+  // Escape closes it and focus goes back to the server's name in the table.
+  useEffect(() => {
+    if (group && GROUP_ORDER.includes(group)) { setFold({ [group]: false }); goTo(groupId(group)); }
+    else heading.current?.focus();
+    // Only when another server is chosen, not on every change of the address.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [row.key]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", onKey);
@@ -417,17 +497,23 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, onMaximise,
     onClose();
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-server="${CSS.escape(row.key)}"]`)?.focus());
   };
-  const groups = serverGroups(row, ctx);
   const main = row.objects.find((e) => e.type === "forwarder" || e.type === "splunkServer") ?? row.objects[0];
   const jump = (title: string) => {
-    setFolded((f) => ({ ...f, [title]: false }));
-    requestAnimationFrame(() => document.getElementById(groupId(title))?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    if (title === "Findings") { goTo("server-group-findings"); return; }
+    setFold({ [title]: false });
+    onGroup?.(title);
+    goTo(groupId(title));
   };
   const download = (kind: "json" | "csv") => {
-    const x = serverExport(row, groups);
+    const x = serverExport(row, groups, ctx);
     downloadText(fileName(row, kind), kind === "json" ? x.json : x.csv, kind === "json" ? "application/json" : "text/csv");
   };
-  const wide = maximised || !!compareWith;
+  const others = all.filter((r) => r.key !== row.key);
+  const sameRole = others.filter((r) => r.roles.some((x) => row.roles.includes(x)));
+  const otherRole = others.filter((r) => !sameRole.includes(r));
+  const sections = SECTIONS.map(([name, titles]) => ({
+    name, groups: groups.filter(([t]) => titles.includes(t)), missing: titles.filter((t) => !groups.some(([x]) => x === t)),
+  }));
   return (
     <>
       {!wide && <div className="server-panel-backdrop" aria-hidden="true" onClick={close} />}
@@ -457,24 +543,43 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, onMaximise,
             Compare with{" "}
             <select value={compareWith?.key ?? ""} onChange={(e) => onCompare(e.target.value || null)}>
               <option value="">—</option>
-              {all.filter((r) => r.key !== row.key).map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
+              {sameRole.length > 0 && <optgroup label="Sharing a role">{sameRole.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}</optgroup>}
+              {otherRole.length > 0 && <optgroup label="Other servers">{otherRole.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}</optgroup>}
             </select>
           </label>
         </p>
         {compareWith ? (
-          <ServerCompare a={row} b={compareWith} groupsA={groups} groupsB={serverGroups(compareWith, ctx)} />
+          <ServerCompare a={row} b={compareWith} groupsA={groups} groupsB={groupsB} />
         ) : (
           <>
+            {glance.length > 0 && (
+              <ul className="server-glance" aria-label="At a glance">
+                {glance.map((g) => (
+                  <li key={g.group}>
+                    <button type="button" className={`server-glance-item${g.tone ? ` server-glance-${g.tone}` : ""}`} onClick={() => jump(g.group)}>
+                      <strong>{g.value.toLocaleString()}</strong> {g.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <nav className="server-panel-jump small" aria-label="Jump to">
-              {row.checks.length > 0 && <button type="button" className="link-btn" onClick={() => document.getElementById("server-group-findings")?.scrollIntoView({ block: "start", behavior: "smooth" })}>Findings</button>}
-              {groups.map(([t]) => <button key={t} type="button" className="link-btn" onClick={() => jump(t)}>{t}</button>)}
+              {sections.filter((x) => x.groups.length).map((x) => (
+                <button key={x.name} type="button" className="link-btn" onClick={() => { setFold(Object.fromEntries(x.groups.map(([t]) => [t, false]))); goTo(sectionId(x.name)); }}>{x.name}</button>
+              ))}
+              <select aria-label="Go to group" value="" onChange={(e) => e.target.value && jump(e.target.value)}>
+                <option value="">Group…</option>
+                {sections.filter((x) => x.groups.length).map((x) => (
+                  <optgroup key={x.name} label={x.name}>{x.groups.map(([t]) => <option key={t} value={t}>{t}</option>)}</optgroup>
+                ))}
+              </select>
               <span className="server-panel-fold">
-                <button type="button" className="link-btn" onClick={() => setFolded(Object.fromEntries(groups.map(([t]) => [t, true])))}>Fold all</button>
+                <button type="button" className="link-btn" onClick={() => setFold(Object.fromEntries(groups.map(([t]) => [t, true])))}>Fold all</button>
                 {" · "}
-                <button type="button" className="link-btn" onClick={() => setFolded({})}>Unfold all</button>
+                <button type="button" className="link-btn" onClick={() => setFold(Object.fromEntries(groups.map(([t]) => [t, false])))}>Unfold all</button>
               </span>
             </nav>
-            <h3 id="server-group-findings">Findings</h3>
+            <h3 id="server-group-findings" tabIndex={-1}>Findings</h3>
             {row.checks.length ? (
               <ul className="plain-list">
                 {row.checks.map((c, i) => (
@@ -486,23 +591,37 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, onMaximise,
                 ))}
               </ul>
             ) : <p className="muted">None.</p>}
-            <div className="server-panel-groups">
-              {groups.map(([title, fs]) => (
-                <details key={title} id={groupId(title)} className="server-group" open={!folded[title]}
-                  onToggle={(e) => { const open = (e.currentTarget as HTMLDetailsElement).open; if (open === !!folded[title]) setFolded((f) => ({ ...f, [title]: !open })); }}>
-                  <summary><h3>{title}</h3></summary>
-                  <dl className="facts">
-                    {fs.map((f) => <div key={f.label} className={`fact-pair${f.wide ? " fact-wide" : ""}`}><dt>{f.label}</dt><dd>{f.node}</dd></div>)}
-                  </dl>
-                </details>
-              ))}
-            </div>
+            {sections.map(({ name, groups: gs, missing }) => (
+              <section key={name} id={sectionId(name)} className="server-section" aria-labelledby={`${sectionId(name)}-title`}>
+                <h3 id={`${sectionId(name)}-title`} className="server-section-title" tabIndex={-1}>{name}</h3>
+                {gs.length > 0 && (
+                  <div className="server-panel-groups">
+                    {gs.map(([title, fs]) => {
+                      const folded = isFolded(title);
+                      return (
+                        <div key={title} id={groupId(title)} className="server-group">
+                          <h4 className="server-group-title">
+                            <button type="button" aria-expanded={!folded} aria-controls={`${groupId(title)}-facts`} onClick={() => setFold({ [title]: !folded })}>
+                              {title}{folded && <span className="muted server-group-count"> ({fs.length})</span>}
+                            </button>
+                          </h4>
+                          <dl id={`${groupId(title)}-facts`} className="facts" hidden={folded}>
+                            {fs.map((f) => <div key={f.label} className={`fact-pair${f.wide ? " fact-wide" : ""}`}><dt>{f.label}</dt><dd>{f.node}</dd></div>)}
+                          </dl>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {missing.length > 0 && <p className="muted small server-missing">Nothing in this catalog for {missing.join(", ")}.</p>}
+              </section>
+            ))}
             <h3>In the catalog</h3>
             <ul className="plain-list">
               {objectsByType(row.objects).map((g) => (
                 <li key={g.type}>
                   <Link to={entityPath(g.first.id)}>{typeLabel(g.type)}</Link>
-                  {g.instances.length > 0 && <span className="muted"> · {g.instances.length === 1 ? ctx.stackName(g.instances[0]) : <span title={g.instances.map(ctx.stackName).join(", ")}>{plural(g.instances.length, "stack")}</span>}</span>}
+                  {g.instances.length > 0 && <span className="muted"> · {g.instances.length === 1 ? stackName(g.instances[0]) : <span title={g.instances.map(stackName).join(", ")}>{plural(g.instances.length, "stack")}</span>}</span>}
                 </li>
               ))}
             </ul>
@@ -513,8 +632,9 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, onMaximise,
   );
 }
 
-/** Two servers side by side, fact by fact; the rows where they differ are marked. */
+/** Two servers side by side, fact by fact; the rows where they differ are marked, or shown alone. */
 export function ServerCompare({ a, b, groupsA, groupsB }: { a: ServerRow; b: ServerRow; groupsA: Group[]; groupsB: Group[] }) {
+  const [onlyDiff, setOnlyDiff] = useState(false);
   const titles = GROUP_ORDER.filter((t) => groupsA.some(([x]) => x === t) || groupsB.some(([x]) => x === t));
   // "File monitor (3)" on one and "File monitor (2)" on the other are the same row.
   const bare = (gs: Group[]): Group[] => gs.map(([t, fs]) => [t, fs.map((f) => ({ ...f, label: f.label.replace(/ \([\d,]+(?:, [^)]*)?\)$/, "") }))]);
@@ -529,11 +649,14 @@ export function ServerCompare({ a, b, groupsA, groupsB }: { a: ServerRow; b: Ser
       if (!same) differ++;
       return { l, x, y, same };
     });
-    return { t, rows };
-  });
+    return { t, rows: onlyDiff ? rows.filter((r) => !r.same) : rows };
+  }).filter((s) => s.rows.length);
   return (
     <div className="server-compare">
-      <p className="muted">{plural(differ, "fact")} differ{differ === 1 ? "s" : ""}; they are marked.</p>
+      <p className="server-compare-head">
+        <span className="muted">{plural(differ, "fact")} differ{differ === 1 ? "s" : ""}{onlyDiff ? "" : "; they are marked"}.</span>
+        <label className="server-compare-only"><input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} /> Differences only</label>
+      </p>
       <table className="mini-table server-compare-table">
         <thead><tr><th>Fact</th><th>{a.name}</th><th>{b.name}</th></tr></thead>
         {sections.map(({ t, rows }) => (

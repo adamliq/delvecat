@@ -7,7 +7,7 @@ import { CatalogCtx } from "../lib/CatalogContext";
 import { demoBundle, demoBundleWithEdge } from "../lib/demoCatalog.testutil";
 import { ageText, byHealth, eventsSeen, hecTokens, serverInputs, isStale, licencePct, serverFacts, kbText, objectsByType, servers, versionMismatches, type ServerRow } from "../lib/servers";
 import { ServersPage } from "./ServersPage";
-import { serverExport, serverGroups } from "./ServerPanel";
+import { SECTIONS, serverExport, serverGlance, serverGroups } from "./ServerPanel";
 
 const demo = new Catalog(demoBundle());
 
@@ -16,6 +16,9 @@ function page(path: string): string {
   const ctx = { state, full: state, scope: "", setScope: () => undefined, openFiles: async () => undefined, reload: async () => undefined };
   return renderToStaticMarkup(<CatalogCtx.Provider value={ctx}><MemoryRouter initialEntries={[path]}><ServersPage /></MemoryRouter></CatalogCtx.Provider>);
 }
+
+/** The group titles the panel shows, in order. */
+const titlesOf = (html: string) => [...html.matchAll(/<h4 class="server-group-title"><button[^>]*>([^<]+)/g)].map((m) => m[1].replace("&amp;", "&"));
 
 const row = (name: string, extra: Partial<ServerRow>): ServerRow => ({
   key: name, name, roles: [], otherVersions: [], built: [], stacks: ["s"], states: [], streams: [], indexes: [],
@@ -112,7 +115,8 @@ describe("servers page", () => {
     const html = page(`/servers?sel=${encodeURIComponent(key)}`);
     expect(html).toContain('aria-labelledby="server-panel-title"');
     expect(html).toContain('class="row-selected"');
-    expect(html.indexOf("<h3>Findings</h3>")).toBeLessThan(html.indexOf("<h3>Identity</h3>"));
+    expect(html.indexOf('id="server-group-findings"')).toBeLessThan(html.indexOf('class="server-group-title"'));
+    expect(titlesOf(html)[0]).toBe("Identity");
     expect(html).toContain("Open lineage");
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain("server-panel server-panel-max");
@@ -131,8 +135,8 @@ describe("servers page", () => {
     const tokens = hecTokens(demo, row);
     expect(tokens.map((t) => t.name.replace("http://", ""))).toEqual(["k8s_cluster_logs", "aws_firehose", "acme_storefront", "payments_api", "mobile_app", "legacy_iot"]);
     const html = page(`/servers?sel=${encodeURIComponent(row.key)}`);
-    expect(html).toContain("<h3>HEC</h3>");
-    expect(html.indexOf("<h3>Data</h3>")).toBeLessThan(html.indexOf("<h3>HEC</h3>"));
+    expect(titlesOf(html)).toContain("HEC");
+    expect(titlesOf(html).indexOf("Data")).toBeLessThan(titlesOf(html).indexOf("HEC"));
     expect(html).toContain("on, port 8088");
     expect(html).toContain("Tokens (6)");
     expect(html).toContain("32,133,600 events");
@@ -140,7 +144,7 @@ describe("servers page", () => {
     // A forwarder has no stack built on it: no HEC group.
     const uf = servers(demo).find((r) => r.name === "uf-linux-01")!;
     expect(hecTokens(demo, uf)).toEqual([]);
-    expect(page(`/servers?sel=${encodeURIComponent(uf.key)}`)).not.toContain("<h3>HEC</h3>");
+    expect(titlesOf(page(`/servers?sel=${encodeURIComponent(uf.key)}`))).not.toContain("HEC");
   });
 
   it("lists a server's inputs by kind: its stacks' own, and those a deployment server sends it", () => {
@@ -150,7 +154,7 @@ describe("servers page", () => {
     expect(kinds[0][0]).toBe("monitor");
     expect(kinds.flatMap(([, xs]) => xs).every((x) => x.input.instance === "acme" && !x.deploymentApp)).toBe(true);
     const html = page(`/servers?sel=${encodeURIComponent(sh.key)}`);
-    expect(html.indexOf("<h3>Inputs</h3>")).toBeLessThan(html.indexOf("<h3>HEC</h3>"));
+    expect(titlesOf(html).indexOf("Inputs")).toBeLessThan(titlesOf(html).indexOf("HEC"));
     expect(html).toContain("File monitor (3)");
     expect(html).toContain("Windows event log (1)");
     expect(html).toContain("21 (18 kinds), 5 disabled");
@@ -165,7 +169,7 @@ describe("servers page", () => {
   it("shows every group in order, with jump links and folding", () => {
     const sh = servers(demo).find((r) => r.name === "9306d2af8296")!;
     const html = page(`/servers?sel=${encodeURIComponent(sh.key)}&panel=max`);
-    const titles = [...html.matchAll(/<summary><h3>([^<]+)<\/h3><\/summary>/g)].map((m) => m[1].replace("&amp;", "&"));
+    const titles = titlesOf(html);
     expect(titles).toEqual(["Identity", "Resources", "Licence", "Data", "Data flow", "Indexes", "Inputs", "HEC", "Searches", "Apps",
       "Data models and summaries", "Access", "Exposure", "Deployment server", "Changes since the last build", "Seen by"]);
     expect(html).toContain('aria-label="Jump to"');
@@ -209,5 +213,49 @@ describe("servers page", () => {
     const heads = [...html.matchAll(/<th[^>]*>.*?<button[^>]*>([^<]+)</g)].map((m) => m[1]);
     expect(heads).toEqual(expect.arrayContaining(["Inputs", "HEC tokens"]));
   });
-});
+  it("puts the groups in five sections, opens only the overview beside the list, and names what is missing", () => {
+    const uf = servers(demo).find((r) => r.name === "uf-linux-01")!;
+    const html = page(`/servers?sel=${encodeURIComponent(uf.key)}`);
+    const sections = [...html.matchAll(/class="server-section-title"[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(sections).toEqual(SECTIONS.map(([s]) => s));
+    expect(html).toMatch(/aria-expanded="true" aria-controls="server-group-identity-facts">Identity</);
+    expect(html).toMatch(/aria-expanded="false" aria-controls="server-group-inputs-facts">Inputs</);
+    expect(html).toContain('id="server-group-inputs-facts" class="facts" hidden=""');
+    expect(html).toContain("Nothing in this catalog for");
+    expect(html).toContain("Forwards into indexes");
+    // Maximised, everything is open.
+    expect(page(`/servers?sel=${encodeURIComponent(uf.key)}&panel=max`)).not.toMatch(/aria-expanded="false" aria-controls="server-group-/);
+  });
 
+  it("opens the group the address names", () => {
+    const sh = servers(demo).find((r) => r.name === "9306d2af8296")!;
+    const html = page(`/servers?sel=${encodeURIComponent(sh.key)}&grp=HEC`);
+    expect(html).toMatch(/aria-expanded="true" aria-controls="server-group-hec-facts">HEC</);
+  });
+
+  it("sums the server up at a glance, each count leading to its group", () => {
+    const sh = servers(demo).find((r) => r.name === "9306d2af8296")!;
+    const stackName = (id: string) => id;
+    const g = serverGlance(sh, { catalog: demo, stackName, builtAt: demo.bundle.generatedAt });
+    expect(g.map((x) => x.group)).toEqual(expect.arrayContaining(["Indexes", "Inputs", "HEC", "Apps"]));
+    expect(g.find((x) => x.group === "HEC")!.value).toBe(6);
+    expect(g.every((x) => x.value > 0)).toBe(true);
+    expect(page(`/servers?sel=${encodeURIComponent(sh.key)}`)).toContain('aria-label="At a glance"');
+  });
+
+  it("says which build a downloaded server comes from", () => {
+    const sh = servers(demo).find((r) => r.name === "9306d2af8296")!;
+    const stackName = (id: string) => demo.bundle.instances.find((i) => i.id === id)?.name ?? id;
+    const ctx = { catalog: demo, stackName, builtAt: demo.bundle.generatedAt };
+    const j = JSON.parse(serverExport(sh, serverGroups(sh, ctx), ctx).json);
+    expect(j.schema).toBe("delvecat-server/1");
+    expect(j.builtAt).toBe(demo.bundle.generatedAt);
+    expect(j.stacks.length).toBe(sh.stacks.length);
+  });
+
+  it("offers servers sharing a role first when comparing", () => {
+    const sh = servers(demo).find((r) => r.name === "9306d2af8296")!;
+    const html = page(`/servers?sel=${encodeURIComponent(sh.key)}`);
+    expect(html.indexOf('optgroup label="Sharing a role"')).toBeLessThan(html.indexOf('optgroup label="Other servers"'));
+  });
+});

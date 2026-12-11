@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { DataTable, type Column } from "../components/DataTable";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { useCatalog } from "../lib/CatalogContext";
@@ -36,7 +36,8 @@ export function ServersPage() {
   const versions = useMemo(() => versionCounts(all), [all]);
   const mismatches = useMemo(() => versionMismatches(all), [all]);
   const builtAt = catalog.bundle.generatedAt;
-  const stackName = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
+  // Kept the same between renders, so the server panel works its groups out once per server.
+  const stackName = useCallback((id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id, [catalog]);
   const stacks = useMemo(() => [...new Set(all.flatMap((r) => r.stacks))].sort(), [all]);
 
   const q = (params.get("q") ?? "").trim().toLowerCase();
@@ -66,7 +67,7 @@ export function ServersPage() {
 
   // Which columns show: those with a value in a row shown, unless the reader chose otherwise.
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
-  const select = (r: ServerRow) => setParam({ sel: r.key });
+  const select = (r: ServerRow) => setParam({ sel: r.key, grp: null });
   const columns: ServerColumn[] = [
     {
       id: "name", fixed: true, label: "Server", value: (r) => r.name,
@@ -239,8 +240,9 @@ export function ServersPage() {
       {selected && (
         <ServerPanel row={selected} all={all} compareWith={all.find((r) => r.key === params.get("cmp") && r.key !== selected.key)}
           ctx={{ catalog, stackName, builtAt }} maximised={params.get("panel") === "max"}
+          group={params.get("grp") ?? undefined} onGroup={(g) => setParam({ grp: g })}
           onMaximise={(on) => setParam({ panel: on ? "max" : null })} onCompare={(key) => setParam({ cmp: key })}
-          onClose={() => setParam({ sel: null, panel: null, cmp: null })} />
+          onClose={() => setParam({ sel: null, panel: null, cmp: null, grp: null })} />
       )}
     </div>
   );

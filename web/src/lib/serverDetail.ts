@@ -101,10 +101,16 @@ export interface SearchStats {
   failed: number;
   /** Scheduled or correlation searches with a finding, or that the scheduler skipped or failed. */
   problems: Entity[];
-  /** The ones the scheduler spent the most time on (runs × average run time), top 5. */
+  /** The same, by why: skipped, failed, or each finding's check (its id). */
+  attention: { reason: string; searches: Entity[] }[];
+  /** The ones the scheduler spent the most time on (runs × average run time), top 5 of
+   * those over HEAVY_SECS: a few seconds is nobody's problem. */
   heaviest: { search: Entity; secs: number }[];
   window?: string;
 }
+
+/** Scheduler time (seconds in the window) below which a search is not called heavy. */
+export const HEAVY_SECS = 5;
 
 export function searchStats(catalog: Catalog, row: ServerRow): SearchStats {
   const scheduled = ofBuilt(catalog, row, "savedSearch").filter((e) => props(e).isScheduled === true);
@@ -113,17 +119,24 @@ export function searchStats(catalog: Catalog, row: ServerRow): SearchStats {
   let window: string | undefined;
   const problems: Entity[] = [];
   const heavy: { search: Entity; secs: number }[] = [];
+  const why = new Map<string, Entity[]>();
+  const add = (reason: string, e: Entity) => why.set(reason, [...(why.get(reason) ?? []), e]);
   for (const e of [...scheduled, ...correlation]) {
     const s = (usage(e).scheduler ?? {}) as Record<string, unknown>;
     const n = num(s.total) ?? 0, sk = num(s.skipped) ?? 0, f = num(s.failed) ?? 0;
     runs += n; skipped += sk; failed += f;
     window ??= str(s.window);
     if (sk || f || (e.health && e.health.status !== "ok")) problems.push(e);
+    if (sk) add("skipped", e);
+    if (f) add("failed", e);
+    for (const c of e.health?.checks ?? []) if (c.status !== "ok") add(c.check, e);
     const avg = num(s.avgRuntimeSecs);
-    if (n && avg) heavy.push({ search: e, secs: n * avg });
+    if (n && avg && n * avg >= HEAVY_SECS) heavy.push({ search: e, secs: n * avg });
   }
   heavy.sort((a, b) => b.secs - a.secs);
-  return { scheduled, correlation, runs, skipped, failed, problems, heaviest: heavy.slice(0, 5), window };
+  const attention = [...why.entries()].map(([reason, searches]) => ({ reason, searches: [...new Set(searches)] }))
+    .sort((a, b) => b.searches.length - a.searches.length || a.reason.localeCompare(b.reason));
+  return { scheduled, correlation, runs, skipped, failed, problems, attention, heaviest: heavy.slice(0, 5), window };
 }
 
 // ---- Apps ----
