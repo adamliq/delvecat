@@ -7,6 +7,7 @@ from typing import Any
 from ...model import ExtractResult
 from ...transport import EndpointForbidden, EndpointNotFound
 from .common import Ctx, add_global, as_bool, content, epoch_to_iso, split_list, to_int
+from .outputs import index_and_forward
 
 
 def extract_server_info(ctx: Ctx, out: ExtractResult) -> int:
@@ -170,6 +171,8 @@ SERVER_INFO_FIELDS = (
 # splunkd's health report of each server: colours and disabled flags only, never the
 # messages (they name file paths, hosts and addresses).
 HEALTH_FIELDS = 'splunk_server health "features*.health" "features*.disabled"'
+# Whether each server indexes what it forwards (outputs.conf [tcpout] and [indexAndForward]).
+OUTPUTS_FIELDS = "splunk_server title indexAndForward index selectiveIndexing defaultGroup"
 HOSTWIDE_FIELDS = (
     "splunk_server cpu_count virtual_cpu_count cpu_idle_pct mem mem_used normalized_load_avg_1min"
 )
@@ -308,6 +311,30 @@ def extract_servers(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
         if colour := str(_first(r.get("health")) or "").lower():
             s["observed"]["health"] = colour
         s["observed"]["healthFeatures"] = _flat_features(r) or None
+    try:
+        conf = ctx.transport.search(
+            "servers_outputs",
+            "| rest splunk_server=* /services/configs/conf-outputs "
+            '| search title IN ("tcpout", "indexAndForward") '
+            f"| fields {OUTPUTS_FIELDS}",
+        )
+        read.append("outputs.conf")
+    except Exception as exc:  # noqa: BLE001
+        conf = []
+        missed.append(f"outputs.conf ({type(exc).__name__})")
+    by_server: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in conf:
+        name, title = _first(r.get("splunk_server")), _first(r.get("title"))
+        if name and title:
+            by_server.setdefault(name, {})[title] = {k: _first(v) for k, v in r.items()}
+    for name, stanzas in by_server.items():
+        s = find(name)
+        if s is None:
+            continue
+        p = s["properties"]
+        p.update(index_and_forward(stanzas))
+        if groups := split_list((stanzas.get("tcpout") or {}).get("defaultGroup")):
+            p["tcpoutDefaultGroups"] = groups
     for r in usage:
         s = find(r.get("splunk_server"))
         if s is None:

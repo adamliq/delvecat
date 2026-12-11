@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CatalogBundle } from "../generated/catalog";
 import { Catalog } from "./catalog";
 import { demoBundle } from "./demoCatalog.testutil";
-import { roleCounts, servers, stackRoles, versionCounts } from "./servers";
+import { indexAndForwardOf, roleCounts, servers, stackRoles, versionCounts } from "./servers";
 
 describe("servers", () => {
   const rows = servers(new Catalog(demoBundle()));
@@ -103,5 +103,14 @@ describe("servers a stack reaches", () => {
     const sh = rows.filter((r) => r.name === "sh1");
     expect(sh).toHaveLength(1);
     expect(sh[0].built.map((i) => i.id)).toEqual(["a"]);
+  });
+});
+
+describe("indexAndForwardOf", () => {
+  it("says whether a server indexes what it forwards, and which setting says so", () => {
+    expect(indexAndForwardOf({ indexAndForward: true, indexesLocally: true, tcpoutDefaultGroups: ["idx"] })).toBe("Yes (indexAndForward = true); forwards to idx");
+    expect(indexAndForwardOf({ indexAndForward: true, localIndexing: false, indexesLocally: false })).toBe("No ([indexAndForward] index = false)");
+    expect(indexAndForwardOf({ localIndexing: true, selectiveIndexing: true, indexesLocally: true })).toBe("Yes ([indexAndForward] index = true, only events routed to local)");
+    expect(indexAndForwardOf({})).toBeUndefined();
   });
 });

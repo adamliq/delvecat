@@ -19,6 +19,19 @@ export interface ServerCheck {
   on: Entity;
 }
 
+/** outputs.conf, as a sentence: whether it indexes what it forwards, and which setting says so. */
+export function indexAndForwardOf(p: Record<string, unknown>): string | undefined {
+  const local = p.indexesLocally;
+  if (typeof local !== "boolean") return undefined;
+  const groups = Array.isArray(p.tcpoutDefaultGroups) ? (p.tcpoutDefaultGroups as string[]) : [];
+  const how = typeof p.localIndexing === "boolean"
+    ? `[indexAndForward] index = ${p.localIndexing}`
+    : `indexAndForward = ${p.indexAndForward}`;
+  const selective = p.selectiveIndexing === true ? ", only events routed to local" : "";
+  const to = groups.length ? `; forwards to ${groups.join(", ")}` : "";
+  return `${local ? "Yes" : "No"} (${how}${selective})${to}`;
+}
+
 export interface ServerRow {
   key: string;
   name: string;
@@ -43,6 +56,8 @@ export interface ServerRow {
   startedAt?: string;
   /** splunkd's health report (green, yellow, red). */
   splunkdHealth?: string;
+  /** outputs.conf: whether it indexes what it forwards, and how it is set. */
+  indexAndForward?: string;
   /** How the stacks that reach it see it: "search peer: Up", "SHC captain"... */
   states: string[];
   /** KB received from it in the last 24 hours, the most any one stack received. */
@@ -261,6 +276,7 @@ export function servers(catalog: Catalog): ServerRow[] {
         r.memUsedPct = r.memUsedPct ?? num(o.memUsedPct);
         r.startedAt = later(r.startedAt, str(o.startedAt));
         r.splunkdHealth = r.splunkdHealth ?? str(o.health);
+        r.indexAndForward = r.indexAndForward ?? indexAndForwardOf(p);
         const state = (what: string, v: unknown) => {
           const s = str(v);
           if (s && !r.states.includes(`${what}: ${s}`)) r.states.push(`${what}: ${s}`);

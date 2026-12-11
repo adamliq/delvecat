@@ -32,6 +32,7 @@ from .splunk import run_extractors
 from .splunk.common import Ctx, add_global, content, epoch_to_iso, ref, split_list, to_int
 from .splunk.data import STANDARD_INPUT_KEYS, input_accounts
 from .splunk.outputs import _SECRET as OUTPUT_SECRET
+from .splunk.outputs import index_and_forward
 
 PRODUCT = "deploymentServer"
 NS_SYSTEM = "/servicesNS/nobody/system"
@@ -514,6 +515,11 @@ def _app_details(app_dir: Path) -> dict[str, Any]:
             (client.get("deployment-client") or {}).get("phoneHomeIntervalInSecs")
         ),
         "maxKBps": to_int((limits.get("thruput") or {}).get("maxKBps")),
+        # Whether its clients index what they forward (outputs.conf).
+        "forwarding": (
+            index_and_forward(read_app_conf(app_dir, "outputs")) if "outputs" in conf_files else {}
+        )
+        or None,
         "parsesSourcetypes": sorted(st for st in props if st != "default")[:_LISTED] or None,
         "eventBreakers": breakers[:_LISTED] or None,
         "transforms": sorted(t for t in transforms if t != "default")[:_LISTED] or None,

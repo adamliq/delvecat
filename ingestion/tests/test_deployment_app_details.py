@@ -76,6 +76,11 @@ def make_apps(root: Path) -> None:
     )
     for other in ("acme_all_outputs", "acme_web_inputs"):
         write(root / other / "default" / "app.conf", "[launcher]\nversion = 1.0.0\n")
+    write(
+        root / "acme_all_outputs" / "default" / "outputs.conf",
+        "[tcpout]\ndefaultGroup = idx\nindexAndForward = true\n\n"
+        "[tcpout:idx]\nserver = idx1.example.com:9997\n",
+    )
 
 
 def built(tmp_path):
@@ -152,3 +157,10 @@ def test_public_catalogs_hide_authors_and_the_other_server(tmp_path):
     ]
     assert p["author"] != "Jo Admin" and p["manifest"]["authors"] != ["Jo Admin"]
     assert "redirectsClientsTo" not in p
+
+
+def test_whether_clients_index_what_they_forward(tmp_path):
+    _, by_id = built(tmp_path)
+    outputs = by_id["dev:deploymentApp:acme_all_outputs"]["properties"]
+    assert outputs["forwarding"] == {"indexAndForward": True, "indexesLocally": True}
+    assert "forwarding" not in by_id[f"dev:deploymentApp:{APP}"]["properties"]

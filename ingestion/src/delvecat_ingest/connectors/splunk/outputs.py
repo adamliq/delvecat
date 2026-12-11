@@ -45,6 +45,27 @@ def _uses_ssl(group: dict[str, Any], tcpout: dict[str, Any]) -> bool:
     return as_bool(mode)
 
 
+def index_and_forward(stanzas: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Whether a Splunk instance indexes what it forwards, from its outputs.conf stanzas:
+    ``indexAndForward`` (only in the top [tcpout] stanza), and the [indexAndForward]
+    stanza's ``index`` (which supersedes it) and ``selectiveIndexing`` (only events routed
+    with _INDEX_AND_FORWARD_ROUTING = local). ``indexesLocally`` is the outcome where
+    either is set; unset, it depends on the instance (a forwarder does not index)."""
+    tcpout, iaf = stanzas.get("tcpout") or {}, stanzas.get("indexAndForward") or {}
+
+    def flag(c: dict[str, Any], key: str) -> bool | None:
+        return as_bool(c[key]) if c.get(key) not in (None, "") else None
+
+    out = {
+        "indexAndForward": flag(tcpout, "indexAndForward"),
+        "localIndexing": flag(iaf, "index"),
+        "selectiveIndexing": flag(iaf, "selectiveIndexing"),
+    }
+    local = out["localIndexing"] if out["localIndexing"] is not None else out["indexAndForward"]
+    out["indexesLocally"] = local
+    return {k: v for k, v in out.items() if v is not None}
+
+
 def extract_outputs(ctx: Ctx, out: ExtractResult) -> int:
     stanzas = list(iter_entries(ctx.transport, f"{NS}/configs/conf-outputs"))
     discovery = {
@@ -60,18 +81,31 @@ def extract_outputs(ctx: Ctx, out: ExtractResult) -> int:
     forwarding = {
         "tcpoutDefaultGroups": defaults.get("tcpout") or None,
         "syslogDefaultGroups": defaults.get("syslog") or None,
-        "indexAndForward": next(
-            (
-                as_bool(content(e).get("indexAndForward"))
-                for e in stanzas
-                if e["name"] == "tcpout" and content(e).get("indexAndForward") not in (None, "")
-            ),
-            None,
+        # The first stanza of each name that sets these (several apps may define them).
+        **index_and_forward(
+            {
+                name: next(
+                    (
+                        content(e)
+                        for e in stanzas
+                        if e["name"] == name
+                        and any(
+                            content(e).get(k) not in (None, "")
+                            for k in ("indexAndForward", "index", "selectiveIndexing")
+                        )
+                    ),
+                    {},
+                )
+                for name in ("tcpout", "indexAndForward")
+            }
         ),
     }
-    # Every Splunk has a bare [tcpout]; forwarding is configured only with a default group.
-    if forwarding["tcpoutDefaultGroups"] or forwarding["syslogDefaultGroups"]:
-        out.instance_facts.setdefault("properties", {})["forwarding"] = forwarding
+    # Every Splunk has a bare [tcpout]; forwarding is configured only with a default group,
+    # and whether it indexes too only where outputs.conf says so.
+    if any(v is not None for v in forwarding.values()):
+        out.instance_facts.setdefault("properties", {})["forwarding"] = {
+            k: v for k, v in forwarding.items() if v is not None
+        }
     n = 0
     seen: set[str] = set()
     for e in stanzas:

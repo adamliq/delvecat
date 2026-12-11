@@ -140,3 +140,44 @@ def test_public_profile_hides_destinations():
     text = json.dumps([e for e in public["entities"] if e["type"] == "outputGroup"])
     for v in ("siem1.acme.example", "hec.acme.example", "cm.acme.example", "acme-ia-archive"):
         assert v not in text
+
+
+def test_index_and_forward():
+    from delvecat_ingest.connectors.splunk.outputs import index_and_forward
+
+    assert index_and_forward({"tcpout": {"indexAndForward": "1"}}) == {
+        "indexAndForward": True,
+        "indexesLocally": True,
+    }
+    # [indexAndForward] index supersedes [tcpout] indexAndForward.
+    assert index_and_forward(
+        {
+            "tcpout": {"indexAndForward": "1"},
+            "indexAndForward": {"index": "false", "selectiveIndexing": "1"},
+        }
+    ) == {
+        "indexAndForward": True,
+        "localIndexing": False,
+        "selectiveIndexing": True,
+        "indexesLocally": False,
+    }
+    assert index_and_forward({"tcpout": {}}) == {}
+
+
+def test_every_splunk_server_says_whether_it_indexes_what_it_forwards():
+    bundle, by_id, _ = _build()
+    servers = {
+        e["name"]: e["properties"] for e in bundle["entities"] if e["type"] == "splunkServer"
+    }
+    own = servers["9306d2af8296"]
+    assert (own["indexAndForward"], own["indexesLocally"], own["tcpoutDefaultGroups"]) == (
+        True, True, ["primary_indexers"],
+    )  # fmt: skip
+    assert servers["acme-idx01"]["indexesLocally"] is False
+    idx2 = servers["acme-idx02"]
+    assert (idx2["indexAndForward"], idx2["localIndexing"], idx2["selectiveIndexing"]) == (
+        False,
+        True,
+        True,
+    )
+    assert idx2["indexesLocally"] is True

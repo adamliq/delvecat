@@ -404,8 +404,15 @@ Part `outputs` reads `outputs.conf` (`configs/conf-outputs`): each group as
 `rfs:<name>` (Ingest Actions destinations, e.g. S3): receiving servers or
 indexer discovery (with its cluster manager), acknowledgement, compression,
 SSL, protocol, HEC URI, object store; whether it is a default group. The
-instance records its default groups and `indexAndForward` (only when forwarding
-is configured). Index-time transforms that forward (`_TCP_ROUTING`,
+instance records its default groups and whether it indexes what it forwards
+(`properties.forwarding`): `indexAndForward` (`[tcpout]`, the only stanza that may
+set it), the `[indexAndForward]` stanza's `index` (as `localIndexing`, which supersedes
+it) and `selectiveIndexing` (only events routed with `_INDEX_AND_FORWARD_ROUTING =
+local`), and `indexesLocally`, the outcome where either is set. Each Splunk server the
+servers part reaches gets the same properties and its `tcpoutDefaultGroups`
+(`servers_outputs`: `| rest splunk_server=* /services/configs/conf-outputs` for those two
+stanzas, those fields only), and each deployment app with an outputs.conf its
+`forwarding` (what its clients do). Index-time transforms that forward (`_TCP_ROUTING`,
 `_SYSLOG_ROUTING`, `_HTTP_ROUTING`) `write` to their groups, and HEC tokens with
 an `outputgroup` `feed` theirs. SSL passwords, `pass4SymmKey` (which Splunk's
 REST API returns in clear) and HEC tokens are never read; the public profile

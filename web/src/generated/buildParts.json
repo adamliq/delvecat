@@ -1516,6 +1516,13 @@
      "latest": "now",
      "name": "servers_info",
      "spl": "| rest splunk_server=* /services/server/info | fields splunk_server serverName host_fqdn version server_roles os_name cpu_arch numberOfCores numberOfVirtualCores physicalMemoryMB startup_time product_type cluster_label health_info"
+    },
+    {
+     "earliest": "-24h",
+     "kind": "search",
+     "latest": "now",
+     "name": "servers_outputs",
+     "spl": "| rest splunk_server=* /services/configs/conf-outputs | search title IN (\"tcpout\", \"indexAndForward\") | fields splunk_server title indexAndForward index selectiveIndexing defaultGroup"
     }
    ]
   },

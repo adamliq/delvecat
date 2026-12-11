@@ -1,0 +1,27 @@
+{
+ "earliest": "-24h",
+ "results": [
+  {
+   "splunk_server": "9306d2af8296",
+   "title": "tcpout",
+   "indexAndForward": "1",
+   "defaultGroup": "primary_indexers"
+  },
+  {
+   "splunk_server": "acme-idx01",
+   "title": "tcpout",
+   "indexAndForward": "0"
+  },
+  {
+   "splunk_server": "acme-idx02",
+   "title": "tcpout",
+   "indexAndForward": "0"
+  },
+  {
+   "splunk_server": "acme-idx02",
+   "title": "indexAndForward",
+   "index": "1",
+   "selectiveIndexing": "1"
+  }
+ ]
+}

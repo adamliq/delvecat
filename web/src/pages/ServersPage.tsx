@@ -177,6 +177,7 @@ function ServerDetail({ row, stackName, onClose }: { row: ServerRow; stackName: 
     ["Indexer cluster", [row.clusterLabel, row.site ? `site ${row.site}` : ""].filter(Boolean).join(", ")],
     ["As other servers see it", row.states.join("; ")],
     ["splunkd health", row.splunkdHealth],
+    ["Indexes what it forwards", row.indexAndForward],
     ["Running since", when(row.startedAt)],
     ["Stacks built here", row.built.map((i) => stackName(i.id)).join(", ")],
     ["Known to stacks", row.stacks.map(stackName).join(", ")],
