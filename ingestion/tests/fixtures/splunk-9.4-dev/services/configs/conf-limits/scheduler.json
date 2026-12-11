@@ -1,0 +1,11 @@
+{
+ "entry": [
+  {
+   "name": "scheduler",
+   "content": {
+    "max_searches_perc": "50",
+    "auto_summary_perc": "50"
+   }
+  }
+ ]
+}

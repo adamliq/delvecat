@@ -75,7 +75,7 @@ describe("more of what a server's objects say", () => {
     expect(facts("uf-linux-01", "Identity")).toMatchObject({ "Forwarder type": "Universal forwarder", Architecture: "x86_64", Package: "universal forwarder" });
     expect(facts("uf-linux-01", "Deployment")["App states"]).toBe("acme_all_outputs: Ok, acme_linux_inputs: Ok");
     expect(facts("uf-linux-01", "Deployment")["Last phoned home"]).toBe("2026-11-06 07:34 (every 30 s)");
-    expect(facts("uf-linux-01", "Data")).toMatchObject({ "Events seen (24 hours)": "5,278", "Queues blocked (24 hours)": "parsingqueue, tcpout_primary_indexers" });
+    expect(facts("uf-linux-01", "Data")).toMatchObject({ "Events seen (24 hours)": "5,278", "Queues blocked (24 hours)": "parsingqueue 83% → tcpout_primary_indexers 21%" });
     expect(eventsSeen(by("uf-linux-01"))).toBe(5278);
   });
 
@@ -174,7 +174,7 @@ describe("servers page", () => {
       "Data models and summaries", "Access", "Exposure", "Deployment server", "Changes since the last build", "Seen by"]);
     expect(html).toContain('aria-label="Jump to"');
     expect(html).toContain("Fold all");
-    expect(html).toContain("Used a day (30 days)");
+    expect(html).toContain("Used a day, all licence peers (30 days)");
     expect(html).toContain("27 (18.8 GB");
     expect(html).toContain("Receives from (2)");
     expect(html).toContain("Download JSON");
@@ -217,7 +217,10 @@ describe("servers page", () => {
     const uf = servers(demo).find((r) => r.name === "uf-linux-01")!;
     const html = page(`/servers?sel=${encodeURIComponent(uf.key)}`);
     const sections = [...html.matchAll(/class="server-section-title"[^>]*>([^<]+)</g)].map((m) => m[1]);
-    expect(sections).toEqual(SECTIONS.map(([s]) => s));
+    // Only sections with something in them; the rest named once at the end.
+    expect(sections).toEqual(["Overview", "Data", "Management"]);
+    expect(SECTIONS.map(([s]) => s)).toEqual(["Overview", "Data", "Workload", "Security", "Management"]);
+    expect(html).toContain("Not known for this server: Workload, Security.");
     expect(html).toMatch(/aria-expanded="true" aria-controls="server-group-identity-facts">Identity</);
     expect(html).toMatch(/aria-expanded="false" aria-controls="server-group-inputs-facts">Inputs</);
     expect(html).toContain('id="server-group-inputs-facts" class="facts" hidden=""');
@@ -239,7 +242,7 @@ describe("servers page", () => {
     const g = serverGlance(sh, { catalog: demo, stackName, builtAt: demo.bundle.generatedAt });
     expect(g.map((x) => x.group)).toEqual(expect.arrayContaining(["Indexes", "Inputs", "HEC", "Apps"]));
     expect(g.find((x) => x.group === "HEC")!.value).toBe(6);
-    expect(g.every((x) => x.value > 0)).toBe(true);
+    expect(g.every((x) => typeof x.value === "string" || x.value > 0)).toBe(true);
     expect(page(`/servers?sel=${encodeURIComponent(sh.key)}`)).toContain('aria-label="At a glance"');
   });
 
@@ -257,5 +260,63 @@ describe("servers page", () => {
     const sh = servers(demo).find((r) => r.name === "9306d2af8296")!;
     const html = page(`/servers?sel=${encodeURIComponent(sh.key)}`);
     expect(html.indexOf('optgroup label="Sharing a role"')).toBeLessThan(html.indexOf('optgroup label="Other servers"'));
+  });
+});
+
+describe("what a Splunk admin looks for on a server", () => {
+  const all = servers(demo);
+  const byName = (n: string) => all.find((r) => r.name === n || r.name.startsWith(`${n}.`))!;
+  const stg = (n: string) => all.find((r) => (r.name === n || r.name.startsWith(`${n}.`)) && r.stacks.includes("acme-stg"))!;
+  /** The panel's text, maximised so every group is open. */
+  const text = (r: ServerRow) => page(`/servers?sel=${encodeURIComponent(r.key)}&panel=max`).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+  const glance = (r: ServerRow) => serverGlance(r, { catalog: demo, stackName: (id) => id, builtAt: demo.bundle.generatedAt, all });
+
+  it("shows the indexer cluster from a peer and from the manager", () => {
+    const idx02 = byName("acme-idx02");
+    expect(idx02.roles).toContain("Cluster peer");
+    const t = text(idx02);
+    expect(t).toContain("Peer status ✕ Down");
+    expect(t).toContain("Other members (2)");
+    expect(t).toContain("f20554d281a6 · Cluster manager");
+    expect(t).toContain("acme-idx01.acme.example · Cluster peer · 9.4.17 · Up");
+    expect(t).toContain("older than its cluster");
+    expect(glance(idx02).map((g) => String(g.value))).toEqual(expect.arrayContaining(["Down", "9.3.2"]));
+    const mgr = stg("f20554d281a6");
+    const m = text(mgr);
+    expect(m).toMatch(/Replication factor .*not met/i);
+    expect(m).toContain("Peers (2)");
+    expect(glance(mgr).some((g) => g.label.includes("replication factor"))).toBe(true);
+  });
+
+  it("follows a forwarder's data to its receivers and names the likely cause of its blocked queues", () => {
+    const t = text(byName("uf-linux-01"));
+    expect(t).toMatch(/Sends to \(2\)/);
+    expect(t).toContain("Likely cause");
+    expect(t).toContain("indexqueue 10% blocked");
+    expect(t).toContain("tcpout:primary_indexers");
+    expect(t).toContain("Sent (24 h)");
+    expect(t).toContain("os + 2 internal");
+  });
+
+  it("marks search heads, default certificates and Windows inputs on Linux", () => {
+    expect(byName("9306d2af8296").roles).toContain("Search head");
+    expect(text(byName("acme-idx01"))).toContain("Default certificate in use");
+  });
+
+  it("shows search limits, the licence quota, expired tokens and summaries left behind", () => {
+    const sh = byName("9306d2af8296");
+    const t = text(sh);
+    expect(t).toContain("Searches at once");
+    expect(t).toMatch(/Expired \(\d+\)/);
+    expect(t).toContain("acceleration off: summary left on disk");
+    expect(t).toContain("Used a day, all licence peers");
+  });
+
+  it("keeps the staging machine smaller than production", () => {
+    const g = glance(stg("f20554d281a6"));
+    const v = (group: string) => g.find((x) => x.group === group)?.value;
+    expect(v("Indexes")).toBe(20);
+    expect(v("Apps")).toBe(29);
+    expect(v("HEC")).toBe(3);
   });
 });

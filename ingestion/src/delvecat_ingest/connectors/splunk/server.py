@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from ...model import ExtractResult
 from ...transport import EndpointForbidden, EndpointNotFound
@@ -33,7 +33,31 @@ def extract_server_info(ctx: Ctx, out: ExtractResult) -> int:
             },
         }
     )
+    if limits := _search_limits(ctx):
+        out.instance_facts["properties"]["searchLimits"] = limits
     return 1
+
+
+# limits.conf settings that size the search scheduler: how many searches may run at once
+# (base_max_searches + max_searches_per_cpu x cores), the scheduler's share of that, and
+# the share of the scheduler's left for summaries. Numbers only.
+_LIMIT_KEYS = {
+    "search": {"base_max_searches": "baseMaxSearches", "max_searches_per_cpu": "maxSearchesPerCpu"},
+    "scheduler": {"max_searches_perc": "maxSearchesPerc", "auto_summary_perc": "autoSummaryPerc"},
+}
+
+
+def _search_limits(ctx: Ctx) -> dict[str, float] | None:
+    got: dict[str, float] = {}
+    for stanza, keys in _LIMIT_KEYS.items():
+        body = _optional(ctx, f"/services/configs/conf-limits/{stanza}")
+        if body is None:
+            continue
+        c = content((body.get("entry") or [{}])[0])
+        for key, name in keys.items():
+            if (v := _num(c.get(key))) is not None:
+                got[name] = v
+    return got or None
 
 
 SPLUNKD_HEALTH = "/services/server/health/splunkd/details"
@@ -203,6 +227,41 @@ def _host_of_uri(uri: Any) -> str | None:
     _, sep, rest = s.partition("://")
     host = (rest if sep else s).split("/")[0].rsplit(":", 1)[0].strip("[]")
     return host or None
+
+
+def _cluster_state(
+    entries: Callable[[str, str], list[dict[str, Any]]], missed: list[str]
+) -> dict[str, Any] | None:
+    """The indexer cluster as its manager sees it: its replication and search factors,
+    whether both are met, and whether it is in maintenance mode or not ready to index.
+    Read on a cluster manager (manager paths, or the older master ones)."""
+
+    def first(part: str, what: str) -> dict[str, Any]:
+        for base in ("/services/cluster/manager/", "/services/cluster/master/"):
+            got = entries(base + part, what)
+            if got:
+                return content(got[0])
+            if missed and missed[-1].startswith(what):
+                missed.pop()
+        return {}
+
+    def flag(v: Any) -> bool | None:
+        return None if v is None else v in (True, 1, "1", "true", "True")
+
+    config = first("config", "indexer cluster settings")
+    generation = first("generation", "indexer cluster generation")
+    info = first("info", "indexer cluster state")
+    state = {
+        "label": _first(config.get("cluster_label")),
+        "replicationFactor": to_int(config.get("replication_factor")),
+        "searchFactor": to_int(config.get("search_factor")),
+        "replicationFactorMet": flag(generation.get("replication_factor_met")),
+        "searchFactorMet": flag(generation.get("search_factor_met")),
+        "maintenanceMode": flag(info.get("maintenance_mode")),
+        "indexingReady": flag(info.get("indexing_ready_flag")),
+    }
+    state = {k: v for k, v in state.items() if v is not None}
+    return state or None
 
 
 def extract_servers(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
@@ -377,6 +436,8 @@ def extract_servers(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
             s["properties"]["site"] = _first(c.get("site"))
             roles = set(s["properties"].get("roles") or []) | {"cluster_peer"}
             s["properties"]["roles"] = sorted(roles)
+        if state := _cluster_state(entries, missed):
+            out.instance_facts.setdefault("properties", {})["indexerCluster"] = state
     if own & _SHC_ROLES:
         for e in entries("/services/shcluster/member/members", "search head cluster members"):
             c = content(e)

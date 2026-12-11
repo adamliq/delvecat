@@ -25,7 +25,7 @@
    },
    "author": "admin",
    "content": {
-    "acceleration": "{\"enabled\":false,\"earliest_time\":\"\",\"cron_schedule\":\"*/5 * * * *\",\"max_time\":3600,\"backfill_time\":\"\",\"source_guid\":\"\",\"manual_rebuilds\":false,\"poll_buckets_until_maxtime\":false,\"max_concurrent\":3,\"allow_skew\":\"0\",\"schedule_priority\":\"default\",\"allow_old_summaries\":false,\"hunk.file_format\":\"\",\"hunk.dfs_block_size\":0,\"hunk.compression_codec\":\"\",\"workload_pool\":\"\"}",
+    "acceleration": "{\"enabled\":true,\"earliest_time\":\"-30d\",\"cron_schedule\":\"*/5 * * * *\",\"max_time\":3600,\"backfill_time\":\"\",\"source_guid\":\"\",\"manual_rebuilds\":false,\"poll_buckets_until_maxtime\":false,\"max_concurrent\":3,\"allow_skew\":\"0\",\"schedule_priority\":\"default\",\"allow_old_summaries\":false,\"hunk.file_format\":\"\",\"hunk.dfs_block_size\":0,\"hunk.compression_codec\":\"\",\"workload_pool\":\"\"}",
     "acceleration.allowed": true,
     "acceleration.hunk.compression_codec": "",
     "dataset.commands": "",

@@ -1442,6 +1442,14 @@
    "steps": [
     {
      "kind": "rest",
+     "name": "/services/configs/conf-limits/scheduler"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/configs/conf-limits/search"
+    },
+    {
+     "kind": "rest",
      "name": "/services/server/info"
     }
    ]

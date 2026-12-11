@@ -1322,6 +1322,46 @@ def _summary_checks(
         )
 
 
+def _summary_left_checks(
+    e: dict[str, Any], accel_setting: dict[tuple[Any, Any], bool], checks: list[dict[str, str]]
+) -> None:
+    """A data model summary whose data model is no longer accelerated: it stays on the
+    indexers' disks, is not kept up to date, and summariesonly searches still read it."""
+    p = e.get("properties") or {}
+    model = p.get("dataModel")
+    if p.get("kind") != "dataModel" or not model:
+        return
+    if accel_setting.get((e.get("instance"), model)) is not False:
+        return
+    size = f" ({p['sizeMB']:,g} MB)" if p.get("sizeMB") else ""
+    _check(
+        checks,
+        "summaryLeftBehind",
+        "warning",
+        f"Data model {model} is no longer accelerated, but its summary{size} is still on the "
+        "indexers: it is not kept up to date, and summariesonly searches read stale results",
+    )
+
+
+def _search_head_indexing_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """The stack's own server searches other Splunk servers (a search head) and also
+    indexes data itself while it forwards: Splunk's guidance is that a search head
+    forwards everything to the indexers, so its own data (_internal, _audit, summaries)
+    is searchable with the rest and kept as long."""
+    p = e.get("properties") or {}
+    if not p.get("thisServer") or not p.get("indexesLocally") or not p.get("tcpoutDefaultGroups"):
+        return
+    _check(
+        checks,
+        "searchHeadIndexes",
+        "warning",
+        "This search head forwards to "
+        + ", ".join(p["tcpoutDefaultGroups"])
+        + " but also indexes locally (indexAndForward): its own logs and summaries are split "
+        "between it and the indexers; set indexAndForward = false (or index = false)",
+    )
+
+
 def _suppression_checks(e: dict[str, Any], as_of: datetime, checks: list[dict[str, str]]) -> None:
     """An ES suppression that has ended (suppresses nothing) or that hides every finding
     of a detection (nothing narrows it but the detection's name)."""
@@ -3001,6 +3041,20 @@ def evaluate_health(
         for e in entities
         if e["type"] == "accelerationSummary"
     }
+    # ... and what its own setting says, for summaries left after acceleration was turned off.
+    accel_setting = {
+        (e.get("instance"), e["name"]): bool((e.get("properties") or {}).get("accelerated"))
+        for e in entities
+        if e["type"] == "dataModel" and "accelerated" in (e.get("properties") or {})
+    }
+    # Stacks that search other Splunk servers (search peers): a search head.
+    searches_peers = {
+        e.get("instance")
+        for e in entities
+        if e["type"] == "splunkServer"
+        and not (e.get("properties") or {}).get("thisServer")
+        and ((e.get("properties") or {}).get("observed") or {}).get("searchPeerStatus")
+    }
     models = {
         (e.get("instance"), e["name"]): bool((e.get("properties") or {}).get("accelerated"))
         or (e.get("instance"), e["name"]) in summarised
@@ -3231,6 +3285,7 @@ def evaluate_health(
             _routing_checks(e, index_names, checks)
         elif e["type"] == "accelerationSummary":
             _summary_checks(e, as_of, checks, newest_source(e["id"]))
+            _summary_left_checks(e, accel_setting, checks)
         elif e["type"] == "esSuppression":
             _suppression_checks(e, as_of, checks)
         elif e["type"] == "authToken":
@@ -3342,6 +3397,8 @@ def evaluate_health(
             _input_error_checks(e, checks)
         if e["type"] == "splunkServer":
             _server_checks(e, checks)
+            if e.get("instance") in searches_peers:
+                _search_head_indexing_checks(e, checks)
         if e["type"] == "input" and (e.get("properties") or {}).get("scriptMissing"):
             _check(
                 checks,

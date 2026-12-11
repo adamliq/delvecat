@@ -35,9 +35,22 @@ export interface IndexStat {
   retentionDays?: number;
   maxSizeMB?: number;
   licenceMBPerDay?: number;
+  /** Retention is Splunk's default (frozenTimePeriodInSecs = 188697600, about 6 years). */
+  retentionDefault: boolean;
+  /** Share of its size cap (maxTotalDataSizeMB) in use. */
+  capUsed?: number;
+  /** Days until the size cap is reached at today's licence volume (disk ≈ half the raw
+   * volume, Splunk's rule of thumb), when that comes before its retention. */
+  capFirstDays?: number;
   /** Nothing arrived in the days the build counted (all zero), or it holds no events. */
   empty: boolean;
 }
+
+const DEFAULT_FROZEN_SECS = 188_697_600;
+/** What an index takes on disk for each MB of licence (raw) volume: Splunk's rule of thumb. */
+const DISK_SHARE = 0.5;
+/** Splunk's own indexes that are normally empty: not worth a "receiving nothing". */
+export const QUIET_INDEXES = new Set(["history", "splunklogger"]);
 
 export function indexStats(catalog: Catalog, row: ServerRow): IndexStat[] {
   return ofBuilt(catalog, row, "index").map((e) => {
@@ -45,9 +58,14 @@ export function indexStats(catalog: Catalog, row: ServerRow): IndexStat[] {
     const daily = o.dailyEvents as DailySeries | undefined;
     const events = num(o.totalEventCount);
     const empty = events === 0 || (events === undefined && daily !== undefined && daily.counts.every((c) => !c));
+    const sizeMB = num(o.currentDBSizeMB), maxSizeMB = num(p.maxTotalDataSizeMB), retentionDays = num(p.retentionDays);
+    const licenceMBPerDay = num(o.licenseMBPerDay);
+    const left = maxSizeMB !== undefined && licenceMBPerDay ? (maxSizeMB - (sizeMB ?? 0)) / (licenceMBPerDay * DISK_SHARE) : undefined;
     return {
-      index: e, sizeMB: num(o.currentDBSizeMB), events, retentionDays: num(p.retentionDays),
-      maxSizeMB: num(p.maxTotalDataSizeMB), licenceMBPerDay: num(o.licenseMBPerDay), empty,
+      index: e, sizeMB, events, retentionDays, maxSizeMB, licenceMBPerDay, empty,
+      retentionDefault: num(p.frozenTimePeriodInSecs) === DEFAULT_FROZEN_SECS,
+      capUsed: maxSizeMB && sizeMB !== undefined ? sizeMB / maxSizeMB : undefined,
+      capFirstDays: left !== undefined && retentionDays !== undefined && left < retentionDays ? Math.max(0, left) : undefined,
     };
   }).sort((a, b) => (b.sizeMB ?? -1) - (a.sizeMB ?? -1) || (b.events ?? -1) - (a.events ?? -1) || a.index.name.localeCompare(b.index.name));
 }
@@ -141,14 +159,22 @@ export function searchStats(catalog: Catalog, row: ServerRow): SearchStats {
 
 // ---- Apps ----
 
-export interface AppStats { all: Entity[]; disabled: Entity[]; updates: Entity[]; incompatible: Entity[] }
+export interface AppStats {
+  all: Entity[]; disabled: Entity[]; updates: Entity[]; incompatible: Entity[];
+  /** Apps Splunk Enterprise ships disabled (left out of ``disabled``). */
+  builtInDisabled: Entity[];
+}
+
+/** Apps every Splunk Enterprise install has, disabled. */
+const BUILT_IN_DISABLED = new Set(["SplunkForwarder", "SplunkLightForwarder", "legacy", "sample_app", "splunk_archiver"]);
 
 export function appStats(catalog: Catalog, row: ServerRow): AppStats {
   const all = ofBuilt(catalog, row, "app");
   const sb = (e: Entity) => (props(e).splunkbase ?? {}) as Record<string, unknown>;
   return {
     all,
-    disabled: all.filter((e) => e.disabled),
+    disabled: all.filter((e) => e.disabled && !BUILT_IN_DISABLED.has(e.name)),
+    builtInDisabled: all.filter((e) => e.disabled && BUILT_IN_DISABLED.has(e.name)),
     updates: all.filter((e) => sb(e).updateAvailable === true),
     incompatible: all.filter((e) => sb(e).compatible === false),
   };
@@ -161,7 +187,7 @@ export const appUpdateText = (e: Entity) => {
 
 // ---- Data models and summaries ----
 
-export function summaries(catalog: Catalog, row: ServerRow): { models: Entity[]; accelerated: Entity[]; summaries: Entity[]; sizeMB: number } {
+export function summaries(catalog: Catalog, row: ServerRow): { models: Entity[]; accelerated: Entity[]; summaries: Entity[]; sizeMB: number; leftBehind: Set<string> } {
   const models = ofBuilt(catalog, row, "dataModel");
   const sums = ofBuilt(catalog, row, "accelerationSummary").sort((a, b) => (num(props(b).sizeMB) ?? 0) - (num(props(a).sizeMB) ?? 0));
   return {
@@ -169,6 +195,11 @@ export function summaries(catalog: Catalog, row: ServerRow): { models: Entity[];
     accelerated: models.filter((e) => props(e).accelerated === true),
     summaries: sums,
     sizeMB: sums.reduce((n, e) => n + (num(props(e).sizeMB) ?? 0), 0),
+    // Data model summaries whose model is no longer accelerated.
+    leftBehind: new Set(sums.filter((e) => {
+      const p = props(e), m = models.find((d) => d.name === str(p.dataModel));
+      return p.kind === "dataModel" && m !== undefined && props(m).accelerated === false;
+    }).map((e) => e.id)),
   };
 }
 
@@ -176,12 +207,17 @@ export function summaries(catalog: Catalog, row: ServerRow): { models: Entity[];
 
 export interface AccessStats {
   method?: string;
+  /** SAML or other providers of the method in use. */
   providers: string[];
+  /** LDAP strategies set up (in use only when the method is LDAP). */
+  ldap: string[];
   users: Entity[];
   roles: Entity[];
   tokens: Entity[];
-  /** Tokens that expire within 30 days of the build (or have expired). */
+  /** Tokens that expire within 30 days of the build. */
   expiring: Entity[];
+  /** Tokens past their expiry at the build. */
+  expired: Entity[];
   neverExpire: Entity[];
 }
 
@@ -191,16 +227,18 @@ export function accessStats(catalog: Catalog, row: ServerRow, builtAt?: string):
   const inst = row.built.find((i) => (i.properties as Record<string, unknown> | undefined)?.authentication);
   const auth = ((inst?.properties as Record<string, unknown> | undefined)?.authentication ?? {}) as Record<string, unknown>;
   const ldap = Array.isArray(auth.ldapStrategies) ? (auth.ldapStrategies as { name?: string }[]).map((s) => s.name).filter((n): n is string => !!n) : [];
-  const providers = [...(Array.isArray(auth.providers) ? (auth.providers as string[]) : []), ...ldap.map((n) => `${n} (LDAP)`)];
+  const providers = Array.isArray(auth.providers) ? (auth.providers as string[]) : [];
   const tokens = ofBuilt(catalog, row, "authToken");
   const ref = builtAt ? Date.parse(builtAt) : Date.now();
   return {
     method: str(auth.type),
     providers,
+    ldap,
     users: ofBuilt(catalog, row, "user"),
     roles: ofBuilt(catalog, row, "role"),
     tokens,
-    expiring: tokens.filter((t) => { const x = str(props(t).expiresAt); return !t.disabled && x !== undefined && Date.parse(x) - ref < 30 * DAY; }),
+    expiring: tokens.filter((t) => { const x = str(props(t).expiresAt); const d = x === undefined ? NaN : Date.parse(x) - ref; return !t.disabled && d >= 0 && d < 30 * DAY; }),
+    expired: tokens.filter((t) => { const x = str(props(t).expiresAt); return !t.disabled && x !== undefined && Date.parse(x) < ref; }),
     neverExpire: tokens.filter((t) => props(t).neverExpires === true),
   };
 }
@@ -255,4 +293,91 @@ export function licenceDaily(row: ServerRow): DailySeries | undefined {
     if (d && Array.isArray(d.counts) && d.counts.length) return d;
   }
   return undefined;
+}
+
+// ---- Where a forwarder sends ----
+
+export interface Receiver { row: ServerRow; kbReceived24h?: number }
+
+/** The servers a forwarder's data reaches: the stacks that saw it send, by the server each
+ * is built on, with what each received from it in 24 hours. */
+export function receiversOf(row: ServerRow, all: ServerRow[]): Receiver[] {
+  const out = new Map<string, Receiver>();
+  for (const e of row.objects) {
+    if ((e.type !== "forwarder" && e.type !== "streamForwarder") || !e.instance) continue;
+    const to = all.find((r) => r.key !== row.key && r.built.some((i) => i.id === e.instance));
+    if (!to) continue;
+    const kb = num(observed(e).kbReceived24h);
+    const prev = out.get(to.key);
+    out.set(to.key, { row: to, kbReceived24h: kb !== undefined ? Math.max(prev?.kbReceived24h ?? 0, kb) : prev?.kbReceived24h });
+  }
+  return [...out.values()];
+}
+
+/** Output groups that deployment apps send to this server (a deployment client). */
+export function deployedOutputs(catalog: Catalog, row: ServerRow): Entity[] {
+  const managers = new Set(row.managedBy), apps = new Set(row.apps);
+  return catalog.ofType("outputGroup").filter((e) => e.instance !== undefined && managers.has(e.instance) && apps.has(str(props(e).deploymentApp) ?? ""));
+}
+
+// ---- Indexer cluster ----
+
+export interface ClusterInfo {
+  label: string;
+  /** This server as a peer: status, searchable, buckets, from the manager's reading. */
+  peer?: { status?: string; searchable?: boolean; buckets?: number };
+  /** The cluster as its manager (a stack built here) sees it. */
+  manager?: { replicationFactor?: number; searchFactor?: number; replicationFactorMet?: boolean; searchFactorMet?: boolean; maintenanceMode?: boolean; indexingReady?: boolean };
+  /** The cluster's other servers in the catalog. */
+  members: ServerRow[];
+  /** The newest Splunk version in the cluster, when this server runs an older one. */
+  newerVersion?: string;
+}
+
+const versionParts = (v: string) => v.split(/[.-]/).map((x) => Number.parseInt(x, 10) || 0);
+export function compareVersions(a: string, b: string): number {
+  const x = versionParts(a), y = versionParts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+  return 0;
+}
+
+export function clusterInfo(row: ServerRow, all: ServerRow[]): ClusterInfo | undefined {
+  const managed = row.built.map((i) => (i.properties as Record<string, unknown> | undefined)?.indexerCluster as ClusterInfo["manager"] & { label?: string } | undefined).find(Boolean);
+  const label = row.clusterLabel ?? managed?.label;
+  if (!label) return undefined;
+  let peer: ClusterInfo["peer"];
+  for (const e of row.objects) {
+    if (e.type !== "splunkServer") continue;
+    const o = observed(e);
+    if (o.clusterPeerStatus !== undefined || o.buckets !== undefined) {
+      peer = { status: str(o.clusterPeerStatus), searchable: typeof o.searchable === "boolean" ? o.searchable : undefined, buckets: num(o.buckets) };
+    }
+  }
+  // Its peers, and its manager (a stack built on it read the cluster).
+  const managerOf = (r: ServerRow) => r.built.some((i) => ((i.properties as Record<string, unknown> | undefined)?.indexerCluster as { label?: string } | undefined)?.label === label);
+  const members = all.filter((r) => r.key !== row.key && (r.clusterLabel === label || managerOf(r)));
+  const versions = [row, ...members].map((r) => r.version).filter((v): v is string => !!v).sort(compareVersions);
+  const newest = versions[versions.length - 1];
+  return {
+    label, peer, manager: managed, members,
+    newerVersion: row.version && newest && compareVersions(row.version, newest) < 0 ? newest : undefined,
+  };
+}
+
+// ---- Search limits ----
+
+export interface SearchLimits { total: number; scheduler: number; summaries: number; cores: number; defaults: boolean }
+
+/** How many searches may run at once on a server a stack was built on: limits.conf's
+ * base_max_searches + max_searches_per_cpu × cores, the scheduler's share of that
+ * (max_searches_perc) and the summaries' share of the scheduler's (auto_summary_perc).
+ * Splunk's defaults where the build did not read limits.conf. */
+export function searchLimits(row: ServerRow): SearchLimits | undefined {
+  if (!row.built.length || !row.cpuCores) return undefined;
+  const l = row.built.map((i) => (i.properties as Record<string, unknown> | undefined)?.searchLimits as Record<string, number> | undefined).find(Boolean);
+  const base = num(l?.baseMaxSearches) ?? 6, perCpu = num(l?.maxSearchesPerCpu) ?? 1;
+  const perc = num(l?.maxSearchesPerc) ?? 50, auto = num(l?.autoSummaryPerc) ?? 50;
+  const total = Math.floor(base + perCpu * row.cpuCores);
+  const scheduler = Math.floor((total * perc) / 100);
+  return { total, scheduler, summaries: Math.floor((scheduler * auto) / 100), cores: row.cpuCores, defaults: !l };
 }

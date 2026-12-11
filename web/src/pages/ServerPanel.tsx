@@ -15,10 +15,10 @@ import { plural, typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 import {
   accessStats, appStats, appUpdateText, deploymentServing, exposure, indexStats, licenceDaily, outputText, outputsOf,
-  HEAVY_SECS, searchStats, sendersTo, serverChanges, summaries,
+  clusterInfo, deployedOutputs, HEAVY_SECS, QUIET_INDEXES, receiversOf, searchLimits, searchStats, sendersTo, serverChanges, summaries,
 } from "../lib/serverDetail";
 import {
-  ageText, hecTokens, INPUT_KINDS, inputKindLabel, kbText, num, objectsByType, props, serverFacts, serverInputs, str,
+  ageText, blockedQueues, hecTokens, INPUT_KINDS, inputKindLabel, isStale, kbText, num, objectsByType, props, queueText, serverFacts, serverInputs, str,
   type ServerInput, type ServerRow,
 } from "../lib/servers";
 
@@ -81,7 +81,7 @@ const linksText = (items: Entity[]) => items.map(nameOf).join(", ");
 
 /** The panel's sections and the groups in each, in the order it shows them. */
 export const SECTIONS: [section: string, groups: string[]][] = [
-  ["Overview", ["Identity", "Service", "Resources", "Licence"]],
+  ["Overview", ["Identity", "Service", "Resources", "Indexer cluster", "Licence"]],
   ["Data", ["Data", "Data flow", "Indexes", "Inputs", "HEC"]],
   ["Workload", ["Searches", "Apps", "Data models and summaries"]],
   ["Security", ["Access", "Exposure"]],
@@ -90,16 +90,34 @@ export const SECTIONS: [section: string, groups: string[]][] = [
 /** The groups, in the order the panel shows them. */
 export const GROUP_ORDER = SECTIONS.flatMap(([, gs]) => gs);
 
-export interface Ctx { catalog: Catalog; stackName: (id: string) => string; builtAt?: string }
+export interface Ctx {
+  catalog: Catalog; stackName: (id: string) => string; builtAt?: string;
+  /** Every server, for what links servers: where a forwarder sends, its cluster. */
+  all?: ServerRow[];
+}
+
+/** A status word in its colour, with a mark (not colour alone). */
+const Status = ({ tone: t, children }: { tone: "good" | "warning" | "critical"; children: ReactNode }) => (
+  <span className={`status-label status-${t}`}>{t === "critical" ? "✕ " : t === "warning" ? "! " : ""}{children}</span>
+);
+const FORWARDER_ROLES = ["Universal forwarder", "Heavy forwarder", "Light forwarder", "Stream forwarder"];
+const WINDOWS_KINDS = new Set(["WinEventLog", "perfmon", "WinRegMon", "WinHostMon", "WinNetMon", "admon", "WinPrintMon"]);
+const ago = (iso: string | undefined, ref: string | undefined) => (iso ? ageText(iso, ref) : "");
 
 /** Every group of facts about a server, in the panel's order. Empty groups are left out. */
-export function serverGroups(row: ServerRow, { catalog, stackName, builtAt }: Ctx): Group[] {
+export function serverGroups(row: ServerRow, { catalog, stackName, builtAt, all = [] }: Ctx): Group[] {
   const extra = serverFacts(row);
+  const cluster = clusterInfo(row, all);
+  const version = [row.version, ...row.otherVersions].filter(Boolean).join(", ");
+  const sender = !row.built.length && row.roles.some((r) => FORWARDER_ROLES.includes(r));
+  const internal = row.indexes.filter((i) => i.startsWith("_")), user = row.indexes.filter((i) => !i.startsWith("_"));
   const more = (title: string) => (extra[title] ?? []).map(([label, v]) => fact(label, v));
   const groups: Group[] = [
     ["Identity", facts(
       fact("Roles", row.roles.join(", ")),
-      fact("Version", [row.version, ...row.otherVersions].filter(Boolean).join(", ")),
+      cluster?.newerVersion
+        ? rich("Version", <>{version} <Status tone="warning">older than its cluster ({cluster.newerVersion})</Status></>, `${version} (older than its cluster: ${cluster.newerVersion})`)
+        : fact("Version", version),
       fact("OS", row.os),
       fact("IP address", row.ip),
       fact("Stacks built here", row.built.map((i) => stackName(i.id)).join(", ")),
@@ -110,23 +128,26 @@ export function serverGroups(row: ServerRow, { catalog, stackName, builtAt }: Ct
       fact("CPU cores", row.cpuCores),
       fact("Memory", row.memoryMB ? `${(row.memoryMB / 1024).toFixed(1)} GB` : undefined),
       fact("In use", [row.cpuUsedPct !== undefined ? `CPU ${row.cpuUsedPct}%` : "", row.memUsedPct !== undefined ? `memory ${row.memUsedPct}%` : ""].filter(Boolean).join(", ")),
-      fact("Indexer cluster", [row.clusterLabel, row.site ? `site ${row.site}` : ""].filter(Boolean).join(", ")),
       fact("splunkd health", row.splunkdHealth),
       fact("Running since", when(row.startedAt)),
       ...more("Resources"),
     )],
+    ["Indexer cluster", clusterGroup(row, cluster)],
     ["Licence", licenceGroup(row, more("Licence"))],
     ["Data", facts(
-      fact("Received (24 h)", kbText(row.kbReceived24h)),
-      fact("Forwards into indexes", row.indexes.join(", ")),
+      // What the stacks received from it: on a forwarder, what it sent.
+      fact(sender ? "Sent (24 h)" : "Received (24 h)", kbText(row.kbReceived24h)),
+      row.indexes.length > 0 && rich("Forwards into indexes", (
+        <>{user.join(", ")}{internal.length > 0 && <span className="muted" title={internal.join(", ")}>{user.length ? " + " : ""}{internal.length} internal</span>}</>
+      ), row.indexes.join(", ")),
       fact("Sourcetypes sent", row.sourcetypeCount),
       fact("Streams sent (inventory window)", row.streams.length ? `${row.streams.join(", ")}${row.streamEvents !== undefined ? ` (${row.streamEvents.toLocaleString()} events)` : ""}` : undefined),
       fact("Indexes what it forwards", row.indexAndForward),
       ...more("Data"),
     )],
-    ["Data flow", flowGroup(catalog, row)],
+    ["Data flow", flowGroup(catalog, row, all)],
     ["Indexes", indexesGroup(catalog, row)],
-    ["Inputs", inputsGroup(serverInputs(catalog, row), stackName)],
+    ["Inputs", inputsGroup(serverInputs(catalog, row), stackName, /linux/i.test(row.os ?? ""))],
     ["HEC", hecGroup(row, hecTokens(catalog, row))],
     ["Searches", searchesGroup(catalog, row)],
     ["Apps", appsGroup(catalog, row)],
@@ -137,14 +158,17 @@ export function serverGroups(row: ServerRow, { catalog, stackName, builtAt }: Ct
       fact("Managed by", row.managedBy.map(stackName).join(", ")),
       fact("Server classes", row.serverClasses.join(", ")),
       fact("Deployed apps", row.apps.join(", ")),
-      ...more("Deployment"),
+      ...more("Deployment").map((f) => f && f.label === "Last phoned home" && isStale(row, builtAt)
+        ? rich(f.label, <>{f.text} <Status tone="warning">{ago(row.lastSeen, builtAt)}</Status></>, f.text) : f),
     )],
     ["Deployment server", servingGroup(catalog, row)],
     ["Changes since the last build", changesGroup(catalog, row)],
     ["Seen by", facts(
       fact("Stacks", row.stacks.map(stackName).join(", ")),
       fact("As they see it", row.states.join("; ")),
-      fact("Last seen", row.lastSeen ? `${ageText(row.lastSeen, builtAt)} (${when(row.lastSeen)})` : undefined),
+      row.lastSeen !== undefined && (isStale(row, builtAt)
+        ? rich("Last seen", <><Status tone="warning">{ageText(row.lastSeen, builtAt)}</Status> ({when(row.lastSeen)}): not in the 24 hours before the build</>, `${ageText(row.lastSeen, builtAt)} (${when(row.lastSeen)})`)
+        : fact("Last seen", `${ageText(row.lastSeen, builtAt)} (${when(row.lastSeen)})`)),
     )],
   ];
   // Several stacks built on one machine can say the same thing: each fact once.
@@ -159,16 +183,86 @@ function licenceGroup(row: ServerRow, base: (Fact | undefined)[]): Fact[] {
   const d = licenceDaily(row);
   if (d) {
     const avg = d.counts.reduce((a, b) => a + b, 0) / d.counts.length, max = Math.max(...d.counts);
-    out.push(rich(`Used a day (${plural(d.counts.length, "day")})`, (
-      <><Sparkline series={d} width={140} unit="MB" label="Licence used per day" /><span className="muted small server-spark-note">average {mb(avg)}, peak {mb(max)}</span></>
-    ), `${d.counts.map((c) => Math.round(c)).join(" ")} MB (avg ${mb(avg)}, peak ${mb(max)})`));
+    const inst = row.objects.find((e) => e.type === "instance");
+    const quota = inst ? num(((inst.properties ?? {}) as Record<string, Record<string, unknown>>).observed?.licenseQuotaMB) : undefined;
+    const over = quota ? d.counts.filter((c) => c > quota).length : 0;
+    // On a licence manager the licence log covers every licence peer, not this server alone.
+    const pool = row.roles.includes("Licence manager");
+    const note = `average ${mb(avg)}, peak ${mb(max)}${quota ? `, quota ${mb(quota)}` : ""}`;
+    out.push(rich(`Used a day${pool ? ", all licence peers" : ""} (${plural(d.counts.length, "day")})`, (
+      <><Sparkline series={d} width={140} unit="MB" showUnit limit={quota} limitLabel="quota" label="Licence used per day" /><span className="muted small server-spark-note">{note}</span></>
+    ), `${d.counts.map((c) => Math.round(c)).join(" ")} MB (${note})`));
+    if (quota) {
+      out.push(over
+        ? rich("Over quota", <><Status tone="warning">on {plural(over, "day")}</Status> of {d.counts.length}: Splunk counts a licence warning for each</>, `on ${over} of ${d.counts.length} days`)
+        : rich("Over quota", `on no day of ${d.counts.length}`, `on 0 of ${d.counts.length} days`));
+    }
   }
   return out;
 }
 
-function flowGroup(catalog: Catalog, row: ServerRow): Fact[] {
+/** The indexer cluster: this server as a peer (from the manager's reading), and, on the
+ * manager, whether the cluster keeps its copies, with its other members. */
+function clusterGroup(row: ServerRow, c: ReturnType<typeof clusterInfo>): Fact[] {
+  if (!c) return [];
+  const m = c.manager;
+  const factor = (n: number | undefined, met: boolean | undefined) =>
+    n === undefined ? undefined : met === false ? <>{n} <Status tone="critical">not met</Status></> : met ? `${n}, met` : String(n);
+  const peerTone = (s?: string) => (!s ? undefined : /^up$/i.test(s) ? "good" : "critical") as "good" | "critical" | undefined;
+  return facts(
+    fact("Cluster", [c.label, row.site ? `site ${row.site}` : ""].filter(Boolean).join(", ")),
+    c.peer?.status !== undefined && rich("Peer status", <Status tone={peerTone(c.peer.status)!}>{c.peer.status}</Status>, c.peer.status),
+    c.peer?.searchable !== undefined && rich("Searchable", c.peer.searchable ? "yes" : <Status tone="critical">no</Status>, c.peer.searchable ? "yes" : "no"),
+    fact("Buckets", c.peer?.buckets),
+    m?.replicationFactor !== undefined && rich("Replication factor", factor(m.replicationFactor, m.replicationFactorMet), `${m.replicationFactor}${m.replicationFactorMet === false ? " (not met)" : ""}`),
+    m?.searchFactor !== undefined && rich("Search factor", factor(m.searchFactor, m.searchFactorMet), `${m.searchFactor}${m.searchFactorMet === false ? " (not met)" : ""}`),
+    m?.maintenanceMode === true && rich("Maintenance mode", <Status tone="warning">on</Status>, "on"),
+    m?.indexingReady === false && rich("Ready to index", <Status tone="critical">no</Status>, "no"),
+    c.members.length > 0 && rich(`${m ? "Peers" : "Other members"} (${c.members.length})`, (
+      <ul className="plain-list server-link-list">
+        {c.members.map((r) => (
+          <li key={r.key}><Link to={`/servers?sel=${encodeURIComponent(r.key)}`}>{r.name}</Link>
+            <span className="muted"> · {[r.roles.filter((x) => x.startsWith("Cluster")).join(", "), r.version, r.states.find((s) => s.startsWith("indexer cluster peer"))?.replace("indexer cluster peer: ", "")].filter(Boolean).join(" · ")}</span></li>
+        ))}
+      </ul>
+    ), c.members.map((r) => r.name).join(", ")),
+  );
+}
+
+function flowGroup(catalog: Catalog, row: ServerRow, all: ServerRow[]): Fact[] {
   const from = sendersTo(catalog, row), to = outputsOf(catalog, row);
   const out: Fact[] = [];
+  // A forwarder: the servers that received its data, and the outputs its deployment apps set.
+  const receivers = receiversOf(row, all);
+  if (receivers.length) {
+    out.push(rich(`Sends to (${receivers.length})`, (
+      <ul className="plain-list server-link-list">
+        {receivers.map((x) => (
+          <li key={x.row.key}><Link to={`/servers?sel=${encodeURIComponent(x.row.key)}`}>{x.row.name}</Link>
+            <span className="muted">{x.kbReceived24h !== undefined ? ` · ${kbText(x.kbReceived24h)} in 24 h` : ""}</span></li>
+        ))}
+      </ul>
+    ), receivers.map((x) => `${x.row.name}${x.kbReceived24h !== undefined ? ` (${kbText(x.kbReceived24h)})` : ""}`).join(", ")));
+    // Its output queue blocked while a receiver's queues were: the receiver holds it up.
+    const mine = blockedQueues(row);
+    if (mine.some((q) => q.queue.startsWith("tcpout"))) {
+      const cause = receivers.map((x) => ({ r: x.row, q: blockedQueues(x.row) })).filter((x) => x.q.length);
+      if (cause.length) {
+        out.push(rich("Likely cause", (
+          <>{cause.map((x, i) => <span key={x.r.key}>{i > 0 && "; "}<Link to={`/servers?sel=${encodeURIComponent(x.r.key)}`}>{x.r.name}</Link>: {x.q.map(queueText).join(", ")} blocked</span>)}
+            <span className="muted">: this forwarder&apos;s output waits on it</span></>
+        ), cause.map((x) => `${x.r.name}: ${x.q.map(queueText).join(", ")} blocked`).join("; ")));
+      }
+    }
+  }
+  const deployed = deployedOutputs(catalog, row);
+  if (deployed.length) {
+    out.push(rich(`Outputs from deployment apps (${deployed.length})`, (
+      <ul className="plain-list server-link-list">
+        {deployed.map((e) => <li key={e.id}><Link to={entityPath(e.id)}>{nameOf(e)}</Link><span className="muted"> · {outputText(e)} · from {str(props(e).deploymentApp)}</span></li>)}
+      </ul>
+    ), deployed.map((e) => `${nameOf(e)}: ${outputText(e)}`).join("; ")));
+  }
   if (from.length) {
     out.push(rich(`Receives from (${from.length})`, (
       <ul className="plain-list server-link-list">
@@ -193,20 +287,23 @@ function indexesGroup(catalog: Catalog, row: ServerRow): Fact[] {
   const stats = indexStats(catalog, row);
   if (!stats.length) return [];
   const size = stats.reduce((n, s) => n + (s.sizeMB ?? 0), 0), events = stats.reduce((n, s) => n + (s.events ?? 0), 0);
-  const empty = stats.filter((s) => s.empty && !s.index.name.startsWith("_"));
+  const empty = stats.filter((s) => s.empty && !s.index.name.startsWith("_") && !QUIET_INDEXES.has(s.index.name));
+  const capFirst = stats.filter((s) => s.capFirstDays !== undefined);
+  const retention = (s: (typeof stats)[number]) => s.retentionDays === undefined ? "—" : s.retentionDefault ? "6 y (default)" : `${Math.round(s.retentionDays).toLocaleString()} d`;
   const top = stats.slice(0, 10);
   // A search head or forwarder knows of the stack's indexes; only an indexer holds them.
   const stores = row.roles.some((r) => r === "Indexer" || r === "Cluster peer");
   const table = (rows: typeof stats) => (
     <table className="mini-table server-index-table">
-      <thead><tr><th>Index</th><th className="num">Size</th><th className="num">Events</th><th className="num col-retention">Retention</th><th className="num">Licence/day</th></tr></thead>
+      <thead><tr><th>Index</th><th className="num">Size</th><th className="num col-cap" title="Share of its size cap (maxTotalDataSizeMB)">Of cap</th><th className="num">Events</th><th className="num col-retention">Retention</th><th className="num">Licence/day</th></tr></thead>
       <tbody>
         {rows.map((s) => (
           <tr key={s.index.id}>
             <td className="server-index-name"><HealthMark e={s.index} /><Link to={entityPath(s.index.id)}>{s.index.name}</Link></td>
             <td className="num">{s.sizeMB !== undefined ? mb(s.sizeMB) : "—"}</td>
+            <td className="num col-cap">{s.capUsed === undefined ? "—" : s.capUsed >= 0.9 ? <Status tone="warning">{Math.round(s.capUsed * 100)}%</Status> : s.capUsed < 0.01 ? "< 1%" : `${Math.round(s.capUsed * 100)}%`}</td>
             <td className="num">{s.events?.toLocaleString() ?? "—"}</td>
-            <td className="num col-retention">{s.retentionDays !== undefined ? `${Math.round(s.retentionDays).toLocaleString()} d` : "—"}</td>
+            <td className="num col-retention">{retention(s)}</td>
             <td className="num">{s.licenceMBPerDay !== undefined ? mb(s.licenceMBPerDay) : "—"}</td>
           </tr>
         ))}
@@ -216,18 +313,24 @@ function indexesGroup(catalog: Catalog, row: ServerRow): Fact[] {
   return facts(
     fact(stores ? "Stored here" : "Known to the stack", `${stats.length} (${mb(size)}, ${events.toLocaleString()} events)`),
     empty.length > 0 && rich("Receiving nothing", <Links items={empty.map((s) => s.index)} />, linksText(empty.map((s) => s.index))),
+    capFirst.length > 0 && rich("Size cap before retention", (
+      <>
+        <Links items={capFirst.map((s) => s.index)} note={(e) => ` · cap in about ${Math.round(capFirst.find((s) => s.index === e)!.capFirstDays!).toLocaleString()} days`} />
+        <span className="muted small">Estimated from its licence volume a day (on disk about half): its oldest data is then removed by size, before its retention.</span>
+      </>
+    ), capFirst.map((s) => `${s.index.name} (~${Math.round(s.capFirstDays!)} d)`).join(", ")),
     { ...rich(stats.length > top.length ? "Largest" : "By size", (
       <>
         {table(top)}
         {stats.length > top.length && <details className="card-details"><summary>All {stats.length}</summary>{table(stats.slice(top.length))}</details>}
       </>
-    ), stats.map((s) => `${s.index.name} ${s.sizeMB ?? "?"} MB ${s.events ?? "?"} events`).join("; ")), wide: true },
+    ), stats.map((s) => `${s.index.name} ${s.sizeMB ?? "?"} MB${s.capUsed !== undefined ? ` (${Math.round(s.capUsed * 100)}% of cap)` : ""} ${s.events ?? "?"} events, retention ${retention(s)}`).join("; ")), wide: true },
   );
 }
 
 /** Every input on the server: a line per Splunk input kind and one for add-ons' modular inputs,
  * each linked; disabled ones say so, and inputs a deployment server sends say which app they come in. */
-function inputsGroup(inputs: [string, ServerInput[]][], stackName: (id: string) => string): Fact[] {
+function inputsGroup(inputs: [string, ServerInput[]][], stackName: (id: string) => string, linux = false): Fact[] {
   const all = inputs.flatMap(([, xs]) => xs);
   if (!all.length) return [];
   const off = all.filter((x) => x.input.disabled).length;
@@ -242,6 +345,7 @@ function inputsGroup(inputs: [string, ServerInput[]][], stackName: (id: string) 
           <Link to={entityPath(e.id)}>{shortName(e)}</Link>
           {scheme && <span className="muted"> · {scheme}</span>}
           {e.disabled && <span className="muted"> · disabled</span>}
+          {linux && !e.disabled && WINDOWS_KINDS.has(str(props(e).kind) ?? "") && <> · <Status tone="warning">Windows only: never runs here</Status></>}
           {deploymentApp && <span className="muted"> · from {deploymentApp} ({stackName(e.instance ?? "")})</span>}
         </li>
       ))}
@@ -253,6 +357,14 @@ function inputsGroup(inputs: [string, ServerInput[]][], stackName: (id: string) 
     ...builtIn.map(([kind, xs]) => rich(`${inputKindLabel(kind)} (${xs.length})`, list(xs), text(xs))),
   ];
   if (modular.length) out.push(rich(`Modular inputs (${modular.length})`, list(modular), text(modular)));
+  const windows = linux ? all.filter((x) => WINDOWS_KINDS.has(str(props(x.input).kind) ?? "")) : [];
+  if (windows.length) {
+    out.push(rich("On Linux", `${plural(windows.length, "Windows input")} (${windows.filter((x) => !x.input.disabled).length} enabled): Windows-only inputs never run on Linux; remove them or the app that sets them`,
+      `${windows.length} Windows inputs`));
+  }
+  if (inputs.some(([k]) => k === "udp")) {
+    out.push(rich("UDP", <span className="muted">Syslog straight into Splunk over UDP is lost while splunkd restarts; Splunk recommends a syslog collector (such as Splunk Connect for Syslog) in front.</span>, "syslog over UDP: consider a syslog collector"));
+  }
   return out;
 }
 
@@ -276,7 +388,14 @@ function hecGroup(row: ServerRow, tokens: Entity[]): Fact[] {
     const unused = tokens.filter((t) => t.usage?.unused).length, off = tokens.filter((t) => t.disabled).length;
     const note = (t: Entity) => {
       const ev = num((t.usage as Record<string, unknown> | undefined)?.hecEvents);
-      return t.disabled ? "disabled" : t.usage?.unused ? "no events" : ev !== undefined ? `${ev.toLocaleString()} events` : undefined;
+      const p = props(t);
+      const target = [
+        str(p.index) && `→ ${str(p.index)}${str(p.sourcetype) ? ` (${str(p.sourcetype)})` : ""}`,
+        Array.isArray(p.allowedIndexes) && (p.allowedIndexes as string[]).length > 1 && `may write ${(p.allowedIndexes as string[]).join(" and ")}`,
+        p.useAck === true && "acknowledged",
+      ].filter(Boolean).join(", ");
+      const use = t.disabled ? "disabled" : t.usage?.unused ? "no events" : ev !== undefined ? `${ev.toLocaleString()} events` : undefined;
+      return [use, target].filter(Boolean).join(" · ") || undefined;
     };
     out.push(rich(`Tokens (${tokens.length})`, (
       <ul className="plain-list hec-token-list">
@@ -290,15 +409,30 @@ function hecGroup(row: ServerRow, tokens: Entity[]): Fact[] {
   return out;
 }
 
+/** Checks named in "By check" before "and N more". */
+const BY_CHECK = 5;
+
 function searchesGroup(catalog: Catalog, row: ServerRow): Fact[] {
   const s = searchStats(catalog, row);
   if (!s.scheduled.length && !s.correlation.length) return [];
   const window = s.window === "-24h" ? " (24 h)" : s.window ? ` (${s.window})` : "";
+  const skipShare = s.runs ? s.skipped / s.runs : 0;
+  const skipText = `${s.skipped.toLocaleString()} skipped${s.runs ? ` (${Math.round(skipShare * 100)}%)` : ""}`;
+  const lim = searchLimits(row);
+  const byCheck = s.attention.map((a) => `${attentionLabel(a.reason)} ${a.searches.length}`);
   return facts(
     fact("Scheduled searches", s.scheduled.length),
     fact("Correlation searches", s.correlation.length || undefined),
-    s.runs > 0 && fact(`Scheduler${window}`, `${s.runs.toLocaleString()} runs, ${s.skipped.toLocaleString()} skipped, ${s.failed.toLocaleString()} failed`),
-    s.attention.length > 0 && fact("By check", s.attention.map((a) => `${attentionLabel(a.reason)} ${a.searches.length}`).join(", ")),
+    s.runs > 0 && rich(`Scheduler${window}`, (
+      <>{s.runs.toLocaleString()} runs, {skipShare >= 0.05 ? <Status tone="warning">{skipText}</Status> : skipText}, {s.failed.toLocaleString()} failed</>
+    ), `${s.runs} runs, ${skipText}, ${s.failed} failed`),
+    lim && rich("Searches at once", (
+      <>{lim.total} in all, {lim.scheduler} for the scheduler ({lim.summaries} of them for acceleration)
+        <span className="muted small server-spark-note">limits.conf{lim.defaults ? " defaults" : ""}: base_max_searches + max_searches_per_cpu × {lim.cores} cores; the scheduler gets max_searches_perc of that</span></>
+    ), `${lim.total} total, ${lim.scheduler} scheduler, ${lim.summaries} summaries (${lim.cores} cores${lim.defaults ? ", defaults" : ""})`),
+    byCheck.length > 0 && rich("By check", (
+      <>{byCheck.slice(0, BY_CHECK).join(", ")}{byCheck.length > BY_CHECK && <span className="muted" title={byCheck.slice(BY_CHECK).join(", ")}> and {byCheck.length - BY_CHECK} more</span>}</>
+    ), byCheck.join(", ")),
     s.problems.length > 0 && rich(`Needing attention (${s.problems.length})`, <Links items={s.problems} max={8} />, linksText(s.problems)),
     s.heaviest.length > 0 && rich(`Heaviest (over ${HEAVY_SECS} s)`, <Links items={s.heaviest.map((h) => h.search)} note={(e) => ` · ${(s.heaviest.find((h) => h.search === e)!.secs).toFixed(1)} s`} />,
       s.heaviest.map((h) => `${nameOf(h.search)} ${h.secs.toFixed(1)} s`).join(", ")),
@@ -312,11 +446,13 @@ function appsGroup(catalog: Catalog, row: ServerRow): Fact[] {
   const a = appStats(catalog, row);
   if (!a.all.length) return [];
   return facts(
-    fact("Apps", `${a.all.length}${a.disabled.length ? `, ${a.disabled.length} disabled` : ""}`),
+    fact("Apps", `${a.all.length}${a.disabled.length + a.builtInDisabled.length ? `, ${a.disabled.length + a.builtInDisabled.length} disabled` : ""}`),
     a.updates.length > 0 && rich(`Newer on Splunkbase (${a.updates.length})`, <Links items={a.updates} note={(e) => ` · ${appUpdateText(e)}`} />,
       a.updates.map((e) => `${nameOf(e)} ${appUpdateText(e)}`).join(", ")),
     a.incompatible.length > 0 && rich("Not for this Splunk version", <Links items={a.incompatible} />, linksText(a.incompatible)),
-    a.disabled.length > 0 && rich("Disabled", <Links items={a.disabled} />, linksText(a.disabled)),
+    (a.disabled.length > 0 || a.builtInDisabled.length > 0) && rich("Disabled", (
+      <>{a.disabled.length > 0 && <Links items={a.disabled} />}{a.builtInDisabled.length > 0 && <span className="muted" title={linksText(a.builtInDisabled)}>{a.disabled.length ? "and " : ""}{a.builtInDisabled.length} Splunk ships disabled</span>}</>
+    ), linksText([...a.disabled, ...a.builtInDisabled])),
   );
 }
 
@@ -325,7 +461,7 @@ function summariesGroup(catalog: Catalog, row: ServerRow): Fact[] {
   if (!s.models.length && !s.summaries.length) return [];
   const note = (e: Entity) => {
     const p = props(e), size = num(p.sizeMB), done = num(p.completePercent);
-    return ` · ${[size !== undefined && mb(size), done !== undefined && `${Math.round(done)}% built`, p.suspended === true && "suspended"].filter(Boolean).join(", ")}`;
+    return ` · ${[size !== undefined && mb(size), s.leftBehind.has(e.id) ? "acceleration off: summary left on disk" : done !== undefined && `${Math.round(done)}% built`, p.suspended === true && "suspended"].filter(Boolean).join(", ")}`;
   };
   return facts(
     s.models.length > 0 && fact("Data models", `${s.models.length}${s.accelerated.length ? `, ${s.accelerated.length} accelerated` : ", none accelerated"}`),
@@ -339,11 +475,17 @@ function accessGroup(catalog: Catalog, row: ServerRow, builtAt?: string): Fact[]
   const a = accessStats(catalog, row, builtAt);
   if (!a.method && !a.users.length && !a.roles.length && !a.tokens.length) return [];
   const expires = (e: Entity) => ` · expires ${str(props(e).expiresAt)?.slice(0, 10) ?? "?"}`;
+  const expired = (e: Entity) => ` · expired ${ageText(str(props(e).expiresAt) ?? "", builtAt)} (${str(props(e).expiresAt)?.slice(0, 10) ?? "?"})`;
+  const ldapInUse = /ldap/i.test(a.method ?? "");
+  const inUse = ldapInUse ? a.ldap : a.providers;
   return facts(
-    fact("Sign-in", [a.method, a.providers.length ? a.providers.join(", ") : ""].filter(Boolean).join(": ")),
+    fact("Sign-in", [a.method, inUse.length ? inUse.join(", ") : ""].filter(Boolean).join(": ")),
+    !ldapInUse && a.ldap.length > 0 && fact(`LDAP ${a.ldap.length === 1 ? "strategy" : "strategies"}`, `${a.ldap.join(", ")}: set up, not in use (${a.method ?? "another method"} signs in)`),
     fact("Users", a.users.length || undefined),
     fact("Roles", a.roles.length || undefined),
     a.tokens.length > 0 && fact("Auth tokens", `${a.tokens.length}${a.neverExpire.length ? `, ${a.neverExpire.length} never expire` : ""}`),
+    a.expired.length > 0 && rich(`Expired (${a.expired.length})`, <Links items={a.expired} note={expired} />,
+      a.expired.map((e) => `${nameOf(e)}${expired(e)}`).join(", ")),
     a.expiring.length > 0 && rich(`Expiring within 30 days (${a.expiring.length})`, <Links items={a.expiring} note={expires} />,
       a.expiring.map((e) => `${nameOf(e)}${expires(e)}`).join(", ")),
     a.neverExpire.length > 0 && rich("Never expire", <Links items={a.neverExpire} />, linksText(a.neverExpire)),
@@ -392,23 +534,38 @@ const groupId = (title: string) => `server-group-${slug(title)}`;
 const sectionId = (name: string) => `server-section-${slug(name)}`;
 
 /** A count at the top of the panel and the group it opens. */
-export interface Glance { label: string; value: number; group: string; tone?: "warning" | "critical" }
+export interface Glance { label: string; value: number | string; group: string; tone?: "warning" | "critical" }
 
 /** The server at a glance: what it has the most of, each leading to its group. Zeroes are left out. */
-export function serverGlance(row: ServerRow, { catalog, builtAt }: Ctx): Glance[] {
+export function serverGlance(row: ServerRow, { catalog, builtAt, all = [] }: Ctx): Glance[] {
   const s = searchStats(catalog, row);
-  const expiring = accessStats(catalog, row, builtAt).expiring.length;
+  const access = accessStats(catalog, row, builtAt);
+  const expiring = access.expiring.length, expired = access.expired.length;
   const worst = row.checks.some((c) => c.status === "critical") ? "critical" : "warning";
-  const xs: (Glance | false)[] = [
+  const cluster = clusterInfo(row, all);
+  const queues = blockedQueues(row);
+  const sender = !row.built.length && row.roles.some((r) => FORWARDER_ROLES.includes(r));
+  const phoned = row.objects.map((e) => e.type === "deploymentClient" ? str(((e.properties ?? {}) as Record<string, Record<string, unknown>>).observed?.lastPhoneHome) : undefined).find(Boolean);
+  const xs: (Glance | false | undefined)[] = [
     row.checks.length > 0 && { label: row.checks.length === 1 ? "finding" : "findings", value: row.checks.length, group: "Findings", tone: worst },
+    // What matters on each kind of server: a forwarder's traffic, queues and check-ins;
+    // a cluster peer's state; a version behind its cluster.
+    sender && row.kbReceived24h !== undefined && { label: "sent in 24 h", value: kbText(row.kbReceived24h), group: "Data" },
+    queues.length > 0 && { label: queues.length === 1 ? "queue blocked" : "queues blocked", value: queues.length, group: "Data", tone: "warning" },
+    !!phoned && { label: "phoned home", value: ageText(phoned, builtAt), group: "Deployment", tone: isStale(row, builtAt) ? "warning" : undefined },
+    !!cluster?.peer?.status && { label: "cluster peer", value: cluster.peer.status, group: "Indexer cluster", tone: /^up$/i.test(cluster.peer.status) ? undefined : "critical" },
+    cluster?.peer?.buckets !== undefined && { label: "buckets", value: cluster.peer.buckets, group: "Indexer cluster" },
+    cluster?.manager?.replicationFactorMet === false && { label: "replication factor", value: "not met", group: "Indexer cluster", tone: "critical" },
+    !!cluster?.newerVersion && { label: `(cluster on ${cluster.newerVersion})`, value: row.version ?? "", group: "Identity", tone: "warning" },
     { label: "indexes", value: indexStats(catalog, row).length, group: "Indexes" },
     { label: "inputs", value: row.inputCount ?? 0, group: "Inputs" },
     { label: "HEC tokens", value: row.hecTokenCount ?? 0, group: "HEC" },
     { label: "searches", value: s.scheduled.length + s.correlation.length, group: "Searches" },
     { label: "apps", value: appStats(catalog, row).all.length, group: "Apps" },
+    expired > 0 && { label: expired === 1 ? "token expired" : "tokens expired", value: expired, group: "Access", tone: "warning" },
     expiring > 0 && { label: expiring === 1 ? "token expiring" : "tokens expiring", value: expiring, group: "Access", tone: "warning" },
   ];
-  return xs.filter((x): x is Glance => !!x && x.value > 0);
+  return xs.filter((x): x is Glance => !!x && (typeof x.value === "string" ? x.value !== "" : x.value > 0));
 }
 
 /** The server as plain text: its groups' facts, as JSON or CSV rows. The JSON says which
@@ -473,9 +630,9 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const { catalog, stackName, builtAt } = ctx;
-  const groups = useMemo(() => serverGroups(row, { catalog, stackName, builtAt }), [row, catalog, stackName, builtAt]);
-  const groupsB = useMemo(() => (compareWith ? serverGroups(compareWith, { catalog, stackName, builtAt }) : []), [compareWith, catalog, stackName, builtAt]);
-  const glance = useMemo(() => serverGlance(row, { catalog, stackName, builtAt }), [row, catalog, stackName, builtAt]);
+  const groups = useMemo(() => serverGroups(row, { catalog, stackName, builtAt, all }), [row, catalog, stackName, builtAt, all]);
+  const groupsB = useMemo(() => (compareWith ? serverGroups(compareWith, { catalog, stackName, builtAt, all }) : []), [compareWith, catalog, stackName, builtAt, all]);
+  const glance = useMemo(() => serverGlance(row, { catalog, stackName, builtAt, all }), [row, catalog, stackName, builtAt, all]);
   const wide = maximised || !!compareWith;
   // What the reader folded or opened is kept; groups opened by going to them are not.
   const [folds, setFolds] = useState<Record<string, boolean>>(loadFolds);
@@ -540,11 +697,18 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
         <p className="server-panel-sub">
           <HealthLabel row={row} /> <RoleTags roles={row.roles} />
         </p>
+        {isStale(row, builtAt) && (
+          <p className="server-panel-stale small" role="note">
+            <Status tone="warning">Not seen in the 24 hours before the build</Status>: last seen {ageText(row.lastSeen!, builtAt)}, so what follows may be out of date.
+          </p>
+        )}
         <p className="server-panel-links small">
-          {main && <Link to={`${entityPath(main.id)}?tab=lineage`}>Open lineage</Link>}
-          {row.checks.length > 0 && <> · <Link to={`/findings?q=${encodeURIComponent(row.name)}`}>Show its findings</Link></>}
-          {" · "}<button type="button" className="link-btn" onClick={() => download("json")}>Download JSON</button>
-          {" · "}<button type="button" className="link-btn" onClick={() => download("csv")}>Download CSV</button>
+          {[
+            main && <Link key="lineage" to={`${entityPath(main.id)}?tab=lineage`}>Open lineage</Link>,
+            row.checks.length > 0 && <Link key="findings" to={`/findings?q=${encodeURIComponent(row.name)}`}>Show its findings</Link>,
+            <button key="json" type="button" className="link-btn" onClick={() => download("json")}>Download JSON</button>,
+            <button key="csv" type="button" className="link-btn" onClick={() => download("csv")}>Download CSV</button>,
+          ].filter(Boolean).flatMap((x, i) => (i ? [" · ", x] : [x]))}
           {" · "}
           <label className="server-compare-pick">
             Compare with{" "}
@@ -562,7 +726,7 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
             {glance.length > 0 && (
               <ul className="server-glance" aria-label="At a glance">
                 {glance.map((g) => (
-                  <li key={g.group}>
+                  <li key={`${g.group}:${g.label}`}>
                     <button type="button" className={`server-glance-item${g.tone ? ` server-glance-${g.tone}` : ""}`} onClick={() => jump(g.group)}>
                       <strong>{g.value.toLocaleString()}</strong> {g.label}
                     </button>
@@ -598,7 +762,7 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
                 ))}
               </ul>
             ) : <p className="muted">None.</p>}
-            {sections.map(({ name, groups: gs, missing }) => (
+            {sections.filter((x) => x.groups.length).map(({ name, groups: gs, missing }) => (
               <section key={name} id={sectionId(name)} className="server-section" aria-labelledby={`${sectionId(name)}-title`}>
                 <h3 id={`${sectionId(name)}-title`} className="server-section-title" tabIndex={-1}>{name}</h3>
                 {gs.length > 0 && (
@@ -606,7 +770,7 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
                     {gs.map(([title, fs]) => {
                       const folded = isFolded(title);
                       return (
-                        <div key={title} id={groupId(title)} className="server-group">
+                        <div key={title} id={groupId(title)} className={`server-group${fs.some((f) => f.wide) ? " server-group-wide" : ""}`}>
                           <h4 className="server-group-title">
                             <button type="button" aria-expanded={!folded} aria-controls={`${groupId(title)}-facts`} onClick={() => setFold({ [title]: !folded })}>
                               {title}{folded && <span className="muted server-group-count"> ({fs.length})</span>}
@@ -623,7 +787,13 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
                 {missing.length > 0 && <p className="muted small server-missing">Nothing in this catalog for {missing.join(", ")}.</p>}
               </section>
             ))}
-            <h3>In the catalog</h3>
+            {sections.some((x) => !x.groups.length) && (
+              <p className="muted small server-missing">
+                Not known for this server: {sections.filter((x) => !x.groups.length).map((x) => x.name).join(", ")}.
+                {!row.built.length && " A build on this server (or the stack it reports to) would show more."}
+              </p>
+            )}
+            {row.objects.length > 0 && <h3>In the catalog</h3>}
             <ul className="plain-list">
               {objectsByType(row.objects).map((g) => (
                 <li key={g.type}>

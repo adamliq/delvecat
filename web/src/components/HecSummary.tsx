@@ -59,7 +59,7 @@ export function hecFacts(h: HecInfo): [string, string][] {
     const blocked = q.blockedSamples ? `blocked in ${n(q.blockedSamples)} of ${n(q.samples)} samples` : "never blocked";
     facts.push([
       "Queue",
-      `${q.maxSizeKb != null ? `${n(q.maxSizeKb)} KB, ` : ""}peak ${q.peakKb != null ? `${n(q.peakKb)} KB / ` : ""}${n(q.peakEvents)} events; ${blocked}` +
+      `${q.maxSizeKb != null ? `capacity ${n(q.maxSizeKb)} KB, ` : ""}peak ${q.peakKb != null ? `${n(q.peakKb)} KB / ` : ""}${n(q.peakEvents)} events; ${blocked}` +
         `${q.insertionFailures ? `; ${n(q.insertionFailures)} events could not be queued` : ""}${q.window ? ` (${fmtWindow(q.window)})` : ""}`,
     ]);
   }

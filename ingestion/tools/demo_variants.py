@@ -163,6 +163,69 @@ def _own_server(bundle: dict[str, Any]) -> dict[str, Any]:
     return json.loads(text)
 
 
+# The staging stack's machine is also the indexer cluster's manager, and carries less than
+# the production search head (so the two servers' pages differ). Made up, as a build on a
+# cluster manager would record it.
+_STAGING_CLUSTER = {
+    "label": "acme_idx", "replicationFactor": 2, "searchFactor": 2,
+    "replicationFactorMet": False, "searchFactorMet": True,
+    "maintenanceMode": False, "indexingReady": True,
+}  # fmt: skip
+_STAGING_PEERS = {
+    "acme-idx01": {"clusterPeerStatus": "Up", "searchable": True, "buckets": 1184, "site": "site1"},
+    "acme-idx02": {
+        "clusterPeerStatus": "Down",
+        "searchable": False,
+        "buckets": 1102,
+        "site": "site2",
+    },
+}
+_STAGING_HEC_DROP = {"payments_api", "mobile_app", "legacy_iot"}
+
+
+def _staging_machine(bundle: dict[str, Any]) -> None:
+    inst = bundle["instances"][0]
+    inst["roles"] = sorted({*inst.get("roles", []), "cluster_manager"})
+    props = inst.setdefault("properties", {})
+    props["indexerCluster"] = dict(_STAGING_CLUSTER)
+    if daily := props.get("licenseDaily"):
+        daily["counts"] = [round(c * 0.3, 1) for c in daily["counts"]]
+    owners = {e.get("app") for e in bundle["entities"] if e["type"] != "app"}
+    apps = sorted(
+        e["name"] for e in bundle["entities"] if e["type"] == "app" and e["name"] not in owners
+    )
+    drop_apps = set(apps[::2])  # half the apps nothing else belongs to
+    keep = []
+    for e in bundle["entities"]:
+        p = e.setdefault("properties", {})
+        if e["type"] == "app" and e["name"] in drop_apps:
+            continue
+        if (
+            e["type"] == "input"
+            and p.get("kind") == "http"
+            and e["name"].replace("http://", "") in _STAGING_HEC_DROP
+        ):
+            continue
+        if (
+            e["type"] == "index"
+            and not e["name"].startswith("_")
+            and (p.get("observed") or {}).get("totalEventCount") == 0
+        ):
+            continue  # staging has no empty user indexes
+        if e["type"] == "splunkServer":
+            if p.get("thisServer"):
+                p["roles"] = sorted({*p.get("roles", []), "cluster_manager"})
+            elif e["name"] in _STAGING_PEERS:
+                extra = dict(_STAGING_PEERS[e["name"]])
+                p["site"] = extra.pop("site")
+                p["roles"] = sorted({*p.get("roles", []), "cluster_peer"})
+                p.setdefault("observed", {}).update(extra)
+        keep.append(e)
+    gone = {e["id"] for e in bundle["entities"]} - {e["id"] for e in keep}
+    bundle["entities"] = keep
+    bundle["edges"] = [x for x in bundle["edges"] if x["from"] not in gone and x["to"] not in gone]
+
+
 def vary(bundle: dict[str, Any], name: str) -> dict[str, Any]:
     spec = VARIANTS[name]
     inst = bundle["instances"][0]["id"]
@@ -215,6 +278,7 @@ def main() -> None:
         bundle["generatedAt"] = when
     else:
         bundle = vary(_own_server(bundle), "staging")
+        _staging_machine(bundle)
     write_bundle(bundle, args.out)
     print(f"wrote {args.out}: {len(bundle['entities'])} entities, {len(bundle['edges'])} edges")
 

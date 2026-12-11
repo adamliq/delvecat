@@ -4,12 +4,16 @@ import { dayLabel } from "../lib/health";
 
 /** Daily counts: one series, 2px line, hover a day for its value, latest value labelled.
  * One hover area for the whole chart (not one per day): tables show hundreds of these. */
-export function Sparkline({ series, width = 160, height = 36, label, unit = "events" }: {
+export function Sparkline({ series, width = 160, height = 36, label, unit = "events", showUnit = false, limit, limitLabel = "limit" }: {
   series: DailySeries; width?: number; height?: number; label?: string; unit?: string;
+  /** Put the unit after the value shown beside the line. */
+  showUnit?: boolean;
+  /** A level to mark with a dashed line (a quota), in the series' unit. */
+  limit?: number; limitLabel?: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const { counts, start } = series;
-  const max = Math.max(1, ...counts);
+  const max = Math.max(1, ...counts, limit ?? 0);
   const pad = 3;
   const step = counts.length > 1 ? (width - pad * 2) / (counts.length - 1) : 0;
   const y = (v: number) => height - pad - (v / max) * (height - pad * 2);
@@ -19,7 +23,7 @@ export function Sparkline({ series, width = 160, height = 36, label, unit = "eve
   return (
     <span className="spark">
       <svg width={width} height={height} role="img"
-        aria-label={`${label ?? "Daily events"}: ${counts.map((c, i) => `${dayLabel(start, i)} ${c}`).join(", ")}`}
+        aria-label={`${label ?? "Daily events"}: ${counts.map((c, i) => `${dayLabel(start, i)} ${c}`).join(", ")}${limit !== undefined ? `; ${limitLabel} ${limit.toLocaleString()} ${unit}` : ""}`}
         onMouseMove={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
           const i = step ? Math.round((e.clientX - box.left - pad) / step) : 0;
@@ -27,6 +31,7 @@ export function Sparkline({ series, width = 160, height = 36, label, unit = "eve
         }}
         onMouseLeave={() => setHover(null)}>
         <line x1={pad} x2={width - pad} y1={height - pad} y2={height - pad} className="spark-base" />
+        {limit !== undefined && <line x1={pad} x2={width - pad} y1={y(limit)} y2={y(limit)} className="spark-limit"><title>{`${limitLabel}: ${limit.toLocaleString()} ${unit}`}</title></line>}
         <polyline points={points} className="spark-line" />
         <circle cx={pad + (counts.length - 1) * step} cy={y(last)} r={3} className="spark-dot" />
         {hover !== null && (
@@ -37,7 +42,7 @@ export function Sparkline({ series, width = 160, height = 36, label, unit = "eve
         )}
         <rect x={0} y={0} width={width} height={height} className="spark-hit"><title>{hover !== null ? tip(hover) : tip(counts.length - 1)}</title></rect>
       </svg>
-      <span className="spark-value">{(hover !== null ? counts[hover] : last).toLocaleString()}</span>
+      <span className="spark-value">{(hover !== null ? counts[hover] : last).toLocaleString()}{showUnit ? ` ${unit}` : ""}</span>
     </span>
   );
 }

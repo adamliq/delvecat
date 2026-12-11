@@ -56,9 +56,14 @@ describe("what a server's stacks say", () => {
     expect(m.summaries[0].properties!.sizeMB).toBeGreaterThanOrEqual(m.summaries[m.summaries.length - 1].properties!.sizeMB as number);
     const x = accessStats(demo, sh, demo.bundle.generatedAt);
     expect(x.method).toBe("SAML");
-    expect(x.providers).toEqual(["acme_okta", "acme_ad (LDAP)"]);
+    expect(x.providers).toEqual(["acme_okta"]);
+    expect(x.ldap).toEqual(["acme_ad"]); // set up, not in use with SAML
     expect(x.tokens.length).toBe(6);
     expect(x.expiring.every((t) => !t.disabled)).toBe(true);
+    // Past their date at the build: expired, not expiring.
+    expect(x.expired.map((t) => t.displayName ?? t.name).length).toBe(2);
+    expect(x.expiring.length).toBe(0);
+    expect(m.leftBehind.size).toBe(1);
     const e = exposure(demo, sh);
     expect([e.restDefinitions.length, e.webRules.length]).toEqual([5, 4]);
     const d = deploymentServing(demo, sh)!;

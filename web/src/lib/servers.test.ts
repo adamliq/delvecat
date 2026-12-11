@@ -109,8 +109,10 @@ describe("servers a stack reaches", () => {
 describe("indexAndForwardOf", () => {
   it("says whether a server indexes what it forwards, and which setting says so", () => {
     expect(indexAndForwardOf({ indexAndForward: true, indexesLocally: true, tcpoutDefaultGroups: ["idx"] })).toBe("Yes (indexAndForward = true); forwards to idx");
-    expect(indexAndForwardOf({ indexAndForward: true, localIndexing: false, indexesLocally: false })).toBe("No ([indexAndForward] index = false)");
-    expect(indexAndForwardOf({ localIndexing: true, selectiveIndexing: true, indexesLocally: true })).toBe("Yes ([indexAndForward] index = true, only events routed to local)");
+    expect(indexAndForwardOf({ indexAndForward: true, localIndexing: false, indexesLocally: false, tcpoutDefaultGroups: ["idx"] })).toBe("No ([indexAndForward] index = false); forwards to idx");
+    expect(indexAndForwardOf({ localIndexing: true, selectiveIndexing: true, indexesLocally: true, tcpoutDefaultGroups: ["idx"] })).toBe("Yes ([indexAndForward] index = true, only events routed to local); forwards to idx");
+    // Nothing forwarded (an indexer): nothing to say.
+    expect(indexAndForwardOf({ localIndexing: true, indexesLocally: true })).toBeUndefined();
     expect(indexAndForwardOf({})).toBeUndefined();
   });
 });

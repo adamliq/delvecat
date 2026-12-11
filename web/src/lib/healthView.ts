@@ -26,14 +26,14 @@ export const SECTIONS: Section[] = [
   { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "scriptErrors", "fileErrors", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub"], empty: "Every index, sourcetype and input looks healthy." },
   { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "lookups", title: "Lookups", checks: ["lookupErrors", "lookupMissingFile", "automaticLookupMissing"], empty: "No scheduled run failed on a lookup, and every lookup's file, collection and definition is there." },
-  { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2", "serverDown", "serverHealth"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
+  { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2", "serverDown", "serverHealth", "searchHeadIndexes"], empty: "splunkd reports itself healthy, the licence and KV store are fine, and nothing asks for Python 2." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
   { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider", "catalogDatasetUnhealthy"], empty: "Every federated provider is reachable, every federated index has one, and every catalogued dataset is found." },
   { id: "pipelines", title: "Edge and Ingest Processor", checks: ["pipelineNotApplied", "pipelineNotRunning"], empty: "Every pipeline is applied and running." },
   { id: "stream", title: "Stream", checks: ["streamMissing", "streamExpired", "streamNoData", "streamsNotArriving"], empty: "Every Stream group, stream and sensor looks right." },
   { id: "hec", title: "HTTP Event Collector", checks: ["hecOff", "hecRejected", "hecErrors", "hecDisabledInUse"], empty: "No HEC problems." },
-  { id: "storage", title: "Storage, routing and acceleration", checks: ["retentionBySize", "routeToMissingIndex", "summaryError", "summaryBehind", "summaryUnused", "lookupLarge"], empty: "No storage, routing, acceleration or lookup size problems." },
+  { id: "storage", title: "Storage, routing and acceleration", checks: ["retentionBySize", "routeToMissingIndex", "summaryError", "summaryBehind", "summaryUnused", "summaryLeftBehind", "lookupLarge"], empty: "No storage, routing, acceleration or lookup size problems." },
   { id: "access", title: "Access: tokens, LDAP, field filters, capabilities", checks: ["tokenExpired", "tokenExpiring", "tokenNoExpiry", "tokenStale", "tokenNoOwner", "fieldFilterOnBuilder", "riskyCapability", "inactivePrivileged", "ldapTls", "authGroupRole", "authGroupNotFound", "soarWebhookOpen"], empty: "No token, LDAP, field filter, capability or SOAR webhook problems." },
   { id: "ownership", title: "Owners no longer here", checks: ["orphaned"], empty: "Every object's owner still exists." },
   { id: "commands", title: "Risky commands and REST endpoints", checks: ["riskyCommand", "sensitiveRestEndpoint"], empty: "No search runs a command that deletes data, runs programs or sends data out, or reads a sensitive REST endpoint." },
@@ -290,6 +290,16 @@ export const REMEDIES: Record<string, Remedy> = {
   routeToMissingIndex: {
     why: "A transform sends events to an index that does not exist here: they are dropped, or go to the last-chance index.",
     fix: "Create the index, or fix the transform's FORMAT / DEST_KEY.",
+  },
+  summaryLeftBehind: {
+    why: "Its data model is no longer accelerated, so the summary is not kept up to date, yet it still takes disk on every indexer, and summariesonly searches (tstats) read its stale results without saying so.",
+    fix: "Turn the acceleration back on if searches need it; otherwise let Splunk remove the summary (it does after the acceleration has been off a while), or delete it from Settings, Data models (Edit acceleration, Rebuild).",
+    spl: (e) => `| rest /services/admin/summarization by_tstats=t splunk_server=local | search summary.id=${q(e.name)} | table summary.id summary.size summary.complete summary.last_sid`,
+  },
+  searchHeadIndexes: {
+    why: "A search head that forwards and also indexes keeps part of its own data (_internal, _audit, summary indexes) on itself: it is split from the indexers', kept to different retention, and lost with the search head.",
+    fix: "Forward everything: in outputs.conf set [indexAndForward] index = false (or indexAndForward = false under [tcpout]) on the search head, and restart.",
+    spl: () => `| rest splunk_server=local /services/configs/conf-outputs | search title IN ("tcpout", "indexAndForward") | table title indexAndForward index defaultGroup`,
   },
   summaryError: {
     why: "The acceleration summary does not build, so searches that use it fall back to slow raw searches, or show partial results.",

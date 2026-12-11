@@ -327,6 +327,7 @@ p.status-label { white-space: normal; }
 .spark svg { flex: none; }
 .spark-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .spark-base { stroke: var(--border); stroke-width: 1; }
+.spark-limit { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
 .spark-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
 .spark-hit { fill: transparent; }
 .spark-hit { cursor: crosshair; }
@@ -1957,6 +1958,8 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-panel.server-panel-max { left: 0; width: auto; border-left: 0; box-shadow: none; padding: 20px max(24px, calc((100vw - 1400px) / 2)) 32px; }
 .server-panel-max .server-panel-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 0 32px; align-items: start; }
 .server-panel-max .server-panel-head h2 { font-size: 1.4rem; }
+/* A group with a table takes two columns where there are two. */
+@media (min-width: 760px) { .server-panel-max .server-group-wide { grid-column: span 2; } }
 .server-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .server-panel-head h2 { margin: 0; overflow-wrap: anywhere; }
 .server-panel-head h2:focus { outline: none; }
@@ -1994,10 +1997,13 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-group-count { font-weight: normal; }
 .server-panel .facts[hidden] { display: none; }
 .server-missing { margin: 6px 0 0; }
+.server-panel-stale { margin: 4px 0 8px; }
+.server-panel-stale .status-label, .server-group .status-label { white-space: normal; }
 .server-panel .spark { flex-wrap: wrap; max-width: 100%; white-space: normal; }
 .server-index-name { white-space: nowrap; }
 .server-panel:not(.server-panel-max) .server-index-table .col-retention { display: none; }
 .server-index-table { width: 100%; margin: 2px 0 4px; }
+@media (max-width: 520px) { .server-index-table .col-cap, .server-index-table .col-retention { display: none; } }
 .server-index-table td.num { white-space: nowrap; }
 .server-panel .facts .fact-wide > dt, .server-panel .facts .fact-wide > dd { grid-column: 1 / -1; }
 .server-panel .facts .fact-wide > dd { margin-left: 0; }

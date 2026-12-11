@@ -1,0 +1,12 @@
+{
+ "entry": [
+  {
+   "name": "search",
+   "content": {
+    "base_max_searches": "6",
+    "max_searches_per_cpu": "1",
+    "max_rt_search_multiplier": "1"
+   }
+  }
+ ]
+}

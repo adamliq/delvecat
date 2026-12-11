@@ -114,6 +114,8 @@ export const CHECK_TITLES: Record<string, string> = {
   summaryError: "Acceleration build failed",
   summaryUnused: "Acceleration not used",
   summaryBehind: "Acceleration behind its data",
+  summaryLeftBehind: "Summary left after acceleration was turned off",
+  searchHeadIndexes: "Search head indexes locally",
   blindSearch: "Search can't see its data",
   summariesOnlyUnaccelerated: "summariesonly on an unaccelerated data model",
   python2: "Asks for Python 2",

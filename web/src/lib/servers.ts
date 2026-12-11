@@ -24,6 +24,8 @@ export function indexAndForwardOf(p: Record<string, unknown>): string | undefine
   const local = p.indexesLocally;
   if (typeof local !== "boolean") return undefined;
   const groups = Array.isArray(p.tcpoutDefaultGroups) ? (p.tcpoutDefaultGroups as string[]) : [];
+  // Nothing forwarded: whether it indexes "what it forwards" says nothing.
+  if (!groups.length) return undefined;
   const how = typeof p.localIndexing === "boolean"
     ? `[indexAndForward] index = ${p.localIndexing}`
     : `indexAndForward = ${p.indexAndForward}`;
@@ -78,6 +80,8 @@ export interface ServerRow {
   /** Inputs on it (HEC tokens apart), and its HEC tokens, where the catalog knows them. */
   inputCount?: number;
   hecTokenCount?: number;
+  /** Stacks that saw this machine use Splunk's default certificate (instance ids). */
+  defaultCertSeenBy?: string[];
 }
 
 /** Splunk's server_roles, as the page names them (kv_store and the like are left out). */
@@ -367,8 +371,24 @@ export function servers(catalog: Catalog): ServerRow[] {
     const host = str(p.tenantHostname) ?? e.name;
     sharedRow(`cloud:${host.toLowerCase()}`, host, "Splunk Cloud", e, str(p.version));
   }
+  // Stacks that search other servers (search peers) are search heads, whether or not
+  // splunkd lists the role (a standalone server that adds peers does not).
+  const searchesPeers = new Set(catalog.ofType("splunkServer")
+    .filter((e) => e.instance && props(e).thisServer !== true && str(observed(e).searchPeerStatus))
+    .map((e) => e.instance!));
+  // The default certificate, by the host that uses it, from each stack's reading.
+  const certHosts = new Map<string, string[]>();
+  for (const e of catalog.ofType("instance")) {
+    const hosts = (e.usage as Record<string, unknown> | undefined)?.defaultCertHosts;
+    if (!Array.isArray(hosts) || !e.instance) continue;
+    for (const h of hosts) if (typeof h === "string") certHosts.set(shortHost(h), [...new Set([...(certHosts.get(shortHost(h)) ?? []), e.instance])]);
+  }
   for (const r of rows) {
     r.indexes.sort();
+    if (r.built.some((i) => searchesPeers.has(i.id)) && !r.roles.includes("Search head")) r.roles = sortRoles([...r.roles, "Search head"]);
+    const names = new Set([r.name, ...r.objects.filter((e) => e.type === "host" || e.type === "splunkServer").map((e) => e.name)].map(shortHost));
+    const seenBy = [...names].flatMap((n) => certHosts.get(n) ?? []);
+    if (seenBy.length) r.defaultCertSeenBy = [...new Set(seenBy)];
     const inputs = serverInputs(catalog, r).reduce((n, [, xs]) => n + xs.length, 0);
     if (inputs) r.inputCount = inputs;
     const tokens = hecTokens(catalog, r);
@@ -521,8 +541,9 @@ export function serverFacts(row: ServerRow): FactGroups {
     if (features && Object.keys(features).length) g.Resources.push(["splunkd features not green", Object.entries(features).map(([k, c]) => `${k} (${c})`).join("; ")]);
     if (str(o.kvStoreStatus)) g.Resources.push(["KV store", [str(o.kvStoreStatus), str(o.kvStoreEngine)].filter(Boolean).join(", ")]);
     const u = (inst.usage ?? {}) as Record<string, unknown>;
-    if (num(u.defaultCertHostCount)) g.Resources.push(["Default certificate in use", `${u.defaultCertHostCount} host${u.defaultCertHostCount === 1 ? "" : "s"}${list(u.defaultCertHosts) ? `: ${list(u.defaultCertHosts)}` : ""}`]);
+    if (num(u.defaultCertHostCount)) g.Resources.push(["Default certificate seen on (this stack's servers)", `${u.defaultCertHostCount} host${u.defaultCertHostCount === 1 ? "" : "s"}${list(u.defaultCertHosts) ? `: ${list(u.defaultCertHosts)}` : ""}`]);
   }
+  if (row.defaultCertSeenBy?.length) g.Resources.push(["Default certificate", "in use: Splunk's own certificate authority"]);
   const fwd = row.objects.find((e) => e.type === "forwarder");
   if (fwd) {
     const p = props(fwd);
@@ -536,7 +557,7 @@ export function serverFacts(row: ServerRow): FactGroups {
     const q = (e.usage as Record<string, unknown> | undefined)?.queueBlocked as Record<string, number> | undefined;
     return q && Object.keys(q).length ? { q, w: windowText((e.usage as Record<string, unknown>).queueWindow) } : undefined;
   });
-  if (blocked) g.Data.push([`Queues blocked${blocked.w ? ` (${blocked.w})` : ""}`, Object.keys(blocked.q).sort().join(", ")]);
+  if (blocked) g.Data.push([`Queues blocked${blocked.w ? ` (${blocked.w})` : ""}`, blockedQueues(row).map(queueText).join(" → ")]);
   g.Data.push(["Stream sourcetypes", first((e) => list(observed(e).sourcetypes), "streamForwarder")]);
   const dc = row.objects.find((e) => e.type === "deploymentClient");
   if (dc) {
@@ -580,6 +601,30 @@ export function inputsByInstance(catalog: Catalog): Map<string, Entity[]> {
   }
   return m;
 }
+
+const shortHost = (h: string) => h.toLowerCase().split(".")[0];
+
+/** Splunk's queues, in the order data goes through them; output queues (tcpout_*) last. */
+const QUEUE_ORDER = ["parsingqueue", "aggqueue", "typingqueue", "rulesetqueue", "indexqueue"];
+const QUEUE_SAMPLE_SECS = 30;
+
+/** Queues blocked on the server, in pipeline order, with the share of the window each was
+ * blocked (Splunk samples each queue every 30 seconds). */
+export function blockedQueues(row: ServerRow): { queue: string; share: number }[] {
+  for (const e of row.objects) {
+    const u = (e.usage ?? {}) as Record<string, unknown>;
+    const q = u.queueBlocked as Record<string, number> | undefined;
+    if (!q || !Object.keys(q).length) continue;
+    const m = /^-(\d+)([hd])$/.exec(str(u.queueWindow) ?? "-24h");
+    const secs = m ? Number(m[1]) * (m[2] === "h" ? 3600 : 86400) : 86400;
+    const rank = (n: string) => { const i = QUEUE_ORDER.indexOf(n); return i >= 0 ? i : n.startsWith("tcpout") ? 99 : 50; };
+    return Object.entries(q).filter(([, n]) => n > 0)
+      .map(([queue, n]) => ({ queue, share: n / (secs / QUEUE_SAMPLE_SECS) }))
+      .sort((a, b) => rank(a.queue) - rank(b.queue) || a.queue.localeCompare(b.queue));
+  }
+  return [];
+}
+export const queueText = (q: { queue: string; share: number }) => `${q.queue} ${q.share >= 0.01 ? `${Math.round(q.share * 100)}%` : "under 1%"}`;
 
 /** HTTP Event Collector tokens of the stacks built on this server, busiest first. */
 export function hecTokens(catalog: Catalog, row: ServerRow): Entity[] {
