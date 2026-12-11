@@ -22,7 +22,7 @@ import { pipelineSecret, SECRET_KINDS } from "./secretText";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
 import { listKind, removeKind } from "./kvImports";
-import { singleFieldTest } from "./partition";
+import { partitionReads, type PartitionCatalog } from "./partition";
 
 export const PIPELINE_KIND = "ingestPipelineOverview";
 const PIPELINE_TYPE = "dmPipeline";
@@ -619,8 +619,9 @@ export function ruleTests(rules: SourceRule[] | undefined): [RuleField, (name: s
 
 /**
  * Relationships the imported details give (each pipeline's `pipelineDetail.linked` lists them):
- * the sourcetypes, hosts and indexes its source rules match read by it (with no source rules, what its preview
- * partition matches when that tests one of sourcetype, host, index or source), and it feeds the destination of its name.
+ * the hosts, sourcetypes, indexes and sources its preview partition matches are read by it (in a combination the
+ * catalog knows on which the whole partition holds; with no partition it can match, what its source rules match),
+ * and it feeds the destination of its name.
  * Only ones the catalog does not already have. Mutates the pipelines' `pipelineDetail`.
  */
 function linkDetails(entities: Entity[], edges: ReturnType<typeof edgeStoreOf>): Edge[] {
@@ -634,6 +635,33 @@ function linkDetails(entities: Entity[], edges: ReturnType<typeof edgeStoreOf>):
   }
   const byType = new Map<string, Entity[]>([...RULE_FIELDS, "source"].map((f) => [f, []]));
   for (const e of entities) byType.get(e.type)?.push(e);
+  // The catalog's "feeds" relationships between those, made when a partition first needs them.
+  let feeds: { out: Map<string, Entity[]>; in: Map<string, Entity[]> } | undefined;
+  const feedsOf = () => {
+    if (feeds) return feeds;
+    feeds = { out: new Map(), in: new Map() };
+    const byId = new Map<string, Entity>();
+    for (const list of byType.values()) for (const e of list) byId.set(e.id, e);
+    for (let i = 0; i < edges.length; i++) {
+      if (edges.typeNames[edges.typeOf[i]] !== "feeds") continue;
+      const f = byId.get(edges.ids[edges.from[i]]);
+      const t = byId.get(edges.ids[edges.to[i]]);
+      if (!f || !t) continue;
+      (feeds.out.get(f.id) ?? feeds.out.set(f.id, []).get(f.id)!).push(t);
+      (feeds.in.get(t.id) ?? feeds.in.set(t.id, []).get(t.id)!).push(f);
+    }
+    return feeds;
+  };
+  const catalog: PartitionCatalog = {
+    ofType: (type) => byType.get(type) ?? [],
+    eachEdgeOfType: (id, out, type, f) => {
+      if (type !== "feeds") return true;
+      for (const other of (out ? feedsOf().out : feedsOf().in).get(id) ?? []) {
+        if (f(out ? { from: id, to: other.id, type } : { from: other.id, to: id, type }, other) === false) return false;
+      }
+      return true;
+    },
+  };
   const destinations = entities.filter((e) => e.type === "dmDestination");
   const out: Edge[] = [];
   for (const p of pipes) {
@@ -646,9 +674,9 @@ function linkDetails(entities: Entity[], edges: ReturnType<typeof edgeStoreOf>):
       linkedHere.push({ to, type });
       out.push({ from: p.id, to, type, origin: "inferred" });
     };
-    const rules = ruleTests(d.source);
-    const partition = rules.length ? undefined : singleFieldTest(d.preview?.partition);
-    for (const [field, test] of partition ? [partition] : rules) {
+    const partition = partitionReads(catalog, d.preview?.partition, p.instance);
+    if (partition) for (const e of partition) add(e.id, "reads");
+    else for (const [field, test] of ruleTests(d.source)) {
       const of = byType.get(field)!;
       const own = of.filter((e) => e.instance === p.instance);
       let n = 0;

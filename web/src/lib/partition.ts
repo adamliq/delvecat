@@ -275,7 +275,10 @@ const MAX_EVALS = 300_000;
  * catalog knows (a host sends a sourcetype; a sourcetype or source is in an index) on which
  * the whole expression holds, or may hold when a field it tests is not known there.
  */
-export function matchPartition(catalog: Catalog, e: Expr, instance?: string): PartitionMatch {
+/** The parts of a catalog a partition is matched against. */
+export type PartitionCatalog = Pick<Catalog, "ofType" | "eachEdgeOfType">;
+
+export function matchPartition(catalog: PartitionCatalog, e: Expr, instance?: string): PartitionMatch {
   const used = fieldsOf(e);
   const fields = PARTITION_FIELDS.filter((f) => used.has(f));
   const otherFields = [...used].filter((f) => !(PARTITION_FIELDS as readonly string[]).includes(f));
@@ -334,16 +337,19 @@ export function matchPartition(catalog: Catalog, e: Expr, instance?: string): Pa
         if (truncated) break;
       }
       if (!wants("sourcetype") && wants("index") && wants("host")) {
-        // Hosts and the indexes they send to (their observed indexes).
+        // Hosts and the indexes they send to: their observed indexes, and those of the sourcetypes they send.
         rows.length = 0;
         evals = 0;
+        truncated = false;
         const indexes = new Map(of("index").map((i) => [i.name, i]));
         for (const h of of("host")) {
-          const names = ((h.properties as { observed?: { indexes?: string[] } } | undefined)?.observed?.indexes ?? []);
-          for (const n of names) {
+          const found = new Map<string, Entity>();
+          for (const n of ((h.properties as { observed?: { indexes?: string[] } } | undefined)?.observed?.indexes ?? [])) {
             const i = indexes.get(n);
-            if (i) consider({ host: h, index: i });
+            if (i) found.set(i.id, i);
           }
+          for (const st of linked(h, "sourcetype", true)) for (const i of linked(st, "index", true)) found.set(i.id, i);
+          for (const i of found.values()) consider({ host: h, index: i });
           if (truncated) break;
         }
       }
@@ -353,15 +359,25 @@ export function matchPartition(catalog: Catalog, e: Expr, instance?: string): Pa
 }
 
 /**
- * A partition that tests one catalog field and nothing else, as a test of that field's names
- * (what a pipeline without source rules reads); undefined for any other partition or one not read.
+ * What a pipeline whose preview partition is ``src`` reads: every catalog object in a combination on which
+ * the whole partition holds (at most ``cap`` of each field). Undefined when there is no partition, it is not
+ * read, or it tests none of sourcetype, host, index and source.
  */
-export function singleFieldTest(src: string | undefined): [PartitionField, (name: string) => boolean] | undefined {
+export function partitionReads(catalog: PartitionCatalog, src: string | undefined, instance?: string, cap = 500): Entity[] | undefined {
   if (!src) return undefined;
   let e: Expr;
   try { e = parsePartition(src); } catch { return undefined; }
-  const used = [...fieldsOf(e)];
-  if (used.length !== 1 || !(PARTITION_FIELDS as readonly string[]).includes(used[0])) return undefined;
-  const f = used[0] as PartitionField;
-  return [f, (name) => evaluate(e, { [f]: name }) === true];
+  const m = matchPartition(catalog, e, instance);
+  if (!m.fields.length) return undefined;
+  const out = new Map<string, Entity>();
+  const counts: Partial<Record<PartitionField, number>> = {};
+  for (const r of m.rows) {
+    if (!r.result) continue;
+    for (const [f, x] of Object.entries(r.objects) as [PartitionField, Entity][]) {
+      if (out.has(x.id) || (counts[f] ?? 0) >= cap) continue;
+      counts[f] = (counts[f] ?? 0) + 1;
+      out.set(x.id, x);
+    }
+  }
+  return [...out.values()];
 }

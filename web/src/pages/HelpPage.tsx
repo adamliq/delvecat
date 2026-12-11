@@ -244,12 +244,14 @@ const SECTIONS: Section[] = [
           with a key, secret or password is not kept. Importing a pipeline again replaces it; <em>Remove</em> deletes one. Each value a pipeline's SPL2 gives the
           <code>ip_pipelines</code> field (<code>eval ip_pipelines = "…"</code>) becomes an <em>ip_pipelines</em> object
           the pipeline writes, so Browse can filter by it.
-          A pipeline's detail shows the sourcetypes, hosts and indexes its source rules match, and evaluates its preview
+          A pipeline's detail evaluates its preview
           <em>partition</em> (such as <code>match(sourcetype, /^f5:.+:irule$/)</code>, with <code>AND</code>, <code>OR</code>,
           <code>NOT</code>, <code>==</code>, <code>!=</code>, <code>IN</code>, <code>like</code> and <code>/regex/i</code>) against the
           catalog: the hosts, sourcetypes, sources and indexes each test matches, and the combinations (a sourcetype with the
-          indexes it is in and the hosts that send it) on which the whole expression holds. A pipeline with no source rules
-          reads what a partition testing one of those fields matches.
+          indexes it is in and the hosts that send it; a host with its observed indexes and those of the sourcetypes it sends)
+          on which the whole expression holds. The pipeline <em>reads</em> every object in those combinations. Only a pipeline
+          without a partition the catalog can match (none, one not read, or one testing none of those fields) reads what its
+          production source rules match instead.
           A file saved from Windows PowerShell needs <code>ConvertTo-Json -Depth 10</code>: the default depth cuts the
           pipeline details short (they show as <code>{"@{…}"}</code>).
         </p>

@@ -17,8 +17,7 @@ function partitionOf(catalog: Catalog, text: string, instance?: string): { match
 }
 
 /** What a partition selects in the catalog: each field's objects, and the combinations it holds on. */
-function PartitionMatches({ text, catalog, instance }: { text: string; catalog: Catalog; instance?: string }) {
-  const { match: m, error } = partitionOf(catalog, text, instance);
+function PartitionMatches({ part: { match: m, error } }: { part: { match?: PartitionMatch; error?: string } }) {
   if (!m) return <div className="muted small">Not read as a partition ({error}): nothing matched.</div>;
   const sure = m.rows.filter((r) => r.result);
   const maybe = m.rows.length - sure.length;
@@ -74,8 +73,12 @@ export function PipelineDetailPanel({ catalog, entity }: { catalog: Catalog; ent
   const props = (entity.properties ?? {}) as { pipelineDetail?: PipelineDetail; overviewImportedBy?: string; overviewImportedAt?: string };
   const d = props.pipelineDetail;
   if (entity.type !== "dmPipeline" || !d || typeof d !== "object") return null;
+  // Its preview partition, when it tests a field the catalog has, says what it reads; else its source rules do.
+  const pv = d.preview;
+  const part = pv?.partition ? partitionOf(catalog, pv.partition, entity.instance) : undefined;
+  const byPartition = !!part?.match?.fields.length;
   // The catalog's sourcetypes, hosts and indexes its rules match (on its stack).
-  const tests = ruleTests(d.source);
+  const tests = byPartition ? [] : ruleTests(d.source);
   const reads = tests.map(([field, test]) => {
     const of = catalog.ofType(field);
     const own = of.filter((e) => e.instance === entity.instance);
@@ -83,7 +86,6 @@ export function PipelineDetailPanel({ catalog, entity }: { catalog: Catalog; ent
   });
   const feeds = (d.linked ?? []).find((l) => l.type === "feeds");
   const dest = feeds && catalog.byId.get(feeds.to);
-  const pv = d.preview;
   return (
     <section className="pipeline-detail">
       <h2>Pipeline details</h2>
@@ -104,7 +106,9 @@ export function PipelineDetailPanel({ catalog, entity }: { catalog: Catalog; ent
                   {found.length > 20 && <> and {(found.length - 20).toLocaleString()} more</>}
                 </div>
               ) : <div key={field} className="muted small">No {LABEL[field]} in the catalog matches it.</div>)}
-              {!tests.length && <div className="muted small">Not a host, sourcetype or index rule the catalog can match.</div>}
+              {byPartition
+                ? <div className="muted small">What it reads comes from its preview partition (below), not these rules.</div>
+                : !tests.length && <div className="muted small">Not a host, sourcetype or index rule the catalog can match.</div>}
             </dd>
           </div>
         ) : null}
@@ -131,7 +135,8 @@ export function PipelineDetailPanel({ catalog, entity }: { catalog: Catalog; ent
               {pv.partition && (
                 <>
                   <div>Partition <code>{pv.partition}</code></div>
-                  <PartitionMatches text={pv.partition} catalog={catalog} instance={entity.instance} />
+                  {byPartition && <div className="muted small">It reads what is in a combination on which the whole partition holds.</div>}
+                  {part && <PartitionMatches part={part} />}
                 </>
               )}
               {(pv.maxEvents !== undefined || pv.earliest) && (

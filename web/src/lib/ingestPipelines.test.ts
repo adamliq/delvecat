@@ -391,35 +391,50 @@ describe("the pipeline detail export", () => {
     const list = parsePipelineOverview(DETAIL).pipelines.map((p) => ({ ...p, by: "admin", at: "2026-12-08T00:00:00Z" }));
     const b = withIngestPipelines(start, list);
     const e = b.entities.find((x) => x.id === pipe.id)!;
-    expect(e.properties).toMatchObject({ status: "APPLIED", pipelineId: F5, runtime: "INGEST", pipelineDetail: { version: "9.3", linked: [
-      { to: "acme:sourcetype:f5:bigip:syslog", type: "reads" }, { to: dest.id, type: "feeds" },
-    ] } });
+    expect(e.properties).toMatchObject({ status: "APPLIED", pipelineId: F5, runtime: "INGEST", pipelineDetail: { version: "9.3", linked: [{ to: dest.id, type: "feeds" }] } });
     // Nothing said about publishing: only the details were imported.
     expect(e.properties).not.toHaveProperty("published");
     expect(list[0].detail).not.toHaveProperty("linked");
     const c = new Catalog(b);
+    // Its partition (match(sourcetype, /^f5:.+:irule$/)) reads the irule sourcetype only, not syslog as its source rules do.
     expect(c.edgesFrom(pipe.id).map((x) => [x.to, x.type]).sort()).toEqual([
-      [dest.id, "feeds"], ["acme:sourcetype:f5:bigip:irule", "reads"], ["acme:sourcetype:f5:bigip:syslog", "reads"],
+      [dest.id, "feeds"], ["acme:sourcetype:f5:bigip:irule", "reads"],
     ]);
     const again = withIngestPipelines(b, list);
-    expect(new Catalog(again).edgesFrom(pipe.id)).toHaveLength(3);
+    expect(new Catalog(again).edgesFrom(pipe.id)).toHaveLength(2);
     const none = withIngestPipelines(b, []);
     expect(new Catalog(none).edgesFrom(pipe.id).map((x) => x.to)).toEqual(["acme:sourcetype:f5:bigip:irule"]);
     expect(none.entities.find((x) => x.id === pipe.id)!.properties).not.toHaveProperty("pipelineDetail");
   });
 
-  it("with no source rules, reads what a one-field preview partition matches", () => {
+  it("reads what its preview partition matches, else what its source rules match", () => {
     const pipe = { id: "acme:dmPipeline:f5filternessus_scanning", type: "dmPipeline", name: "f5filternessus_scanning", instance: "acme", product: "splunk", properties: {} } as Entity;
-    const sts = ["f5:bigip:irule", "f5:bigip:syslog", "cisco:asa"].map((n) => ({ id: `acme:sourcetype:${n}`, type: "sourcetype", name: n, instance: "acme", product: "splunk" }) as Entity);
+    const ent = (type: string, n: string) => ({ id: `acme:${type}:${n}`, type, name: n, instance: "acme", product: "splunk" }) as Entity;
+    const objs = [
+      ...["f5:bigip:irule", "f5:bigip:syslog", "cisco:asa"].map((n) => ent("sourcetype", n)),
+      ...["netfw", "main"].map((n) => ent("index", n)), ...["lb01", "lb02", "fw01"].map((n) => ent("host", n)),
+    ];
+    const feeds = (a: string, b: string) => ({ from: a, to: b, type: "feeds" });
     const start = { schemaVersion: "0.2", generatedAt: "2026-12-08T00:00:00Z", instances: [{ id: "acme", name: "Acme", kind: "splunkCloud" }],
-      entities: [pipe, ...sts], edges: [] } as never as CatalogBundle;
+      entities: [pipe, ...objs], edges: [
+        feeds("acme:host:lb01", "acme:sourcetype:f5:bigip:irule"), feeds("acme:host:lb02", "acme:sourcetype:f5:bigip:syslog"),
+        feeds("acme:host:fw01", "acme:sourcetype:cisco:asa"),
+        feeds("acme:sourcetype:f5:bigip:irule", "acme:index:netfw"), feeds("acme:sourcetype:f5:bigip:syslog", "acme:index:main"),
+        feeds("acme:sourcetype:cisco:asa", "acme:index:netfw"),
+      ] } as never as CatalogBundle;
     const [p] = parsePipelineOverview(DETAIL).pipelines;
-    const noRules = { ...p, detail: { ...p.detail!, source: [] }, by: "admin", at: "2026-12-08T00:00:00Z" };
-    const c = new Catalog(withIngestPipelines(start, [noRules]));
-    expect(c.edgesFrom(pipe.id).map((x) => [x.to, x.type])).toEqual([["acme:sourcetype:f5:bigip:irule", "reads"]]);
-    // A partition testing more than one field links nothing.
-    const two = { ...noRules, detail: { ...noRules.detail, preview: { ...noRules.detail.preview, partition: 'match(sourcetype, /^f5:/) AND index == "x"' } } };
-    expect(new Catalog(withIngestPipelines(start, [two])).edgesFrom(pipe.id)).toEqual([]);
+    const base = { ...p, by: "admin", at: "2026-12-08T00:00:00Z" };
+    const reads = (partition: string | undefined, source = p.detail!.source) => new Catalog(withIngestPipelines(start,
+      [{ ...base, detail: { ...p.detail!, source, preview: { ...p.detail!.preview, partition } } }]))
+      .edgesFrom(pipe.id).filter((x) => x.type === "reads").map((x) => x.to).sort();
+    expect(reads("match(sourcetype, /^f5:.+:irule$/)")).toEqual(["acme:sourcetype:f5:bigip:irule"]);
+    // Several fields: what is in a combination on which the whole partition holds.
+    expect(reads('match(sourcetype, /^f5:/) AND index == "netfw"')).toEqual(["acme:index:netfw", "acme:sourcetype:f5:bigip:irule"]);
+    expect(reads('index == "netfw" AND NOT match(host, /^lb/)')).toEqual(["acme:host:fw01", "acme:index:netfw"]);
+    // No partition, or one not read: its source rules (sourcetype MATCH /^f5:.+:(irule|syslog)$/).
+    expect(reads(undefined)).toEqual(["acme:sourcetype:f5:bigip:irule", "acme:sourcetype:f5:bigip:syslog"]);
+    expect(reads("match(sourcetype,")).toEqual(["acme:sourcetype:f5:bigip:irule", "acme:sourcetype:f5:bigip:syslog"]);
+    expect(reads(undefined, [])).toEqual([]);
   });
 });
 
