@@ -10,7 +10,7 @@ import { downloadCsvRows, seriesOfDays } from "../lib/health";
 import { plural, typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 import {
-  ageText, byHealth, eventsSeen, hecTokens, isStale, licencePct, serverFacts, kbText, objectsByType, roleCounts, servers, versionCounts, versionMismatches, type ServerRow,
+  ageText, byHealth, eventsSeen, hecTokens, INPUT_KINDS, inputKindLabel, serverInputs, type ServerInput, isStale, licencePct, serverFacts, kbText, objectsByType, roleCounts, servers, versionCounts, versionMismatches, type ServerRow,
 } from "../lib/servers";
 import { useUrlState } from "../lib/urlState";
 import { CHECK_TITLES } from "../lib/findings";
@@ -262,7 +262,7 @@ export function ServersPage() {
         onPick={(v) => setParam({ version: v === version ? null : v })} />
 
       {selected && (
-        <ServerDetail row={selected} tokens={hecTokens(catalog, selected)} stackName={stackName} builtAt={builtAt} maximised={params.get("panel") === "max"}
+        <ServerDetail row={selected} tokens={hecTokens(catalog, selected)} inputs={serverInputs(catalog, selected)} stackName={stackName} builtAt={builtAt} maximised={params.get("panel") === "max"}
           onMaximise={(on) => setParam({ panel: on ? "max" : null })} onClose={() => setParam({ sel: null, panel: null })} />
       )}
     </div>
@@ -331,7 +331,7 @@ function hecGroup(row: ServerRow, tokens: Entity[]): [string, ReactNode][] {
           const note = t.disabled ? "disabled" : t.usage?.unused ? "no events" : ev !== undefined ? `${ev.toLocaleString()} events` : undefined;
           return (
             <li key={t.id}>
-              {t.health && t.health.status !== "ok" && <><span className={`status-label status-${tone(t.health.status)}`} title={HEALTH_LABEL[t.health.status] ?? t.health.status}>{t.health.status === "critical" ? "✕" : "!"}</span>{" "}</>}
+              <HealthMark e={t} />
               <Link to={entityPath(t.id)}>{t.name.replace(/^http:\/\//, "")}</Link>
               {note && <span className="muted"> · {note}</span>}
             </li>
@@ -344,10 +344,47 @@ function hecGroup(row: ServerRow, tokens: Entity[]): [string, ReactNode][] {
   return facts;
 }
 
-function ServerDetail({ row, tokens, stackName, builtAt, maximised, onMaximise, onClose }: {
+/** A finding mark before an object's link: ! for a warning, ✕ for critical. */
+function HealthMark({ e }: { e: Entity }) {
+  if (!e.health || e.health.status === "ok") return null;
+  return <><span className={`status-label status-${tone(e.health.status)}`} title={HEALTH_LABEL[e.health.status] ?? e.health.status}>{e.health.status === "critical" ? "✕" : "!"}</span>{" "}</>;
+}
+
+/** Every input on the server: a line per Splunk input kind and one for add-ons' modular inputs,
+ * each linked; disabled ones say so, and inputs a deployment server sends say which app they come in. */
+function inputsGroup(inputs: [string, ServerInput[]][], stackName: (id: string) => string): [string, ReactNode][] {
+  const all = inputs.flatMap(([, xs]) => xs);
+  if (!all.length) return [];
+  const off = all.filter((x) => x.input.disabled).length;
+  const builtIn = inputs.filter(([k]) => k in INPUT_KINDS);
+  const modular = inputs.filter(([k]) => !(k in INPUT_KINDS)).flatMap(([k, xs]) => xs.map((x) => ({ ...x, scheme: k })));
+  const list = (xs: (ServerInput & { scheme?: string })[]) => (
+    <ul className="plain-list server-input-list">
+      {xs.map(({ input: e, deploymentApp, scheme }) => (
+        <li key={e.id}>
+          <HealthMark e={e} />
+          <Link to={entityPath(e.id)}>{(e.displayName ?? e.name).replace(/^[\w.-]+:\/\//, "")}</Link>
+          {scheme && <span className="muted"> · {scheme}</span>}
+          {e.disabled && <span className="muted"> · disabled</span>}
+          {deploymentApp && <span className="muted"> · from {deploymentApp} ({stackName(e.instance ?? "")})</span>}
+        </li>
+      ))}
+    </ul>
+  );
+  const facts: [string, ReactNode][] = [
+    ["Inputs", `${all.length.toLocaleString()} (${plural(inputs.length, "kind")})${off ? `, ${off} disabled` : ""}`],
+    ...builtIn.map(([kind, xs]): [string, ReactNode] => [`${inputKindLabel(kind)} (${xs.length})`, list(xs)]),
+  ];
+  if (modular.length) facts.push([`Modular inputs (${modular.length})`, list(modular)]);
+  return facts;
+}
+
+function ServerDetail({ row, tokens, inputs, stackName, builtAt, maximised, onMaximise, onClose }: {
   row: ServerRow;
   /** HEC tokens of the stacks built here. */
   tokens: Entity[];
+  /** Its inputs, by kind. */
+  inputs: [string, ServerInput[]][];
   stackName: (id: string) => string; builtAt?: string;
   /** Over the whole page (the facts in columns), not a panel on the side. */
   maximised: boolean; onMaximise: (on: boolean) => void; onClose: () => void;
@@ -400,8 +437,8 @@ function ServerDetail({ row, tokens, stackName, builtAt, maximised, onMaximise, 
     ]],
   ];
   // The rest of what its objects say, added to the same groups (and Service, Licence).
-  const extra: Record<string, [string, ReactNode][]> = { ...serverFacts(row), HEC: hecGroup(row, tokens) };
-  const order = ["Identity", "Service", "Resources", "Licence", "Data", "HEC", "Deployment", "Seen by"];
+  const extra: Record<string, [string, ReactNode][]> = { ...serverFacts(row), HEC: hecGroup(row, tokens), Inputs: inputsGroup(inputs, stackName) };
+  const order = ["Identity", "Service", "Resources", "Licence", "Data", "Inputs", "HEC", "Deployment", "Seen by"];
   const groups: [string, [string, ReactNode][]][] = order.map((t) => [t, [...(base.find(([b]) => b === t)?.[1] ?? []), ...(extra[t] ?? [])]]);
   const main = row.objects.find((e) => e.type === "forwarder" || e.type === "splunkServer") ?? row.objects[0];
   return (

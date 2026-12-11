@@ -5,7 +5,7 @@ import type { Entity } from "../generated/catalog";
 import { Catalog } from "../lib/catalog";
 import { CatalogCtx } from "../lib/CatalogContext";
 import { demoBundle, demoBundleWithEdge } from "../lib/demoCatalog.testutil";
-import { ageText, byHealth, eventsSeen, hecTokens, isStale, licencePct, serverFacts, kbText, objectsByType, servers, versionMismatches, type ServerRow } from "../lib/servers";
+import { ageText, byHealth, eventsSeen, hecTokens, serverInputs, isStale, licencePct, serverFacts, kbText, objectsByType, servers, versionMismatches, type ServerRow } from "../lib/servers";
 import { ServersPage } from "./ServersPage";
 
 const demo = new Catalog(demoBundle());
@@ -140,5 +140,24 @@ describe("servers page", () => {
     const uf = servers(demo).find((r) => r.name === "uf-linux-01")!;
     expect(hecTokens(demo, uf)).toEqual([]);
     expect(page(`/servers?sel=${encodeURIComponent(uf.key)}`)).not.toContain("<h3>HEC</h3>");
+  });
+
+  it("lists a server's inputs by kind: its stacks' own, and those a deployment server sends it", () => {
+    const sh = servers(demo).find((r) => r.name === "9306d2af8296")!;
+    const kinds = serverInputs(demo, sh);
+    expect(kinds.some(([k]) => k === "http")).toBe(false); // HEC tokens have their own group
+    expect(kinds[0][0]).toBe("monitor");
+    expect(kinds.flatMap(([, xs]) => xs).every((x) => x.input.instance === "acme" && !x.deploymentApp)).toBe(true);
+    const html = page(`/servers?sel=${encodeURIComponent(sh.key)}`);
+    expect(html.indexOf("<h3>Inputs</h3>")).toBeLessThan(html.indexOf("<h3>HEC</h3>"));
+    expect(html).toContain("File monitor (3)");
+    expect(html).toContain("Windows event log (1)");
+    expect(html).toContain("21 (18 kinds), 5 disabled");
+    expect(html.indexOf("Modular inputs (")).toBeGreaterThan(html.indexOf("Windows event log (1)")); // add-ons last
+    const uf = servers(demo).find((r) => r.name === "uf-linux-01")!;
+    const sent = serverInputs(demo, uf).flatMap(([, xs]) => xs);
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.every((x) => x.deploymentApp && uf.apps.includes(x.deploymentApp))).toBe(true);
+    expect(page(`/servers?sel=${encodeURIComponent(uf.key)}`)).toContain("from acme_linux_inputs");
   });
 });

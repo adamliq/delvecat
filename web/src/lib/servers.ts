@@ -564,6 +564,46 @@ export function hecTokens(catalog: Catalog, row: ServerRow): Entity[] {
     .sort((a, b) => events(b) - events(a) || a.name.localeCompare(b.name));
 }
 
+/** Splunk's own input kinds in words; modular inputs keep their scheme name. */
+export const INPUT_KINDS: Record<string, string> = {
+  monitor: "File monitor", batch: "Batch (read and delete)", script: "Scripted", tcp: "TCP", udp: "UDP",
+  splunktcp: "Forwarded data (S2S)", "splunktcp-ssl": "Forwarded data (S2S, SSL)", WinEventLog: "Windows event log",
+  perfmon: "Performance monitor", fschange: "File change", journald: "journald", http: "HTTP Event Collector",
+  WinRegMon: "Windows registry", WinHostMon: "Windows host", WinNetMon: "Windows network", "admon": "Active Directory",
+};
+export const inputKindLabel = (kind: string) => INPUT_KINDS[kind] ?? kind;
+
+export interface ServerInput {
+  input: Entity;
+  /** The deployment app it comes in, when a deployment server sends it here. */
+  deploymentApp?: string;
+}
+
+/** The inputs on a server, by kind: those of the stacks built on it (HEC tokens apart, they
+ * have their own group) and those in the deployment apps it is sent. */
+export function serverInputs(catalog: Catalog, row: ServerRow): [string, ServerInput[]][] {
+  const here = new Set(row.built.map((i) => i.id));
+  const managers = new Set(row.managedBy), apps = new Set(row.apps);
+  const out: ServerInput[] = [];
+  for (const e of catalog.ofType("input")) {
+    const p = props(e), kind = str(p.kind);
+    if (!e.instance || kind === "http") continue;
+    const app = str(p.deploymentApp);
+    // A deployment app's inputs run on the clients it is sent to, not on the deployment server.
+    if (app === undefined) { if (here.has(e.instance)) out.push({ input: e }); }
+    else if (managers.has(e.instance) && apps.has(app)) out.push({ input: e, deploymentApp: app });
+  }
+  const byKind = new Map<string, ServerInput[]>();
+  for (const x of out) {
+    const k = str(props(x.input).kind) ?? "other";
+    byKind.set(k, [...(byKind.get(k) ?? []), x]);
+  }
+  const label = (x: ServerInput) => x.input.displayName ?? x.input.name;
+  return [...byKind.entries()]
+    .map(([k, xs]) => [k, xs.sort((a, b) => label(a).localeCompare(label(b)))] as [string, ServerInput[]])
+    .sort((a, b) => b[1].length - a[1].length || inputKindLabel(a[0]).localeCompare(inputKindLabel(b[0])));
+}
+
 /** Events seen from the server's hosts in their window (the most any stack saw). */
 export function eventsSeen(row: ServerRow): number | undefined {
   let n: number | undefined;
