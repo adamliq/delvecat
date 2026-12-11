@@ -1,0 +1,46 @@
+{
+ "earliest": "-30d",
+ "results": [
+  {
+   "token": "acme_storefront",
+   "day": "2026-11-05",
+   "events": "640000",
+   "bytes": "450000000",
+   "requests": "106000",
+   "errors": "0",
+   "parserErrors": "20"
+  },
+  {
+   "token": "acme_storefront",
+   "day": "2026-11-04",
+   "events": "644512",
+   "bytes": "453421877",
+   "requests": "106407",
+   "errors": "0",
+   "parserErrors": "22"
+  },
+  {
+   "token": "*",
+   "day": "2026-11-04",
+   "events": "645000",
+   "bytes": "454000000",
+   "requests": "106500",
+   "errors": "0",
+   "parserErrors": "22"
+  },
+  {
+   "token": "*",
+   "day": "2026-11-05",
+   "events": "645000",
+   "bytes": "451000000",
+   "requests": "106500",
+   "errors": "0",
+   "parserErrors": "20"
+  },
+  {
+   "token": "bad",
+   "day": "not-a-day",
+   "events": "1"
+  }
+ ]
+}

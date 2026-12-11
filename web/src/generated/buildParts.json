@@ -1824,31 +1824,59 @@
    ],
    "links": [],
    "measures": [
+    "hecAckQueries (of input)",
+    "hecAcked (of input)",
     "hecBytes (of input)",
+    "hecBytesIndexed (of input)",
+    "hecDaily (of input)",
     "hecErrors (of input)",
     "hecEvents (of input)",
+    "hecOversizedEvents (of input)",
+    "hecRejectedSenders (of input)",
     "hecRejectionWindow (of input)",
     "hecRejections (of input)",
     "hecRequests (of input)",
     "hecRequestsToDisabled (of input)",
+    "hecWaitingAck (of input)",
     "hecWindow (of input)",
     "lastUsed (of input)"
    ],
    "objects": [],
    "steps": [
     {
+     "earliest": "-24h",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_hec_queue",
+     "spl": "index=_internal source=*metrics.log* ((group=queue name=httpinputq) OR group=http_input_queue_report_metrics) | stats max(max_size_kb) as maxSizeKb max(current_size_kb) as peakKb max(largest_size) as peakEvents count(eval(blocked=\"true\")) as blocked count(eval(group=\"queue\")) as samples sum(hec_queue_insertion_failures) as insertionFailures dc(host) as servers"
+    },
+    {
      "earliest": "-30d",
      "kind": "search",
      "latest": "now",
      "name": "usage_hec",
-     "spl": "index=_introspection sourcetype=http_event_collector_metrics data.series=http_event_collector_token | rename data.token_name as token | eval used=if('data.num_of_events'>0, _time, null()) | stats sum(data.num_of_events) as events sum(data.total_bytes_received) as bytes sum(data.num_of_requests) as requests sum(data.num_of_errors) as errors sum(data.num_of_parser_errors) as parserErrors sum(data.num_of_requests_to_disabled_token) as toDisabled max(used) as last by token"
+     "spl": "index=_introspection sourcetype=http_event_collector_metrics data.series=http_event_collector_token | rename data.token_name as token | eval used=if('data.num_of_events'>0, _time, null()) | stats sum(data.num_of_events) as events sum(data.total_bytes_received) as bytes sum(data.total_bytes_indexed) as bytesIndexed sum(data.num_of_requests) as requests sum(data.num_of_errors) as errors sum(data.num_of_parser_errors) as parserErrors sum(data.num_of_requests_to_disabled_token) as toDisabled sum(data.num_of_ack_requests) as ackQueries sum(data.num_of_requests_acked) as acked sum(data.num_of_requests_waiting_ack) as waitingAck sum(data.num_of_oversized_events) as oversized max(used) as last by token"
+    },
+    {
+     "earliest": "-30d",
+     "kind": "search",
+     "latest": "now",
+     "name": "usage_hec_daily",
+     "spl": "index=_introspection sourcetype=http_event_collector_metrics (data.series=http_event_collector_token OR data.series=http_event_collector) | eval token=if('data.series'=\"http_event_collector\", \"*\", 'data.token_name') | eval day=strftime(_time, \"%Y-%m-%d\") | stats sum(data.num_of_events) as events sum(data.total_bytes_received) as bytes sum(data.num_of_requests) as requests sum(data.num_of_errors) as errors sum(data.num_of_parser_errors) as parserErrors by token, day"
     },
     {
      "earliest": "-24h",
      "kind": "search",
      "latest": "now",
      "name": "usage_hec_rejections",
-     "spl": "index=_internal sourcetype=splunkd component=HttpInputDataHandler log_level=ERROR | rex \"token name=(?<token>[^,]+)\" | rex \"status_message=\\\"(?<reason>[^\\\"]+)\\\"\" | rex \"invalid_index='(?<badIndex>[^']+)'\" | fillnull value=\"\" badIndex | stats count max(_time) as last by token, reason, badIndex"
+     "spl": "index=_internal sourcetype=splunkd component=HttpInputDataHandler log_level=ERROR | rex \"token name=(?<token>[^,]+)\" | rex \"source_IP=(?<sender>[0-9A-Fa-f.:]+)\" | rex \"status_message=\\\"(?<reason>[^\\\"]+)\\\"\" | rex \"invalid_index='(?<badIndex>[^']+)'\" | fillnull value=\"\" badIndex sender | stats count max(_time) as last by token, reason, badIndex, sender"
+    },
+    {
+     "earliest": "-30d",
+     "kind": "search",
+     "latest": "now",
+     "name": "usage_hec_totals",
+     "spl": "index=_introspection sourcetype=http_event_collector_metrics data.series=http_event_collector | stats sum(data.num_of_events) as events sum(data.total_bytes_received) as bytes sum(data.total_bytes_indexed) as bytesIndexed sum(data.num_of_requests) as requests sum(data.num_of_errors) as errors sum(data.num_of_parser_errors) as parserErrors sum(data.num_of_requests_to_disabled_token) as toDisabled sum(data.num_of_ack_requests) as ackQueries sum(data.num_of_requests_acked) as acked sum(data.num_of_requests_waiting_ack) as waitingAck sum(data.num_of_oversized_events) as oversized sum(data.num_of_auth_failures) as authFailures sum(data.num_of_requests_to_incorrect_url) as incorrectUrl dc(host) as servers"
     }
    ]
   },

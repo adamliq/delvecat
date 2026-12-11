@@ -9,7 +9,12 @@
    "errors": "0",
    "parserErrors": "42",
    "toDisabled": "0",
-   "last": "1793942950.383"
+   "last": "1793942950.383",
+   "bytesIndexed": "881204330",
+   "ackQueries": "5120",
+   "acked": "5100",
+   "waitingAck": "20",
+   "oversized": "3"
   }
  ]
 }

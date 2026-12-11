@@ -1,0 +1,21 @@
+{
+ "earliest": "-30d",
+ "results": [
+  {
+   "events": "1290000",
+   "bytes": "905000000",
+   "bytesIndexed": "882000000",
+   "requests": "213000",
+   "errors": "0",
+   "parserErrors": "42",
+   "toDisabled": "0",
+   "ackQueries": "5120",
+   "acked": "5100",
+   "waitingAck": "20",
+   "oversized": "3",
+   "authFailures": "17",
+   "incorrectUrl": "4",
+   "servers": "1"
+  }
+ ]
+}

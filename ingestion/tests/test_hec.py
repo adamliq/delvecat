@@ -72,17 +72,48 @@ def test_token_use_rejections_and_instance_counts():
         {
             "reason": "Incorrect index",
             "index": "web_debug",
-            "count": 42,
+            "count": 50,
             "last": u["hecRejections"][0]["last"],
         }
     ]
     assert u["lastUsed"].startswith("2026-")
     checks = {c["check"]: c for c in token["health"]["checks"]}
     assert "web_debug" in checks["hecRejected"]["message"]
-    assert "42 requests rejected" in checks["hecRejected"]["message"]
+    assert "50 requests rejected" in checks["hecRejected"]["message"]
     hec = bundle["instances"][0]["properties"]["httpEventCollector"]
     assert hec["invalidTokenRequests"] == 17  # counted, nothing else kept about them
     assert not u.get("unused")
+
+
+def test_ack_daily_totals_queue_and_senders():
+    bundle, by_id = _build(FixtureTransport(FIXTURE))
+    u = by_id[TOKEN_ID]["usage"]
+    assert (u["hecAckQueries"], u["hecAcked"], u["hecWaitingAck"]) == (5120, 5100, 20)
+    assert u["hecBytesIndexed"] == 881204330 and u["hecOversizedEvents"] == 3
+    assert [d["day"] for d in u["hecDaily"]] == ["2026-11-04", "2026-11-05"]  # sorted
+    assert u["hecDaily"][0]["errors"] == 22  # errors plus parser errors
+    assert [s["ip"] for s in u["hecRejectedSenders"]] == ["10.20.30.40", "10.20.30.41"]
+    hec = bundle["instances"][0]["properties"]["httpEventCollector"]
+    assert hec["totals"]["authFailures"] == 17 and hec["totals"]["acked"] == 5100
+    assert [d["day"] for d in hec["daily"]] == ["2026-11-04", "2026-11-05"]
+    assert hec["invalidTokenSenders"] == [
+        {"ip": "203.0.113.9", "count": 17, "last": hec["invalidTokenSenders"][0]["last"]}
+    ]
+    assert hec["queue"]["maxSizeKb"] == 500 and hec["queue"]["blockedSamples"] == 2
+    assert hec["usageWindow"] == "-30d" and hec["queue"]["window"] == "-24h"
+    assert not any(x["name"] == "http://bad" for x in bundle["entities"])
+
+
+def test_sender_addresses_are_dropped_in_public():
+    from delvecat_ingest.redaction import load_profile, redact_bundle
+
+    bundle, _ = _build(FixtureTransport(FIXTURE))
+    redact_bundle(bundle, load_profile("public"), salt="t")
+    text = json.dumps(bundle)
+    for ip in ("10.20.30.40", "10.20.30.41", "203.0.113.9"):
+        assert ip not in text
+    hec = bundle["instances"][0]["properties"]["httpEventCollector"]
+    assert hec["totals"]["requests"] == 213000  # counts stay
 
 
 def test_token_value_never_reaches_the_catalog():

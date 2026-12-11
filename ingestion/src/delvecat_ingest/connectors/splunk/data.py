@@ -533,6 +533,14 @@ def _hec_global(ctx: Ctx, out: ExtractResult) -> bool:
         "enabled": enabled,
         "port": to_int(c.get("port")),
         "ssl": as_bool(c.get("enableSSL", True)),
+        # How HEC handles connections: its I/O threads, the most threads and sockets
+        # (0: Splunk decides), acknowledgement cleanup and back-pressure.
+        "dedicatedIoThreads": to_int(c.get("dedicatedIoThreads")),
+        "maxThreads": to_int(c.get("maxThreads")),
+        "maxSockets": to_int(c.get("maxSockets")),
+        "ackIdleCleanup": as_bool(c["ackIdleCleanup"]) if "ackIdleCleanup" in c else None,
+        "backpressure": c.get("backpressureState") or None,
+        "maxEventSize": c.get("jsonParserMaxEventSize") or None,
     }
     return enabled
 

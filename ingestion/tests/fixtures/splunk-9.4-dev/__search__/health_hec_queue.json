@@ -1,0 +1,14 @@
+{
+ "earliest": "-24h",
+ "results": [
+  {
+   "maxSizeKb": "500",
+   "peakKb": "120",
+   "peakEvents": "88",
+   "blocked": "2",
+   "samples": "1440",
+   "insertionFailures": "0",
+   "servers": "1"
+  }
+ ]
+}

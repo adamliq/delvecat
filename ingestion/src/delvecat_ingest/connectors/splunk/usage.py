@@ -914,87 +914,243 @@ def extract_rest_api_calls(ctx: Ctx, out: ExtractResult) -> int:
 REST_API_ROWS = 20000
 
 
+# HEC's metrics (_introspection http_event_collector_metrics), one sample a minute per
+# server: the counters summed over the window, by token or for the whole instance.
+_HEC_SUMS = (
+    ("events", "num_of_events"),
+    ("bytes", "total_bytes_received"),
+    ("bytesIndexed", "total_bytes_indexed"),
+    ("requests", "num_of_requests"),
+    ("errors", "num_of_errors"),
+    ("parserErrors", "num_of_parser_errors"),
+    ("toDisabled", "num_of_requests_to_disabled_token"),
+    ("ackQueries", "num_of_ack_requests"),
+    ("acked", "num_of_requests_acked"),
+    ("waitingAck", "num_of_requests_waiting_ack"),
+    ("oversized", "num_of_oversized_events"),
+)
+# Counted for the instance only (a request that names no valid token or URL).
+_HEC_INSTANCE_SUMS = (
+    ("authFailures", "num_of_auth_failures"),
+    ("incorrectUrl", "num_of_requests_to_incorrect_url"),
+)
+_HEC_METRICS = "index=_introspection sourcetype=http_event_collector_metrics "
+# The most senders kept per token (and for requests with an invalid token).
+HEC_SENDERS = 10
+
+
+def _hec_stats(pairs: tuple[tuple[str, str], ...]) -> str:
+    return " ".join(f"sum(data.{field}) as {name}" for name, field in pairs)
+
+
 def extract_hec_usage(ctx: Ctx, out: ExtractResult) -> int:
-    """HTTP Event Collector use per token: events, bytes and errors from HEC's metrics
-    (_introspection), and why requests were rejected (_internal).
+    """HTTP Event Collector use, from HEC's metrics (``_introspection``) over the usage
+    window: per token, events, bytes received and indexed, requests, errors, requests to
+    a disabled token, oversized events, indexer acknowledgement (ack queries, requests
+    acknowledged and waiting), when it last received events, and the same a day at a
+    time; for the instance, the totals (also requests with a bad token or URL) and a day
+    at a time. Over the health window: why requests were rejected and the addresses
+    that sent them (HEC logs the sender only for a request it rejects), and HEC's queue
+    (metrics.log: its size, peak, blocked samples and events it could not queue).
 
     The metrics record a token only in minutes it was used. Requests with an invalid
-    token are counted for the instance; the token they tried is never read into the
-    catalog (it may be someone's real token)."""
+    token are counted for the instance with their senders; the token they tried is never
+    read into the catalog (it may be someone's real token). Splunk records no request
+    latency or acknowledgement times for HEC."""
     rows = ctx.transport.search(
         "usage_hec",
-        "index=_introspection sourcetype=http_event_collector_metrics "
-        "data.series=http_event_collector_token "
+        _HEC_METRICS + "data.series=http_event_collector_token "
         "| rename data.token_name as token "
         "| eval used=if('data.num_of_events'>0, _time, null()) "
-        "| stats sum(data.num_of_events) as events sum(data.total_bytes_received) as bytes "
-        "sum(data.num_of_requests) as requests sum(data.num_of_errors) as errors "
-        "sum(data.num_of_parser_errors) as parserErrors "
-        "sum(data.num_of_requests_to_disabled_token) as toDisabled "
-        "max(used) as last by token",
+        f"| stats {_hec_stats(_HEC_SUMS)} max(used) as last by token",
         earliest=ctx.options.usage_window,
     )
     for r in rows:
         if not r.get("token"):
             continue
+        n = {k: to_int(r.get(k)) or 0 for k, _ in _HEC_SUMS}
         out.usage.append(
             {
                 "types": ["input"],
                 "name": f"http://{r['token']}",
                 "usage": {
-                    "hecEvents": to_int(r.get("events")) or 0,
-                    "hecBytes": to_int(r.get("bytes")) or 0,
-                    "hecRequests": to_int(r.get("requests")) or 0,
-                    "hecErrors": (to_int(r.get("errors")) or 0)
-                    + (to_int(r.get("parserErrors")) or 0),
-                    "hecRequestsToDisabled": to_int(r.get("toDisabled")) or 0,
+                    "hecEvents": n["events"],
+                    "hecBytes": n["bytes"],
+                    "hecBytesIndexed": n["bytesIndexed"],
+                    "hecRequests": n["requests"],
+                    "hecErrors": n["errors"] + n["parserErrors"],
+                    "hecRequestsToDisabled": n["toDisabled"],
+                    "hecOversizedEvents": n["oversized"],
+                    "hecAckQueries": n["ackQueries"],
+                    "hecAcked": n["acked"],
+                    "hecWaitingAck": n["waitingAck"],
                     "lastUsed": epoch_to_iso(r.get("last")),
                     "hecWindow": ctx.options.usage_window,
                 },
             }
         )
-    # Why requests were rejected, per token (HttpInputDataHandler logs each one).
+    hec = out.instance_facts.setdefault("properties", {}).setdefault("httpEventCollector", {})
+    hec["usageWindow"] = ctx.options.usage_window
+    _hec_instance(ctx, out, hec)
+    _hec_daily(ctx, out, hec)
+    _hec_rejections(ctx, out, hec)
+    _hec_queue(ctx, hec)
+    return len(rows)
+
+
+def _hec_instance(ctx: Ctx, out: ExtractResult, hec: dict[str, Any]) -> None:
+    """The whole instance's HEC totals over the usage window (every server's series)."""
+    rows = ctx.transport.search(
+        "usage_hec_totals",
+        _HEC_METRICS + "data.series=http_event_collector "
+        f"| stats {_hec_stats(_HEC_SUMS + _HEC_INSTANCE_SUMS)} dc(host) as servers",
+        earliest=ctx.options.usage_window,
+    )
+    r = rows[0] if rows else {}
+    if not r:
+        return
+    totals = {k: to_int(r.get(k)) or 0 for k, _ in _HEC_SUMS + _HEC_INSTANCE_SUMS}
+    totals["servers"] = to_int(r.get("servers")) or 0
+    hec["totals"] = totals
+
+
+def _hec_daily(ctx: Ctx, out: ExtractResult, hec: dict[str, Any]) -> None:
+    """Events, bytes, requests and errors a day at a time, per token and for the instance
+    (``*``), over the usage window."""
+    pairs = (
+        ("events", "num_of_events"),
+        ("bytes", "total_bytes_received"),
+        ("requests", "num_of_requests"),
+        ("errors", "num_of_errors"),
+        ("parserErrors", "num_of_parser_errors"),
+    )
+    rows = ctx.transport.search(
+        "usage_hec_daily",
+        _HEC_METRICS + "(data.series=http_event_collector_token OR "
+        "data.series=http_event_collector) "
+        "| eval token=if('data.series'=\"http_event_collector\", \"*\", 'data.token_name') "
+        '| eval day=strftime(_time, "%Y-%m-%d") '
+        f"| stats {_hec_stats(pairs)} by token, day",
+        earliest=ctx.options.usage_window,
+    )
+    days: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in rows:
+        token, day = r.get("token"), str(r.get("day") or "")
+        if not token or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            continue
+        n = {k: to_int(r.get(k)) or 0 for k, _ in pairs}
+        days[token].append(
+            {
+                "day": day,
+                "events": n["events"],
+                "bytes": n["bytes"],
+                "requests": n["requests"],
+                "errors": n["errors"] + n["parserErrors"],
+            }
+        )
+    for token, series in days.items():
+        series.sort(key=lambda x: x["day"])
+        if token == "*":
+            hec["daily"] = series
+        else:
+            out.usage.append(
+                {"types": ["input"], "name": f"http://{token}", "usage": {"hecDaily": series}}
+            )
+
+
+def _senders(by_ip: dict[str, list[Any]]) -> list[dict[str, Any]]:
+    top = sorted(by_ip.items(), key=lambda x: -x[1][0])[:HEC_SENDERS]
+    return [{"ip": ip, "count": c, "last": epoch_to_iso(last)} for ip, (c, last) in top]
+
+
+def _hec_rejections(ctx: Ctx, out: ExtractResult, hec: dict[str, Any]) -> None:
+    """Why requests were rejected, per token, and who sent them (HttpInputDataHandler logs
+    each one with the sender's address). Only the token's name, the reason, an invalid
+    index's name and the sender are read: never the rest of the line (it can hold the
+    token a client tried)."""
     rejected = ctx.transport.search(
         "usage_hec_rejections",
         "index=_internal sourcetype=splunkd component=HttpInputDataHandler log_level=ERROR "
         '| rex "token name=(?<token>[^,]+)" '
+        '| rex "source_IP=(?<sender>[0-9A-Fa-f.:]+)" '
         '| rex "status_message=\\"(?<reason>[^\\"]+)\\"" '
         "| rex \"invalid_index='(?<badIndex>[^']+)'\" "
-        '| fillnull value="" badIndex '  # stats drops events missing a "by" field
-        "| stats count max(_time) as last by token, reason, badIndex",
+        '| fillnull value="" badIndex sender '  # stats drops events missing a "by" field
+        "| stats count max(_time) as last by token, reason, badIndex, sender",
         earliest=ctx.options.health_window,
     )
-    by_token: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    reasons: dict[str, dict[tuple[str, str], list[Any]]] = defaultdict(dict)
+    senders: dict[str, dict[str, list[Any]]] = defaultdict(dict)
     invalid_token = 0
     for r in rejected:
         token, count = r.get("token"), to_int(r.get("count")) or 0
-        if not token or token == "unknown":  # an invalid token: count it, keep nothing else
-            invalid_token += count
+        last, ip = to_int(r.get("last")), str(r.get("sender") or "")
+        if not token:
             continue
-        by_token[token].append(
-            {
-                "reason": r.get("reason") or "rejected",
-                "index": r.get("badIndex") or None,
-                "count": count,
-                "last": epoch_to_iso(r.get("last")),
-            }
+        if token == "unknown":  # an invalid token: count it and its senders, keep nothing else
+            invalid_token += count
+            token = "*"
+        else:
+            key = (str(r.get("reason") or "rejected"), str(r.get("badIndex") or ""))
+            got = reasons[token].setdefault(key, [0, None])
+            got[0] += count
+            got[1] = max(x for x in (got[1], last) if x is not None) if last else got[1]
+        if ip:
+            got = senders[token].setdefault(ip, [0, None])
+            got[0] += count
+            got[1] = max(x for x in (got[1], last) if x is not None) if last else got[1]
+    for token, by in reasons.items():
+        listed = sorted(
+            (
+                {"reason": k[0], "index": k[1] or None, "count": v[0], "last": epoch_to_iso(v[1])}
+                for k, v in by.items()
+            ),
+            key=lambda x: -x["count"],
         )
-    for token, reasons in by_token.items():
-        reasons.sort(key=lambda x: -x["count"])
         out.usage.append(
             {
                 "types": ["input"],
                 "name": f"http://{token}",
                 "usage": {
-                    "hecRejections": reasons[:10],
+                    "hecRejections": listed[:10],
+                    "hecRejectedSenders": _senders(senders.get(token, {})) or None,
                     "hecRejectionWindow": ctx.options.health_window,
                 },
             }
         )
-    hec = out.instance_facts.setdefault("properties", {}).setdefault("httpEventCollector", {})
     hec["invalidTokenRequests"] = invalid_token
-    hec["usageWindow"] = ctx.options.usage_window
-    return len(rows)
+    if senders.get("*"):
+        hec["invalidTokenSenders"] = _senders(senders["*"])
+    hec["rejectionWindow"] = ctx.options.health_window
+
+
+def _hec_queue(ctx: Ctx, hec: dict[str, Any]) -> None:
+    """HEC's input queue over the health window (metrics.log, every server): its size
+    limit, the most it held, how often it was blocked, and events HEC could not queue
+    (refused while it was full)."""
+    rows = ctx.transport.search(
+        "health_hec_queue",
+        "index=_internal source=*metrics.log* "
+        "((group=queue name=httpinputq) OR group=http_input_queue_report_metrics) "
+        "| stats max(max_size_kb) as maxSizeKb max(current_size_kb) as peakKb "
+        'max(largest_size) as peakEvents count(eval(blocked="true")) as blocked '
+        'count(eval(group="queue")) as samples '
+        "sum(hec_queue_insertion_failures) as insertionFailures dc(host) as servers",
+        earliest=ctx.options.health_window,
+    )
+    r = rows[0] if rows else {}
+    if not r or not to_int(r.get("samples")):
+        return
+    hec["queue"] = {
+        "maxSizeKb": to_int(r.get("maxSizeKb")),
+        "peakKb": to_int(r.get("peakKb")),
+        "peakEvents": to_int(r.get("peakEvents")),
+        "blockedSamples": to_int(r.get("blocked")) or 0,
+        "samples": to_int(r.get("samples")) or 0,
+        "insertionFailures": to_int(r.get("insertionFailures")) or 0,
+        "servers": to_int(r.get("servers")) or 0,
+        "window": ctx.options.health_window,
+    }
 
 
 def extract_alert_fires(ctx: Ctx, out: ExtractResult) -> int:

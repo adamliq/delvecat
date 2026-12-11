@@ -596,6 +596,8 @@ def redact_bundle(
             counts["adhocSearches"] += 1
         if profile.ips == "mask":
             props.pop("ip", None)
+            # Who sent HEC requests it rejected: addresses only, nothing left to show.
+            (e.get("usage") or {}).pop("hecRejectedSenders", None)
         if profile.emails != "keep":
             counts["emails"] += _redact_emails(props, profile.emails)
         if e["id"] in id_map:
@@ -605,6 +607,8 @@ def redact_bundle(
         if profile.urls == "drop":
             inst.pop("webUrl", None)
         props = inst.get("properties") or {}
+        if profile.ips == "mask":
+            (props.get("httpEventCollector") or {}).pop("invalidTokenSenders", None)
         if profile.hosts == "pseudonymize":
             # The server's names, and the host name entered for the top bar.
             for k in ("serverName", "host", "delvecatHostName"):
