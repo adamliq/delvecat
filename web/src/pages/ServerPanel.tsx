@@ -477,13 +477,20 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
   const groupsB = useMemo(() => (compareWith ? serverGroups(compareWith, { catalog, stackName, builtAt }) : []), [compareWith, catalog, stackName, builtAt]);
   const glance = useMemo(() => serverGlance(row, { catalog, stackName, builtAt }), [row, catalog, stackName, builtAt]);
   const wide = maximised || !!compareWith;
-  const [folds, setFolds] = useState<Record<string, boolean>>(() => ({ ...loadFolds(), ...(group && GROUP_ORDER.includes(group) ? { [group]: false } : {}) }));
-  const isFolded = (t: string) => folds[t] ?? foldedAtFirst(t, wide);
-  const setFold = (patch: Record<string, boolean>) => setFolds((f) => { const n = { ...f, ...patch }; saveFolds(n); return n; });
+  // What the reader folded or opened is kept; groups opened by going to them are not.
+  const [folds, setFolds] = useState<Record<string, boolean>>(loadFolds);
+  const [opened, setOpened] = useState<Record<string, boolean>>(() => (group && GROUP_ORDER.includes(group) ? { [group]: false } : {}));
+  const isFolded = (t: string) => opened[t] ?? folds[t] ?? foldedAtFirst(t, wide);
+  const setFold = (patch: Record<string, boolean>) => {
+    setOpened((o) => Object.fromEntries(Object.entries(o).filter(([t]) => !(t in patch))));
+    setFolds((f) => { const n = { ...f, ...patch }; saveFolds(n); return n; });
+  };
+  const openForNow = (titles: string[]) => setOpened((o) => ({ ...o, ...Object.fromEntries(titles.map((t) => [t, false])) }));
   // The panel takes focus when a server is chosen (or goes to the group the address names);
   // Escape closes it and focus goes back to the server's name in the table.
   useEffect(() => {
-    if (group && GROUP_ORDER.includes(group)) { setFold({ [group]: false }); goTo(groupId(group)); }
+    setOpened(group && GROUP_ORDER.includes(group) ? { [group]: false } : {});
+    if (group && GROUP_ORDER.includes(group)) goTo(groupId(group));
     else heading.current?.focus();
     // Only when another server is chosen, not on every change of the address.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -500,7 +507,7 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
   const main = row.objects.find((e) => e.type === "forwarder" || e.type === "splunkServer") ?? row.objects[0];
   const jump = (title: string) => {
     if (title === "Findings") { goTo("server-group-findings"); return; }
-    setFold({ [title]: false });
+    openForNow([title]);
     onGroup?.(title);
     goTo(groupId(title));
   };
@@ -565,7 +572,7 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
             )}
             <nav className="server-panel-jump small" aria-label="Jump to">
               {sections.filter((x) => x.groups.length).map((x) => (
-                <button key={x.name} type="button" className="link-btn" onClick={() => { setFold(Object.fromEntries(x.groups.map(([t]) => [t, false]))); goTo(sectionId(x.name)); }}>{x.name}</button>
+                <button key={x.name} type="button" className="link-btn" onClick={() => { openForNow(x.groups.map(([t]) => t)); goTo(sectionId(x.name)); }}>{x.name}</button>
               ))}
               <select aria-label="Go to group" value="" onChange={(e) => e.target.value && jump(e.target.value)}>
                 <option value="">Group…</option>
