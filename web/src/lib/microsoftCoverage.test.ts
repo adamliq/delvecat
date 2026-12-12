@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Edge, Entity } from "../generated/catalog";
 import { Catalog } from "./catalog";
 import { withAzureSettings, type AzureDiagnostic } from "./azureDiagnostics";
-import { MS_LOGS, microsoftCoverage, msCounts } from "./microsoftCoverage";
+import { MS_LOGS, microsoftCoverage, msCounts, msTenants, tenantCoverage } from "./microsoftCoverage";
 
 const input = (name: string, service: string, p: Record<string, unknown> = {}, disabled = false, instance = "a") =>
   ({
@@ -86,5 +86,42 @@ describe("Microsoft cloud log coverage", () => {
     expect(res.categories.map((x) => x.name)).toEqual(["AuditEvent"]);
     expect(res.state).toBe("notRead");
     expect(msCounts(c.rows).collected).toBe(2);
+  });
+
+  it("covers each tenant through its inputs, directly or through their account, and its diagnostic settings", () => {
+    const T1 = "11111111-1111-1111-1111-111111111111", T2 = "22222222-2222-2222-2222-222222222222";
+    const tenant = (id: string, props: Record<string, unknown> = {}) =>
+      ({ id: `a:azureTenant:${id}`, type: "azureTenant", name: id, product: "splunk", instance: "a", properties: { tenantId: id, ...props } }) as unknown as Entity;
+    const account = { id: "a:addOnAccount:prod", type: "addOnAccount", name: "prod", product: "splunk", instance: "a" } as unknown as Entity;
+    const hub = input("mscs_azure_event_hub://entra", "Event Hubs", { settings: { event_hub_namespace: "ns1", event_hub_name: "entra" } });
+    const settings: AzureDiagnostic[] = [
+      { _key: "1", kind: "azureDiagnosticSetting", name: "entra", resourceType: "microsoft.aadiam", resourceName: "", eventHubNamespace: "ns1", eventHubName: "entra", logs: ["SignInLogs"], logsOff: [], metrics: [], otherDestinations: [], at: "2026-01-01" },
+    ];
+    const cat = new Catalog(withAzureSettings(bundle(
+      [
+        tenant(T1, { tenantName: "Contoso" }), tenant(T2), account, hub,
+        input("o365://audit", "Office 365 Management Activity (audit)"),
+        input("defender://inc", "Microsoft 365 Defender incidents"),
+        input("orphan://x", "Defender for Endpoint alerts"),
+      ],
+      [
+        { from: "a:input:o365://audit", to: `a:azureTenant:${T1}`, type: "uses" },
+        { from: "a:input:defender://inc", to: "a:addOnAccount:prod", type: "uses" },
+        { from: "a:addOnAccount:prod", to: `a:azureTenant:${T2}`, type: "uses" },
+        { from: "a:input:mscs_azure_event_hub://entra", to: `a:azureTenant:${T1}`, type: "uses" },
+      ],
+    ), settings));
+    expect(msTenants(cat).map((t) => t.label)).toEqual(["22222222-2222-2222-2222-222222222222", "Contoso"]);
+    const one = microsoftCoverage(cat, "", T1);
+    expect(row(one, "o365-audit").state).toBe("collected");
+    expect(row(one, "entra-signins").state).toBe("collected");
+    expect(row(one, "m365d-incidents").state).toBe("missing");
+    expect(one.unknownTenant).toBe(1);
+    expect(one.unknownTenantCategories).toBe(0);
+    const two = microsoftCoverage(cat, "", T2);
+    expect(row(two, "m365d-incidents").state).toBe("collected");
+    expect(row(two, "entra-signins").state).toBe("missing");
+    const table = tenantCoverage(cat);
+    expect(table.map((t) => [t.tenant.label, t.counts.collected])).toEqual([[T2, 1], ["Contoso", 2]]);
   });
 });

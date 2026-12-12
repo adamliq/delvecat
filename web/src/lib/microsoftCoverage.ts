@@ -2,6 +2,7 @@ import type { Catalog } from "./catalog";
 import type { Entity } from "../generated/catalog";
 import { AZURE_CATEGORY, AZURE_STATUS, hubInputs } from "./azureDiagnostics";
 import { isDetection } from "./coverage";
+import { tenantIdOf } from "./azureTenants";
 
 /**
  * Microsoft cloud log coverage (preview): for each key Microsoft cloud log, whether Splunk
@@ -170,6 +171,76 @@ const msOf = (e: Entity) => (props(e).microsoft ?? {}) as { service?: string; ad
 const SEARCH_TYPES = new Set(["savedSearch", "correlationSearch"]);
 const EVENT_HUB_ST = "mscs:azure:eventhub";
 
+/** An Entra ID (Azure) tenant the Microsoft add-ons collect from, across stacks. */
+export interface MsTenant {
+  tenantId: string;
+  /** The imported name, else the id. */
+  label: string;
+  /** Its azureTenant objects (one per stack). */
+  entities: Entity[];
+}
+
+/** The tenant ids (lower case) each input and imported diagnostic setting collects from:
+ * an input's own tenant, or its account's; a setting's, through the inputs that read it. */
+interface TenantIndex { byObject: Map<string, Set<string>>; tenants: Map<string, MsTenant> }
+const tenantIndexes = new WeakMap<Catalog, TenantIndex>();
+function tenantIndex(catalog: Catalog): TenantIndex {
+  let x = tenantIndexes.get(catalog);
+  if (x) return x;
+  x = { byObject: new Map(), tenants: new Map() };
+  const add = (id: string, t: string) => (x!.byObject.get(id) ?? x!.byObject.set(id, new Set()).get(id)!).add(t);
+  for (const t of catalog.ofType("azureTenant")) {
+    const tid = tenantIdOf(t);
+    if (!tid) continue;
+    const name = (t.properties as { tenantName?: string } | undefined)?.tenantName;
+    const known = x.tenants.get(tid);
+    if (known) { known.entities.push(t); if (name) known.label = name; }
+    else x.tenants.set(tid, { tenantId: tid, label: name || tid, entities: [t] });
+  }
+  const tenantsUsed = (id: string, depth: number): string[] => {
+    const out: string[] = [];
+    catalog.eachEdgeOfType(id, true, "uses", (_e, other) => {
+      if (!other) return;
+      const tid = tenantIdOf(other);
+      if (tid) out.push(tid);
+      else if (depth === 0 && other.type === "addOnAccount") out.push(...tenantsUsed(other.id, 1));
+    });
+    return out;
+  };
+  for (const i of catalog.ofType("input")) {
+    if (!(i.properties as { microsoft?: unknown } | undefined)?.microsoft) continue;
+    for (const t of tenantsUsed(i.id, 0)) add(i.id, t);
+  }
+  for (const s of catalog.ofType("azureDiagnosticSetting")) {
+    const ids = (s.properties as { tenantIds?: unknown } | undefined)?.tenantIds;
+    if (Array.isArray(ids)) for (const t of ids) if (typeof t === "string") add(s.id, t.toLowerCase());
+  }
+  tenantIndexes.set(catalog, x);
+  return x;
+}
+
+/** The setting a diagnostic category belongs to (its "feeds" edge). */
+function settingOf(catalog: Catalog, category: Entity): string | undefined {
+  let id: string | undefined;
+  catalog.eachEdgeOfType(category.id, true, "feeds", (_e, other) => { if (other?.type === "azureDiagnosticSetting") { id = other.id; return true; } });
+  return id;
+}
+
+/** Tenants the Microsoft add-ons collect from (on a stack, or all), by name then id. */
+export function msTenants(catalog: Catalog, stack = ""): MsTenant[] {
+  return [...tenantIndex(catalog).tenants.values()]
+    .map((t) => ({ ...t, entities: t.entities.filter((e) => !stack || e.instance === stack) }))
+    .filter((t) => t.entities.length)
+    .sort((a, b) => a.label.localeCompare(b.label) || a.tenantId.localeCompare(b.tenantId));
+}
+
+/** The tenants an input or diagnostic category collects from (none known: empty). */
+export function tenantsOf(catalog: Catalog, e: Entity): string[] {
+  const idx = tenantIndex(catalog);
+  const id = e.type === AZURE_CATEGORY ? settingOf(catalog, e) : e.id;
+  return id ? [...(idx.byObject.get(id) ?? [])].sort() : [];
+}
+
 export interface MsCoverage {
   rows: MsLogRow[];
   /** Microsoft add-on inputs, all services. */
@@ -177,19 +248,29 @@ export interface MsCoverage {
   /** Event Hub inputs, and whether diagnostic settings were imported to say what they carry. */
   hubInputs: number;
   settingsImported: boolean;
+  /** With a tenant asked for: Microsoft inputs whose tenant is not known (left out). */
+  unknownTenant: number;
+  /** With a tenant asked for: diagnostic categories whose tenant is not known (no input reads them; left out). */
+  unknownTenantCategories: number;
 }
 
 const cache = new WeakMap<Catalog, Map<string, MsCoverage>>();
 
-/** The coverage of the key Microsoft cloud logs on one stack ("" for all). */
-export function microsoftCoverage(catalog: Catalog, stack = ""): MsCoverage {
+/** The coverage of the key Microsoft cloud logs on one stack ("" for all), for one Entra ID
+ * tenant ("" for all): with a tenant, only the inputs and diagnostic categories known to
+ * collect from it count. */
+export function microsoftCoverage(catalog: Catalog, stack = "", tenant = ""): MsCoverage {
   let byStack = cache.get(catalog);
   if (!byStack) cache.set(catalog, (byStack = new Map()));
-  const hit = byStack.get(stack);
+  const key = `${stack}\n${tenant.toLowerCase()}`;
+  const hit = byStack.get(key);
   if (hit) return hit;
   const on = (e: Entity) => !stack || e.instance === stack;
-  const inputs = catalog.ofType("input").filter((e) => on(e) && msOf(e).service);
-  const categories = catalog.ofType(AZURE_CATEGORY).filter(on);
+  const forTenant = (e: Entity) => !tenant || tenantsOf(catalog, e).includes(tenant.toLowerCase());
+  const allInputs = catalog.ofType("input").filter((e) => on(e) && msOf(e).service);
+  const inputs = allInputs.filter(forTenant);
+  const allCategories = catalog.ofType(AZURE_CATEGORY).filter(on);
+  const categories = allCategories.filter(forTenant);
   const claimed = new Set(MS_LOGS.flatMap((l) => l.categories ?? []));
   const readLabel = AZURE_STATUS.read.label;
   const disabledLabel = AZURE_STATUS.disabled.label;
@@ -264,8 +345,10 @@ export function microsoftCoverage(catalog: Catalog, stack = ""): MsCoverage {
     inputs,
     hubInputs: hubInputs(catalog.ofType("input").filter(on)).length,
     settingsImported: catalog.ofType("azureDiagnosticSetting").some(on),
+    unknownTenant: tenant ? allInputs.filter((e) => !tenantsOf(catalog, e).length).length : 0,
+    unknownTenantCategories: tenant ? allCategories.filter((e) => !tenantsOf(catalog, e).length).length : 0,
   };
-  byStack.set(stack, out);
+  byStack.set(key, out);
   return out;
 }
 
@@ -285,4 +368,18 @@ export function msCounts(rows: MsLogRow[]): Record<MsState, number> {
   const c: Record<MsState, number> = { collected: 0, partly: 0, notRead: 0, disabled: 0, missing: 0 };
   for (const r of rows) c[r.state]++;
   return c;
+}
+
+export interface MsTenantRow {
+  tenant: MsTenant;
+  rows: MsLogRow[];
+  counts: Record<MsState, number>;
+}
+
+/** Each tenant's coverage of the key logs, for the tenant table. */
+export function tenantCoverage(catalog: Catalog, stack = ""): MsTenantRow[] {
+  return msTenants(catalog, stack).map((tenant) => {
+    const rows = microsoftCoverage(catalog, stack, tenant.tenantId).rows;
+    return { tenant, rows, counts: msCounts(rows) };
+  });
 }
