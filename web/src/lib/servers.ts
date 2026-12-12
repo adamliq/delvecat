@@ -385,10 +385,13 @@ export function servers(catalog: Catalog): ServerRow[] {
     certSeen.set(e.instance, e);
     for (const h of hosts) if (typeof h === "string") certHosts.set(shortHost(h), [...new Set([...(certHosts.get(shortHost(h)) ?? []), e.instance])]);
   }
+  // Every name a server row goes by: a host the certificate is on but no row names stays on the stack's row.
+  const rowNames = (r: ServerRow) => new Set([r.name, ...r.objects.filter((e) => e.type === "host" || e.type === "splunkServer").map((e) => e.name)].map(shortHost));
+  const known = new Set(rows.flatMap((r) => [...rowNames(r)]));
   for (const r of rows) {
     r.indexes.sort();
     if (r.built.some((i) => searchesPeers.has(i.id)) && !r.roles.includes("Search head")) r.roles = sortRoles([...r.roles, "Search head"]);
-    const names = new Set([r.name, ...r.objects.filter((e) => e.type === "host" || e.type === "splunkServer").map((e) => e.name)].map(shortHost));
+    const names = rowNames(r);
     const seenBy = [...names].flatMap((n) => certHosts.get(n) ?? []);
     if (seenBy.length) r.defaultCertSeenBy = [...new Set(seenBy)];
     // The stack's finding names the servers that use the certificate: it belongs on those, not
@@ -398,8 +401,14 @@ export function servers(catalog: Catalog): ServerRow[] {
       r.checks.push({ check: "defaultCertificate", status: "warning", message: "This server uses a certificate from Splunk's default certificate authority: replace it with your own before 1 March 2027", on: certSeen.get(seenBy[0])! });
       if (r.health === undefined || RANK[r.health] < RANK.warning) r.health = "warning";
     } else if (!seenBy.length && certCheck) {
-      r.checks = r.checks.filter((c) => c !== certCheck);
-      if (r.health) r.health = r.checks.reduce<Health>((h, c) => (RANK[c.status] > RANK[h] ? (c.status as Health) : h), "ok");
+      const built = new Set(r.built.map((i) => i.id));
+      const unmatched = [...certHosts].filter(([h, by]) => !known.has(h) && by.some((i) => built.has(i))).map(([h]) => h).sort();
+      if (unmatched.length) {
+        certCheck.message = `${unmatched.length === 1 ? "A Splunk instance" : `${unmatched.length} Splunk instances`} this stack saw, not matched to a server here (${unmatched.join(", ")}), ${unmatched.length === 1 ? "uses" : "use"} a certificate from Splunk's default certificate authority: replace it with your own before 1 March 2027`;
+      } else {
+        r.checks = r.checks.filter((c) => c !== certCheck);
+        if (r.health) r.health = r.checks.reduce<Health>((h, c) => (RANK[c.status] > RANK[h] ? (c.status as Health) : h), "ok");
+      }
     }
     const inputs = serverInputs(catalog, r).reduce((n, [, xs]) => n + xs.length, 0);
     if (inputs) r.inputCount = inputs;
@@ -554,6 +563,11 @@ export function serverFacts(row: ServerRow): FactGroups {
     if (str(o.kvStoreStatus)) g.Resources.push(["KV store", [str(o.kvStoreStatus), str(o.kvStoreEngine)].filter(Boolean).join(", ")]);
     const u = (inst.usage ?? {}) as Record<string, unknown>;
     if (num(u.defaultCertHostCount)) g.Resources.push(["Default certificate seen on (this stack's servers)", `${u.defaultCertHostCount} host${u.defaultCertHostCount === 1 ? "" : "s"}${list(u.defaultCertHosts) ? `: ${list(u.defaultCertHosts)}` : ""}`]);
+  }
+  // A server a stack reached (a peer, a member): its features as that stack read them.
+  if (!g.Resources.some(([l]) => l === "splunkd features not green")) {
+    const f = row.objects.map((e) => (e.type === "splunkServer" ? observed(e).healthFeatures as Record<string, string> | undefined : undefined)).find((x) => x && Object.keys(x).length);
+    if (f) g.Resources.push(["splunkd features not green", Object.entries(f).map(([k, c]) => `${k} (${c})`).join("; ")]);
   }
   if (row.defaultCertSeenBy?.length) g.Resources.push(["Default certificate", "in use: Splunk's own certificate authority"]);
   const fwd = row.objects.find((e) => e.type === "forwarder");

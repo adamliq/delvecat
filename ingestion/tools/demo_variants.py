@@ -168,7 +168,7 @@ def _own_server(bundle: dict[str, Any]) -> dict[str, Any]:
 # cluster manager would record it.
 _STAGING_CLUSTER = {
     "label": "acme_idx", "replicationFactor": 2, "searchFactor": 2,
-    "replicationFactorMet": False, "searchFactorMet": True,
+    "replicationFactorMet": False, "searchFactorMet": False,
     "maintenanceMode": False, "indexingReady": True,
 }  # fmt: skip
 _STAGING_PEERS = {

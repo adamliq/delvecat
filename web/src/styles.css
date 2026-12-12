@@ -1958,6 +1958,9 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-panel.server-panel-max { left: 0; width: auto; border-left: 0; box-shadow: none; padding: 20px max(24px, calc((100vw - 1400px) / 2)) 32px; }
 /* Newspaper columns: short and tall groups pack without holes; a group with a table spans them all. */
 .server-panel-max .server-panel-groups { column-width: 340px; column-gap: 40px; }
+/* Three whole groups or fewer: a grid column each (columns balance by height, and stack them). */
+.server-panel-max .server-panel-groups-grid { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); column-gap: 40px; align-items: start; }
+.server-panel-max .server-panel-groups-grid > .server-group-wide { grid-column: 1 / -1; }
 .server-panel-max .server-group { break-inside: avoid; padding: 16px 0 4px; }
 .server-panel-max .server-group-title { margin-top: 0; break-after: avoid; }
 /* A long group may go on in the next column, between its facts. */
@@ -1988,7 +1991,7 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-glance-item { position: relative; display: inline-flex; align-items: center; min-height: 28px; text-decoration: none; font: inherit; font-size: 0.85rem; padding: 3px 10px;
   border: 1px solid transparent; border-radius: 999px; background: var(--code-bg); color: inherit; cursor: pointer; }
 .server-glance-item:hover { background: var(--surface); border-color: var(--accent); }
-.server-glance-item strong { font-variant-numeric: tabular-nums; font-size: 0.95rem; margin-right: 4px; }
+.server-glance-item strong { font-variant-numeric: tabular-nums; font-size: 0.95rem; margin-right: 4px; flex-shrink: 0; white-space: nowrap; }
 .server-glance-warning { border-color: color-mix(in srgb, var(--sev-warning) 70%, transparent); }
 .server-glance-critical { border-color: color-mix(in srgb, var(--sev-critical) 70%, transparent); }
 /* The status colours of the dots elsewhere, with an edge dark enough to see on the pill. */
@@ -2097,7 +2100,7 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
   .server-panel-maximise { display: none; }
   /* The menu scrolls sideways (with a fade at its end) and stays in view; fold is left out. */
   .server-panel-tools .server-panel-fold { display: none; }
-  .server-compare-pick { flex: 1 1 100%; }
+  .server-compare-pick { flex: 1 1 100%; display: flex; align-items: center; gap: 6px; }
   .server-compare-pick select { flex: 1; min-width: 0; }
   .servers-filter-toggle { display: inline-block; margin: 0 0 12px; }
   .servers-filters:not(.open) { display: none; }
@@ -2159,6 +2162,7 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 @media (max-width: 520px) { .server-token-table th:nth-child(4), .server-token-table td:nth-child(4) { display: none; } }
 /* Touch screens: targets of 44px, as elsewhere in the app. */
 @media (pointer: coarse) {
+  .server-group-picker button { min-width: 44px; }
   .server-panel-pages .tab, .server-glance-item, .server-panel-tools select, .server-group-picker button, .server-group-title button, .server-page-steps a, .server-panel-fold,
   .server-compare-pick select, .server-panel-head .btn { min-height: 44px; }
   .server-panel-links a, .server-panel-links .link-btn { display: inline-flex; align-items: center; min-height: 44px; }

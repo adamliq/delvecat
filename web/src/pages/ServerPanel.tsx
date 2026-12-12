@@ -171,7 +171,7 @@ export function serverGroups(row: ServerRow, { catalog, stackName, builtAt, all 
       // The certificate is a security fact (and the stack-wide list is the finding's): see Exposure.
       ...more("Resources", ["splunkd features not green", "KV store", "Default certificate"]),
     )],
-    ["Indexer cluster", clusterGroup(row, cluster)],
+    ["Indexer cluster", clusterGroup(row, cluster, builtAt)],
     ["Licence", licenceGroup(row, extra.Licence ?? [])],
     ["Data", facts(
       // What the stacks received from it: on a forwarder, what it sent.
@@ -301,10 +301,12 @@ function licenceGroup(row: ServerRow, base: [string, string | undefined][]): Fac
 
 /** The indexer cluster: this server as a peer (from the manager's reading), and, on the
  * manager, whether the cluster keeps its copies, with its other members. */
-function clusterGroup(row: ServerRow, c: ReturnType<typeof clusterInfo>): Fact[] {
+function clusterGroup(row: ServerRow, c: ReturnType<typeof clusterInfo>, builtAt?: string): Fact[] {
   if (!c) return [];
   const m = c.state;
-  const from = c.managerRow ? <span className="muted"> (as {c.managerRow.name}, the manager, reads it)</span> : null;
+  // Another server's reading: say whose, and how old when that server has not been seen lately.
+  const age = c.managerRow && builtAt && isStale(c.managerRow, builtAt) ? `, ${ageText(c.managerRow.lastSeen, builtAt)}` : "";
+  const from = c.managerRow ? <span className="muted"> (as {c.managerRow.name}, the manager, read it{age})</span> : null;
   const factor = (n: number | undefined, met: boolean | undefined) =>
     n === undefined ? undefined : met === false ? <>{n} <Status tone="critical">not met</Status></> : met ? `${n}, met` : String(n);
   const peerTone = (s?: string) => (!s ? undefined : /^up$/i.test(s) ? "good" : "critical") as "good" | "critical" | undefined;
@@ -533,10 +535,10 @@ function hecFact(h: HecInfo, label: string, v: string): Fact {
   const t = h.totals, q = h.queue;
   if (label === "Problems" && t) {
     const rows: [string, number][] = [
-      ["With errors", (t.errors ?? 0) + (t.parserErrors ?? 0)], ["Failed authentication", t.authFailures ?? 0],
+      ["Errors", t.errors ?? 0], ["Parser errors (malformed data)", t.parserErrors ?? 0], ["Failed authentication", t.authFailures ?? 0],
       ["To a disabled token", t.toDisabled ?? 0], ["To a wrong URL", t.incorrectUrl ?? 0], ["Oversized events", t.oversized ?? 0],
     ];
-    return rich(label, <><Counts rows={rows.filter(([, n]) => n > 0)} tone="warning" />{h.usageWindow && <span className="muted small">in {fmtWindow(h.usageWindow)}</span>}</>, v);
+    return rich(label, <><Counts rows={rows.filter(([, n]) => n > 0)} tone="warning" />{h.usageWindow && <span className="muted small">in {fmtWindow(h.usageWindow)}{(t.servers ?? 0) > 1 ? `, on ${t.servers} servers` : ""}</span>}</>, v);
   }
   if (label === "Queue" && q?.maxSizeKb && q.peakKb != null) {
     const share = q.peakKb / q.maxSizeKb;
@@ -553,6 +555,9 @@ function hecFact(h: HecInfo, label: string, v: string): Fact {
   }
   return rich(label, v, v);
 }
+
+/** The height of the server's name in the menu bar, shown once the heading has scrolled away. */
+const NAME_ROW = 30;
 
 /** A group with more facts than this may break across columns (between its facts). */
 const LONG_GROUP = 16;
@@ -714,7 +719,9 @@ export function serverGlance(row: ServerRow, { catalog, builtAt, all = [] }: Ctx
   const ht = hec?.totals;
   const hecErrors = ht ? (ht.errors ?? 0) + (ht.parserErrors ?? 0) + (ht.authFailures ?? 0) + (ht.toDisabled ?? 0) + (ht.incorrectUrl ?? 0) + (ht.oversized ?? 0) : 0;
   const hecBlocked = hec?.queue?.blockedSamples && hec.queue.samples ? hec.queue.blockedSamples / hec.queue.samples : 0;
-  const hecIn = shortWindow(hec?.usageWindow);
+  const hecFill = hec?.queue?.maxSizeKb && hec.queue.peakKb != null ? hec.queue.peakKb / hec.queue.maxSizeKb : 0;
+  // HEC's counters are the stack's, summed over the servers that ran HEC.
+  const hecIn = [shortWindow(hec?.usageWindow) && `in ${shortWindow(hec?.usageWindow)}`, (ht?.servers ?? 0) > 1 && `on ${ht!.servers} servers`].filter(Boolean).join(" ");
   // The cause behind most of them, where one is: a sender aimed at a disabled token, say.
   const hecMain = ht && hecErrors ? ([["to a disabled token", ht.toDisabled], ["failed authentication", ht.authFailures], ["to a wrong URL", ht.incorrectUrl], ["oversized", ht.oversized]] as [string, number | undefined][]).find(([, n]) => (n ?? 0) > hecErrors / 2) : undefined;
   const indexes = indexStats(catalog, row);
@@ -725,13 +732,16 @@ export function serverGlance(row: ServerRow, { catalog, builtAt, all = [] }: Ctx
     // cluster peer's state; licence use; skipped searches; HEC errors; an index near its cap.
     !!topQueue && { label: `blocked${queues.length > 1 ? ` (+${queues.length - 1} more)` : ""}`, value: queueText(topQueue), group: "Data", tone: queueTone },
     !!cluster?.peer?.status && { label: "cluster peer", value: cluster.peer.status, group: "Indexer cluster", tone: /^up$/i.test(cluster.peer.status) ? undefined : "critical" },
-    cluster?.state?.replicationFactorMet === false && { label: "replication factor", value: "not met", group: "Indexer cluster", tone: "critical" },
-    cluster?.state?.searchFactorMet === false && { label: "search factor", value: "not met", group: "Indexer cluster", tone: "critical" },
+    cluster?.state?.replicationFactorMet === false && { label: "not met", value: "replication factor", group: "Indexer cluster", tone: "critical" },
+    cluster?.state?.searchFactorMet === false && { label: "not met", value: "search factor", group: "Indexer cluster", tone: "critical" },
     licence !== undefined && { label: "of licence quota", value: `${licence}%`, group: "Licence", tone: licence >= 100 ? "critical" : licence >= 90 ? "warning" : undefined },
     // A share of a few runs says little: the count, coloured only once there are enough runs.
     skipShare >= 0.05 && { label: `of ${s.runs.toLocaleString()} scheduled runs skipped`, value: s.skipped, group: "Searches", tone: s.runs >= SKIP_MIN_RUNS ? "warning" : undefined },
-    hecErrors > 0 && { label: `${hecErrors === 1 ? "HEC error" : "HEC errors"}${hecIn ? ` in ${hecIn}` : ""}${hecMain ? ` (${hecMain[1]!.toLocaleString()} ${hecMain[0]})` : ""}`, value: hecErrors, group: "HEC", tone: "warning" },
-    hecBlocked > 0 && { label: "HEC queue blocked", value: pctText(hecBlocked), group: "HEC", tone: blockedTone(hecBlocked) },
+    hecErrors > 0 && { label: `${hecErrors === 1 ? "HEC error" : "HEC errors"}${hecIn ? ` ${hecIn}` : ""}${hecMain ? ` (${hecMain[1]!.toLocaleString()} ${hecMain[0]})` : ""}`, value: hecErrors, group: "HEC", tone: "warning" },
+    // One HEC queue signal, toned as Data → HEC → Queue tones it: blocked first, then how full it got.
+    hecBlocked > 0 && blockedTone(hecBlocked) ? { label: "HEC queue blocked", value: pctText(hecBlocked), group: "HEC", tone: blockedTone(hecBlocked) }
+      : hecFill >= 0.8 ? { label: "HEC queue peak", value: pctText(hecFill), group: "HEC", tone: "warning" }
+      : hecBlocked > 0 && { label: "HEC queue blocked", value: pctText(hecBlocked), group: "HEC" },
     !!fullest && { label: `of its size cap (${fullest.index.name})`, value: pctText(fullest.capUsed!), group: "Indexes", tone: "warning" },
     expired > 0 && { label: expired === 1 ? "auth token expired" : "auth tokens expired", value: expired, group: "Access", tone: "warning" },
     expiring > 0 && { label: expiring === 1 ? "auth token expiring" : "auth tokens expiring", value: expiring, group: "Access", tone: "warning" },
@@ -799,6 +809,20 @@ function goTo(id: string) {
     const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     el.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
     (el.querySelector<HTMLElement>("h3[tabindex], h4 button") ?? el).focus({ preventScroll: true });
+    // The menu bar gains the server's name once the heading has scrolled away, which moves the
+    // target while it scrolls: once settled, put it just below the bar.
+    const panel = el.closest<HTMLElement>(".server-panel"), bar = panel?.querySelector<HTMLElement>(".server-panel-jump");
+    if (!panel || !bar) return;
+    let done = false;
+    const settle = () => {
+      if (done) return;
+      done = true;
+      const below = getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().bottom : panel.getBoundingClientRect().top;
+      const off = el.getBoundingClientRect().top - below - 8;
+      if (Math.abs(off) > 2) panel.scrollTop += off;
+    };
+    if (still) requestAnimationFrame(settle);
+    else { panel.addEventListener("scrollend", settle, { once: true }); setTimeout(settle, 900); }
   });
 }
 
@@ -885,12 +909,19 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
   };
   const findings = [...row.checks].sort((a, b) => (STATUS_RANK[a.status] ?? 2) - (STATUS_RANK[b.status] ?? 2));
   const allFolded = page.groups.length > 0 && page.groups.every(([t]) => isFolded(t));
+  // Maximised: the groups without a table go in columns; three whole ones or fewer, a grid column each.
+  const whole = page.groups.filter(([, fs]) => !fs.some((f) => f.wide));
+  const few = wide && whole.length <= 3 && !whole.some(([, fs]) => fs.length > LONG_GROUP);
   // The panel keeps what gets focus (by Tab too) clear of the menu bar that stays at its top.
   useEffect(() => {
     const panel = heading.current?.closest<HTMLElement>(".server-panel");
     const bar = panel?.querySelector<HTMLElement>(".server-panel-jump");
     if (!panel || !bar || typeof ResizeObserver === "undefined") return;
-    const set = () => panel.style.setProperty("--jump-h", `${getComputedStyle(bar).position === "sticky" ? bar.offsetHeight + 8 : 8}px`);
+    // A jump scrolls the heading away, and then the bar gains the name row: count it in already.
+    const set = () => {
+      const named = bar.classList.contains("server-panel-jump-named");
+      panel.style.setProperty("--jump-h", `${getComputedStyle(bar).position === "sticky" ? bar.offsetHeight + (named ? 0 : NAME_ROW) + 8 : 8}px`);
+    };
     const ro = new ResizeObserver(set);
     ro.observe(bar); set();
     return () => ro.disconnect();
@@ -1033,7 +1064,7 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
                 </>
               )}
               {page.groups.length > 0 && (
-                <div className="server-panel-groups" style={wide ? { columnCount: Math.max(1, Math.min(3, page.groups.filter(([, fs]) => !fs.some((f) => f.wide)).length)) } : undefined}>
+                <div className={`server-panel-groups${few ? " server-panel-groups-grid" : ""}`} style={wide ? (few ? { "--n": Math.max(1, whole.length) } as React.CSSProperties : { columnCount: Math.max(1, Math.min(3, whole.length)) }) : undefined}>
                   {/* Maximised, in columns: groups with a table go after the rest, so they do not split the columns. */}
                   {(wide ? [...page.groups.filter(([, fs]) => !fs.some((f) => f.wide)), ...page.groups.filter(([, fs]) => fs.some((f) => f.wide))] : page.groups).map(([title, fs]) => {
                     const folded = isFolded(title);
@@ -1092,16 +1123,19 @@ function GroupPicker({ pages, pageHref }: { pages: { name: string; groups: Group
   // Moving through the closed select with keys changes it at each step: that only chooses, and
   // Enter or Go goes. A pick with the pointer, or from the list opened with Space, Alt+Down or
   // F4, goes at once.
+  const MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
   const STEP = /^(Arrow(Up|Down|Left|Right)|Home|End|Page(Up|Down))$/;
   return (
     <form className="server-group-picker" onSubmit={(e) => { e.preventDefault(); go(choice); }}
-      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setChoice(""); }}>
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { setChoice(""); keyboard.current = false; } }}>
       <select aria-label="Go to group" value={choice}
+        onFocus={() => { keyboard.current = false; }}
         onPointerDown={() => { keyboard.current = false; }}
         onKeyDown={(e) => {
           if (e.key === "Enter") { e.preventDefault(); go(choice); return; }
           if (e.key === " " || e.key === "F4" || e.altKey) keyboard.current = false;
-          else if (STEP.test(e.key) || (e.key.length === 1 && !e.ctrlKey && !e.metaKey)) keyboard.current = true;
+          // On a Mac the up and down arrows open the list (a pick there goes at once).
+          else if ((STEP.test(e.key) && !(MAC && /^Arrow(Up|Down)$/.test(e.key))) || (e.key.length === 1 && !e.ctrlKey && !e.metaKey)) keyboard.current = true;
         }}
         onChange={(e) => { setChoice(e.target.value); if (!keyboard.current) go(e.target.value); }}>
         <option value="">Go to group…</option>

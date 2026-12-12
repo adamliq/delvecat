@@ -272,8 +272,9 @@ describe("servers page", () => {
     expect(g.map(rank)).toEqual([...g.map(rank)].sort((a, b) => a - b));
     // Every reason HEC refused a request: 477 errors, 17 auth, 1,830 disabled token, 4 wrong URL, 9 oversized.
     expect(g.find((x) => x.label.startsWith("HEC errors"))).toMatchObject({ value: 2337, tone: "warning" });
-    // 2 of 1,440 samples: under 1%, not coloured (the Blocked queues finding starts at 1%).
-    expect(g.find((x) => x.label === "HEC queue blocked")).toMatchObject({ value: "under 1%", tone: undefined });
+    // Blocked 2 of 1,440 samples (under 1%, below the Blocked queues finding's 1%), but it
+    // peaked at 92% full: the one HEC queue pill says so, in the tone Data → HEC → Queue uses.
+    expect(g.find((x) => x.label.startsWith("HEC queue"))).toMatchObject({ label: "HEC queue peak", value: "92%", tone: "warning" });
     expect(g.find((x) => x.label.startsWith("HEC errors"))!.label).toMatch(/^HEC errors( in [^(]+)? \(1,830 to a disabled token\)$/);
     // Few runs: a count, not coloured.
     expect(g.find((x) => x.group === "Searches" && !x.count)).toMatchObject({ value: 2, label: "of 12 scheduled runs skipped", tone: undefined });
@@ -322,7 +323,10 @@ describe("what a Splunk admin looks for on a server", () => {
     const m = text(mgr);
     expect(m).toMatch(/Replication factor .*not met/i);
     expect(m).toContain("Peers (2)");
-    expect(glance(mgr).some((g) => g.label.includes("replication factor"))).toBe(true);
+    expect(glance(mgr).some((g) => g.value === "replication factor" && g.label === "not met")).toBe(true);
+    // A down peer: its cluster's copies, as the manager read them.
+    expect(t).toMatch(/Replication factor 2 ✕ not met \(as f20554d281a6, the manager, read it/);
+    expect(glance(idx02).some((g) => g.value === "replication factor")).toBe(true);
   });
 
   it("follows a forwarder's data to its receivers and names the likely cause of its blocked queues", () => {
@@ -341,7 +345,8 @@ describe("what a Splunk admin looks for on a server", () => {
     expect(text(byName("acme-idx01"))).toMatch(/Exposure Default certificate ! in use/);
     expect(text(byName("9306d2af8296"))).not.toContain("Default certificate seen on");
     // The finding is on the servers that use the certificate, not on the one whose stack saw them.
-    expect(byName("9306d2af8296").checks.map((c) => c.check)).not.toContain("defaultCertificate");
+    // acme-sh01 matches no server row: it stays on the stack that saw it, named alone.
+    expect(byName("9306d2af8296").checks.find((c) => c.check === "defaultCertificate")?.message).toMatch(/^A Splunk instance this stack saw, not matched to a server here \(acme-sh01\), uses/);
     expect(byName("acme-idx01").checks.find((c) => c.check === "defaultCertificate")?.message).toMatch(/^This server uses a certificate/);
   });
 
@@ -379,7 +384,7 @@ describe("what a reader sees first", () => {
   it("marks the pages that have problems in the menu, and says so to screen readers", () => {
     expect(html).toMatch(/>Data<span class="server-page-flag server-page-flag-(warning|critical)"/);
     expect(html).toMatch(/>Security<span class="server-page-flag server-page-flag-warning"[^>]*><\/span><span class="visually-hidden"> \(has warnings\)/);
-    expect(html).toMatch(/>Overview<span class="server-page-count"> 6<span class="visually-hidden"> findings<\/span><\/span><span class="server-page-flag server-page-flag-critical"/);
+    expect(html).toMatch(/>Overview<span class="server-page-count"> 7<span class="visually-hidden"> findings<\/span><\/span><span class="server-page-flag server-page-flag-critical"/);
   });
 
   it("shows states in colour, blocked queues as a table and licence use as a bar", () => {

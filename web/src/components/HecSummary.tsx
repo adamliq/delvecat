@@ -72,7 +72,7 @@ export function hecFacts(h: HecInfo): [string, string][] {
     h.backpressure && `back-pressure ${h.backpressure}`,
   ].filter(Boolean);
   if (threads.length) facts.push(["Settings", threads.join(", ")]);
-  if (h.invalidTokenSenders?.length) facts.push(["Invalid-token senders", sendersText(h.invalidTokenSenders)]);
+  if (h.invalidTokenSenders?.length) facts.push([`Invalid-token senders${h.rejectionWindow ? ` (${fmtWindow(h.rejectionWindow)})` : ""}`, sendersText(h.invalidTokenSenders)]);
   return facts;
 }
 
