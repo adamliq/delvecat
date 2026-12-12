@@ -20,6 +20,10 @@ const FLOW: Partial<Record<EdgeType, "forward" | "reverse">> = {
   drillsInto: "reverse",
 };
 
+/** A relationship stored from the consumer to its source (reads, uses...): a flow edge of
+ * this type runs the other way round to the relationship. */
+export const isReversed = (type: string): boolean => FLOW[type as EdgeType] === "reverse";
+
 export interface FlowEdge {
   from: string; // upstream
   to: string; // downstream

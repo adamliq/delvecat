@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
 import { typeLabel } from "../lib/labels";
-import { lineageGraph } from "../lib/lineage";
+import { isReversed, lineageGraph } from "../lib/lineage";
 import { BADGE_LEGEND, badges, type Badge } from "../lib/overlays";
 import { entityPath } from "../lib/routes";
 
@@ -32,8 +32,8 @@ export function LineageGraph({ catalog, id, up, down }: { catalog: Catalog; id: 
   }, [id, up, down]);
   const { graph, columns, pos, hidden, width, fullHeight, paths: drawn, byId } = layout;
   const paths = drawn.map(({ key, d, touches, type }) => (
-    <path key={key} d={d} className={`lineage-edge${touches ? " lineage-edge-focus" : ""}`} markerEnd={`url(#${arrow})`}>
-      <title>{type}</title>
+    <path key={key} d={d} className={`lineage-edge${touches ? " lineage-edge-focus" : ""}${type === "drillsInto" ? " lineage-edge-drill" : ""}`} markerEnd={`url(#${arrow})`}>
+      <title>{type === "drillsInto" ? "drills into (navigation, not data flow)" : linkLabel(type)}</title>
     </path>
   ));
 
@@ -186,12 +186,24 @@ function layOut(catalog: Catalog, id: string, up: number, down: number) {
 export function LinkKinds({ edges, name }: { edges: { from: string; to: string; type: string }[]; name: (id: string) => string }) {
   if (!edges.length) return null;
   const kinds = new Map<string, number>();
-  for (const e of edges) kinds.set(e.type, (kinds.get(e.type) ?? 0) + 1);
+  let drills = 0;
+  for (const e of edges) {
+    if (e.type === "drillsInto") drills++;
+    else kinds.set(e.type, (kinds.get(e.type) ?? 0) + 1);
+  }
+  // Links are drawn the way data flows (upstream to downstream): for a consumer-to-source
+  // kind (reads, uses...) the sentence starts at the downstream end.
+  const sentence = (e: { from: string; to: string; type: string }) => isReversed(e.type)
+    ? `${name(e.to)} ${linkLabel(e.type)} ${name(e.from)}` : `${name(e.from)} ${linkLabel(e.type)} ${name(e.to)}`;
   return (
     <>
-      <p className="muted small lineage-kinds">Links: {[...kinds].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${linkLabel(k)} (${n})`).join(" · ")}. Hover a line for its kind.</p>
+      <p className="muted small lineage-kinds">
+        {kinds.size > 0 && <>Data flow: {[...kinds].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${linkLabel(k)} (${n})`).join(" · ")}. </>}
+        {drills > 0 && <>Navigation, dashed: drills into ({drills}), a click-through from a panel, not data flow. </>}
+        Hover a line for its kind.
+      </p>
       <ul className="visually-hidden" aria-label="Links in the graph">
-        {edges.map((e) => <li key={`${e.from}|${e.to}|${e.type}`}>{name(e.from)} {linkLabel(e.type)} {name(e.to)}</li>)}
+        {edges.map((e) => <li key={`${e.from}|${e.to}|${e.type}`}>{sentence(e)}</li>)}
       </ul>
     </>
   );

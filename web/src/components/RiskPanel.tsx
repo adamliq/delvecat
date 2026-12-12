@@ -34,11 +34,15 @@ export function RiskBanner({ catalog, entity }: { catalog: Catalog; entity: Enti
   const n = risk.causes.length;
   return (
     <section className={`risk-banner risk-${risk.severity}`} aria-label="At risk">
-      <p>
-        <span className={`status-label status-${risk.severity}`}>{risk.severity === "critical" ? "✕" : "!"} At risk</span>{" "}
-        Depends on {n === 1 ? "an object" : `${n} objects`} with problems, so it may be missing data or failing.
-      </p>
-      <PagedList items={risk.causes} first={SHOWN} className="plain-list small" render={(c) => <Cause key={c.root.id} c={c} />} />
+      {/* One line until opened: the causes can run long above the page's own content. */}
+      <details>
+        <summary>
+          <span className={`status-label status-${risk.severity}`}>{risk.severity === "critical" ? "✕" : "!"} At risk</span>{" "}
+          Depends on {n === 1 ? "an object" : `${n} objects`} with problems, so it may be missing data or failing.{" "}
+          <span className="muted small">Show {n === 1 ? "it" : "them"}</span>
+        </summary>
+        <PagedList items={risk.causes} first={SHOWN} className="plain-list small" render={(c) => <Cause key={c.root.id} c={c} />} />
+      </details>
     </section>
   );
 }

@@ -69,3 +69,20 @@ describe("field lineage of a sourcetype mapped to two data models", () => {
     expect(html.match(/C615,[\d.]+ 615,57 670,57/g)).toHaveLength(1);
   });
 });
+
+describe("link sentences", () => {
+  it("reads consumer-to-source links from the consumer, and keeps drill-downs apart", async () => {
+    const { LinkKinds } = await import("./LineageGraph");
+    const html = renderToStaticMarkup(
+      <LinkKinds
+        edges={[{ from: "idx", to: "search", type: "reads" }, { from: "in", to: "idx", type: "feeds" }, { from: "d1", to: "d2", type: "drillsInto" }]}
+        name={(id) => id}
+      />,
+    );
+    expect(html).toContain("<li>search reads idx</li>");
+    expect(html).toContain("<li>in feeds idx</li>");
+    expect(html).toContain("<li>d2 drills into d1</li>");
+    expect(html).toContain("Navigation, dashed: drills into (1)");
+    expect(html).not.toMatch(/Data flow:[^.]*drills/);
+  });
+});

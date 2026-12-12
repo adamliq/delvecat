@@ -37,7 +37,10 @@ type View = (typeof VIEWS)[number][0];
 const VIEW_IDS = VIEWS.map(([id]) => id);
 const nameOnly = (e: Entity) => e.name;
 
-const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+const compactFmt = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+/** Events are whole: an average under a thousand is rounded (857, not 857.4); larger ones are
+ * compact (1.2K, 3.4M). */
+const compact = { format: (n: number) => compactFmt.format(Math.abs(n) < 1000 ? Math.round(n) : n) };
 // Whole events: an average of 875.1 a day reads 875, and under one a day says so.
 // The average of the last seven days (empty days count), as Data size and the index page give it.
 const perDay = (n: number) => (n <= 0 ? "none" : n < 1 ? "under 1/day on average" : `${compact.format(n < 1000 ? Math.round(n) : n)}/day on average`);
@@ -280,7 +283,7 @@ function IndexRow({ i, open }: { i: FlowIndex; open: (id: string) => void }) {
         {i.copies?.length ? <div className="small muted">one index on a shared cluster</div> : null}
         {i.problems.map((p) => <div key={p} className="small status-label status-warning">{PROBLEM_LABEL[p]}</div>)}
       </th>
-      <td>{i.series ? <Sparkline series={i.series} width={110} height={24} label={`Daily events for ${i.index.name}`} valueNote="last day" /> : null}<div className="small">{perDay(i.perDay)}{i.hecPerDay !== undefined && <div className="muted" title="What the HTTP Event Collector tokens whose default index this is say they indexed a day (30-day average). Events can name another index, so this is not added to the index's count.">HEC tokens report {perDay(i.hecPerDay)}</div>}</div></td>
+      <td>{i.series ? <Sparkline series={i.series} width={110} height={24} label={`Daily events for ${i.index.name}`} valueNote="last day" /> : null}<div className="small dataflow-perday">{perDay(i.perDay)}{i.hecPerDay !== undefined && <div className="muted" title="What the HTTP Event Collector tokens whose default index this is say they indexed a day (30-day average). Events can name another index, so this is not added to the index's count.">HEC tokens report {perDay(i.hecPerDay)}</div>}</div></td>
       <td className="small">{i.sourcetypes.slice(0, 3).map((s) => <div key={s.st.id}><Link to={entityPath(s.st.id)}>{short(s.st.name, 28)}</Link> <span className="muted">{compact.format(s.perDay)}</span></div>)}{i.sourcetypes.length > 3 && <span className="muted">and {i.sourcetypes.length - 3} more</span>}</td>
       <td className="num">{i.hosts ? i.hosts.toLocaleString() : ""}</td>
       <td className="small">{[...i.collectors.entries()].map(([k, es]) => <div key={k}>{COLLECT_LABEL[k]} <span className="muted">{es.length}</span></div>)}{i.routedBy.length > 0 && <div>Routed here by {plural(i.routedBy.length, "transform")}</div>}</td>

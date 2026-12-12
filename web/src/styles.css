@@ -269,6 +269,7 @@ a.chip:hover { text-decoration: none; border-color: var(--accent); }
 .lineage-svg { position: absolute; inset: 0; }
 .lineage-edge { fill: none; stroke: var(--border); stroke-width: 1.5; }
 .lineage-edge-focus { stroke: var(--accent); stroke-opacity: 0.6; }
+.lineage-edge-drill { stroke-dasharray: 5 4; }
 .lineage-arrow { fill: var(--muted); }
 .lineage-node {
   position: absolute; display: flex; flex-direction: column; justify-content: center; gap: 1px;
@@ -372,6 +373,8 @@ p.status-label { white-space: normal; }
 .risk-banner { border: 1px solid var(--border); border-left: 4px solid var(--status-warning); border-radius: 6px; padding: 10px 14px; background: var(--surface); }
 .risk-banner.risk-critical { border-left-color: var(--status-critical); }
 .risk-banner p { margin: 0 0 6px; }
+.risk-banner summary { cursor: pointer; }
+.risk-banner details[open] > summary { margin-bottom: 6px; }
 .tier-panel { border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 6px; padding: 10px 14px; background: var(--surface); }
 .tier-panel p { margin: 0 0 4px; }
 .tier-panel p:last-child { margin-bottom: 0; }
@@ -2327,3 +2330,11 @@ td.sched-reasons, th.sched-reasons { min-width: 18rem; }
 .onboarding .onb-done .onb-mark { color: var(--sev-ok); }
 .onboarding .onb-todo .onb-mark { color: var(--sev-critical); }
 .onboarding .onb-unknown .onb-mark { color: var(--muted); }
+
+/* Data flow index list on phones: the name column wraps so the events figure stays on screen. */
+@media (max-width: 600px) {
+  .dataflow-table th[scope=row] { white-space: normal; max-width: 52vw; }
+  .dataflow-table th[scope=row] .stack-tag { white-space: nowrap; }
+  .dataflow-perday { min-width: 9em; }
+  .dataflow-table td .spark svg { max-width: 80px; }
+}

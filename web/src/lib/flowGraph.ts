@@ -105,7 +105,7 @@ export function weightText(e: Entity): string | undefined {
     const kb = o.kbReceived24h;
     return `${kb >= 1048576 ? `${(kb / 1048576).toFixed(1)} GB` : kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB`} received a day`;
   }
-  return `${new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(w)} events a day`;
+  return `${new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(w < 1000 ? Math.round(w) : w)} events a day`;
 }
 
 /** A good first object: the index with the most events a day (else any data flow object). */
