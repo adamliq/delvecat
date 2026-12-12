@@ -1,4 +1,5 @@
 import { StackTag } from "../components/StackTag";
+import { StatTile, StatTiles } from "../components/StatTile";
 import { onTabKeys } from "../lib/tabKeys";
 import { useMemo, useState } from "react";
 import { useDataFlow } from "../lib/useDataFlow";
@@ -37,7 +38,8 @@ const VIEW_IDS = VIEWS.map(([id]) => id);
 const nameOnly = (e: Entity) => e.name;
 
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
-const perDay = (n: number) => (n > 0 ? `${compact.format(n)}/day` : "none");
+// Whole events: an average of 875.1 a day reads 875, and under one a day says so.
+const perDay = (n: number) => (n <= 0 ? "none" : n < 1 ? "under 1/day" : `${compact.format(n < 1000 ? Math.round(n) : n)}/day`);
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 const PROBLEM_LABEL = { unread: "nobody reads it", empty: "read, no data", unhealthy: "health check" } as const;
@@ -75,13 +77,13 @@ export function DataFlowPage() {
   const summary = (
     <>
       <p className="lede">How data comes in (inputs, HTTP Event Collector, DB Connect, Stream, searches writing results), where it is routed, the indexes it lands in, and what reads it. Volumes are the last week&apos;s average events a day the build counted; a sourcetype&apos;s share of an index is from its own count there.</p>
+      <StatTiles label="Data flow totals">
+        <StatTile value={own.length.toLocaleString()} label={own.length === 1 ? "index" : "indexes"} note="internal ones left out" to="?view=indexes" />
+        <StatTile value={compact.format(total)} label="events a day" note="last week's average" />
+        <StatTile value={model.hosts.toLocaleString()} label={model.hosts === 1 ? "host" : "hosts"} note={model.forwarders.length ? plural(model.forwarders.length, "forwarder") : undefined} />
+        <StatTile value={model.outputs.length.toLocaleString()} label={model.outputs.length === 1 ? "output group" : "output groups"} note={model.routing.length ? plural(model.routing.length, "routing transform") : undefined} />
+      </StatTiles>
       <div className="chips topo-summary">
-        <span className="chip">{plural(own.length, "index", "indexes")}</span>
-        <span className="chip">{compact.format(total)} events a day</span>
-        <span className="chip">{plural(model.hosts, "host")}</span>
-        {model.forwarders.length > 0 && <span className="chip">{plural(model.forwarders.length, "forwarder")}</span>}
-        <span className="chip">{plural(model.outputs.length, "output group")}</span>
-        {model.routing.length > 0 && <span className="chip">{plural(model.routing.length, "routing transform")}</span>}
         {fwd.hops.length > 0 && <button type="button" className="chip" onClick={() => set({ view: "forwarding" })}>{fwd.tiers ? plural(fwd.tiers, "forwarding tier") : "no intermediate forwarders"}</button>}
         {unread.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: true })}>{plural(unread.length, "index", "indexes")} nobody reads</button>}
         {empty.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: true })}>{plural(empty.length, "index", "indexes")} read but empty</button>}
@@ -148,11 +150,16 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
   const toIdx = model.routing.filter((r) => r.toIndexes.length).length;
   const toOut = model.routing.filter((r) => r.toOutputs.length).length;
   const servers = new Set(model.outputs.flatMap((o) => prop<string[]>(o, "servers") ?? []));
-  const top = own.slice(0, 6);
   const colX = [10, 290, 570, 850], boxW = 240, rowH = 46, gap = 8;
-  const rows = Math.max(collectRows.length, useRows.length, 3 + top.length / 2);
+  const rows = Math.max(collectRows.length, useRows.length, 3 + Math.min(6, own.length) / 2);
   const H = 30 + rows * (rowH + gap);
-  const storeH = H - 30 - gap;
+  // The Stored box lists as many indexes as its height holds (no empty space under a few),
+  // and is only as tall as what it lists, centred on the arrows.
+  const fits = Math.max(1, Math.floor((H - 30 - gap - 84) / 18));
+  const top = own.slice(0, own.length > fits ? fits - 1 : fits);
+  const more = own.length - top.length;
+  const storeH = Math.min(H - 30 - gap, 84 + (top.length + (more ? 1 : 0)) * 18);
+  const storeY = 30 + (H - 30 - gap - storeH) / 2;
   const routeBoxes = [
     { view: "forwarding", title: `${plural(model.hosts, "host")}${model.forwarders.length ? ` · ${plural(model.forwarders.length, "forwarder")}` : ""}`, sub: tiers === undefined ? "send data in" : tiers ? `through ${plural(tiers, "forwarding tier")} (${plural(intermediates, "intermediate")})` : "straight to the indexers" },
     { view: "routing", title: `${plural(model.outputs.length, "output group")}`, sub: servers.size ? `to ${plural(servers.size, "receiver")}` : "no receivers known" },
@@ -198,7 +205,7 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
           <text x={10} y={37} className="topo-diagram-sub">{short(b.sub, 40)}</text>
         </g>
       ))}
-      <g {...act("indexes", "Indexes: open the list")} transform={`translate(${colX[2]},30)`}>
+      <g {...act("indexes", "Indexes: open the list")} transform={`translate(${colX[2]},${storeY})`}>
         <rect width={boxW} height={storeH} rx={8} className={unread.length ? "warn" : ""} />
         <text x={10} y={22} className="topo-diagram-name">{plural(own.length, "index", "indexes")}</text>
         <text x={10} y={42} className="topo-diagram-sub">{perDay(own.reduce((t, i) => t + i.perDay, 0))} · internal ones left out</text>
@@ -206,6 +213,7 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
         {top.map((i, n) => (
           <text key={i.index.id} x={10} y={84 + n * 18} className="topo-diagram-sub">{short(i.index.name, 22)} · {perDay(i.perDay)}</text>
         ))}
+        {more > 0 && <text x={10} y={84 + top.length * 18} className="topo-diagram-sub">and {plural(more, "more index", "more indexes")}</text>}
       </g>
       {useRows.map(([k, u], i) => (
         <g key={k} {...act("indexes", `${USE_LABEL[k]}: see the indexes read`)} transform={`translate(${colX[3]},${30 + i * (rowH + gap)})`}>

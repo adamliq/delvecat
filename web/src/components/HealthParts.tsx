@@ -10,16 +10,28 @@ import { trendPositions } from "../lib/trend";
 type Point = NonNullable<CatalogBundle["healthHistory"]>[number];
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-/** Axis labels: dates, or times when every build is on the same day. */
+/** Axis labels: dates, with the time when every build is on the same day (or the two ends
+ * would read the same). */
 const axisLabel = (iso: string, sameDay: boolean) =>
-  sameDay ? new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : shortDate(iso);
+  sameDay ? `${shortDate(iso)}, ${new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` : shortDate(iso);
 
 /** Objects with critical and with warning findings per build: two lines, one axis. */
 export function HealthTrend({ history }: { history: Point[] }) {
   const [hover, setHover] = useState<number | null>(null);
-  const width = 640;
+  // Drawn at the width it is shown at, so its text stays its size on a phone (a fixed
+  // viewBox scaled down to 320px made it 7px).
+  const box = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(640);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => setShown(Math.round(e.contentRect.width) || 640));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const width = Math.max(280, Math.min(720, shown));
   const height = 150;
-  const pad = { l: 36, r: 84, t: 10, b: 22 };
+  const pad = { l: 36, r: width < 420 ? 72 : 84, t: 10, b: 22 };
   const plotW = width - pad.l - pad.r;
   const plotH = height - pad.t - pad.b;
   const n = history.length;
@@ -47,7 +59,7 @@ export function HealthTrend({ history }: { history: Point[] }) {
         <span className="legend-item"><span className="legend-swatch sw-critical" aria-hidden="true" /> critical</span>{" "}
         <span className="legend-item"><span className="legend-swatch sw-warning" aria-hidden="true" /> warning</span>
       </figcaption>
-      <div className="sql-chart-plot">
+      <div className="sql-chart-plot" ref={box}>
         <svg viewBox={`0 0 ${width} ${height}`} width="100%" role="img" onMouseMove={onMove} onMouseLeave={() => setHover(null)}
           aria-label={`Health over ${n} builds: now ${last.critical} critical and ${last.warning} warning`}>
           {[0, nice / 2, nice].map((t) => (

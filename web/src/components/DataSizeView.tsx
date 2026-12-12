@@ -379,9 +379,19 @@ const TileView = memo(function TileView({ t, measure, total, selected, by, dim, 
       {inner.map((c) => (
         <rect key={c.node.id} x={c.x + 1} y={c.y + 1} width={Math.max(0, c.w - 2)} height={Math.max(0, c.h - 2)} rx={3} className={`size-rect size-inner ${c.node.kind === "other" ? "size-other-inner" : tone(c.node, by)} ${q && !dim && !lowerName(n).includes(q) && !lowerName(c.node).includes(q) ? "dim" : ""}`} />
       ))}
-      {inner.filter((c) => c.node.kind === "other" && c.w > 90 && c.h > 34).map((c) => (
-        <text key={`${c.node.id}-t`} x={c.x + 7} y={c.y + 16} className="size-value size-ink-none">{c.node.name}</text>
-      ))}
+      {/* Each part inside says what it is, where it has room: no unnamed blocks. */}
+      {inner.filter((c) => c.w > 54 && c.h > 20).map((c) => {
+        const other = c.node.kind === "other";
+        const cls = other ? "size-ink-none" : ink(tone(c.node, by));
+        const room = Math.max(1, Math.floor((c.w - 14) / 6.2));
+        const nm = c.node.name.length > room ? `${c.node.name.slice(0, Math.max(1, room - 1))}…` : c.node.name;
+        return (
+          <g key={`${c.node.id}-t`} className="size-inner-label" aria-hidden="true">
+            <text x={c.x + 7} y={c.y + 16} className={`size-value ${cls}`}>{nm}</text>
+            {c.h > 38 && c.w > 70 && <text x={c.x + 7} y={c.y + 30} className={`size-value ${cls}`}>{c.node.estimated ? "≈ " : ""}{valueText(c.node.value, measure)}</text>}
+          </g>
+        );
+      })}
       {label && <text x={x + 7} y={y + 14} className={`size-label ${nested ? "size-ink-none" : ink(tone(n, by))}`}>{name}</text>}
       {label && value && !nested && <text x={x + 7} y={y + 29} className={`size-value ${ink(tone(n, by))}`}>{n.estimated ? "≈ " : ""}{valueText(n.value, measure)}</text>}
       {selected && <rect x={x + 2.5} y={y + 2.5} width={Math.max(0, w - 5)} height={Math.max(0, h - 5)} rx={3} className="size-focus" />}

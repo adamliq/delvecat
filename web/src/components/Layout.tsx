@@ -235,7 +235,7 @@ export function Layout({ children }: { children: ReactNode }) {
           const old = oldestMeasured(bundle);
           return old && (
             <span className={`freshness${old.days > STALE_DAYS ? " is-stale" : ""}`} title={`${old.stack} was measured on ${new Date(old.at).toLocaleString()}, ${old.days} days before this build: its figures are that old.`}>
-              {old.days > STALE_DAYS && <span aria-hidden>⚠ </span>}measured {ago(old.at, now)}
+              {old.days > STALE_DAYS && <span aria-hidden>⚠ </span>}{old.days >= 1 ? <>data {old.days} days old</> : <>measured {ago(old.at, now)}</>}
             </span>
           );
         })()}

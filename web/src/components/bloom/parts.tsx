@@ -84,7 +84,12 @@ export function NodeProperties({ catalog, entity }: { catalog: Catalog; entity: 
     ...(entity.owner ? [["Splunk owner", entity.owner] as [string, ReactNode]] : []),
     ...(entity.disabled ? [["Enabled", "No"] as [string, ReactNode]] : []),
     ...(entity.health?.status && entity.health.status !== "ok"
-      ? [["Health", <span key="h" className={`status-label status-${entity.health.status}`}>{entity.health.checks?.map((c) => c.message).join("; ") || entity.health.status}</span>] as [string, ReactNode]]
+      ? [["Health", entity.health.checks?.length
+          // One line each, the severity as a word: long messages wrap instead of being cut.
+          ? <ul key="h" className="plain-list bloom-health">{entity.health.checks.map((c, i) => (
+              <li key={i}><span className={`status-label status-${c.status}`}>{c.status === "critical" ? "Critical" : "Warning"}</span> {c.message}</li>
+            ))}</ul>
+          : <span key="h" className={`status-label status-${entity.health.status}`}>{entity.health.status}</span>] as [string, ReactNode]]
       : []),
     ...(entity.description ? [["Description", entity.description] as [string, ReactNode]] : []),
   ];

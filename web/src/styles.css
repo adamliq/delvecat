@@ -520,14 +520,19 @@ span.seg { display: flex; align-items: center; padding-left: 8px; border-radius:
 
 .schema-filters input[type="search"] { padding: 7px 10px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; min-width: min(100%, 260px); }
 .schema-filters input[type="range"] { width: 110px; }
+/* Touch screens: a slider tall enough to grab (44px target). */
+@media (pointer: coarse) {
+  input[type="range"] { min-height: 44px; width: 160px; }
+}
 .hit { margin-right: 4px; background: var(--accent-soft); border-radius: 3px; padding: 0 3px; }
 /* The network scales with the window between a readable minimum (narrow windows
    scroll it sideways) and a maximum (wide windows do not blow its labels up). */
 .network-box { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow-x: auto; }
 .network-svg { display: block; width: 100%; min-width: 640px; max-width: 1100px; height: auto; margin: 0 auto; }
-.net-edge { stroke: var(--muted); stroke-opacity: 0.3; }
+/* Edges 3:1 against the surface: muted ink at 0.75 (was 0.3, 1.5:1). */
+.net-edge { stroke: var(--muted); stroke-opacity: 0.75; }
 .net-edge-lit { stroke-opacity: 0.85; stroke: var(--accent); }
-.net-edge-dim { stroke-opacity: 0.06; }
+.net-edge-dim { stroke-opacity: 0.15; }
 .net-node { cursor: pointer; outline: none; transition: opacity 120ms; }
 .net-node:focus-visible .net-hit { stroke: var(--accent); stroke-width: 2; }
 .net-dim { opacity: 0.18; }
@@ -537,7 +542,7 @@ span.seg { display: flex; align-items: center; padding-left: 8px; border-radius:
 .net-slot-2 { fill: var(--viz-slot-2); background: var(--viz-slot-2); }
 .net-slot-3 { fill: var(--viz-slot-3); background: var(--viz-slot-3); }
 .net-other { fill: var(--viz-neutral); background: var(--viz-neutral); }
-.net-field { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; }
+.net-field { fill: var(--surface); stroke: var(--muted); stroke-width: 2; }
 .net-inconsistent { stroke: var(--status-warning); stroke-width: 2.5; }
 .net-glyph { font-size: 9px; font-weight: 700; fill: var(--text); pointer-events: none; }
 .net-selected .net-st, .net-selected .net-field { stroke: var(--accent); stroke-width: 3; }
@@ -696,12 +701,17 @@ button.tile { font: inherit; color: inherit; text-align: left; cursor: pointer; 
 .legend-swatch { display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
 .sw-critical { background: var(--status-critical); }
 .sw-warning { background: var(--status-warning); }
+.health-trend .sw-warning { background: var(--trend-warning); }
 .trend-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .trend-line.trend-critical { stroke: var(--status-critical); }
-.trend-line.trend-warning { stroke: var(--status-warning); }
+/* The status amber is 1.7:1 on white: lines and dots use a deeper amber (3.6:1) in light mode. */
+:root { --trend-warning: #b36b00; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --trend-warning: var(--status-warning); } }
+:root[data-theme="dark"] { --trend-warning: var(--status-warning); }
+.trend-line.trend-warning { stroke: var(--trend-warning); }
 .trend-dot { stroke: var(--surface); stroke-width: 2; }
 .trend-dot.trend-critical { fill: var(--status-critical); }
-.trend-dot.trend-warning { fill: var(--status-warning); }
+.trend-dot.trend-warning { fill: var(--trend-warning); }
 .trend-dot.small { stroke-width: 1; }
 .check-bars { display: grid; gap: 2px; max-width: 760px; }
 .check-bar { display: grid; grid-template-columns: minmax(140px, 240px) 1fr; align-items: center; gap: 10px;
@@ -798,7 +808,7 @@ a.spl-link:hover { text-decoration-style: solid; }
 /* Menu bar: a few menus, a roomy search box, freshness, stack and admin on the right. */
 .topbar { flex-wrap: nowrap; }
 .topbar .nav { display: flex; gap: 2px; align-items: center; flex-wrap: nowrap; }
-.topbar .search-box { flex: 1 1 260px; min-width: 180px; max-width: 520px; position: relative; }
+.topbar .search-box { flex: 1 1 220px; min-width: 130px; max-width: 520px; position: relative; }
 .topbar .search-box input { width: 100%; }
 .menu { position: relative; }
 .menu-button, .nav-link {
@@ -844,7 +854,8 @@ a.spl-link:hover { text-decoration-style: solid; }
 .freshness.is-new { color: var(--text); font-weight: 600; }
 .freshness.is-stale { color: var(--warn-text, var(--warn)); font-weight: 600; }
 .freshness .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; }
-.stack-pick select { max-width: 180px; }
+.stack-pick { flex-shrink: 0; }
+.stack-pick select { max-width: 180px; min-width: 8.5em; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 .menu-toggle { display: none; }
 @media (max-width: 1250px) { .palette-button kbd { display: none; } .freshness { display: none; } }
@@ -1277,6 +1288,7 @@ a mark { color: var(--text); }
 .size-svg { display: block; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .size-rect { stroke: var(--surface); stroke-width: 2; }
 .size-inner { pointer-events: none; }
+.size-inner-label { pointer-events: none; }
 .size-tile { cursor: pointer; outline: none; }
 .size-tile:hover > .size-rect:first-child { filter: brightness(0.96); }
 .size-tile:focus-visible .size-rect:first-child, .size-focus { stroke: var(--text); stroke-width: 2; fill: none; }
@@ -2222,3 +2234,10 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .finding-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: flex-start; }
 .finding-actions > * { margin: 0; }
 .finding-actions > details[open] { flex-basis: 100%; }
+/* Object graph side panel: each finding wraps on its own line. */
+.bloom-health li + li { margin-top: 4px; }
+/* On phones the graph keeps a usable height rather than its wide shape's 240px. */
+@media (max-width: 700px) {
+  .objectgraph-page .bloom-svg, .dataflow-page .bloom-svg, .deployment-page .bloom-svg { height: max(360px, 62vh); }
+}
+.index-key-facts { margin: 12px 0 8px; }

@@ -308,7 +308,7 @@ export function EntityPage() {
         <div className="stack" data-sections="">
           {entity.type === "index" && (() => {
             const from = catalog.edgesTo(entity.id).filter((e) => e.type === "feeds").map((e) => catalog.byId.get(e.from)?.type);
-            return <IndexKeyFacts entity={entity} sourcetypes={from.filter((t) => t === "sourcetype").length} hosts={from.filter((t) => t === "host").length} />;
+            return <div className="index-key-facts"><IndexKeyFacts entity={entity} sourcetypes={from.filter((t) => t === "sourcetype").length} hosts={from.filter((t) => t === "host").length} /></div>;
           })()}
           <dl className="facts">
             <dt>Product</dt>
