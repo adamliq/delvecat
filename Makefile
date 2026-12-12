@@ -19,7 +19,7 @@ OTHER_PARTS = $(PARTS)/staging.json $(PARTS)/deployment-server.json $(PARTS)/soa
 demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA, merged, with history)
 	rm -rf web/.demo-parts && mkdir -p web/.demo-parts
 	$(INGEST) build --fixtures $(FIXTURE) --instance acme --instance-name "Acme search head" \
-		--fields --max-field-sourcetypes 10 --products dbConnect,stream,enterpriseSecurity,splunkbase \
+		--fields --max-field-sourcetypes 10 --products dbConnect,stream,enterpriseSecurity,soar,exposureAnalytics,splunkbase \
 		--strict --out $(PARTS)/search-head.json
 	$(INGEST) build --fixtures $(FIXTURE) --instance acme-ds --instance-name "Acme deployment server" \
 		--only serverInfo,apps --no-usage --products deploymentServer \
@@ -27,7 +27,7 @@ demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA,
 	$(INGEST) build --instance soar --soar-fixtures tests/fixtures/soar-sample --out $(PARTS)/soar.json
 	$(INGEST) build --instance uba --ueba-fixtures tests/fixtures/ueba-sample --out $(PARTS)/uba.json
 	$(INGEST) build --fixtures $(FIXTURE) --instance acme-stg --instance-name "Acme staging search head" \
-		--products dbConnect,stream,enterpriseSecurity,splunkbase --strict --out $(PARTS)/staging.json
+		--products dbConnect,stream,enterpriseSecurity,soar,exposureAnalytics,splunkbase --strict --out $(PARTS)/staging.json
 	$(VARIANTS) staging $(PARTS)/staging.json $(PARTS)/staging.json
 	# The search head a week before, so Changes has something to show. (A public catalog
 	# lists what changed, not how, and keeps no earlier history: see redaction.py.)
@@ -39,6 +39,8 @@ demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA,
 		--annotation-branch $(ANNOTATION_BRANCH) --strict $(REDACT) --shard --out ../web/public/catalog
 	# Made-up Ingest Processor pipeline details, read by the page as if imported on the Build page.
 	cp ingestion/tests/fixtures/dm-pipeline-details.json web/public/catalog/ingest-pipelines.json
+	# Made-up Azure diagnostic settings (names only, no keys), read as if imported on the Build page.
+	cp ingestion/tests/fixtures/azure-diagnostics.json web/public/catalog/azure-diagnostics.json
 
 dev: demo
 	cd web && npm run dev

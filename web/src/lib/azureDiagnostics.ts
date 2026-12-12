@@ -250,6 +250,34 @@ export function parseDiagnosticSettings(text: string): ParseResult {
   return { settings, problems };
 }
 
+/** The file next to a published catalog (GitHub Pages, a web server) that holds its Azure
+ * diagnostic settings, in the import format (one setting, a list, or { value: [...] }). */
+export const STATIC_AZURE = "azure-diagnostics.json";
+
+/**
+ * The diagnostic settings a catalog served from a web server comes with: `azure-diagnostics.json`
+ * next to its `catalog.json`, read as if imported on the Build page (none if there is no such
+ * file, or it cannot be read: the same checks as an import, so a key in it refuses the file).
+ */
+export async function fetchStaticAzure(bundleUrl: string, at: string, fetchFn: (url: string, init?: RequestInit) => Promise<Response> = (u, i) => fetch(u, i)): Promise<AzureDiagnostic[]> {
+  let url: string;
+  try {
+    url = new URL(STATIC_AZURE, new URL(bundleUrl, globalThis.location?.href ?? "http://localhost/")).href;
+  } catch {
+    return [];
+  }
+  try {
+    const resp = await fetchFn(url, { cache: "no-cache" });
+    if (!resp.ok) return [];
+    const text = await resp.text();
+    // A server that answers every path with its page (a dev server) has no such file.
+    if (!/^\s*[[{]/.test(text)) return [];
+    return parseDiagnosticSettings(text).settings.map((x) => ({ ...x, at }));
+  } catch {
+    return [];
+  }
+}
+
 /** The event hubs a setting sends to: its own, or one per category when it names none. */
 export function hubsOf(s: Pick<AzureDiagnostic, "eventHubNamespace" | "eventHubName" | "logs" | "metrics">): { namespace: string; hub: string; perCategory: boolean }[] {
   if (!s.eventHubNamespace) return [];

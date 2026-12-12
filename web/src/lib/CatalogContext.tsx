@@ -16,7 +16,7 @@ import { EntitySearch, isBuiltinSetting } from "./search";
 import { isVendor } from "./insights";
 import { roleCapabilities, userCapabilities } from "./capabilities";
 import { propertyDefs, propertyFacets } from "./structured";
-import { azureSignature, azureStore, withAzureSettings, type AzureDiagnostic } from "./azureDiagnostics";
+import { azureSignature, azureStore, fetchStaticAzure, withAzureSettings, type AzureDiagnostic } from "./azureDiagnostics";
 import { tenantSignature, tenantStore, withTenantNames, type AzureTenantName } from "./azureTenants";
 import { withDeploymentServers } from "./deploymentServers";
 import { fetchStaticPipelines, pipelineSignature, pipelineStore, withIngestPipelines, type IngestPipeline } from "./ingestPipelines";
@@ -215,8 +215,10 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     return fetchBundle(url, stage, signal)
       // Pipelines imported next to it (ingest-pipelines.json) join it, as in the Splunk app.
       .then(async (b) => {
-        const pipelines = await fetchStaticPipelines(url, b.generatedAt ?? "");
-        return prepareAndShow(pipelines.length ? withIngestPipelines(b, pipelines) : b, url, current).then(() => undefined);
+        // And Azure diagnostic settings next to it (azure-diagnostics.json), as if imported.
+        const [pipelines, azure] = await Promise.all([fetchStaticPipelines(url, b.generatedAt ?? ""), fetchStaticAzure(url, b.generatedAt ?? "")]);
+        const withPipes = pipelines.length ? withIngestPipelines(b, pipelines) : b;
+        return prepareAndShow(azure.length ? withAzureSettings(withPipes, azure) : withPipes, url, current).then(() => undefined);
       })
       .catch(fail);
   }, [begin, prepareAndShow]);

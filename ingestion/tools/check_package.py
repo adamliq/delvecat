@@ -13,13 +13,13 @@ import tarfile
 
 # Files and folders that are demo or test data, or tools that need the fixtures.
 NAMES = re.compile(
-    r"(^|/)(catalog\.json|edges\.json|ingest-pipelines\.json|\.demo-parts|\.large|fixtures|tests?"
+    r"(^|/)(catalog\.json|edges\.json|ingest-pipelines\.json|azure-diagnostics\.json|\.demo-parts|\.large|fixtures|tests?"
     r"|synth\.py|parts_manifest\.py|demo_variants\.py|[^/]*\.pyc)(/|$)"
 )
 # Words that only the demo and test data have (their stacks, people, pipelines, passwords).
 WORDS = re.compile(
     r"Acme (?:search head|staging search head|deployment server)|acme-stg|acme-ds"
-    r"|acme:uf:|fred\.flinstone|pipe-ingest-001|pipe-edge-001|f5irulesyslogfilter"
+    r"|acme:uf:|kv-acme-prod|fred\.flinstone|pipe-ingest-001|pipe-edge-001|f5irulesyslogfilter"
     r"|(?:DevPass|Viewer|Publish|Plain|UfPass)-1234!"
 )
 TEXT = (".js", ".json", ".py", ".conf", ".xml", ".html", ".css", ".txt", ".md", ".meta", ".svg")

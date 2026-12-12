@@ -1,0 +1,158 @@
+{
+ "value": [
+  {
+   "id": "/providers/microsoft.aadiam/diagnosticSettings/entra-to-splunk",
+   "name": "entra-to-splunk",
+   "type": "Microsoft.Insights/diagnosticSettings",
+   "properties": {
+    "logs": [
+     {
+      "category": "SignInLogs",
+      "enabled": true
+     },
+     {
+      "category": "NonInteractiveUserSignInLogs",
+      "enabled": true
+     },
+     {
+      "category": "AuditLogs",
+      "enabled": true
+     },
+     {
+      "category": "RiskyUsers",
+      "enabled": false
+     }
+    ],
+    "metrics": [],
+    "eventHubAuthorizationRuleId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-logging/providers/Microsoft.EventHub/namespaces/acme-eh/authorizationRules/splunk-send",
+    "eventHubName": "aad-signins"
+   }
+  },
+  {
+   "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-security/providers/Microsoft.KeyVault/vaults/kv-acme-prod/providers/microsoft.insights/diagnosticSettings/kv-audit",
+   "name": "kv-audit",
+   "type": "Microsoft.Insights/diagnosticSettings",
+   "properties": {
+    "logs": [
+     {
+      "categoryGroup": "audit",
+      "enabled": true
+     }
+    ],
+    "metrics": [
+     {
+      "category": "AllMetrics",
+      "enabled": false
+     }
+    ],
+    "eventHubAuthorizationRuleId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-logging/providers/Microsoft.EventHub/namespaces/acme-eh/authorizationRules/splunk-send",
+    "eventHubName": "keyvault-audit"
+   }
+  },
+  {
+   "id": "/subscriptions/00000000-0000-0000-0000-000000000000/providers/microsoft.insights/diagnosticSettings/activity-to-splunk",
+   "name": "activity-to-splunk",
+   "type": "Microsoft.Insights/diagnosticSettings",
+   "properties": {
+    "logs": [
+     {
+      "category": "Administrative",
+      "enabled": true
+     },
+     {
+      "category": "Security",
+      "enabled": true
+     },
+     {
+      "category": "Policy",
+      "enabled": true
+     },
+     {
+      "category": "Alert",
+      "enabled": false
+     }
+    ],
+    "metrics": [],
+    "eventHubAuthorizationRuleId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-logging/providers/Microsoft.EventHub/namespaces/acme-eh/authorizationRules/splunk-send"
+   }
+  },
+  {
+   "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/networkSecurityGroups/nsg-web/providers/microsoft.insights/diagnosticSettings/nsg-to-splunk",
+   "name": "nsg-to-splunk",
+   "type": "Microsoft.Insights/diagnosticSettings",
+   "properties": {
+    "logs": [
+     {
+      "category": "NetworkSecurityGroupEvent",
+      "enabled": true
+     },
+     {
+      "category": "NetworkSecurityGroupRuleCounter",
+      "enabled": false
+     }
+    ],
+    "metrics": [],
+    "eventHubAuthorizationRuleId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-logging/providers/Microsoft.EventHub/namespaces/acme-eh/authorizationRules/splunk-send",
+    "eventHubName": "aad-signins"
+   }
+  },
+  {
+   "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/acmedata/blobServices/default/providers/microsoft.insights/diagnosticSettings/blob-to-law",
+   "name": "blob-to-law",
+   "type": "Microsoft.Insights/diagnosticSettings",
+   "properties": {
+    "logs": [
+     {
+      "category": "StorageRead",
+      "enabled": true
+     },
+     {
+      "category": "StorageWrite",
+      "enabled": true
+     },
+     {
+      "category": "StorageDelete",
+      "enabled": true
+     }
+    ],
+    "metrics": [
+     {
+      "category": "Transaction",
+      "enabled": true
+     }
+    ],
+    "workspaceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-logging/providers/Microsoft.OperationalInsights/workspaces/law-acme"
+   }
+  },
+  {
+   "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Sql/servers/sql-acme/databases/orders/providers/microsoft.insights/diagnosticSettings/sql-audit",
+   "name": "sql-audit",
+   "type": "Microsoft.Insights/diagnosticSettings",
+   "properties": {
+    "logs": [
+     {
+      "category": "SQLSecurityAuditEvents",
+      "enabled": true
+     },
+     {
+      "category": "Errors",
+      "enabled": true
+     },
+     {
+      "category": "Timeouts",
+      "enabled": false
+     }
+    ],
+    "metrics": [
+     {
+      "category": "Basic",
+      "enabled": true
+     }
+    ],
+    "eventHubAuthorizationRuleId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-logging/providers/Microsoft.EventHub/namespaces/acme-eh/authorizationRules/splunk-send",
+    "eventHubName": "sql-audit",
+    "storageAccountId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-logging/providers/Microsoft.Storage/storageAccounts/acmearchive"
+   }
+  }
+ ]
+}
