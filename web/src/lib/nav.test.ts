@@ -14,6 +14,8 @@ describe("menu bar", () => {
     expect(menuOf("/glossary/Storefront")).toBe("explore");
     expect(menuOf("/health")).toBe("quality");
     expect(menuOf("/servers")).toBe("platform");
+    expect(menuOf("/scheduler")).toBe("platform");
+    expect(menuOf("/acceleration")).toBe("platform");
     expect(menuOf("/build-parts")).toBe("help");
     expect(menuOf("/build")).toBe("admin");
     expect(menuOf("/")).toBeUndefined();

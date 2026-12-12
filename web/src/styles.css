@@ -2302,3 +2302,21 @@ summary, .link-btn { min-height: 24px; }
 .properties-values col.pv-value { width: 30%; }
 .properties-values col.pv-count { width: 7rem; }
 .properties-values td { overflow-wrap: anywhere; }
+
+/* Data model acceleration and Scheduler load. */
+tr.row-flag-critical > td:first-child { box-shadow: inset 4px 0 0 var(--status-critical); }
+tr.row-flag-warning > td:first-child { box-shadow: inset 4px 0 0 var(--status-warning); }
+.accel-attention { list-style: none; padding: 0; margin: 0; }
+.accel-attention li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.sched-chart { margin: 0; max-width: 960px; }
+.sched-bar { fill: var(--viz-slot-1); }
+.sched-bar-peak { fill: var(--viz-slot-2); }
+.sched-avg { stroke: var(--muted); stroke-dasharray: 4 3; stroke-width: 1; }
+.sched-table { margin-top: 8px; }
+.sched-table .table-wrap { max-height: 320px; overflow-y: auto; }
+.sched-busiest { padding-left: 1.4em; margin: 0; }
+.sched-busiest li { padding: 3px 0; overflow-wrap: anywhere; }
+.sched-pick label { flex: 0 1 360px; }
+.sched-plot { overflow-x: auto; }
+.sched-plot svg { min-width: 560px; display: block; }
+td.sched-reasons, th.sched-reasons { min-width: 18rem; }
