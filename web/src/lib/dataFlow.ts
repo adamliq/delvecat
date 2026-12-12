@@ -81,11 +81,11 @@ const USE_OF: Record<string, UseKind> = {
 
 export interface FlowIndex {
   index: Entity;
-  /** Average events a day over the last week seen (0 when none were counted); at least what
-   * its HTTP Event Collector tokens indexed into it a day. */
+  /** Average events a day over the last week seen (0 when none were counted): the index's own count. */
   perDay: number;
-  /** perDay comes from the HEC tokens' counts, larger than the index's own. */
-  fromHec?: boolean;
+  /** Events a day the HTTP Event Collector tokens whose default index this is say they indexed
+   * (over their own window): shown beside the index's count, never in its place. */
+  hecPerDay?: number;
   series: DailySeries | null;
   sourcetypes: { st: Entity; perDay: number; collect: CollectKind }[];
   hosts: number;
@@ -95,8 +95,14 @@ export interface FlowIndex {
   routedBy: Entity[];
   readers: Map<UseKind, Entity[]>;
   internal: boolean;
-  /** Has data nobody reads; read but holds no data; a health check fails. */
-  problems: ("unread" | "empty" | "unhealthy")[];
+  /** Has data nobody reads; read but holds no data; a health check fails; its HEC tokens
+   * say they indexed ten times or more what it counts. */
+  problems: ("unread" | "empty" | "unhealthy" | "hecMismatch")[];
+  /** Another stack's view of this same index (both search one indexer cluster): the index's
+   * main row, whose numbers stand for both; this copy is left out of counts and lists. */
+  copyOf?: string;
+  /** The other stacks' copies of this index on the same cluster (on the main row only). */
+  copies?: Entity[];
 }
 
 export interface Routing {
@@ -124,7 +130,7 @@ export interface DataFlowModel {
  * (_internal, _audit…) left out, so "3 indexes read but empty" matches the list it opens.
  */
 export function overviewIndexes(model: DataFlowModel): { own: FlowIndex[]; unread: FlowIndex[]; empty: FlowIndex[] } {
-  const own = model.indexes.filter((i) => !i.internal);
+  const own = model.indexes.filter((i) => !i.internal && !i.copyOf);
   return {
     own,
     unread: own.filter((i) => i.problems.includes("unread")),
@@ -132,12 +138,13 @@ export function overviewIndexes(model: DataFlowModel): { own: FlowIndex[]; unrea
   };
 }
 
-/** Events a day HEC tokens indexed, from their counts over the usage window ("-30d"). A token
- * with several indexes is counted whole for each: an upper bound, used only when larger than
- * the index's own count. */
-export function hecEventsPerDay(tokens: Entity[]): number {
+/** Events a day HEC tokens indexed, from their counts over the usage window ("-30d"). With an
+ * index name, only the tokens whose default index it is (a token's events are counted once, for
+ * the index it writes to unless the event names another; "main" when the token sets none). */
+export function hecEventsPerDay(tokens: Entity[], index?: string): number {
   let n = 0;
   for (const t of tokens) {
+    if (index !== undefined && (prop<string>(t, "index") || "main") !== index) continue;
     const u = (t.usage ?? {}) as Record<string, unknown>;
     const events = typeof u.hecEvents === "number" ? u.hecEvents : 0;
     const m = /^-(\d+)([dhm])/.exec(String(u.hecWindow ?? "-30d"));
@@ -154,6 +161,20 @@ export function perDayOf(series: DailySeries | null, total?: number): number {
     return last.reduce((a, b) => a + b, 0) / (last.length || 1);
   }
   return total ? total / 7 : 0;
+}
+
+/** The indexer clusters each stack searches, by its search peers' cluster labels. Two stacks
+ * that search the same cluster see the same indexes on it. */
+export function clustersByStack(catalog: Catalog): Map<string, string> {
+  const labels = new Map<string, Set<string>>();
+  for (const s of catalog.ofType("splunkServer")) {
+    const label = (s.properties as Record<string, unknown> | undefined)?.clusterLabel;
+    if (typeof label !== "string" || !label) continue;
+    const set = labels.get(s.instance) ?? new Set<string>();
+    set.add(label);
+    labels.set(s.instance, set);
+  }
+  return new Map([...labels].map(([i, set]) => [i, [...set].sort().join("+")]));
 }
 
 const models = new WeakMap<Catalog, DataFlowModel>();
@@ -279,10 +300,9 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
         else if (!list.includes(f)) list.push(f);
       }
     }
-    // HEC tokens count what they indexed: an index never shows less than they put in it.
-    const hecPerDay = hecEventsPerDay(collectors.get("hec") ?? []);
-    const fromHec = hecPerDay > perDay;
-    if (fromHec) perDay = hecPerDay;
+    // HEC tokens count what they indexed into their default index: shown beside the index's
+    // own count (never in its place); far more than the index holds is a problem of its own.
+    const hecPerDay = hecEventsPerDay(collectors.get("hec") ?? [], index.name);
     // Each sourcetype's share of the index's volume: by its events counted there, else even.
     const weight = (st: Entity) => {
       const o = observed(st);
@@ -311,12 +331,25 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
     const internal = !!prop<boolean>(index, "internal") || index.name.startsWith("_");
     const problems: FlowIndex["problems"] = [];
     if (perDay > 0 && !readers.size && !internal) problems.push("unread");
-    if (perDay === 0 && readers.size) problems.push("empty");
+    if (perDay === 0 && hecPerDay === 0 && readers.size) problems.push("empty");
+    if (hecPerDay >= 100 && hecPerDay > Math.max(10, perDay) * 10) problems.push("hecMismatch");
     if (index.health?.status && index.health.status !== "ok") problems.push("unhealthy");
-    indexes.push({ index, perDay, ...(fromHec ? { fromHec } : {}), series, sourcetypes, hosts, collectors, routedBy, readers, internal, problems });
+    indexes.push({ index, perDay, ...(hecPerDay > 0 ? { hecPerDay } : {}), series, sourcetypes, hosts, collectors, routedBy, readers, internal, problems });
     yield;
   }
   indexes.sort((a, b) => b.perDay - a.perDay || a.index.name.localeCompare(b.index.name));
+  // Stacks searching one indexer cluster see the same indexes: the busiest copy is the row.
+  const clusters = clustersByStack(catalog);
+  const mainOf = new Map<string, FlowIndex>();
+  for (const fi of indexes) {
+    const c = clusters.get(fi.index.instance);
+    if (!c) continue;
+    const k = `${c}|${fi.index.name}`;
+    const main = mainOf.get(k);
+    if (!main) { mainOf.set(k, fi); continue; }
+    fi.copyOf = main.index.id;
+    (main.copies ??= []).push(fi.index);
+  }
 
   const routing: Routing[] = catalog.ofType("transform")
     .map((t): Routing => {

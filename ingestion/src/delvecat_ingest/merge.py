@@ -52,6 +52,7 @@ from .federated import is_federated_link, link_federated
 from .fields import link_fields
 from .governance import apply_governance
 from .health import CONSUMER_EDGES, SEVERITY, apply_health_history
+from .health import _counts as health_counts
 from .health import _merge_usage as merge_usage
 from .link import MACHINE_TYPES, link_hosts
 from .machines import link_same_machine
@@ -524,15 +525,12 @@ def merge_bundles(
     if any(r["connector"] == "health" for r in merged["ingestionReport"]):
         if previous is not None:
             apply_health_history(merged, previous, generated)
-        else:  # usually one part (the search head) has health: keep its trend
-            parts = [b for _, b in bundles if b.get("healthHistory")]
-            if parts:
-                best = max(parts, key=lambda b: len(b["healthHistory"]))
-                merged["healthHistory"] = best["healthHistory"]
-                if best.get("resolvedFindings"):
-                    merged["resolvedFindings"] = [
-                        {**r, "id": id_map.get(r["id"], r["id"])} for r in best["resolvedFindings"]
-                    ]
+        else:
+            # No earlier merged catalog: the trend starts here. A part's own trend counts one
+            # stack (and its last point is that part, built moments ago), so it is not this
+            # catalog's: comparing with it would show every other stack's findings as new.
+            # Findings keep the first-seen times their parts gave them.
+            merged["healthHistory"] = [health_counts(merged["entities"], generated)]
     elif previous and previous.get("healthHistory"):
         merged["healthHistory"] = previous["healthHistory"]  # a partial build keeps the trend
 

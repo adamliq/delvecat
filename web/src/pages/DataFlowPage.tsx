@@ -43,7 +43,7 @@ const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumF
 const perDay = (n: number) => (n <= 0 ? "none" : n < 1 ? "under 1/day on average" : `${compact.format(n < 1000 ? Math.round(n) : n)}/day on average`);
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-const PROBLEM_LABEL = { unread: "nobody reads it", empty: "read, no data", unhealthy: "health check" } as const;
+const PROBLEM_LABEL = { unread: "nobody reads it", empty: "read, no data", unhealthy: "health check", hecMismatch: "HEC count far above index count" } as const;
 
 /** Data flow: collected, routed, stored, used. */
 export function DataFlowPage() {
@@ -138,7 +138,7 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
   });
   const collect = new Map<CollectKind, { n: Set<string>; perDay: number }>();
   const use = new Map<UseKind, { n: Set<string>; indexes: number }>();
-  const own = model.indexes.filter((i) => !i.internal);
+  const own = model.indexes.filter((i) => !i.internal && !i.copyOf);
   for (const i of own) {
     for (const [k, es] of i.collectors) { const c = collect.get(k) ?? { n: new Set(), perDay: 0 }; es.forEach((e) => c.n.add(e.id)); collect.set(k, c); }
     for (const s of i.sourcetypes) { const c = collect.get(s.collect) ?? { n: new Set(), perDay: 0 }; c.perDay += s.perDay; collect.set(s.collect, c); }
@@ -146,7 +146,7 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
   }
   const collectRows = [...collect.entries()].sort((a, b) => b[1].perDay - a[1].perDay || b[1].n.size - a[1].n.size);
   const useRows = [...use.entries()].sort((a, b) => b[1].n.size - a[1].n.size);
-  const unread = model.indexes.filter((i) => i.problems.includes("unread"));
+  const unread = model.indexes.filter((i) => !i.copyOf && i.problems.includes("unread"));
   const drops = model.routing.filter((r) => r.drops).length;
   const toIdx = model.routing.filter((r) => r.toIndexes.length).length;
   const toOut = model.routing.filter((r) => r.toOutputs.length).length;
@@ -239,14 +239,14 @@ function IndexTable({ model, q, setQ, internal, setInternal, onlyProblems, setOn
   onlyProblems: boolean; setOnlyProblems: (on: boolean) => void; clearAll: () => void; open: (id: string) => void;
 }) {
   const needle = q.trim().toLowerCase();
-  const rows = model.indexes.filter((i) =>
+  const rows = model.indexes.filter((i) => !i.copyOf &&
     (internal || !i.internal) && (!onlyProblems || i.problems.length) &&
     (!needle || i.index.name.toLowerCase().includes(needle) || i.sourcetypes.some((s) => s.st.name.toLowerCase().includes(needle))));
   return (
     <div>
       <FilterBar
         label="Filter indexes"
-        count={{ shown: rows.length, total: model.indexes.filter((i) => internal || !i.internal).length, noun: "index", nouns: "indexes" }}
+        count={{ shown: rows.length, total: model.indexes.filter((i) => !i.copyOf && (internal || !i.internal)).length, noun: "index", nouns: "indexes" }}
         chips={[
           ...(onlyProblems ? [{ key: "problems", label: "Only", value: "with problems", onRemove: () => setOnlyProblems(false) }] : []),
           ...(internal ? [{ key: "internal", label: "Including", value: "internal indexes", onRemove: () => setInternal(false) }] : []),
@@ -276,10 +276,11 @@ function IndexRow({ i, open }: { i: FlowIndex; open: (id: string) => void }) {
   return (
     <tr className={i.problems.length ? "dataflow-problem" : ""}>
       <th scope="row">
-        <button type="button" className="link-btn" onClick={() => open(i.index.id)} title="Trace what feeds it and what reads it">{i.index.name}</button><StackTag instance={i.index.instance} />
+        <button type="button" className="link-btn" onClick={() => open(i.index.id)} title="Trace what feeds it and what reads it">{i.index.name}</button><StackTag instance={i.index.instance} />{i.copies?.map((c) => <StackTag key={c.id} instance={c.instance} />)}
+        {i.copies?.length ? <div className="small muted">one index on a shared cluster</div> : null}
         {i.problems.map((p) => <div key={p} className="small status-label status-warning">{PROBLEM_LABEL[p]}</div>)}
       </th>
-      <td>{i.series ? <Sparkline series={i.series} width={110} height={24} label={`Daily events for ${i.index.name}`} valueNote="last day" /> : null}<div className="small">{perDay(i.perDay)}{i.fromHec && <span className="muted" title="The index counted fewer events than its HTTP Event Collector tokens indexed into it: this is the tokens' count"> (HEC tokens' count)</span>}</div></td>
+      <td>{i.series ? <Sparkline series={i.series} width={110} height={24} label={`Daily events for ${i.index.name}`} valueNote="last day" /> : null}<div className="small">{perDay(i.perDay)}{i.hecPerDay !== undefined && <div className="muted" title="What the HTTP Event Collector tokens whose default index this is say they indexed a day (30-day average). Events can name another index, so this is not added to the index's count.">HEC tokens report {perDay(i.hecPerDay)}</div>}</div></td>
       <td className="small">{i.sourcetypes.slice(0, 3).map((s) => <div key={s.st.id}><Link to={entityPath(s.st.id)}>{short(s.st.name, 28)}</Link> <span className="muted">{compact.format(s.perDay)}</span></div>)}{i.sourcetypes.length > 3 && <span className="muted">and {i.sourcetypes.length - 3} more</span>}</td>
       <td className="num">{i.hosts ? i.hosts.toLocaleString() : ""}</td>
       <td className="small">{[...i.collectors.entries()].map(([k, es]) => <div key={k}>{COLLECT_LABEL[k]} <span className="muted">{es.length}</span></div>)}{i.routedBy.length > 0 && <div>Routed here by {plural(i.routedBy.length, "transform")}</div>}</td>
@@ -295,7 +296,7 @@ function FlowTab({ model }: { model: DataFlowModel }) {
   // Hundreds of sourcetypes are mostly Other: start without them then.
   const [sts, setSts] = useState(() => new Set(model.indexes.flatMap((i) => i.sourcetypes.map((s) => s.st.id))).size <= 60);
   const [internal, setInternal] = useState(false);
-  const flow = useMemo(() => flowSankey(model.indexes.filter((i) => internal || !i.internal), sts), [model, sts, internal]);
+  const flow = useMemo(() => flowSankey(model.indexes.filter((i) => !i.copyOf && (internal || !i.internal)), sts), [model, sts, internal]);
   return (
     <div>
       <div className="topo-toolbar">

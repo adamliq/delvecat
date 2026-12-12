@@ -136,14 +136,26 @@ describe("data flow in slices", () => {
 });
 
 describe("HEC tokens' counts", () => {
-  it("never shows an index with less than its HEC tokens indexed into it", () => {
-    const tok = { ...ent("s:input:firehose", { kind: "http" }), usage: { hecEvents: 3000, hecWindow: "-30d" } } as Entity;
-    const c = new Catalog({ ...bundle, entities: [...bundle.entities, ent("s:index:aws"), tok],
-      edges: [...bundle.edges, { from: "s:input:firehose", to: "s:index:aws", type: "feeds" }] } as CatalogBundle);
-    const aws = dataFlow(c).indexes.find((i) => i.index.name === "aws")!;
-    expect(aws.perDay).toBe(100);
-    expect(aws.fromHec).toBe(true);
+  const tok = (id: string, index: string | undefined, events: number) =>
+    ({ ...ent(`s:input:${id}`, { kind: "http", ...(index ? { index } : {}) }), usage: { hecEvents: events, hecWindow: "-30d" } }) as Entity;
+  it("counts a token for its default index only, beside the index's own count", () => {
+    const fire = tok("firehose", "aws", 3000), k8s = tok("k8s", undefined, 300000);
+    const c = new Catalog({ ...bundle, entities: [...bundle.entities, ent("s:index:aws"), ent("s:index:os"), fire, k8s],
+      edges: [...bundle.edges, { from: fire.id, to: "s:index:aws", type: "feeds" }, { from: k8s.id, to: "s:index:os", type: "feeds" }] } as CatalogBundle);
+    const flow = dataFlow(c);
+    const aws = flow.indexes.find((i) => i.index.name === "aws")!;
+    expect(aws.perDay).toBe(0);
+    expect(aws.hecPerDay).toBe(100);
     expect(aws.problems).not.toContain("empty");
-    expect(hecEventsPerDay([tok])).toBe(100);
+    // Allowed to write to os, but its default index is main: not counted for os.
+    expect(flow.indexes.find((i) => i.index.name === "os")!.hecPerDay).toBeUndefined();
+    expect(hecEventsPerDay([fire, k8s])).toBe(10100);
+    expect(hecEventsPerDay([fire, k8s], "main")).toBe(10000);
+  });
+  it("flags tokens that say they indexed ten times what the index counts", () => {
+    const big = tok("big", "aws", 300000);
+    const c = new Catalog({ ...bundle, entities: [...bundle.entities, ent("s:index:aws"), big],
+      edges: [...bundle.edges, { from: big.id, to: "s:index:aws", type: "feeds" }] } as CatalogBundle);
+    expect(dataFlow(c).indexes.find((i) => i.index.name === "aws")!.problems).toContain("hecMismatch");
   });
 });

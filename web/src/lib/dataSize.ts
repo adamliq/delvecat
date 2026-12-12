@@ -8,7 +8,8 @@
  */
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
-import { dataFlow, type FlowIndex } from "./dataFlow";
+import { clustersByStack, dataFlow, type FlowIndex } from "./dataFlow";
+export { clustersByStack };
 import type { DailySeries } from "./health";
 
 export type Measure = "disk" | "licence" | "daily" | "stored";
@@ -136,20 +137,6 @@ export function sizeTree(catalog: Catalog, m: Measure, opts: { internal?: boolea
   let tree = cache.get(key);
   if (!tree) cache.set(key, (tree = buildTree(catalog, flows, m, opts)));
   return tree;
-}
-
-/** The indexer clusters each stack searches, by its search peers' cluster labels. Two stacks
- * that search the same cluster see the same indexes on it. */
-export function clustersByStack(catalog: Catalog): Map<string, string> {
-  const labels = new Map<string, Set<string>>();
-  for (const s of catalog.ofType("splunkServer")) {
-    const label = (s.properties as Record<string, unknown> | undefined)?.clusterLabel;
-    if (typeof label !== "string" || !label) continue;
-    const set = labels.get(s.instance) ?? new Set<string>();
-    set.add(label);
-    labels.set(s.instance, set);
-  }
-  return new Map([...labels].map(([i, set]) => [i, [...set].sort().join("+")]));
 }
 
 function buildTree(catalog: Catalog, flows: FlowIndex[], m: Measure, opts: { internal?: boolean; keepEmpty?: boolean }): SizeNode {
@@ -468,6 +455,8 @@ export interface SizeSummary {
   /** Copies of indexes left out of the totals: the same index seen from another stack that
    * searches the same indexer cluster. */
   sharedCopies: number;
+  /** The measure's total with those copies counted once (a node's value sums every copy). */
+  value: number;
   /** Indexes whose size cap removes data before their retention would. */
   cutShort: { node: SizeNode; heldDays: number; retentionDays: number }[];
 }
@@ -494,5 +483,6 @@ export function summarize(n: SizeNode): SizeSummary {
     diskMB: sum((f) => f.diskMB), licenceMBPerDay: sum((f) => f.licenceMBPerDay), perDay: sum((f) => f.perDay), indexes: ix.length,
     nearlyFull: ix.filter((i) => (i.index!.full ?? 0) >= 0.9).sort((a, b) => b.index!.full! - a.index!.full!),
     unreadMB: unread.reduce((t, i) => t + (i.index!.diskMB ?? 0), 0), unread, cutShort, sharedCopies,
+    value: ix.reduce((t, i) => t + i.value, 0),
   };
 }

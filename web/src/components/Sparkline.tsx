@@ -4,7 +4,7 @@ import { dayLabel } from "../lib/health";
 
 /** Daily counts: one series, 2px line, hover a day for its value, latest value labelled.
  * One hover area for the whole chart (not one per day): tables show hundreds of these. */
-export function Sparkline({ series, width = 160, height = 36, label, unit = "events", showUnit = false, limit, limitLabel = "limit", valueNote }: {
+export function Sparkline({ series, width = 160, height = 36, label, unit = "events", showUnit = false, limit, limitLabel = "limit", valueNote, average = false }: {
   series: DailySeries; width?: number; height?: number; label?: string; unit?: string;
   /** Put the unit after the value shown beside the line. */
   showUnit?: boolean;
@@ -12,6 +12,8 @@ export function Sparkline({ series, width = 160, height = 36, label, unit = "eve
   limit?: number; limitLabel?: string;
   /** Says what the number beside the line is ("last day"), where an average sits nearby. */
   valueNote?: string;
+  /** Also show the average of the last 7 days (how event counts a day are given elsewhere). */
+  average?: boolean;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const { counts, start } = series;
@@ -21,6 +23,8 @@ export function Sparkline({ series, width = 160, height = 36, label, unit = "eve
   const y = (v: number) => height - pad - (v / max) * (height - pad * 2);
   const points = counts.map((v, i) => `${pad + i * step},${y(v)}`).join(" ");
   const last = counts[counts.length - 1];
+  const week = counts.slice(-7);
+  const avg = week.reduce((a, b) => a + b, 0) / (week.length || 1);
   const tip = (i: number) => `${dayLabel(start, i)}: ${counts[i].toLocaleString()} ${unit}${i === counts.length - 1 ? " (today, still filling)" : ""}`;
   return (
     <span className="spark">
@@ -44,7 +48,7 @@ export function Sparkline({ series, width = 160, height = 36, label, unit = "eve
         )}
         <rect x={0} y={0} width={width} height={height} className="spark-hit"><title>{hover !== null ? tip(hover) : tip(counts.length - 1)}</title></rect>
       </svg>
-      <span className="spark-value">{(hover !== null ? counts[hover] : last).toLocaleString()}{showUnit ? ` ${unit}` : ""}{valueNote && hover === null ? <span className="muted small"> {valueNote}</span> : null}</span>
+      <span className="spark-value">{(hover !== null ? counts[hover] : last).toLocaleString()}{showUnit ? ` ${unit}` : ""}{valueNote && hover === null ? <span className="muted small"> {valueNote}</span> : null}{average && hover === null ? <span className="muted small"> · {Math.round(avg).toLocaleString()} a day ({week.length}-day average)</span> : null}</span>
     </span>
   );
 }

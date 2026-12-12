@@ -105,7 +105,7 @@ export function HecSummary({ hec }: { hec: unknown }) {
         <details className="card-details">
           <summary>HEC traffic</summary>
           <dl className="facts">
-            {daily && (<div className="fact-pair"><dt>Events a day</dt><dd><Sparkline series={daily} width={140} label="HEC events per day" /></dd></div>)}
+            {daily && (<div className="fact-pair"><dt>Events a day</dt><dd><Sparkline series={daily} width={140} label="HEC events per day" valueNote="last day" average /></dd></div>)}
             {facts.map(([k, v]) => <div key={k} className="fact-pair"><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
         </details>

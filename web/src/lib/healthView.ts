@@ -728,6 +728,11 @@ export interface Filters {
 /** Whether the bundle can tell new findings from old: it has an earlier build to compare with
  * (one stack of a catalog has what the whole catalog has). */
 export const hasPrevious = (bundle: CatalogBundle): boolean => (wholeCatalog(bundle).healthHistory?.length ?? 0) > 1;
+/** When the build that "new" findings are compared with ran (the trend's point before this one). */
+export function previousBuildAt(bundle: CatalogBundle): string | undefined {
+  const h = wholeCatalog(bundle).healthHistory ?? [];
+  return h.length > 1 ? h[h.length - 2].at : undefined;
+}
 
 /** The findings filters a Health tile or summary row shows: these, on the stack chosen (the
  * tiles count that stack's findings), every other filter cleared. */

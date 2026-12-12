@@ -12,7 +12,7 @@ import { useCatalog } from "../lib/CatalogContext";
 import { checkTitle } from "../lib/findings";
 import { dailySeries, downloadCsvRows, downloadText, isBuiltin, isUnused, measuredAt, toCsv } from "../lib/health";
 import {
-  SECTIONS, ago, alertSeries, builtinApps, checkCounts, CLEANUP_TYPES, DEPENDENT_EDGES, filterItems, focusFilters, groupRows, hasPrevious,
+  SECTIONS, ago, alertSeries, builtinApps, checkCounts, CLEANUP_TYPES, DEPENDENT_EDGES, filterItems, focusFilters, groupRows, hasPrevious, previousBuildAt,
   findingsByName, NONE, withAcks, objectRows, ownerOf, problemSeries, reclaimableMB, resolvedOn, sizeText, thresholdText, type Filters, type Item,
 } from "../lib/healthView";
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
@@ -277,6 +277,7 @@ export function HealthPage() {
   const counts = useMemo(() => checkCounts(anyCheck), [anyCheck]);
   const listObjects = useMemo(() => new Set(list.map((x) => x.entity.id)).size, [list]);
   const compare = hasPrevious(bundle);
+  const prevAt = previousBuildAt(bundle);
   const resolved = useMemo(() => resolvedOn(catalog, stack), [catalog, stack]);
   // Builds count the trend for every stack together: with one chosen, it is not that stack's.
   const trend = whole.healthHistory ?? [];
@@ -349,7 +350,7 @@ export function HealthPage() {
     { num: objectTiles.critical, label: "objects critical", one: "object critical", note: nFindings(objectTiles.findings.critical, "critical finding"), tone: "critical", onClick: () => focus({ status: "critical" }), title: "Show critical findings" },
     { num: objectTiles.warning, label: "objects with warnings", one: "object with warnings", note: `only warnings; ${nFindings(objectTiles.findings.warning, "warning")} in all`, tone: "warning", onClick: () => focus({ status: "warning" }), title: "Show warnings" },
     ...(compare ? [
-      { num: objectTiles.isNew, label: "new since the last build", onClick: () => focus({ onlyNew: true }), title: "Show findings that are new" },
+      { num: objectTiles.isNew, label: "new since the last build", onClick: () => focus({ onlyNew: true }), title: `Show findings that are new${prevAt ? ` since the build of ${new Date(prevAt).toLocaleString()}` : ""}` },
       { num: resolved.length, label: "fixed since the last build", onClick: () => jump("resolved"), title: "Show what was fixed" },
     ] : []),
     { num: all.length - open.length, label: "acknowledged", onClick: () => focus({ showHandled: true }), title: "Show acknowledged findings too" },

@@ -2,6 +2,7 @@ import { StackTag } from "./StackTag";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
+import { observed } from "../lib/servers";
 import type { FlowIndex } from "../lib/dataFlow";
 import {
   FULL_STEPS, MEASURES, findNode, findInTree, fullStep, lowerName, matchesIn, warmNames, partsOf, mbText, sizeTree, squarify, stackedSeries, summarize, topWithOther, valueText,
@@ -86,7 +87,10 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
     const ix: SizeNode[] = [];
     const walk = (n: SizeNode) => { if (n.kind === "index") ix.push(n); else n.children?.forEach(walk); };
     walk(scope);
-    return ix.filter((n) => n.index?.full !== undefined && n.index.full > 0).sort((a, b) => b.index!.full! - a.index!.full!).slice(0, 10);
+    // One bar per index: a copy seen from another stack on the same cluster is the same index.
+    const seen = new Set<string>();
+    return ix.filter((n) => n.index?.full !== undefined && n.index.full > 0).sort((a, b) => b.index!.full! - a.index!.full!)
+      .filter((n) => { const k = n.shared ?? n.id; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10);
   }, [scope]);
   // Typing stays quick: the map catches up with the box.
   const q = useDeferredValue(mark.trim().toLowerCase());
@@ -127,18 +131,28 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
   // per-index figure can be read against it: often only part of the pool's use is broken
   // down by index. Stacks sharing a pool report the same series: counted once.
   const pool = useMemo(() => {
-    const seen = new Set<string>();
-    let mb = 0, stacks = 0;
+    // A stack's pool, from its servers' license view: stacks showing the same quota and use
+    // today share one pool (one license manager), whatever their own series say.
+    const poolOf = new Map<string, { key: string; quota: number }>();
+    for (const e of catalog.ofType("instance")) {
+      const o = observed(e), q = Number(o.licenseQuotaMB);
+      if (q > 0 && !poolOf.has(e.instance)) poolOf.set(e.instance, { key: `${q}|${o.licenseUsedMB ?? ""}`, quota: q });
+    }
+    const pools = new Map<string, { mb: number; quota: number }>();
     for (const i of catalog.bundle.instances) {
       const d = (i.properties as Record<string, unknown> | undefined)?.licenseDaily as { counts?: number[] } | undefined;
       const last = d?.counts?.slice(-7);
       if (!last?.length) continue;
-      const key = last.join(",");
-      if (seen.has(key)) continue;
-      seen.add(key); stacks++;
-      mb += last.reduce((a, b) => a + b, 0) / last.length;
+      const p = poolOf.get(i.id);
+      const key = p?.key ?? last.join(",");
+      const avg = last.reduce((a, b) => a + b, 0) / last.length;
+      const had = pools.get(key);
+      pools.set(key, { mb: Math.max(had?.mb ?? 0, avg), quota: p?.quota ?? 0 });
     }
-    return stacks ? { mb, stacks } : undefined;
+    let mb = 0, quota = 0;
+    for (const p of pools.values()) { mb += p.mb; quota += p.quota; }
+    const stacks = pools.size;
+    return stacks ? { mb, stacks, quota: quota || undefined } : undefined;
   }, [catalog]);
   const listed = here.children ?? [];
   // One part nearly the whole: the map shows little else, so say so and offer bars.
@@ -151,8 +165,14 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
     <div className="size-view" ref={view}>
       <StatTiles className="size-stats" label="Totals">
         <Stat label="On disk" value={mbText(sum.diskMB)} note={`${sum.indexes.toLocaleString()} ${sum.indexes === 1 ? "index" : "indexes"}${sum.sharedCopies ? `; ${sum.sharedCopies.toLocaleString()} seen from two stacks on one cluster counted once` : ""}`} />
-        <Stat label="License a day" value={sum.licenceMBPerDay ? mbText(sum.licenceMBPerDay) : "not counted"}
-          note={pool ? `per index; the license pool${pool.stacks > 1 ? "s" : ""} used ${mbText(pool.mb)} a day` : "per index, as license_usage.log counts it"} />
+        {pool ? (
+          <Stat label={`License pool${pool.stacks > 1 ? "s" : ""} a day`}
+            value={pool.quota ? `${mbText(pool.mb)} of ${mbText(pool.quota)}` : mbText(pool.mb)}
+            warn={!!pool.quota && pool.mb >= pool.quota * 0.9}
+            note={`${pool.quota ? `${Math.round((pool.mb / pool.quota) * 100)}% of the quota, ` : ""}7-day average; broken down by index: ${sum.licenceMBPerDay ? mbText(sum.licenceMBPerDay) : "not counted"}`} />
+        ) : (
+          <Stat label="License a day" value={sum.licenceMBPerDay ? mbText(sum.licenceMBPerDay) : "not counted"} note="per index, as license_usage.log counts it" />
+        )}
         <Stat label="Events a day" value={compact.format(sum.perDay)} note="average of the last 7 days" />
         <Stat label="Nearly full" value={sum.nearlyFull.length.toLocaleString()} note="90% or more of the size cap" warn={sum.nearlyFull.length > 0}
           action={sum.nearlyFull.length ? () => { setColourBy("cap"); goTo(sum.nearlyFull[0].id); } : undefined} />
@@ -217,7 +237,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
           </span>
           );
         })}
-        <span className="muted small"> · {valueText(here.value, measure)}</span>
+        <span className="muted small"> · {valueText(sum.sharedCopies ? sum.value : here.value, measure)}{sum.sharedCopies ? ` (${sum.sharedCopies.toLocaleString()} ${sum.sharedCopies === 1 ? "copy" : "copies"} on a shared cluster counted once)` : ""}</span>
       </nav>
 
       {!kids.length ? (

@@ -19,6 +19,7 @@ import { useCatalog } from "../lib/CatalogContext";
 import { OBSERVED_TYPES, PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, typeGroup, typeLabel } from "../lib/labels";
 import { entityPath, searchPath } from "../lib/routes";
 import { recentIds } from "../lib/recent";
+import { isBuiltinSetting } from "../lib/search";
 import { wholeCatalog } from "../lib/stacks";
 import { isExposedToEveryone, isSensitiveStore } from "../lib/governance";
 import { markWelcomeSeen, welcomeSeen } from "./WelcomePage";
@@ -91,12 +92,15 @@ export function Home() {
   // One pass over the objects for every count here (products, stacks and the governance
   // tile's too), once per catalog: each pass over half a million objects takes tens of ms.
   const counts = useMemo(() => {
-    const c = { configured: 0, observed: 0, described: 0, owned: 0, classified: 0, missingRequired: 0, broken: 0, unusedCustom: 0, noIndex: 0, critical: 0, unhealthy: 0, sensitiveStores: 0, exposedToEveryone: 0 };
+    const c = { configured: 0, observed: 0, described: 0, owned: 0, classified: 0, missingRequired: 0, broken: 0, unusedCustom: 0, noIndex: 0, critical: 0, unhealthy: 0, imported: 0, sensitiveStores: 0, exposedToEveryone: 0 };
     const products = new Map<Entity["product"], number>();
+    // Built-in settings (time ranges, chart types...) Browse leaves out unless asked: apart.
+    const settings = new Map<Entity["product"], number>();
     // Objects and findings per instance (stack), for the instance cards.
     const perInstance = new Map<string, { objects: number; critical: number; warning: number }>();
     for (const e of bundle.entities) {
-      products.set(e.product, (products.get(e.product) ?? 0) + 1);
+      if (isBuiltinSetting(e)) settings.set(e.product, (settings.get(e.product) ?? 0) + 1);
+      else products.set(e.product, (products.get(e.product) ?? 0) + 1);
       let inst = perInstance.get(e.instance);
       if (!inst) perInstance.set(e.instance, (inst = { objects: 0, critical: 0, warning: 0 }));
       inst.objects++;
@@ -119,11 +123,15 @@ export function Home() {
       if (e.lineage?.unresolved?.length) c.broken++;
       if (e.usage?.unused && !e.usage.builtin) c.unusedCustom++;
       if (e.lineage?.implicitIndex) c.noIndex++;
-      if (e.health) { c.unhealthy++; if (e.health.status === "critical") c.critical++; }
+      if (e.health && (e.health.status === "warning" || e.health.status === "critical")) {
+        c.unhealthy++; if (e.health.status === "critical") c.critical++;
+        // Worked out in the browser from an imported Azure export: not in the build's trend.
+        if (e.health.checks.every((k) => k.check === "azureEventHub")) c.imported++;
+      }
     }
-    return { ...c, byProduct: [...products.entries()], perInstance };
+    return { ...c, byProduct: [...products.entries()], settingsByProduct: settings, perInstance };
   }, [bundle]);
-  const { byProduct, perInstance } = counts;
+  const { byProduct, settingsByProduct, perInstance } = counts;
   const { described, owned, classified, missingRequired, broken, unusedCustom, noIndex, critical } = counts;
   const total = counts.configured || 1;
   // Which detections can fire: worked out just after the page appears (tenths of a second on
@@ -154,7 +162,7 @@ export function Home() {
   const glance: { num: string | undefined; of?: string; label: string; to: string; title?: string; tone?: "critical" | "warning"; trend?: number[]; note?: string }[] = [
     ...(healthReport ? [
       { num: `${critical} · ${unhealthy.length - critical}`, label: "objects critical · with warnings", to: "/health", tone: critical ? "critical" as const : unhealthy.length ? "warning" as const : undefined,
-        trend: history.map((h) => h.critical + h.warning), note: history.length > 1 ? `last ${history.length} builds` : undefined, title: "Open the health report" },
+        trend: history.map((h) => h.critical + h.warning), note: [history.length > 1 ? `last ${history.length} builds` : "", counts.imported ? `${counts.imported} from imported Azure settings, not in the trend` : ""].filter(Boolean).join("; ") || undefined, title: "Open the health report" },
       { num: unusedCustom.toLocaleString(), label: "unused objects in custom apps", to: "/health", title: "Cleanup report on the Health page", note: "cleanup report", trend: history.some((h) => h.unused !== undefined) ? history.map((h) => h.unused ?? 0) : undefined },
     ] : []),
     ...(atRisk === undefined
@@ -286,6 +294,7 @@ export function Home() {
           {byProduct.map(([product, n]) => (
             <li key={product}>
               <Link to={searchPath({ product })}>{PRODUCT_LABELS[product]}</Link> — {n.toLocaleString()} objects
+              {settingsByProduct.get(product) ? <span className="muted small"> (and {settingsByProduct.get(product)!.toLocaleString()} built-in settings Browse lists only when asked)</span> : null}
             </li>
           ))}
         </ul>

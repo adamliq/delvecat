@@ -114,8 +114,8 @@ export function UsagePanel({ entity }: { entity: Entity }) {
       {u?.unused && <p><span className="status-label status-warning">! Unused</span> {u.reason}{u.builtin && <span className="muted small"> (Splunk built-in)</span>}</p>}
       {(facts.length > 0 || series || hecDaily) && (
         <dl className="facts">
-          {series && (<><dt>Daily events</dt><dd><Sparkline series={series} width={220} label={`Daily events for ${entity.name}`} /></dd></>)}
-          {hecDaily && (<><dt>HEC events a day</dt><dd><Sparkline series={hecDaily} width={220} label={`HEC events per day for ${entity.name}`} /></dd></>)}
+          {series && (<><dt>Daily events</dt><dd><Sparkline series={series} width={220} label={`Daily events for ${entity.name}`} valueNote="last day" average /></dd></>)}
+          {hecDaily && (<><dt>HEC events a day</dt><dd><Sparkline series={hecDaily} width={220} label={`HEC events per day for ${entity.name}`} valueNote="last day" average /></dd></>)}
           {problems && (<><dt>Skipped or failed runs a day</dt><dd><Sparkline series={problems} width={220} unit="skipped or failed runs" label={`Skipped or failed runs per day for ${entity.name}`} /></dd></>)}
           {fires && (<><dt>Alerts fired a day</dt><dd><Sparkline series={fires} width={220} unit="alerts fired" label={`Alerts fired per day for ${entity.name}`} /></dd></>)}
           {facts.map(([k, v]) => <div key={k} className="fact-pair"><dt>{k}</dt><dd>{v}</dd></div>)}
