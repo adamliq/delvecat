@@ -1,5 +1,6 @@
 import { sortSteps } from "./sliced";
 import { useEffect, useState } from "react";
+import { SEARCH_ROLE_NAMES, searchRoles } from "./searchRoles";
 import { WordIndex, splitWords } from "./wordIndex";
 import type { Entity } from "../generated/catalog";
 import { effectiveDescription } from "./annotate";
@@ -91,6 +92,7 @@ export const FACETS = {
     const ds = (e.properties as { drilldowns?: { name?: string | null }[] } | undefined)?.drilldowns;
     return Array.isArray(ds) ? [...new Set(ds.map((d) => (d?.name ?? "").trim()).filter(Boolean))] : [];
   },
+  searchRole: (e: Entity) => searchRoles(e).map((r) => SEARCH_ROLE_NAMES[r]),
   rbaRole: (e: Entity) => {
     const r = (e.properties as { rbaRole?: string } | undefined)?.rbaRole;
     return r ? [RBA_ROLE_NAMES[r] ?? r] : [];

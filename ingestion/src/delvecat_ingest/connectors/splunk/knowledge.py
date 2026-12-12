@@ -120,6 +120,45 @@ def extract_scheduled_views(ctx: Ctx, out: ExtractResult) -> int:
     return n
 
 
+def table_dataset(c: dict[str, Any]) -> dict[str, Any] | None:
+    """A table dataset (made in the Table editor and stored as a saved search):
+    dataset.type = table, with its own description."""
+    kind = str(c.get("dataset.type") or "").strip()
+    if not kind:
+        return None
+    return {"type": kind, "description": c.get("dataset.description") or None}
+
+
+# ES key indicator settings worth showing (action.keyindicator.*); not the drilldown URL.
+_KEY_INDICATOR = ("title", "subtitle", "value", "threshold", "delta", "invert", "group")
+
+
+def key_indicator(c: dict[str, Any]) -> dict[str, Any] | None:
+    """An ES key indicator search: action.keyindicator = 1 (the metric on ES dashboards)."""
+    if not as_bool(c.get("action.keyindicator", False)):
+        return None
+    out = {k: c.get(f"action.keyindicator.{k}") for k in _KEY_INDICATOR}
+    if out.get("invert") is not None:
+        out["invert"] = as_bool(out["invert"])
+    return {k: v for k, v in out.items() if v not in (None, "")}
+
+
+_SWIM_LANE = re.compile(r"^display\.page\.(asset|identity)_investigator\.(\d+)\.(\w+)$")
+
+
+def swim_lanes(c: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """ES swim lane searches: placed on the Asset or Identity Investigator by
+    display.page.<asset|identity>_investigator.<n>.title / color / collection_name / order."""
+    lanes: dict[tuple[str, str], dict[str, Any]] = {}
+    for key, value in c.items():
+        m = _SWIM_LANE.match(str(key))
+        if m and value not in (None, ""):
+            lane = lanes.setdefault((m.group(1), m.group(2)), {"investigator": m.group(1)})
+            if m.group(3) in ("title", "color", "collection_name", "order"):
+                lane["collection" if m.group(3) == "collection_name" else m.group(3)] = value
+    return [lanes[k] for k in sorted(lanes)] or None
+
+
 def _sched_setting(v: Any) -> str | None:
     """schedule_window / allow_skew as set: None for unset, 0 or "0"."""
     t = str(v).strip() if v is not None else ""
@@ -174,6 +213,9 @@ def extract_saved_searches(ctx: Ctx, out: ExtractResult) -> int:
                 if str(c.get("dispatch.ttl") or "2p").strip() == "2p"
                 else str(c.get("dispatch.ttl")).strip(),
                 "pivot": pivot_of(c.get("search")),
+                "dataset": table_dataset(c),
+                "keyIndicator": key_indicator(c),
+                "swimLanes": swim_lanes(c),
             },
             observed={"nextScheduledTime": c.get("next_scheduled_time") or None},
         )
@@ -204,6 +246,15 @@ def _action_lineage(
             ref(ent["id"], "index", c.get("action.risk.param.index") or "risk", "writes")
         )
         ent.setdefault("properties", {})["riskIndex"] = c.get("action.risk.param.index") or "risk"
+    # "Output results to lookup" (action.lookup): the search keeps a lookup file up to date.
+    # The older "populate_lookup" action names its lookup in action.populate_lookup.dest.
+    lookup_actions = (
+        ("lookup", "action.lookup.filename"),
+        ("populate_lookup", "action.populate_lookup.dest"),
+    )
+    for action, key in lookup_actions:
+        if (action in actions or as_bool(c.get(f"action.{action}", False))) and c.get(key):
+            out.refs.append(ref(ent["id"], "lookup", str(c[key]), "writes"))
     labels, playbooks = security.soar_targets(c, actions)
     out.refs.extend(ref(ent["id"], "soarLabel", label, "triggers") for label in labels)
     out.refs.extend(ref(ent["id"], "soarPlaybook", p, "triggers") for p in playbooks)

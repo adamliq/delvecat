@@ -1365,7 +1365,8 @@
     "correlationSearch triggers soarLabel",
     "correlationSearch writes index",
     "savedSearch triggers adaptiveResponseAction",
-    "savedSearch writes index"
+    "savedSearch writes index",
+    "savedSearch writes lookup"
    ],
    "measures": [],
    "objects": [

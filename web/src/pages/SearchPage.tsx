@@ -55,6 +55,7 @@ const FACET_TITLES: Record<string, string> = {
   threatObject: "Threat object type",
   riskScore: "Risk score",
   rbaRole: "RBA role",
+  searchRole: "Search role",
   drilldown: "Drilldown",
   drilldownName: "Drilldown name",
   detectionType: "Detection type",

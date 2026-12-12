@@ -35,7 +35,7 @@ describe("what a server's stacks say", () => {
 
   it("searches: scheduler totals, those needing attention and the heaviest", () => {
     const s = searchStats(demo, sh);
-    expect(s.scheduled.length).toBe(5);
+    expect(s.scheduled.length).toBe(8);
     expect(s.correlation.length).toBe(7);
     expect(s.runs).toBeGreaterThan(0);
     expect(s.problems.length).toBeGreaterThan(0);

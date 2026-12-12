@@ -53,6 +53,7 @@ import { SectionNav } from "../components/SectionNav";
 import { SplCode } from "../components/SplCode";
 import { propLabel } from "../lib/propertyFormat";
 import { useCatalog, useCatalogState } from "../lib/CatalogContext";
+import { SearchRolesPanel } from "../components/SearchRolesPanel";
 import type { Catalog } from "../lib/catalog";
 import { wholeCatalog } from "../lib/stacks";
 import { measuredAt } from "../lib/health";
@@ -179,7 +180,7 @@ export function EntityPage() {
   const code = Object.entries(props).filter(([k, v]) => k in CODE && typeof v === "string" && v);
   const DETECTION_KEYS = new Set(["mitreAttack", "killChainPhases", "analyticStories", "securityDomain", "severity", "dataModels", "detectionType", "outputType", "detectionVersion", "parentVersion", "detectionId", "findingRules"]);
   // Shown in their own section (EmailRecipients).
-  const OWN_SECTION = new Set(["alertRecipients", "defaultRecipients", "sender", "pivot", "storage", "indexTime", "appliesTo", "createdBy", "capabilities", "importedCapabilities", "deploymentServerInstance", "receivedFrom", "movedTo", "splunkServerOf", "ambiguousMachineName", "machineGroupTooLarge", "splunkbase", "splunkbaseCatalog", "pipelineDetail"]);
+  const OWN_SECTION = new Set(["alertRecipients", "defaultRecipients", "sender", "pivot", "storage", "indexTime", "appliesTo", "createdBy", "capabilities", "importedCapabilities", "deploymentServerInstance", "receivedFrom", "movedTo", "splunkServerOf", "ambiguousMachineName", "machineGroupTooLarge", "splunkbase", "splunkbaseCatalog", "pipelineDetail", "dataset", "keyIndicator", "swimLanes"]);
   const shownInStorage = entity.type === "index" && !!props.storage;
   const rest = Object.entries(props).filter(
     ([k]) => !(k in CODE) && !OWN_SECTION.has(k) && !(isDetection(entity) && DETECTION_KEYS.has(k)) && !((props.createsRisk === true || props.rbaRole != null) && RBA_KEYS.has(k)) && !DRILLDOWN_KEYS.has(k) && !(shownInStorage && STORAGE_KEYS.has(k)),
@@ -447,6 +448,7 @@ export function EntityPage() {
             </section>
           )}
 
+          <SearchRolesPanel entity={entity} />
           {!!props.pivot && <PivotSource entity={entity} pivot={props.pivot as { dataModel: string; dataset: string }} />}
           <EmailRecipients recipients={props.alertRecipients} />
           {/* The email alert action's defaults, for searches that set none. */}

@@ -417,8 +417,9 @@ def _tables_for_dbxquery(entities: list[dict[str, Any]], refs: list[Ref]) -> Non
 
 
 def _creates_lookup(r: Ref, by_id: dict[str, dict[str, Any]]) -> bool:
+    # From SPL (outputlookup) or a search's settings (the lookup alert action).
     return (
-        r.origin == "spl"
+        r.origin in ("spl", "config")
         and r.edge_type == "writes"
         and r.target.type == "lookup"
         and not r.target.pattern
@@ -452,7 +453,8 @@ def runtime_lookups(
             "product": "splunk",
             "instance": instance,
             "app": first.get("app"),
-            "description": "Created when a search runs (outputlookup); not a lookup file yet.",
+            "description": "Created when a search runs (outputlookup or the lookup alert action);"
+            " not a lookup file yet.",
             "properties": {"kind": "runtime", "createdBy": sorted(set(ids))},
         }
     edges: list[dict[str, Any]] = []
@@ -466,7 +468,7 @@ def runtime_lookups(
             remaining.append(r)
             continue
         edge_type = r.edge_type
-        edges.append(make_edge(r.known, lk["id"], edge_type, "spl"))
+        edges.append(make_edge(r.known, lk["id"], edge_type, r.origin or "spl"))
     return list(lookups.values()), edges, remaining
 
 
