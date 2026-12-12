@@ -258,7 +258,7 @@ function IndexTable({ model, q, setQ, internal, setInternal, onlyProblems, setOn
           <label className="sort fb-check"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Internal indexes</label>
         </>}
       />
-      <div className="table-wrap topo-matrix-wrap">
+      <div className="table-wrap table-scrolls topo-matrix-wrap">
         <table className="mini-table dataflow-table">
           <thead><tr><th>Index</th><th>Events a day</th><th>Sourcetypes</th><th className="num">Hosts</th><th>Collected by</th><th>Read by</th><th>Retention</th></tr></thead>
           <tbody>

@@ -88,7 +88,8 @@ export function PropertiesPage() {
             </dl>
             {values.length > 0 && (
               <div className="table-wrap">
-                <table className="mini-table">
+                <table className="mini-table properties-values">
+                  <colgroup><col className="pv-value" /><col /><col className="pv-count" /></colgroup>
                   <thead><tr><th>Value</th><th>{d.type === "date" ? "Age" : "Meaning"}</th><th>Objects</th></tr></thead>
                   <tbody>
                     {(d.type === "date" ? [...values].sort((a, b) => a.value.localeCompare(b.value)) : values).map((a) => {

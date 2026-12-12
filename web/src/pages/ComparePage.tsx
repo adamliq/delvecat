@@ -166,7 +166,7 @@ export function ComparePage() {
             ))}
           </div>
         </div>
-        <div className="table-wrap">
+        <div className="table-wrap table-scrolls">
           <table className="mini-table">
             <thead><tr><th>Field</th><th>Status</th><th>Type in A</th><th>Type in B</th><th>Null rate A / B</th><th>Glossary term</th></tr></thead>
             <tbody>

@@ -137,7 +137,7 @@ export function StacksPage() {
             {types.map((t) => (
               <tr key={t}>
                 <td><button type="button" className="link-btn" onClick={() => set("type", t)}>{typeLabel(t)}</button></td>
-                {STATES.map((s) => { const n = byType.get(t)?.[s] ?? 0; return <td key={s} className="num">{n ? n.toLocaleString() : ""}</td>; })}
+                {STATES.map((s) => { const n = byType.get(t)?.[s] ?? 0; return <td key={s} className="num">{n ? n.toLocaleString() : <span className="cell-empty" aria-label="none">—</span>}</td>; })}
               </tr>
             ))}
           </tbody>

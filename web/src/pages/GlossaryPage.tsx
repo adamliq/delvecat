@@ -68,7 +68,8 @@ export function GlossaryPage() {
         {def && <TermFields catalog={catalog} def={def} />}
         <section>
           <h2>Objects using this term ({entities.length.toLocaleString()})</h2>
-          <ul className="entity-list">{entities.slice(0, OBJECT_LIMIT).map((e) => <EntityRow key={e.id} entity={e} />)}</ul>
+          {entities.length ? <ul className="entity-list">{entities.slice(0, OBJECT_LIMIT).map((e) => <EntityRow key={e.id} entity={e} />)}</ul>
+            : <p className="muted">No object uses this term yet: add it on an object's Annotations tab.</p>}
           {entities.length > OBJECT_LIMIT && <p className="small"><Link to={searchPath({ term: labels })}>See all {entities.length.toLocaleString()}</Link></p>}
         </section>
         <p><Link to={glossaryPath()}>← All terms</Link></p>

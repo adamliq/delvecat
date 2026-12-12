@@ -1,3 +1,4 @@
+import { balanceTiles } from "../components/StatTile";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
@@ -169,7 +170,7 @@ export function ChangesPage() {
       )}
       {to > 0 && <p className="muted small">Objects added or modified then may have changed or gone since; links open them as they are now.</p>}
       {changes.steps > 1 && <p className="muted small">Over several builds: an object added and removed again in between is left out; a setting changed more than once shows its first value and its last. Up to {builds.length} builds are kept.</p>}
-      <div className="tiles">
+      <div className="tiles" ref={balanceTiles}>
         <div className="tile static"><span className="tile-num">{added.length.toLocaleString()}</span><span className="tile-label">added</span></div>
         <div className="tile static"><span className="tile-num">{modified.length.toLocaleString()}</span><span className="tile-label">modified</span></div>
         <div className="tile static"><span className="tile-num">{removed.length.toLocaleString()}</span><span className="tile-label">removed</span></div>

@@ -1,3 +1,4 @@
+import { balanceTiles } from "../components/StatTile";
 import { StackTag } from "../components/StackTag";
 import { DataTable } from "../components/DataTable";
 import { commandInventory } from "../lib/commands";
@@ -113,7 +114,7 @@ export function InsightsPage() {
 
       <section>
         <h2>Catalog coverage</h2>
-        <div className="tiles">
+        <div className="tiles" ref={balanceTiles}>
           {METRICS.map((m) => {
             const p = pct(overall.counts[m.key]);
             return (

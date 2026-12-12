@@ -77,7 +77,7 @@ export function DataProductPage() {
       {byType.map(([t, ofType]) => (
         <section key={t}>
           <h2>{pluralTypeLabel(t as EntityType)} <span className="muted">({ofType.length.toLocaleString()})</span></h2>
-          <ul className="entity-list">{ofType.slice(0, ASSET_LIMIT).map((e) => <EntityRow key={e.id} entity={e} />)}</ul>
+          <ul className="entity-list">{ofType.slice(0, ASSET_LIMIT).map((e) => <EntityRow key={e.id} entity={e} inProduct={product.name} />)}</ul>
           {ofType.length > ASSET_LIMIT && (
             <p className="small"><Link to={searchPath({ dataProduct: product.name, type: t })}>See all {ofType.length.toLocaleString()}</Link></p>
           )}

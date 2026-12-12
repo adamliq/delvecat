@@ -72,7 +72,8 @@ export function RestExposurePage() {
     { label: "Methods", value: (r) => r.methods.join(" ") + (r.methodSource === "default" ? " (default)" : "") },
     { label: "Match", className: "rx-match", value: (r) => STATUS_LABELS[r.status], render: (r) => <span className={`status-label status-${r.status === "exact" || r.status === "wildcard" ? "good" : r.status === "indeterminate" ? "warning" : "unknown"}`}>{STATUS_LABELS[r.status]}</span> },
     { label: "Reason", className: "rx-reason", value: (r) => r.reason },
-    { label: "Coverage", className: "small rx-coverage", value: (r) => r.coverage },
+    // The stack's collection result, the same on each of its rows: shown once above, kept in the CSV.
+    { label: "Coverage", csvOnly: true, value: (r) => r.coverage },
   ];
   const restColumns: Column<Entity>[] = [
     { label: "Stack", csvOnly: !multiStack, value: (e) => stackName(e.instance) },

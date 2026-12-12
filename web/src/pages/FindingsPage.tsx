@@ -218,6 +218,7 @@ export function FindingsPage() {
         rows={shown}
         columns={columns}
         rowKey={(x) => `${x.entity.id}|${x.check}`}
+        className="mini-table findings-table"
         csvName="delvecat-findings.csv"
         printMax={PRINT_MAX_FINDINGS}
         empty={<p className="muted">{all.length ? "No finding matches these filters." : "Nothing flagged: every object passed its checks."}</p>}

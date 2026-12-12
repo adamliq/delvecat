@@ -148,6 +148,18 @@ export function DataTable<T>({
     if (!h.id) h.id = `table-heading-${++headingIds}`;
     t.setAttribute("aria-labelledby", h.id);
   });
+  // A table wider than its box scrolls sideways: mark it, so on a phone its text cells keep a
+  // readable width (styles.css) instead of squeezing into tall, mostly blank rows.
+  useEffect(() => {
+    const t = tableRef.current;
+    const wrap = t?.parentElement;
+    if (!t || !wrap || typeof ResizeObserver === "undefined") return;
+    const check = () => { if (t.scrollWidth > wrap.clientWidth + 1) wrap.classList.add("table-scrolls"); };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, []);
   columnsRef.current = columns;
   const sortLabel = sort ? columns[sort.column]?.label : undefined;
   const sorted = useMemo(

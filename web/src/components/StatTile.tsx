@@ -66,7 +66,29 @@ export function StatTile({ value, of, unit, label, note, trend, severity, severi
 
 /** A row of tiles that wraps evenly; ``compact`` for many small counts (object types). */
 export function StatTiles({ children, compact, label, className }: { children: ReactNode; compact?: boolean; label?: string; className?: string }) {
-  return <div className={`tiles${compact ? " tiles-compact" : ""}${className ? ` ${className}` : ""}`} role={label ? "group" : undefined} aria-label={label}>{children}</div>;
+  return <div ref={balanceTiles} className={`tiles${compact ? " tiles-compact" : ""}${className ? ` ${className}` : ""}`} role={label ? "group" : undefined} aria-label={label}>{children}</div>;
+}
+
+/** Spreads tiles evenly over the rows they need, so 9 tiles that fit 7 a row come out 5 + 4,
+ * not 7 + 2 with a stray pair. A ref callback for a tile grid: sets --cols on it; the CSS keeps
+ * each tile's minimum width (--tile-min) and falls back to auto-fill without script. */
+export function balanceTiles(el: HTMLDivElement | null): (() => void) | undefined {
+  if (!el || typeof ResizeObserver === "undefined") return undefined;
+  const fit = () => {
+    const n = el.children.length;
+    const css = getComputedStyle(el);
+    const min = parseFloat(css.getPropertyValue("--tile-min")) || 170;
+    const gap = parseFloat(css.columnGap) || 12;
+    const fits = Math.max(1, Math.floor((el.clientWidth + gap) / (min + gap)));
+    const cols = n <= fits ? fits : Math.ceil(n / Math.ceil(n / fits));
+    if (el.style.getPropertyValue("--cols") !== String(cols)) el.style.setProperty("--cols", String(cols));
+  };
+  fit();
+  const ro = new ResizeObserver(fit);
+  ro.observe(el);
+  const mo = new MutationObserver(fit);
+  mo.observe(el, { childList: true });
+  return () => { ro.disconnect(); mo.disconnect(); };
 }
 
 /** A tiny trend line over builds (no axes: the tile's number is the latest value). */
