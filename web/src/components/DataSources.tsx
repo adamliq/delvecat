@@ -34,6 +34,38 @@ export function DataSources({ catalog, entity }: { catalog: Catalog; entity: Ent
       : up.filter((e) => g.types.includes(e.type) && (e.type !== "input" || direct.has(e.id) || named(e))))
       .sort((a, b) => inOrder(a.name, b.name)),
   })).filter((g) => g.items.length);
+  // On an index: which sourcetypes inputs declare for it and which were seen in it.
+  const declared = new Map<string, Entity>();
+  const seen = new Set<string>();
+  let measured = false;
+  if (entity.type === "index") {
+    for (const i of catalog.ofType("input")) {
+      const p = (i.properties ?? {}) as Record<string, unknown>;
+      if (p.index === entity.name && typeof p.sourcetype === "string" && !i.disabled) {
+        const st = catalog.findOne(entity.instance, "sourcetype", p.sourcetype) ?? catalog.ofType("sourcetype").find((x) => x.name === p.sourcetype);
+        if (st) declared.set(st.name, st);
+      }
+    }
+    for (const st of catalog.ofType("sourcetype")) {
+      if (st.instance !== entity.instance) continue;
+      const by = (((st.properties ?? {}) as { observed?: { eventsByIndex?: Record<string, number> } }).observed ?? {}).eventsByIndex;
+      if (by) measured = true;
+      if (by && Number(by[entity.name] ?? 0) > 0) seen.add(st.name);
+    }
+    const sts = groups.find((g) => g.title === "Sourcetypes");
+    const missing = [...declared.values()].filter((st) => !sts?.items.some((x) => x.name === st.name));
+    if (missing.length) {
+      if (sts) sts.items = [...sts.items, ...missing].sort((a, b) => inOrder(a.name, b.name));
+      else groups.unshift({ ...GROUPS[0], items: missing });
+    }
+  }
+  const stNote = (e: Entity) => {
+    if (entity.type !== "index" || e.type !== "sourcetype" || !measured) return null;
+    const d = declared.has(e.name), o = seen.has(e.name);
+    // "Seen but not declared" only where inputs for this index are known at all.
+    if ((d && o) || (!d && !declared.size)) return null;
+    return <span className="muted small"> {d ? "(an input declares it; no events seen)" : o ? "(seen; no input here declares it)" : ""}</span>;
+  };
   if (!groups.length) return null;
   return (
     <section>
@@ -48,6 +80,7 @@ export function DataSources({ catalog, entity }: { catalog: Catalog; entity: Ent
                   {g.types.length > 1 && <><span className="muted rel-type">{typeLabel(e.type)}</span>{" "}</>}
                   <Link to={`${entityPath(e.id)}?tab=lineage`}>{e.displayName ?? e.name}</Link>
                   {e.disabled && <span className="muted small"> (disabled)</span>}
+                  {stNote(e)}
                   {e.type === "input" && entity.type === "index" && !named(e) && direct.has(e.id) && (
                     <span className="muted small"> (sets no index: the default index)</span>
                   )}

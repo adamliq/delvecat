@@ -186,7 +186,10 @@ def test_disabled_acs_token_feeds_nothing():
     mobile = "c:input:splunk_httpinput/http://mobile_app"  # disabled: true
     assert by_id[mobile]["disabled"] is True and not feeds(mobile)
     store = "c:input:splunk_httpinput/http://acme_storefront"  # enabled
-    assert feeds(store) == {"c:index:web"}
+    # Its declared sourcetype has no props.conf stanza here: an object of its own.
+    assert feeds(store) == {"c:index:web", "c:sourcetype:access_combined"}
+    st = by_id["c:sourcetype:access_combined"]
+    assert st["properties"] == {"kind": "declared", "declaredBy": ["http://acme_storefront"]}
 
 
 def test_disabled_token_still_receiving_requests():

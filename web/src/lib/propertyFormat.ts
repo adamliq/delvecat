@@ -181,6 +181,7 @@ const LABELS: Record<string, string> = {
   os: "Operating system",
   arch: "Architecture",
   kbReceived24h: "Received (last 24 hours)",
+  declaredBy: "Declared by inputs",
   sourcetypeCount: "Sourcetypes it sends",
 };
 

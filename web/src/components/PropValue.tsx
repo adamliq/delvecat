@@ -30,10 +30,12 @@ export function PropValue({ value, name }: { value: unknown; name?: string }): R
       // well before the build, the age at that time follows in brackets.
       const built = ctx ? parseDate(ctx.catalog.bundle.generatedAt) : undefined;
       const measured = ctx ? measuredAt(ctx.catalog.bundle, ctx.entity.instance) : undefined;
-      const apart = built !== undefined && measured !== undefined && Math.abs(built - measured) >= 86400000;
+      // A time after the stack was measured (an import, the build itself) has no age then.
+      const apart = built !== undefined && measured !== undefined && Math.abs(built - measured) >= 86400000 && t <= measured;
+      const age = built !== undefined && Math.abs(t - built) < 60000 ? "at the build" : relative(value, built);
       return (
         <time dateTime={new Date(t).toISOString()} title={`${value}; the age is counted from the build${apart ? ", and in brackets from when this stack was measured" : ""}`}>
-          {new Date(t).toLocaleString()} <span className="muted">({relative(value, built)}{apart ? `; ${relative(value, measured)} when measured` : ""})</span>
+          {new Date(t).toLocaleString()} <span className="muted">({age}{apart ? `; ${relative(value, measured)} when measured` : ""})</span>
         </time>
       );
     }

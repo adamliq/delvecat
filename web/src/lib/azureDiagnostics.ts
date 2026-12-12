@@ -541,16 +541,22 @@ export function azureEntities(
         importedAt: s.at,
       },
       // A finding like the build's own, so Findings, Health and the badges show it.
-      health: {
-        status: tone === "good" ? "ok" : tone,
-        checks: [{
+      health: (() => {
+        const own = tone === "good" ? "ok" : tone;
+        const list: { check: string; status: string; message: string }[] = [{
           check: "azureEventHub",
-          status: tone === "good" ? "ok" : tone,
+          status: own,
           message: tone === "good"
             ? `Read by ${[...new Set(readers.map((i) => i.name))].join(", ")}.`
             : `${AZURE_STATUS[status].label}${problems.some((c) => c.hub) ? `: ${problems.filter((c) => c.hub).map((c) => `${c.namespace}/${c.hub}`).join(", ")}` : ""}. ${AZURE_STATUS[status].fix}`,
-        }],
-      },
+        }];
+        // Its data lands in main (inputs with no index of their own): mixed with
+        // everything else there, at main's retention, readable by all who search main.
+        const toMain = [...new Set(readers.filter((i) => !i.disabled && (i.index || "main").replace(/^default$/, "main") === "main").map((i) => i.name))];
+        if (toMain.length) list.push({ check: "azureToMain", status: "warning", message: `Read by ${toMain.join(", ")} into the main index: give ${toMain.length === 1 ? "that input" : "those inputs"} an index of their own.` });
+        const worst = list.some((c) => c.status === "critical") ? "critical" : list.some((c) => c.status === "warning") ? "warning" : own;
+        return { status: worst, checks: list };
+      })(),
     } as Entity);
     for (const i of new Set(readers.map((r) => r.id))) edges.push({ from: id, to: i, type: "feeds", origin: "inferred" });
     // The tenant of the inputs that read it (setting -> tenant, inferred).

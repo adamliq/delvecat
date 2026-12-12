@@ -103,6 +103,28 @@ function buildModelIndex(catalog: Catalog) {
   return { direct, tags, tagUsers };
 }
 
+export interface ModelFeeder {
+  sourcetype: Entity;
+  /** The data model's fields the sourcetype's sampled or defined fields lack (most
+   * important first: CIM required fields lead when known); empty when it has them all. */
+  missing: string[];
+  /** False when the sourcetype has no fields in the catalog (nothing sampled). */
+  sampled: boolean;
+}
+
+/** Sourcetypes feeding a data model (directly or through a CIM tag), with the model's fields
+ * each lacks. */
+export function modelFeeders(catalog: Catalog, dm: Entity): ModelFeeder[] {
+  const want = [...dataModelFields(dm).names];
+  return catalog.ofType("sourcetype")
+    .filter((st) => st.instance === dm.instance && dataModelsOf(catalog, st).some((m) => m.id === dm.id))
+    .map((st) => {
+      const have = names(catalog, st);
+      return { sourcetype: st, sampled: have.size > 0, missing: have.size ? want.filter((n) => !have.has(n)).sort(inOrder) : [] };
+    })
+    .sort((a, b) => a.missing.length - b.missing.length || inOrder(a.sourcetype.name, b.sourcetype.name));
+}
+
 export interface CimCoverage {
   models: Entity[];
   cimFields: Set<string>; // field names of the sourcetype that are data model fields
@@ -139,7 +161,8 @@ export function similarSchemas(catalog: Catalog, st: Entity, limit = 6) {
   const mine = names(catalog, st);
   if (!mine.size) return [];
   return [...catalog.entities.filter((o) => o.type === "sourcetype"), ...schemaLookups(catalog)]
-    .filter((o) => o.id !== st.id)
+    // Not itself, nor the same sourcetype or lookup on another stack (always nearly equal).
+    .filter((o) => o.id !== st.id && !(o.type === st.type && o.name === st.name))
     .map((o) => ({ entity: o, ...similarity(mine, names(catalog, o)) }))
     .filter((r) => r.shared.length)
     .sort((a, b) => b.score - a.score || b.shared.length - a.shared.length)

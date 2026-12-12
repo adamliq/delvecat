@@ -2320,3 +2320,10 @@ tr.row-flag-warning > td:first-child { box-shadow: inset 4px 0 0 var(--status-wa
 .sched-plot { overflow-x: auto; }
 .sched-plot svg { min-width: 560px; display: block; }
 td.sched-reasons, th.sched-reasons { min-width: 18rem; }
+
+/* Sourcetype onboarding checklist: a mark per step, the state also in words for screen readers. */
+.onboarding li { padding: 2px 0; }
+.onboarding .onb-mark { display: inline-block; width: 1.2em; font-weight: 700; }
+.onboarding .onb-done .onb-mark { color: var(--sev-ok); }
+.onboarding .onb-todo .onb-mark { color: var(--sev-critical); }
+.onboarding .onb-unknown .onb-mark { color: var(--muted); }

@@ -23,17 +23,17 @@ export interface Section {
 
 /** Every check belongs to one section; a check not listed goes to "Other". */
 export const SECTIONS: Section[] = [
-  { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "scriptErrors", "fileErrors", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub"], empty: "Every index, sourcetype and input looks healthy." },
+  { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "sourcetypeUnmapped", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "scriptErrors", "fileErrors", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub", "azureToMain"], empty: "Every index, sourcetype and input looks healthy." },
   { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "fewerRuns", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "lookups", title: "Lookups", checks: ["lookupErrors", "lookupMissingFile", "automaticLookupMissing"], empty: "No scheduled run failed on a lookup, and every lookup's file, collection and definition is there." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2", "serverDown", "clusterFactorsNotMet", "peerVersionSkew", "serverHealth", "searchHeadIndexes"], empty: "splunkd reports itself healthy, the license and KV store are fine, and nothing asks for Python 2." },
-  { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
+  { id: "forwarders", title: "Forwarders and deployment", checks: ["outputInsecure", "silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
   { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider", "catalogDatasetUnhealthy"], empty: "Every federated provider is reachable, every federated index has one, and every catalogued dataset is found." },
   { id: "pipelines", title: "Edge and Ingest Processor", checks: ["pipelineNotApplied", "pipelineNotRunning"], empty: "Every pipeline is applied and running." },
   { id: "stream", title: "Stream", checks: ["streamMissing", "streamExpired", "streamNoData", "streamsNotArriving"], empty: "Every Stream group, stream and sensor looks right." },
   { id: "hec", title: "HTTP Event Collector", checks: ["hecOff", "hecRejected", "hecErrors", "hecIndexMissing", "hecDisabledInUse"], empty: "No HEC problems." },
-  { id: "storage", title: "Storage, routing and acceleration", checks: ["retentionBySize", "routeToMissingIndex", "summaryError", "summaryBehind", "summaryUnused", "summaryLeftBehind", "lookupLarge"], empty: "No storage, routing, acceleration or lookup size problems." },
+  { id: "storage", title: "Storage, routing and acceleration", checks: ["diskIngestMismatch", "retentionBySize", "routeToMissingIndex", "summaryError", "summaryBehind", "summaryUnused", "summaryLeftBehind", "lookupLarge"], empty: "No storage, routing, acceleration or lookup size problems." },
   { id: "access", title: "Access: tokens, LDAP, field filters, capabilities", checks: ["tokenExpired", "tokenExpiring", "tokenNoExpiry", "tokenStale", "tokenNoOwner", "fieldFilterOnBuilder", "riskyCapability", "inactivePrivileged", "ldapTls", "authGroupRole", "authGroupNotFound", "soarWebhookOpen"], empty: "No token, LDAP, field filter, capability or SOAR webhook problems." },
   { id: "ownership", title: "Owners no longer here", checks: ["orphaned"], empty: "Every object's owner still exists." },
   { id: "commands", title: "Risky commands and REST endpoints", checks: ["riskyCommand", "sensitiveRestEndpoint"], empty: "No search runs a command that deletes data, runs programs or sends data out, or reads a sensitive REST endpoint." },
@@ -481,6 +481,25 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "The input sets no sourcetype, so Splunk named the data after the file (too_small, or a learned variant -N): no props apply, the name can change, and searches and dashboards cannot rely on it.",
     fix: "Set sourcetype = on the input (inputs.conf) to a sourcetype with its own props, then search the data by that name.",
     spl: (e) => `| tstats count where index=* sourcetype=${q(e.name)} by index, host, source | sort - count`,
+  },
+  azureToMain: {
+    why: "Its Azure logs land in main with everything else: kept for main's retention, readable by every role that searches main, and hard to tell apart.",
+    fix: "Set index = on the inputs that read its event hub (the Microsoft Cloud Services add-on's inputs) to an index for Azure data, with its own access and retention.",
+  },
+  sourcetypeUnmapped: {
+    why: "Data models, Enterprise Security and most detections find data by its CIM tags (via event types), not by sourcetype: untagged data is collected and paid for but invisible to them.",
+    fix: "Install the vendor's CIM-compliant add-on (Splunkbase), or add an event type for the sourcetype and tag it for the data model it belongs to (authentication, network, web...). Check with the CIM Validator or | datamodel.",
+    spl: (e) => `| tstats count where index=* sourcetype=${q(e.name)} by index | append [| rest splunk_server=local /servicesNS/-/-/saved/eventtypes | search search=*${e.name.replace(/[*"]/g, "")}* | table title search tags]`,
+  },
+  diskIngestMismatch: {
+    why: "An index should hold about half of what it takes in a day times the days it keeps. Far more means data came in another way (restored or copied buckets, a retention made longer); far less means data is frozen early, or kept on indexers this build does not see.",
+    fix: "Compare its buckets across the indexers (dbinspect), its retention and size settings with their history, and where its data is written.",
+    spl: (e) => `| dbinspect index=${q(e.name)} | stats sum(sizeOnDiskMB) as mb min(startEpoch) as first max(endEpoch) as last count as buckets by splunk_server, state | convert ctime(first) ctime(last)`,
+  },
+  outputInsecure: {
+    why: "Without TLS, events (and the forwarder's identity) cross the network in clear and anyone on the path can read or inject them. Without indexer acknowledgement, events in flight are lost when an indexer restarts or fails.",
+    fix: "In the output group (outputs.conf), turn on TLS (useSSL = true with a client certificate, and the indexers' receiving port on SSL) and useACK = true.",
+    spl: () => `| rest splunk_server=local /services/configs/conf-outputs | search title=tcpout:* | table title server useACK useSSL clientCert`,
   },
   defaultIndex: {
     why: "Inputs that set no index send to the default index (main): their data is mixed with everything else there, kept for main's retention and readable by every role that can search main.",

@@ -299,3 +299,32 @@ def test_detection_metadata_copy_slips():
     assert [x["check"] for x in found[b["id"]]] == ["notableTitleOther", "descriptionCopied"]
     assert [x["check"] for x in found[a["id"]]] == ["descriptionCopied"]
     assert c["id"] not in found
+
+
+def test_onboarding_checks_unmapped_disk_and_outputs():
+    from delvecat_ingest.health import _disk_ingest_checks, _output_checks, _unmapped_checks
+
+    out: list = []
+    _unmapped_checks({"name": "kube:container"}, {"eventCount": 50_000}, False, out)
+    _unmapped_checks({"name": "kube:container"}, {"eventCount": 50_000}, True, out)
+    _unmapped_checks({"name": "splunkd"}, {"eventCount": 50_000}, False, out)
+    assert [c["check"] for c in out] == ["sourcetypeUnmapped"]
+
+    obs = {
+        "currentDBSizeMB": 200_000,
+        "licenseMBPerDay": 100,
+        "earliestEvent": "2026-10-01T00:00:00Z",
+        "latestEvent": "2026-11-01T00:00:00Z",
+    }
+    out = []
+    _disk_ingest_checks({}, obs, out)  # 31 days x 100 MB x 0.5 = 1.5 GB expected
+    assert out and "times what" in out[0]["message"]
+    out = []
+    _disk_ingest_checks({}, {**obs, "currentDBSizeMB": 1500}, out)
+    assert out == []
+
+    out = []
+    _output_checks({"properties": {"kind": "tcpout", "useAck": False, "ssl": True}}, out)
+    _output_checks({"properties": {"kind": "tcpout"}}, out)  # not read: no verdict
+    assert len(out) == 1 and "acknowledgement" in out[0]["message"]
+    assert "TLS" not in out[0]["message"]

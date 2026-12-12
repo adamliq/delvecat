@@ -2059,6 +2059,83 @@ def _python2_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
         )
 
 
+UNMAPPED_MIN_EVENTS = 1000
+# Sourcetypes Splunk writes itself, read through its own apps rather than the CIM.
+_OWN_SOURCETYPES = re.compile(
+    r"^(splunk|splunkd|stash|mongod|scheduler|audittrail|kvstore|"
+    r"django|python|searches|metrics|license_usage)",
+    re.I,
+)
+
+
+def _unmapped_checks(
+    e: dict[str, Any], obs: dict[str, Any], mapped: bool, checks: list[dict[str, str]]
+) -> None:
+    """A sourcetype with events but no tag, event type or data model: CIM searches and
+    detections built on data models do not see it."""
+    n = obs.get("eventCount") or 0
+    if mapped or n < UNMAPPED_MIN_EVENTS or _OWN_SOURCETYPES.match(e["name"]):
+        return
+    _check(
+        checks,
+        "sourcetypeUnmapped",
+        "warning",
+        f"{n:,} events but no tag, event type or data model: searches and detections "
+        "built on the CIM do not see this data",
+    )
+
+
+DISK_INGEST_MIN_MB = 1024
+
+
+def _disk_ingest_checks(
+    e: dict[str, Any], obs: dict[str, Any], checks: list[dict[str, str]]
+) -> None:
+    """Disk held against what the index takes in over the days it holds: far more points at
+    data written another way (restored or copied buckets, a changed retention), far less at
+    data frozen early or kept on other indexers."""
+    disk = obs.get("currentDBSizeMB")
+    per_day = obs.get("licenseMBPerDay")
+    first, last = _parse(obs.get("earliestEvent")), _parse(obs.get("latestEvent"))
+    if not disk or not per_day or not first or not last or last <= first:
+        return
+    days = min((last - first).total_seconds() / 86400, 3650)
+    # Splunk stores raw data compressed with its index files: about half the raw size.
+    expected = per_day * days * 0.5
+    if max(disk, expected) < DISK_INGEST_MIN_MB or days < 7:
+        return
+    if disk > expected * 5:
+        what = f"holds {disk / 1024:,.1f} GB, about {disk / expected:,.0f} times what"
+    elif disk < expected / 10:
+        what = f"holds {disk / 1024:,.1f} GB, a {expected / disk:,.0f}th of what"
+    else:
+        return
+    _check(
+        checks,
+        "diskIngestMismatch",
+        "warning",
+        f"It {what} {per_day:,.0f} MB a day over {days:,.0f} days would take (about half "
+        "the raw size): data restored or copied in, a retention change, or data kept "
+        "elsewhere",
+    )
+
+
+def _output_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """A forwarding group that sends without TLS or without indexer acknowledgement.
+    Only where the build read these settings (catalogs from before lack them)."""
+    p = e.get("properties") or {}
+    if p.get("kind") != "tcpout" or "useAck" not in p:
+        return
+    missing = []
+    if not p.get("ssl"):
+        missing.append("TLS (data and the forwarder's identity travel in clear)")
+    if not p.get("useAck"):
+        missing.append("acknowledgement (useACK: data in flight is lost if an indexer goes)")
+    if missing:
+        msg = "Sends without " + " and without ".join(missing)
+        _check(checks, "outputInsecure", "warning", msg)
+
+
 def _index_unwritten_checks(
     e: dict[str, Any],
     obs: dict[str, Any],
@@ -3351,8 +3428,17 @@ def evaluate_health(
     loaders = ("dashboard", "panel", "savedSearch", "correlationSearch", "scheduledView")
     # One pass over the relationships (millions in a large catalog) for all of these.
     find = by_id.get
+    # Sourcetypes a tag, an event type or a data model is tied to (CIM mapping).
+    mapped: set[str] = set()
+    _maps = ("tag", "eventtype", "dataModel")
     for x in edges or []:
         kind = x["type"]
+        a_, b_ = find(x["from"]), find(x["to"])
+        if a_ and b_:
+            if a_["type"] == "sourcetype" and b_["type"] in _maps:
+                mapped.add(a_["id"])
+            elif b_["type"] == "sourcetype" and a_["type"] in _maps:
+                mapped.add(b_["id"])
         if kind == "accelerates":
             accelerates[x["from"]] = x["to"]
             continue
@@ -3599,6 +3685,7 @@ def evaluate_health(
         if e["type"] in ("index", "sourcetype"):
             _data_checks(e, obs, as_of, checks)
         if e["type"] == "sourcetype":
+            _unmapped_checks(e, obs, e["id"] in mapped, checks)
             _future_checks(e, obs, checks)
             _parsing_settings_checks(e, obs, checks)
             _unconfigured_checks(e, obs, checks)
@@ -3606,6 +3693,7 @@ def evaluate_health(
             _null_queue_checks(e, obs, transforms, checks)
         if e["type"] == "index":
             _retention_checks(e, obs, as_of, checks)
+            _disk_ingest_checks(e, obs, checks)
             _index_unwritten_checks(
                 e, obs, feeders.get(e["id"], []), readers.get(e["id"], []), checks
             )
@@ -3662,6 +3750,8 @@ def evaluate_health(
             _hec_checks(e, usage, checks)
             if e.get("instance") in with_indexes:
                 _hec_index_checks(e, index_names, checks)
+        elif e["type"] == "outputGroup":
+            _output_checks(e, checks)
         elif e["type"] == "transform" and e.get("instance") in with_indexes:
             _routing_checks(e, index_names, checks)
         elif e["type"] == "accelerationSummary":

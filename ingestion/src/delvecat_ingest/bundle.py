@@ -34,7 +34,7 @@ from .health import (
     mark_unused,
     thresholds,
 )
-from .lineage import derive, record_unresolved, runtime_lookups
+from .lineage import declared_sourcetypes, derive, record_unresolved, runtime_lookups
 from .link import link_hosts
 from .machines import SAME_MACHINE_PROPERTIES, link_same_machine
 from .model import GLOBAL_TYPES, ExtractResult, Ref, Target
@@ -420,6 +420,9 @@ def assemble(
     created, runtime_edges, unresolved = runtime_lookups(entities, unresolved)
     entities.extend(created)
     result.edges.extend(runtime_edges)
+    declared, declared_edges, unresolved = declared_sourcetypes(entities, unresolved)
+    entities.extend(declared)
+    result.edges.extend(declared_edges)
     broken = record_unresolved({e["id"]: e for e in entities}, unresolved)
     open_refs = cross_instance_refs(all_refs, unresolved)
 

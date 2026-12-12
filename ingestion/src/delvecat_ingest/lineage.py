@@ -569,3 +569,48 @@ def record_unresolved(entities_by_id: dict[str, dict[str, Any]], unresolved: lis
             lin["unresolved"].append(label)
             n += 1
     return n
+
+
+def declared_sourcetypes(
+    entities: list[dict[str, Any]], unresolved: list[Ref]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[Ref]]:
+    """Sourcetypes inputs declare (``sourcetype =`` on a HEC token, an add-on's input) that
+    have no props.conf stanza and no events counted: objects of their own, kind
+    ``declared``, so a cloud source can be followed past its input. Returns (new
+    sourcetypes, input -> sourcetype edges, the references still unresolved)."""
+    by_id = {e["id"]: e for e in entities}
+    made: dict[tuple[str, str], dict[str, Any]] = {}
+    edges: list[dict[str, Any]] = []
+    remaining: list[Ref] = []
+    for r in unresolved:
+        e = by_id.get(r.known)
+        name = r.target.name
+        if (
+            e is None
+            or e["type"] != "input"
+            or r.target.type != "sourcetype"
+            or not r.known_is_from
+            or not name
+            or "$" in name
+            or r.target.pattern
+        ):
+            remaining.append(r)
+            continue
+        key = (e["instance"], name)
+        st = made.get(key)
+        if st is None:
+            st = made[key] = {
+                "id": fqn(e["instance"], "sourcetype", name),
+                "type": "sourcetype",
+                "name": name,
+                "product": "splunk",
+                "instance": e["instance"],
+                "description": "Declared by an input; no props.conf settings and no events "
+                "counted for it.",
+                "properties": {"kind": "declared", "declaredBy": []},
+            }
+        st["properties"]["declaredBy"].append(e["name"])
+        edges.append(make_edge(e["id"], st["id"], r.edge_type, "config"))
+    for st in made.values():
+        st["properties"]["declaredBy"] = sorted(set(st["properties"]["declaredBy"]))
+    return list(made.values()), edges, remaining

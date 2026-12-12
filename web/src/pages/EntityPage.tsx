@@ -8,6 +8,8 @@ import { CopyButton } from "../components/CopyButton";
 import { rememberViewed } from "../lib/recent";
 import type { Entity } from "../generated/catalog";
 import { AnnotationsTab } from "../components/AnnotationsTab";
+import { OnboardingChecklist } from "../components/OnboardingChecklist";
+import { DataModelFeeders } from "../components/DataModelFeeders";
 import { DataSources } from "../components/DataSources";
 import { DetectionPanel } from "../components/DetectionPanel";
 import { SecurityLinksPanel } from "../components/SecurityLinksPanel";
@@ -28,6 +30,7 @@ import { isDetection } from "../lib/coverage";
 import { AnnotationChips, TypeBadge } from "../components/EntityBits";
 import { FieldPanel, SearchFieldsTab } from "../components/FieldLineage";
 import { FieldsTab, fieldsCount } from "../components/FieldsTab";
+import { HostInputs } from "../components/HostInputs";
 import { HostSourcetypes } from "../components/HostSourcetypes";
 import { LookupFieldsTab } from "../components/LookupFieldsTab";
 import { DataModelTab } from "../components/DataModelTab";
@@ -348,6 +351,8 @@ export function EntityPage() {
 
           {isDetection(entity) && <DetectionPanel catalog={catalog} entity={entity} />}
           <SecurityLinksPanel catalog={catalog} entity={entity} />
+          <DataModelFeeders catalog={catalog} entity={entity} />
+          <OnboardingChecklist catalog={catalog} entity={entity} />
 
           <RbaPanel catalog={catalog} entity={entity} />
 
@@ -457,6 +462,7 @@ export function EntityPage() {
           )}
 
           <HostSourcetypes catalog={catalog} entity={entity} onAll={() => selectTab("relationships")} />
+          <HostInputs catalog={catalog} entity={entity} />
 
           {observed !== undefined && (
             <section>

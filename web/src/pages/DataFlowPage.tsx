@@ -381,7 +381,8 @@ function TraceTab({ model, sel, setSel }: { model: DataFlowModel; sel?: string; 
   return (
     <div>
       <div className="topo-toolbar">
-        <EntityPicker pool={pool} chosen={chosen} onChoose={setSel} nameOf={nameOnly} detail={(e) => typeLabel(e.type)}
+        <EntityPicker pool={pool} chosen={chosen} onChoose={setSel} nameOf={nameOnly}
+          detail={(e) => (catalog.bundle.instances.length > 1 ? `${typeLabel(e.type)} · ${catalog.bundle.instances.find((i) => i.id === e.instance)?.name ?? e.instance}` : typeLabel(e.type))}
           placeholder="Find an index, sourcetype or host" label="Find an index, sourcetype or host" />
       </div>
       {chosen && t && (
@@ -389,7 +390,7 @@ function TraceTab({ model, sel, setSel }: { model: DataFlowModel; sel?: string; 
           {col("Comes from", t.upstream)}
           <div className="dataflow-trace-center">
             <span className="type-badge">{typeLabel(chosen.type)}</span>
-            <h3><Link to={entityPath(chosen.id)}>{chosen.name}</Link></h3>
+            <h3><Link to={entityPath(chosen.id)}>{chosen.name}</Link><StackTag instance={chosen.instance} /></h3>
             {ix && <p className="small">{perDay(ix.perDay)}{ix.problems.map((p) => <span key={p} className="status-label status-warning"> {PROBLEM_LABEL[p]}</span>)}</p>}
             {ix?.series && <Sparkline series={ix.series} width={180} label={`Daily events for ${chosen.name}`} />}
           </div>

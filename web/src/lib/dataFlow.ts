@@ -418,7 +418,26 @@ export function trace(catalog: Catalog, model: DataFlowModel, e: Entity): Trace 
     for (const x of uniq(es)) m.set(label(x), [...(m.get(label(x)) ?? []), x]);
     return [...m.entries()].map(([l, items]) => ({ label: l, items })).sort((a, b) => b.items.length - a.items.length);
   };
-  const typeName = (x: Entity) => (x.type in USE_OF ? USE_LABEL[USE_OF[x.type]] : x.type === "host" ? "Hosts" : x.type === "sourcetype" ? "Sourcetypes" : x.type === "index" ? "Indexes" : x.type === "forwarder" ? "Forwarders" : x.type === "transform" ? "Routing transforms" : x.type === "outputGroup" ? "Output groups" : COLLECT_LABEL[collectKind(x)]);
+  const NAMES: Partial<Record<string, string>> = {
+    host: "Hosts", sourcetype: "Sourcetypes", index: "Indexes", forwarder: "Forwarders", transform: "Routing transforms",
+    outputGroup: "Output groups", tag: "Tags (CIM)", eventtype: "Event types",
+  };
+  const typeName = (x: Entity) => (x.type in USE_OF ? USE_LABEL[USE_OF[x.type]] : NAMES[x.type] ?? COLLECT_LABEL[collectKind(x)]);
+  // Where routing sends a sourcetype's events (other indexes, output groups), the CIM
+  // tags and event types over it, and the data models those feed.
+  const beyond = (st: Entity): Entity[] => {
+    const out: Entity[] = [];
+    for (const r of model.routing) if (r.sourcetypes.some((x) => x.id === st.id)) out.push(r.transform, ...r.toIndexes, ...r.toOutputs);
+    const cim: Entity[] = [];
+    catalog.eachLink(st.id, false, (_t, x) => { if (x && (x.type === "tag" || x.type === "eventtype")) cim.push(x); });
+    catalog.eachLink(st.id, true, (_t, x) => { if (x && (x.type === "tag" || x.type === "eventtype")) cim.push(x); });
+    out.push(...cim);
+    for (const c of cim) {
+      catalog.eachLink(c.id, false, (_t, x) => { if (x && x.type === "dataModel") out.push(x); });
+      catalog.eachLink(c.id, true, (_t, x) => { if (x && x.type === "dataModel") out.push(x); });
+    }
+    return out;
+  };
   if (e.type === "index") {
     const ix = model.indexes.find((i) => i.index.id === e.id);
     const up = [...into(e.id, "feeds"), ...into(e.id, "writes")].filter((x) => x.type !== "source");
@@ -427,7 +446,7 @@ export function trace(catalog: Catalog, model: DataFlowModel, e: Entity): Trace 
   }
   if (e.type === "sourcetype") {
     const up = [...into(e.id, "feeds"), ...into(e.id, "uses").filter((x) => x.type === "transform")].filter((x) => x.type !== "source");
-    const down = [...from(e.id, "feeds").filter((x) => x.type === "index"), ...into(e.id, "reads")];
+    const down = [...from(e.id, "feeds").filter((x) => x.type === "index"), ...into(e.id, "reads"), ...beyond(e)];
     return { upstream: group(up, typeName), downstream: group(down, typeName) };
   }
   if (e.type === "host") {
@@ -439,6 +458,7 @@ export function trace(catalog: Catalog, model: DataFlowModel, e: Entity): Trace 
       ...sts,
       ...idx,
       ...sts.flatMap((st) => into(st.id, "reads")),
+      ...sts.flatMap(beyond),
       ...idx.flatMap((i) => [...(model.indexes.find((m) => m.index.id === i.id)?.readers.values() ?? [])].flat()),
     ];
     return { upstream: group(up, typeName), downstream: group(down, typeName) };

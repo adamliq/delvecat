@@ -138,6 +138,18 @@ function ServerBand({ s, selected, select, open, toggle }: { s: TopoServer; sele
                 <strong>{c.cls.name}</strong>
                 <span className="small muted">{filterSummary(c.cls)}</span>
                 <span className="small">{plural(c.clients.length, "client")}{c.clients.length === 0 ? ": none match" : ""}</span>
+                {c.clients.length === 0 && (() => {
+                  // What no machine collects while the class matches none: its apps' inputs and their indexes.
+                  const inputs = [...new Map(c.apps.flatMap((a) => a.inputs).map((i) => [i.id, i])).values()];
+                  if (!inputs.length) return null;
+                  const indexes = [...new Set(inputs.map((i) => prop<string>(i, "index") ?? "main"))].sort();
+                  const names = inputs.map((i) => prop<string>(i, "stanza") ?? i.name);
+                  return (
+                    <span className="small status-label status-warning" title={names.join("\n")}>
+                      Not collected: {names.slice(0, 2).join(", ")}{names.length > 2 ? ` and ${names.length - 2} more` : ""} (index {indexes.join(", ")})
+                    </span>
+                  );
+                })()}
               </Box>
               <div className="topo-stack">
                 {c.apps.length ? c.apps.map((a) => <AppBox key={a.app.id} a={a} selected={selected} select={select} />) : <span className="muted small">No apps</span>}
