@@ -233,3 +233,31 @@ def test_disabled_token_or_hec_off_feeds_no_output_group():
     assert group_refs(False, False) == ["tcpout:siem"]
     assert group_refs(True, False) == []  # the token is disabled
     assert group_refs(False, True) == []  # [http] disabled = 1
+
+
+def test_declared_sourcetype_gives_way_to_the_real_one_on_merge():
+    """A stack that only declares a sourcetype (here Splunk Cloud's ACS tokens) keeps the
+    input's reference open: merged with a stack that has the sourcetype, the input links
+    there and the stub goes."""
+    from delvecat_ingest.bundle import assemble
+    from delvecat_ingest.connectors import splunk_cloud_acs
+    from delvecat_ingest.merge import merge_bundles
+    from delvecat_ingest.model import ExtractResult
+
+    acs = FixtureTransport(Path(__file__).parent / "fixtures" / "acs-sample")
+    cloud = assemble(
+        [{"id": "c", "name": "c", "kind": "splunkCloud"}], splunk_cloud_acs.extract(acs, "c")
+    )
+    assert any(r["target"]["name"] == "access_combined" for r in cloud.get("references", []))
+    res = ExtractResult()
+    res.entities.append(
+        {"id": "s:sourcetype:access_combined", "type": "sourcetype", "name": "access_combined",
+         "product": "splunk", "instance": "s"}
+    )
+    sh = assemble([{"id": "s", "name": "s", "kind": "splunkEnterprise"}], res)
+    merged = merge_bundles([("cloud", cloud), ("sh", sh)])
+    ids = {e["id"] for e in merged["entities"]}
+    assert "c:sourcetype:access_combined" not in ids
+    store = "c:input:splunk_httpinput/http://acme_storefront"
+    edges = {(x["from"], x["to"], x["type"]) for x in merged["edges"]}
+    assert (store, "s:sourcetype:access_combined", "feeds") in edges

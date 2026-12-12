@@ -208,8 +208,9 @@ def test_unused_dashboards_say_whether_a_menu_links_them(bundle):
 def test_writing_commands_are_risky_only_outside_scheduled_searches():
     from delvecat_ingest.health import _command_checks
 
-    def run(scheduled):
+    def run(scheduled, type_="savedSearch"):
         e = {
+            "type": type_,
             "lineage": {"commands": ["stats", "collect", "outputlookup"]},
             "properties": {"isScheduled": scheduled},
         }
@@ -220,3 +221,5 @@ def test_writing_commands_are_risky_only_outside_scheduled_searches():
     assert run(True) == []
     msg = run(False)[0]["message"]
     assert "collect (writes events into an index)" in msg and "outputlookup" in msg
+    # A macro's writing is up to the search using it (often a scheduled lookup generator).
+    assert run(False, "macro") == []

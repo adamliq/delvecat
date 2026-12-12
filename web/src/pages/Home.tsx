@@ -126,7 +126,7 @@ export function Home() {
       if (e.health && (e.health.status === "warning" || e.health.status === "critical")) {
         c.unhealthy++; if (e.health.status === "critical") c.critical++;
         // Worked out in the browser from an imported Azure export: not in the build's trend.
-        if (e.health.checks.every((k) => k.check === "azureEventHub")) c.imported++;
+        if (e.health.checks.every((k) => k.check === "azureEventHub" || k.check === "azureToMain")) c.imported++;
       }
     }
     return { ...c, byProduct: [...products.entries()], settingsByProduct: settings, perInstance };

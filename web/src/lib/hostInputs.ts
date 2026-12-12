@@ -57,7 +57,9 @@ export function hostInputs(catalog: Catalog, host: Entity): HostInput[] {
     if (sts.size) {
       for (const input of catalog.ofType("input")) {
         const r = row(input, "sourcetype");
-        if (r.sourcetypes.some((s) => sts.has(s.name)) && (!idx.size || !r.indexes.length || r.indexes.some((i) => idx.has(i.name)))) out.set(input.id, r);
+        // A matching sourcetype and a matching index: an input naming no index matches
+        // too many (every syslog input everywhere) to be a lead.
+        if (r.sourcetypes.some((s) => sts.has(s.name)) && (!idx.size || r.indexes.some((i) => idx.has(i.name)))) out.set(input.id, r);
       }
     }
   }

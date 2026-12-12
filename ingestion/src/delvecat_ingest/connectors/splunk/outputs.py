@@ -127,7 +127,11 @@ def extract_outputs(ctx: Ctx, out: ExtractResult) -> int:
                     "servers": split_list(c.get("server")) or None,
                     "indexerDiscovery": disc,
                     "clusterManager": dc.get("manager_uri") or dc.get("master_uri") or None,
-                    "useAck": as_bool(c.get("useACK", False)),
+                    # A group without a setting of its own takes the [tcpout] one.
+                    "useAck": as_bool(
+                        c.get("useACK") if c.get("useACK") not in (None, "")
+                        else tcpout.get("useACK", False)
+                    ),
                     "compressed": as_bool(c.get("compressed", False)),
                     "ssl": _uses_ssl(c, tcpout) or None,
                     "default": group in (defaults.get("tcpout") or []),

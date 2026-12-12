@@ -343,6 +343,14 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
     if (!main) { mainOf.set(k, fi); continue; }
     fi.copyOf = main.index.id;
     (main.copies ??= []).push(fi.index);
+    // What reads the copy reads the shared data: the main row lists every stack's readers.
+    for (const [k, rs] of fi.readers) {
+      const have = new Map((main.readers.get(k) ?? []).map((r) => [r.id, r]));
+      for (const r of rs) have.set(r.id, r);
+      main.readers.set(k, [...have.values()]);
+    }
+    if (main.readers.size) main.problems = main.problems.filter((p) => p !== "unread");
+    if (fi.problems.includes("unhealthy") && !main.problems.includes("unhealthy")) main.problems.push("unhealthy");
   }
 
   const routing: Routing[] = catalog.ofType("transform")

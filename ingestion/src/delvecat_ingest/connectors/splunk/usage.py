@@ -263,11 +263,12 @@ def extract_scheduler(ctx: Ctx, out: ExtractResult) -> int:
         "index=_internal sourcetype=scheduler savedsearch_name=* "
         # Lag: how long after its scheduled time a run started (both are epoch seconds).
         "| eval lag=if(isnum(dispatch_time) AND isnum(scheduled_time), "
-        "dispatch_time-scheduled_time, null()) | bin _time span=1d "
+        # The time of each run before it is put into its day: the log's real start.
+        "dispatch_time-scheduled_time, null()) | eval t=_time | bin _time span=1d "
         '| stats count(eval(status="success")) as success count(eval(status="skipped")) as '
         'skipped count(eval(status="continued")) as continued count(eval(like(status, "%fail%") '
         'OR status="abandoned")) as failed count as total avg(run_time) as avgRuntime '
-        "max(run_time) as maxRuntime min(_time) as first max(_time) as last "
+        "max(run_time) as maxRuntime min(t) as first max(t) as last "
         "avg(lag) as avgLag max(lag) as maxLag count(lag) as lagRuns "
         'count(eval(status="success" AND result_count>0)) as withResults '
         'count(eval(status="delegated_remote_error")) as remoteErrors '

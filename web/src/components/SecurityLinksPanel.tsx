@@ -3,10 +3,8 @@ import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { isDetection } from "../lib/coverage";
 import { typeLabel } from "../lib/labels";
-import { upstreamOfType } from "../lib/lineage";
 import { entityPath } from "../lib/routes";
 
-const SEARCHES = new Set(["correlationSearch", "savedSearch"]);
 const RUNNERS = new Set(["esAutomationRule", "responseTemplate", "soarPlaybook"]);
 const props = (e: Entity) => (e.properties ?? {}) as Record<string, unknown>;
 
@@ -36,10 +34,13 @@ export function detectionsFor(catalog: Catalog, e: Entity): { title: string; not
         if (d && isDetection(d)) items.set(d.id, d);
       }
     }
-    for (const d of upstreamOfType(catalog, e.id, 5, SEARCHES)) if (isDetection(d)) items.set(d.id, d);
+    // Only what names it directly: a wider walk upstream reaches every risk rule through the
+    // risk index and the incident rule over it.
     for (const x of catalog.edgesTo(e.id)) {
       const r = catalog.byId.get(x.from);
-      if (r && x.type === "uses" && RUNNERS.has(r.type)) items.set(r.id, r);
+      if (!r) continue;
+      if (x.type === "triggers" && isDetection(r)) items.set(r.id, r);
+      else if (x.type === "uses" && RUNNERS.has(r.type)) items.set(r.id, r);
     }
     return { title: "Triggered by", note: `Detections whose findings carry its label${labels.size === 1 ? "" : "s"} (${[...labels].join(", ") || "none"}), and the automation rules, response plans and playbooks that run it.`, items: [...items.values()] };
   }

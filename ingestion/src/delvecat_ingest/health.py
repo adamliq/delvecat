@@ -1620,6 +1620,9 @@ RISKY_COMMANDS = {
 # Commands that write into an index or a lookup. Scheduled searches use them by design
 # (summary indexing, lookup generation; lineage shows what they write), so they count as
 # risky only elsewhere: an ad hoc search, a dashboard or an unscheduled report.
+# Object types whose searches people run (not scheduled for them): writing commands there
+# change data outside any schedule's review.
+_RUN_BY_PEOPLE = frozenset({"savedSearch", "dashboard", "panel", "adhocSearch", "scheduledView"})
 WRITING_COMMANDS = {
     "collect": "writes events into an index",
     "mcollect": "writes metrics into an index",
@@ -1666,7 +1669,9 @@ def _command_checks(
     """Searches running commands that delete data, run programs or send data out."""
     commands = (e.get("lineage") or {}).get("commands") or []
     found = [f"{c} ({RISKY_COMMANDS[c]})" for c in commands if c in RISKY_COMMANDS]
-    if not (e.get("properties") or {}).get("isScheduled"):
+    # Writing results is a scheduled report's job; in a search people run, or in a macro
+    # (whose writing a scheduled search may well be the one using), it is not flagged by type.
+    if e["type"] in _RUN_BY_PEOPLE and not (e.get("properties") or {}).get("isScheduled"):
         found += [f"{c} ({WRITING_COMMANDS[c]})" for c in commands if c in WRITING_COMMANDS]
     found += [f"{c} ({why})" for c in commands if (why := risky_custom.get((e.get("instance"), c)))]
     if found:
@@ -2100,6 +2105,10 @@ def _disk_ingest_checks(
     if not disk or not per_day or not first or not last or last <= first:
         return
     days = min((last - first).total_seconds() / 86400, 3650)
+    # One misdated old event stretches the span: never beyond what the index keeps.
+    keep = (e.get("properties") or {}).get("retentionDays")
+    if isinstance(keep, (int, float)) and keep > 0:
+        days = min(days, float(keep))
     # Splunk stores raw data compressed with its index files: about half the raw size.
     expected = per_day * days * 0.5
     if max(disk, expected) < DISK_INGEST_MIN_MB or days < 7:
@@ -2107,7 +2116,7 @@ def _disk_ingest_checks(
     if disk > expected * 5:
         what = f"holds {disk / 1024:,.1f} GB, about {disk / expected:,.0f} times what"
     elif disk < expected / 10:
-        what = f"holds {disk / 1024:,.1f} GB, a {expected / disk:,.0f}th of what"
+        what = f"holds {disk / 1024:,.1f} GB, about 1/{expected / disk:,.0f} of what"
     else:
         return
     _check(
@@ -3374,7 +3383,10 @@ def detection_metadata_checks(
         if len(group) < 2:
             continue
         for e in group:
-            others = sorted(x["name"] for x in group if x is not e)
+            # Not its own copies (the same detection cloned into another app).
+            others = sorted({x["name"] for x in group if x["name"] != e["name"]})
+            if not others:
+                continue
             _check(
                 found[e["id"]],
                 "descriptionCopied",

@@ -388,6 +388,25 @@ def merge_bundles(
     if id_map:  # relationships moved onto the indexes
         edge_keys = {_key(edge) for edge in edges}
 
+    # A sourcetype an input only declared (a stub of its build) gives way to the sourcetype
+    # itself on another stack: the input's open reference links it there below.
+    real = {
+        e["name"]
+        for e in entities
+        if e["type"] == "sourcetype" and (e.get("properties") or {}).get("kind") != "declared"
+    }
+    stubs = {
+        e["id"]
+        for e in entities
+        if e["type"] == "sourcetype"
+        and (e.get("properties") or {}).get("kind") == "declared"
+        and e["name"] in real
+    }
+    if stubs:
+        entities = [e for e in entities if e["id"] not in stubs]
+        edges = [x for x in edges if x["from"] not in stubs and x["to"] not in stubs]
+        edge_keys = {_key(edge) for edge in edges}
+
     by_id = {e["id"]: e for e in entities}
     new_edges: list[dict[str, Any]] = []
 

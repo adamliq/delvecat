@@ -140,7 +140,9 @@ function ServerBand({ s, selected, select, open, toggle }: { s: TopoServer; sele
                 <span className="small">{plural(c.clients.length, "client")}{c.clients.length === 0 ? ": none match" : ""}</span>
                 {c.clients.length === 0 && (() => {
                   // What no machine collects while the class matches none: its apps' inputs and their indexes.
-                  const inputs = [...new Map(c.apps.flatMap((a) => a.inputs).map((i) => [i.id, i])).values()];
+                  // Apps another class with clients deploys still reach machines: their inputs are collected.
+                  const reached = new Set(s.classes.filter((o) => o.clients.length).flatMap((o) => o.apps.map((a) => a.app.id)));
+                  const inputs = [...new Map(c.apps.filter((a) => !reached.has(a.app.id) && !a.clients.length).flatMap((a) => a.inputs).map((i) => [i.id, i])).values()];
                   if (!inputs.length) return null;
                   const indexes = [...new Set(inputs.map((i) => prop<string>(i, "index") ?? "main"))].sort();
                   const names = inputs.map((i) => prop<string>(i, "stanza") ?? i.name);

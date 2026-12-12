@@ -67,7 +67,13 @@ function hasData(catalog: Catalog, e: Entity): boolean {
     const o = observed(u);
     if (u.type === "index") {
       if (o.totalEventCount === undefined || o.totalEventCount === null) return false;
-      return Number(o.totalEventCount) > 0 ? true : "stop";
+      if (Number(o.totalEventCount) > 0) return true;
+      // Measured empty. An index searches write into (risk, notable, a summary) is not
+      // filled by what those searches read: stop there. Any other may only be defined here
+      // (a search head's own indexes.conf), with its data on the indexers: look further up.
+      let written = false;
+      catalog.eachLink(u.id, false, (t) => { if (t === "writes") { written = true; return false; } });
+      return written ? "stop" : false;
     }
     if (u.type === "sourcetype") return Number(o.eventCount ?? 0) > 0;
     return false;
@@ -124,7 +130,11 @@ function computeStatus(catalog: Catalog, e: Entity): DetectionStatus {
   let state = (blockers[0]?.state ?? "ready") as DetectionState;
   // It fired or made risk events in the window, yet a check (not its own switch) says it
   // cannot: the evidence disagrees, and someone should look.
-  if (state !== "ready" && state !== "disabled" && state !== "muted" && (fired || riskEvents)) state = "conflict";
+  // A failing check covers the last day only: a firing weeks ago does not contradict it.
+  const built = Date.parse(catalog.bundle.generatedAt);
+  const firedLately = !!u.lastFired && built - Date.parse(u.lastFired) <= 2 * 86400000;
+  const evidence = state === "failing" ? firedLately : !!(fired || riskEvents);
+  if (state !== "ready" && state !== "disabled" && state !== "muted" && evidence) state = "conflict";
   return {
     entity: e, state, techniques, dataModels, blockers, mutedBy,
     ...(reasons.length && state === "failing" ? { reasons } : {}),

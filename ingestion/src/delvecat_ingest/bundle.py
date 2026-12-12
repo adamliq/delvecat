@@ -420,11 +420,13 @@ def assemble(
     created, runtime_edges, unresolved = runtime_lookups(entities, unresolved)
     entities.extend(created)
     result.edges.extend(runtime_edges)
+    # Input -> sourcetype references a declared stub answers stay open for a merge: another
+    # stack (the indexers, the search head) may have the sourcetype itself.
+    open_refs = cross_instance_refs(all_refs, unresolved)
     declared, declared_edges, unresolved = declared_sourcetypes(entities, unresolved)
     entities.extend(declared)
     result.edges.extend(declared_edges)
     broken = record_unresolved({e["id"]: e for e in entities}, unresolved)
-    open_refs = cross_instance_refs(all_refs, unresolved)
 
     # Drop dangling edges (e.g. to an app that was not extracted) and duplicates. Each kept
     # edge's ends become its objects' own id strings: connectors make a new string per edge

@@ -492,7 +492,7 @@ export const REMEDIES: Record<string, Remedy> = {
     spl: (e) => `| tstats count where index=* sourcetype=${q(e.name)} by index | append [| rest splunk_server=local /servicesNS/-/-/saved/eventtypes | search search=*${e.name.replace(/[*"]/g, "")}* | table title search tags]`,
   },
   diskIngestMismatch: {
-    why: "An index should hold about half of what it takes in a day times the days it keeps. Far more means data came in another way (restored or copied buckets, a retention made longer); far less means data is frozen early, or kept on indexers this build does not see.",
+    why: "An index should hold about half of what it takes in a day times the days its events span (at most the days it keeps). Far more means data came in another way (restored or copied buckets, a retention made longer); far less means data is frozen early, or kept on indexers this build does not see.",
     fix: "Compare its buckets across the indexers (dbinspect), its retention and size settings with their history, and where its data is written.",
     spl: (e) => `| dbinspect index=${q(e.name)} | stats sum(sizeOnDiskMB) as mb min(startEpoch) as first max(endEpoch) as last count as buckets by splunk_server, state | convert ctime(first) ctime(last)`,
   },

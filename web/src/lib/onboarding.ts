@@ -31,11 +31,13 @@ export function onboardingSteps(catalog: Catalog, st: Entity): OnboardingStep[] 
   const checks = st.health?.checks ?? [];
   const steps: OnboardingStep[] = [];
 
-  const events = Number(observed.eventCount ?? NaN);
+  const declared = props.kind === "declared";
+  const events = Number(observed.eventCount ?? (declared ? 0 : NaN));
   steps.push({
     key: "events", label: "Events arrive",
     state: Number.isFinite(events) ? (events > 0 ? "done" : "todo") : "unknown",
-    detail: Number.isFinite(events)
+    detail: declared && !(events > 0) ? "only declared by an input: no events counted for it on this stack"
+      : Number.isFinite(events)
       ? events > 0 ? `${plural(events, "event")} in the inventory window${observed.lastSeen ? `, newest ${new Date(observed.lastSeen).toLocaleString()}` : ""}` : "no events in the inventory window"
       : "the build measured no events for it (usage data not collected)",
   });
