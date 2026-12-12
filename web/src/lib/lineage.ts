@@ -363,6 +363,54 @@ export function impact(catalog: Catalog, id: string, maxDepth = 20): Entity[] {
   return [...down.keys()].map((n) => catalog.byId.get(n)!).filter(Boolean);
 }
 
+/** Objects of the given types upstream of an object (within ``maxDepth`` links): the
+ * detections whose output reaches a playbook, say. */
+export function upstreamOfType(catalog: Catalog, id: string, maxDepth: number, types: ReadonlySet<string>): Entity[] {
+  const up = flow(catalog).up;
+  const seen = new Set([id]);
+  const out: Entity[] = [];
+  let frontier = [id];
+  for (let d = 1; d <= maxDepth && frontier.length; d++) {
+    const next: string[] = [];
+    for (const n of frontier) {
+      up.each(n, (from) => {
+        if (seen.has(from)) return;
+        seen.add(from);
+        const e = catalog.byId.get(from);
+        if (e && types.has(e.type)) out.push(e);
+        next.push(from);
+      });
+    }
+    frontier = next;
+  }
+  return out;
+}
+
+/** Downstream objects with how far they are and, when reached through another search (an
+ * incident rule reading this one's risk events, say), the first such search on the way. */
+export function impactThrough(catalog: Catalog, id: string, maxDepth = 20): { entity: Entity; depth: number; through?: Entity }[] {
+  const side = flow(catalog).down;
+  const allow = narrowing(catalog, id, "down");
+  const seen = new Map<string, { depth: number; through?: Entity }>([[id, { depth: 0 }]]);
+  let frontier = [id];
+  for (let d = 1; d <= maxDepth && frontier.length; d++) {
+    const next: string[] = [];
+    for (const from of frontier) {
+      const at = seen.get(from)!;
+      const fromEnt = from === id ? undefined : catalog.byId.get(from);
+      const through = at.through ?? (fromEnt && (fromEnt.type === "correlationSearch" || fromEnt.type === "savedSearch") ? fromEnt : undefined);
+      side.each(from, (n) => {
+        if (seen.has(n) || (allow && !allow(from, n))) return;
+        seen.set(n, { depth: d, ...(through ? { through } : {}) });
+        next.push(n);
+      });
+    }
+    frontier = next;
+  }
+  seen.delete(id);
+  return [...seen].flatMap(([n, v]) => { const e = catalog.byId.get(n); return e ? [{ entity: e, ...v }] : []; });
+}
+
 export interface Reached {
   entity: Entity;
   depth: number;

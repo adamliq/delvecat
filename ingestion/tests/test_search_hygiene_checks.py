@@ -89,7 +89,7 @@ def test_failed_alert_actions_by_search_and_action():
     msg = checks(disk)[("alertActionFailed", "critical")]
     assert "webhook 4 times, email 1 time" in msg
     assert checks(webhook)[("alertActionFailed", "critical")].startswith(
-        "Failed 6 times in the last 24 hours (for 1 search the log names)"
+        "Failed 6 times in the last 24 hours (1 search named in the log;"
     )
     assert ("alertActionFailed", "critical") in checks(email)
 
@@ -276,3 +276,26 @@ def test_the_build_finds_the_demo_search_cases():
     assert by["Ops - Disk Full"]["properties"]["alertTrack"] is False
     assert by["Web - Slow Pages"]["properties"]["dispatchTtl"] == "604800"
     assert "dispatchTtl" not in by["Web - Hourly Status Summary"]["properties"]  # the default
+
+
+def test_detection_metadata_copy_slips():
+    from delvecat_ingest.health import detection_metadata_checks
+
+    def det(name, **kw):
+        return {
+            "id": f"i:correlationSearch:es/{name}",
+            "type": "correlationSearch",
+            "name": name,
+            "instance": "i",
+            "description": kw.pop("description", ""),
+            "properties": kw,
+        }
+
+    desc = "Detects many failed logons followed by a success from one source."
+    a = det("Brute Force Logons", description=desc, notableTitle="Brute Force Logons on $dest$")
+    b = det("Password Spray", description=desc, notableTitle="Brute Force Logons by $src$")
+    c = det("Other", description="Something else entirely, long enough to be compared here.")
+    found = detection_metadata_checks([a, b, c])
+    assert [x["check"] for x in found[b["id"]]] == ["notableTitleOther", "descriptionCopied"]
+    assert [x["check"] for x in found[a["id"]]] == ["descriptionCopied"]
+    assert c["id"] not in found

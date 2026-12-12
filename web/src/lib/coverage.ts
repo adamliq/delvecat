@@ -142,6 +142,13 @@ export interface TechniqueCell {
   state: CellState;
   detections: DetectionStatus[];
   subtechniques: number;
+  /** Mapped itself (not only through sub-techniques) by a detection that can fire. */
+  direct: boolean;
+  /** Its sub-techniques a detection that can fire maps to. */
+  subsCovered: string[];
+  /** The stacks with a detection that can fire on it, and those with any detection. */
+  stacksCovered: string[];
+  stacks: string[];
 }
 
 export interface Coverage {
@@ -156,8 +163,8 @@ export interface Coverage {
 /** ATT&CK coverage: a top-level technique is covered when a detection that can fire (or fired)
  * maps
  * to it or to one of its sub-techniques; weak when detections exist but none can fire. */
-export function coverage(catalog: Catalog, attack: AttackData): Coverage {
-  const detections = catalog.entities.filter(isDetection).map((e) => detectionStatus(catalog, e));
+export function coverage(catalog: Catalog, attack: AttackData, stack?: string): Coverage {
+  const detections = catalog.entities.filter((e) => isDetection(e) && (!stack || e.instance === stack)).map((e) => detectionStatus(catalog, e));
   const known = new Set(attack.techniques.map((t) => t.id));
   const byTop = new Map<string, DetectionStatus[]>();
   const unknown = new Set<string>();
@@ -175,8 +182,17 @@ export function coverage(catalog: Catalog, attack: AttackData): Coverage {
   const cellFor = (t: AttackData["techniques"][number]): TechniqueCell => {
     const ds = byTop.get(t.id) ?? [];
     // A detection that fired in the window covers its technique, whatever the checks say.
-    const state: CellState = ds.some((d) => d.state === "ready" || d.state === "conflict") ? "covered" : ds.length ? "weak" : "none";
-    return { id: t.id, name: t.name, state, detections: ds, subtechniques: subCount.get(t.id) ?? 0 };
+    const fires = ds.filter((d) => d.state === "ready" || d.state === "conflict");
+    const state: CellState = fires.length ? "covered" : ds.length ? "weak" : "none";
+    const subs = new Set<string>();
+    let direct = false;
+    for (const d of fires) for (const x of d.techniques) { if (x === t.id) direct = true; else if (x.startsWith(`${t.id}.`)) subs.add(x); }
+    return {
+      id: t.id, name: t.name, state, detections: ds, subtechniques: subCount.get(t.id) ?? 0,
+      direct, subsCovered: [...subs].sort(),
+      stacksCovered: [...new Set(fires.map((d) => d.entity.instance))].sort(),
+      stacks: [...new Set(ds.map((d) => d.entity.instance))].sort(),
+    };
   };
   const top = attack.techniques.filter((t) => !t.parent);
   const cells = new Map(top.map((t) => [t.id, cellFor(t)]));

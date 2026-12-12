@@ -10,6 +10,7 @@ import type { Entity } from "../generated/catalog";
 import { AnnotationsTab } from "../components/AnnotationsTab";
 import { DataSources } from "../components/DataSources";
 import { DetectionPanel } from "../components/DetectionPanel";
+import { SecurityLinksPanel } from "../components/SecurityLinksPanel";
 import { RBA_KEYS, RbaPanel } from "../components/RbaPanel";
 import { DRILLDOWN_KEYS, DrilldownPanel } from "../components/DrilldownPanel";
 import { GovernancePanel } from "../components/GovernancePanel";
@@ -346,6 +347,7 @@ export function EntityPage() {
           <SplunkbasePanel entity={entity} />
 
           {isDetection(entity) && <DetectionPanel catalog={catalog} entity={entity} />}
+          <SecurityLinksPanel catalog={catalog} entity={entity} />
 
           <RbaPanel catalog={catalog} entity={entity} />
 

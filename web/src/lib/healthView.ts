@@ -38,7 +38,7 @@ export const SECTIONS: Section[] = [
   { id: "ownership", title: "Owners no longer here", checks: ["orphaned"], empty: "Every object's owner still exists." },
   { id: "commands", title: "Risky commands and REST endpoints", checks: ["riskyCommand", "sensitiveRestEndpoint"], empty: "No search runs a command that deletes data, runs programs or sends data out, or reads a sensitive REST endpoint." },
   { id: "rba", title: "Risk-based alerting", checks: ["riskNoObject", "riskNoScore", "riskFieldNotOutput", "riskNotSurfaced", "riskModelUnaccelerated", "riskRetentionShort", "riskRuleSilent", "riskRuleNoisy", "riskFactorNoSource", "riskFactorTypeUnused", "riskFactorOverlap"], empty: "Every risk rule names objects it outputs, makes risk at a sensible rate and reaches an incident rule; the risk data and risk factors fit." },
-  { id: "es", title: "Enterprise Security", checks: ["suppressionExpired", "suppressesWholeDetection", "linksToMissingPage", "drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime", "artifactFieldNotOutput"], empty: "No suppression or drilldown problems." },
+  { id: "es", title: "Enterprise Security", checks: ["notableTitleOther", "descriptionCopied", "suppressionExpired", "suppressesWholeDetection", "linksToMissingPage", "drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime", "artifactFieldNotOutput"], empty: "No suppression or drilldown problems." },
   { id: "apps", title: "Apps and Splunkbase", checks: ["appUpdate", "appArchived", "splunkbaseStale"], empty: "Every app found on Splunkbase is current and maintained." },
   { id: "other", title: "Other", checks: [], empty: "Nothing else." },
 ];
@@ -53,6 +53,8 @@ export interface Remedy {
   why: string;
   /** What to do. */
   fix: string;
+  /** What to do for this object, where it differs from ``fix`` (a SOAR action, say). */
+  fixFor?: (e: Entity) => string | undefined;
   /** A search to look into it, for this object. */
   spl?: (e: Entity) => string;
 }
@@ -521,6 +523,15 @@ export const REMEDIES: Record<string, Remedy> = {
     fix: "Give it an action (email, a ticket, a webhook, a risk or notable event) or turn on alert.track; if only the results matter, make it a report.",
     spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app eai:acl.owner actions alert.track alert_type alert_comparator alert_threshold`,
   },
+  notableTitleOther: {
+    why: "Analysts read the finding's title first: a title naming another detection sends them to the wrong runbook and the wrong tuning, and hides that this detection fired.",
+    fix: "Change the finding title (action.notable.param.rule_title) to name this detection, keeping the $field$ tokens it needs.",
+    spl: (e) => `| rest /servicesNS/-/-/saved/searches splunk_server=local search="title=${e.name.replace(/"/g, "")}" | table title action.notable.param.rule_title description`,
+  },
+  descriptionCopied: {
+    why: "A description copied from another detection says what that one does: triage, tuning and coverage reviews then rely on the wrong text.",
+    fix: "Write a description of what this detection looks for and why it matters, or remove whichever of the two is the leftover copy.",
+  },
   riskNoObject: {
     why: "The search's risk action is on but names no risk object (the field holding the user or system at risk), so its risk events belong to nobody: no risk score builds up and no risk incident rule fires from them.",
     fix: "In the search's Risk Analysis action, add a risk object: the field (src, dest, user...), its type (system, user or other) and a score. Or turn the risk action off if the search should not create risk.",
@@ -648,6 +659,12 @@ export const REMEDIES: Record<string, Remedy> = {
   alertActionFailed: {
     why: "The alert fired, but its action failed: the email, webhook or ticket never went out, so those who should act do not know.",
     fix: "Read the action's errors in splunkd.log (component sendmodalert) or python.log (sendemail): often a mail server, proxy or certificate setting, an expired account or token, or an endpoint that moved. Test the action again from the alert.",
+    fixFor: (e) => {
+      const soar = (name: string) => /phantom|soar/i.test(name);
+      const failed = Object.keys(((e.usage ?? {}) as { alertActionFailures?: Record<string, number> }).alertActionFailures ?? {});
+      if (!(e.type === "adaptiveResponseAction" ? soar(e.name) : failed.length && failed.every(soar))) return undefined;
+      return "It sends to Splunk SOAR: check the SOAR server and its authorization token in the Splunk App for SOAR Export (Phantom server configuration), that the SOAR instance is reachable from the search head (proxy, firewall, certificate), and that the token's SOAR user may create containers. Its errors are in splunkd.log (component sendmodalert, action sendtophantom) and the app's own log (phantom_*.log). Send a test event from the app's configuration page.";
+    },
     spl: (e) => e.type === "adaptiveResponseAction"
       ? `index=_internal sourcetype=splunkd component=sendmodalert action=${q(e.name)} | stats count by log_level | sort - count`
       : `index=_internal sourcetype=splunkd component=sendmodalert search=${searchName(e)} | table _time host log_level action sid`,

@@ -173,7 +173,7 @@ function RemedyBody({ item, webUrl, inSplunk, prefix }: { item: Item; webUrl?: s
   return (
     <>
       <p><strong>Why it matters.</strong> {r.why}</p>
-      <p><strong>What to do.</strong> {r.fix}</p>
+      <p><strong>What to do.</strong> {r.fixFor?.(item.entity) ?? r.fix}</p>
       {spl && (
         <div className="remedy-spl">
           <code>{spl}</code>

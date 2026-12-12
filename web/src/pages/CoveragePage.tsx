@@ -58,7 +58,10 @@ const CELL_LABEL: Record<CellState, string> = {
 function cellTitle(c: TechniqueCell): string {
   const lines = [`${c.id} ${c.name}`, CELL_LABEL[c.state]];
   for (const d of c.detections) lines.push(`• ${d.entity.displayName ?? d.entity.name} (${STATE_LABELS[d.state]})`);
-  if (c.subtechniques) lines.push(`${c.subtechniques} sub-techniques rolled up`);
+  if (c.subtechniques) lines.push(c.state === "covered" && !c.direct
+    ? `Partly: ${c.subsCovered.length} of ${c.subtechniques} sub-techniques (${c.subsCovered.join(", ")})`
+    : `${c.subtechniques} sub-techniques rolled up`);
+  if (c.stacks.length > 1 || (c.stacksCovered.length && c.stacksCovered.length < c.stacks.length)) lines.push(`Can fire on: ${c.stacksCovered.join(", ") || "no stack"} (of ${c.stacks.join(", ")})`);
   return lines.join("\n");
 }
 
@@ -87,7 +90,11 @@ export function CoveragePage() {
     return () => { alive = false; };
   }, [hasDetections]);
 
-  const cov = useMemo(() => (attack ? coverage(catalog, attack) : null), [catalog, attack]);
+  // One stack at a time, when there are several: a working staging copy does not cover
+  // production.
+  const stacks = useMemo(() => [...new Set(catalog.entities.filter(isDetection).map((e) => e.instance))].sort(), [catalog]);
+  const stack = stacks.length > 1 && stacks.includes(params.get("stack") ?? "") ? params.get("stack")! : undefined;
+  const cov = useMemo(() => (attack ? coverage(catalog, attack, stack) : null), [catalog, attack, stack]);
   const models = useMemo(() => (cov ? dataModelCoverage(catalog, cov.detections) : []), [catalog, cov]);
   // ...and scrolled to once the matrix is there (its first tactic: a technique can be in several).
   useEffect(() => {
@@ -183,6 +190,15 @@ export function CoveragePage() {
       <section>
         <div className="results-bar">
           <h2>MITRE ATT&CK Enterprise {attack.version ? `v${attack.version}` : ""}</h2>
+          {stacks.length > 1 && (
+            <label className="sort">
+              Stack
+              <select value={stack ?? ""} onChange={(e) => setParam({ stack: e.target.value || null })}>
+                <option value="">All stacks</option>
+                {stacks.map((id) => <option key={id} value={id}>{catalog.bundle.instances.find((i) => i.id === id)?.name ?? id}</option>)}
+              </select>
+            </label>
+          )}
           <label className="sort">
             Show
             <select value={show} onChange={(e) => setShow(e.target.value)}>
@@ -217,6 +233,7 @@ export function CoveragePage() {
                       <span className="attack-cell-meta">
                         <span className="muted">{c.id}</span>
                         {c.detections.length > 0 && <span className="attack-count">{CELL_ICON[c.state]} {c.detections.length}</span>}
+                        {c.state === "covered" && !c.direct && c.subtechniques > 0 && <span className="muted" title="Sub-techniques with a detection that can fire">{c.subsCovered.length}/{c.subtechniques} sub</span>}
                       </span>
                     </a>
                   ))}

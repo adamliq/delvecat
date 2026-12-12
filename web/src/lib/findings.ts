@@ -48,6 +48,8 @@ export const CHECK_TITLES: Record<string, string> = {
   windowOverlap: "Time range many times the schedule",
   alertNoAction: "Alert with no action",
   riskNoObject: "Risk action with no risk object",
+  notableTitleOther: "Finding title names another detection",
+  descriptionCopied: "Description copied from another detection",
   riskNoScore: "Risk object with no score",
   drilldownTokenNotOutput: "Drilldown token the search does not output",
   artifactFieldNotOutput: "Artifact field the search does not output",

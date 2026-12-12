@@ -3,7 +3,7 @@ import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { detectionStatus, STATE_LABELS } from "../lib/coverage";
 import { typeLabel } from "../lib/labels";
-import { impact } from "../lib/lineage";
+import { impactThrough } from "../lib/lineage";
 import { entityPath } from "../lib/routes";
 
 const DETECTION_TYPE_LABELS: Record<string, string> = { eventBased: "Event-based", findingBased: "Finding-based" };
@@ -15,11 +15,21 @@ export function DetectionPanel({ catalog, entity }: { catalog: Catalog; entity: 
   const p = (entity.properties ?? {}) as Record<string, unknown>;
   const status = detectionStatus(catalog, entity);
   const list = (k: string) => (Array.isArray(p[k]) ? (p[k] as string[]) : []);
-  const response = impact(catalog, entity.id, 4).filter(
-    (e) => RESPONSE_TYPES.has(e.type) || (e.type === "index" && ["notable", "risk"].includes(e.name)),
+  const reached = impactThrough(catalog, entity.id, 4).filter(
+    ({ entity: e }) => RESPONSE_TYPES.has(e.type) || (e.type === "index" && ["notable", "risk"].includes(e.name)),
   );
   const order = ["index", "adaptiveResponseAction", "soarLabel", "soarPlaybook", "uebaOutputConnector"];
-  response.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.name.localeCompare(b.name));
+  reached.sort((a, b) => order.indexOf(a.entity.type) - order.indexOf(b.entity.type) || a.entity.name.localeCompare(b.entity.name));
+  // Its own actions, then what other searches do with its output (an incident rule reading
+  // its risk events), under the search they come through.
+  const response = reached.filter((r) => !r.through).map((r) => r.entity);
+  const downstream = new Map<string, { through: Entity; items: Entity[] }>();
+  for (const r of reached) {
+    if (!r.through) continue;
+    const g = downstream.get(r.through.id) ?? { through: r.through, items: [] };
+    g.items.push(r.entity);
+    downstream.set(r.through.id, g);
+  }
   const stories = list("analyticStories");
   const readers = list("findingRules").map((id) => catalog.byId.get(id)).filter((x): x is Entity => !!x);
 
@@ -86,19 +96,30 @@ export function DetectionPanel({ catalog, entity }: { catalog: Catalog; entity: 
         )}
       </dl>
       <h3>Response chain</h3>
-      {response.length ? (
-        <ol className="chain">
-          {response.map((e) => (
-            <li key={e.id}>
-              <span className="muted rel-type">{typeLabel(e.type)}</span>{" "}
-              <Link to={`${entityPath(e.id)}?tab=lineage`}>{e.displayName ?? e.name}</Link>
-              {e.disabled && <span className="muted small"> (disabled)</span>}
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p className="muted small">No alert actions or SOAR playbooks are connected to this detection.</p>
+      <h4 className="small">Direct actions</h4>
+      {response.length ? <Chain items={response} /> : (
+        <p className="muted small">No alert actions or SOAR playbooks are connected to this detection itself.</p>
       )}
+      {[...downstream.values()].map((g) => (
+        <div key={g.through.id}>
+          <h4 className="small">Downstream via <Link to={entityPath(g.through.id)}>{g.through.displayName ?? g.through.name}</Link></h4>
+          <Chain items={g.items} />
+        </div>
+      ))}
     </section>
+  );
+}
+
+function Chain({ items }: { items: Entity[] }) {
+  return (
+    <ol className="chain">
+      {items.map((e) => (
+        <li key={e.id}>
+          <span className="muted rel-type">{typeLabel(e.type)}</span>{" "}
+          <Link to={`${entityPath(e.id)}?tab=lineage`}>{e.displayName ?? e.name}</Link>
+          {e.disabled && <span className="muted small"> (disabled)</span>}
+        </li>
+      ))}
+    </ol>
   );
 }

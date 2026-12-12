@@ -2861,7 +2861,8 @@ def _action_failure_checks(
             return
         k = u.get("actionFailedSearches") or 0
         named = (
-            f" (for {k} search{'' if k == 1 else 'es'} the log names)"
+            f" ({k} search{'' if k == 1 else 'es'} named in the log; each search's page counts "
+            "the failures tied to it, so they can add up to fewer)"
             if k
             else " (the log does not name the searches)"
         )
@@ -3237,6 +3238,65 @@ def _uses_disabled_checks(loaded: list[dict[str, Any]], checks: list[dict[str, s
     )
 
 
+DESCRIPTION_COPY_MIN = 40
+
+
+def detection_metadata_checks(
+    entities: list[dict[str, Any]],
+) -> dict[str, list[dict[str, str]]]:
+    """Copy-paste slips in enabled detections' metadata: a finding title that names another
+    detection (the analyst reads the wrong name), and a description shared word for word
+    with another detection on the same stack (it says what the other one does)."""
+    found: dict[str, list[dict[str, str]]] = defaultdict(list)
+    dets = [
+        e
+        for e in entities
+        if e["type"] == "correlationSearch" and not e.get("disabled")
+    ]
+    names: dict[Any, list[str]] = defaultdict(list)
+    for e in entities:
+        if e["type"] == "correlationSearch":
+            names[e.get("instance")].append(e["name"])
+    for e in dets:
+        title = str((e.get("properties") or {}).get("notableTitle") or "")
+        if not title:
+            continue
+        low = title.lower()
+        own = e["name"].lower()
+        others = [
+            n
+            for n in names[e.get("instance")]
+            if n.lower() != own and len(n) >= 8 and n.lower() in low and n.lower() not in own
+        ]
+        if others:
+            _check(
+                found[e["id"]],
+                "notableTitleOther",
+                "warning",
+                f"Its finding title names another detection ({', '.join(sorted(others)[:3])}): "
+                "analysts will read its findings as that one's",
+            )
+    by_text: dict[tuple[Any, str], list[dict[str, Any]]] = defaultdict(list)
+    for e in dets:
+        text = " ".join(str(e.get("description") or "").split()).lower()
+        if len(text) >= DESCRIPTION_COPY_MIN:
+            by_text[(e.get("instance"), text)].append(e)
+    for group in by_text.values():
+        if len(group) < 2:
+            continue
+        for e in group:
+            others = sorted(x["name"] for x in group if x is not e)
+            _check(
+                found[e["id"]],
+                "descriptionCopied",
+                "warning",
+                f"Same description as {', '.join(others[:3])}"
+                + (f" and {len(others) - 3} more" if len(others) > 3 else "")
+                + ": it may describe another detection",
+            )
+    return found
+
+
 def evaluate_health(
     entities: list[dict[str, Any]],
     as_of_iso: str | None,
@@ -3250,6 +3310,7 @@ def evaluate_health(
     rba_found = evaluate_rba(entities, edges or [], available)
     drill_found = evaluate_drilldowns(entities, edges or [])
     es8_found = evaluate_es8(entities, edges or [])
+    meta_found = detection_metadata_checks(entities)
     searches_counted = bool(available and {"usageSavedSearches", "usageAdhocSearches"} & available)
     busy = busy_minutes(entities)
     # Ingest delay of the sourcetypes each search reads (directly, or in the indexes it reads).
@@ -3782,6 +3843,7 @@ def evaluate_health(
         checks.extend(rba_found.get(e["id"], []))
         checks.extend(drill_found.get(e["id"], []))
         checks.extend(es8_found.get(e["id"], []))
+        checks.extend(meta_found.get(e["id"], []))
         if checks:
             worst = max(checks, key=lambda c: SEVERITY[c["status"]])["status"]
             e["health"] = {"status": worst, "checks": checks}
