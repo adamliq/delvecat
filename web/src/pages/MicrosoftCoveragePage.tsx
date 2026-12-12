@@ -84,6 +84,7 @@ function DataSeen({ r, builtAt }: { r: MsLogRow; builtAt: string }) {
       {r.perDay !== undefined ? <>{fmt(r.perDay)} events a day</> : <>{(r.events ?? 0).toLocaleString()} events</>}
       {r.mbPerDay !== undefined && <div className="muted">{fmt(r.mbPerDay)} MB a day</div>}
       {ago !== undefined && <div className="muted">latest {ago < 48 ? `${ago} h` : `${Math.floor(ago / 24)} days`} before the build</div>}
+      {r.delaySecs !== undefined && <div className="muted">arrives {r.delaySecs < 120 ? `${r.delaySecs} s` : `${Math.round(r.delaySecs / 60)} min`} late</div>}
     </span>
   );
 }
@@ -251,7 +252,7 @@ export function MicrosoftCoveragePage() {
         <StatTile value={counts.notRead + counts.disabled} label="not reaching Splunk, or input disabled" severity={counts.notRead + counts.disabled ? "warning" : undefined}
           onClick={() => pick(counts.notRead ? "notRead" : "disabled")} active={state === "notRead" || state === "disabled"} />
         <StatTile value={counts.missing} label="not collected" severity={counts.missing ? "critical" : undefined} onClick={() => pick("missing")} active={state === "missing"} />
-        <StatTile value={withIssues.length} label="collected logs with problems" note="silent, twice, retention, CIM" severity={withIssues.length ? "warning" : undefined} onClick={() => pick("issues")} active={state === "issues"} />
+        <StatTile value={withIssues.length} label="collected logs with problems" note="silent, errors, late, twice, retention, CIM" severity={withIssues.length ? "warning" : undefined} onClick={() => pick("issues")} active={state === "issues"} />
         <StatTile value={blocked} label="detections need a log not collected" severity={blocked ? "critical" : undefined} to="/coverage" />
       </StatTiles>
 

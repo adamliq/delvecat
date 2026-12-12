@@ -385,7 +385,7 @@ describe("what a reader sees first", () => {
   it("marks the pages that have problems in the menu, and says so to screen readers", () => {
     expect(html).toMatch(/>Data<span class="server-page-flag server-page-flag-(warning|critical)"/);
     expect(html).toMatch(/>Security<span class="server-page-flag server-page-flag-warning"[^>]*><\/span><span class="visually-hidden"> \(has warnings\)/);
-    expect(html).toMatch(/>Overview<span class="server-page-count"> 7<span class="visually-hidden"> findings<\/span><\/span><span class="server-page-flag server-page-flag-critical"/);
+    expect(html).toMatch(/>Overview<span class="server-page-count"> 8<span class="visually-hidden"> findings<\/span><\/span><span class="server-page-flag server-page-flag-critical"/);
   });
 
   it("shows states in colour, blocked queues as a table and license use as a bar", () => {

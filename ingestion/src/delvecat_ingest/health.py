@@ -541,6 +541,28 @@ def link_inputs(
     return n_sources, n_hosts
 
 
+def _ms_input_of(
+    r: dict[str, Any], inputs: list[dict[str, Any]], inst_id: Any
+) -> dict[str, Any] | None:
+    """The Microsoft add-on input an add-on log file is of: an input of that add-on whose
+    name (after scheme://) is in the file name, the longest such; the file's own stack
+    first. None when no input matches."""
+    file = str(r.get("file") or "").lower()
+    add_on = r.get("addOn")
+    best: tuple[int, int, dict[str, Any]] | None = None
+    for e in inputs:
+        ms = (e.get("properties") or {}).get("microsoft") or {}
+        if ms.get("addOn") != add_on:
+            continue
+        stanza = str(e.get("name") or "").split("://", 1)[-1].lower()
+        if len(stanza) < 3 or not re.search(rf"(^|[_.-]){re.escape(stanza)}([_.-]|$)", file):
+            continue
+        rank = (int(e.get("instance") == inst_id), len(stanza), e)
+        if best is None or rank[:2] > best[:2]:
+            best = rank
+    return best[2] if best else None
+
+
 def attach_input_errors(entities: list[dict[str, Any]], instances: list[dict[str, Any]]) -> int:
     """Put each instance's script and file errors (see usage.extract_script_errors and
     extract_file_errors) on the inputs they are of: a script's errors on the scripted
@@ -568,6 +590,7 @@ def attach_input_errors(entities: list[dict[str, Any]], instances: list[dict[str
         props = inst.get("properties") or {}
         scripts = props.pop("scriptErrors", None) or []
         files = props.pop("fileErrors", None) or []
+        ms_errors = props.pop("msAddOnErrors", None) or []
         window = props.pop("inputErrorsWindow", None)
         unmatched_scripts: list[dict[str, Any]] = []
         unmatched_files: dict[str, dict[str, Any]] = {}
@@ -610,6 +633,20 @@ def attach_input_errors(entities: list[dict[str, Any]], instances: list[dict[str
                 agg["times"] += r.get("times") or 0
                 agg["hosts"] = max(agg["hosts"], r.get("hosts") or 0)
                 agg["last"] = _later(agg.get("last"), r.get("last"))
+        unmatched_ms: dict[str, dict[str, Any]] = {}
+        for r in ms_errors:
+            hit = _ms_input_of(r, inputs, inst["id"])
+            if hit is not None:
+                touched.add(hit["id"])
+                target = obs_of(hit, window).setdefault("addOnErrors", {})
+            else:
+                target = unmatched_ms.setdefault(str(r.get("addOn") or "?"), {})
+            agg = target.setdefault(str(r.get("kind") or "other"), {"errors": 0, "hosts": 0})
+            agg["errors"] += r.get("errors") or 0
+            agg["hosts"] = max(agg["hosts"], r.get("hosts") or 0)
+            agg["last"] = _later(agg.get("last"), r.get("last"))
+        if unmatched_ms and (io := instance_objs.get(inst["id"])):
+            obs_of(io, window)["addOnErrors"] = unmatched_ms
         if (unmatched_scripts or unmatched_files) and (io := instance_objs.get(inst["id"])):
             o = obs_of(io, window)
             if unmatched_scripts:
@@ -3172,6 +3209,58 @@ def _input_error_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None
             + "; ".join(parts)
             + ". Their events are missing from its index",
         )
+    _ms_addon_error_checks(e, checks, window)
+
+
+# What each kind of Microsoft add-on error means, and whether it stops collection.
+MS_ERROR_WORDS: dict[str, tuple[str, bool]] = {
+    "auth": ("authentication (Entra ID sign-in failed: client secret or certificate "
+             "expired or wrong, or the app registration removed)", True),
+    "permission": ("permission (an API permission or admin consent missing, or no role "
+                   "on the resource)", True),
+    "throttled": ("throttling (Microsoft limited the request rate)", False),
+    "eventHub": ("Event Hub checkpoint or partition (a consumer group shared, a lease "
+                 "lost, or the checkpoint store unreachable)", False),
+    "network": ("network (time-outs, proxy or TLS)", False),
+    "other": ("other", False),
+}
+
+
+def _ms_addon_error_checks(e: dict[str, Any], checks: list[dict[str, str]], window: str) -> None:
+    """Errors a Microsoft add-on logged for an input (or, on the instance, errors no
+    catalogued input matched): authentication and permission errors stop collection."""
+    obs = (e.get("properties") or {}).get("observed") or {}
+    errs = obs.get("addOnErrors") or {}
+    if not errs or e.get("disabled"):
+        return
+    if e["type"] == "instance":
+        flat: dict[str, dict[str, Any]] = {}
+        for kinds in errs.values():
+            for k, a in kinds.items():
+                f = flat.setdefault(k, {"errors": 0})
+                f["errors"] += a.get("errors") or 0
+        lead = (
+            f"Microsoft add-ons ({', '.join(sorted(errs))}) logged errors "
+            f"no catalogued input matched in {window}: "
+        )
+        kinds = flat
+    else:
+        lead = f"Its add-on logged errors for it in {window}: "
+        kinds = errs
+    stops = any(MS_ERROR_WORDS.get(k, ("", False))[1] for k in kinds)
+    parts = [
+        f"{_plural(a.get('errors') or 0, 'error')} of {MS_ERROR_WORDS.get(k, (k, False))[0]}"
+        for k, a in sorted(kinds.items(), key=lambda kv: -(kv[1].get("errors") or 0))
+    ]
+    _check(
+        checks,
+        "addOnErrors",
+        "critical" if stops else "warning",
+        lead + "; ".join(parts) + (
+            ". It collects nothing until this is fixed" if stops and e["type"] == "input"
+            else ". It may be collecting less than it should"
+        ),
+    )
 
 
 _LOOKUP_REASONS = {

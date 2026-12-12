@@ -4,7 +4,7 @@ import { Catalog } from "./catalog";
 import { withAzureSettings, type AzureDiagnostic } from "./azureDiagnostics";
 import {
   MS_CHECK, MS_LOGS, applyMicrosoftFindings, categoryCarries, microsoftCoverage, msAddOns, msCounts, msReport, msRetired,
-  msScore, msSubscriptions, msTenants, tenantCoverage,
+  msScore, msSubscriptions, msTenants, relativeSecs, tenantCoverage,
 } from "./microsoftCoverage";
 import { CHECK_RULES } from "./checkRules";
 import { CHECK_TITLES } from "./findings";
@@ -222,11 +222,51 @@ describe("Microsoft cloud log coverage", () => {
     expect(msReport(cat)).toHaveLength(1 + 3 * MS_LOGS.length);
   });
 
+  it("reads relative times as seconds before the run", () => {
+    expect(relativeSecs("now")).toBe(0);
+    expect(relativeSecs("")).toBe(0);
+    expect(relativeSecs("@m")).toBe(0);
+    expect(relativeSecs("-15m@m")).toBe(900);
+    expect(relativeSecs("-2h")).toBe(7200);
+    expect(relativeSecs("-1d@d")).toBe(86400);
+    expect(relativeSecs("1700000000")).toBeUndefined();
+  });
+
+  it("flags a log that arrives late, and scheduled searches whose window misses late events", () => {
+    const sched = (name: string, latestTime: string | undefined, extra: Record<string, unknown> = {}) =>
+      search(name, "correlationSearch", { isScheduled: true, earliestTime: "-15m@m", latestTime, ...extra });
+    const cat = new Catalog(bundle(
+      [
+        input("o365://audit", "Office 365 Management Activity (audit)", { sourcetype: "o365:management:activity", index: "o365" }),
+        st("o365:management:activity", { eventCount: 10, lastSeen: "2026-01-09T23:00:00Z", ingestDelaySecs: 4 * 3600 }),
+        sched("Ends now", undefined), sched("Ends 5 min back", "-5m@m"), sched("Ends 5 hours back", "-5h@h"),
+        sched("Not scheduled", "now", { isScheduled: false }),
+      ],
+      ["Ends now", "Ends 5 min back", "Ends 5 hours back", "Not scheduled"].map((n) => ({ from: `a:correlationSearch:${n}`, to: "a:sourcetype:o365:management:activity", type: "reads" })),
+    ));
+    const r = row(microsoftCoverage(cat), "o365-audit");
+    expect(r.delaySecs).toBe(4 * 3600);
+    expect(r.issues.map((i) => i.issue)).toEqual(expect.arrayContaining(["late", "searchesMissLate"]));
+    expect(r.lateSearches.map((e) => e.name).sort()).toEqual(["Ends 5 min back", "Ends now"]);
+    expect(r.issues.find((i) => i.issue === "searchesMissLate")!.message).toMatch(/latest to -240m@m/);
+  });
+
+  it("shows the errors the add-on logged for a log's inputs, auth stopping collection", () => {
+    const cat = new Catalog(bundle([
+      input("o365://audit", "Office 365 Management Activity (audit)", { observed: { addOnErrors: { auth: { errors: 120 }, throttled: { errors: 3 } } } }),
+    ]));
+    const r = row(microsoftCoverage(cat), "o365-audit");
+    expect(r.addOnErrors).toEqual({ auth: 120, throttled: 3 });
+    expect(r.issues[0].message).toMatch(/120 authentication, 3 throttling\. Authentication or permission errors stop collection/);
+  });
+
   it("registers the finding like every other check", () => {
     expect(CHECK_TITLES[MS_CHECK]).toBeTruthy();
     expect(CHECK_RULES[MS_CHECK].appliesTo).toEqual(["azureTenant"]);
     expect(REMEDIES[MS_CHECK]).toBeDefined();
     expect(sectionOf(MS_CHECK)).toBe("data");
+    expect(CHECK_TITLES.addOnErrors).toBeTruthy();
+    expect(sectionOf("addOnErrors")).toBe("data");
   });
 
   it("lists subscriptions with their activity log, and add-ons with versions and retirements", () => {

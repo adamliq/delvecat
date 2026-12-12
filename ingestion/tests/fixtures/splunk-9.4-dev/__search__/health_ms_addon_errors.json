@@ -1,0 +1,12 @@
+{
+ "earliest": "-7d",
+ "results": [
+  {"file": "splunk_ta_microsoft-cloudservices_mscs_azure_event_hub_prod_signins.log", "kind": "eventHub", "errors": "42", "hosts": "1", "last": "1764050000"},
+  {"file": "splunk_ta_microsoft-cloudservices_mscs_azure_event_hub_prod_signins.log", "kind": "throttled", "errors": "3", "hosts": "1", "last": "1764040000"},
+  {"file": "splunk_ta_o365_management_activity_exchange_audit.log", "kind": "auth", "errors": "120", "hosts": "1", "last": "1764050000"},
+  {"file": "splunk_ta_microsoft-cloudservices_mscs_azure_metrics_gone_input.log", "kind": "network", "errors": "7", "hosts": "2", "last": "1764030000"},
+  {"file": "../../etc/passwd", "kind": "auth", "errors": "1", "hosts": "1", "last": "1764030000"},
+  {"file": "other_app.log", "kind": "auth", "errors": "1", "hosts": "1", "last": "1764030000"},
+  {"file": "splunk_ta_o365_x.log", "kind": "made-up", "errors": "1", "hosts": "1", "last": "1764030000"}
+ ]
+}

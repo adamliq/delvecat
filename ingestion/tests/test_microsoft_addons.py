@@ -420,3 +420,31 @@ def test_fixture_tenant_records_collected_services():
     b = build_here(FixtureTransport(Path("tests/fixtures/splunk-9.4-dev")), "acme")
     (t,) = [e for e in b["entities"] if e["type"] == "azureTenant"]
     assert "Entra ID sign-ins" in t["properties"]["collectedServices"]
+
+
+def test_addon_errors_go_on_their_inputs_without_file_names():
+    from pathlib import Path
+
+    from delvecat_ingest.inapp import build_here
+    from delvecat_ingest.transport import FixtureTransport
+
+    b = build_here(FixtureTransport(Path("tests/fixtures/splunk-9.4-dev")), "acme")
+    by_name = {e["name"]: e for e in b["entities"] if e["type"] == "input"}
+    hub = by_name["mscs_azure_event_hub://prod_signins"]
+    errs = hub["properties"]["observed"]["addOnErrors"]
+    assert errs["eventHub"]["errors"] == 42 and errs["throttled"]["errors"] == 3
+    check = next(c for c in hub["health"]["checks"] if c["check"] == "addOnErrors")
+    assert check["status"] == "warning" and "Event Hub checkpoint" in check["message"]
+    o365 = by_name["splunk_ta_o365_management_activity://exchange_audit"]
+    check = next(c for c in o365["health"]["checks"] if c["check"] == "addOnErrors")
+    assert check["status"] == "critical" and "authentication" in check["message"]
+    # Unmatched: on the instance, by add-on; bad file names and kinds dropped.
+    inst = next(e for e in b["entities"] if e["type"] == "instance")
+    assert inst["properties"]["observed"]["addOnErrors"] == {
+        "Splunk Add-on for Microsoft Cloud Services": {
+            "network": {"errors": 7, "hosts": 2, "last": "2025-11-25T00:20:00Z"}
+        }
+    }
+    text = str(b)
+    assert ".log" not in text.split("addOnErrors", 1)[1][:2000]
+    assert "gone_input" not in text and "msAddOnErrors" not in text

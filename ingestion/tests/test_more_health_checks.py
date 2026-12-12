@@ -280,6 +280,7 @@ def test_the_build_records_the_platform():
         "defaultCertificate",
         "scriptErrors",
         "fileErrors",
+        "addOnErrors",
     }
     assert obs["kvStoreEngine"] == "wiredTiger"
     assert inst["usage"]["defaultCertHosts"] == ["acme-idx01", "acme-sh01"]

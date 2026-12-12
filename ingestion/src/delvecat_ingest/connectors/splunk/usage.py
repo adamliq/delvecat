@@ -1307,6 +1307,67 @@ def extract_default_certificates(ctx: Ctx, out: ExtractResult) -> int:
     return len(hosts)
 
 
+# Microsoft add-ons, by the start of their log files' names (lower case), in _internal.
+MS_ADD_ON_LOGS: dict[str, str] = {
+    "splunk_ta_microsoft-cloudservices": "Splunk Add-on for Microsoft Cloud Services",
+    "splunk_ta_mscs": "Splunk Add-on for Microsoft Cloud Services",
+    "splunk_ta_o365": "Splunk Add-on for Microsoft Office 365",
+    "ta_ms_aad": "Splunk Add-on for Microsoft Azure",
+    "splunk_ta_ms_security": "Splunk Add-on for Microsoft Security",
+}
+# What an add-on error is about, from words in the message (the first that fits). The
+# message itself is never kept.
+MS_ERROR_KINDS = ("auth", "permission", "throttled", "eventHub", "network", "other")
+_MS_LOG_FILE = re.compile(r"^[A-Za-z0-9_.-]{1,200}\.log(\.\d+)?$")
+MS_ERROR_ROWS = 1000
+
+
+def extract_microsoft_addon_errors(ctx: Ctx, out: ExtractResult) -> int:
+    """Errors the Microsoft add-ons logged (their own log files in _internal, ERROR and
+    above): per log file, what kind (authentication, permission, throttling, Event Hub
+    checkpoint or partition, network, other: from words in the message), how many, on
+    how many hosts, when last. Health matches each file to the input it is of and then
+    drops the file name. Messages, hosts, tenant and account names are never kept."""
+    sources = " OR ".join(f"source=*{p}*" for p in MS_ADD_ON_LOGS)
+    rows = ctx.transport.search(
+        "health_ms_addon_errors",
+        f"index=_internal ({sources}) "
+        "(log_level=ERROR OR log_level=CRITICAL OR \" ERROR \" OR \"| ERROR\") "
+        f'| eval file=replace(source, "^.*{_SEP}", "") '
+        '| eval kind=case(match(_raw, "(?i)AADSTS|invalid_client|invalid_grant|unauthori[sz]ed|'
+        '[^0-9]401[^0-9]|authenticat|expired.{0,20}(secret|certificate|credential)"), "auth", '
+        'match(_raw, "(?i)[^0-9]403[^0-9]|forbidden|insufficient privilege|authorizationfailed|'
+        'permission|access denied"), "permission", '
+        'match(_raw, "(?i)[^0-9]429[^0-9]|throttl|too many requests|rate limit"), "throttled", '
+        'match(_raw, "(?i)checkpoint|partition|ownership|lease|consumer group|epoch"), "eventHub", '
+        'match(_raw, "(?i)timed? ?out|connection (reset|refused|aborted|error)|ssl|'
+        'certificate verify|proxy|name resolution|unreachable"), "network", true(), "other") '
+        "| stats count as errors dc(host) as hosts max(_time) as last by file, kind "
+        f"| sort 0 - errors | head {MS_ERROR_ROWS}",
+        earliest=ctx.options.health_window,
+    )
+    errors = []
+    for r in rows:
+        file, kind = str(r.get("file") or ""), str(r.get("kind") or "other")
+        add_on = next((n for p, n in MS_ADD_ON_LOGS.items() if file.lower().startswith(p)), None)
+        if not add_on or not _MS_LOG_FILE.match(file) or kind not in MS_ERROR_KINDS:
+            continue
+        errors.append(
+            {
+                "addOn": add_on,
+                "file": file,
+                "kind": kind,
+                "errors": to_int(r.get("errors")) or 0,
+                "hosts": to_int(r.get("hosts")) or 0,
+                "last": epoch_to_iso(r.get("last")),
+            }
+        )
+    props = out.instance_facts.setdefault("properties", {})
+    props["msAddOnErrors"] = errors
+    props["inputErrorsWindow"] = ctx.options.health_window
+    return len(errors)
+
+
 USAGE_EXTRACTORS = {
     "usageSavedSearches": extract_saved_search_runs,
     "usageAdhocSearches": extract_adhoc_searches,
@@ -1323,6 +1384,7 @@ USAGE_EXTRACTORS = {
     "healthLookupErrors": extract_lookup_errors,
     "healthScriptErrors": extract_script_errors,
     "healthFileErrors": extract_file_errors,
+    "healthMicrosoftAddOnErrors": extract_microsoft_addon_errors,
     "usageHec": extract_hec_usage,
     "usageRestApi": extract_rest_api_calls,
     "usageAlerts": extract_alert_fires,

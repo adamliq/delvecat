@@ -291,6 +291,28 @@ export const MS_LOGS: MsLog[] = [
   },
 ];
 
+/** How late each log usually reaches Splunk (minutes, roughly): Microsoft's APIs and
+ * Event Hubs publish events some time after they happen, and an input reads on an interval. */
+export const TYPICAL_DELAY_MINS: Record<string, number> = {
+  "entra-signins": 20, "entra-audit": 20, "entra-risk": 60, "entra-graph": 20, "entra-provisioning": 30,
+  "o365-audit": 90, "o365-dlp": 90, "o365-trace": 60, "o365-health": 60, intune: 30,
+  "m365d-incidents": 20, "mde-alerts": 20, "mde-events": 15, "mdo-email": 15, mdi: 15,
+  mdca: 30, mdc: 30, "graph-alerts": 30,
+  "azure-activity": 20, "azure-keyvault": 15, "azure-firewall": 15, "azure-flow": 30, "azure-aks": 15,
+  "azure-resource": 15, "azure-la": 30, "azure-metrics": 15,
+};
+
+/** Seconds a relative time ("-15m@m", "-1h", "now", "") is before the run, when it can be
+ * read; undefined for an absolute time or one not understood. A snap alone counts as 0. */
+export function relativeSecs(v: unknown): number | undefined {
+  const t = String(v ?? "").trim().toLowerCase();
+  if (!t || t === "now" || /^@\w+$/.test(t) || /^[+-]?0[a-z]*(@\w+)?$/.test(t)) return 0;
+  const m = /^-(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|week|weeks)(@\w+)?$/.exec(t);
+  if (!m) return undefined;
+  const unit: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 };
+  return Number(m[1]) * unit[m[2][0]];
+}
+
 export type MsState = "collected" | "partly" | "notRead" | "disabled" | "missing";
 
 /** What each state means, said in words with an icon (never colour alone). */
@@ -310,10 +332,13 @@ export interface MsCategory { entity: Entity; name: string; read: boolean; statu
 export interface MsPart { name: string; kind: "category" | "content type"; state: "read" | "notRead" | "absent" }
 
 /** Problems with data a log already sends (item: is it working, not just set up). */
-export type MsIssue = "silent" | "duplicate" | "sharedConsumerGroup" | "shortRetention" | "noCim" | "retiredApi";
+export type MsIssue = "silent" | "addOnErrors" | "late" | "searchesMissLate" | "duplicate" | "sharedConsumerGroup" | "shortRetention" | "noCim" | "retiredApi";
 
 export const MS_ISSUE: Record<MsIssue, string> = {
   silent: "No recent events",
+  addOnErrors: "Add-on errors",
+  late: "Arrives late",
+  searchesMissLate: "Searches miss late events",
   duplicate: "Collected twice",
   sharedConsumerGroup: "Consumer group shared",
   shortRetention: "Retention too short",
@@ -338,6 +363,12 @@ export interface MsLogRow {
   latest?: string;
   perDay?: number;
   mbPerDay?: number;
+  /** How late its newest data arrived (seconds, the worst of its sourcetypes), when measured. */
+  delaySecs?: number;
+  /** Scheduled searches reading it whose window ends less than that before they run. */
+  lateSearches: Entity[];
+  /** Errors its inputs' add-on logged, by kind (authentication, permission, ...). */
+  addOnErrors: Record<string, number>;
   /** The shortest retention of its indexes, in days, when known. */
   retentionDays?: number;
   /** The CIM data models its sourcetypes map to. */
@@ -360,6 +391,11 @@ const EVENT_HUB_ST = "mscs:azure:eventhub";
 const DAY = 86_400_000;
 /** No event for this long before the build: silent. */
 export const SILENT_HOURS = 24;
+
+const ERROR_WORD: Record<string, string> = {
+  auth: "authentication", permission: "permission", throttled: "throttling", eventHub: "Event Hub checkpoint or partition", network: "network", other: "other",
+};
+const mins = (secs: number) => (secs >= 5400 ? `${Math.round(secs / 3600)} hours` : `${Math.max(1, Math.round(secs / 60))} minutes`);
 
 /** The content types an Office 365 Management Activity input reads (none set: empty). */
 export function contentTypesOf(i: Entity): string[] {
@@ -559,12 +595,13 @@ export function microsoftCoverage(catalog: Catalog, stack = "", tenant = "", opt
     }
     // With no input naming one, the add-ons' usual sourcetypes (when the catalog has them).
     if (!sts.size && (mine.length || hubReaders.length)) for (const s of log.sourcetypes) if (stOn(s).length) sts.add(s);
-    let events: number | undefined, latest: string | undefined, perDay: number | undefined, mbPerDay: number | undefined;
+    let events: number | undefined, latest: string | undefined, perDay: number | undefined, mbPerDay: number | undefined, delaySecs: number | undefined;
     const searches = new Map<string, Entity>();
     const models = new Set<string>();
     for (const name of sts) {
       for (const s of stOn(name)) {
-        const o = (props(s).observed ?? {}) as { eventCount?: number; lastSeen?: string; licenseMBPerDay?: number; dailyEvents?: { counts?: number[] } };
+        const o = (props(s).observed ?? {}) as { eventCount?: number; lastSeen?: string; licenseMBPerDay?: number; dailyEvents?: { counts?: number[] }; ingestDelaySecs?: number };
+        if (typeof o.ingestDelaySecs === "number") delaySecs = Math.max(delaySecs ?? 0, o.ingestDelaySecs);
         if (typeof o.eventCount === "number") events = (events ?? 0) + o.eventCount;
         if (o.lastSeen && (!latest || o.lastSeen > latest)) latest = o.lastSeen;
         if (typeof o.licenseMBPerDay === "number") mbPerDay = (mbPerDay ?? 0) + o.licenseMBPerDay;
@@ -600,6 +637,34 @@ export function microsoftCoverage(catalog: Catalog, stack = "", tenant = "", opt
     if (isCollecting(state) && events !== undefined && (events === 0 || (latest && built - Date.parse(latest) > SILENT_HOURS * 3600_000))) {
       issues.push({ issue: "silent", message: latest ? `No events since ${latest.slice(0, 16).replace("T", " ")} UTC (over ${SILENT_HOURS} hours before the build).` : "No events in the window the build measured." });
     }
+    // Errors the add-ons logged for the inputs that read it (the build matched them to inputs).
+    const addOnErrors: Record<string, number> = {};
+    const readerEntities = [...mine, ...hubReaders.map((h) => catalog.byId.get(h.id)).filter((e): e is Entity => !!e)];
+    for (const i of readerEntities) {
+      if (i.disabled) continue;
+      const errs = ((props(i).observed ?? {}) as { addOnErrors?: Record<string, { errors?: number }> }).addOnErrors ?? {};
+      for (const [k, a] of Object.entries(errs)) addOnErrors[k] = (addOnErrors[k] ?? 0) + (a.errors ?? 0);
+    }
+    if (Object.keys(addOnErrors).length) {
+      const stops = (addOnErrors.auth ?? 0) + (addOnErrors.permission ?? 0) > 0;
+      const said = Object.entries(addOnErrors).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n.toLocaleString()} ${ERROR_WORD[k] ?? k}`).join(", ");
+      issues.push({ issue: "addOnErrors", message: `Its inputs' add-on logged errors: ${said}.${stops ? " Authentication or permission errors stop collection: renew the app registration's secret or certificate, or grant the missing API permission." : ""}` });
+    }
+    const typical = (TYPICAL_DELAY_MINS[log.id] ?? 30) * 60;
+    if (isCollecting(state) && delaySecs !== undefined && delaySecs > 2 * typical) {
+      issues.push({ issue: "late", message: `Its newest events arrived ${mins(delaySecs)} after they happened; this log usually arrives within ${mins(typical)}. Check the input's interval, throttling and the indexing queues.` });
+    }
+    const lateSearches = delaySecs !== undefined && delaySecs >= 120 && !opts.light
+      ? [...new Map([...list, ...needing].map((e) => [e.id, e])).values()].filter((e) => {
+          const p = props(e);
+          if (e.disabled || !p.isScheduled || p.realtime) return false;
+          const end = relativeSecs(p.latestTime);
+          return end !== undefined && end < delaySecs!;
+        })
+      : [];
+    if (lateSearches.length) {
+      issues.push({ issue: "searchesMissLate", message: `${lateSearches.length} scheduled search${lateSearches.length === 1 ? "" : "es"} reading it end${lateSearches.length === 1 ? "s" : ""} the window less than ${mins(delaySecs!)} before ${lateSearches.length === 1 ? "it runs" : "they run"}, so ${lateSearches.length === 1 ? "it misses" : "they miss"} events that arrive late (${lateSearches.slice(0, 3).map((e) => e.displayName ?? e.name).join(", ")}${lateSearches.length > 3 ? ", ..." : ""}). Set latest to -${Math.ceil(delaySecs! / 60)}m@m and move earliest back by as much.` });
+    }
     if (mine.some((i) => !i.disabled) && cats.some((c) => c.read)) {
       issues.push({ issue: "duplicate", message: "Read both by an add-on input and through an event hub: the same events are indexed (and licensed) twice." });
     }
@@ -618,7 +683,7 @@ export function microsoftCoverage(catalog: Catalog, stack = "", tenant = "", opt
     return {
       log, state, inputs: mine, categories: cats, parts,
       sourcetypes: [...sts].sort(), indexes: [...idxNames].sort(),
-      events, latest, perDay, mbPerDay, retentionDays, dataModels: [...models].sort(),
+      events, latest, perDay, mbPerDay, delaySecs, lateSearches, addOnErrors, retentionDays, dataModels: [...models].sort(),
       searches: list, detections: list.filter(isDetection).length, needing,
       sharedSourcetype: sts.has(EVENT_HUB_ST),
       issues,
@@ -850,7 +915,7 @@ export function applyMicrosoftFindings(catalog: Catalog): number {
 
 export const REPORT_HEADER = [
   "Tenant", "Group", "Log", "Priority", "Status", "Collected through", "Parts not read", "Sourcetypes", "Indexes",
-  "Latest event", "Events a day", "Retention days", "Minimum retention days", "Data models", "Searches", "Detections needing it", "Issues", "What to do",
+  "Latest event", "Events a day", "Delay minutes", "Add-on errors", "Retention days", "Minimum retention days", "Data models", "Searches", "Detections needing it", "Issues", "What to do",
 ];
 
 /** One row a tenant (and "All tenants") and log: the coverage as a table to keep or send. */
@@ -865,6 +930,8 @@ export function msReport(catalog: Catalog, stack = ""): (string | number | undef
         r.parts.filter((p) => p.state !== "read").map((p) => p.name).join("; "),
         r.sourcetypes.join(" "), r.indexes.join(" "),
         r.latest, r.perDay === undefined ? undefined : Math.round(r.perDay),
+        r.delaySecs === undefined ? undefined : Math.round(r.delaySecs / 60),
+        Object.entries(r.addOnErrors).map(([k, n]) => `${ERROR_WORD[k] ?? k} ${n}`).join("; "),
         r.retentionDays === undefined ? undefined : Math.round(r.retentionDays), r.log.minRetentionDays,
         r.dataModels.join("; "), r.searches.length, r.needing.length,
         r.issues.map((i) => `${MS_ISSUE[i.issue]}: ${i.message}`).join(" "), r.fix,

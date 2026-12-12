@@ -744,6 +744,23 @@
     }
    ]
   },
+  "healthMicrosoftAddOnErrors": {
+   "instanceFacts": [
+    "properties"
+   ],
+   "links": [],
+   "measures": [],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-24h",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_ms_addon_errors",
+     "spl": "index=_internal (source=*splunk_ta_microsoft-cloudservices* OR source=*splunk_ta_mscs* OR source=*splunk_ta_o365* OR source=*ta_ms_aad* OR source=*splunk_ta_ms_security*) (log_level=ERROR OR log_level=CRITICAL OR \" ERROR \" OR \"| ERROR\") | eval file=replace(source, \"^.*[/\\\\\\\\]\", \"\") | eval kind=case(match(_raw, \"(?i)AADSTS|invalid_client|invalid_grant|unauthori[sz]ed|[^0-9]401[^0-9]|authenticat|expired.{0,20}(secret|certificate|credential)\"), \"auth\", match(_raw, \"(?i)[^0-9]403[^0-9]|forbidden|insufficient privilege|authorizationfailed|permission|access denied\"), \"permission\", match(_raw, \"(?i)[^0-9]429[^0-9]|throttl|too many requests|rate limit\"), \"throttled\", match(_raw, \"(?i)checkpoint|partition|ownership|lease|consumer group|epoch\"), \"eventHub\", match(_raw, \"(?i)timed? ?out|connection (reset|refused|aborted|error)|ssl|certificate verify|proxy|name resolution|unreachable\"), \"network\", true(), \"other\") | stats count as errors dc(host) as hosts max(_time) as last by file, kind | sort 0 - errors | head 1000"
+    }
+   ]
+  },
   "healthParsing": {
    "instanceFacts": [],
    "links": [],
