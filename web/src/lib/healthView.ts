@@ -26,13 +26,13 @@ export const SECTIONS: Section[] = [
   { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "scriptErrors", "fileErrors", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub"], empty: "Every index, sourcetype and input looks healthy." },
   { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "lookups", title: "Lookups", checks: ["lookupErrors", "lookupMissingFile", "automaticLookupMissing"], empty: "No scheduled run failed on a lookup, and every lookup's file, collection and definition is there." },
-  { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2", "serverDown", "serverHealth", "searchHeadIndexes"], empty: "splunkd reports itself healthy, the license and KV store are fine, and nothing asks for Python 2." },
+  { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2", "serverDown", "clusterFactorsNotMet", "peerVersionSkew", "serverHealth", "searchHeadIndexes"], empty: "splunkd reports itself healthy, the license and KV store are fine, and nothing asks for Python 2." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
   { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider", "catalogDatasetUnhealthy"], empty: "Every federated provider is reachable, every federated index has one, and every catalogued dataset is found." },
   { id: "pipelines", title: "Edge and Ingest Processor", checks: ["pipelineNotApplied", "pipelineNotRunning"], empty: "Every pipeline is applied and running." },
   { id: "stream", title: "Stream", checks: ["streamMissing", "streamExpired", "streamNoData", "streamsNotArriving"], empty: "Every Stream group, stream and sensor looks right." },
-  { id: "hec", title: "HTTP Event Collector", checks: ["hecOff", "hecRejected", "hecErrors", "hecDisabledInUse"], empty: "No HEC problems." },
+  { id: "hec", title: "HTTP Event Collector", checks: ["hecOff", "hecRejected", "hecErrors", "hecIndexMissing", "hecDisabledInUse"], empty: "No HEC problems." },
   { id: "storage", title: "Storage, routing and acceleration", checks: ["retentionBySize", "routeToMissingIndex", "summaryError", "summaryBehind", "summaryUnused", "summaryLeftBehind", "lookupLarge"], empty: "No storage, routing, acceleration or lookup size problems." },
   { id: "access", title: "Access: tokens, LDAP, field filters, capabilities", checks: ["tokenExpired", "tokenExpiring", "tokenNoExpiry", "tokenStale", "tokenNoOwner", "fieldFilterOnBuilder", "riskyCapability", "inactivePrivileged", "ldapTls", "authGroupRole", "authGroupNotFound", "soarWebhookOpen"], empty: "No token, LDAP, field filter, capability or SOAR webhook problems." },
   { id: "ownership", title: "Owners no longer here", checks: ["orphaned"], empty: "Every object's owner still exists." },
@@ -155,8 +155,10 @@ export const REMEDIES: Record<string, Remedy> = {
   },
   silent: {
     why: "Nothing from this forwarder reaches the indexers: every source on it has stopped.",
-    fix: "Check the host is up, splunkd is running there, and it can reach the indexers (outputs.conf, network, certificates).",
-    spl: (e) => `index=_internal source=*metrics.log group=tcpin_connections (hostname=${q(e.name)} OR sourceHost=${q(e.name)}) | stats latest(_time) as last_seen by hostname, sourceIp | eval last_seen=strftime(last_seen, "%F %T")`,
+    fix: "Check the host is up, splunkd is running there, and it can reach the indexers (outputs.conf, network, certificates). A Stream forwarder (streamfwd) sends over the HTTP Event Collector instead: check streamfwd.log on the host and that its HEC token is enabled and accepted.",
+    spl: (e) => e.type === "streamForwarder"
+      ? `| tstats latest(_time) as last_seen count where index=* sourcetype=stream:* host=${q(e.name)} by host, sourcetype | eval last_seen=strftime(last_seen, "%F %T")`
+      : `index=_internal source=*metrics.log group=tcpin_connections (hostname=${q(e.name)} OR sourceHost=${q(e.name)}) | stats latest(_time) as last_seen by hostname, sourceIp | eval last_seen=strftime(last_seen, "%F %T")`,
   },
   phoneHome: {
     why: "It no longer checks in with the deployment server, so it does not get app or configuration changes.",
@@ -272,6 +274,11 @@ export const REMEDIES: Record<string, Remedy> = {
     fix: "Check the token value the senders use, the indexes the token allows, and its default index.",
     spl: (e) => `index=_internal sourcetype=splunkd component=HttpInputDataHandler (token_name=${q(e.name)} OR name=${q(e.name)}) | stats count by reason, message | sort - count`,
   },
+  hecIndexMissing: {
+    why: "The token sends to an index this stack does not define: Splunk drops those events, or puts them in lastChanceIndex where one is set, where nobody looks for them.",
+    fix: "Create the index (on the indexers, for a cluster through the manager's bundle), or point the token at an index that exists. If the index exists only on the indexers, this stack cannot see it: check it is there.",
+    spl: () => `| rest splunk_server=* /services/data/indexes | stats values(splunk_server) as servers by title`,
+  },
   hecErrors: {
     why: "Requests to this token fail, so some events never arrive.",
     fix: "Look at the error reasons: bad formatting, oversized events, or an index the token may not write to.",
@@ -283,9 +290,9 @@ export const REMEDIES: Record<string, Remedy> = {
     spl: (e) => `index=_internal sourcetype=splunkd component=HttpInputDataHandler "disabled" ${q(e.name)} | stats count by host, message`,
   },
   retentionBySize: {
-    why: "The index is close to its size limit, so data is frozen (usually deleted) by size, before the retention period you set.",
-    fix: "Raise maxTotalDataSizeMB (or the volume's size), lower the incoming volume, or accept the shorter retention and write it down.",
-    spl: (e) => `| rest /services/data/indexes/${encodeURIComponent(e.name)} splunk_server=local | table title currentDBSizeMB maxTotalDataSizeMB frozenTimePeriodInSecs minTime maxTime`,
+    why: "The index is close to its size limit, so data is frozen by size, before the retention period you set: deleted, or, where the index archives frozen buckets (coldToFrozenDir or a script), kept but no longer searchable. maxTotalDataSizeMB is per indexer: on a cluster, look at each peer.",
+    fix: "Raise maxTotalDataSizeMB (or the volume's size), lower the incoming volume, or accept the shorter retention and write it down. Run the search on the search head: it lists the index on every indexer.",
+    spl: (e) => `| rest /services/data/indexes splunk_server=* | search title=${q(e.name)} | table splunk_server currentDBSizeMB maxTotalDataSizeMB homePath.maxDataSizeMB coldPath.maxDataSizeMB frozenTimePeriodInSecs coldToFrozenDir minTime`,
   },
   routeToMissingIndex: {
     why: "A transform sends events to an index that does not exist here: they are dropped, or go to the last-chance index.",
@@ -364,9 +371,9 @@ export const REMEDIES: Record<string, Remedy> = {
     spl: () => `| rest /services/server/health/splunkd/details splunk_server=local | table health features*`,
   },
   license: {
-    why: "License warnings turn into violations; with too many violations in the window, searching is blocked (Enterprise) until the license is fixed.",
-    fix: "Find the indexes and sourcetypes using most license (License Usage report), reduce noisy data or buy more, and clear the cause of each message.",
-    spl: () => `index=_internal source=*license_usage.log type=Usage earliest=-1d@d | stats sum(b) as bytes by idx, st | eval GB=round(bytes/1024/1024/1024,2) | sort - GB`,
+    why: "Each day a pool goes over its quota is a license warning. Too many warnings in the rolling 30-day window (5 for most licenses) make a violation, and during a violation a license under 100 GB a day blocks searching (larger licenses keep searching but stay out of compliance).",
+    fix: "Find the indexes and sourcetypes using most license (License Usage report), reduce noisy data or buy more, and clear the cause of each message. Count this month's warnings in the license manager's Licensing page.",
+    spl: () => `index=_internal source=*license_usage.log type=Usage earliest=@d | stats sum(b) as bytes by idx, st | eval GB=round(bytes/1024/1024/1024,2) | sort - GB`,
   },
   linksToMissingPage: {
     why: "A menu entry or workflow action that leads to a page that is not there shows an error to whoever uses it. After an ES 8 upgrade this is often a link to the retired Investigation Workbench or investigation dashboards, now replaced by Mission Control pages.",
@@ -480,7 +487,7 @@ export const REMEDIES: Record<string, Remedy> = {
   },
   queueBlocked: {
     why: "A blocked queue stops the data behind it: on a forwarder data waits (and is lost from sources that cannot wait, like network inputs); on an indexer everything sent to it slows down.",
-    fix: "Find the first queue that fills. Output queues (tcpout): the indexers or the network do not keep up. Parsing, aggregation, typing or index queues: slow index-time transforms, heavy parsing or slow disks on that host. Raising a queue's size only buys time.",
+    fix: "Queues are listed in pipeline order (parsing, aggregation, typing, index, output): a blocked queue backs up every one before it, so start with the last one blocked, which the finding names. Output queues (tcpout): the indexers or the network do not keep up. Parsing, aggregation, typing or index queues: slow index-time transforms, heavy parsing or slow disks on that host. Raising a queue's size only buys time.",
     spl: (e) => `index=_internal source=*metrics.log* group=queue host=${q(e.name)} | eval blocked=if(blocked=="true", 1, 0) | timechart span=1h sum(blocked) as blocked_samples by name`,
   },
   dataGaps: {
@@ -584,6 +591,16 @@ export const REMEDIES: Record<string, Remedy> = {
     fix: "Set the drilldown's earliest and latest offsets ($info_min_time$ and $info_max_time$ keep it to the finding's window), or add earliest= to its SPL.",
     spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title action.notable.param.drilldown_searches action.notable.param.drilldown_earliest_offset action.notable.param.drilldown_latest_offset`,
   },
+  clusterFactorsNotMet: {
+    why: "Some buckets have fewer copies than the replication factor, or fewer searchable copies than the search factor: losing one more peer can lose data, and searches can come back incomplete while copies are rebuilt.",
+    fix: "On the cluster manager (Settings > Indexer clustering, or the Monitoring Console), look at the fix-up tasks: a peer that is down, a disk that is full, or bundle problems usually hold them back. Bring the peer back or add capacity; take the cluster out of maintenance mode once work is done.",
+    spl: () => `| rest splunk_server=local /services/cluster/manager/fixup level=generation | stats count by reason | sort - count`,
+  },
+  peerVersionSkew: {
+    why: "Splunk supports an indexer cluster with all peers on one version and the manager on the same or a later one. Mixed versions are only meant for the time of a rolling upgrade.",
+    fix: "Finish the upgrade: bring every peer to one version, upgrading the manager first so it is never older than a peer.",
+    spl: () => `| rest splunk_server=* /services/server/info | search server_roles=*cluster* | table splunk_server version server_roles`,
+  },
   serverDown: {
     why: "A search peer that is down or disabled is left out of searches: results miss its data, with only a warning in the search. An indexer cluster peer that is down or not searchable leaves the cluster short of copies until it returns; a search head cluster member that is down runs no scheduled searches.",
     fix: "Check splunkd is running on the server and the management port is reachable from the stack (firewall, certificate, pass4SymmKey); then the peer or member's own splunkd.log. In the cluster manager or Monitoring Console, see whether the cluster is complete and searchable again.",
@@ -632,8 +649,8 @@ export const REMEDIES: Record<string, Remedy> = {
   },
   windowOverlap: {
     why: "Each run searches many times the time between runs: every event is searched over and over (costly), and an alert can fire again and again for the same events.",
-    fix: "Make the time range match the schedule (every 15 minutes: earliest=-15m@m latest=@m). If a rolling window is meant (a count over the last day), throttle the alert on the fields that identify a finding, or summarise once and read the summary.",
-    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title cron_schedule dispatch.earliest_time dispatch.latest_time alert.suppress alert.suppress.period`,
+    fix: "Make the time range match the schedule (every 15 minutes: earliest=-15m@m latest=@m). If a rolling window is meant (a count over the last day), throttle the alert on the fields that identify a finding, or summarise once and read the summary. A risk incident rule keeps its window: turn on throttling instead (in ES, Throttling with alert.suppress=1, alert.suppress.fields=risk_object, alert.suppress.period=24h, or its own window). A search that writes a summary index (summary indexing or collect) must cover each time span once: match the range to the schedule, or the summary counts events several times.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title cron_schedule dispatch.earliest_time dispatch.latest_time alert.suppress alert.suppress.fields alert.suppress.period action.summary_index action.summary_index._name`,
   },
   duplicateScheduled: {
     why: "Two scheduled searches do the same work on the same schedule: twice the search load, and an alert fires twice.",

@@ -438,6 +438,21 @@ def extract_servers(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
             s["properties"]["roles"] = sorted(roles)
         if state := _cluster_state(entries, missed):
             out.instance_facts.setdefault("properties", {})["indexerCluster"] = state
+            # On the manager's own server too, where the health checks judge it.
+            me = next((x for x in servers.values() if x["properties"].get("thisServer")), None)
+            if me is not None:
+                me["observed"]["indexerCluster"] = {
+                    k: state[k]
+                    for k in (
+                        "label",
+                        "replicationFactor",
+                        "searchFactor",
+                        "replicationFactorMet",
+                        "searchFactorMet",
+                        "maintenanceMode",
+                    )
+                    if k in state
+                }
     if own & _SHC_ROLES:
         for e in entries("/services/shcluster/member/members", "search head cluster members"):
             c = content(e)

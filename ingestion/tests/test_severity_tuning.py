@@ -39,6 +39,18 @@ def test_retention_by_size_is_critical_when_it_keeps_a_sliver():
     obs = {"currentDBSizeMB": 990, "earliestEvent": "2026-06-01T00:00:00Z"}
     _retention_checks(e, obs, AS_OF, long)
     assert _sev(long, "retentionBySize") == ["warning"]
+    # Archived frozen data is kept (not searchable): a warning, and the message says so.
+    archived: list = []
+    obs = {"currentDBSizeMB": 990, "earliestEvent": "2026-11-06T07:00:00Z"}
+    arch = {"properties": {**e["properties"], "frozenAction": "archiveDir"}}
+    _retention_checks(arch, obs, AS_OF, archived)
+    assert _sev(archived, "retentionBySize") == ["warning"]
+    assert "archived (kept, no longer searchable) by size" in archived[0]["message"]
+    # SmartStore: the limit is the remote store's, not comparable with the local size.
+    smart: list = []
+    _retention_checks({"properties": {**e["properties"], "storage": {"model": "smartStore"}}},
+                      obs, AS_OF, smart)
+    assert not smart
 
 
 def test_skipped_counts_more_for_high_priority_searches():

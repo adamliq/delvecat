@@ -279,8 +279,8 @@ def evaluate_rba(
                     found,
                     e["id"],
                     "riskRuleSilent",
-                    f"Ran {runs:,} time{'s' if runs != 1 else ''} but made no risk events "
-                    f"in the last {days:g} days: "
+                    f"Ran {runs:,} time{'s' if runs != 1 else ''} in the scheduler log's "
+                    f"window and made no risk events in the last {days:g} days: "
                     "its risk action never fired (no results, or results without the risk "
                     "object field)",
                 )

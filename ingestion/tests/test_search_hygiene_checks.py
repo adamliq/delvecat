@@ -107,6 +107,16 @@ def test_time_range_many_times_the_interval():
     assert not checks(double) and not checks(in_spl)
 
 
+def test_window_overlap_names_risk_incident_rules_and_summaries():
+    rule = search("rule", earliestTime="-24h", rbaRole="incidentRule")
+    summary = search("summ", earliestTime="-24h", actions=["summary_index"])
+    collect = search("coll", earliestTime="-24h", search="index=web | collect index=s")
+    evaluate_health([rule, summary, collect], AS_OF)
+    assert "risk incident rule" in checks(rule)[("windowOverlap", "warning")]
+    for e in (summary, collect):
+        assert "summary holds duplicates" in checks(e)[("windowOverlap", "warning")]
+
+
 def test_duplicate_scheduled_searches():
     a = search("a", search="index=web  | stats count ```why```")
     b = search("b", search="index=web | stats count", app="other")

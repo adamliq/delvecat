@@ -199,9 +199,21 @@ def test_inputs_that_set_no_index_send_to_the_default_index():
     msg = checks(main)[("defaultIndex", "warning")]
     assert "about 200 events a day, and 2 inputs that set no index send here" in msg
     assert "monitor:///var/log/x.log, udp://514" in msg
+    # An input naming main outright is listed as well.
+    assert "and 1 more name it outright (app:monitor:///z)" in msg
     assert "goes to main, the default index" in checks(loose)[("defaultIndex", "warning")]
     for e in (placed, receiver, deployed):
         assert not checks(e)
+
+
+def test_threat_intel_downloads_do_not_count_as_writing_to_main():
+    main = ent("index", "main", properties={"observed": daily(200)})
+    intel = ent("input", "threatlist://acme_blocklist", properties={"kind": "threatlist"})
+    named = ent("input", "http://k8s", properties={"kind": "http", "index": "main"})
+    evaluate_health([main, intel, named], AS_OF)
+    msg = checks(main)[("defaultIndex", "warning")]
+    assert "1 input sends here by name (http://k8s)" in msg
+    assert "threatlist" not in msg and not checks(intel)
 
 
 def test_the_stacks_own_default_index_and_a_quiet_one():
@@ -287,6 +299,23 @@ def test_blocked_queues_go_to_the_forwarder_else_the_host():
     assert "parsingqueue 20%" in msg and not checks(uf_host)
     assert not checks(idx1)
     assert "typingqueue 5%" in checks(idx2)[("queueBlocked", "warning")]
+
+
+def test_blocked_queues_in_pipeline_order_name_the_furthest_along():
+    t = Rows(
+        [
+            {"host": "uf1", "name": "tcpout_primary_indexers", "blocked": "605"},  # 21%
+            {"host": "uf1", "name": "parsingqueue", "blocked": "2390"},  # 83%
+        ]
+    )
+    out = ExtractResult()
+    extract_queue_blocked(Ctx(t, "i"), out)
+    uf = ent("forwarder", "uf1")
+    apply_usage([uf], out.usage, [])
+    evaluate_health([uf], AS_OF)
+    msg = checks(uf)[("queueBlocked", "critical")]
+    assert "(parsingqueue 83%, tcpout_primary_indexers 21%; tcpout_primary_indexers," in msg
+    assert "(the receivers or the network)" in msg
 
 
 # --- hourly gaps ------------------------------------------------------------------------------

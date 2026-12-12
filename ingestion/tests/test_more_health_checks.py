@@ -691,3 +691,56 @@ def test_platform_overall_health_when_the_details_are_not_readable():
     assert checks(inst)[("splunkdHealth", "critical")].startswith(
         "splunkd's health report is red: open its health report"
     )
+
+
+# --- indexer cluster state on the manager -------------------------------------------------
+
+
+def test_cluster_factors_not_met_and_peers_on_mixed_versions():
+    mgr = ent(
+        "splunkServer",
+        "cm",
+        properties={
+            "version": "9.4.1",
+            "observed": {
+                "indexerCluster": {
+                    "label": "idx",
+                    "replicationFactor": 2,
+                    "searchFactor": 2,
+                    "replicationFactorMet": False,
+                    "searchFactorMet": True,
+                }
+            },
+        },
+    )
+    p1 = ent("splunkServer", "idx01", properties={"version": "9.4.1", "clusterLabel": "idx"})
+    p2 = ent("splunkServer", "idx02", properties={"version": "9.3.2", "clusterLabel": "idx"})
+    other = ent("splunkServer", "idx09", properties={"version": "9.2.0", "clusterLabel": "x"})
+    evaluate_health([mgr, p1, p2, other], AS_OF, None, [])
+    c = checks(mgr)
+    assert c[("clusterFactorsNotMet", "critical")].startswith(
+        "Indexer cluster idx: replication factor (2) not met:"
+    )
+    skew = c[("peerVersionSkew", "warning")]
+    assert "idx01 9.4.1, idx02 9.3.2" in skew and "idx09" not in skew
+    # All met and one version: nothing.
+    mgr["properties"]["observed"]["indexerCluster"]["replicationFactorMet"] = True
+    p2["properties"]["version"] = "9.4.1"
+    for e in (mgr, p1, p2):
+        e.pop("health", None)
+    evaluate_health([mgr, p1, p2], AS_OF, None, [])
+    assert not ({"clusterFactorsNotMet", "peerVersionSkew"} & ids(mgr))
+
+
+def test_hec_token_to_an_index_its_stack_does_not_have():
+    web = ent("index", "web")
+    ok = ent("input", "http://ok", properties={"kind": "http", "index": "web"})
+    lost = ent(
+        "input",
+        "http://firehose",
+        properties={"kind": "http", "index": "aws", "allowedIndexes": ["web"]},
+    )
+    evaluate_health([web, ok, lost], AS_OF, None, [])
+    assert "hecIndexMissing" not in ids(ok)
+    msg = checks(lost)[("hecIndexMissing", "warning")]
+    assert msg.startswith("Sends to an index this stack does not define (aws)")

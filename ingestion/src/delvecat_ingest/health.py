@@ -1124,14 +1124,31 @@ def _schedule_checks(
         else:
             # Throttled (alert.suppress): the same events do not alert again, by design.
             if window > WINDOW_OVERLAP_FACTOR * interval and not p.get("alertSuppress"):
-                _check(
-                    checks,
-                    "windowOverlap",
-                    "warning",
-                    f"Runs every {_dur(interval)} but searches the last {_dur(window)} each "
-                    f"time: every event is searched about {window / interval:,.0f} times, and "
-                    "an alert can fire again for the same events",
+                times = f"{window / interval:,.0f}"
+                summarizes = "summary_index" in (p.get("actions") or []) or re.search(
+                    r"\|\s*(collect|mcollect|tscollect)\b", spl, re.I
                 )
+                if p.get("rbaRole") == "incidentRule":
+                    # A risk incident rule looks back over its threshold window on purpose: the
+                    # problem is only that nothing stops the same risk object firing again.
+                    msg = (
+                        f"A risk incident rule run every {_dur(interval)} over the last "
+                        f"{_dur(window)}, without throttling: the same risk object can raise a "
+                        "new finding on every run (throttle by risk_object for the window)"
+                    )
+                elif summarizes:
+                    msg = (
+                        f"Runs every {_dur(interval)} but summarizes the last {_dur(window)} "
+                        f"each time: every event goes into the summary about {times} times, "
+                        "so the summary holds duplicates"
+                    )
+                else:
+                    msg = (
+                        f"Runs every {_dur(interval)} but searches the last {_dur(window)} "
+                        f"each time: every event is searched about {times} times, and an "
+                        "alert can fire again for the same events"
+                    )
+                _check(checks, "windowOverlap", "warning", msg)
             # Events that arrive later than the time range allows for are never searched:
             # an event is safe only if it arrives within (latest offset + window - interval).
             margin = hi + window - interval
@@ -1235,24 +1252,65 @@ def _retention_checks(
     """An index near its size limit freezes (deletes or archives) its oldest data by
     size, so it keeps less than its retention period says."""
     p = e.get("properties") or {}
+    # SmartStore: the limit is for the remote store across the cluster, the size this stack
+    # reads is the local cache, so the two cannot be compared.
+    if (p.get("storage") or {}).get("model") == "smartStore":
+        return
     limit = p.get("maxGlobalDataSizeMB") or p.get("maxTotalDataSizeMB")
     size = obs.get("currentDBSizeMB")
     if not limit or size is None or size < RETENTION_SIZE_RATIO * limit:
         return
+    archived = p.get("frozenAction") in ("archiveDir", "archiveScript", "activeArchive")
     kept = ""
     if (age := _age_hours(as_of, obs.get("earliestEvent"))) is not None:
         kept = f"; its oldest data is {_fmt_age(age)} old"
     days = p.get("retentionDays")
     # Critical when it keeps only a sliver of what its retention promises.
-    short = age is not None and bool(days) and age / 24 < RETENTION_KEPT_CRITICAL_RATIO * days
+    # An index that archives frozen data keeps it, only no longer searchable: a warning.
+    short = (
+        not archived
+        and age is not None
+        and bool(days)
+        and age / 24 < RETENTION_KEPT_CRITICAL_RATIO * days
+    )
     _check(
         checks,
         "retentionBySize",
         "critical" if short else "warning",
-        f"Uses {size:,} MB of its {limit:,} MB limit: the oldest data is frozen by size"
+        f"Uses {size:,} MB of its {limit:,} MB limit: the oldest data is "
+        + ("archived (kept, no longer searchable)" if archived else "frozen")
+        + " by size"
         + (f" before its {days:g}-day retention" if days else "")
         + kept,
     )
+
+
+def _hec_index_checks(
+    e: dict[str, Any], index_names: set[tuple[Any, str]], checks: list[dict[str, str]]
+) -> None:
+    """A HEC token whose index (or an allowed index) is not defined on its stack: its events
+    are dropped, or land in lastChanceIndex where one is set."""
+    p = e.get("properties") or {}
+    wanted = [p.get("index")] + list(p.get("allowedIndexes") or [])
+    missing = sorted(
+        {
+            str(i)
+            for i in wanted
+            if i
+            and str(i).lower() != "default"
+            and (e.get("instance"), str(i)) not in index_names
+        }
+    )
+    if missing:
+        one = len(missing) == 1
+        _check(
+            checks,
+            "hecIndexMissing",
+            "warning",
+            f"Sends to {'an index' if one else 'indexes'} this stack does not define "
+            f"({', '.join(missing)}): its events are dropped, or go to lastChanceIndex "
+            "where one is set (if the index lives only on the indexers, check it is there)",
+        )
 
 
 def _routing_checks(
@@ -1381,14 +1439,31 @@ def _search_head_indexing_checks(e: dict[str, Any], checks: list[dict[str, str]]
     p = e.get("properties") or {}
     if not p.get("thisServer") or not p.get("indexesLocally") or not p.get("tcpoutDefaultGroups"):
         return
+    roles = set(p.get("roles") or [])
+    named = [
+        label
+        for role, label in (
+            ("cluster_manager", "cluster manager"),
+            ("cluster_master", "cluster manager"),
+            ("search_head", "search head"),
+            ("shc_member", "search head"),
+            ("deployment_server", "deployment server"),
+            ("license_manager", "license manager"),
+            ("license_master", "license manager"),
+            ("management_console", "monitoring console"),
+        )
+        if role in roles
+    ]
+    what = " and ".join(dict.fromkeys(named)) or "server"
     _check(
         checks,
         "searchHeadIndexes",
         "warning",
-        "This search head forwards to "
+        f"This {what} forwards to "
         + ", ".join(p["tcpoutDefaultGroups"])
         + " but also indexes locally (indexAndForward): its own logs and summaries are split "
-        "between it and the indexers; set indexAndForward = false (or index = false)",
+        "between it and the indexers; in outputs.conf set [indexAndForward] index = false "
+        "(or [tcpout] indexAndForward = false)",
     )
 
 
@@ -2363,7 +2438,22 @@ def _unconfigured_checks(
 
 
 # Inputs that receive forwarded data (the forwarder sets the index) or have none to set.
-_NO_INDEX_KINDS = ("splunktcp", "splunktcp-ssl", "fschange")
+# Inputs whose events never go to the default index: forwarded data keeps its own index,
+# and Enterprise Security's manager inputs write to their own stores (threat intelligence,
+# assets and identities, content imports), not to an index.
+_NO_INDEX_KINDS = (
+    "splunktcp",
+    "splunktcp-ssl",
+    "fschange",
+    "threatlist",
+    "threat_intelligence_manager",
+    "threat_intelligence_reload",
+    "identity_manager",
+    "app_imports_update",
+    "ess_content_importer",
+    "data_model_manager",
+    "es_installer",
+)
 
 
 def _sets_no_index(e: dict[str, Any]) -> bool:
@@ -2383,11 +2473,30 @@ def _default_index_checks(
     daily: float,
     no_index: dict[Any, list[dict[str, Any]]],
     checks: list[dict[str, str]],
+    named: dict[Any, list[dict[str, Any]]] | None = None,
 ) -> None:
     """main, the default index, takes data every day and inputs that set no index feed it:
-    data meant for its own index (and its own access and retention) lands here."""
+    data meant for its own index (and its own access and retention) lands here. Inputs that
+    name the default index outright are listed too."""
     inputs = no_index.get(e.get("instance")) or []
+    by_name = [
+        i
+        for i in (named or {}).get(e.get("instance")) or []
+        if str((i.get("properties") or {}).get("index") or "").lower() == e["name"].lower()
+    ]
     if not inputs:
+        if by_name:
+            names = sorted(i.get("displayName") or i["name"] for i in by_name)
+            shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+            one = len(names) == 1
+            _check(
+                checks,
+                "defaultIndex",
+                "warning",
+                f"The default index takes about {daily:,.0f} events a day, and {len(names)} "
+                f"input{'' if one else 's'} send{'s' if one else ''} here by name ({shown}): "
+                "data meant for its own index, access and retention is mixed in",
+            )
         return
     names = sorted(i.get("displayName") or i["name"] for i in inputs)
     shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
@@ -2398,7 +2507,15 @@ def _default_index_checks(
         "warning",
         f"The default index takes about {daily:,.0f} events a day, and {len(names)} "
         f"input{'' if one else 's'} that set{'s' if one else ''} no index send{'s' if one else ''} "
-        f"here ({shown}): data meant for its own index, access and retention is mixed in",
+        f"here ({shown})"
+        + (
+            f", and {len(by_name)} more name it outright "
+            f"({', '.join(sorted(i.get('displayName') or i['name'] for i in by_name)[:3])}"
+            f"{' and more' if len(by_name) > 3 else ''})"
+            if by_name
+            else ""
+        )
+        + ": data meant for its own index, access and retention is mixed in",
     )
 
 
@@ -2481,17 +2598,39 @@ def _queue_checks(e: dict[str, Any], u: dict[str, Any], checks: list[dict[str, s
     worst = max(shares.values(), default=0)
     if worst < QUEUE_BLOCKED_WARNING_RATIO:
         return
-    detail = ", ".join(
-        f"{q} {r:.0%}" if r >= 0.01 else f"{q} under 1%"
-        for q, r in sorted(shares.items(), key=lambda x: -x[1])
+    # In pipeline order: a blocked queue backs up every queue before it, so the last one
+    # blocked (furthest along) is where to look first.
+    ordered = sorted(shares.items(), key=lambda x: (_queue_stage(x[0]), x[0]))
+    detail = ", ".join(f"{q} {r:.0%}" if r >= 0.01 else f"{q} under 1%" for q, r in ordered)
+    real = [q for q, r in ordered if r >= 0.01]
+    cause = (
+        f"; {real[-1]}, furthest along, is the likely bottleneck"
+        f"{' (the receivers or the network)' if _queue_stage(real[-1]) >= 5 else ''}"
+        if len(real) > 1
+        else ""
     )
     _check(
         checks,
         "queueBlocked",
         "critical" if worst >= QUEUE_BLOCKED_CRITICAL_RATIO else "warning",
         f"Queues blocked part of the time in {_window(u.get('queueWindow') or '-7d')} "
-        f"({detail}): data from here is delayed, and lost where the source cannot wait",
+        f"({detail}{cause}): data from here is delayed, and lost where the source cannot wait",
     )
+
+
+_QUEUE_STAGES = ("parsing", "agg", "typing", "ruleset", "index")
+
+
+def _queue_stage(name: str) -> int:
+    """Where a queue sits in Splunk's pipeline: parsing, aggregation, typing, ruleset, index,
+    then output (tcpout); unknown queues first."""
+    n = name.lower()
+    if n.startswith("tcpout") or "output" in n:
+        return 5
+    for i, stage in enumerate(_QUEUE_STAGES):
+        if n.startswith(stage):
+            return i
+    return -1
 
 
 def _gap_checks(e: dict[str, Any], obs: dict[str, Any], checks: list[dict[str, str]]) -> None:
@@ -2499,6 +2638,13 @@ def _gap_checks(e: dict[str, Any], obs: dict[str, Any], checks: list[dict[str, s
     stopped and came back (a forwarder restart, a full queue, a source that hung)."""
     g = obs.get("hourlyGaps") or {}
     active, span = g.get("activeHours") or 0, g.get("spanHours") or 0
+    # The hours measured name the window when they cover more than the setting says.
+    days = _days(g.get("window"))
+    window = (
+        f"the last {span / 24:.0f} days"
+        if days and span > days * 24 + 1
+        else _window(g.get("window") or "-7d")
+    )
     if e["name"] in SUMMARY_SOURCETYPES or span < 24 or active < DATA_GAP_REGULAR_RATIO * span:
         return
     long = {int(h): n for h, n in (g.get("gaps") or {}).items() if int(h) >= DATA_GAP_HOURS}
@@ -2510,7 +2656,7 @@ def _gap_checks(e: dict[str, Any], obs: dict[str, Any], checks: list[dict[str, s
         "dataGaps",
         "warning",
         f"Sends data in {active / span:.0%} of hours, yet stopped {n} time{'s' if n != 1 else ''} "
-        f"for {DATA_GAP_HOURS} hours or more in {_window(g.get('window') or '-7d')} (longest "
+        f"for {DATA_GAP_HOURS} hours or more in {window} (longest "
         f"{max(long)} hours) and then resumed: events from those hours may be missing",
     )
 
@@ -2694,6 +2840,55 @@ def _action_failure_checks(
 
 # Splunk's error codes for a lookup, in words.
 _UP_STATES = frozenset({"up", "healthy", "ok", "green"})
+
+
+def _version_key(v: Any) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))[:4])
+
+
+def _cluster_checks(
+    e: dict[str, Any], peers: list[dict[str, Any]], checks: list[dict[str, str]]
+) -> None:
+    """An indexer cluster manager: replication and search factors not met (copies missing,
+    so a peer lost loses data or searches miss it), and peers on different versions from
+    each other or newer than the manager (Splunk needs the manager at or above its peers)."""
+    state = ((e.get("properties") or {}).get("observed") or {}).get("indexerCluster") or {}
+    if not state:
+        return
+    short = []
+    if state.get("replicationFactorMet") is False:
+        short.append(f"replication factor ({state.get('replicationFactor', '?')}) not met")
+    if state.get("searchFactorMet") is False:
+        short.append(f"search factor ({state.get('searchFactor', '?')}) not met")
+    if short:
+        _check(
+            checks,
+            "clusterFactorsNotMet",
+            "critical",
+            f"Indexer cluster {state.get('label') or ''}: ".replace(" :", ":")
+            + " and ".join(short)
+            + ": some buckets lack their copies, so losing a peer can lose data or leave "
+            "searches short"
+            + (" (maintenance mode is on)" if state.get("maintenanceMode") else ""),
+        )
+    versions = {
+        str(p["name"]): str((p.get("properties") or {}).get("version"))
+        for p in peers
+        if (p.get("properties") or {}).get("version")
+    }
+    mine = (e.get("properties") or {}).get("version")
+    distinct = sorted(set(versions.values()), key=_version_key)
+    newer = [n for n, v in versions.items() if mine and _version_key(v) > _version_key(mine)]
+    if len(distinct) > 1 or newer:
+        listed = ", ".join(f"{n} {v}" for n, v in sorted(versions.items()))
+        _check(
+            checks,
+            "peerVersionSkew",
+            "warning",
+            f"Peers run different Splunk versions ({listed}; manager {mine or 'unknown'})"
+            + (": peers newer than the manager" if newer else "")
+            + ": Splunk expects all peers on one version and the manager at or above them",
+        )
 
 
 def _server_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
@@ -3204,9 +3399,17 @@ def evaluate_health(
     # Data sources: inputs that set no index, overlapping monitors, who reads what, the
     # transforms sourcetypes name, sourcetypes per index.
     no_index: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    names_index: dict[Any, list[dict[str, Any]]] = defaultdict(list)
     for e in entities:
         if _sets_no_index(e):
             no_index[e.get("instance")].append(e)
+        elif (
+            e["type"] == "input"
+            and not e.get("disabled")
+            and (e.get("properties") or {}).get("kind") not in _NO_INDEX_KINDS
+            and (e.get("properties") or {}).get("index")
+        ):
+            names_index[e.get("instance")].append(e)
     # The default index (indexes.conf defaultDatabase where known, else main) and its
     # events on a usual day, per stack.
     default_ix: dict[Any, dict[str, Any]] = {}
@@ -3283,7 +3486,9 @@ def evaluate_health(
                 e, obs, feeders.get(e["id"], []), readers.get(e["id"], []), checks
             )
             if default_ix.get(e.get("instance")) is e and main_daily.get(e.get("instance")):
-                _default_index_checks(e, main_daily[e.get("instance")], no_index, checks)
+                _default_index_checks(
+                    e, main_daily[e.get("instance")], no_index, checks, names_index
+                )
             if searches_counted:
                 _index_unread_checks(
                     e,
@@ -3342,6 +3547,8 @@ def evaluate_health(
                 )
         elif e["type"] == "input" and (e.get("properties") or {}).get("kind") == "http":
             _hec_checks(e, usage, checks)
+            if e.get("instance") in with_indexes:
+                _hec_index_checks(e, index_names, checks)
         elif e["type"] == "transform" and e.get("instance") in with_indexes:
             _routing_checks(e, index_names, checks)
         elif e["type"] == "accelerationSummary":
@@ -3458,6 +3665,21 @@ def evaluate_health(
             _input_error_checks(e, checks)
         if e["type"] == "splunkServer":
             _server_checks(e, checks)
+            obs_ = (e.get("properties") or {}).get("observed") or {}
+            label = (obs_.get("indexerCluster") or {}).get("label")
+            if label:
+                _cluster_checks(
+                    e,
+                    [
+                        p
+                        for p in entities
+                        if p["type"] == "splunkServer"
+                        and p.get("instance") == e.get("instance")
+                        and p is not e
+                        and (p.get("properties") or {}).get("clusterLabel") == label
+                    ],
+                    checks,
+                )
             if e.get("instance") in searches_peers:
                 _search_head_indexing_checks(e, checks)
         if e["type"] == "input" and (e.get("properties") or {}).get("scriptMissing"):
