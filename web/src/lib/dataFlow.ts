@@ -13,6 +13,8 @@ export { perDayOf };
 import { SankeyBuilder, type Sankey } from "./sankey";
 
 import { prop } from "./labels";
+import { pipelineRoutes, type PipelineRoute } from "./pipelineRoutes";
+export { pipelineRoutes, type PipelineRoute };
 const observed = (e: Entity) => (prop<Record<string, unknown>>(e, "observed") ?? {}) as Record<string, unknown>;
 
 export type CollectKind = "files" | "windows" | "hec" | "network" | "scripts" | "addons" | "dbconnect" | "stream" | "summary" | "unknown";
@@ -128,6 +130,7 @@ export interface DataFlowModel {
   streamForwarders: number;
   outputs: Entity[];
   routing: Routing[];
+  pipelines: PipelineRoute[];
 }
 
 /**
@@ -293,7 +296,7 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
       if (f.type === "host") hosts++;
       else if (f.type === "sourcetype") sts.push(f);
       else if (f.type === "transform") routedBy.push(f);
-      else if (f.type !== "source" && f.type !== "deploymentApp") {
+      else if (f.type !== "source" && f.type !== "deploymentApp" && f.type !== "dmPipeline" && f.type !== "dmDestination") {
         const k = collectKind(f);
         // Kept once each, without copying the list for every one (busy indexes have thousands).
         if (seenCollector.has(f.id)) continue;
@@ -400,8 +403,10 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
     streamForwarders: new Set(catalog.ofType("streamForwarder").map((f) => f.name.toLowerCase())).size,
     outputs: catalog.ofType("outputGroup"),
     routing,
+    pipelines: pipelineRoutes(catalog),
   };
 }
+
 
 /** Events a day from how they are collected, through sourcetypes, to indexes and who reads
  * them. An index's volume is split evenly between the kinds of reader it has; data nobody
@@ -456,6 +461,7 @@ export function trace(catalog: Catalog, model: DataFlowModel, e: Entity): Trace 
   const NAMES: Partial<Record<string, string>> = {
     host: "Hosts", sourcetype: "Sourcetypes", index: "Indexes", forwarder: "Forwarders", transform: "Routing transforms",
     outputGroup: "Output groups", tag: "Tags (CIM)", eventtype: "Event types",
+    dmPipeline: "Edge and Ingest Processor pipelines", dmDestination: "Pipeline destinations",
   };
   const typeName = (x: Entity) => (x.type in USE_OF ? USE_LABEL[USE_OF[x.type]] : NAMES[x.type] ?? COLLECT_LABEL[collectKind(x)]);
   // Where routing sends a sourcetype's events (other indexes, output groups), the CIM
@@ -463,6 +469,7 @@ export function trace(catalog: Catalog, model: DataFlowModel, e: Entity): Trace 
   const beyond = (st: Entity): Entity[] => {
     const out: Entity[] = [];
     for (const r of model.routing) if (r.sourcetypes.some((x) => x.id === st.id)) out.push(r.transform, ...r.toIndexes, ...r.toOutputs);
+    for (const p of model.pipelines) if (p.sourcetypes.some((x) => x.id === st.id)) out.push(p.pipeline, ...p.toIndexes);
     const cim: Entity[] = [];
     // Incoming by type: the sourcetype's other incoming links are its hosts.
     for (const t of ["mapsTo", "reads", "uses"]) catalog.eachEdgeOfType(st.id, false, t, (_x, x) => { if (x && (x.type === "tag" || x.type === "eventtype")) cim.push(x); });
@@ -476,7 +483,10 @@ export function trace(catalog: Catalog, model: DataFlowModel, e: Entity): Trace 
   };
   if (e.type === "index") {
     const ix = model.indexes.find((i) => i.index.id === e.id);
-    const up = [...into(e.id, "feeds"), ...into(e.id, "writes")].filter((x) => x.type !== "source");
+    const up = [
+      ...into(e.id, "feeds"), ...into(e.id, "writes"),
+      ...model.pipelines.filter((p) => p.toIndexes.some((i) => i.id === e.id)).map((p) => p.pipeline),
+    ].filter((x) => x.type !== "source");
     const down = ix ? [...ix.readers.values()].flat() : [];
     return { upstream: group(up, typeName), downstream: group(down, typeName) };
   }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog } from "./catalog";
+import { flowNeighbours } from "./flowGraph";
 import { collectKind, dataFlow, flowSankey, hecEventsPerDay, overviewIndexes, trace, type DataFlowModel, type FlowIndex } from "./dataFlow";
 
 const ent = (id: string, properties: Record<string, unknown> = {}): Entity => {
@@ -157,5 +158,58 @@ describe("HEC tokens' counts", () => {
     const c = new Catalog({ ...bundle, entities: [...bundle.entities, ent("s:index:aws"), big],
       edges: [...bundle.edges, { from: big.id, to: "s:index:aws", type: "feeds" }] } as CatalogBundle);
     expect(dataFlow(c).indexes.find((i) => i.index.name === "aws")!.problems).toContain("hecMismatch");
+  });
+});
+
+describe("Edge and Ingest Processor pipelines", () => {
+  const b = {
+    schemaVersion: "0.2.0", generatedAt: "2026-11-30T00:00:00Z", generator: { name: "t", version: "0" },
+    instances: [{ id: "s", name: "s", kind: "splunkEnterprise" }],
+    entities: [
+      ent("s:index:wineventlog", { observed: { dailyEvents: week(100) } }),
+      ent("s:index:security"),
+      ent("s:sourcetype:WinEventLog:Security"),
+      ent("s:dmPipeline:normalize", { runtime: "INGEST", published: true, pipelineDetail: { spl2: '$pipeline = | from $source | where sourcetype == "x" | into $destination;', destination: { name: "main_indexer" } } }),
+      ent("s:dmPipeline:reroute", { runtime: "EDGE", published: false, pipelineDetail: { spl2: '$pipeline = | from $source | eval index = "security" | into $destination;' } }),
+    ],
+    edges: [
+      { from: "s:sourcetype:WinEventLog:Security", to: "s:index:wineventlog", type: "feeds" },
+      { from: "s:dmPipeline:normalize", to: "s:sourcetype:WinEventLog:Security", type: "reads" },
+      { from: "s:dmPipeline:reroute", to: "s:sourcetype:WinEventLog:Security", type: "reads" },
+    ],
+  } as unknown as CatalogBundle;
+
+  it("are routing steps: what they read, where they send, whether they filter", () => {
+    const c = new Catalog(b);
+    const m = dataFlow(c);
+    const [normalize, reroute] = m.pipelines;
+    expect(normalize.pipeline.name).toBe("normalize");
+    expect(normalize.processor).toBe("Ingest Processor");
+    expect(normalize.filters).toBe(true);
+    expect(normalize.destination).toBe("main_indexer");
+    expect(normalize.toIndexes.map((i) => i.name)).toEqual(["wineventlog"]);
+    expect(reroute.processor).toBe("Edge Processor");
+    expect(reroute.published).toBe(false);
+    // The index its SPL2 sets, not the sourcetype's.
+    expect(reroute.toIndexes.map((i) => i.name)).toEqual(["security"]);
+    // Not counted as an unknown input of any index.
+    expect(m.indexes.every((i) => !i.collectors.has("unknown"))).toBe(true);
+  });
+
+  it("show in the trace of a sourcetype and of the index they send to", () => {
+    const c = new Catalog(b);
+    const m = dataFlow(c);
+    const st = trace(c, m, c.byId.get("s:sourcetype:WinEventLog:Security")!);
+    expect(st.downstream.find((g) => g.label === "Edge and Ingest Processor pipelines")?.items.length).toBe(2);
+    const ix = trace(c, m, c.byId.get("s:index:security")!);
+    expect(ix.upstream.find((g) => g.label === "Edge and Ingest Processor pipelines")?.items.map((x) => x.name)).toEqual(["reroute"]);
+  });
+
+  it("link to the indexes they send to in the flow graph, both ways", () => {
+    const c = new Catalog(b);
+    const out = flowNeighbours(c, "s:dmPipeline:reroute").filter((n) => n.link.kind === "sends to").map((n) => n.entity.name);
+    expect(out).toEqual(["security"]);
+    const into = flowNeighbours(c, "s:index:security").filter((n) => n.link.kind === "sends to").map((n) => n.entity.name);
+    expect(into).toEqual(["reroute"]);
   });
 });

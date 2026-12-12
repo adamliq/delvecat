@@ -8,7 +8,7 @@ import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
 import {
   COLLECT_LABEL, COLLECT_NOUN, USE_LABEL, flowSankey, overviewIndexes, trace,
-  type CollectKind, type DataFlowModel, type FlowIndex, type UseKind,
+  type CollectKind, type DataFlowModel, type FlowIndex, type PipelineRoute, type UseKind,
 } from "../lib/dataFlow";
 import { entityPath } from "../lib/routes";
 import { Sparkline } from "../components/Sparkline";
@@ -46,6 +46,17 @@ const compact = { format: (n: number) => compactFmt.format(Math.abs(n) < 1000 ? 
 /** Forwarders, saying how many are Splunk Stream's (the forwarding tiers show splunkd's only). */
 const fwdText = (m: DataFlowModel) => `${plural(m.forwarderMachines, "forwarder")}${m.streamForwarders ? ` (${m.streamForwarders} Stream)` : ""}`;
 const perDay = (n: number) => (n <= 0 ? "none" : n < 1 ? "under 1/day on average" : `${compact.format(n < 1000 ? Math.round(n) : n)}/day on average`);
+/** What an overview says about pipelines: where they send, which filter, which are not running. */
+const pipeText = (ps: PipelineRoute[]) => {
+  const toIdx = ps.filter((p) => p.toIndexes.length).length, filters = ps.filter((p) => p.filters).length;
+  const off = ps.filter((p) => p.published === false).length;
+  return [toIdx && `${toIdx} to index`, filters && `${filters} filter events`, off && `${off} not published`].filter(Boolean).join(" · ") || "before indexing";
+};
+const pipeTitle = (ps: PipelineRoute[]) => {
+  const kinds = new Set(ps.map((p) => p.processor));
+  const only = kinds.size === 1 ? [...kinds][0] : undefined;
+  return only && only !== "Pipeline" ? plural(ps.length, `${only} pipeline`) : plural(ps.length, "processor pipeline");
+};
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 const PROBLEM_LABEL = { unread: "nobody reads it", empty: "read, no data", unhealthy: "health check", hecMismatch: "HEC count far above index count" } as const;
@@ -174,6 +185,8 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
     { view: "forwarding", title: `${plural(model.hosts, "host")}${model.forwarderMachines ? ` · ${fwdText(model)}` : ""}`, sub: tiers === undefined ? "send data in" : tiers ? `through ${plural(tiers, "forwarding tier")} (${plural(intermediates, "intermediate")})` : "straight to the indexers" },
     { view: "routing", title: `${plural(model.outputs.length, "output group")}`, sub: servers.size ? `to ${plural(servers.size, "receiver")}` : "no receivers known" },
     { view: "routing", title: `${plural(model.routing.length, "routing transform")}`, sub: [toIdx && `${toIdx} to index`, toOut && `${toOut} to outputs`, drops && `${drops} drop`].filter(Boolean).join(" · ") || "none" },
+    // Ingest Processor pipelines (imported on the Build page) process events before indexing.
+    ...(model.pipelines.length ? [{ view: "routing", title: pipeTitle(model.pipelines), sub: pipeText(model.pipelines) }] : []),
   ];
   const mid = (i: number) => 30 + i * (rowH + gap) + rowH / 2;
   // Connector width carries the amount (R-58): daily volume in, objects using out.
@@ -343,6 +356,35 @@ function RoutingTab({ model }: { model: DataFlowModel }) {
           </table>
         </div>
       ) : <p className="muted small">No transform changes the index, the output group or drops events.</p>}
+      {model.pipelines.length > 0 && <>
+        <h2>Edge and Ingest Processor pipelines</h2>
+        <p className="muted small">
+          From the build&apos;s Data Management part or imported on the Build page. Each processes the events its source rules match before they are indexed.
+          Where it sends is the index its SPL2 sets, else the indexes of what it reads (an estimate).
+        </p>
+        <div className="table-wrap">
+          <table className="mini-table">
+            <thead><tr><th>Pipeline</th><th>Reads</th><th>Sends events to</th><th>State</th></tr></thead>
+            <tbody>{model.pipelines.map((p) => (
+              <tr key={p.pipeline.id}>
+                <td><Link to={entityPath(p.pipeline.id)}>{p.pipeline.displayName ?? p.pipeline.name}</Link><StackTag instance={p.pipeline.instance} /><div className="muted small">{p.processor}</div></td>
+                <td className="small">
+                  {p.reads.slice(0, 5).map((x) => <div key={x.id}>{x.type} <Link to={entityPath(x.id)}>{x.name}</Link></div>)}
+                  {p.reads.length > 5 && <span className="muted">and {(p.reads.length - 5).toLocaleString()} more</span>}
+                  {!p.reads.length && <span className="muted">Nothing in the catalog matches its source rules</span>}
+                </td>
+                <td className="small">
+                  {p.filters && <div><span className="status-label status-warning">filters: drops events it does not keep</span></div>}
+                  {p.toIndexes.map((x) => <div key={x.id}>index <Link to={entityPath(x.id)}>{x.name}</Link></div>)}
+                  {p.destination && <div className="muted">destination {p.destination}</div>}
+                  {!p.toIndexes.length && !p.destination && <span className="muted">Not known</span>}
+                </td>
+                <td className="small">{p.published === undefined ? <span className="muted">not known</span> : p.published ? "published" : <span className="status-label status-warning">not published</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </>}
       <h2>Output groups</h2>
       {model.outputs.length ? (
         <div className="table-wrap">

@@ -1,12 +1,14 @@
 /**
  * The data flow as a graph to explore one hop at a time: where data is collected (hosts,
- * forwarders, inputs), routed (transforms, output groups), stored (sourcetypes, indexes)
- * and used (searches, detections, dashboards, data models, UBA, DB outputs). Built from
+ * forwarders, inputs), routed (transforms, output groups, Edge and Ingest Processor
+ * pipelines), stored (sourcetypes, indexes) and used (searches, detections, dashboards, data
+ * models, UBA, DB outputs). Built from
  * the catalog's own links and the forwarders' hops; nothing new is collected.
  */
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import type { GraphModel } from "./graphModel";
+import { pipelineRoutes } from "./pipelineRoutes";
 
 export type Stage = "collect" | "route" | "store" | "use";
 
@@ -15,7 +17,7 @@ const STAGE: Record<string, Stage> = {
   // Azure diagnostic settings imported on the Build page: what Event Hub inputs collect.
   azureDiagnosticSetting: "collect", azureDiagnosticCategory: "collect", azureEventHub: "collect",
   input: "collect", dbInput: "collect", streamDefinition: "collect", deploymentApp: "collect",
-  transform: "route", outputGroup: "route",
+  transform: "route", outputGroup: "route", dmPipeline: "route", dmDestination: "route",
   sourcetype: "store", index: "store",
   savedSearch: "use", correlationSearch: "use", dashboard: "use", dataModel: "use", adhocSearch: "use",
   uebaDataSource: "use", dbOutput: "use", uebaOutputConnector: "use",
@@ -40,8 +42,15 @@ export function flowNeighbours(catalog: Catalog, id: string): { entity: Entity; 
   };
   for (const x of catalog.edgesFrom(id)) if (FLOW_EDGES.has(x.type)) add(catalog.byId.get(x.to), { source: id, target: x.to, kind: x.type, ...(x.origin === "inferred" ? { inferred: true } : {}) });
   for (const x of catalog.edgesTo(id)) if (FLOW_EDGES.has(x.type)) add(catalog.byId.get(x.from), { source: x.from, target: id, kind: x.type, ...(x.origin === "inferred" ? { inferred: true } : {}) });
-  // Forwarders: who sent to whom (the receivers' metrics), by name.
   const self = catalog.byId.get(id);
+  // Pipelines: the indexes their events land in (inferred from their SPL2 or what they read).
+  if (self?.type === "dmPipeline" || self?.type === "index") {
+    for (const p of pipelineRoutes(catalog)) {
+      if (p.pipeline.id === id) for (const ix of p.toIndexes) add(ix, { source: id, target: ix.id, kind: "sends to", inferred: true } as GraphLink);
+      else if (p.toIndexes.some((ix) => ix.id === id)) add(p.pipeline, { source: p.pipeline.id, target: id, kind: "sends to", inferred: true } as GraphLink);
+    }
+  }
+  // Forwarders: who sent to whom (the receivers' metrics), by name.
   if (self?.type === "forwarder") {
     const byName = forwarderNames(catalog);
     for (const r of ((self.properties as Record<string, unknown> | undefined)?.receivers as { host: string }[] | undefined) ?? []) {
