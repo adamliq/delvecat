@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { trapTab, useNarrow } from "../components/NavParts";
 import type { Entity } from "../generated/catalog";
 import { fmtWindow, hecFacts, hecStatusText, type HecInfo } from "../components/HecSummary";
 import { Sparkline } from "../components/Sparkline";
@@ -856,6 +857,11 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
   const groupsB = useMemo(() => (compareWith ? serverGroups(compareWith, { catalog, stackName, builtAt, all }) : []), [compareWith, catalog, stackName, builtAt, all]);
   const glance = useMemo(() => serverGlance(row, { catalog, stackName, builtAt, all }), [row, catalog, stackName, builtAt, all]);
   const wide = maximised || !!compareWith;
+  // On a phone (or maximised) the panel covers the page: it is then a modal dialog, and Tab
+  // stays inside it rather than moving to controls hidden behind it.
+  const phone = useNarrow("(max-width: 480px)");
+  const covers = wide || phone;
+  const panel = useRef<HTMLElement>(null);
   // What the reader folded or opened is kept; groups opened by going to them are not.
   const [folds, setFolds] = useState<Record<string, boolean>>(loadFolds);
   const [opened, setOpened] = useState<Record<string, boolean>>(() => (group && GROUP_ORDER.includes(group) ? { [group]: false } : {}));
@@ -973,7 +979,9 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
   return (
     <>
       {!wide && <div className="server-panel-backdrop" aria-hidden="true" onClick={close} />}
-      <aside className={`server-panel${wide ? " server-panel-max" : ""}`} aria-labelledby="server-panel-title">
+      <aside ref={panel} className={`server-panel${wide ? " server-panel-max" : ""}`} aria-labelledby="server-panel-title"
+        role={covers ? "dialog" : undefined} aria-modal={covers || undefined}
+        onKeyDown={(e) => { if (covers && e.key === "Tab" && panel.current) trapTab(e, panel.current); }}>
         <div className="server-panel-head">
           <h2 id="server-panel-title" ref={heading} tabIndex={-1}>{row.name}{compareWith && <span className="muted"> and {compareWith.name}</span>}</h2>
           <span className="server-panel-actions">

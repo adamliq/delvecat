@@ -314,6 +314,8 @@ a.chip:hover { text-decoration: none; border-color: var(--accent); }
 .attack-cell-meta { display: flex; justify-content: space-between; gap: 4px; font-size: 0.7rem; }
 .attack-count { font-weight: 700; font-variant-numeric: tabular-nums; }
 .status-label { font-weight: 600; font-size: 0.85rem; white-space: nowrap; }
+/* With wider text spacing (or very narrow screens) a long label wraps rather than overflow. */
+@media (max-width: 400px) { .status-label { white-space: normal; } }
 p.status-label { white-space: normal; }
 .status-label::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
 .status-label.status-good::before { background: var(--status-good); }
@@ -516,7 +518,7 @@ span.seg { display: flex; align-items: center; padding-left: 8px; border-radius:
 .seg-chip-onlyB > span[aria-hidden] { background: var(--viz-b); }
 
 /* Schema network (3 categorical slots, all-pairs validated; others neutral) */
-:root { --viz-slot-1: #2a78d6; --viz-slot-2: #eb6834; --viz-slot-3: #1baf7a; --viz-neutral: #9aa1ab; }
+:root { --viz-slot-1: #2a78d6; --viz-slot-2: #eb6834; --viz-slot-3: #1baf7a; --viz-neutral: #6b7380; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --viz-slot-1: #3987e5; --viz-slot-2: #d95926; --viz-slot-3: #199e70; --viz-neutral: #6b7380; } }
 /* The same, when dark is chosen on the page (not only by the system). */
 :root[data-theme="dark"] { --viz-slot-1: #3987e5; --viz-slot-2: #d95926; --viz-slot-3: #199e70; --viz-neutral: #6b7380; }
@@ -852,7 +854,7 @@ a.spl-link:hover { text-decoration-style: solid; }
 .palette input { width: 100%; font-size: 1.05rem; padding: 10px 12px; }
 .palette-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 50vh; overflow: auto; }
 .palette-list li { padding: 7px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.palette-list li.selected { background: var(--accent-soft); }
+.palette-list li.selected { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .palette-foot { margin: 8px 4px 0; }
 .freshness { font-size: 0.85rem; color: var(--muted); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .freshness.is-new { color: var(--text); font-weight: 600; }
@@ -863,6 +865,13 @@ a.spl-link:hover { text-decoration-style: solid; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 .menu-toggle { display: none; }
 @media (max-width: 1250px) { .palette-button kbd { display: none; } .freshness { display: none; } }
+/* Up to 1540px the bar still has to fit: "Built …" gives way to the stale-data
+   warning (the more important of the two; a new build still shows on Changes in the Health
+   menu), the shortcut hint goes, and the search box may shrink further. */
+@media (max-width: 1540px) and (min-width: 1251px) { a.freshness { display: none; } .palette-button kbd { display: none; } }
+@media (max-width: 1540px) { .topbar .search-box { min-width: 110px; } }
+/* Just above the folded menu, "Go to…" gives way (Ctrl K or ⌘ K still opens it). */
+@media (max-width: 1000px) and (min-width: 901px) { .topbar .palette-button { display: none; } }
 /* Small screens: the menus fold behind a Menu button. */
 @media (max-width: 900px) {
   .topbar { flex-wrap: wrap; }
@@ -961,6 +970,8 @@ h1.spl-title { font-size: 1.35rem; overflow-wrap: anywhere; }
 .topbar .nav { flex-shrink: 0; }
 .topbar .search-box { flex: 1 1 200px; min-width: 150px; }
 @media (max-width: 1250px) and (min-width: 901px) { .topbar .brand { font-size: 0; gap: 0; } .stack-pick select { max-width: 130px; } }
+@media (max-width: 1320px) and (min-width: 1251px) { .topbar .brand { font-size: 0; gap: 0; } }
+@media (max-width: 1100px) and (min-width: 901px) { .topbar .search-box { min-width: 96px; } }
 @media (max-width: 1450px) { .palette-button kbd { display: none; } .stack-pick select { max-width: 140px; } }
 
 /* Skip link: hidden until focused (first Tab on a page). */
@@ -1095,7 +1106,7 @@ main.content:focus { outline: none; }
 .dataflow-pipeline .topo-diagram-node.static { cursor: default; }
 .topo-diagram.dataflow-pipeline { max-width: 1500px; }
 .topo-diagram-name.small { font-size: 13px; }
-.topo-diagram-arrow.dataflow-thin { stroke-width: 1; opacity: 0.7; }
+.topo-diagram-arrow.dataflow-thin { stroke-width: 1; opacity: 0.85; }
 .dataflow-table th[scope=row] { text-align: left; font-weight: 500; white-space: nowrap; }
 .dataflow-table td { vertical-align: top; }
 .dataflow-table tr.dataflow-problem th[scope=row] { border-left: 3px solid var(--warn); }
@@ -1208,7 +1219,8 @@ a mark { color: var(--text); }
 @media (max-width: 900px) { .bloom-body { grid-template-columns: 1fr; } }
 .bloom-svg { width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); touch-action: none; cursor: grab; user-select: none; }
 .bloom-svg:active { cursor: grabbing; }
-.bloom-shape { stroke: var(--surface); stroke-width: 1.5; }
+/* A dark edge so light fills keep 3:1 against the page; the surface ring stays inside it. */
+.bloom-shape { stroke: var(--text); stroke-opacity: 0.55; stroke-width: 1.2; }
 .bloom-collect { fill: var(--viz-slot-3, #1baf7a); }
 .bloom-route { fill: var(--viz-b, #6250d6); }
 .bloom-store { fill: var(--viz-slot-1, #2a78d6); }
@@ -1223,7 +1235,7 @@ a mark { color: var(--text); }
 .bloom-node.pinned .bloom-shape { stroke-dasharray: 2 2; stroke: var(--text); }
 .bloom-unexpanded { fill: var(--surface); stroke: var(--muted); stroke-width: 1; }
 .bloom-label { font-size: var(--label-size, 11px); fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
-.bloom-link { stroke: var(--muted); stroke-opacity: 0.45; stroke-width: 1.2; }
+.bloom-link { stroke: var(--muted); stroke-opacity: 0.8; stroke-width: 1.2; }
 .bloom-link.on { stroke: var(--accent); stroke-opacity: 0.9; stroke-width: 2; }
 .bloom-link.dim { stroke-opacity: 0.12; }
 .bloom-arrowhead { fill: var(--muted); }
@@ -1238,7 +1250,8 @@ a mark { color: var(--text); }
 .bloom-matches button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 5px 10px; font: inherit; color: inherit; cursor: pointer; }
 .bloom-matches button:hover, .bloom-matches button:focus-visible { background: var(--accent-soft); }
 .bloom-nomatch { display: block; padding: 6px 10px; }
-.bloom-matches button:focus { outline: none; background: var(--accent-soft); }
+.bloom-matches button:focus { outline: none; background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.bloom-matches button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .bloom-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .bloom-legend-item { display: inline-flex; gap: 4px; align-items: center; font-size: 0.85rem; }
 .bloom-panel { max-height: 78vh; overflow-y: auto; }
@@ -2260,3 +2273,7 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 @media (max-width: 700px) { .servers-table td.num { text-align: left; } }
 .servers-scroll-hint { display: none; }
 @media (min-width: 701px) and (max-width: 1280px) { .servers-scroll-hint { display: block; margin: 0 0 4px; } }
+
+/* Small targets get at least 24px of height (WCAG 2.5.8). */
+summary, .link-btn { min-height: 24px; }
+.server-panel-links a, .server-panel-links .link-btn { display: inline-flex; align-items: center; min-height: 24px; }

@@ -153,6 +153,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
         </div>
         <span className="size-find">
           <input type="search" className="size-mark" placeholder="Find or highlight…" value={mark} onChange={(e) => setMark(e.target.value)} aria-label="Find an index or sourcetype, and highlight the tiles holding it" />
+          <span className="visually-hidden" role="status">{mark.trim() ? `${found.length} match${found.length === 1 ? "" : "es"}` : ""}</span>
           {found.length > 0 && (
             <ul className="bloom-matches size-found" aria-label="Go to">
               {found.map((n) => (
@@ -163,7 +164,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
         </span>
         <label className="small"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Include internal indexes</label>
       </div>
-      <div className="size-legend small" aria-label={colourBy === "cap" ? "Colour: share of the size cap used" : "Colour: whether anyone reads the index"}>
+      <div className="size-legend small" role="group" aria-label={colourBy === "cap" ? "Colour: share of the size cap used" : "Colour: whether anyone reads the index"}>
         {colourBy === "cap" ? (
           <>
             <span className="muted">Share of size cap used:</span>

@@ -220,7 +220,11 @@ export function ServersPage() {
           <span className="visually-hidden" role="status">{rows.length === all.length ? `All ${all.length} servers shown` : `${rows.length} of ${all.length} servers shown`}</span>
           <h2>{rows.length === all.length ? "All servers" : "Servers shown"} <span className="muted">({rows.length.toLocaleString()}{rows.length === all.length ? "" : ` of ${all.length.toLocaleString()}`})</span></h2>
           <span className="servers-list-tools">
-          <details className="columns-menu">
+          <details className="columns-menu" onKeyDown={(e) => {
+            // Escape closes the popover and puts focus back on its button, as the graph's Download does.
+            const d = e.currentTarget;
+            if (e.key === "Escape" && d.open) { e.stopPropagation(); d.open = false; d.querySelector("summary")?.focus(); }
+          }}>
             <summary className="btn btn-small">Columns{hidden ? ` (${hidden} hidden)` : ""}</summary>
             <div className="columns-menu-list" role="group" aria-label="Columns shown">
               {columns.filter((c) => !c.fixed).map((c) => (

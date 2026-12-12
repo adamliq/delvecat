@@ -71,6 +71,20 @@ export function sortRows<T>(rows: T[], col: Column<T> | undefined, dir: Dir): T[
 const PRINT_MAX = 2000;
 
 /** A table whose columns sort on click and whose rows download as CSV. */
+let headingIds = 0;
+/** The heading a table sits under: its section's or card's, else the nearest one above it. */
+function nearestHeading(el: Element): HTMLElement | null {
+  const own = el.closest("section, [role=tabpanel], .card")?.querySelector<HTMLElement>("h2, h3, h4");
+  if (own) return own;
+  for (let n: Element | null = el; n; n = n.parentElement) {
+    for (let p = n.previousElementSibling; p; p = p.previousElementSibling) {
+      const h = p.matches("h1, h2, h3, h4") ? p : [...p.querySelectorAll("h1, h2, h3, h4")].pop();
+      if (h?.textContent?.trim()) return h as HTMLElement;
+    }
+  }
+  return null;
+}
+
 export function DataTable<T>({
   rows,
   columns,
@@ -121,6 +135,17 @@ export function DataTable<T>({
   // Callers often build `columns` inline, so the sort is keyed on the rows, the sort and the
   // sorted column's label, not on the columns array: otherwise every parent render re-sorted.
   const columnsRef = useRef(columns);
+  // A table without a label is named by the heading it sits under, so screen readers can tell
+  // the tables of a page (and their sort buttons) apart.
+  const tableRef = useRef<HTMLTableElement>(null);
+  useEffect(() => {
+    const t = tableRef.current;
+    if (!t || label) return;
+    const h = nearestHeading(t);
+    if (!h) return;
+    if (!h.id) h.id = `table-heading-${++headingIds}`;
+    t.setAttribute("aria-labelledby", h.id);
+  });
   columnsRef.current = columns;
   const sortLabel = sort ? columns[sort.column]?.label : undefined;
   const sorted = useMemo(
@@ -151,7 +176,7 @@ export function DataTable<T>({
         </div>
       )}
       <div className="table-wrap">
-        <table className={className}>
+        <table className={className} ref={tableRef}>
           {label && <caption className="visually-hidden">{label}</caption>}
           {/* Cells are keyed by position: labels can repeat (SELECT a.name AS name, b.name AS name). */}
           <thead>

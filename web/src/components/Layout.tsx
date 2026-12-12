@@ -122,13 +122,31 @@ export function Layout({ children }: { children: ReactNode }) {
     if (!el) return;
     const from = document.activeElement;
     const typingIn = (a: Element | null) => !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || (a as HTMLElement).isContentEditable);
-    return whenHeading(el, (h1) => {
+    const focusHeading = (h1: HTMLElement) => {
+      if (!h1.hasAttribute("tabindex")) h1.setAttribute("tabindex", "-1");
+      h1.focus({ preventScroll: true });
+    };
+    let watch: MutationObserver | null = null;
+    let stopWatch = 0;
+    const stop = whenHeading(el, (h1) => {
       const a = document.activeElement;
       const free = !a || a === document.body || a === el || (a === from && !typingIn(a));
       if (!free) return;
-      if (!h1.hasAttribute("tabindex")) h1.setAttribute("tabindex", "-1");
-      h1.focus({ preventScroll: true });
+      focusHeading(h1);
+      // A page that shows a "Loading…" heading first replaces it a moment later: focus
+      // follows to the new heading rather than falling to the page.
+      if (typeof MutationObserver === "undefined") return;
+      let current: HTMLElement = h1;
+      watch = new MutationObserver(() => {
+        if (current.isConnected) return;
+        const next = el.querySelector<HTMLElement>("h1");
+        const at = document.activeElement;
+        if (next && (!at || at === document.body || at === el)) { current = next; focusHeading(next); }
+      });
+      watch.observe(el, { childList: true, subtree: true });
+      stopWatch = window.setTimeout(() => watch?.disconnect(), 10_000);
     });
+    return () => { stop(); watch?.disconnect(); clearTimeout(stopWatch); };
   }, [location.pathname]);
   // "Built 3 min ago" stays true while the page stays open.
   const now = useNow(60_000);

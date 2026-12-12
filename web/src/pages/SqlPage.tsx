@@ -322,7 +322,8 @@ export default function SqlPage() {
                   </ul>
                 </div>
               ))}
-              {!examples.length && <p className="muted small">No example matches.</p>}
+              {/* Announced as the list narrows while typing. */}
+              <p className="muted small" role="status">{exampleFilter.trim() ? (() => { const n = examples.reduce((t, [, xs]) => t + xs.length, 0); return n ? `${n} example${n === 1 ? "" : "s"}` : "No example matches."; })() : ""}</p>
             </div>
           )}
 

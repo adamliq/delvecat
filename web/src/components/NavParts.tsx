@@ -351,7 +351,7 @@ export function CommandPalette({ open, setOpen, search, byId }: {
           }}
         />
         {rows.length ? (
-          <ul className="palette-list" role="listbox" id={listId} aria-label="Pages and objects">
+          <ul className="palette-list" role="listbox" tabIndex={-1} id={listId} aria-label="Pages and objects">
             {rows.map((r, i) => (
               <li key={r.key} id={optionId(i)} role="option" aria-selected={i === cur} className={i === cur ? "selected" : undefined}
                 onMouseEnter={() => setSel(i)} onMouseDown={(e) => { e.preventDefault(); go(r); }}>
