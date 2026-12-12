@@ -19,6 +19,7 @@ import { QualityTab } from "../components/QualityTab";
 import { RelationGraph } from "../components/RelationGraph";
 import { SchemaTab } from "../components/SchemaTab";
 import { BlastRadius, RiskBanner } from "../components/RiskPanel";
+import { StackTag } from "../components/StackTag";
 import { UsagePanel } from "../components/UsagePanel";
 import { IndexKeyFacts, StoragePanel } from "../components/StoragePanel";
 import { IndexTimePanel } from "../components/IndexTimePanel";
@@ -176,7 +177,7 @@ export function EntityPage() {
   const shownInStorage = entity.type === "index" && !!props.storage;
   const rest = Object.entries(props).filter(
     ([k]) => !(k in CODE) && !OWN_SECTION.has(k) && !(isDetection(entity) && DETECTION_KEYS.has(k)) && !((props.createsRisk === true || props.rbaRole != null) && RBA_KEYS.has(k)) && !DRILLDOWN_KEYS.has(k) && !(shownInStorage && STORAGE_KEYS.has(k)),
-  );
+  ).map(([k, v]): [string, unknown] => (entity.type === "sourcetype" && k === "parsing" ? [k, withUnsetTimeSettings(v)] : [k, v]));
   const relCount = groups.reduce((n, g) => n + g.entities.length, 0);
   const requested = params.get("tab") as Tab | null;
   const lineage = Boolean(entity.lineage) || (flow ? Boolean(flow.up.count(entity.id) || flow.down.count(entity.id)) : requested === "lineage");
@@ -572,6 +573,16 @@ function EmailRecipients({ recipients, title = "Email recipients" }: { recipient
   );
 }
 
+/** The time and line-breaking settings a sourcetype's timestamp warnings depend on: the build
+ * reads them all from props.conf, so one it does not list is not set (Splunk's default holds). */
+const TIME_SETTINGS = ["TZ", "TIME_PREFIX", "TIME_FORMAT", "LINE_BREAKER"];
+function withUnsetTimeSettings(v: unknown): unknown {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+  const out: Record<string, unknown> = { ...(v as Record<string, unknown>) };
+  for (const k of TIME_SETTINGS) if (!(k in out)) out[k] = "not set (Splunk default)";
+  return out;
+}
+
 /** The other objects that are this machine (a host, its forwarder, its deployment client,
  * a Splunk server's own name), matched by name. */
 function SameMachineLine({ entity }: { entity: Entity }) {
@@ -593,8 +604,13 @@ function SameMachineLine({ entity }: { entity: Entity }) {
   }
   if (!same.objects.length && !same.servers.length) return null;
   const MAX = 10;
+  // Server classes the machine's deployment client belongs to (deployment servers on any stack).
+  const classes = [entity, ...same.objects]
+    .filter((o) => o.type === "deploymentClient")
+    .flatMap((o) => catalog.edgesFrom(o.id).filter((x) => x.type === "memberOf").map((x) => catalog.byId.get(x.to)))
+    .filter((o, i, all): o is Entity => !!o && o.type === "serverClass" && all.findIndex((y) => y?.id === o.id) === i);
   const items = [
-    ...same.objects.slice(0, MAX).map((o) => <Link key={o.id} to={entityPath(o.id)}><span className="muted">{typeLabel(o.type)}</span> {o.displayName ?? o.name}</Link>),
+    ...same.objects.slice(0, MAX).map((o) => <Link key={o.id} to={entityPath(o.id)}><span className="muted">{typeLabel(o.type)}</span> {o.displayName ?? o.name}<StackTag instance={o.instance} /></Link>),
     ...same.servers.map((i) => <Link key={`i:${i.id}`} to={searchPath({ instance: i.id })}><span className="muted">Splunk server</span> {i.name ?? i.id}</Link>),
   ];
   return (
@@ -603,6 +619,11 @@ function SameMachineLine({ entity }: { entity: Entity }) {
       {items.map((x, k) => <span key={k}>{k > 0 && " · "}{x}</span>)}
       {same.objects.length > MAX && <span className="muted"> · and {(same.objects.length - MAX).toLocaleString()} more</span>}
       {" "}<span className="muted" title="Splunk does not say these are one machine; their names match (regardless of case, full or short name).">(matched by name)</span>
+      {classes.length > 0 && (
+        <><br /><strong>Server classes:</strong>{" "}
+          {classes.map((c, k) => <span key={c.id}>{k > 0 && " · "}<Link to={entityPath(c.id)}>{c.name}</Link><StackTag instance={c.instance} /></span>)}
+        </>
+      )}
     </p>
   );
 }

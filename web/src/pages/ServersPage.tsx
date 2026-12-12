@@ -109,11 +109,11 @@ export function ServersPage() {
     { id: "memory", label: "Memory GB", value: (r) => (r.memoryMB ? Math.round(r.memoryMB / 1024) : undefined), render: (r) => orEmpty(r.memoryMB ? Math.round(r.memoryMB / 1024) : undefined), className: "num" },
     { id: "cluster", label: "Cluster", value: (r) => [r.clusterLabel, r.site].filter(Boolean).join(" / "), render: (r) => orEmpty([r.clusterLabel, r.site].filter(Boolean).join(" / ")) },
     { id: "state", label: "State", value: (r) => r.states.join("; "), render: (r) => (r.states.length ? <ul className="plain-list servers-states">{r.states.map((x) => <li key={x}>{x}</li>)}</ul> : EMPTY), className: "servers-state" },
-    { id: "indexes", label: "Indexes", value: (r) => r.indexes.length || undefined, render: (r) => orEmpty(r.indexes.length || undefined), className: "num" },
+    { id: "indexes", label: "Sends into", title: "Indexes its data goes into (not the indexes stored on it)", value: (r) => r.indexes.length || undefined, render: (r) => orEmpty(r.indexes.length || undefined), className: "num" },
     { id: "classes", label: "Server classes", value: (r) => r.serverClasses.join(", "), render: (r) => orEmpty(r.serverClasses.join(", ")) },
     { id: "inputs", label: "Inputs", value: (r) => r.inputCount, render: (r) => orEmpty(r.inputCount), className: "num" },
     { id: "hecTokens", label: "HEC tokens", value: (r) => r.hecTokenCount, render: (r) => orEmpty(r.hecTokenCount), className: "num" },
-    { id: "apps", label: "Apps", value: (r) => r.apps.length || undefined, render: (r) => orEmpty(r.apps.length || undefined), className: "num" },
+    { id: "apps", label: "Deployed apps", title: "Apps a deployment server sends it (installed apps are in its panel)", value: (r) => r.apps.length || undefined, render: (r) => orEmpty(r.apps.length || undefined), className: "num" },
     { id: "ip", label: "IP", value: (r) => r.ip ?? "", render: (r) => orEmpty(r.ip) },
   ];
   const hasValue = (c: ServerColumn) => rows.some((r) => { const v = c.value(r); return v !== undefined && v !== null && v !== ""; });

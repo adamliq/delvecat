@@ -177,6 +177,10 @@ const LABELS: Record<string, string> = {
   glueTablesAllowed: "AWS Glue tables allowed",
   s3PathsAllowed: "S3 paths allowed",
   hostCount: "Hosts sending it",
+  fwdType: "Forwarder type",
+  os: "Operating system",
+  arch: "Architecture",
+  kbReceived24h: "Received (last 24 hours)",
   sourcetypeCount: "Sourcetypes it sends",
 };
 
@@ -250,6 +254,7 @@ export function numberWithUnit(key: string, n: number): string | undefined {
     const small = n < 1 ? `${Math.round(n * 1024).toLocaleString()} KB` : fmtSizeMB(n);
     return gb >= 0.01 ? `${gb.toLocaleString(undefined, { maximumFractionDigits: 2 })} GB a day` : `under 0.01 GB a day (${small})`;
   }
+  if (/^kb[A-Z]/.test(key)) return n < 1024 ? `${n.toLocaleString()} KB` : fmtSizeMB(Math.round((n / 1024) * 10) / 10);
   if (/MBPerDay$/.test(key)) return `${n < 1 ? `${Math.round(n * 1024).toLocaleString()} KB` : fmtSizeMB(n)} a day`;
   if (/(SizeMB|sizeMB|MB)$/.test(key)) return fmtSizeMB(n);
   if (/(Secs|Seconds|InSecs)$/.test(key)) return fmtDuration(n);
@@ -287,6 +292,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
   },
   protocol: { v1: "v1 (legacy)", v2: "v2 (chunked)" },
   datatype: { event: "Events", metric: "Metrics" },
+  fwdType: { uf: "Universal forwarder", hf: "Heavy forwarder", lwf: "Light forwarder" },
   model: { classic: "Local buckets", smartStore: "SmartStore" },
   ruleType: { aggregation: "Aggregation", suppression: "Suppression" },
   // Splunk's alert.severity: 1 debug to 6 critical.

@@ -125,6 +125,13 @@ function ServerBand({ s, selected, select, open, toggle }: { s: TopoServer; sele
         <div className="topo-col-head">Sends to</div>
         {shown.map((c) => {
           const outputs = [...new Map(c.apps.flatMap((a) => a.outputs).map((o) => [o.id, o])).values()];
+          // A client takes outputs.conf from any of its classes: when this class's apps have
+          // none, show what its clients get through their other classes.
+          const members = new Set(c.clients.map((x) => x.id));
+          const viaOther = outputs.length || !members.size ? [] : s.classes
+            .filter((o) => o !== c && o.clients.some((x) => members.has(x.id)))
+            .flatMap((o) => o.apps.flatMap((a) => a.outputs).map((out) => ({ out, via: o.cls.name })))
+            .filter((x, i, all) => all.findIndex((y) => y.out.id === x.out.id) === i);
           return (
             <div key={c.cls.id} className="topo-row">
               <Box e={c.cls} selected={selected} select={select} warn={c.clients.length === 0}>
@@ -153,7 +160,13 @@ function ServerBand({ s, selected, select, open, toggle }: { s: TopoServer; sele
                     <strong>{o.displayName ?? o.name}</strong>
                     <span className="small muted">{(prop<string[]>(o, "servers") ?? []).join(", ") || "—"}</span>
                   </Box>
-                )) : <span className="muted small">Not known (no outputs.conf in its apps)</span>}
+                )) : viaOther.length ? viaOther.map(({ out: o, via }) => (
+                  <Box key={o.id} e={o} selected={selected} select={select}>
+                    <strong>{o.displayName ?? o.name}</strong>
+                    <span className="small muted">{(prop<string[]>(o, "servers") ?? []).join(", ") || "—"}</span>
+                    <span className="small muted">through {via} (none in this class's apps)</span>
+                  </Box>
+                )) : <span className="muted small">{members.size ? "Not known (no outputs.conf in its clients' apps)" : "Nowhere: no client matches"}</span>}
               </div>
             </div>
           );

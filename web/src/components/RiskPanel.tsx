@@ -1,3 +1,4 @@
+import { StackTag } from "./StackTag";
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
@@ -49,7 +50,7 @@ export function BlastRadius({ catalog, entity }: { catalog: Catalog; entity: Ent
   if (!hit.length) return null;
   const row = ({ entity: e, cause }: (typeof hit)[number]) => (
     <li key={e.id}>
-      <span className="muted rel-type">{typeLabel(e.type)}</span> <Link to={entityPath(e.id)}>{name(e)}</Link>
+      <span className="muted rel-type">{typeLabel(e.type)}</span> <Link to={entityPath(e.id)}>{name(e)}</Link><StackTag instance={e.instance} />
       <span className="muted small">
         {" · "}{cause.depth === 1 ? "direct" : `${cause.depth} hops`}
         {cause.partial && " · partly affected"}

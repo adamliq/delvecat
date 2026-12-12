@@ -5,6 +5,8 @@ import { usePrinting } from "../lib/printing";
 export interface Column<T> {
   /** Header text. */
   label: string;
+  /** A tooltip on the header: what the column counts when the label alone is not enough. */
+  title?: string;
   /** The value sorted on and written to CSV. */
   value: (row: T) => string | number | boolean | null | undefined;
   /** What the cell shows (defaults to the value). */
@@ -182,7 +184,7 @@ export function DataTable<T>({
           <thead>
             <tr>
               {columns.map((c, i) => c.csvOnly ? null : (
-                <th key={i} className={cls[i]} aria-sort={sort?.column === i ? sort.dir : undefined}>
+                <th key={i} className={cls[i]} title={c.title} aria-sort={sort?.column === i ? sort.dir : undefined}>
                   {c.noSort ? c.label : (
                     <button type="button" className="th-sort" onClick={() => toggle(i)}>
                       {c.label}
