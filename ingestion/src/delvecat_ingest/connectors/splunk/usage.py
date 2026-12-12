@@ -1308,54 +1308,108 @@ def extract_default_certificates(ctx: Ctx, out: ExtractResult) -> int:
 
 
 # Microsoft add-ons, by the start of their log files' names (lower case), in _internal.
+# Log file name prefixes of the Microsoft add-ons (in _internal), dashes read as
+# underscores: Cloud Services writes "splunk_ta_microsoft-cloudservices_azure_audit.log"
+# and, per Event Hub input, "splunk_ta_microsoft_cloudservices_mscs_azure_event_hub_<input>
+# .log"; Office 365 "splunk_ta_o365_management_activity_<input>.log" and others.
 MS_ADD_ON_LOGS: dict[str, str] = {
-    "splunk_ta_microsoft-cloudservices": "Splunk Add-on for Microsoft Cloud Services",
+    "splunk_ta_microsoft_cloudservices": "Splunk Add-on for Microsoft Cloud Services",
     "splunk_ta_mscs": "Splunk Add-on for Microsoft Cloud Services",
     "splunk_ta_o365": "Splunk Add-on for Microsoft Office 365",
     "ta_ms_aad": "Splunk Add-on for Microsoft Azure",
     "splunk_ta_ms_security": "Splunk Add-on for Microsoft Security",
 }
+# Their own log sourcetypes, for files whose name says nothing (Office 365's Graph,
+# message trace and other inputs): mscs:azure:audit:log and the like, splunk:ta:o365:log,
+# ta:ms:aad:log (TA-MS-AAD writes ta_ms_aad_<input type>.log), ta:ms:defender:log
+# (Microsoft Security writes Splunk_TA_MS_Security_<input type>.log).
+MS_ADD_ON_LOG_SOURCETYPES: dict[str, str] = {
+    "mscs:": "Splunk Add-on for Microsoft Cloud Services",
+    "splunk:ta:o365:log": "Splunk Add-on for Microsoft Office 365",
+    "ta:ms:aad:log": "Splunk Add-on for Microsoft Azure",
+    "ta:ms:defender:log": "Splunk Add-on for Microsoft Security",
+    "ta:ms:security:": "Splunk Add-on for Microsoft Security",
+}
 # What an add-on error is about, from words in the message (the first that fits). The
-# message itself is never kept.
+# message itself is never kept. HTTP statuses only next to "status", "code" or "HTTP"
+# (and never a code_line_no=), so source line numbers ("pos=x.py:run:401") don't count.
 MS_ERROR_KINDS = ("auth", "permission", "throttled", "eventHub", "network", "other")
+_HTTP = r"(status|code|http|exception=)[^0-9\\n]{0,20}(?<!line_no=)"
+MS_ERROR_CASE = (
+    'case(match(_raw, "(?i)AADSTS|invalid_client|invalid_grant|unauthori[sz]ed|'
+    f'{_HTTP}401\\b|authenticat|put-token|cbs token|token header|'
+    'expired.{0,20}(secret|certificate|credential)|unable to (obtain|fetch|get) access token|'
+    'fetch_token_failure|keyerror: .access_token|could not get credential"), "auth", '
+    f'match(_raw, "(?i){_HTTP}403\\b|forbidden|insufficient privilege|authorizationfailed|'
+    'authorization has been denied|permission|access denied|missing application roles|'
+    'AF2002[0-9]"), "permission", '
+    f'match(_raw, "(?i){_HTTP}429\\b|throttl|too many requests|rate ?limit|AF429"), '
+    '"throttled", '
+    'match(_raw, "(?i)checkpoint|partition|ownership|lease|consumer group|epoch|'
+    'load-balancing"), "eventHub", '
+    'match(_raw, "(?i)timed? ?out|connection (reset|refused|aborted|error)|ssl|'
+    'certificate.verify|proxy|tunnel connection|name resolution|name or service not known|'
+    'unreachable|max retries|newconnectionerror|mgmt link|selected networks|'
+    'resolve broker hostname"), "network", '
+    'true(), "other")'
+)
+# The level of a line: level=ERROR (Cloud Services, Office 365), log_level=ERROR or, in
+# older builds, a bare "ERROR pid=" after the time (TA-MS-AAD, Microsoft Security).
+MS_LEVEL_RE = r"^[^|]*?(?:\b(?:log_)?level=|,\d{3} (?!\w+=))(?<lvl>[A-Za-z]+)\b"
 _MS_LOG_FILE = re.compile(r"^[A-Za-z0-9_.-]{1,200}\.log(\.\d+)?$")
+_MS_INPUT_NAME = re.compile(r"^[A-Za-z0-9_.:@ -]{1,200}$")
 MS_ERROR_ROWS = 1000
 
 
+def ms_add_on_of(file: str, sourcetype: str = "") -> str | None:
+    """The Microsoft add-on a log file is of, by its name (dashes read as underscores) or
+    else its sourcetype."""
+    f = file.lower().replace("-", "_")
+    st = sourcetype.lower()
+    return next((n for p, n in MS_ADD_ON_LOGS.items() if f.startswith(p)), None) or next(
+        (n for p, n in MS_ADD_ON_LOG_SOURCETYPES.items() if st.startswith(p)), None
+    )
+
+
 def extract_microsoft_addon_errors(ctx: Ctx, out: ExtractResult) -> int:
-    """Errors the Microsoft add-ons logged (their own log files in _internal, ERROR and
-    above): per log file, what kind (authentication, permission, throttling, Event Hub
-    checkpoint or partition, network, other: from words in the message), how many, on
-    how many hosts, when last. Health matches each file to the input it is of and then
-    drops the file name. Messages, hosts, tenant and account names are never kept."""
-    sources = " OR ".join(f"source=*{p}*" for p in MS_ADD_ON_LOGS)
+    """Errors the Microsoft add-ons logged (their own log files in _internal, lines at
+    level=ERROR or CRITICAL; log_level= or a bare "ERROR pid=" in others): per log file
+    and input (the datainput= Office 365 writes on each line; input_name= or input= in
+    some messages of the others), what kind (authentication, permission,
+    throttling, Event Hub checkpoint or partition, network, other: from words in the
+    message), how many, on how many hosts, when last. Health matches each to the input
+    it is of and then drops the file name. Messages, hosts, tenant and account names are
+    never kept."""
+    sources = " OR ".join(
+        [f"source=*{p.replace('_', '*')}*" for p in MS_ADD_ON_LOGS]
+        + [f"sourcetype={st}*" for st in MS_ADD_ON_LOG_SOURCETYPES]
+    )
     rows = ctx.transport.search(
         "health_ms_addon_errors",
-        f"index=_internal ({sources}) "
-        "(log_level=ERROR OR log_level=CRITICAL OR \" ERROR \" OR \"| ERROR\") "
+        f"index=_internal ({sources}) (ERROR OR CRITICAL) "
+        f'| rex "{MS_LEVEL_RE}" '
+        '| where in(upper(lvl), "ERROR", "CRITICAL") '
         f'| eval file=replace(source, "^.*{_SEP}", "") '
-        '| eval kind=case(match(_raw, "(?i)AADSTS|invalid_client|invalid_grant|unauthori[sz]ed|'
-        '[^0-9]401[^0-9]|authenticat|expired.{0,20}(secret|certificate|credential)"), "auth", '
-        'match(_raw, "(?i)[^0-9]403[^0-9]|forbidden|insufficient privilege|authorizationfailed|'
-        'permission|access denied"), "permission", '
-        'match(_raw, "(?i)[^0-9]429[^0-9]|throttl|too many requests|rate limit"), "throttled", '
-        'match(_raw, "(?i)checkpoint|partition|ownership|lease|consumer group|epoch"), "eventHub", '
-        'match(_raw, "(?i)timed? ?out|connection (reset|refused|aborted|error)|ssl|'
-        'certificate verify|proxy|name resolution|unreachable"), "network", true(), "other") '
-        "| stats count as errors dc(host) as hosts max(_time) as last by file, kind "
+        '| rex "\\b(?:datainput|input_name|input)=\\"?(?<input>[^\\"|,\\s]+)" '
+        f"| eval kind={MS_ERROR_CASE} "
+        "| fillnull value=\"\" input "
+        "| stats count as errors dc(host) as hosts max(_time) as last by file, sourcetype, "
+        "input, kind "
         f"| sort 0 - errors | head {MS_ERROR_ROWS}",
         earliest=ctx.options.health_window,
     )
     errors = []
     for r in rows:
         file, kind = str(r.get("file") or ""), str(r.get("kind") or "other")
-        add_on = next((n for p, n in MS_ADD_ON_LOGS.items() if file.lower().startswith(p)), None)
+        add_on = ms_add_on_of(file, str(r.get("sourcetype") or ""))
         if not add_on or not _MS_LOG_FILE.match(file) or kind not in MS_ERROR_KINDS:
             continue
+        name = str(r.get("input") or "").strip()
         errors.append(
             {
                 "addOn": add_on,
                 "file": file,
+                **({"input": name} if _MS_INPUT_NAME.match(name) else {}),
                 "kind": kind,
                 "errors": to_int(r.get("errors")) or 0,
                 "hosts": to_int(r.get("hosts")) or 0,

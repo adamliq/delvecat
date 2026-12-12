@@ -571,7 +571,7 @@ export const REMEDIES: Record<string, Remedy> = {
   addOnErrors: {
     why: "A Microsoft add-on input that cannot sign in or lacks permission collects nothing; throttling, Event Hub checkpoint and network errors leave gaps. The data looks quiet rather than broken, so detections stay silent.",
     fix: "Authentication: renew the client secret or certificate of the add-on's Entra ID app registration and update the account on the add-on's Configuration page. Permission: grant the API permissions the add-on's documentation lists and admin consent. Throttling: lengthen the input's interval or split it. Event Hub: give each input its own consumer group and check the checkpoint storage account.",
-    spl: () => "index=_internal (source=*splunk_ta_microsoft-cloudservices* OR source=*splunk_ta_o365* OR source=*ta_ms_aad* OR source=*splunk_ta_ms_security*) log_level=ERROR | stats count latest(_time) as last by source | convert ctime(last) | sort - count",
+    spl: () => "index=_internal (source=*splunk*ta*microsoft*cloudservices* OR source=*splunk*ta*o365* OR source=*ta*ms*aad* OR source=*splunk*ta*ms*security* OR sourcetype=splunk:ta:o365:log) (level=ERROR OR level=CRITICAL OR log_level=ERROR OR log_level=CRITICAL OR \"ERROR pid=\") | rex \"\\bdatainput=\\\"?(?<input>[^\\\"|,\\s]+)\" | fillnull value=\"-\" input | stats count latest(_time) as last by source, input | convert ctime(last) | sort - count",
   },
   msLogGap: {
     why: "Logs Splunk does not collect from a Microsoft tenant leave its detections blind: sign-ins, audit and Defender data are what identity and cloud detections search.",

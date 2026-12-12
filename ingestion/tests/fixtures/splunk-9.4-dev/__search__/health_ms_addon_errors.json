@@ -1,12 +1,16 @@
 {
  "earliest": "-7d",
  "results": [
-  {"file": "splunk_ta_microsoft-cloudservices_mscs_azure_event_hub_prod_signins.log", "kind": "eventHub", "errors": "42", "hosts": "1", "last": "1764050000"},
-  {"file": "splunk_ta_microsoft-cloudservices_mscs_azure_event_hub_prod_signins.log", "kind": "throttled", "errors": "3", "hosts": "1", "last": "1764040000"},
-  {"file": "splunk_ta_o365_management_activity_exchange_audit.log", "kind": "auth", "errors": "120", "hosts": "1", "last": "1764050000"},
-  {"file": "splunk_ta_microsoft-cloudservices_mscs_azure_metrics_gone_input.log", "kind": "network", "errors": "7", "hosts": "2", "last": "1764030000"},
-  {"file": "../../etc/passwd", "kind": "auth", "errors": "1", "hosts": "1", "last": "1764030000"},
-  {"file": "other_app.log", "kind": "auth", "errors": "1", "hosts": "1", "last": "1764030000"},
-  {"file": "splunk_ta_o365_x.log", "kind": "made-up", "errors": "1", "hosts": "1", "last": "1764030000"}
+  {"file": "splunk_ta_microsoft_cloudservices_mscs_azure_event_hub_prod_signins.log", "sourcetype": "mscs:azure:eventhub:log", "input": "", "kind": "eventHub", "errors": "42", "hosts": "1", "last": "1764050000"},
+  {"file": "splunk_ta_microsoft_cloudservices_mscs_azure_event_hub_prod_signins.log", "sourcetype": "mscs:azure:eventhub:log", "input": "", "kind": "throttled", "errors": "3", "hosts": "1", "last": "1764040000"},
+  {"file": "splunk_ta_o365_graph_api.log", "sourcetype": "splunk:ta:o365:log", "input": "exchange_audit", "kind": "auth", "errors": "120", "hosts": "1", "last": "1764050000"},
+  {"file": "splunk_ta_microsoft-cloudservices_azure_audit.log", "sourcetype": "mscs:azure:audit:log", "input": "", "kind": "permission", "errors": "5", "hosts": "1", "last": "1764050000"},
+  {"file": "ta_ms_aad_MS_AAD_signins.log", "sourcetype": "ta:ms:aad:log", "input": "", "kind": "throttled", "errors": "9", "hosts": "1", "last": "1764050000"},
+  {"file": "Splunk_TA_MS_Security_Incidents.log", "sourcetype": "ta:ms:defender:log", "input": "", "kind": "network", "errors": "4", "hosts": "1", "last": "1764050000"},
+  {"file": "splunk_ta_microsoft-cloudservices_azure_metrics.log", "sourcetype": "mscs:azure:metrics:log", "input": "", "kind": "network", "errors": "7", "hosts": "2", "last": "1764030000"},
+  {"file": "worker.log", "sourcetype": "splunk:ta:o365:log", "input": "gone_input", "kind": "other", "errors": "2", "hosts": "1", "last": "1764030000"},
+  {"file": "../../etc/passwd", "sourcetype": "x", "input": "", "kind": "auth", "errors": "1", "hosts": "1", "last": "1764030000"},
+  {"file": "other_app.log", "sourcetype": "other_app", "input": "", "kind": "auth", "errors": "1", "hosts": "1", "last": "1764030000"},
+  {"file": "splunk_ta_o365_x.log", "sourcetype": "x", "input": "", "kind": "made-up", "errors": "1", "hosts": "1", "last": "1764030000"}
  ]
 }

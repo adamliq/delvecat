@@ -544,23 +544,51 @@ def link_inputs(
 def _ms_input_of(
     r: dict[str, Any], inputs: list[dict[str, Any]], inst_id: Any
 ) -> dict[str, Any] | None:
-    """The Microsoft add-on input an add-on log file is of: an input of that add-on whose
-    name (after scheme://) is in the file name, the longest such; the file's own stack
-    first. None when no input matches."""
-    file = str(r.get("file") or "").lower()
+    """The Microsoft add-on input an add-on log row is of, the file's own stack first:
+    the input its lines name (datainput=, Office 365; none if not catalogued); else an
+    input of that add-on whose name (after scheme://) is in the file name, the longest
+    such (Event Hub inputs have their own file); else, when the file is of one input
+    type (azure_audit, storage_table, MS_AAD_signins and the like) and the stack has only
+    one such input, that one; else, when the stack has only one input of that add-on,
+    that one. None otherwise."""
+    file = str(r.get("file") or "").lower().replace("-", "_")
     add_on = r.get("addOn")
+    mine = [
+        e for e in inputs
+        if ((e.get("properties") or {}).get("microsoft") or {}).get("addOn") == add_on
+    ]
+
+    def first(found: list[dict[str, Any]]) -> dict[str, Any] | None:
+        own = [e for e in found if e.get("instance") == inst_id]
+        return (own or found or [None])[0]
+
+    def stanza(e: dict[str, Any]) -> str:
+        return str(e.get("name") or "").split("://", 1)[-1].lower()
+
+    if name := str(r.get("input") or "").lower():
+        # Its lines name the input: that one, or none (an input not catalogued).
+        return first([e for e in mine if stanza(e) == name])
     best: tuple[int, int, dict[str, Any]] | None = None
-    for e in inputs:
-        ms = (e.get("properties") or {}).get("microsoft") or {}
-        if ms.get("addOn") != add_on:
+    for e in mine:
+        st = stanza(e).replace("-", "_")
+        if len(st) < 3 or not re.search(rf"(^|[_.]){re.escape(st)}([_.]|$)", file):
             continue
-        stanza = str(e.get("name") or "").split("://", 1)[-1].lower()
-        if len(stanza) < 3 or not re.search(rf"(^|[_.-]){re.escape(stanza)}([_.-]|$)", file):
-            continue
-        rank = (int(e.get("instance") == inst_id), len(stanza), e)
+        rank = (int(e.get("instance") == inst_id), len(st), e)
         if best is None or rank[:2] > best[:2]:
             best = rank
-    return best[2] if best else None
+    if best:
+        return best[2]
+    by_type = []
+    for e in mine:
+        if e.get("instance") != inst_id or "://" not in str(e.get("name") or ""):
+            continue
+        scheme = str(e["name"]).split("://", 1)[0].lower().removeprefix("mscs_")
+        if len(scheme) >= 5 and re.search(rf"(^|_){re.escape(scheme)}(_|\.)", file):
+            by_type.append(e)
+    if len(by_type) == 1:
+        return by_type[0]
+    own = [e for e in mine if e.get("instance") == inst_id]
+    return own[0] if len(own) == 1 and not by_type else None
 
 
 def attach_input_errors(entities: list[dict[str, Any]], instances: list[dict[str, Any]]) -> int:

@@ -438,13 +438,56 @@ def test_addon_errors_go_on_their_inputs_without_file_names():
     o365 = by_name["splunk_ta_o365_management_activity://exchange_audit"]
     check = next(c for c in o365["health"]["checks"] if c["check"] == "addOnErrors")
     assert check["status"] == "critical" and "authentication" in check["message"]
-    # Unmatched: on the instance, by add-on; bad file names and kinds dropped.
+    # By input type: the audit file to the one audit input, TA-MS-AAD's to sign-ins; the
+    # only Microsoft Security input takes its add-on's file.
+    def kinds(name: str) -> dict[str, int]:
+        o = by_name[name]["properties"]["observed"]["addOnErrors"]
+        return {k: a["errors"] for k, a in o.items()}
+
+    assert kinds("mscs_azure_audit://ACME_Audit_Production") == {"permission": 5}
+    assert kinds("MS_AAD_signins://signins") == {"throttled": 9}
+    assert kinds("microsoft_365_defender_endpoint_incidents://incidents") == {"network": 4}
+    assert "addOnErrors" not in (by_name["mscs_azure_resource://ACME_RG_Production"]
+                                 ["properties"].get("observed") or {})
+    # Unmatched (no metrics input; an input the lines name but not catalogued): on the
+    # instance, by add-on; bad file names and kinds dropped.
     inst = next(e for e in b["entities"] if e["type"] == "instance")
     assert inst["properties"]["observed"]["addOnErrors"] == {
         "Splunk Add-on for Microsoft Cloud Services": {
             "network": {"errors": 7, "hosts": 2, "last": "2025-11-25T00:20:00Z"}
-        }
+        },
+        "Splunk Add-on for Microsoft Office 365": {
+            "other": {"errors": 2, "hosts": 1, "last": "2025-11-25T00:20:00Z"}
+        },
     }
     text = str(b)
     assert ".log" not in text.split("addOnErrors", 1)[1][:2000]
     assert "gone_input" not in text and "msAddOnErrors" not in text
+
+
+def test_addon_error_files_and_lines_read_as_the_add_ons_write_them():
+    from delvecat_ingest.connectors.splunk import usage
+
+    assert usage.ms_add_on_of("splunk_ta_microsoft_cloudservices_mscs_azure_event_hub_x.log")
+    assert usage.ms_add_on_of("splunk_ta_microsoft-cloudservices_azure_audit.log")
+    assert usage.ms_add_on_of("Splunk_TA_MS_Security_Incidents.log").endswith("Security")
+    assert usage.ms_add_on_of("ta-ms-aad_MS_AAD_user.log").endswith("Azure")
+    assert usage.ms_add_on_of("worker.log", "splunk:ta:o365:log").endswith("Office 365")
+    assert usage.ms_add_on_of("other_app.log", "other") is None
+    import re
+
+    # The level as the add-ons write it, and never the word "level" itself.
+    rex = re.compile(usage.MS_LEVEL_RE.replace("(?<lvl>", "(?P<lvl>"))
+    for line, lvl in [
+        ("2025-01-01 00:00:00,123 level=ERROR pid=1 tid=T logger=x pos=a.py:b:401 | m", "ERROR"),
+        ("2025-01-01 00:00:00,123 log_level=ERROR pid=1 tid=T file=a.py:b:1 | m", "ERROR"),
+        ("2025-01-01 00:00:00,123 ERROR pid=1 tid=T file=a.py:b:1 | m", "ERROR"),
+        ("2025-01-01 00:00:00,123 level=INFO pid=1 | ERROR in the message", "INFO"),
+    ]:
+        assert rex.match(line)["lvl"] == lvl
+    # HTTP statuses only as statuses, not source line numbers.
+    http = re.compile("(?i)" + usage._HTTP.replace("\\\\", "\\") + r"401\b")
+    assert http.search("exception=401:{...}") and http.search("Status code: 401")
+    assert http.search("requests.exceptions.HTTPError: 401 Client Error")
+    assert not http.search("file=base_modinput.py:log_error:401 | x")
+    assert not http.search("pos=a.py:run:401 | x")
