@@ -1,3 +1,5 @@
-{"count": 1, "num_pages": 1, "data": [
-  {"id": 301, "name": "normalize_ip", "scm_name": "local", "draft_mode": false, "python_version": "3", "description": "Normalise IPv4/IPv6 strings."}
+{"count": 3, "num_pages": 1, "data": [
+  {"id": 301, "name": "normalize_ip", "scm_name": "local", "draft_mode": false, "python_version": "3", "description": "Normalise IPv4/IPv6 strings."},
+  {"id": 302, "name": "regex_extract", "scm_name": "community", "draft_mode": false, "python_version": "3", "description": "Extract with a regular expression. See https://user:SHOULD-NEVER-APPEAR@docs.example.com/regex?key=SHOULD-NEVER-APPEAR"},
+  {"id": 303, "name": "legacy_parse", "scm_name": "local", "draft_mode": false, "python_version": "2.7", "description": "Old parser, still on Python 2. Ask jo.analyst@corp.example."}
 ]}

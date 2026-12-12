@@ -218,6 +218,12 @@ def _action_lineage(
         props["soarLabels"] = labels
     if playbooks:
         props["soarPlaybooks"] = playbooks
+    # Which SOAR server it sends to (the web shows it; the build maps it to a SOAR
+    # instance of the catalog, soarInstance, to link labels and playbooks there only).
+    if servers := security.soar_servers(c, actions):
+        props["soarServer"] = servers[0]
+        if len(servers) > 1:
+            props["soarServers"] = servers
     for story in props.get("analyticStories", []):
         add_global(ctx, out, "analyticStory", story, product="enterpriseSecurity")
         out.edges.append(edge(f"{ctx.instance}:analyticStory:{story}", ent["id"], "contains"))

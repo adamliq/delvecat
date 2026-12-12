@@ -6,7 +6,9 @@ depends, directly or through other objects, on something with a problem (a healt
 finding, a broken reference, a disabled object, a failing data quality test).
 
 Risk follows dependency: a search depends on the index it reads; a summary index on
-the search that writes it; a detection on the alert action it triggers. When a target
+the search that writes it; a detection on the alert action it triggers (and no further,
+unless the action writes its results: notable, risk), never on the SOAR label or playbook
+it hands off to. When a target
 has several producers of the same kind (an index fed by many sourcetypes), one bad
 producer only partly affects it: a warning there, and the risk goes no further. A
 disabled producer there is ignored, since disabling is usually deliberate.
@@ -19,10 +21,29 @@ from __future__ import annotations
 
 from typing import Any
 
-RULES_VERSION = 1
+RULES_VERSION = 2
 MAX_DEPTH = 10
 
-FROM_NEEDS_TO = {"reads", "uses", "mapsTo", "triggers", "readsField"}
+FROM_NEEDS_TO = {"reads", "uses", "mapsTo", "readsField"}
+# A ``triggers`` relationship (edgeSemantics.ts triggerDependency): to a SOAR label or
+# playbook it is a hand-off (no dependency); to an alert action the triggering object
+# depends on it and no further, unless the action writes the detection's own results
+# (notable, risk): then risk goes on through it as before.
+HANDED_OFF = {"soarLabel", "soarPlaybook"}
+RESULT_ACTIONS = {"notable", "risk"}
+
+
+def trigger_dependency(target: dict[str, Any] | None) -> str:
+    """ "none", "only" or "through", as triggerDependency in the web's edgeSemantics.ts."""
+    if target is None:
+        return "only"
+    if target["type"] in HANDED_OFF:
+        return "none"
+    if target["type"] == "adaptiveResponseAction" and target["name"] in RESULT_ACTIONS:
+        return "through"
+    return "only"
+
+
 TO_NEEDS_FROM = {"definesField", "feeds", "writes", "accelerates", "deploys"}
 
 
@@ -51,11 +72,17 @@ def risk_table(bundle: dict[str, Any]) -> dict[str, Any]:
     followed by four numbers per cause [root, depth, via (-1 when direct), partial]."""
     entities = bundle["entities"]
     by_id = {e["id"]: e for e in entities}
-    dependents: dict[str, list[tuple[str, str | None]]] = {}
+    dependents: dict[str, list[tuple[str, str | None, bool]]] = {}
     producers: dict[str, int] = {}
     for x in bundle["edges"]:
         t = x["type"]
-        if t in FROM_NEEDS_TO:
+        stop = False
+        if t == "triggers":
+            how = trigger_dependency(by_id.get(x["to"]))
+            if how == "none":
+                continue
+            dep, on, key, stop = x["from"], x["to"], None, how == "only"
+        elif t in FROM_NEEDS_TO:
             dep, on, key = x["from"], x["to"], None
         elif t in TO_NEEDS_FROM:
             key = f"{x['to']}|{t}"
@@ -64,7 +91,7 @@ def risk_table(bundle: dict[str, Any]) -> dict[str, Any]:
         else:
             continue
         if dep != on:
-            dependents.setdefault(on, []).append((dep, key))
+            dependents.setdefault(on, []).append((dep, key, stop))
 
     def shared(key: str | None) -> bool:
         return key is not None and producers.get(key, 0) > 1
@@ -82,7 +109,7 @@ def risk_table(bundle: dict[str, Any]) -> dict[str, Any]:
                 break
             nxt: list[str] = []
             for oid in frontier:
-                for dep, key in dependents.get(oid, ()):
+                for dep, key, stop in dependents.get(oid, ()):
                     if dep in seen:
                         continue
                     partial = shared(key)
@@ -100,7 +127,7 @@ def risk_table(bundle: dict[str, Any]) -> dict[str, Any]:
                     else:
                         r[0] = r[0] or level_critical
                     r[1].append((rid, depth, oid if depth > 1 else None, partial))
-                    if not partial:
+                    if not partial and not stop:
                         nxt.append(dep)
             frontier = nxt
 

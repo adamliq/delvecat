@@ -8,6 +8,23 @@ from typing import Any
 
 from .model import GLOBAL_TYPES, Ref, Target, edge
 
+# SOAR objects: matched within one SOAR (the one a detection sends to, or its own) when
+# the catalog knows which; playbooks and custom functions also by ``repo/name``.
+SOAR_TYPES = frozenset({"soarLabel", "soarPlaybook", "soarCustomFunction", "soarAsset", "soarApp"})
+REPO_TYPES = frozenset({"soarPlaybook", "soarCustomFunction"})
+
+
+def _soar_best(candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    """Of objects of one name on one SOAR: an active one first, then the local repository's."""
+    return sorted(
+        candidates,
+        key=lambda e: (
+            bool(e.get("disabled")) or (e.get("properties") or {}).get("active") is False,
+            (e.get("properties") or {}).get("repository") != "local",
+            e["id"],
+        ),
+    )[0]
+
 
 def splunk_wildcard_match(pattern: str, name: str) -> bool:
     """Splunk index wildcards: ``*`` does not match internal (``_``-prefixed) indexes."""
@@ -17,14 +34,50 @@ def splunk_wildcard_match(pattern: str, name: str) -> bool:
 
 
 class Resolver:
-    def __init__(self, entities: list[dict[str, Any]]):
+    """``scopes``: the SOAR instance references from an object (by its id) or from an
+    instance (by instance id) prefer (soar_links.soar_scopes)."""
+
+    def __init__(self, entities: list[dict[str, Any]], scopes: dict[str, str] | None = None):
         self._by_name: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
         self._by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        self._by_key: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        self._scopes = scopes or {}
         for e in entities:
             self._by_name[(e["type"], e["name"])].append(e)
             self._by_type[e["type"]].append(e)
+            if e["type"] in REPO_TYPES and (repo := (e.get("properties") or {}).get("repository")):
+                self._by_key[(e["type"], f"{repo}/{e['name']}")].append(e)
 
-    def candidates(self, target: Target) -> list[dict[str, Any]]:
+    def _soar(self, target: Target, known: str | None) -> list[dict[str, Any]]:
+        """A SOAR object by name: ``repo/name`` first, else the bare name; on the SOAR the
+        referring object sends to, else its own instance's, else every SOAR's; one
+        playbook or custom function per SOAR (an active one first)."""
+        found = self._by_key.get((target.type, target.name), [])
+        if not found:
+            name = target.name
+            if target.type in REPO_TYPES and "/" in name:
+                name = name.rpartition("/")[2]
+            found = self._by_name.get((target.type, name), [])
+        if not found:
+            return []
+        if known:
+            inst = known.split(":", 1)[0]
+            for want in (self._scopes.get(known), self._scopes.get(inst), inst):
+                if want:
+                    here = [e for e in found if e.get("instance") == want]
+                    if here:
+                        found = here
+                        break
+        if target.type not in REPO_TYPES or len(found) <= 1:
+            return found
+        by_inst: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+        for e in found:
+            by_inst[e.get("instance")].append(e)
+        return [_soar_best(group) for group in by_inst.values()]
+
+    def candidates(self, target: Target, known: str | None = None) -> list[dict[str, Any]]:
+        if target.type in SOAR_TYPES and not target.pattern:
+            return self._soar(target, known)
         if target.pattern and any(c in target.name for c in "*?"):
             return [
                 e
@@ -55,7 +108,7 @@ class Resolver:
         edges: list[dict[str, Any]] = []
         unresolved: list[Ref] = []
         for ref in refs:
-            matches = self.candidates(ref.target)
+            matches = self.candidates(ref.target, ref.known)
             if not matches:
                 unresolved.append(ref)
             for m in matches:

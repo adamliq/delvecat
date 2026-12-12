@@ -24,13 +24,13 @@ def _extract():
 
 def test_playbooks_use_the_assets_and_apps_of_their_action_blocks():
     out, by_id, edges = _extract()
-    brute = by_id["soar:soarPlaybook:brute_force_response"]  # editor JSON
+    brute = by_id["soar:soarPlaybook:local/brute_force_response"]  # editor JSON
     assert brute["properties"]["actions"] == ["block ip", "run query"]
     assert brute["properties"]["assets"] == ["edge_firewall", "es_search_head"]
     for to in ("soar:soarAsset:edge_firewall", "soar:soarAsset:es_search_head",
                "soar:soarApp:Palo Alto Networks Firewall", "soar:soarApp:Splunk"):  # fmt: skip
         assert (brute["id"], to, "uses") in edges
-    triage = by_id["soar:soarPlaybook:malware_triage"]  # Python only: phantom.act(...)
+    triage = by_id["soar:soarPlaybook:community/malware_triage"]  # Python only: phantom.act(...)
     assert triage["properties"]["actions"] == ["get user attributes", "lookup domain"]
     assert (triage["id"], "soar:soarAsset:corp_ad", "uses") in edges
     assert (triage["id"], "soar:soarApp:Active Directory LDAP", "uses") in edges  # via the asset
@@ -58,7 +58,7 @@ def test_unreadable_exports_are_reported():
         report["status"] == "partial" and "1 playbook export(s)" in report["message"]
     )  # 204 has metadata
     by_id = {e["id"]: e for e in out.entities}
-    assert "actions" not in by_id["soar:soarPlaybook:enrich_everything"]["properties"]
+    assert "actions" not in by_id["soar:soarPlaybook:local/enrich_everything"]["properties"]
     # The fixture's own exports all read: nothing partial.
     assert {r["status"] for r in _extract()[0].reports} == {"ok"}
 
@@ -145,7 +145,7 @@ def test_playbook_metadata_is_used_before_the_export():
     out = soar.extract(t, "soar")
     by_id = {e["id"]: e for e in out.entities}
     edges = {(x["from"], x["to"], x["type"]) for x in out.edges}
-    notify = by_id["soar:soarPlaybook:notify_owner"]
+    notify = by_id["soar:soarPlaybook:local/notify_owner"]
     assert not any("/204/" in x for x in t.exports)  # its metadata says it all
     assert notify["properties"]["actions"] == ["send email"]
     assert (notify["properties"]["trigger"], notify["properties"]["modern"]) == (
@@ -155,7 +155,7 @@ def test_playbook_metadata_is_used_before_the_export():
     for to in (
         "soar:soarAsset:corp_ad",
         "soar:soarApp:Active Directory LDAP",
-        "soar:soarPlaybook:malware_triage",
+        "soar:soarPlaybook:community/malware_triage",
     ):
         assert (notify["id"], to, "uses") in edges  # "local/malware_triage": a playbook it calls
     assert "joe.bloggs" not in json.dumps(out.entities)  # never who edited it

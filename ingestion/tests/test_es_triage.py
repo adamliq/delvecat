@@ -125,7 +125,7 @@ def test_automation_rules_keyed_by_name():
     )
     for to in (
         rule,
-        "acme:soarPlaybook:block_email_sender",
+        "acme:soarPlaybook:local/block_email_sender",
         "acme:soarAsset:vt-prod",
         "acme:esAggregationRule:Group by user",
     ):
@@ -215,22 +215,24 @@ def test_soar_assets_and_playbooks_through_mission_control():
     assert "never-store-asset-key" not in text  # the key never; where it connects, yes
     assert "never-store-webhook" not in text  # the tenant id is a setting: kept
     assert vt["properties"]["host"] == "vt.internal.example"
-    pb = by_id["acme:soarPlaybook:block_email_sender"]
+    pb = by_id["acme:soarPlaybook:local/block_email_sender"]
     assert pb["properties"]["labels"] == ["phishing"] and pb["updatedAt"].startswith("2026-")
-    assert by_id["acme:soarPlaybook:suspicious_email_domain_enrichment"]["disabled"] is True
+    assert (
+        by_id["acme:soarPlaybook:community/suspicious_email_domain_enrichment"]["disabled"] is True
+    )
     # Automation rules and response plans now link to the playbooks they run.
     assert (
         "acme:esAutomationRule:Enrich brute force",
-        "acme:soarPlaybook:enrich_identity",
+        "acme:soarPlaybook:local/enrich_identity",
         "uses",
     ) in edges
     plan = "acme:responseTemplate:Phishing response"
-    assert (plan, "acme:soarPlaybook:block_email_sender", "uses") in edges
+    assert (plan, "acme:soarPlaybook:local/block_email_sender", "uses") in edges
 
 
 def test_mission_control_playbooks_use_what_their_metadata_names():
     bundle, by_id, edges = _build()
-    pb = by_id["acme:soarPlaybook:playbook test"]
+    pb = by_id["acme:soarPlaybook:community/playbook test"]
     p = pb["properties"]
     assert p["actions"] == ["get email", "move email", "run query", "send email"]
     assert (p["apps"], p["assets"], p["calls"]) == (
@@ -242,7 +244,7 @@ def test_mission_control_playbooks_use_what_their_metadata_names():
     for to in (
         "acme:soarAsset:vt-prod",
         "acme:soarApp:VirusTotal v3",
-        "acme:soarPlaybook:block_email_sender",
+        "acme:soarPlaybook:local/block_email_sender",
     ):
         assert (pb["id"], to, "uses") in edges
     assert "joe.bloggs" not in json.dumps(bundle)
@@ -250,7 +252,7 @@ def test_mission_control_playbooks_use_what_their_metadata_names():
 
 def test_playbook_type_trigger_repository_docstring_and_editors():
     bundle, by_id, _ = _build()
-    p = by_id["acme:soarPlaybook:playbook test"]["properties"]
+    p = by_id["acme:soarPlaybook:community/playbook test"]["properties"]
     assert (p["playbookType"], p["trigger"], p["repository"]) == (
         "automation",
         "artifact_created",
@@ -259,7 +261,7 @@ def test_playbook_type_trigger_repository_docstring_and_editors():
     assert p["docstring"].startswith("Triage phishing emails")
     # Its editor and committer are email addresses only: not kept.
     assert "committedBy" not in p and "lastEditedBy" not in p
-    b = by_id["acme:soarPlaybook:block_email_sender"]["properties"]
+    b = by_id["acme:soarPlaybook:local/block_email_sender"]["properties"]
     assert (b["repository"], b["committedBy"], b["lastEditedBy"]) == ("local", "Jo Lee", "jlee")
     text = json.dumps(bundle)
     assert "joe.bloggs" not in text and "jo.lee@" not in text

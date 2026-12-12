@@ -39,6 +39,7 @@ export const SECTIONS: Section[] = [
   { id: "commands", title: "Risky commands and REST endpoints", checks: ["riskyCommand", "sensitiveRestEndpoint"], empty: "No search runs a command that deletes data, runs programs or sends data out, or reads a sensitive REST endpoint." },
   { id: "rba", title: "Risk-based alerting", checks: ["riskNoObject", "riskNoScore", "riskFieldNotOutput", "riskNotSurfaced", "riskModelUnaccelerated", "riskRetentionShort", "riskRuleSilent", "riskRuleNoisy", "riskFactorNoSource", "riskFactorTypeUnused", "riskFactorOverlap"], empty: "Every risk rule names objects it outputs, makes risk at a sensible rate and reaches an incident rule; the risk data and risk factors fit." },
   { id: "es", title: "Enterprise Security", checks: ["notableTitleOther", "descriptionCopied", "suppressionExpired", "suppressesWholeDetection", "linksToMissingPage", "drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime", "artifactFieldNotOutput"], empty: "No suppression or drilldown problems." },
+  { id: "soar", title: "SOAR automation", checks: ["soarLabelNoPlaybook", "soarMissingRef", "soarAssetDisabled", "soarAppMissing", "soarPlaybookFailing", "soarPlaybookIdle", "soarLabelIdle", "soarAssetUnused", "soarPython2", "soarPlaybookContradiction"], empty: "Every label detections send to has an active playbook, every playbook finds the assets, apps, sub-playbooks and custom functions it names, and playbooks run without failing." },
   { id: "apps", title: "Apps and Splunkbase", checks: ["appUpdate", "appArchived", "splunkbaseStale"], empty: "Every app found on Splunkbase is current and maintained." },
   { id: "other", title: "Other", checks: [], empty: "Nothing else." },
 ];
@@ -240,6 +241,46 @@ export const REMEDIES: Record<string, Remedy> = {
   catalogDatasetUnhealthy: {
     why: "Data Management cannot discover this dataset's files, or found none it can use: federated searches of it return nothing or miss new data.",
     fix: "Open the dataset in Splunk Cloud's Data Management: check the connection, the bucket or container and its prefix, and the permissions (role, key policy, event notifications) that let Splunk read it.",
+  },
+  soarLabelNoPlaybook: {
+    why: "Send to SOAR makes a container on this label, but no active playbook runs on it: the automation people expect never starts, and the container waits for an analyst.",
+    fix: "In SOAR, activate a playbook on the label (or give an active playbook this label), or point the detection's Send to SOAR action at a label that has one. Check the SOAR server it sends to as well.",
+  },
+  soarMissingRef: {
+    why: "The playbook names an asset, sub-playbook or custom function SOAR does not have: those blocks fail every time the playbook reaches them.",
+    fix: "In the SOAR playbook editor, point the block at an asset, playbook or custom function that exists (by repository and name), or bring the missing one back (configure the asset, sync the repository).",
+  },
+  soarAssetDisabled: {
+    why: "An active playbook runs app actions on an asset that is disabled or failed its last connectivity test: those actions fail, and the playbook stops or goes on without their results.",
+    fix: "In SOAR, open the asset: enable it, fix its settings or credentials, and run Test Connectivity again; or change the playbook to use a working asset.",
+  },
+  soarAssetUnused: {
+    why: "An asset no playbook or automation rule uses and that does not poll still holds credentials and a connection: clutter, and something to keep secure.",
+    fix: "If nothing will use it, delete the asset in SOAR (Apps > the app > its asset); otherwise note what it is for.",
+  },
+  soarAppMissing: {
+    why: "The playbook runs app actions of an app that is not installed on this SOAR, or is disabled: those actions cannot run.",
+    fix: "Install or enable the app in SOAR (Apps), configure an asset for it, or change the playbook's app actions to an installed app.",
+  },
+  soarPython2: {
+    why: "SOAR no longer supports Python 2: playbooks and custom functions on it stop running when SOAR drops it, and get no fixes meanwhile.",
+    fix: "Open it in SOAR and switch its Python version to 3 (then test it: string, dict and print differences can break it).",
+  },
+  soarPlaybookContradiction: {
+    why: "An input playbook runs only when another playbook calls it, so its labels or trigger never start it: whoever set them expects automation that does not happen.",
+    fix: "Remove the labels and trigger, or make it an automation playbook if it should start on its own.",
+  },
+  soarPlaybookIdle: {
+    why: "The playbook is active on labels but did not run in the last 30 days: no containers reach those labels, or the playbook is not started for them, so the automation is not doing anything.",
+    fix: "Check that events reach the labels (detections, polling assets) and that the playbook is active on the right labels; deactivate it if it is no longer needed.",
+  },
+  soarPlaybookFailing: {
+    why: "A quarter or more of the playbook's runs failed in the last 30 days: containers it should handle are left half done.",
+    fix: "Open the failed runs in SOAR (the container's playbook run log): usually an asset that cannot connect, an app action error or a changed data path. Fix it and run the playbook again on a test container.",
+  },
+  soarLabelIdle: {
+    why: "Active playbooks run on this label, but no container was created on it in 30 days and nothing in the catalog sends to it: the playbooks wait for events that never come.",
+    fix: "Check what should send to the label (a detection's Send to SOAR action, a polling asset); if nothing should, deactivate its playbooks or remove the label.",
   },
   soarWebhookOpen: {
     why: "Anyone who can reach SOAR can call this asset's webhook without authenticating, from any address: it can start the actions the webhook serves.",

@@ -1505,7 +1505,9 @@
    "links": [
     "app contains soarRole",
     "role mapsTo soarRole",
+    "soarAsset feeds soarLabel",
     "soarAsset uses soarApp",
+    "soarLabel triggers soarPlaybook",
     "soarPlaybook uses soarApp",
     "soarPlaybook uses soarAsset",
     "soarPlaybook uses soarPlaybook"
@@ -1514,6 +1516,7 @@
    "objects": [
     "soarApp",
     "soarAsset",
+    "soarLabel",
     "soarPlaybook",
     "soarRole"
    ],

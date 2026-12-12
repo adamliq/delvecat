@@ -106,22 +106,24 @@ def test_detection_to_soar_playbook_chain(bundle, by_id):
     """Phase 5 exit criterion: detection → SOAR label → playbook."""
     assert ("triggers", "soar:soarLabel:brute_force") in out(bundle, BRUTE)
     assert out(bundle, "soar:soarLabel:brute_force") == [
-        ("triggers", "soar:soarPlaybook:brute_force_response")
+        ("triggers", "soar:soarPlaybook:local/brute_force_response")
     ]
-    assert "soar:soarPlaybook:brute_force_response" in downstream(bundle, BRUTE)
+    assert "soar:soarPlaybook:local/brute_force_response" in downstream(bundle, BRUTE)
     # the malware detection reaches its playbook too, even though it is blind
     blind = DET + "DA-ESS-ContentUpdate/ESCU - Suspicious PowerShell Execution"
-    assert "soar:soarPlaybook:malware_triage" in downstream(bundle, blind)
+    assert "soar:soarPlaybook:community/malware_triage" in downstream(bundle, blind)
     assert by_id[blind]["lineage"]["unresolved"] == ["dataModel:Endpoint"]
 
 
 def test_soar_objects_without_secrets(bundle, by_id):
-    assert by_id["soar:soarPlaybook:enrich_everything"]["disabled"] is True
+    assert by_id["soar:soarPlaybook:local/enrich_everything"]["disabled"] is True
     assert out(bundle, "soar:soarAsset:edge_firewall") == [
         ("uses", "soar:soarApp:Palo Alto Networks Firewall")
     ]
     assert by_id["soar:soarAsset:es_search_head"]["properties"]["configured"] is True
-    assert not any(e["to"].startswith("soar:soarPlaybook:enrich") for e in bundle["edges"])
+    assert not any(
+        e["to"].startswith("soar:soarPlaybook:local/enrich_everything") for e in bundle["edges"]
+    )
     text = json.dumps(bundle)
     assert "SHOULD-NEVER-APPEAR" not in text  # passwords and keys never
     # Where an asset connects and as whom are kept (host, account); nothing else.

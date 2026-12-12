@@ -38,6 +38,7 @@ from .model import Target
 from .model import edge as make_edge
 from .rba import RISK_NOISY_PER_DAY, evaluate_rba
 from .resolve import Resolver
+from .soar_health import evaluate_soar
 from .spl import analyze
 
 STALE_WARNING_HOURS = 24
@@ -1887,6 +1888,16 @@ def _soar_asset_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
             "warning",
             "Its webhook is on, asks for no authentication and accepts calls from any address",
         )
+    elif hook.get("enabled") and not hook.get("requiresAuth") and hook.get("allowlistEmpty"):
+        # SOAR's documentation does not say what an empty allow list admits: not taken
+        # for "every address", but not for "none" either.
+        _check(
+            checks,
+            "soarWebhookOpen",
+            "warning",
+            "Its webhook is on and asks for no authentication; its address allow list is "
+            "empty, so who may call it depends on SOAR's default (it may be any address)",
+        )
 
 
 def splunkbase_app_checks(e: dict[str, Any]) -> list[dict[str, str]]:
@@ -2949,6 +2960,14 @@ def _risk_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
         )
 
 
+# Alert actions by the name people know them by (the Splunk App for SOAR's).
+_ACTION_NAMES = {
+    "sendtophantom": "Send to SOAR",
+    "runplaybook": "Run playbook in SOAR",
+    "sendtophantom_cam": "Send to SOAR",
+}
+
+
 def _action_failure_checks(
     e: dict[str, Any], u: dict[str, Any], checks: list[dict[str, str]]
 ) -> None:
@@ -2976,7 +2995,7 @@ def _action_failure_checks(
     if not failures:
         return
     detail = ", ".join(
-        f"{a} {n:,} time{'s' if n != 1 else ''}"
+        f"{_ACTION_NAMES.get(a, a)} {n:,} time{'s' if n != 1 else ''}"
         for a, n in sorted(failures.items(), key=lambda x: -x[1])
     )
     _check(
@@ -3412,6 +3431,7 @@ def evaluate_health(
     drill_found = evaluate_drilldowns(entities, edges or [])
     es8_found = evaluate_es8(entities, edges or [])
     meta_found = detection_metadata_checks(entities)
+    soar_found = evaluate_soar(entities, edges or [])
     searches_counted = bool(available and {"usageSavedSearches", "usageAdhocSearches"} & available)
     busy = busy_minutes(entities)
     # Ingest delay of the sourcetypes each search reads (directly, or in the indexes it reads).
@@ -3958,6 +3978,7 @@ def evaluate_health(
         checks.extend(drill_found.get(e["id"], []))
         checks.extend(es8_found.get(e["id"], []))
         checks.extend(meta_found.get(e["id"], []))
+        checks.extend(soar_found.get(e["id"], []))
         if checks:
             worst = max(checks, key=lambda c: SEVERITY[c["status"]])["status"]
             e["health"] = {"status": worst, "checks": checks}

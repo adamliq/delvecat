@@ -218,6 +218,8 @@ def _build(args: argparse.Namespace) -> int:
                 "kind": facts.get("kind", "soar" if kind == "soar" else "uba"),
                 **({"version": facts["version"]} if facts.get("version") else {}),
                 **({"webUrl": url} if url else {}),
+                # e.g. SOAR's automation users (names only)
+                **({"properties": facts["properties"]} if facts.get("properties") else {}),
             }
         )
         result.extend(sub)

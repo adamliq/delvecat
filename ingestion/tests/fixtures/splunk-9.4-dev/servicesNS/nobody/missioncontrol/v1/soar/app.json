@@ -37,7 +37,12 @@
      "data_type": "password",
      "description": "Passcode",
      "order": 1
-    }
+    },
+    "server": {"data_type": "string", "order": 2},
+    "rate_limit": {"data_type": "numeric", "order": 3},
+    "verify_cert": {"data_type": "boolean", "order": 4},
+    "admin_email": {"data_type": "string", "order": 5},
+    "proxy": {"data_type": "string", "order": 6}
    },
    "custom_made": false,
    "description": "This app integrates with VirusTotal",

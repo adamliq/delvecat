@@ -311,6 +311,37 @@ def detection_version(c: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def soar_servers(c: dict[str, Any], actions: list[str]) -> list[str]:
+    """The SOAR servers enabled SOAR-bound alert actions send to, as the Splunk App for SOAR
+    names them (``action.sendtophantom.param.phantom_server``, run playbook's server, or the
+    server in an adaptive response's ``_cam`` settings): server configuration names, never
+    their tokens."""
+    servers: list[str] = []
+
+    def add(v: Any) -> None:
+        for x in split_list(str(v)) if isinstance(v, (str, int)) else []:
+            x = x.strip()
+            if x and x not in servers and len(x) <= 256:
+                servers.append(x)
+
+    for action in actions:
+        if not _SOAR_ACTION.search(action):
+            continue
+        prefix = f"action.{action}.param."
+        for k, v in c.items():
+            if not k.startswith(prefix) or not v:
+                continue
+            param = k[len(prefix) :].lower()
+            if param in ("phantom_server", "server", "soar_server", "server_name"):
+                add(v)
+            elif param == "_cam":
+                cam = _json(v)
+                for ck, cv in (cam.items() if isinstance(cam, dict) else []):
+                    if "server" in str(ck).lower():
+                        add(cv)
+    return servers
+
+
 def soar_targets(c: dict[str, Any], actions: list[str]) -> tuple[list[str], list[str]]:
     """(SOAR labels, SOAR playbooks) named by enabled SOAR-bound alert actions."""
     labels: list[str] = []

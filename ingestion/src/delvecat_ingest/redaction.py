@@ -512,6 +512,20 @@ def redact_bundle(
             for k in ("committedBy", "lastEditedBy"):
                 if props.get(k):
                     props[k] = rename("user", str(props[k]))
+        if (
+            e["type"] in ("soarPlaybook", "soarCustomFunction")
+            and profile.urls == "drop"
+            and isinstance(props.get("docstring"), str)
+            and URL_TEXT.search(props["docstring"])
+        ):
+            # A docstring's links (runbooks, wikis) name internal hosts.
+            props["docstring"] = URL_TEXT.sub("<url>", props["docstring"])
+            counts["urls"] += 1
+        if profile.hosts == "pseudonymize" and props.get("soarServer"):
+            # The SOAR server a detection sends to (the Splunk App for SOAR's server name).
+            props["soarServer"] = rename("host", str(props["soarServer"]))
+            if isinstance(props.get("soarServers"), list):
+                props["soarServers"] = [rename("host", str(x)) for x in props["soarServers"]]
         if profile.urls == "drop" and e["type"] == "input" and (ms := props.get("microsoft")):
             # Tenant, subscription and workspace ids identify the customer, and so do the
             # Event Hub namespace (<name>.servicebus.windows.net), storage account and
@@ -643,6 +657,10 @@ def redact_bundle(
         props = inst.get("properties") or {}
         if profile.ips == "mask":
             (props.get("httpEventCollector") or {}).pop("invalidTokenSenders", None)
+        if profile.users == "pseudonymize" and isinstance(props.get("soarAutomationUsers"), list):
+            props["soarAutomationUsers"] = [
+                rename("user", str(u)) for u in props["soarAutomationUsers"]
+            ]
         if profile.hosts == "pseudonymize":
             # The server's names, and the host name entered for the top bar.
             for k in ("serverName", "host", "delvecatHostName"):

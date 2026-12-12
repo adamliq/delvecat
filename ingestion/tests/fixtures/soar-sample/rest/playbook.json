@@ -1,77 +1,21 @@
 {
- "count": 4,
+ "count": 8,
  "num_pages": 1,
  "data": [
-  {
-   "id": 201,
-   "name": "brute_force_response",
-   "scm_name": "local",
-   "category": "Credential Access",
-   "labels": [
-    "brute_force"
-   ],
-   "tags": [
-    "identity"
-   ],
-   "active": true,
-   "playbook_type": "automation",
-   "python_version": "3",
-   "version": 4,
-   "description": "Lock the account and block the source IP.",
-   "update_time": "2026-10-28T09:15:00.000Z"
-  },
-  {
-   "id": 202,
-   "name": "malware_triage",
-   "scm_name": "community",
-   "category": "Malware",
-   "labels": [
-    "malware",
-    "events"
-   ],
-   "active": true,
-   "playbook_type": "automation",
-   "python_version": "3",
-   "version": 2,
-   "description": "Enrich hashes and quarantine the endpoint."
-  },
-  {
-   "id": 203,
-   "name": "enrich_everything",
-   "scm_name": "local",
-   "labels": [
-    "*"
-   ],
-   "active": false,
-   "playbook_type": "automation",
-   "python_version": "3"
-  },
-  {
-   "id": 204,
-   "name": "notify_owner",
-   "scm_name": "local",
-   "labels": [],
-   "active": true,
-   "playbook_type": "input",
-   "python_version": "3",
-   "description": "Sub-playbook: emails the asset owner.",
-   "metadata": {
-    "actions": [
-     "send email"
-    ],
-    "apps": [
-     "Active Directory LDAP"
-    ],
-    "assets": [
-     "corp_ad"
-    ],
-    "playbooks": [
-     "local/malware_triage"
-    ]
-   },
-   "is_modern": true,
-   "playbook_trigger": "artifact_created",
-   "_pretty_latest_editor": "joe.bloggs@domain.example"
-  }
+  {"id": 201, "name": "brute_force_response", "scm_name": "local", "category": "Credential Access", "labels": ["brute_force"], "tags": ["identity"], "active": true, "playbook_type": "automation", "python_version": "3", "version": 4, "description": "Lock the account and block the source IP.", "update_time": "2026-10-28T09:15:00.000Z",
+   "_pretty_docstring": "Blocks the source. Runbook: https://svc:SHOULD-NEVER-APPEAR@wiki.example.com/soc/brute?token=SHOULD-NEVER-APPEAR (owner jo.analyst@corp.example, api_key=SHOULD-NEVER-APPEAR)"},
+  {"id": 202, "name": "malware_triage", "scm_name": "community", "category": "Malware", "labels": ["malware", "events"], "active": true, "playbook_type": "automation", "python_version": "3", "version": 2, "description": "Enrich hashes and quarantine the endpoint."},
+  {"id": 203, "name": "enrich_everything", "scm_name": "local", "labels": ["*"], "active": false, "playbook_type": "automation", "python_version": "3"},
+  {"id": 204, "name": "notify_owner", "scm_name": "local", "labels": [], "active": true, "playbook_type": "input", "python_version": "3", "description": "Sub-playbook: emails the asset owner.",
+   "metadata": {"actions": ["send email"], "apps": ["Active Directory LDAP"], "assets": ["corp_ad"], "playbooks": ["local/malware_triage"]},
+   "is_modern": true, "playbook_trigger": "artifact_created", "_pretty_latest_editor": "joe.bloggs@domain.example"},
+  {"id": 205, "name": "triage", "scm_name": "community", "labels": ["triage"], "active": false, "playbook_type": "automation", "python_version": "3", "description": "Community triage (replaced by the local copy).", "metadata": {"actions": ["run query"], "apps": ["Splunk"], "assets": ["es_search_head"], "playbooks": []}},
+  {"id": 206, "name": "triage", "scm_name": "local", "labels": ["triage"], "active": true, "playbook_type": "automation", "python_version": "3", "description": "Local triage: enrich, then route to an analyst.",
+   "metadata": {"actions": ["run query"], "apps": ["Splunk"], "assets": ["es_search_head"], "playbooks": []}},
+  {"id": 207, "name": "enrich_indicator", "scm_name": "local", "labels": [], "active": false, "playbook_type": "input", "python_version": "3", "description": "Input playbook: enrich one indicator.",
+   "input_spec": [{"name": "indicator", "contains": ["ip", "domain"], "description": "What to enrich"}],
+   "output_spec": [{"name": "verdict", "contains": [], "datapaths": ["x"], "description": "Its verdict"}]},
+  {"id": 208, "name": "phishing_response", "scm_name": "local", "labels": ["phishing"], "active": true, "playbook_type": "automation", "python_version": "3", "description": "Tell the SOC channel and enrich the sender.",
+   "metadata": {"actions": ["send message"], "apps": ["Slack"], "assets": ["slack_alerts"], "playbooks": ["local/enrich_indicator"]}}
  ]
 }

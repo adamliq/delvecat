@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from array import array
+from dataclasses import replace
 from datetime import datetime
 from itertools import chain
 from operator import itemgetter
@@ -401,6 +402,15 @@ def assemble(
     ts = (generated_at or datetime.now(UTC)).astimezone(UTC).replace(microsecond=0)
     generated = ts.isoformat().replace("+00:00", "Z")
     entities = merge_entities(result.entities)
+    # One SOAR read through Mission Control and over REST counts once; detections' Send to
+    # SOAR servers matched to SOAR instances (soar_links).
+    from .soar_links import link_soar
+
+    entities, result.edges, soar_ids, soar_scopes = link_soar(entities, result.edges, instances)
+    if soar_ids:
+        result.refs = [
+            replace(r, known=soar_ids[r.known]) if r.known in soar_ids else r for r in result.refs
+        ]
     # A stack whose REST exposure sources failed this time keeps its previous snapshot.
     carry_previous(instances, entities, result.edges, previous)
     attribute_products(entities)
@@ -416,7 +426,7 @@ def assemble(
     fill_lookup_fields(entities)
     result.edges.extend(define_fields(entities))
     all_refs = [*result.refs, *spl_refs]
-    resolved, unresolved = Resolver(entities).resolve(all_refs)
+    resolved, unresolved = Resolver(entities, soar_scopes).resolve(all_refs)
     created, runtime_edges, unresolved = runtime_lookups(entities, unresolved)
     entities.extend(created)
     result.edges.extend(runtime_edges)

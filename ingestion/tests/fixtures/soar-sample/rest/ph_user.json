@@ -1,0 +1,5 @@
+{"count": 3, "num_pages": 1, "data": [
+  {"id": 5, "username": "automation_svc", "type": "automation", "email": "SHOULD-NEVER-APPEAR@example.com", "token": "SHOULD-NEVER-APPEAR"},
+  {"id": 6, "username": "mail_ingest", "type": "automation", "first_name": "Mail", "last_name": "Ingest"},
+  {"id": 7, "username": "jo.analyst@corp.example", "type": "normal"}
+]}

@@ -58,6 +58,8 @@ from .link import MACHINE_TYPES, link_hosts
 from .machines import link_same_machine
 from .quality import apply_quality
 from .resolve import Resolver
+from .soar_health import refresh_soar_health
+from .soar_links import link_soar
 from .tiers import link_deployment_tiers
 
 # What folding a stub changes on the index it is folded into (and its observations).
@@ -407,6 +409,12 @@ def merge_bundles(
         edges = [x for x in edges if x["from"] not in stubs and x["to"] not in stubs]
         edge_keys = {_key(edge) for edge in edges}
 
+    # One SOAR read through a search head's Mission Control and over its own REST API
+    # counts once (soar_links); detections' Send to SOAR servers matched to SOAR instances.
+    entities, edges, soar_ids, soar_scopes = link_soar(entities, edges, instances)
+    if soar_ids:
+        edge_keys = {_key(edge) for edge in edges}
+
     by_id = {e["id"]: e for e in entities}
     new_edges: list[dict[str, Any]] = []
 
@@ -419,7 +427,7 @@ def merge_bundles(
     # instance made them (their object folded or not): the next merge resolves them again
     # (an instance built again comes back linked as before), and they go with their
     # instance when it is taken out.
-    resolver = Resolver(entities)
+    resolver = Resolver(entities, soar_scopes)
     kept_refs: list[dict[str, Any]] = []
     still_open = 0
     # Per instance: references still without a target, and those another stack resolved.
@@ -435,7 +443,8 @@ def merge_bundles(
         seen_refs.add(text)
         kept_refs.append(as_json)
         known_id = id_map.get(ref.known, ref.known)
-        matches = resolver.candidates(ref.target)
+        known_id = soar_ids.get(known_id, known_id)
+        matches = resolver.candidates(ref.target, known_id)
         for m in matches:
             a, b = (known_id, m["id"]) if ref.known_is_from else (m["id"], known_id)
             if a != b:
@@ -487,6 +496,9 @@ def merge_bundles(
     edges.extend(new_edges)
     # Grants re-resolved across instances: still not to indexes a role may not search.
     edges = drop_disallowed(entities, edges)
+    # SOAR findings that cross instances (a detection's label on another stack's SOAR).
+    if any(r["connector"] == "health" for r in reports):
+        refresh_soar_health(entities, edges)
 
     # 4. objects that gained consumers or producers elsewhere are no longer unused
     gained = {e["to"] for e in new_edges if e["type"] in (*CONSUMER_EDGES, "writes", "feeds")}
