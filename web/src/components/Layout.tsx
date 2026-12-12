@@ -359,11 +359,12 @@ function useScrollRegions(root: RefObject<HTMLElement | null>) {
     const fade = (row: HTMLElement) => row.classList.toggle("more-right", row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
     const onRowScroll = (e: Event) => fade(e.currentTarget as HTMLElement);
     const showActive = (row: HTMLElement) => {
-      const active = row.querySelector<HTMLElement>('[aria-selected="true"]');
+      const active = row.querySelector<HTMLElement>('[aria-selected="true"], [aria-current="page"]');
       if (!active || row.dataset.shown === active.id + active.textContent) return;
       row.dataset.shown = active.id + active.textContent;
-      const left = active.offsetLeft - row.offsetLeft;
-      if (left < row.scrollLeft || left + active.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = Math.max(0, left - 24);
+      // From the boxes: offsetLeft is relative to the nearest positioned ancestor, which may be inside the row.
+      const left = active.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft;
+      if (left < row.scrollLeft || left + active.offsetWidth > row.scrollLeft + row.clientWidth - 28) row.scrollLeft = Math.max(0, left - 24);
       fade(row);
     };
 
@@ -414,7 +415,7 @@ function useScrollRegions(root: RefObject<HTMLElement | null>) {
     // After the page has changed (rendering adds many nodes at once): one collection.
     const soon = () => { if (timer === undefined) timer = setTimeout(collect, 80); };
     const mo = new MutationObserver(soon);
-    mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
+    mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected", "aria-current"] });
     collect();
     return () => {
       mo.disconnect();

@@ -96,7 +96,7 @@ export function ServersPage() {
     { id: "cpu", label: "CPU cores", value: (r) => r.cpuCores, render: (r) => orEmpty(r.cpuCores), className: "num" },
     { id: "memory", label: "Memory GB", value: (r) => (r.memoryMB ? Math.round(r.memoryMB / 1024) : undefined), render: (r) => orEmpty(r.memoryMB ? Math.round(r.memoryMB / 1024) : undefined), className: "num" },
     { id: "cluster", label: "Cluster", value: (r) => [r.clusterLabel, r.site].filter(Boolean).join(" / "), render: (r) => orEmpty([r.clusterLabel, r.site].filter(Boolean).join(" / ")) },
-    { id: "state", label: "State", value: (r) => r.states.join("; "), render: (r) => orEmpty(r.states.join("; ")) },
+    { id: "state", label: "State", value: (r) => r.states.join("; "), render: (r) => (r.states.length ? <ul className="plain-list servers-states">{r.states.map((x) => <li key={x}>{x}</li>)}</ul> : EMPTY), className: "servers-state" },
     { id: "indexes", label: "Indexes", value: (r) => r.indexes.length || undefined, render: (r) => orEmpty(r.indexes.length || undefined), className: "num" },
     { id: "classes", label: "Server classes", value: (r) => r.serverClasses.join(", "), render: (r) => orEmpty(r.serverClasses.join(", ")) },
     { id: "inputs", label: "Inputs", value: (r) => r.inputCount, render: (r) => orEmpty(r.inputCount), className: "num" },

@@ -182,7 +182,7 @@ describe("servers page", () => {
       "Data models and summaries", "Access", "Exposure", "Deployment server", "Changes since the last build", "Seen by"]);
     expect(html).toContain('aria-label="Server sections"');
     expect(html).toContain("Fold all");
-    expect(html).toContain("Used a day, all licence peers (30 days)");
+    expect(html).toContain("Used a day, all licence peers (30 days before today)");
     expect(html).toContain("27 (18.8 GB");
     expect(html).toContain("Receives from (2)");
     expect(html).toContain("Download JSON");
@@ -271,8 +271,10 @@ describe("servers page", () => {
     const rank = (x: (typeof g)[number]) => (x.tone === "critical" ? 0 : x.tone === "warning" ? 1 : x.count ? 3 : 2);
     expect(g.map(rank)).toEqual([...g.map(rank)].sort((a, b) => a - b));
     // Every reason HEC refused a request: 477 errors, 17 auth, 1,830 disabled token, 4 wrong URL, 9 oversized.
-    expect(g.find((x) => x.label === "HEC errors")).toMatchObject({ value: 2337, tone: "warning" });
-    expect(g.find((x) => x.label.startsWith("HEC queue blocked"))).toMatchObject({ value: 2, tone: "critical" });
+    expect(g.find((x) => x.label.startsWith("HEC errors"))).toMatchObject({ value: 2337, tone: "warning" });
+    // 2 of 1,440 samples: under 1%, not coloured (the Blocked queues finding starts at 1%).
+    expect(g.find((x) => x.label === "HEC queue blocked")).toMatchObject({ value: "under 1%", tone: undefined });
+    expect(g.find((x) => x.label.startsWith("HEC errors"))!.label).toMatch(/^HEC errors( in [^(]+)? \(1,830 to a disabled token\)$/);
     // Few runs: a count, not coloured.
     expect(g.find((x) => x.group === "Searches" && !x.count)).toMatchObject({ value: 2, label: "of 12 scheduled runs skipped", tone: undefined });
     expect(g.some((x) => x.label === "auth tokens expired")).toBe(true);
@@ -338,6 +340,9 @@ describe("what a Splunk admin looks for on a server", () => {
     // On the Security page, for this server only.
     expect(text(byName("acme-idx01"))).toMatch(/Exposure Default certificate ! in use/);
     expect(text(byName("9306d2af8296"))).not.toContain("Default certificate seen on");
+    // The finding is on the servers that use the certificate, not on the one whose stack saw them.
+    expect(byName("9306d2af8296").checks.map((c) => c.check)).not.toContain("defaultCertificate");
+    expect(byName("acme-idx01").checks.find((c) => c.check === "defaultCertificate")?.message).toMatch(/^This server uses a certificate/);
   });
 
   it("shows search limits, the licence quota, expired tokens and summaries left behind", () => {
@@ -374,7 +379,7 @@ describe("what a reader sees first", () => {
   it("marks the pages that have problems in the menu, and says so to screen readers", () => {
     expect(html).toMatch(/>Data<span class="server-page-flag server-page-flag-(warning|critical)"/);
     expect(html).toMatch(/>Security<span class="server-page-flag server-page-flag-warning"[^>]*><\/span><span class="visually-hidden"> \(has warnings\)/);
-    expect(html).toMatch(/>Overview<span class="server-page-count"> 7<span class="visually-hidden"> findings<\/span><\/span><span class="server-page-flag server-page-flag-critical"/);
+    expect(html).toMatch(/>Overview<span class="server-page-count"> 6<span class="visually-hidden"> findings<\/span><\/span><span class="server-page-flag server-page-flag-critical"/);
   });
 
   it("shows states in colour, blocked queues as a table and licence use as a bar", () => {

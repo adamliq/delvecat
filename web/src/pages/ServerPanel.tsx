@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
-import { hecFacts, hecStatusText, type HecInfo } from "../components/HecSummary";
+import { fmtWindow, hecFacts, hecStatusText, type HecInfo } from "../components/HecSummary";
 import { Sparkline } from "../components/Sparkline";
 import type { Catalog } from "../lib/catalog";
 import { CHECK_TITLES } from "../lib/findings";
@@ -33,9 +33,12 @@ export function when(iso: string | undefined): string {
   return Number.isNaN(t) ? iso : new Date(t).toISOString().slice(0, 16).replace("T", " ");
 }
 
-export function HealthLabel({ row }: { row: ServerRow }) {
+/** The server's health; in the table with its finding count, in the panel spelled out (a bare
+ * "Critical (7)" reads as seven critical findings). */
+export function HealthLabel({ row, long }: { row: ServerRow; long?: boolean }) {
   if (!row.health) return null;
-  return <span className={`status-label status-${tone(row.health)}`}>{HEALTH_LABEL[row.health]}{row.checks.length ? ` (${row.checks.length})` : ""}</span>;
+  const n = row.checks.length;
+  return <span className={`status-label status-${tone(row.health)}`}>{HEALTH_LABEL[row.health]}{n ? (long ? ` · ${n} ${n === 1 ? "finding" : "findings"}` : ` (${n})`) : ""}</span>;
 }
 
 export function RoleTags({ roles }: { roles: string[] }) {
@@ -123,6 +126,10 @@ const colourTone = (c?: string): Tone | undefined =>
 /** File names that may break at a slash or dot, not in the middle of a word. */
 const breakable = (s: string): ReactNode => s.split(/(?<=[/\\])/).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]));
 const pctText = (share: number) => (share >= 0.01 ? `${Math.round(share * 100)}%` : "under 1%");
+/** A queue blocked this share of its samples, toned as the Blocked queues finding grades it. */
+const blockedTone = (share: number): "critical" | "warning" | undefined => (share >= 0.1 ? "critical" : share >= 0.01 ? "warning" : undefined);
+/** "-24h" as "24 h", "-7d" as "7 days", for a short label. */
+const shortWindow = (w?: string) => { const m = w && /^-(\d+)([dhm])$/.exec(w); return m ? (m[2] === "d" ? `${m[1]} day${m[1] === "1" ? "" : "s"}` : `${m[1]} ${m[2] === "h" ? "h" : "min"}`) : undefined; };
 const FORWARDER_ROLES = ["Universal forwarder", "Heavy forwarder", "Light forwarder", "Stream forwarder"];
 const WINDOWS_KINDS = new Set(["WinEventLog", "perfmon", "WinRegMon", "WinHostMon", "WinNetMon", "admon", "WinPrintMon"]);
 const ago = (iso: string | undefined, ref: string | undefined) => (iso ? ageText(iso, ref) : "");
@@ -279,7 +286,8 @@ function licenceGroup(row: ServerRow, base: [string, string | undefined][]): Fac
     const note = `average ${gb(avg)}, peak ${gb(max)}${quota ? `, quota ${gb(quota)}` : ""}`;
     // In GB, as licensing shows it.
     const inGb = { ...d, counts: d.counts.map((c) => Math.round(c / 102.4) / 10) };
-    out.push(rich(`Used a day${pool ? ", all licence peers" : ""} (${plural(d.counts.length, "day")})`, (
+    // From RolloverSummary, written as each day closes: the days before today.
+    out.push(rich(`Used a day${pool ? ", all licence peers" : ""} (${plural(d.counts.length, "day")} before today)`, (
       <><Sparkline series={inGb} width={140} unit="GB" showUnit limit={quota ? Math.round(quota / 102.4) / 10 : undefined} limitLabel="quota" label="Licence used per day" /><span className="muted small server-spark-note">{note}</span></>
     ), `${d.counts.map((c) => Math.round(c)).join(" ")} MB (${note})`));
     if (quota) {
@@ -295,7 +303,8 @@ function licenceGroup(row: ServerRow, base: [string, string | undefined][]): Fac
  * manager, whether the cluster keeps its copies, with its other members. */
 function clusterGroup(row: ServerRow, c: ReturnType<typeof clusterInfo>): Fact[] {
   if (!c) return [];
-  const m = c.manager;
+  const m = c.state;
+  const from = c.managerRow ? <span className="muted"> (as {c.managerRow.name}, the manager, reads it)</span> : null;
   const factor = (n: number | undefined, met: boolean | undefined) =>
     n === undefined ? undefined : met === false ? <>{n} <Status tone="critical">not met</Status></> : met ? `${n}, met` : String(n);
   const peerTone = (s?: string) => (!s ? undefined : /^up$/i.test(s) ? "good" : "critical") as "good" | "critical" | undefined;
@@ -304,11 +313,11 @@ function clusterGroup(row: ServerRow, c: ReturnType<typeof clusterInfo>): Fact[]
     c.peer?.status !== undefined && rich("Peer status", <Status tone={peerTone(c.peer.status)!}>{c.peer.status}</Status>, c.peer.status),
     c.peer?.searchable !== undefined && rich("Searchable", c.peer.searchable ? "yes" : <Status tone="critical">no</Status>, c.peer.searchable ? "yes" : "no"),
     fact("Buckets", c.peer?.buckets),
-    m?.replicationFactor !== undefined && rich("Replication factor", factor(m.replicationFactor, m.replicationFactorMet), `${m.replicationFactor}${m.replicationFactorMet === false ? " (not met)" : ""}`),
-    m?.searchFactor !== undefined && rich("Search factor", factor(m.searchFactor, m.searchFactorMet), `${m.searchFactor}${m.searchFactorMet === false ? " (not met)" : ""}`),
+    m?.replicationFactor !== undefined && rich("Replication factor", <>{factor(m.replicationFactor, m.replicationFactorMet)}{from}</>, `${m.replicationFactor}${m.replicationFactorMet === false ? " (not met)" : ""}`),
+    m?.searchFactor !== undefined && rich("Search factor", <>{factor(m.searchFactor, m.searchFactorMet)}{from}</>, `${m.searchFactor}${m.searchFactorMet === false ? " (not met)" : ""}`),
     m?.maintenanceMode === true && rich("Maintenance mode", <Status tone="warning">on</Status>, "on"),
     m?.indexingReady === false && rich("Ready to index", <Status tone="critical">no</Status>, "no"),
-    c.members.length > 0 && rich(`${m ? "Peers" : "Other members"} (${c.members.length})`, (
+    c.members.length > 0 && rich(`${c.manager ? "Peers" : "Other members"} (${c.members.length})`, (
       <ul className="plain-list server-link-list">
         {c.members.map((r) => (
           <li key={r.key}><Link to={`/servers?sel=${encodeURIComponent(r.key)}`}>{r.name}</Link>
@@ -527,15 +536,17 @@ function hecFact(h: HecInfo, label: string, v: string): Fact {
       ["With errors", (t.errors ?? 0) + (t.parserErrors ?? 0)], ["Failed authentication", t.authFailures ?? 0],
       ["To a disabled token", t.toDisabled ?? 0], ["To a wrong URL", t.incorrectUrl ?? 0], ["Oversized events", t.oversized ?? 0],
     ];
-    return rich(label, <Counts rows={rows.filter(([, n]) => n > 0)} tone="warning" />, v);
+    return rich(label, <><Counts rows={rows.filter(([, n]) => n > 0)} tone="warning" />{h.usageWindow && <span className="muted small">in {fmtWindow(h.usageWindow)}</span>}</>, v);
   }
   if (label === "Queue" && q?.maxSizeKb && q.peakKb != null) {
     const share = q.peakKb / q.maxSizeKb;
-    const tone: Tone | undefined = q.blockedSamples ? "critical" : share >= 0.8 ? "warning" : undefined;
+    // Blocked as the Blocked queues finding grades it (share of the samples); else how full it got.
+    const blocked = q.blockedSamples && q.samples ? q.blockedSamples / q.samples : 0;
+    const tone: Tone | undefined = blockedTone(blocked) ?? (share >= 0.8 ? "warning" : undefined);
     const rest = v.replace(/^capacity [\d,]+ KB, peak [\d,]+ KB \/ /, "");
     return rich("Queue", (
       <><span className="server-meter-line"><Meter share={share} tone={tone} />{tone
-        ? <Status tone={tone}>peak {q.peakKb.toLocaleString()} KB of {q.maxSizeKb.toLocaleString()} KB ({pctText(share)}){q.blockedSamples ? ", blocked" : ""}</Status>
+        ? <Status tone={tone}>peak {q.peakKb.toLocaleString()} KB of {q.maxSizeKb.toLocaleString()} KB ({pctText(share)}){q.blockedSamples ? `, blocked ${pctText(blocked)} of the time` : ""}</Status>
         : <>peak {q.peakKb.toLocaleString()} KB of {q.maxSizeKb.toLocaleString()} KB ({pctText(share)})</>}</span>
         <span className="muted small server-spark-note">{rest}</span></>
     ), v);
@@ -544,7 +555,7 @@ function hecFact(h: HecInfo, label: string, v: string): Fact {
 }
 
 /** A group with more facts than this may break across columns (between its facts). */
-const LONG_GROUP = 8;
+const LONG_GROUP = 16;
 
 /** Fewer scheduled runs than this, and the share skipped is not coloured. */
 const SKIP_MIN_RUNS = 50;
@@ -702,7 +713,10 @@ export function serverGlance(row: ServerRow, { catalog, builtAt, all = [] }: Ctx
   // Every reason HEC refused or failed a request, as the Monitoring Console counts HEC errors.
   const ht = hec?.totals;
   const hecErrors = ht ? (ht.errors ?? 0) + (ht.parserErrors ?? 0) + (ht.authFailures ?? 0) + (ht.toDisabled ?? 0) + (ht.incorrectUrl ?? 0) + (ht.oversized ?? 0) : 0;
-  const hecBlocked = hec?.queue?.blockedSamples ?? 0;
+  const hecBlocked = hec?.queue?.blockedSamples && hec.queue.samples ? hec.queue.blockedSamples / hec.queue.samples : 0;
+  const hecIn = shortWindow(hec?.usageWindow);
+  // The cause behind most of them, where one is: a sender aimed at a disabled token, say.
+  const hecMain = ht && hecErrors ? ([["to a disabled token", ht.toDisabled], ["failed authentication", ht.authFailures], ["to a wrong URL", ht.incorrectUrl], ["oversized", ht.oversized]] as [string, number | undefined][]).find(([, n]) => (n ?? 0) > hecErrors / 2) : undefined;
   const indexes = indexStats(catalog, row);
   const fullest = indexes.filter((x) => (x.capUsed ?? 0) >= 0.9).sort((a, b) => b.capUsed! - a.capUsed!)[0];
   const xs: (Glance | false | undefined)[] = [
@@ -711,12 +725,13 @@ export function serverGlance(row: ServerRow, { catalog, builtAt, all = [] }: Ctx
     // cluster peer's state; licence use; skipped searches; HEC errors; an index near its cap.
     !!topQueue && { label: `blocked${queues.length > 1 ? ` (+${queues.length - 1} more)` : ""}`, value: queueText(topQueue), group: "Data", tone: queueTone },
     !!cluster?.peer?.status && { label: "cluster peer", value: cluster.peer.status, group: "Indexer cluster", tone: /^up$/i.test(cluster.peer.status) ? undefined : "critical" },
-    cluster?.manager?.replicationFactorMet === false && { label: "replication factor", value: "not met", group: "Indexer cluster", tone: "critical" },
+    cluster?.state?.replicationFactorMet === false && { label: "replication factor", value: "not met", group: "Indexer cluster", tone: "critical" },
+    cluster?.state?.searchFactorMet === false && { label: "search factor", value: "not met", group: "Indexer cluster", tone: "critical" },
     licence !== undefined && { label: "of licence quota", value: `${licence}%`, group: "Licence", tone: licence >= 100 ? "critical" : licence >= 90 ? "warning" : undefined },
     // A share of a few runs says little: the count, coloured only once there are enough runs.
     skipShare >= 0.05 && { label: `of ${s.runs.toLocaleString()} scheduled runs skipped`, value: s.skipped, group: "Searches", tone: s.runs >= SKIP_MIN_RUNS ? "warning" : undefined },
-    hecErrors > 0 && { label: hecErrors === 1 ? "HEC error" : "HEC errors", value: hecErrors, group: "HEC", tone: "warning" },
-    hecBlocked > 0 && { label: `HEC queue blocked (of ${(hec?.queue?.samples ?? 0).toLocaleString()} samples)`, value: hecBlocked, group: "HEC", tone: "critical" },
+    hecErrors > 0 && { label: `${hecErrors === 1 ? "HEC error" : "HEC errors"}${hecIn ? ` in ${hecIn}` : ""}${hecMain ? ` (${hecMain[1]!.toLocaleString()} ${hecMain[0]})` : ""}`, value: hecErrors, group: "HEC", tone: "warning" },
+    hecBlocked > 0 && { label: "HEC queue blocked", value: pctText(hecBlocked), group: "HEC", tone: blockedTone(hecBlocked) },
     !!fullest && { label: `of its size cap (${fullest.index.name})`, value: pctText(fullest.capUsed!), group: "Indexes", tone: "warning" },
     expired > 0 && { label: expired === 1 ? "auth token expired" : "auth tokens expired", value: expired, group: "Access", tone: "warning" },
     expiring > 0 && { label: expiring === 1 ? "auth token expiring" : "auth tokens expiring", value: expiring, group: "Access", tone: "warning" },
@@ -929,7 +944,7 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
           </span>
         </div>
         <p className="server-panel-sub">
-          <HealthLabel row={row} /> <RoleTags roles={row.roles} />
+          <HealthLabel row={row} long /> <RoleTags roles={row.roles} />
         </p>
         {isStale(row, builtAt) && (
           <p className="server-panel-stale" role="note">
@@ -971,7 +986,7 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
             )}
             <nav className={`server-panel-jump${headGone ? " server-panel-jump-named" : ""}`} aria-label="Server sections">
               {headGone && <span className="server-panel-jump-name" aria-hidden="true">{row.name}</span>}
-              <ul className="tabs server-panel-pages">
+              <ul className="tabs server-panel-pages" onFocus={(e) => e.target.scrollIntoView?.({ block: "nearest", inline: "nearest" })}>
                 {pages.map((x) => {
                   const t = pageTone(x.name);
                   return (
@@ -1074,18 +1089,28 @@ function GroupPicker({ pages, pageHref }: { pages: { name: string; groups: Group
   const [choice, setChoice] = useState("");
   const keyboard = useRef(false);
   const go = (t: string) => { if (!t) return; setChoice(""); keyboard.current = false; navigate(pageHref(sectionOf(t), t)); };
+  // Moving through the closed select with keys changes it at each step: that only chooses, and
+  // Enter or Go goes. A pick with the pointer, or from the list opened with Space, Alt+Down or
+  // F4, goes at once.
+  const STEP = /^(Arrow(Up|Down|Left|Right)|Home|End|Page(Up|Down))$/;
   return (
-    <select aria-label="Go to group" value={choice}
-      onPointerDown={() => { keyboard.current = false; }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") { e.preventDefault(); go(choice); } else if (e.key !== "Tab") keyboard.current = true;
-      }}
-      onChange={(e) => { setChoice(e.target.value); if (!keyboard.current) go(e.target.value); }}>
-      <option value="">Go to group…</option>
-      {pages.filter((x) => x.groups.length).map((x) => (
-        <optgroup key={x.name} label={x.name}>{x.groups.map(([t]) => <option key={t} value={t}>{t}</option>)}</optgroup>
-      ))}
-    </select>
+    <form className="server-group-picker" onSubmit={(e) => { e.preventDefault(); go(choice); }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setChoice(""); }}>
+      <select aria-label="Go to group" value={choice}
+        onPointerDown={() => { keyboard.current = false; }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") { e.preventDefault(); go(choice); return; }
+          if (e.key === " " || e.key === "F4" || e.altKey) keyboard.current = false;
+          else if (STEP.test(e.key) || (e.key.length === 1 && !e.ctrlKey && !e.metaKey)) keyboard.current = true;
+        }}
+        onChange={(e) => { setChoice(e.target.value); if (!keyboard.current) go(e.target.value); }}>
+        <option value="">Go to group…</option>
+        {pages.filter((x) => x.groups.length).map((x) => (
+          <optgroup key={x.name} label={x.name}>{x.groups.map(([t]) => <option key={t} value={t}>{t}</option>)}</optgroup>
+        ))}
+      </select>
+      <button type="submit" className="link-btn" disabled={!choice}>Go</button>
+    </form>
   );
 }
 

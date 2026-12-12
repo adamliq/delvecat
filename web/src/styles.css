@@ -1962,8 +1962,8 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-panel-max .server-group-title { margin-top: 0; break-after: avoid; }
 /* A long group may go on in the next column, between its facts. */
 .server-panel-max .server-group-long { break-inside: auto; }
-.server-panel-max .facts dt { break-after: avoid; }
-.server-panel-max .facts dd { break-inside: avoid; }
+/* A label stays with its value (break-after on dt made Chrome give up balancing the columns). */
+.server-panel-max .fact-pair { break-inside: avoid; }
 .server-panel-max .server-group-wide { column-span: all; }
 .server-panel-max .server-panel-head h2 { font-size: 1.4rem; }
 .server-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -1974,6 +1974,7 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 /* Links and the compare picker: quieter than the state above them. */
 .server-panel-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 10px; color: var(--muted); font-size: 0.8rem; }
 .server-panel-links .server-compare-pick { margin-left: auto; }
+.server-panel:not(.server-panel-max) .server-panel-links .server-compare-pick { margin-left: 0; }
 .server-panel h3 { margin: 18px 0 6px; font-size: 0.95rem; }
 .server-panel .plain-list li { padding: 3px 0; }
 .server-findings { max-width: 95ch; }
@@ -2011,9 +2012,16 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-panel-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0 6px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .server-panel-max .server-panel-jump { top: -20px; }
 .server-panel-tools select { width: auto; min-height: 28px; padding: 3px 8px; font-size: inherit; }
+.server-group-picker { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.server-group-picker button:disabled { color: var(--muted); cursor: default; text-decoration: none; }
 .server-panel-fold { margin-left: auto; }
 .server-panel-pages { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; flex: 1 1 100%; border-bottom: 1px solid var(--border); }
+.server-panel:not(.server-panel-max) .server-panel-pages { gap: 0; }
 .server-panel:not(.server-panel-max) .server-panel-pages .tab { padding-inline: 8px; }
+/* While more tabs are off to the right (at any width): a short fade at the edge; none once at the end.
+   A focused or current tab is scrolled clear of it. */
+.server-panel .server-panel-pages.more-right { mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+.server-panel-pages { scroll-padding-inline: 32px; }
 .server-panel .server-section > .server-panel-groups:first-child, .server-panel .server-section > h3.visually-hidden + .server-panel-groups { margin-top: 12px; }
 .server-panel-pages .tab { position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 36px; text-decoration: none; padding: 8px 12px; font-size: 0.9rem; margin-bottom: -1px; }
 .server-panel-pages .tab-active { border-bottom-width: 3px; }
@@ -2031,11 +2039,11 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-glance-item:focus-visible { border-radius: 999px; }
 .server-compare-pick select { width: auto; min-height: 28px; padding: 3px 6px; font-size: inherit; }
 /* Sections, and the groups in them: a heading with a button that folds the group. */
-.server-section { scroll-margin-top: 56px; }
+.server-section { scroll-margin-top: 0; }
 .server-panel h3.server-section-title { margin: 22px 0 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 .server-panel h3[tabindex]:focus { outline: none; }
 .server-panel h3[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.server-group { scroll-margin-top: 56px; }
+.server-group { scroll-margin-top: 0; }
 /* One heading style for groups, findings and the catalog list: small capitals over the facts. */
 .server-group-title, .server-panel .server-block-title { margin: 20px 0 8px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; }
 .server-panel .server-block-title:focus { outline: none; }
@@ -2088,8 +2096,9 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
   .server-panel { top: 0; width: 100vw; border-left: 0; box-shadow: none; z-index: 60; }
   .server-panel-maximise { display: none; }
   /* The menu scrolls sideways (with a fade at its end) and stays in view; fold is left out. */
-  .server-panel-pages { mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
   .server-panel-tools .server-panel-fold { display: none; }
+  .server-compare-pick { flex: 1 1 100%; }
+  .server-compare-pick select { flex: 1; min-width: 0; }
   .servers-filter-toggle { display: inline-block; margin: 0 0 12px; }
   .servers-filters:not(.open) { display: none; }
   .servers-filters .filters label, .servers-filters .filters label.filter-fit { flex: 1 1 100%; }
@@ -2150,7 +2159,7 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 @media (max-width: 520px) { .server-token-table th:nth-child(4), .server-token-table td:nth-child(4) { display: none; } }
 /* Touch screens: targets of 44px, as elsewhere in the app. */
 @media (pointer: coarse) {
-  .server-panel-pages .tab, .server-glance-item, .server-panel-tools select, .server-group-title button, .server-page-steps a, .server-panel-fold,
+  .server-panel-pages .tab, .server-glance-item, .server-panel-tools select, .server-group-picker button, .server-group-title button, .server-page-steps a, .server-panel-fold,
   .server-compare-pick select, .server-panel-head .btn { min-height: 44px; }
   .server-panel-links a, .server-panel-links .link-btn { display: inline-flex; align-items: center; min-height: 44px; }
 }
@@ -2165,3 +2174,6 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 /* Beside the list and on a phone the plain counts are left out of the glance strip (the
    menu leads to them): the problems wrap, all in view. */
 .server-panel:not(.server-panel-max) .server-glance-count { display: none; }
+/* Servers table: a state a line, wide enough that a down peer's row stays a few lines tall. */
+.servers-state { min-width: 14rem; }
+.servers-states li { padding: 0; }

@@ -2680,12 +2680,11 @@ def _server_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
             checks,
             "serverHealth",
             "critical" if health == "red" or red else "warning",
-            f"splunkd's health report is {health or ('red' if red else 'yellow')}: "
-            + (
-                named
-                or "open the server's health report (Settings, Health report manager) "
-                "for the feature that is not green"
-            ),
+            # The features carry their colours; the overall colour only when none is named.
+            f"splunkd's health report: {named}"
+            if named
+            else f"splunkd's health report is {health}: open the server's health report "
+            "(Settings, Health report manager) for the feature that is not green",
         )
 
 

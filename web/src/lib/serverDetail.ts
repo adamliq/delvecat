@@ -328,6 +328,10 @@ export interface ClusterInfo {
   peer?: { status?: string; searchable?: boolean; buckets?: number };
   /** The cluster as its manager (a stack built here) sees it. */
   manager?: { replicationFactor?: number; searchFactor?: number; replicationFactorMet?: boolean; searchFactorMet?: boolean; maintenanceMode?: boolean; indexingReady?: boolean };
+  /** The cluster's state as its manager reads it, on any member (a down peer: are the copies
+   * still there?), and the manager's row when that is another server. */
+  state?: ClusterInfo["manager"];
+  managerRow?: ServerRow;
   /** The cluster's other servers in the catalog. */
   members: ServerRow[];
   /** The newest Splunk version in the cluster, when this server runs an older one. */
@@ -356,10 +360,12 @@ export function clusterInfo(row: ServerRow, all: ServerRow[]): ClusterInfo | und
   // Its peers, and its manager (a stack built on it read the cluster).
   const managerOf = (r: ServerRow) => r.built.some((i) => ((i.properties as Record<string, unknown> | undefined)?.indexerCluster as { label?: string } | undefined)?.label === label);
   const members = all.filter((r) => r.key !== row.key && (r.clusterLabel === label || managerOf(r)));
+  const managerRow = managed ? undefined : members.find(managerOf);
+  const state = managed ?? managerRow?.built.map((i) => (i.properties as Record<string, unknown> | undefined)?.indexerCluster as ClusterInfo["manager"] & { label?: string } | undefined).find((x) => x?.label === label);
   const versions = [row, ...members].map((r) => r.version).filter((v): v is string => !!v).sort(compareVersions);
   const newest = versions[versions.length - 1];
   return {
-    label, peer, manager: managed, members,
+    label, peer, manager: managed, state, managerRow, members,
     newerVersion: row.version && newest && compareVersions(row.version, newest) < 0 ? newest : undefined,
   };
 }

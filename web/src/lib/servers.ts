@@ -378,9 +378,11 @@ export function servers(catalog: Catalog): ServerRow[] {
     .map((e) => e.instance!));
   // The default certificate, by the host that uses it, from each stack's reading.
   const certHosts = new Map<string, string[]>();
+  const certSeen = new Map<string, Entity>();
   for (const e of catalog.ofType("instance")) {
     const hosts = (e.usage as Record<string, unknown> | undefined)?.defaultCertHosts;
     if (!Array.isArray(hosts) || !e.instance) continue;
+    certSeen.set(e.instance, e);
     for (const h of hosts) if (typeof h === "string") certHosts.set(shortHost(h), [...new Set([...(certHosts.get(shortHost(h)) ?? []), e.instance])]);
   }
   for (const r of rows) {
@@ -389,6 +391,16 @@ export function servers(catalog: Catalog): ServerRow[] {
     const names = new Set([r.name, ...r.objects.filter((e) => e.type === "host" || e.type === "splunkServer").map((e) => e.name)].map(shortHost));
     const seenBy = [...names].flatMap((n) => certHosts.get(n) ?? []);
     if (seenBy.length) r.defaultCertSeenBy = [...new Set(seenBy)];
+    // The stack's finding names the servers that use the certificate: it belongs on those, not
+    // on the server whose stack saw them.
+    const certCheck = r.checks.find((c) => c.check === "defaultCertificate");
+    if (seenBy.length && !certCheck) {
+      r.checks.push({ check: "defaultCertificate", status: "warning", message: "This server uses a certificate from Splunk's default certificate authority: replace it with your own before 1 March 2027", on: certSeen.get(seenBy[0])! });
+      if (r.health === undefined || RANK[r.health] < RANK.warning) r.health = "warning";
+    } else if (!seenBy.length && certCheck) {
+      r.checks = r.checks.filter((c) => c !== certCheck);
+      if (r.health) r.health = r.checks.reduce<Health>((h, c) => (RANK[c.status] > RANK[h] ? (c.status as Health) : h), "ok");
+    }
     const inputs = serverInputs(catalog, r).reduce((n, [, xs]) => n + xs.length, 0);
     if (inputs) r.inputCount = inputs;
     const tokens = hecTokens(catalog, r);

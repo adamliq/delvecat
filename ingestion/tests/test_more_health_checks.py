@@ -622,7 +622,7 @@ def test_every_splunk_server_the_stack_reaches():
         "Not working as the stack that reached it expects (as a search peer: Down)"
     )
     assert checks(servers["acme-idx02"])[("serverHealth", "warning")] == (
-        "splunkd's health report is yellow: yellow: Index Processor / Disk Space"
+        "splunkd's health report: yellow: Index Processor / Disk Space"
     )
     assert servers["acme-idx02"]["properties"]["observed"]["healthFeatures"] == {
         "Index Processor / Disk Space": "yellow"
