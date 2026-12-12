@@ -26,15 +26,12 @@ export function fieldsTable(catalog: Catalog, e: Entity): Table | null {
   const p = props(e);
   switch (e.type) {
     case "sourcetype": {
-      const fields = catalog
-        .edgesFrom(e.id)
-        .filter((x) => x.type === "contains")
-        .map((x) => catalog.byId.get(x.to))
-        .filter((f): f is Entity => f?.type === "field")
-        .sort((a, b) => Number(observed(b).coverage ?? 0) - Number(observed(a).coverage ?? 0));
+      const fields: Entity[] = [];
+      catalog.eachEdgeOfType(e.id, true, "contains", (_x, f) => { if (f?.type === "field") fields.push(f); });
+      fields.sort((a, b) => Number(observed(b).coverage ?? 0) - Number(observed(a).coverage ?? 0));
       if (!fields.length) return null;
       // Counted once per field (each row shows it twice and the scale needs the largest).
-      const readerCounts = new Map(fields.map((f) => [f.id, catalog.edgesTo(f.id).filter((x) => x.type === "readsField").length]));
+      const readerCounts = new Map(fields.map((f) => [f.id, catalog.countOfType(f.id, false, "readsField")]));
       const readers = (f: Entity) => readerCounts.get(f.id) ?? 0;
       const maxDistinct = fields.reduce((m, f) => Math.max(m, Number(observed(f).distinctCount ?? 0)), 1);
       const maxReaders = Math.max(1, ...readerCounts.values());
@@ -60,11 +57,8 @@ export function fieldsTable(catalog: Catalog, e: Entity): Table | null {
       };
     }
     case "index": {
-      const sts = catalog
-        .edgesTo(e.id)
-        .filter((x) => x.type === "feeds")
-        .map((x) => catalog.byId.get(x.from))
-        .filter((s): s is Entity => s?.type === "sourcetype");
+      const sts: Entity[] = [];
+      catalog.eachEdgeOfType(e.id, false, "feeds", (_x, s) => { if (s?.type === "sourcetype") sts.push(s); });
       if (!sts.length) return null;
       const count = (s: Entity) => Number(((observed(s).eventsByIndex ?? {}) as Obj)[e.name] ?? 0);
       return {
@@ -133,12 +127,12 @@ export function fieldsCount(catalog: Catalog, e: Entity): number {
   switch (e.type) {
     case "sourcetype": {
       let n = 0;
-      for (const x of catalog.edgesFrom(e.id)) if (x.type === "contains" && catalog.byId.get(x.to)?.type === "field") n++;
+      catalog.eachEdgeOfType(e.id, true, "contains", (_x, o) => { if (o?.type === "field") n++; });
       return n;
     }
     case "index": {
       let n = 0;
-      for (const x of catalog.edgesTo(e.id)) if (x.type === "feeds" && catalog.byId.get(x.from)?.type === "sourcetype") n++;
+      catalog.eachEdgeOfType(e.id, false, "feeds", (_x, o) => { if (o?.type === "sourcetype") n++; });
       return n;
     }
     case "dataModel": return list(p.datasets);

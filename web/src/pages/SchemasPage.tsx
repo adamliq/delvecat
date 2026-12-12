@@ -19,6 +19,14 @@ import { StatusLabel } from "../components/StatusLabel";
 import { SearchBox } from "../components/SearchBox";
 import { numParam } from "../lib/params";
 import { useHistoryParams } from "../lib/urlState";
+import type { Catalog } from "../lib/catalog";
+
+/** The objects that read, write or use a lookup, each once. */
+function usersOf(catalog: Catalog, id: string): number {
+  const seen = new Set<string>();
+  for (const t of ["reads", "writes", "uses"]) catalog.eachEdgeOfType(id, false, t, (x) => { seen.add(x.from); });
+  return seen.size;
+}
 
 /** The keys "Clear filters" removes; the graph settings (mode, shared) stay. */
 const FILTER_KEYS = ["q", "dm", "owner", "cim"];
@@ -70,7 +78,7 @@ export function SchemasPage() {
       columns: lookupColumns(e),
       kind: e.type === "kvCollection" ? "KV Store collection" : p.kind === "file" ? "file"
         : `${({ csv: "CSV", kvstore: "KV Store", external: "external", geo: "geo" } as Record<string, string>)[p.kind ?? ""] ?? "lookup"} definition`,
-      users: new Set(catalog.edgesTo(e.id).filter((x) => ["reads", "writes", "uses"].includes(x.type)).map((x) => x.from)).size,
+      users: usersOf(catalog, e.id),
       owners: owners(e),
     };
   }), [catalog]);

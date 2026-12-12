@@ -393,6 +393,14 @@ export class Catalog {
     return this.visit(start[i], start[i + 1], pos, out, f);
   }
 
+  /** How many relationships of one type an object has one way: no walk, no allocation. */
+  countOfType(id: string, out: boolean, type: string): number {
+    const i = this.num.get(id);
+    if (i === undefined) return 0;
+    const { start } = this.typedIndex(type, out);
+    return start[i + 1] - start[i];
+  }
+
   /** Each relationship of an object one way (``out``: from it), as its type and the object
    * (or id) at the other end: no Edge object is made, for walks over hosts by the tens of
    * thousands. ``f`` returns false to stop; false if it was stopped. */

@@ -40,3 +40,18 @@ describe("detection evidence", () => {
     expect(detectionStatus(c, onRisk).state).toBe("noData");
   });
 });
+
+describe("per-type counts", () => {
+  it("countOfType agrees with a filtered edge list both ways", () => {
+    const f = e("i:field:user", "field");
+    const a = e("i:savedSearch:a", "savedSearch"), b = e("i:savedSearch:b", "savedSearch");
+    const c = cat([f, a, b], [
+      { from: a.id, to: f.id, type: "readsField" }, { from: b.id, to: f.id, type: "readsField" }, { from: a.id, to: f.id, type: "uses" },
+    ]);
+    expect(c.countOfType(f.id, false, "readsField")).toBe(2);
+    expect(c.countOfType(f.id, false, "uses")).toBe(1);
+    expect(c.countOfType(a.id, true, "readsField")).toBe(1);
+    expect(c.countOfType(f.id, true, "readsField")).toBe(0);
+    expect(c.countOfType("missing", false, "reads")).toBe(0);
+  });
+});

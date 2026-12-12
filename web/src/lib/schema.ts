@@ -14,10 +14,11 @@ export function schemaFields(catalog: Catalog, st: Entity): Entity[] {
   if (!fields) {
     const raw = st.type === "lookup" || st.type === "kvCollection"
       ? lookupFieldEntities(st)
-      : catalog.edgesFrom(st.id)
-        .filter((x) => x.type === "contains")
-        .map((x) => catalog.byId.get(x.to))
-        .filter((f): f is Entity => f?.type === "field");
+      : (() => {
+        const list: Entity[] = [];
+        catalog.eachEdgeOfType(st.id, true, "contains", (_x, f) => { if (f?.type === "field") list.push(f); });
+        return list;
+      })();
     fields = byName(raw);
     perCatalog.set(st, fields);
   }

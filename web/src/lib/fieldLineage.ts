@@ -38,10 +38,13 @@ export function fieldName(f: Entity): string {
   return typeof p.field === "string" ? p.field : (f.displayName ?? f.name.split("/").pop() ?? f.name);
 }
 
-const edgeTargets = (catalog: Catalog, id: string, type: string) =>
-  catalog.edgesFrom(id).filter((x) => x.type === type).map((x) => catalog.byId.get(x.to)).filter((e): e is Entity => Boolean(e));
-const edgeSources = (catalog: Catalog, id: string, type: string) =>
-  catalog.edgesTo(id).filter((x) => x.type === type).map((x) => catalog.byId.get(x.from)).filter((e): e is Entity => Boolean(e));
+const linked = (catalog: Catalog, id: string, out: boolean, type: string) => {
+  const list: Entity[] = [];
+  catalog.eachEdgeOfType(id, out, type, (_x, e) => { if (e) list.push(e); });
+  return list;
+};
+const edgeTargets = (catalog: Catalog, id: string, type: string) => linked(catalog, id, true, type);
+const edgeSources = (catalog: Catalog, id: string, type: string) => linked(catalog, id, false, type);
 
 export interface UsedField {
   name: string;
@@ -152,7 +155,7 @@ function* impactOf(catalog: Catalog, field: Entity, maxDepth: number): Generator
   const next = (id: string, parent?: string): string[] => {
     const e = catalog.byId.get(id);
     if (!e) return [];
-    if (e.type === "field") return catalog.edgesTo(id).filter((x) => x.type === "readsField").map((x) => x.from);
+    if (e.type === "field") return edgeSources(catalog, id, "readsField").map((x) => x.id);
     if (DEFINER_TYPES.has(e.type)) {
       const from = parent ? catalog.byId.get(parent) : undefined;
       return from ? derives(catalog, e, from).map((f) => f.id) : [];

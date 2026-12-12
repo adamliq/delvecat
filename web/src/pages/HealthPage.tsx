@@ -130,7 +130,11 @@ function Cleanup() {
   const vendorApps = useMemo(() => builtinApps(catalog.entities), [catalog]);
   const asOf = (e: Entity) => new Date(measuredAt(catalog.bundle, e.instance));
   const dependents = useCallback(
-    (e: Entity) => catalog.edgesTo(e.id).filter((x) => DEPENDENT_EDGES.has(x.type) && x.from !== e.id).length,
+    (e: Entity) => {
+      let n = 0;
+      for (const t of DEPENDENT_EDGES) catalog.eachEdgeOfType(e.id, false, t, (x) => { if (x.from !== e.id) n++; });
+      return n;
+    },
     [catalog],
   );
   const candidates = useMemo(() => {

@@ -62,7 +62,7 @@ function RestEndpoints() {
   const { catalog } = useCatalog();
   const rows = catalog.ofType("restEndpoint").map((e) => {
     const p = (e.properties ?? {}) as { exposes?: string; sensitivity?: string };
-    const readers = catalog.edgesTo(e.id).filter((x) => x.type === "reads").length;
+    const readers = catalog.countOfType(e.id, false, "reads");
     const u = (e.usage ?? {}) as { apiCalls?: number; adhocSearches?: number };
     return { e, exposes: p.exposes ?? "", sensitivity: p.sensitivity ?? "", readers, api: u.apiCalls ?? 0, adhoc: u.adhocSearches ?? 0 };
   }).sort((a, b) => (b.sensitivity === "critical" ? 1 : 0) - (a.sensitivity === "critical" ? 1 : 0) || b.readers - a.readers || b.api - a.api || inOrder(a.e.name, b.e.name));

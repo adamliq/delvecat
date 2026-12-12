@@ -27,7 +27,7 @@ export function SchemaTab({ catalog, entity }: { catalog: Catalog; entity: Entit
       const name = fieldName(f);
       return {
         f, name, type: fieldType(f),
-        readers: catalog.edgesTo(f.id).filter((x) => x.type === "readsField").length,
+        readers: catalog.countOfType(f.id, false, "readsField"),
         sensitive: effectiveClassifications(f).filter((c) => c.sensitive),
         cim: cim.cimFields.has(name),
         distinct: ((f.properties as { observed?: { distinctCount?: number } })?.observed ?? {}).distinctCount,
