@@ -81,8 +81,11 @@ const USE_OF: Record<string, UseKind> = {
 
 export interface FlowIndex {
   index: Entity;
-  /** Average events a day over the last week seen (0 when none were counted). */
+  /** Average events a day over the last week seen (0 when none were counted); at least what
+   * its HTTP Event Collector tokens indexed into it a day. */
   perDay: number;
+  /** perDay comes from the HEC tokens' counts, larger than the index's own. */
+  fromHec?: boolean;
   series: DailySeries | null;
   sourcetypes: { st: Entity; perDay: number; collect: CollectKind }[];
   hosts: number;
@@ -124,6 +127,21 @@ export function overviewIndexes(model: DataFlowModel): { own: FlowIndex[]; unrea
     unread: own.filter((i) => i.problems.includes("unread")),
     empty: own.filter((i) => i.problems.includes("empty")),
   };
+}
+
+/** Events a day HEC tokens indexed, from their counts over the usage window ("-30d"). A token
+ * with several indexes is counted whole for each: an upper bound, used only when larger than
+ * the index's own count. */
+export function hecEventsPerDay(tokens: Entity[]): number {
+  let n = 0;
+  for (const t of tokens) {
+    const u = (t.usage ?? {}) as Record<string, unknown>;
+    const events = typeof u.hecEvents === "number" ? u.hecEvents : 0;
+    const m = /^-(\d+)([dhm])/.exec(String(u.hecWindow ?? "-30d"));
+    const days = m ? Number(m[1]) / (m[2] === "d" ? 1 : m[2] === "h" ? 24 : 1440) : 30;
+    if (events > 0 && days > 0) n += events / days;
+  }
+  return n;
 }
 
 /** Average of the last seven days of a daily series. */
@@ -230,7 +248,7 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
   const indexes: FlowIndex[] = [];
   for (const index of catalog.ofType("index")) {
     const series = dailySeries(index);
-    const perDay = perDayOf(series, observed(index).totalEventCount as number | undefined);
+    let perDay = perDayOf(series, observed(index).totalEventCount as number | undefined);
     const collectors = new Map<CollectKind, Entity[]>();
     const routedBy: Entity[] = [];
     let hosts = 0;
@@ -258,6 +276,10 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
         else if (!list.includes(f)) list.push(f);
       }
     }
+    // HEC tokens count what they indexed: an index never shows less than they put in it.
+    const hecPerDay = hecEventsPerDay(collectors.get("hec") ?? []);
+    const fromHec = hecPerDay > perDay;
+    if (fromHec) perDay = hecPerDay;
     // Each sourcetype's share of the index's volume: by its events counted there, else even.
     const weight = (st: Entity) => {
       const o = observed(st);
@@ -288,7 +310,7 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
     if (perDay > 0 && !readers.size && !internal) problems.push("unread");
     if (perDay === 0 && readers.size) problems.push("empty");
     if (index.health?.status && index.health.status !== "ok") problems.push("unhealthy");
-    indexes.push({ index, perDay, series, sourcetypes, hosts, collectors, routedBy, readers, internal, problems });
+    indexes.push({ index, perDay, ...(fromHec ? { fromHec } : {}), series, sourcetypes, hosts, collectors, routedBy, readers, internal, problems });
     yield;
   }
   indexes.sort((a, b) => b.perDay - a.perDay || a.index.name.localeCompare(b.index.name));

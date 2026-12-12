@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog } from "./catalog";
-import { collectKind, dataFlow, flowSankey, overviewIndexes, trace, type DataFlowModel, type FlowIndex } from "./dataFlow";
+import { collectKind, dataFlow, flowSankey, hecEventsPerDay, overviewIndexes, trace, type DataFlowModel, type FlowIndex } from "./dataFlow";
 
 const ent = (id: string, properties: Record<string, unknown> = {}): Entity => {
   const [instance, type, name] = id.split(":");
@@ -132,5 +132,18 @@ describe("data flow in slices", () => {
     expect(dataFlowReady(slow)).toBe(a);
     expect(dataFlow(slow)).toBe(a);
     expect(a).toEqual(dataFlow(new Catalog(bundle as unknown as CatalogBundle)));
+  });
+});
+
+describe("HEC tokens' counts", () => {
+  it("never shows an index with less than its HEC tokens indexed into it", () => {
+    const tok = { ...ent("s:input:firehose", { kind: "http" }), usage: { hecEvents: 3000, hecWindow: "-30d" } } as Entity;
+    const c = new Catalog({ ...bundle, entities: [...bundle.entities, ent("s:index:aws"), tok],
+      edges: [...bundle.edges, { from: "s:input:firehose", to: "s:index:aws", type: "feeds" }] } as CatalogBundle);
+    const aws = dataFlow(c).indexes.find((i) => i.index.name === "aws")!;
+    expect(aws.perDay).toBe(100);
+    expect(aws.fromHec).toBe(true);
+    expect(aws.problems).not.toContain("empty");
+    expect(hecEventsPerDay([tok])).toBe(100);
   });
 });

@@ -4,12 +4,14 @@ import { dayLabel } from "../lib/health";
 
 /** Daily counts: one series, 2px line, hover a day for its value, latest value labelled.
  * One hover area for the whole chart (not one per day): tables show hundreds of these. */
-export function Sparkline({ series, width = 160, height = 36, label, unit = "events", showUnit = false, limit, limitLabel = "limit" }: {
+export function Sparkline({ series, width = 160, height = 36, label, unit = "events", showUnit = false, limit, limitLabel = "limit", valueNote }: {
   series: DailySeries; width?: number; height?: number; label?: string; unit?: string;
   /** Put the unit after the value shown beside the line. */
   showUnit?: boolean;
   /** A level to mark with a dashed line (a quota), in the series' unit. */
   limit?: number; limitLabel?: string;
+  /** Says what the number beside the line is ("last day"), where an average sits nearby. */
+  valueNote?: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const { counts, start } = series;
@@ -42,7 +44,7 @@ export function Sparkline({ series, width = 160, height = 36, label, unit = "eve
         )}
         <rect x={0} y={0} width={width} height={height} className="spark-hit"><title>{hover !== null ? tip(hover) : tip(counts.length - 1)}</title></rect>
       </svg>
-      <span className="spark-value">{(hover !== null ? counts[hover] : last).toLocaleString()}{showUnit ? ` ${unit}` : ""}</span>
+      <span className="spark-value">{(hover !== null ? counts[hover] : last).toLocaleString()}{showUnit ? ` ${unit}` : ""}{valueNote && hover === null ? <span className="muted small"> {valueNote}</span> : null}</span>
     </span>
   );
 }

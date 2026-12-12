@@ -26,9 +26,14 @@ export function PropValue({ value, name }: { value: unknown; name?: string }): R
   if (typeof value === "string") {
     if (isIsoDate(value)) {
       const t = parseDate(value);
+      // Every age counts from the build, as the Servers page does; when the stack was measured
+      // well before the build, the age at that time follows in brackets.
+      const built = ctx ? parseDate(ctx.catalog.bundle.generatedAt) : undefined;
+      const measured = ctx ? measuredAt(ctx.catalog.bundle, ctx.entity.instance) : undefined;
+      const apart = built !== undefined && measured !== undefined && Math.abs(built - measured) >= 86400000;
       return (
-        <time dateTime={new Date(t).toISOString()} title={`${value}; the age is counted from when the catalog was measured`}>
-          {new Date(t).toLocaleString()} <span className="muted">({relative(value, ctx ? measuredAt(ctx.catalog.bundle, ctx.entity.instance) : undefined)})</span>
+        <time dateTime={new Date(t).toISOString()} title={`${value}; the age is counted from the build${apart ? ", and in brackets from when this stack was measured" : ""}`}>
+          {new Date(t).toLocaleString()} <span className="muted">({relative(value, built)}{apart ? `; ${relative(value, measured)} when measured` : ""})</span>
         </time>
       );
     }

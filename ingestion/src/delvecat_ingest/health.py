@@ -1936,6 +1936,26 @@ def _index_unwritten_checks(
         shown = ", ".join(sorted(x["name"] for x in es)[:3])
         return shown + (f" and {len(es) - 3} more" if len(es) > 3 else "")
 
+    # A HEC token that indexed events into it contradicts the empty count: say so rather than
+    # "Empty" (the count may come from another indexer, or the events went to a namesake).
+    hec = [
+        (f, (f.get("usage") or {}).get("hecEvents"))
+        for f in feeders
+        if (f.get("properties") or {}).get("kind") == "http"
+    ]
+    sent = [(f, n) for f, n in hec if isinstance(n, (int, float)) and n > 0]
+    if sent:
+        total = sum(n for _, n in sent)
+        one = len(sent) == 1
+        _check(
+            checks,
+            "indexUnwritten",
+            "warning",
+            f"Counts no events, yet HTTP Event Collector token{'' if one else 's'} "
+            f"{names([f for f, _ in sent])} indexed {total:,.0f} events into it: its count "
+            "may come from another indexer or the events landed in another index of that name",
+        )
+        return
     parts = []
     if feeders:
         one = len(feeders) == 1

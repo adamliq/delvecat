@@ -52,6 +52,17 @@ describe("coverage", () => {
     expect(states).toEqual({ brute: "ready", dump: "disabled", ps: "broken", quiet: "noData" });
   });
 
+  it("agrees with Health: a detection with a critical blind-search finding cannot fire", () => {
+    const blind = det("blind", ["T1110"], { health: { status: "critical", checks: [{ check: "blindSearch", status: "critical", message: "index notable is empty" }] } } as Partial<Entity>);
+    const warnOnly = det("warn", ["T1110"], { health: { status: "warning", checks: [{ check: "blindSearch", status: "warning", message: "one index empty" }] } } as Partial<Entity>);
+    const cat = new Catalog({ ...bundle, entities: [...entities, blind, warnOnly], edges: [...bundle.edges,
+      { from: blind.id, to: "i:index:auth", type: "reads" }, { from: warnOnly.id, to: "i:index:auth", type: "reads" }] });
+    const s = detectionStatus(cat, cat.byId.get(blind.id)!);
+    expect(s.state).toBe("failing");
+    expect(s.reasons).toEqual([{ check: "blindSearch", message: "index notable is empty" }]);
+    expect(detectionStatus(cat, cat.byId.get(warnOnly.id)!).state).toBe("ready");
+  });
+
   it("rolls sub-techniques up and grades cells", () => {
     const cov = coverage(c, attack);
     const cells = Object.fromEntries(cov.columns.flatMap((col) => col.cells).map((x) => [x.id, [x.state, x.detections.length]]));

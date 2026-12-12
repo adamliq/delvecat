@@ -4,6 +4,7 @@
  * route events into them, and any sourcetypes already in the catalog that carry them).
  */
 import type { Entity } from "../generated/catalog";
+import { checkTitle } from "./findings";
 import type { Catalog } from "./catalog";
 import type { DetectionStatus } from "./coverage";
 
@@ -64,6 +65,9 @@ export function howToFix(catalog: Catalog, d: DetectionStatus): string[] {
       const base = `${KIND_WORDS[kind] ?? `Create the ${kind}`} ${name}, or share it with the detection's app${e.app ? ` (${e.app})` : ""}`;
       return tags ? `${base}: it is part of the Splunk Common Information Model add-on (Splunk_SA_CIM); its events carry the tags ${tags.join(", ")}.` : `${base}.`;
     });
+  }
+  if (d.state === "failing") {
+    return (d.reasons ?? []).map((x) => `${checkTitle(x.check)}: ${x.message}. See How to fix on the Health page.`);
   }
   if (d.state === "noData") {
     if (!d.dataModels.length) return ["Nothing upstream has events: check the indexes and sourcetypes it searches are receiving data (Lineage tab)."];

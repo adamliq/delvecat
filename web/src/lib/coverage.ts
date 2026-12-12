@@ -11,13 +11,24 @@ export interface AttackData {
   techniques: { id: string; name: string; tactics: string[]; parent?: string }[];
 }
 
-export type DetectionState = "ready" | "disabled" | "broken" | "noData";
+export type DetectionState = "ready" | "disabled" | "broken" | "noData" | "failing";
 
 export const STATE_LABELS: Record<DetectionState, string> = {
   ready: "Can fire",
   disabled: "Disabled",
   broken: "Broken reference",
   noData: "No data feeding it",
+  failing: "Health says it cannot fire",
+};
+
+/** Health findings that mean a detection finds nothing or does not run, whatever its lineage
+ * says: the same verdict on Coverage as on the Health page. The value is the severity needed
+ * (any: warning or critical). */
+const BLOCKING_CHECKS: Record<string, "critical" | "any"> = {
+  blindSearch: "critical",
+  summariesOnlyUnaccelerated: "critical",
+  notRunning: "any",
+  lookupErrors: "critical",
 };
 
 export interface DetectionStatus {
@@ -25,6 +36,8 @@ export interface DetectionStatus {
   state: DetectionState;
   techniques: string[];
   dataModels: string[];
+  /** For "failing": the Health findings that stop it, as the Health page words them. */
+  reasons?: { check: string; message: string }[];
 }
 
 const props = (e: Entity) => (e.properties ?? {}) as Record<string, unknown>;
@@ -64,10 +77,15 @@ function computeStatus(catalog: Catalog, e: Entity): DetectionStatus {
     .map((x) => catalog.byId.get(x.to)!.name);
   for (const u of e.lineage?.unresolved ?? []) if (u.startsWith("dataModel:")) dataModels.push(u.slice(10));
   let state: DetectionState = "ready";
+  const checks = (e.health?.checks ?? []) as { check: string; status: string; message?: string }[];
+  const reasons = checks
+    .filter((c) => BLOCKING_CHECKS[c.check] && (BLOCKING_CHECKS[c.check] === "any" || c.status === "critical"))
+    .map((c) => ({ check: c.check, message: c.message ?? "" }));
   if (e.disabled) state = "disabled";
   else if (e.lineage?.unresolved?.length) state = "broken";
   else if (!hasData(catalog, e)) state = "noData";
-  return { entity: e, state, techniques, dataModels };
+  else if (reasons.length) state = "failing";
+  return { entity: e, state, techniques, dataModels, ...(state === "failing" ? { reasons } : {}) };
 }
 
 export type CellState = "covered" | "weak" | "none";

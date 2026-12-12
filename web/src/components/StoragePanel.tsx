@@ -1,4 +1,5 @@
 import type { Entity } from "../generated/catalog";
+import { perDayOf } from "../lib/dataFlow";
 import { useCatalog } from "../lib/CatalogContext";
 import { measuredAt } from "../lib/health";
 import { fmtMB, retentionText, storageOf, storeText, tierNames } from "../lib/storage";
@@ -26,17 +27,18 @@ function SettingNames({ p }: { p: Record<string, unknown> }) {
 export function IndexKeyFacts({ entity, sourcetypes, hosts }: { entity: Entity; sourcetypes: number; hosts: number }) {
   const p = (entity.properties ?? {}) as Record<string, unknown>;
   const obs = (p.observed ?? {}) as Record<string, unknown>;
-  // A usual day, as the health checks count it: the median of the days with events.
-  const days_ = ((obs.dailyEvents as { counts?: number[] } | undefined)?.counts ?? []).filter((c) => c > 0).sort((a, b) => a - b);
-  const mid = days_.length >> 1;
-  const perDay = days_.length ? Math.round(days_.length % 2 ? days_[mid] : (days_[mid - 1] + days_[mid]) / 2) : undefined;
+  // Events a day as every page counts them: the average of the last seven days, empty days
+  // included (Data flow and Data size add these up), with the busiest day beside it.
+  const counts = ((obs.dailyEvents as { counts?: number[] } | undefined)?.counts ?? []).slice(-7);
+  const perDay = counts.length ? Math.round(perDayOf({ counts, start: "" } as never)) : undefined;
+  const busiest = counts.length ? Math.max(...counts) : 0;
   const size = obs.currentDBSizeMB as number | undefined;
   const limit = (p.maxGlobalDataSizeMB ?? p.maxTotalDataSizeMB) as number | undefined;
   const lic = obs.licenseMBPerDay as number | undefined;
   const days = p.retentionDays as number | undefined;
   return (
     <StatTiles label="Key facts">
-      <StatTile value={perDay?.toLocaleString()} label="events a day" note={days_.length ? `on a usual day (${days_.length === 1 ? "1 day" : `${days_.length} days`} with events)` : "none measured"} />
+      <StatTile value={perDay?.toLocaleString()} label="events a day" note={counts.length ? `average of ${counts.length === 1 ? "1 day" : `${counts.length} days`}; busiest ${busiest.toLocaleString()}` : "none measured"} />
       {lic !== undefined && <StatTile value={gbDay(lic)} unit="GB" label="license a day" note={lic < 1 ? `${Math.round(lic * 1024).toLocaleString()} KB a day` : undefined} />}
       <StatTile value={size !== undefined ? fmtMB(size) : "—"} label="on disk" note={size !== undefined && limit ? `${Math.round((size / limit) * 100)}% of its ${fmtMB(limit)} cap` : undefined} />
       {days !== undefined && <StatTile value={days.toLocaleString()} label="days kept" note="then frozen" />}

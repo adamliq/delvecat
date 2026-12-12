@@ -122,6 +122,23 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
     if (n.children?.length) zoom(n);
     else { const parent = p[p.length - 2]; if (parent && parent.id !== here.id) setFocus(parent.id === "root" ? undefined : parent.id); setSelected(n.id); }
   };
+  // What the license pools of these stacks used a day (average of the last 7 days), so the
+  // per-index figure can be read against it: often only part of the pool's use is broken
+  // down by index. Stacks sharing a pool report the same series: counted once.
+  const pool = useMemo(() => {
+    const seen = new Set<string>();
+    let mb = 0, stacks = 0;
+    for (const i of catalog.bundle.instances) {
+      const d = (i.properties as Record<string, unknown> | undefined)?.licenseDaily as { counts?: number[] } | undefined;
+      const last = d?.counts?.slice(-7);
+      if (!last?.length) continue;
+      const key = last.join(",");
+      if (seen.has(key)) continue;
+      seen.add(key); stacks++;
+      mb += last.reduce((a, b) => a + b, 0) / last.length;
+    }
+    return stacks ? { mb, stacks } : undefined;
+  }, [catalog]);
   const listed = here.children ?? [];
   // One part nearly the whole: the map shows little else, so say so and offer bars.
   const biggest = kids.reduce<SizeNode | undefined>((b, k) => (!b || k.value > b.value ? k : b), undefined);
@@ -133,7 +150,8 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
     <div className="size-view" ref={view}>
       <StatTiles className="size-stats" label="Totals">
         <Stat label="On disk" value={mbText(sum.diskMB)} note={`${sum.indexes.toLocaleString()} ${sum.indexes === 1 ? "index" : "indexes"}`} />
-        <Stat label="License a day" value={sum.licenceMBPerDay ? mbText(sum.licenceMBPerDay) : "not counted"} />
+        <Stat label="License a day" value={sum.licenceMBPerDay ? mbText(sum.licenceMBPerDay) : "not counted"}
+          note={pool ? `per index; the license pool${pool.stacks > 1 ? "s" : ""} used ${mbText(pool.mb)} a day` : "per index, as license_usage.log counts it"} />
         <Stat label="Events a day" value={compact.format(sum.perDay)} note="average of the last 7 days" />
         <Stat label="Nearly full" value={sum.nearlyFull.length.toLocaleString()} note="90% or more of the size cap" warn={sum.nearlyFull.length > 0}
           action={sum.nearlyFull.length ? () => { setColourBy("cap"); goTo(sum.nearlyFull[0].id); } : undefined} />

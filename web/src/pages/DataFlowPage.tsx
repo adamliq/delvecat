@@ -39,7 +39,8 @@ const nameOnly = (e: Entity) => e.name;
 
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 // Whole events: an average of 875.1 a day reads 875, and under one a day says so.
-const perDay = (n: number) => (n <= 0 ? "none" : n < 1 ? "under 1/day" : `${compact.format(n < 1000 ? Math.round(n) : n)}/day`);
+// The average of the last seven days (empty days count), as Data size and the index page give it.
+const perDay = (n: number) => (n <= 0 ? "none" : n < 1 ? "under 1/day on average" : `${compact.format(n < 1000 ? Math.round(n) : n)}/day on average`);
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 const PROBLEM_LABEL = { unread: "nobody reads it", empty: "read, no data", unhealthy: "health check" } as const;
@@ -278,7 +279,7 @@ function IndexRow({ i, open }: { i: FlowIndex; open: (id: string) => void }) {
         <button type="button" className="link-btn" onClick={() => open(i.index.id)} title="Trace what feeds it and what reads it">{i.index.name}</button><StackTag instance={i.index.instance} />
         {i.problems.map((p) => <div key={p} className="small status-label status-warning">{PROBLEM_LABEL[p]}</div>)}
       </th>
-      <td>{i.series ? <Sparkline series={i.series} width={110} height={24} label={`Daily events for ${i.index.name}`} /> : null}<div className="small">{perDay(i.perDay)}</div></td>
+      <td>{i.series ? <Sparkline series={i.series} width={110} height={24} label={`Daily events for ${i.index.name}`} valueNote="last day" /> : null}<div className="small">{perDay(i.perDay)}{i.fromHec && <span className="muted" title="The index counted fewer events than its HTTP Event Collector tokens indexed into it: this is the tokens' count"> (HEC tokens' count)</span>}</div></td>
       <td className="small">{i.sourcetypes.slice(0, 3).map((s) => <div key={s.st.id}><Link to={entityPath(s.st.id)}>{short(s.st.name, 28)}</Link> <span className="muted">{compact.format(s.perDay)}</span></div>)}{i.sourcetypes.length > 3 && <span className="muted">and {i.sourcetypes.length - 3} more</span>}</td>
       <td className="num">{i.hosts ? i.hosts.toLocaleString() : ""}</td>
       <td className="small">{[...i.collectors.entries()].map(([k, es]) => <div key={k}>{COLLECT_LABEL[k]} <span className="muted">{es.length}</span></div>)}{i.routedBy.length > 0 && <div>Routed here by {plural(i.routedBy.length, "transform")}</div>}</td>
