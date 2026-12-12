@@ -48,7 +48,7 @@ export const MENUS: NavMenu[] = [
     id: "quality",
     label: "Health",
     items: [
-      { to: "/findings", label: "Findings", hint: "Every problem to fix, most severe first" },
+      { to: "/findings", label: "Health findings", hint: "Every problem to fix, most severe first" },
       { to: "/health", label: "Health report", hint: "Problems by area, trends and cleanup" },
       { to: "/changes", label: "Changes", hint: "What changed since earlier builds" },
       { to: "/insights", label: "Insights", hint: "Documentation, owners and what is used", groupStart: true },

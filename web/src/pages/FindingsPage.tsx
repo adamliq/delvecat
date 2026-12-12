@@ -170,12 +170,12 @@ export function FindingsPage() {
     <div className="stack">
       <div>
         <div className="title-row">
-          <h1>Findings</h1>
+          <h1>Health findings</h1>
           <button type="button" className="btn btn-small" onClick={() => window.print()} title="Print or save as PDF: the findings shown, with how to fix each">Print report</button>
         </div>
         <p className="lede">
           Everything the catalog flagged, most severe first: data and scheduler problems, tokens, alerts, suppressions,
-          routing, retention and acceleration. Each finding links to its object and says how to fix it.
+          routing, retention and acceleration (the catalog's own checks, not Enterprise Security findings). Each finding links to its object and says how to fix it.
           {canWrite ? " Accept or snooze a finding here or on the " : " The "}<Link to="/health">Health page</Link>
           {canWrite ? "." : " groups them by area, owner and app."}
         </p>

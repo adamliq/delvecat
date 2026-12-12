@@ -431,7 +431,10 @@ export const EXAMPLES: Example[] = [
 ), m AS (SELECT *, substr(cron, 1, instr(cron, ' ') - 1) AS minute FROM s)
 SELECT id, name, app, cron
 FROM m
-WHERE minute = '*' OR (minute LIKE '*/%' AND CAST(substr(minute, 3) AS INTEGER) <= 15)
+-- Every minute (*), a step of 15 or less (*/5, 0-59/10), or 4 or more minutes an hour (7,22,37,52).
+WHERE minute = '*'
+   OR (instr(minute, '/') > 0 AND CAST(substr(minute, instr(minute, '/') + 1) AS INTEGER) BETWEEN 1 AND 15)
+   OR length(minute) - length(replace(minute, ',', '')) >= 3
 ORDER BY app, name;`,
   },
   {
