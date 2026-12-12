@@ -24,6 +24,9 @@ const OWN_FILE: [RegExp, string][] = [
   [/\/src\/lib\/(healthView|checkRules)\.ts$/, "advice"],
   // What talks to Splunk (its REST API through Splunk Web, the app's KV store).
   [/\/src\/lib\/(splunkSource|splunkBuild|acks|browserCache|transfer)\.ts$/, "splunk"],
+  // The data flow model (it names input kinds, PowerShell among them): one file the pages
+  // that need it share, not the main code.
+  [/\/src\/lib\/(dataFlow|useDataFlow)\.ts$/, "useDataFlow"],
 ];
 // Each file holds just these modules, not what they import.
 const codeSplitting = {

@@ -7,6 +7,9 @@
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import { dailySeries, type DailySeries } from "./health";
+import { perDayOf } from "./perDay";
+
+export { perDayOf };
 import { SankeyBuilder, type Sankey } from "./sankey";
 
 import { prop } from "./labels";
@@ -152,15 +155,6 @@ export function hecEventsPerDay(tokens: Entity[], index?: string): number {
     if (events > 0 && days > 0) n += events / days;
   }
   return n;
-}
-
-/** Average of the last seven days of a daily series. */
-export function perDayOf(series: DailySeries | null, total?: number): number {
-  if (series) {
-    const last = series.counts.slice(-7);
-    return last.reduce((a, b) => a + b, 0) / (last.length || 1);
-  }
-  return total ? total / 7 : 0;
 }
 
 /** The indexer clusters each stack searches, by its search peers' cluster labels. Two stacks

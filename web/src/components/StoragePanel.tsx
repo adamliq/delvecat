@@ -1,5 +1,5 @@
 import type { Entity } from "../generated/catalog";
-import { perDayOf } from "../lib/dataFlow";
+import { perDayOf } from "../lib/perDay";
 import { useCatalog } from "../lib/CatalogContext";
 import { measuredAt } from "../lib/health";
 import { fmtMB, retentionText, storageOf, storeText, tierNames } from "../lib/storage";
