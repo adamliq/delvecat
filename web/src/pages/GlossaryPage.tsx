@@ -169,7 +169,7 @@ function TermFields({ catalog, def }: { catalog: Catalog; def: GlossaryTerm }) {
       {fields.length === 0 ? <p className="muted">No sampled sourcetype has these fields.</p> : (
         <div className="table-wrap">
           <table className="mini-table">
-            <thead><tr><th>Sourcetype</th><th>Field</th><th>Type</th><th>Null rate</th><th>Sensitive</th></tr></thead>
+            <thead><tr><th>Sourcetype</th><th>Field</th><th>Type</th><th className="num">Null rate</th><th>Sensitive</th></tr></thead>
             <tbody>
               {fields.map((f) => {
                 const st = String((f.properties as { sourcetype?: string })?.sourcetype ?? "");

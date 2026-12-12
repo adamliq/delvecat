@@ -20,8 +20,10 @@ describe("StatTile (R-41)", () => {
     expect(t).not.toContain("aria-label=");
     expect(t).toContain("tile-critical");
     expect(t).toContain("/ 19");
-    expect(t).toMatch(/×<\/span><span> critical/);
-    expect(html(<StatTile value="4" label="objects" severity="warning" />)).toMatch(/<span class="visually-hidden"> warning<\/span>/);
+    expect(t).toMatch(/×<\/span><span> Critical/);
+    // In a word by default, on every page alike; an icon alone only when asked for.
+    expect(html(<StatTile value="4" label="objects" severity="warning" />)).toMatch(/!<\/span><span> Warning<\/span>/);
+    expect(html(<StatTile value="4" label="objects" severity="warning" severityWord={false} />)).toMatch(/<span class="visually-hidden"> Warning<\/span>/);
   });
   it("shows … while a value is worked out, with no severity or out-of yet", () => {
     const t = html(<StatTile value={undefined} of="9" label="detections can fire" severity="warning" />);

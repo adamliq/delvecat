@@ -87,7 +87,7 @@ export function SchemasPage() {
         <p className="lede">Field schemas of every sampled sourcetype, lookup and KV Store collection: how they map to data models, what they share, and where the same field differs.</p>
       </div>
 
-      <div className="insights-filters schema-filters">
+      <div className="insights-filters schema-filters filter-bar">
         <form role="search" onSubmit={(e) => e.preventDefault()}>
           <SearchBox value={qInput} placeholder="Sourcetype, lookup, field or glossary term" aria-label="Search sourcetypes, lookups, fields and glossary terms"
             onChange={(v) => set("q", v)} />

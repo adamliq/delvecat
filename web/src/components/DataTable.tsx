@@ -138,6 +138,9 @@ export function DataTable<T>({
       return typeof v === "boolean" ? (v ? "yes" : "no") : (v ?? undefined) as string | number | undefined;
     })).finally(() => setExporting(false));
   };
+  // A column whose values are all numbers is right-aligned, header and cells alike, unless the
+  // caller set a class.
+  const cls = columns.map((c) => c.className ?? (rows.length > 0 && rows.slice(0, 50).every((r) => { const v = c.value(r); return v == null || typeof v === "number"; }) && rows.slice(0, 50).some((r) => typeof c.value(r) === "number") && !c.render ? "num" : undefined));
   if (!rows.length && empty) return <>{empty}</>;
   return (
     <div className={`data-table${scroll || Math.min(shown, rows.length) > 25 ? " data-table-scroll" : ""}`}>
@@ -154,7 +157,7 @@ export function DataTable<T>({
           <thead>
             <tr>
               {columns.map((c, i) => c.csvOnly ? null : (
-                <th key={i} className={c.className} aria-sort={sort?.column === i ? sort.dir : undefined}>
+                <th key={i} className={cls[i]} aria-sort={sort?.column === i ? sort.dir : undefined}>
                   {c.noSort ? c.label : (
                     <button type="button" className="th-sort" onClick={() => toggle(i)}>
                       {c.label}
@@ -168,7 +171,7 @@ export function DataTable<T>({
           <tbody>
             {sorted.slice(0, shown).map((r) => (
               <tr key={rowKey(r)} className={rowClassName?.(r)}>
-                {columns.map((c, i) => c.csvOnly ? null : <td key={i} className={c.className} data-label={c.label}>{c.render ? c.render(r) : String(c.value(r) ?? "—")}</td>)}
+                {columns.map((c, i) => c.csvOnly ? null : <td key={i} className={cls[i]} data-label={c.label}>{c.render ? c.render(r) : String(c.value(r) ?? "—")}</td>)}
               </tr>
             ))}
           </tbody>

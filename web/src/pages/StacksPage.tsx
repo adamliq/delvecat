@@ -67,7 +67,7 @@ export function StacksPage() {
   return (
     <div className="page stacks-page">
       <h1>Stacks</h1>
-      <p>
+      <p className="lede">
         The knowledge objects of two stacks, compared by a fingerprint of all their settings as Splunk reports them (also
         those the catalog does not keep, such as a search&apos;s alert threshold or display settings), made when each catalog
         was built. Enabled or not, sharing and roles are compared apart.

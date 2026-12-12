@@ -34,7 +34,7 @@ export interface StatTileProps {
 
 const ICON: Record<Severity, string> = { critical: "×", warning: "!" };
 
-export function StatTile({ value, of, unit, label, note, trend, severity, severityWord, to, onClick, active, title, className }: StatTileProps) {
+export function StatTile({ value, of, unit, label, note, trend, severity, severityWord = true, to, onClick, active, title, className }: StatTileProps) {
   const pending = value === undefined;
   const cls = ["tile", "stat-tile", severity ? `tile-${severity}` : "", to || onClick ? "stat-action" : "static", pending ? "stat-pending" : "", active ? "active" : "", onClick ? "tile-btn" : "", className ?? ""]
     .filter(Boolean).join(" ");
@@ -46,7 +46,7 @@ export function StatTile({ value, of, unit, label, note, trend, severity, severi
         {of !== undefined && !pending && <span className="tile-den"> / {of}</span>}
         {severity && !pending && (
           <span className={`stat-sev stat-sev-${severity}${severityWord ? " worded" : ""}`}>
-            <span aria-hidden="true">{ICON[severity]}</span><span className={severityWord ? undefined : "visually-hidden"}> {severity}</span>
+            <span aria-hidden="true">{ICON[severity]}</span><span className={severityWord ? undefined : "visually-hidden"}> {severity[0].toUpperCase() + severity.slice(1)}</span>
           </span>
         )}
       </span>

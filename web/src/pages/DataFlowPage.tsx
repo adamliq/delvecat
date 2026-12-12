@@ -74,7 +74,7 @@ export function DataFlowPage() {
   const { own, unread, empty } = overview;
   const summary = (
     <>
-      <p className="muted small">How data comes in (inputs, HTTP Event Collector, DB Connect, Stream, searches writing results), where it is routed, the indexes it lands in, and what reads it. Volumes are the last week&apos;s average events a day the build counted; a sourcetype&apos;s share of an index is from its own count there.</p>
+      <p className="lede">How data comes in (inputs, HTTP Event Collector, DB Connect, Stream, searches writing results), where it is routed, the indexes it lands in, and what reads it. Volumes are the last week&apos;s average events a day the build counted; a sourcetype&apos;s share of an index is from its own count there.</p>
       <div className="chips topo-summary">
         <span className="chip">{plural(own.length, "index", "indexes")}</span>
         <span className="chip">{compact.format(total)} events a day</span>

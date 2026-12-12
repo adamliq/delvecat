@@ -48,7 +48,7 @@ export function DeploymentPage() {
   return (
     <div className="deployment-page">
       <h1>Deployment topology</h1>
-      <p className="muted small">The deployment servers by tier (select one for its server classes), then: apps by server (versions and drift), server classes, flows from server to index, a tree to browse, and one host's path. Servers of one tier serving the same classes and app versions are shown as one cluster: Splunk does not record clusters, so this is inferred.</p>
+      <p className="lede">The deployment servers by tier (select one for its server classes), then: apps by server (versions and drift), server classes, flows from server to index, a tree to browse, and one host's path. Servers of one tier serving the same classes and app versions are shown as one cluster: Splunk does not record clusters, so this is inferred.</p>
       <div className="chips topo-summary">
         <span className="chip">{plural(all((s) => s.nodes.length), "deployment server")}</span>
         {servers.some((s) => s.nodes.length > 1) && <span className="chip">{plural(servers.filter((s) => s.nodes.length > 1).length, "cluster")}</span>}

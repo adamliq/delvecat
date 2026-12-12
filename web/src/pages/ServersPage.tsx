@@ -11,6 +11,9 @@ import { jumpTo } from "../lib/motion";
 import { useUrlState } from "../lib/urlState";
 import { HEALTH_LABEL, HealthLabel, RoleTags, ServerPanel, when } from "./ServerPanel";
 
+/** A Docker container id as a server name. */
+const HEX_ID = /^[0-9a-f]{12}$/;
+
 /** Role chips shown before "More roles". */
 const TOP_ROLES = 5;
 
@@ -73,9 +76,13 @@ export function ServersPage() {
     {
       id: "name", fixed: true, label: "Server", value: (r) => r.name,
       render: (r) => (
-        <button type="button" className="link-btn server-name" data-server={r.key} aria-current={r.key === selected?.key ? "true" : undefined} onClick={() => select(r)}>
-          {r.name}
-        </button>
+        <>
+          <button type="button" className="link-btn server-name" data-server={r.key} aria-current={r.key === selected?.key ? "true" : undefined} onClick={() => select(r)}>
+            {r.name}
+          </button>
+          {/* A container's server name (a 12-digit hex id) says little: the stacks built on it beside it. */}
+          {HEX_ID.test(r.name) && r.built.length > 0 && <div className="muted small">{r.built.map((i) => stackName(i.id)).join(", ")}</div>}
+        </>
       ),
     },
     { id: "health", label: "Health", value: (r) => (r.health ? HEALTH_LABEL[r.health] : ""), render: (r) => <HealthLabel row={r} /> },
@@ -130,7 +137,7 @@ export function ServersPage() {
   return (
     <div className={`page servers-page${selected ? " has-server-panel" : ""}`}>
       <h1>Servers</h1>
-      <p className="muted servers-intro">One row per machine, with all its roles. Select a server for everything known of it.</p>
+      <p className="lede servers-intro">One row per machine, with all its roles. Select a server for everything known of it.</p>
       <details className="servers-sources small">
         <summary>Where servers come from</summary>
         <p className="muted">

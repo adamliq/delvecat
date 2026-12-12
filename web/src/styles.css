@@ -2206,3 +2206,15 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 /* A note that figures are older than they look (shared look with the server panel's). */
 .callout-warning { margin: 6px 0 10px; padding: 6px 10px; border-left: 3px solid var(--status-warning); border-radius: 4px;
   background: color-mix(in srgb, var(--status-warning) 12%, transparent); }
+/* Top bar: one height for its controls (they were 28 to 39px). */
+@media (min-width: 701px) {
+  .topbar :is(.search-box input, .palette-button, .stack-pick select, .open-buttons .btn, .menu-button) { height: 34px; box-sizing: border-box; margin-top: 0; margin-bottom: 0; }
+  .palette-button { font-size: 0.9rem; display: inline-flex; align-items: center; }
+}
+/* Number columns: right-aligned, header with its values, on every table. */
+:is(.mini-table, .data-table, table) :is(th, td).num { text-align: right; font-variant-numeric: tabular-nums; }
+/* Card titles: underlined on hover only, whichever card. */
+.card .card-title, .domain-card .card-title { text-decoration: none; }
+.card .card-title:hover, .domain-card .card-title:hover { text-decoration: underline; }
+/* Filters in the shared card on every page; the REST exposure filters clear the card above them. */
+.rx-filters.filter-bar { margin-top: 16px; }

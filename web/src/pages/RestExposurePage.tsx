@@ -116,7 +116,7 @@ export function RestExposurePage() {
   return (
     <div className="page rest-exposure-page">
       <h1>REST exposure</h1>
-      <p className="muted">
+      <p className="lede">
         The REST routes each search-head stack defines (restmap.conf), the Splunk Web rules that match them
         (web.conf <code>[expose:*]</code>) and the HTTP methods each matching rule allows. A match documents configured
         proxy access; actual access also depends on the running handler, authentication and authorisation. No route is
@@ -155,7 +155,7 @@ export function RestExposurePage() {
         </div>
       </section>
 
-      <div className="lineage-controls rx-filters" role="group" aria-label="Filters">
+      <div className="lineage-controls rx-filters filter-bar" role="group" aria-label="Filters">
         {select("stack", "Stack", opts.stacks)}
         {select("app", "App (REST or Web)", opts.apps.map((a) => [a, a]))}
         {select("method", "Method", opts.methods.map((m) => [m, m]))}
