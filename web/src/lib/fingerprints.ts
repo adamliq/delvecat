@@ -69,7 +69,9 @@ function byId(bundle: CatalogBundle): Map<string, Entity> {
   const whole = wholeCatalog(bundle);
   let index = indexes.get(whole);
   if (!index) {
-    index = new Map(whole.entities.map((e) => [e.id, e]));
+    // Only the types compared across stacks: a map of every object is slow and large at scale.
+    index = new Map();
+    for (const e of whole.entities) if (FINGERPRINTED_TYPES.has(e.type)) index.set(e.id, e);
     indexes.set(whole, index);
   }
   return index;

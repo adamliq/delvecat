@@ -175,8 +175,16 @@ function nameOf(e: Entity): string {
   return str(props(e).hostname) ?? str(e.displayName) ?? e.name;
 }
 
-/** Every server, one row per machine; most roles and worst health first is left to the page. */
+const SERVERS = new WeakMap<Catalog, ServerRow[]>();
+/** Every server, one row per machine; most roles and worst health first is left to the page.
+ * Worked out once per catalog (the Servers page and every object page use it): read-only. */
 export function servers(catalog: Catalog): ServerRow[] {
+  let rows = SERVERS.get(catalog);
+  if (!rows) SERVERS.set(catalog, (rows = buildServers(catalog)));
+  return rows;
+}
+
+function buildServers(catalog: Catalog): ServerRow[] {
   const instances = catalog.bundle.instances ?? [];
   const byInstance = new Map(instances.map((i) => [i.id, i]));
   // Union-find over the machine objects, joined by sameMachine links.
@@ -497,9 +505,17 @@ export interface VersionMismatch { stack: string; message: string; servers: stri
  * forwarders up to the indexers' version), and more than one major version in use. */
 export function versionMismatches(rows: ServerRow[]): VersionMismatch[] {
   const out: VersionMismatch[] = [];
-  const stacks = [...new Set(rows.flatMap((r) => r.stacks))].sort();
-  for (const s of stacks) {
-    const inStack = rows.filter((r) => r.stacks.includes(s) && r.version && !r.roles.some((x) => OWN_VERSIONS.has(x)));
+  // Rows grouped by stack once: filtering every row per stack is slow with hundreds of stacks.
+  const byStack = new Map<string, ServerRow[]>();
+  for (const r of rows) {
+    const versioned = !!r.version && !r.roles.some((x) => OWN_VERSIONS.has(x));
+    for (const s of new Set(r.stacks)) {
+      if (!byStack.has(s)) byStack.set(s, []);
+      if (versioned) byStack.get(s)!.push(r);
+    }
+  }
+  for (const s of [...byStack.keys()].sort()) {
+    const inStack = byStack.get(s)!;
     const receivers = inStack.filter((r) => r.roles.some((x) => RECEIVERS.has(x)));
     const newest = receivers.reduce<string | undefined>((m, r) => (!m || newer(r.version!, m) ? r.version : m), undefined);
     if (newest) {
