@@ -18,7 +18,7 @@ import {
   clusterInfo, deployedOutputs, HEAVY_SECS, QUIET_INDEXES, receiversOf, searchLimits, searchStats, sendersTo, serverChanges, summaries,
 } from "../lib/serverDetail";
 import {
-  ageText, blockedQueues, licencePct, hecTokens, INPUT_KINDS, inputKindLabel, isStale, kbText, num, objectsByType, props, queueText, serverFacts, serverInputs, str,
+  ageText, blockedQueues, licencePct, licencePool, hecTokens, INPUT_KINDS, inputKindLabel, isStale, kbText, num, objectsByType, props, queueText, serverFacts, serverInputs, str,
   type ServerInput, type ServerRow,
 } from "../lib/servers";
 
@@ -265,7 +265,7 @@ function licenceGroup(row: ServerRow, base: [string, string | undefined][]): Fac
   const out = facts(...base.map(([label, v]): Fact | undefined => {
     if (!v) return undefined;
     if (label === "License state") return rich(label, <Status tone={colourTone(v) ?? "warning"}>{v}</Status>, v);
-    if (label === "License used today" && pct !== undefined) {
+    if (label.startsWith("License used today") && pct !== undefined) {
       const tone: Tone | undefined = pct >= 100 ? "critical" : pct >= 90 ? "warning" : undefined;
       return rich(label, <span className="server-meter-line"><Meter share={pct / 100} tone={tone} />{tone ? <Status tone={tone}>{v}</Status> : v}</span>, v);
     }
@@ -735,7 +735,7 @@ export function serverGlance(row: ServerRow, { catalog, builtAt, all = [] }: Ctx
     !!cluster?.peer?.status && { label: "cluster peer", value: cluster.peer.status, group: "Indexer cluster", tone: /^up$/i.test(cluster.peer.status) ? undefined : "critical" },
     cluster?.state?.replicationFactorMet === false && { label: "not met", value: "replication factor", group: "Indexer cluster", tone: "critical" },
     cluster?.state?.searchFactorMet === false && { label: "not met", value: "search factor", group: "Indexer cluster", tone: "critical" },
-    license !== undefined && { label: "of license quota", value: `${license}%`, group: "License", tone: license >= 100 ? "critical" : license >= 90 ? "warning" : undefined },
+    license !== undefined && { label: licencePool(row) ? "of the pool's license quota" : "of license quota", value: `${license}%`, group: "License", tone: license >= 100 ? "critical" : license >= 90 ? "warning" : undefined },
     // A share of a few runs says little: the count, coloured only once there are enough runs.
     skipShare >= 0.05 && { label: `of ${s.runs.toLocaleString()} scheduled runs skipped`, value: s.skipped, group: "Searches", tone: s.runs >= SKIP_MIN_RUNS ? "warning" : undefined },
     hecErrors > 0 && { label: `${hecErrors === 1 ? "HEC error" : "HEC errors"}${hecIn ? ` ${hecIn}` : ""}${hecMain ? ` (${hecMain[1]!.toLocaleString()} ${hecMain[0]})` : ""}`, value: hecErrors, group: "HEC", tone: "warning" },

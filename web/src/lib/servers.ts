@@ -555,7 +555,7 @@ export function serverFacts(row: ServerRow): FactGroups {
   if (inst) {
     const o = observed(inst);
     const used = num(o.licenseUsedMB), quota = num(o.licenseQuotaMB);
-    if (used !== undefined) g.License.push(["License used today", `${(used / 1024).toFixed(1)} GB${quota ? ` of ${(quota / 1024).toFixed(1)} GB (${Math.round((used / quota) * 100)}%)` : ""}`]);
+    if (used !== undefined) g.License.push([licencePool(row) ? "License used today (whole pool)" : "License used today", `${(used / 1024).toFixed(1)} GB${quota ? ` of ${(quota / 1024).toFixed(1)} GB (${Math.round((used / quota) * 100)}%)` : ""}`]);
     const msgs = o.licenseMessages as Record<string, number> | undefined;
     if (msgs && Object.keys(msgs).length) g.License.push(["License messages", Object.entries(msgs).map(([k, n]) => `${k} ×${n}`).join(", ")]);
     const features = o.splunkdFeatures as Record<string, string> | undefined;
@@ -712,9 +712,27 @@ export function eventsSeen(row: ServerRow): number | undefined {
 }
 
 /** License used today as a share of the quota, on a server a stack was built on. */
+/** License use is the whole pool's, as the stack's license manager counts it: only the
+ * license manager's own row shows it as its own. */
+export function licencePool(row: ServerRow): boolean {
+  return !row.roles.includes("License manager");
+}
+
 export function licencePct(row: ServerRow): number | undefined {
   const inst = row.objects.find((e) => e.type === "instance");
   if (!inst) return undefined;
   const o = observed(inst), used = num(o.licenseUsedMB), quota = num(o.licenseQuotaMB);
   return used !== undefined && quota ? Math.round((used / quota) * 100) : undefined;
+}
+
+const KEY_BY_OBJECT = new WeakMap<Catalog, Map<string, string>>();
+/** The Servers page row an object belongs to (a host, forwarder, deployment client...), by key. */
+export function serverKeyOf(catalog: Catalog, id: string): string | undefined {
+  let m = KEY_BY_OBJECT.get(catalog);
+  if (!m) {
+    m = new Map();
+    for (const r of servers(catalog)) for (const o of r.objects) if (!m.has(o.id)) m.set(o.id, r.key);
+    KEY_BY_OBJECT.set(catalog, m);
+  }
+  return m.get(id);
 }

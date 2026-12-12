@@ -41,6 +41,7 @@ import { SplunkbasePanel } from "../components/SplunkbasePanel";
 import { useFlow } from "../lib/useFlow";
 import { effectiveDescription } from "../lib/annotate";
 import { PropContext, PropValue } from "../components/PropValue";
+import { DeployedBy } from "../components/DeployedBy";
 import { SectionNav } from "../components/SectionNav";
 import { SplCode } from "../components/SplCode";
 import { propLabel } from "../lib/propertyFormat";
@@ -52,8 +53,12 @@ import { plural, PRODUCT_LABELS, typeLabel } from "../lib/labels";
 import { relationGroups, type RelationGroup } from "../lib/relations";
 import { entityPath, searchPath } from "../lib/routes";
 import { sameMachine } from "../lib/sameMachine";
+import { serverKeyOf } from "../lib/servers";
 import { safeHref } from "../lib/safeHref";
 import { useHistoryParams } from "../lib/urlState";
+
+/** Objects that are (a role of) a machine, with a row on the Servers page. */
+const MACHINE_TYPES = new Set(["host", "forwarder", "deploymentClient", "streamForwarder", "splunkServer", "platform"]);
 
 /** Properties shown as code blocks rather than in the property table. */
 const SPL_KEYS = new Set(["search", "definition", "srchFilter"]);
@@ -260,6 +265,10 @@ export function EntityPage() {
             {/* Part of the data flow: open the graph blooming from it. */}
             {stageOf(entity) && <Link className="btn btn-small" to={`/dataflow?view=graph&start=${encodeURIComponent(entity.id)}`} title="Its place from collection to use, on the Data flow page">Data flow graph</Link>}
             {inDeployment(entity) && <Link className="btn btn-small" to={`/deployment?view=graph&start=${encodeURIComponent(entity.id)}`} title="Deployment servers, classes, apps and clients">Deployment graph</Link>}
+            {MACHINE_TYPES.has(entity.type) && (() => {
+              const key = serverKeyOf(catalog, entity.id);
+              return key ? <Link className="btn btn-small" to={`/servers?sel=${encodeURIComponent(key)}`} title="The machine's row on the Servers page: all its roles, version, data and findings">Servers</Link> : null;
+            })()}
             {entity.type === "index" && <Link className="btn btn-small" to={`/datasize?in=${encodeURIComponent(entity.id)}${entity.name.startsWith("_") ? "&internal=1" : ""}`}>Data size</Link>}
           </div>
         </div>
@@ -330,6 +339,8 @@ export function EntityPage() {
             if (tab === "lineage") next.set("focus", "impact");
             setParams(next);
           }} />}
+
+          {entity.type === "input" && <DeployedBy catalog={catalog} entity={entity} />}
 
           <SplunkbasePanel entity={entity} />
 

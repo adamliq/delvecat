@@ -5,7 +5,7 @@ import { useCatalog } from "../lib/CatalogContext";
 import { downloadCsvRows } from "../lib/health";
 import { plural } from "../lib/labels";
 import {
-  ageText, byHealth, eventsSeen, isStale, licencePct, kbText, roleCounts, servers, versionCounts, versionMismatches, type ServerRow,
+  ageText, byHealth, eventsSeen, isStale, licencePct, licencePool, kbText, roleCounts, servers, versionCounts, versionMismatches, type ServerRow,
 } from "../lib/servers";
 import { jumpTo } from "../lib/motion";
 import { useUrlState } from "../lib/urlState";
@@ -98,7 +98,11 @@ export function ServersPage() {
     { id: "events", label: "Events seen", value: (r) => eventsSeen(r), render: (r) => orEmpty(eventsSeen(r)), className: "num" },
     { id: "licence", label: "License used", value: (r) => licencePct(r), render: (r) => {
       const pct = licencePct(r);
-      return pct === undefined ? EMPTY : <span className={pct >= 90 ? "status-label status-warning" : undefined}>{pct}%</span>;
+      if (pct === undefined) return EMPTY;
+      const pool = licencePool(r);
+      return <span title={pool ? "The whole license pool's use today, as this stack's license manager reports it" : undefined}>
+        <span className={pct >= 90 ? "status-label status-warning" : undefined}>{pct}%</span>{pool && <span className="muted small"> pool</span>}
+      </span>;
     }, className: "num" },
     { id: "stacks", label: "Stacks", value: (r) => r.stacks.map(stackName).join(", "), render: (r) => r.stacks.length === 1 ? <span className="nowrap">{stackName(r.stacks[0])}</span> : <span title={r.stacks.map(stackName).join(", ")}>{plural(r.stacks.length, "stack")}</span> },
     { id: "cpu", label: "CPU cores", value: (r) => r.cpuCores, render: (r) => orEmpty(r.cpuCores), className: "num" },
