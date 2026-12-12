@@ -59,6 +59,17 @@ export function isDetection(e: Entity): boolean {
   return e.type === "correlationSearch" || (Array.isArray(props(e).mitreAttack) && (props(e).mitreAttack as unknown[]).length > 0);
 }
 
+const FEEDERS = new Set(["host", "input", "source", "forwarder", "deploymentClient", "streamForwarder"]);
+
+/** The catalog's detections, found once per catalog (a full scan of a large catalog takes
+ * tens of milliseconds, and several pages ask). */
+const detectionLists = new WeakMap<Catalog, Entity[]>();
+export function detectionsOf(catalog: Catalog): Entity[] {
+  let list = detectionLists.get(catalog);
+  if (!list) detectionLists.set(catalog, (list = catalog.entities.filter(isDetection)));
+  return list;
+}
+
 /** Does real data flow into this detection (an upstream index or sourcetype with events)?
  * An index with a measured count is the answer for what is behind it: an empty risk index
  * is not filled by the busy indexes its risk rules read. */
@@ -72,9 +83,12 @@ function hasData(catalog: Catalog, e: Entity): boolean {
       // filled by what those searches read: stop there. Any other may only be defined here
       // (a search head's own indexes.conf), with its data on the indexers: look further up.
       let written = false;
-      catalog.eachLink(u.id, false, (t) => { if (t === "writes") { written = true; return false; } });
+      catalog.eachEdgeOfType(u.id, false, "writes", () => { written = true; return false; });
       return written ? "stop" : false;
     }
+    // Indexes and sourcetypes decide it: what sends them data (hosts by the thousand,
+    // inputs, sources) adds nothing but walking.
+    if (FEEDERS.has(u.type)) return "stop";
     if (u.type === "sourcetype") return Number(o.eventCount ?? 0) > 0;
     return false;
   });
@@ -174,7 +188,7 @@ export interface Coverage {
  * maps
  * to it or to one of its sub-techniques; weak when detections exist but none can fire. */
 export function coverage(catalog: Catalog, attack: AttackData, stack?: string): Coverage {
-  const detections = catalog.entities.filter((e) => isDetection(e) && (!stack || e.instance === stack)).map((e) => detectionStatus(catalog, e));
+  const detections = detectionsOf(catalog).filter((e) => !stack || e.instance === stack).map((e) => detectionStatus(catalog, e));
   const known = new Set(attack.techniques.map((t) => t.id));
   const byTop = new Map<string, DetectionStatus[]>();
   const unknown = new Set<string>();

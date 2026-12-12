@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { useCatalog } from "../lib/CatalogContext";
 import type { Entity } from "../generated/catalog";
 import {
-  coverage, dataModelCoverage, isDetection, loadAttack, STATE_LABELS,
+  coverage, dataModelCoverage, detectionsOf, loadAttack, STATE_LABELS,
   type AttackData, type CellState, type DetectionStatus, type TechniqueCell,
 } from "../lib/coverage";
 import { entityPath, searchPath } from "../lib/routes";
@@ -78,7 +78,7 @@ export function CoveragePage() {
   // A technique asked for (a detection's chip links here) is shown in the matrix: the summary has no cells.
   const show = oneOf(params.get("show"), SHOW_VALUES, highlight ? "all" : "summary");
   const matrix = useRef<HTMLDivElement>(null);
-  const hasDetections = useMemo(() => catalog.entities.some(isDetection), [catalog]);
+  const hasDetections = useMemo(() => detectionsOf(catalog).length > 0, [catalog]);
 
   useEffect(() => {
     if (!hasDetections) return;
@@ -92,7 +92,7 @@ export function CoveragePage() {
 
   // One stack at a time, when there are several: a working staging copy does not cover
   // production.
-  const stacks = useMemo(() => [...new Set(catalog.entities.filter(isDetection).map((e) => e.instance))].sort(), [catalog]);
+  const stacks = useMemo(() => [...new Set(detectionsOf(catalog).map((e) => e.instance))].sort(), [catalog]);
   const stack = stacks.length > 1 && stacks.includes(params.get("stack") ?? "") ? params.get("stack")! : undefined;
   const cov = useMemo(() => (attack ? coverage(catalog, attack, stack) : null), [catalog, attack, stack]);
   const models = useMemo(() => (cov ? dataModelCoverage(catalog, cov.detections) : []), [catalog, cov]);

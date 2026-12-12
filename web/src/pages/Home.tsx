@@ -8,7 +8,7 @@ import { BROWSER_USAGE_NOTE, BrowserUsagePanel } from "../components/BrowserUsag
 import { PropValue } from "../components/PropValue";
 import { HecSummary } from "../components/HecSummary";
 import { effectiveDescription } from "../lib/annotate";
-import { detectionStatus, isDetection } from "../lib/coverage";
+import { detectionStatus, detectionsOf } from "../lib/coverage";
 import { useCountedInSlices } from "../lib/useAfterPaint";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { flowLater } from "../lib/lineage";
@@ -137,7 +137,7 @@ export function Home() {
   // Which detections can fire: worked out just after the page appears (tenths of a second on
   // large catalogs).
   const detections = useCountedInSlices(
-    () => bundle.entities.filter(isDetection),
+    () => detectionsOf(catalog),
     () => ({ n: 0, firing: 0 }),
     (acc, e) => { acc.n++; if (detectionStatus(catalog, e).state === "ready") acc.firing++; },
     (acc) => acc,

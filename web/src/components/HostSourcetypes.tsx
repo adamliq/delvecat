@@ -18,13 +18,8 @@ export function HostSourcetypes({ catalog, entity, onAll }: { catalog: Catalog; 
   const linked = useMemo(() => {
     if (entity.type !== "sourcetype" && entity.type !== "host") return [];
     const other = isSt ? "host" : "sourcetype";
-    const xs = isSt ? catalog.edgesTo(entity.id) : catalog.edgesFrom(entity.id);
     const out: Entity[] = [];
-    for (const x of xs) {
-      if (x.type !== "feeds") continue;
-      const o = catalog.byId.get(isSt ? x.from : x.to);
-      if (o?.type === other) out.push(o);
-    }
+    catalog.eachEdgeOfType(entity.id, !isSt, "feeds", (_x, o) => { if (o?.type === other) out.push(o); });
     return out.sort((a, b) => events(b) - events(a) || inOrder(a.name, b.name));
   }, [catalog, entity, isSt]);
   if (entity.type !== "sourcetype" && entity.type !== "host") return null;

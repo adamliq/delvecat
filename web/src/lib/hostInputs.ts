@@ -15,11 +15,29 @@ export interface HostInput {
   via?: Entity;
 }
 
-const linked = (catalog: Catalog, id: string, type: string, out: boolean) =>
-  (out ? catalog.edgesFrom(id) : catalog.edgesTo(id))
-    .filter((x) => x.type === type)
-    .map((x) => catalog.byId.get(out ? x.to : x.from))
-    .filter((x): x is Entity => !!x);
+/** Per catalog: sourcetype name -> the inputs that feed one of that name (built once). */
+const bySourcetype = new WeakMap<Catalog, Map<string, Entity[]>>();
+function inputsBySourcetype(catalog: Catalog): Map<string, Entity[]> {
+  let m = bySourcetype.get(catalog);
+  if (!m) {
+    m = new Map();
+    for (const input of catalog.ofType("input")) {
+      catalog.eachEdgeOfType(input.id, true, "feeds", (_x, o) => {
+        if (o?.type !== "sourcetype") return;
+        const l = m!.get(o.name);
+        if (!l) m!.set(o.name, [input]); else if (!l.includes(input)) l.push(input);
+      });
+    }
+    bySourcetype.set(catalog, m);
+  }
+  return m;
+}
+
+const linked = (catalog: Catalog, id: string, type: string, out: boolean) => {
+  const es: Entity[] = [];
+  catalog.eachEdgeOfType(id, out, type, (_x, o) => { if (o) es.push(o); });
+  return es;
+};
 
 /** The stanza of an input with its kind: monitor:///var/log/x, tcp://9997, ... */
 export const inputPath = (input: Entity): string => {
@@ -35,11 +53,14 @@ const MACHINE = new Set(["deploymentClient", "forwarder"]);
 export function hostInputs(catalog: Catalog, host: Entity): HostInput[] {
   if (host.type !== "host" && !MACHINE.has(host.type)) return [];
   const out = new Map<string, HostInput>();
-  const row = (input: Entity, how: HostInput["how"], via?: Entity): HostInput => ({
-    input, path: inputPath(input), how, via,
-    sourcetypes: linked(catalog, input.id, "feeds", true).filter((x) => x.type === "sourcetype"),
-    indexes: linked(catalog, input.id, "feeds", true).filter((x) => x.type === "index"),
-  });
+  const row = (input: Entity, how: HostInput["how"], via?: Entity): HostInput => {
+    const fed = linked(catalog, input.id, "feeds", true);
+    return {
+      input, path: inputPath(input), how, via,
+      sourcetypes: fed.filter((x) => x.type === "sourcetype"),
+      indexes: fed.filter((x) => x.type === "index"),
+    };
+  };
   const machines = MACHINE.has(host.type) ? [host, ...linked(catalog, host.id, "sameMachine", true).filter((x) => MACHINE.has(x.type))]
     : linked(catalog, host.id, "sameMachine", false).filter((x) => MACHINE.has(x.type));
   for (const m of machines) {
@@ -55,7 +76,9 @@ export function hostInputs(catalog: Catalog, host: Entity): HostInput[] {
     const sts = new Set(sent.filter((x) => x.type === "sourcetype").map((x) => x.name));
     const idx = new Set(sent.filter((x) => x.type === "index").map((x) => x.name));
     if (sts.size) {
-      for (const input of catalog.ofType("input")) {
+      const byName = inputsBySourcetype(catalog);
+      const candidates = new Set([...sts].flatMap((n) => byName.get(n) ?? []));
+      for (const input of candidates) {
         const r = row(input, "sourcetype");
         // A matching sourcetype and a matching index: an input naming no index matches
         // too many (every syslog input everywhere) to be a lead.

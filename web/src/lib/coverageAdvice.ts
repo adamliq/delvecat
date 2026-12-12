@@ -35,23 +35,47 @@ const KIND_WORDS: Record<string, string> = {
   eventtype: "Create the event type", dataModel: "Install the data model", tag: "Add the tag",
 };
 
+/** Per catalog: "instance|tag" -> sourcetypes carrying the tag (directly or through a tagged
+ * event type), built once from the few tag objects. */
+const tagged = new WeakMap<Catalog, Map<string, Set<string>>>();
+
 /** Sourcetypes in the catalog that look like they carry a tag (tag objects or eventtypes tagged so). */
 function sourcetypesWithTag(catalog: Catalog, instance: string, tag: string): string[] {
-  const out = new Set<string>();
-  for (const t of catalog.entities) {
-    if (t.instance !== instance || t.type !== "tag" || t.name !== tag) continue;
-    for (const e of catalog.edgesFrom(t.id).concat(catalog.edgesTo(t.id))) {
-      const other = catalog.byId.get(e.from === t.id ? e.to : e.from);
-      if (other?.type === "sourcetype") out.add(other.name);
-      if (other?.type === "eventtype") {
-        for (const x of catalog.edgesFrom(other.id)) {
-          const st = catalog.byId.get(x.to);
-          if (st?.type === "sourcetype") out.add(st.name);
-        }
-      }
+  let idx = tagged.get(catalog);
+  if (!idx) {
+    idx = new Map();
+    for (const t of catalog.ofType("tag")) {
+      const out = new Set<string>();
+      const take = (other: Entity | undefined) => {
+        if (other?.type === "sourcetype") out.add(other.name);
+        if (other?.type === "eventtype") catalog.eachLink(other.id, true, (_x, st) => { if (st?.type === "sourcetype") out.add(st.name); });
+      };
+      catalog.eachLink(t.id, true, (_x, o) => take(o));
+      // Incoming by type: a tag's incoming links are few, but never walk a hub's.
+      for (const ty of ["uses", "mapsTo", "reads"]) catalog.eachEdgeOfType(t.id, false, ty, (_x, o) => take(o));
+      const k = `${t.instance}|${t.name}`;
+      const have = idx.get(k);
+      if (have) out.forEach((n) => have.add(n)); else idx.set(k, out);
     }
+    tagged.set(catalog, idx);
   }
-  return [...out].sort();
+  return [...(idx.get(`${instance}|${tag}`) ?? [])].sort();
+}
+
+/** Per catalog: each stack's risk rules (risk-only searches), found once. */
+const riskRules = new WeakMap<Catalog, Map<string, Entity[]>>();
+function riskRulesOn(catalog: Catalog, instance: string): Entity[] {
+  let m = riskRules.get(catalog);
+  if (!m) {
+    m = new Map();
+    for (const x of [...catalog.ofType("savedSearch"), ...catalog.ofType("correlationSearch")]) {
+      if ((x.properties as { rbaRole?: string } | undefined)?.rbaRole !== "riskOnly") continue;
+      const l = m.get(x.instance);
+      if (l) l.push(x); else m.set(x.instance, [x]);
+    }
+    riskRules.set(catalog, m);
+  }
+  return m.get(instance) ?? [];
 }
 
 export function howToFix(catalog: Catalog, d: DetectionStatus): string[] {
@@ -86,7 +110,7 @@ function adviceFor(catalog: Catalog, d: DetectionStatus, e: Entity, state: Detec
   if (state === "noData") {
     // An incident rule reads risk events, not raw data: it needs its risk rules running.
     if ((e.properties as { rbaRole?: string } | undefined)?.rbaRole === "incidentRule") {
-      const rules = catalog.entities.filter((x) => x.instance === e.instance && (x.properties as { rbaRole?: string } | undefined)?.rbaRole === "riskOnly");
+      const rules = riskRulesOn(catalog, e.instance);
       const live = rules.filter((x) => !x.disabled);
       return [`It reads risk events, and the risk index has none: check its risk rules are enabled and making risk events${rules.length ? ` (${live.length} of ${rules.length} risk rules on this stack are enabled: ${live.slice(0, 5).map((x) => x.displayName ?? x.name).join(", ")}${live.length > 5 ? "…" : ""})` : " (no risk rules on this stack)"}.`];
     }

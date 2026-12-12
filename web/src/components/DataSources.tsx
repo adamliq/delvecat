@@ -25,7 +25,8 @@ export function DataSources({ catalog, entity }: { catalog: Catalog; entity: Ent
   if (!up) return <p className="muted small" role="status">Finding where this data comes from…</p>;
   // What sends straight here. Inputs are only those that send here themselves (or name it in
   // their settings): reached through a host or a sourcetype, an input may well send elsewhere.
-  const direct = new Set(catalog.edgesTo(entity.id).filter((e) => e.type === "feeds").map((e) => e.from));
+  const direct = new Set<string>();
+  catalog.eachEdgeOfType(entity.id, false, "feeds", (e) => { direct.add(e.from); });
   const key = entity.type === "index" ? "index" : "sourcetype";
   const named = (e: Entity) => (e.properties as Record<string, unknown> | undefined)?.[key] === entity.name;
   const groups = GROUPS.filter((g) => !g.direct || entity.type === "index").map((g) => ({

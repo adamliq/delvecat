@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
-import { isDetection } from "../lib/coverage";
+import { detectionsOf, isDetection } from "../lib/coverage";
 import { typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 
@@ -13,12 +13,12 @@ const props = (e: Entity) => (e.properties ?? {}) as Record<string, unknown>;
 export function detectionsFor(catalog: Catalog, e: Entity): { title: string; note: string; items: Entity[] } | undefined {
   const same = (x: Entity) => x.instance === e.instance;
   if (e.type === "analyticStory") {
-    const items = catalog.entities.filter((x) => same(x) && isDetection(x) && Array.isArray(props(x).analyticStories) && (props(x).analyticStories as string[]).includes(e.name));
+    const items = detectionsOf(catalog).filter((x) => same(x) && Array.isArray(props(x).analyticStories) && (props(x).analyticStories as string[]).includes(e.name));
     return { title: "Detections in this story", note: "Detections that name this story.", items };
   }
   if (e.type === "riskFactor") {
     const type = props(e).riskObjectType as string | undefined;
-    const items = catalog.entities.filter((x) => same(x) && isDetection(x) && !x.disabled &&
+    const items = detectionsOf(catalog).filter((x) => same(x) && !x.disabled &&
       ((props(x).riskObjects ?? []) as { type?: string }[]).some((o) => !type || o.type === type));
     return { title: "Detections whose risk it adjusts", note: type ? `Enabled detections whose risk events have a ${type} risk object: this factor's conditions apply to their risk scores.` : "Enabled detections that make risk events.", items };
   }

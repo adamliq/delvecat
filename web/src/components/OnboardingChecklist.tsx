@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { onboardingSteps, type StepState } from "../lib/onboarding";
@@ -7,8 +8,8 @@ const WORD: Record<StepState, string> = { done: "done", todo: "to do", unknown: 
 
 /** A sourcetype's onboarding at a glance: each step done, to do or not known from the build. */
 export function OnboardingChecklist({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
+  const steps = useMemo(() => (entity.type === "sourcetype" ? onboardingSteps(catalog, entity) : []), [catalog, entity]);
   if (entity.type !== "sourcetype") return null;
-  const steps = onboardingSteps(catalog, entity);
   const done = steps.filter((s) => s.state === "done").length;
   return (
     <section aria-labelledby="onb-h">

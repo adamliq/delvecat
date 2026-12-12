@@ -630,12 +630,12 @@ const RELIES: EdgeType[] = ["inherits", "memberOf", "readsField"];
 export function reliers(catalog: Catalog, id: string): { type: EdgeType; entity: Entity }[] {
   const seen = new Set<string>();
   const out: { type: EdgeType; entity: Entity }[] = [];
-  for (const e of catalog.edgesTo(id)) {
-    if (!RELIES.includes(e.type) || e.from === id || seen.has(e.from)) continue;
-    const entity = catalog.byId.get(e.from);
-    if (!entity) continue;
-    seen.add(e.from);
-    out.push({ type: e.type, entity });
+  for (const type of RELIES) {
+    catalog.eachEdgeOfType(id, false, type, (e, entity) => {
+      if (!entity || e.from === id || seen.has(e.from)) return;
+      seen.add(e.from);
+      out.push({ type, entity });
+    });
   }
   return out;
 }

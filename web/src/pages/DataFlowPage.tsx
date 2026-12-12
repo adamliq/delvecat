@@ -345,7 +345,8 @@ function RoutingTab({ model }: { model: DataFlowModel }) {
           <table className="mini-table">
             <thead><tr><th>Output group</th><th>Receivers</th><th>Settings</th><th className="num" title="Inputs that name this group (_TCP_ROUTING). Inputs that name none go to the default group.">Inputs naming it</th></tr></thead>
             <tbody>{model.outputs.map((o) => {
-              const fed = catalog.edgesTo(o.id).filter((x) => x.type === "feeds").length;
+              let fed = 0;
+              catalog.eachEdgeOfType(o.id, false, "feeds", () => { fed++; });
               return (
                 <tr key={o.id}>
                   <td><Link to={entityPath(o.id)}>{o.displayName ?? o.name}</Link><div className="muted small">{o.instance}</div></td>
@@ -368,7 +369,7 @@ function TraceTab({ model, sel, setSel }: { model: DataFlowModel; sel?: string; 
   const { catalog } = useCatalog();
   const chosen = sel ? catalog.byId.get(sel) : undefined;
   const pool = useMemo(() => [...catalog.ofType("index"), ...catalog.ofType("sourcetype"), ...catalog.ofType("host")], [catalog]);
-  const t = chosen ? trace(catalog, model, chosen) : undefined;
+  const t = useMemo(() => (chosen ? trace(catalog, model, chosen) : undefined), [catalog, model, chosen]);
   const col = (title: string, groups: { label: string; items: Entity[] }[]) => (
     <div>
       <h3>{title}</h3>

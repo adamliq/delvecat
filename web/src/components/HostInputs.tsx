@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
@@ -12,7 +13,7 @@ const names = (es: Entity[]) => es.length
 /** The path of a host's data: each input that collects it, with what it reads (full path or
  * port), the sourcetype it sets and the index it writes to. */
 export function HostInputs({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
-  const rows = hostInputs(catalog, entity);
+  const rows = useMemo(() => hostInputs(catalog, entity), [catalog, entity]);
   if (!rows.length) return null;
   const guessed = rows[0].how === "sourcetype";
   return (

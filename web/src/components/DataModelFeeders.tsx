@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
@@ -8,8 +9,8 @@ import { LazyDetails } from "./LazyDetails";
 /** The sourcetypes a data model reads (directly or through CIM tags) and, for each, the
  * model's fields its events lack: what an onboarding still has to extract or alias. */
 export function DataModelFeeders({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
+  const feeders = useMemo(() => (entity.type === "dataModel" ? modelFeeders(catalog, entity) : []), [catalog, entity]);
   if (entity.type !== "dataModel") return null;
-  const feeders = modelFeeders(catalog, entity);
   const { fromReference } = dataModelFields(entity);
   return (
     <section>

@@ -28,8 +28,9 @@ const props = (e: Entity) => (e.properties ?? {}) as Record<string, unknown>;
 export function sameMachine(catalog: Catalog, e: Entity): SameMachine {
   const p = props(e);
   const objects: Entity[] = [];
-  for (const x of catalog.edgesFrom(e.id)) if (x.type === "sameMachine") { const o = catalog.byId.get(x.to); if (o) objects.push(o); }
-  for (const x of catalog.edgesTo(e.id)) if (x.type === "sameMachine") { const o = catalog.byId.get(x.from); if (o) objects.push(o); }
+  // Only this type of relationship: an index's or sourcetype's others run to millions.
+  catalog.eachEdgeOfType(e.id, true, "sameMachine", (_x, o) => { if (o) objects.push(o); });
+  catalog.eachEdgeOfType(e.id, false, "sameMachine", (_x, o) => { if (o) objects.push(o); });
   const ids = Array.isArray(p.splunkServerOf) ? (p.splunkServerOf as string[]) : [];
   const servers = ids.map((id) => catalog.bundle.instances.find((i) => i.id === id)).filter((i): i is Instance => !!i);
   const names = typeof p.ambiguousMachineName === "number" ? p.ambiguousMachineName : 0;

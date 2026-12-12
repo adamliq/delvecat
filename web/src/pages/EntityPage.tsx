@@ -312,8 +312,9 @@ export function EntityPage() {
         <SectionNav deps={entity.id} />
         <div className="stack" data-sections="">
           {entity.type === "index" && (() => {
-            const from = catalog.edgesTo(entity.id).filter((e) => e.type === "feeds").map((e) => catalog.byId.get(e.from)?.type);
-            return <div className="index-key-facts"><IndexKeyFacts entity={entity} sourcetypes={from.filter((t) => t === "sourcetype").length} hosts={from.filter((t) => t === "host").length} /></div>;
+            let sourcetypes = 0, hosts = 0;
+            catalog.eachEdgeOfType(entity.id, false, "feeds", (_x, o) => { if (o?.type === "sourcetype") sourcetypes++; else if (o?.type === "host") hosts++; });
+            return <div className="index-key-facts"><IndexKeyFacts entity={entity} sourcetypes={sourcetypes} hosts={hosts} /></div>;
           })()}
           <dl className="facts">
             <dt>Product</dt>

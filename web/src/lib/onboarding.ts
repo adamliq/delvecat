@@ -80,7 +80,7 @@ export function onboardingSteps(catalog: Catalog, st: Entity): OnboardingStep[] 
   });
 
   let readers = 0;
-  for (const x of catalog.edgesTo(st.id)) if (x.type === "reads") readers++;
+  catalog.eachEdgeOfType(st.id, false, "reads", () => { readers++; });
   const used = readers > 0 || Object.keys((st.usage ?? {}) as object).some((k) => k !== "lastUsed" && Number((st.usage as Record<string, unknown>)[k]) > 0);
   steps.push({
     key: "used", label: "Searched",

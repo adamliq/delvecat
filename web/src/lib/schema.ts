@@ -116,8 +116,17 @@ export interface ModelFeeder {
  * each lacks. */
 export function modelFeeders(catalog: Catalog, dm: Entity): ModelFeeder[] {
   const want = [...dataModelFields(dm).names];
-  return catalog.ofType("sourcetype")
-    .filter((st) => st.instance === dm.instance && dataModelsOf(catalog, st).some((m) => m.id === dm.id))
+  // From the model's side of the cached index: the sourcetypes it reads, and those mapped to
+  // a tag it uses (not every sourcetype asked for its models).
+  let idx = modelIndex.get(catalog);
+  if (!idx) modelIndex.set(catalog, (idx = buildModelIndex(catalog)));
+  const usedTags = new Set<string>();
+  for (const [tag, dms] of idx.tagUsers) if (dms.some((m) => m.id === dm.id)) usedTags.add(tag);
+  const ids = new Set<string>();
+  for (const [st, dms] of idx.direct) if (dms.some((m) => m.id === dm.id)) ids.add(st);
+  for (const [st, tags] of idx.tags) if (tags.some((t) => usedTags.has(t))) ids.add(st);
+  return [...ids].map((id) => catalog.byId.get(id))
+    .filter((st): st is Entity => st?.type === "sourcetype" && st.instance === dm.instance)
     .map((st) => {
       const have = names(catalog, st);
       return { sourcetype: st, sampled: have.size > 0, missing: have.size ? want.filter((n) => !have.has(n)).sort(inOrder) : [] };
@@ -147,7 +156,13 @@ export function cimCoverage(catalog: Catalog, st: Entity): CimCoverage {
   return { models, cimFields, pct: fields.length ? Math.round((100 * cimFields.size) / fields.length) : undefined, fromReference };
 }
 
-const names = (catalog: Catalog, st: Entity) => new Set(schemaFields(catalog, st).map(fieldName));
+/** Field names of a schema, as a set made once per object (similarity asks for every one). */
+const nameSets = new WeakMap<Entity, Set<string>>();
+const names = (catalog: Catalog, st: Entity) => {
+  let set = nameSets.get(st);
+  if (!set) nameSets.set(st, (set = new Set(schemaFields(catalog, st).map(fieldName))));
+  return set;
+};
 
 /** Share of field names two schemas have in common (Jaccard). */
 export function similarity(a: Set<string>, b: Set<string>): { shared: string[]; score: number } {
@@ -160,7 +175,7 @@ export function similarity(a: Set<string>, b: Set<string>): { shared: string[]; 
 export function similarSchemas(catalog: Catalog, st: Entity, limit = 6) {
   const mine = names(catalog, st);
   if (!mine.size) return [];
-  return [...catalog.entities.filter((o) => o.type === "sourcetype"), ...schemaLookups(catalog)]
+  return [...catalog.ofType("sourcetype"), ...schemaLookups(catalog)]
     // Not itself, nor the same sourcetype or lookup on another stack (always nearly equal).
     .filter((o) => o.id !== st.id && !(o.type === st.type && o.name === st.name))
     .map((o) => ({ entity: o, ...similarity(mine, names(catalog, o)) }))
@@ -192,9 +207,15 @@ export function compareSchemas(catalog: Catalog, a: Entity, b: Entity): CompareR
 }
 
 /** Sourcetypes that have at least one field. */
-export const schemaSourcetypes = (catalog: Catalog) =>
-  catalog.entities.filter((e) => e.type === "sourcetype" && schemaFields(catalog, e).length > 0)
-    .sort((a, b) => inOrder(a.name, b.name));
+const withSchema = new WeakMap<Catalog, Entity[]>();
+export const schemaSourcetypes = (catalog: Catalog): Entity[] => {
+  let list = withSchema.get(catalog);
+  if (!list) {
+    list = catalog.ofType("sourcetype").filter((e) => schemaFields(catalog, e).length > 0).sort((a, b) => inOrder(a.name, b.name));
+    withSchema.set(catalog, list);
+  }
+  return list;
+};
 
 /** Everything with a schema: sourcetypes with fields, then lookups and KV Store collections. */
 export const schemaObjects = (catalog: Catalog) => [...schemaSourcetypes(catalog), ...schemaLookups(catalog)];

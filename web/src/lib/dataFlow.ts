@@ -284,6 +284,7 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
       else if (type === "writes") writes.push(e);
     });
     for (const e of writes) sources.push(e);
+    const seenCollector = new Set<string>();
     for (const f of sources) {
       if (f.type === "host") hosts++;
       else if (f.type === "sourcetype") sts.push(f);
@@ -291,9 +292,11 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
       else if (f.type !== "source" && f.type !== "deploymentApp") {
         const k = collectKind(f);
         // Kept once each, without copying the list for every one (busy indexes have thousands).
+        if (seenCollector.has(f.id)) continue;
+        seenCollector.add(f.id);
         const list = collectors.get(k);
         if (!list) collectors.set(k, [f]);
-        else if (!list.includes(f)) list.push(f);
+        else list.push(f);
       }
     }
     // HEC tokens count what they indexed into their default index: shown beside the index's
@@ -422,16 +425,23 @@ export interface Trace {
 
 /** What feeds an index, sourcetype or host, and what uses it. */
 export function trace(catalog: Catalog, model: DataFlowModel, e: Entity): Trace {
+  // Only the relationships of the type asked for: a sourcetype's incoming links are mostly its
+  // hosts (hundreds of thousands), walked once per type, not once per question.
   const linked = (out: boolean) => (id: string, type?: string) => {
     const es: Entity[] = [];
-    catalog.eachLink(id, out, (t, e) => { if ((!type || t === type) && e) es.push(e); });
+    if (type) catalog.eachEdgeOfType(id, out, type, (_x, e) => { if (e) es.push(e); });
+    else catalog.eachLink(id, out, (_t, e) => { if (e) es.push(e); });
     return es;
   };
   const into = linked(false), from = linked(true);
   const uniq = (es: Entity[]) => [...new Map(es.map((x) => [x.id, x])).values()];
   const group = (es: Entity[], label: (x: Entity) => string) => {
     const m = new Map<string, Entity[]>();
-    for (const x of uniq(es)) m.set(label(x), [...(m.get(label(x)) ?? []), x]);
+    for (const x of uniq(es)) {
+      const l = label(x);
+      const list = m.get(l);
+      if (list) list.push(x); else m.set(l, [x]);
+    }
     return [...m.entries()].map(([l, items]) => ({ label: l, items })).sort((a, b) => b.items.length - a.items.length);
   };
   const NAMES: Partial<Record<string, string>> = {
@@ -445,7 +455,8 @@ export function trace(catalog: Catalog, model: DataFlowModel, e: Entity): Trace 
     const out: Entity[] = [];
     for (const r of model.routing) if (r.sourcetypes.some((x) => x.id === st.id)) out.push(r.transform, ...r.toIndexes, ...r.toOutputs);
     const cim: Entity[] = [];
-    catalog.eachLink(st.id, false, (_t, x) => { if (x && (x.type === "tag" || x.type === "eventtype")) cim.push(x); });
+    // Incoming by type: the sourcetype's other incoming links are its hosts.
+    for (const t of ["mapsTo", "reads", "uses"]) catalog.eachEdgeOfType(st.id, false, t, (_x, x) => { if (x && (x.type === "tag" || x.type === "eventtype")) cim.push(x); });
     catalog.eachLink(st.id, true, (_t, x) => { if (x && (x.type === "tag" || x.type === "eventtype")) cim.push(x); });
     out.push(...cim);
     for (const c of cim) {
