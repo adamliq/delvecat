@@ -43,6 +43,8 @@ const compactFmt = new Intl.NumberFormat(undefined, { notation: "compact", maxim
 const compact = { format: (n: number) => compactFmt.format(Math.abs(n) < 1000 ? Math.round(n) : n) };
 // Whole events: an average of 875.1 a day reads 875, and under one a day says so.
 // The average of the last seven days (empty days count), as Data size and the index page give it.
+/** Forwarders, saying how many are Splunk Stream's (the forwarding tiers show splunkd's only). */
+const fwdText = (m: DataFlowModel) => `${plural(m.forwarderMachines, "forwarder")}${m.streamForwarders ? ` (${m.streamForwarders} Stream)` : ""}`;
 const perDay = (n: number) => (n <= 0 ? "none" : n < 1 ? "under 1/day on average" : `${compact.format(n < 1000 ? Math.round(n) : n)}/day on average`);
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -84,7 +86,7 @@ export function DataFlowPage() {
       <StatTiles label="Data flow totals">
         <StatTile value={own.length.toLocaleString()} label={own.length === 1 ? "index" : "indexes"} note="internal ones left out" to="?view=indexes" />
         <StatTile value={compact.format(total)} label="events a day" note="last week's average" />
-        <StatTile value={model.hosts.toLocaleString()} label={model.hosts === 1 ? "host" : "hosts"} note={model.forwarderMachines ? plural(model.forwarderMachines, "forwarder") : undefined} />
+        <StatTile value={model.hosts.toLocaleString()} label={model.hosts === 1 ? "host" : "hosts"} note={model.forwarderMachines ? fwdText(model) : undefined} />
         <StatTile value={model.outputs.length.toLocaleString()} label={model.outputs.length === 1 ? "output group" : "output groups"} note={model.routing.length ? plural(model.routing.length, "routing transform") : undefined} />
       </StatTiles>
       <div className="chips topo-summary">
@@ -143,7 +145,7 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
   const use = new Map<UseKind, { n: Set<string>; indexes: number }>();
   const own = model.indexes.filter((i) => !i.internal && !i.copyOf);
   for (const i of own) {
-    for (const [k, es] of i.collectors) { const c = collect.get(k) ?? { n: new Set(), perDay: 0 }; es.forEach((e) => c.n.add(e.id)); collect.set(k, c); }
+    for (const [k, es] of i.collectors) { const c = collect.get(k) ?? { n: new Set(), perDay: 0 }; es.forEach((e) => c.n.add(`${e.type}|${e.name}`)); collect.set(k, c); } // by name: a token on two stacks is one token
     for (const s of i.sourcetypes) { const c = collect.get(s.collect) ?? { n: new Set(), perDay: 0 }; c.perDay += s.perDay; collect.set(s.collect, c); }
     for (const [k, es] of i.readers) { const u = use.get(k) ?? { n: new Set(), indexes: 0 }; es.forEach((e) => u.n.add(e.id)); u.indexes++; use.set(k, u); }
   }
@@ -165,7 +167,7 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
   const storeH = Math.min(H - 30 - gap, 84 + (top.length + (more ? 1 : 0)) * 18);
   const storeY = 30 + (H - 30 - gap - storeH) / 2;
   const routeBoxes = [
-    { view: "forwarding", title: `${plural(model.hosts, "host")}${model.forwarderMachines ? ` · ${plural(model.forwarderMachines, "forwarder")}` : ""}`, sub: tiers === undefined ? "send data in" : tiers ? `through ${plural(tiers, "forwarding tier")} (${plural(intermediates, "intermediate")})` : "straight to the indexers" },
+    { view: "forwarding", title: `${plural(model.hosts, "host")}${model.forwarderMachines ? ` · ${fwdText(model)}` : ""}`, sub: tiers === undefined ? "send data in" : tiers ? `through ${plural(tiers, "forwarding tier")} (${plural(intermediates, "intermediate")})` : "straight to the indexers" },
     { view: "routing", title: `${plural(model.outputs.length, "output group")}`, sub: servers.size ? `to ${plural(servers.size, "receiver")}` : "no receivers known" },
     { view: "routing", title: `${plural(model.routing.length, "routing transform")}`, sub: [toIdx && `${toIdx} to an index`, toOut && `${toOut} to output groups`, drops && `${drops} drop events`].filter(Boolean).join(" · ") || "none" },
   ];
@@ -212,7 +214,7 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
       <g {...act("indexes", "Indexes: open the list")} transform={`translate(${colX[2]},${storeY})`}>
         <rect width={boxW} height={storeH} rx={8} className={unread.length ? "warn" : ""} />
         <text x={10} y={22} className="topo-diagram-name">{plural(own.length, "index", "indexes")}</text>
-        <text x={10} y={42} className="topo-diagram-sub">{perDay(own.reduce((t, i) => t + i.perDay, 0))} · internal ones left out</text>
+        <text x={10} y={42} className="topo-diagram-sub">{short(`${perDay(own.reduce((t, i) => t + i.perDay, 0))} · not internal`, 40)}<title>Events a day into the indexes, internal ones (_internal, _audit...) left out</title></text>
         {unread.length > 0 && <text x={10} y={60} className="topo-diagram-sub"><tspan className="warn-text">{unread.length} nobody reads</tspan></text>}
         {top.map((i, n) => (
           <text key={i.index.id} x={10} y={84 + n * 18} className="topo-diagram-sub">{short(i.index.name, 22)} · {perDay(i.perDay)}</text>
@@ -325,7 +327,7 @@ function RoutingTab({ model }: { model: DataFlowModel }) {
             <thead><tr><th>Transform</th><th>Applies to</th><th>Sends events to</th></tr></thead>
             <tbody>{model.routing.map((r) => (
               <tr key={r.transform.id}>
-                <td><Link to={entityPath(r.transform.id)}>{r.transform.name}</Link></td>
+                <td><Link to={entityPath(r.transform.id)}>{r.transform.name}</Link><StackTag instance={r.transform.instance} /></td>
                 <td className="small">{r.sourcetypes.map((s) => <div key={s.id}><Link to={entityPath(s.id)}>{s.name}</Link></div>)}{!r.sourcetypes.length && <span className="muted">Not known</span>}</td>
                 <td className="small">
                   {r.drops && <span className="status-label status-warning">dropped (null queue)</span>}
@@ -341,7 +343,7 @@ function RoutingTab({ model }: { model: DataFlowModel }) {
       {model.outputs.length ? (
         <div className="table-wrap">
           <table className="mini-table">
-            <thead><tr><th>Output group</th><th>Receivers</th><th>Settings</th><th className="num">Inputs sending here</th></tr></thead>
+            <thead><tr><th>Output group</th><th>Receivers</th><th>Settings</th><th className="num" title="Inputs that name this group (_TCP_ROUTING). Inputs that name none go to the default group.">Inputs naming it</th></tr></thead>
             <tbody>{model.outputs.map((o) => {
               const fed = catalog.edgesTo(o.id).filter((x) => x.type === "feeds").length;
               return (
@@ -349,7 +351,7 @@ function RoutingTab({ model }: { model: DataFlowModel }) {
                   <td><Link to={entityPath(o.id)}>{o.displayName ?? o.name}</Link><div className="muted small">{o.instance}</div></td>
                   <td className="small">{(prop<string[]>(o, "servers") ?? []).join(", ") || prop<string>(o, "uri") || (prop<string>(o, "indexerDiscovery") ? `indexer discovery ${prop<string>(o, "indexerDiscovery")}` : "—")}</td>
                   <td className="small">{[prop<boolean>(o, "default") && "default", prop<boolean>(o, "ssl") && "TLS", prop<boolean>(o, "useAck") && "acknowledged", prop<string>(o, "kind")].filter(Boolean).join(" · ")}</td>
-                  <td className="num">{fed || ""}</td>
+                  <td className="num">{fed ? fed.toLocaleString() : <span className="muted" title={prop<boolean>(o, "default") ? "None names it: as the default group it takes every input that names no group." : "None names it."}>{prop<boolean>(o, "default") ? "default" : "0"}</span>}</td>
                 </tr>
               );
             })}</tbody>

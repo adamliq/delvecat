@@ -1,3 +1,4 @@
+import { StackTag } from "./StackTag";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
@@ -197,9 +198,9 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
     const t = typed.toLowerCase();
     if (t.length < 2) return [];
     const pages = ALL_PAGES.filter((p) => p.label.toLowerCase().startsWith(t)).slice(0, 3)
-      .map((p) => ({ key: `page:${p.to}`, to: p.to, kind: "Page", label: p.label, spl: false }));
+      .map((p) => ({ key: `page:${p.to}`, to: p.to, kind: "Page", label: p.label, spl: false, instance: undefined as string | undefined }));
     const objects = search ? search.suggest(typed, 8 - pages.length)
-      .map((e) => ({ key: e.id, to: entityPath(e.id), kind: typeLabel(e.type), label: name(e), spl: e.type === "adhocSearch" })) : [];
+      .map((e) => ({ key: e.id, to: entityPath(e.id), kind: typeLabel(e.type), label: name(e), spl: e.type === "adhocSearch", instance: e.instance as string | undefined })) : [];
     return [...pages, ...objects];
   // indexReady: suggest again once the full-text index has been built.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -250,7 +251,7 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
           {suggestions.map((e, i) => (
             <li key={e.key} id={optionId(i)} role="option" aria-selected={i === sel} className={i === sel ? "selected" : undefined}
               onMouseDown={(ev) => { ev.preventDefault(); go(e.to); }}>
-              <span className="type-tag">{e.kind}</span> <span className={e.spl ? "spl-title" : undefined}>{e.label}</span>
+              <span className="type-tag">{e.kind}</span> <span className={e.spl ? "spl-title" : undefined}>{e.label}</span>{e.instance && <StackTag instance={e.instance} />}
             </li>
           ))}
           {waiting && <li role="presentation" className="suggest-wait">No name matches yet; other fields are still being indexed.</li>}

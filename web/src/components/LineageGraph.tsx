@@ -27,8 +27,11 @@ export function LineageGraph({ catalog, id, up, down }: { catalog: Catalog; id: 
     const box = scroller.current;
     const focus = box?.querySelector<HTMLElement>(".lineage-node-focus");
     if (!box || !focus) return;
-    box.scrollLeft = Math.max(0, focus.offsetLeft - (box.clientWidth - focus.offsetWidth) / 2);
-    box.scrollTop = Math.max(0, focus.offsetTop - (box.clientHeight - focus.offsetHeight) / 2);
+    // Scrolled only as far as needed: from the start (upstream on the left) when the object
+    // is in view there, so no upstream column opens cut off.
+    const fits = (pos: number, size: number, view: number) => pos + size <= view;
+    box.scrollLeft = fits(focus.offsetLeft, focus.offsetWidth, box.clientWidth) ? 0 : Math.max(0, focus.offsetLeft - (box.clientWidth - focus.offsetWidth) / 2);
+    box.scrollTop = fits(focus.offsetTop, focus.offsetHeight, box.clientHeight) ? 0 : Math.max(0, focus.offsetTop - (box.clientHeight - focus.offsetHeight) / 2);
   }, [id, up, down]);
   const { graph, columns, pos, hidden, width, fullHeight, paths: drawn, byId } = layout;
   const paths = drawn.map(({ key, d, touches, type }) => (

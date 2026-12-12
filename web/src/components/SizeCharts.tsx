@@ -89,7 +89,7 @@ export const StackedTrend = memo(function StackedTrend({ data: given, width, hei
         </svg>
         {hover !== null && (
           <div className="size-tip" style={{ left: Math.min(x(hover) + 10, w + pad.l - 200), top: 8 }}>
-            <strong>{dayLabel(data.start, hover)}{hover === n - 1 ? " (still filling)" : ""}</strong>
+            <strong>{dayLabel(data.start, hover)}{hover === n - 1 ? " (latest day, may be partial)" : ""}</strong>
             {[...data.series].map((s, i) => ({ s, i })).reverse().map(({ s, i }) => (
               <div key={s.id} className="size-tip-row"><span className="size-key" style={{ background: colourOf(s.id, i) }} aria-hidden="true" />{s.name}<span className="num">{compact.format(s.counts[hover])}</span></div>
             ))}

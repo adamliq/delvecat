@@ -234,8 +234,8 @@ summary { cursor: pointer; color: var(--accent); }
 .active-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .chip-remove { cursor: pointer; font: inherit; font-size: 0.85rem; color: var(--text); }
 .results-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.sort { display: flex; gap: 8px; align-items: center; font-size: 0.85rem; color: var(--muted); }
-.sort select { width: auto; }
+.sort { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.85rem; color: var(--muted); }
+.sort select { width: auto; max-width: 100%; min-width: 0; }
 .entity-row .chips { margin-top: 6px; }
 
 .chip { color: var(--text); }
@@ -325,7 +325,7 @@ p.status-label { white-space: normal; }
 
 /* Phase 6: health */
 .status-label.status-critical::before { background: var(--status-critical); }
-.spark { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.spark { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex-wrap: wrap; max-width: 100%; }
 .spark svg { flex: none; }
 .spark-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .spark-base { stroke: var(--border); stroke-width: 1; }
@@ -333,7 +333,7 @@ p.status-label { white-space: normal; }
 .spark-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
 .spark-hit { fill: transparent; }
 .spark-hit { cursor: crosshair; }
-.spark-value { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.spark-value { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: normal; min-width: 0; }
 
 /* Phase 7: governance */
 .question .tiles { margin-top: 12px; }
@@ -2323,6 +2323,8 @@ tr.row-flag-warning > td:first-child { box-shadow: inset 4px 0 0 var(--status-wa
 .sched-plot { overflow-x: auto; }
 .sched-plot svg { min-width: 560px; display: block; }
 td.sched-reasons, th.sched-reasons { min-width: 18rem; }
+/* min-width does not hold on table cells everywhere: the list itself keeps the column wide. */
+td.sched-reasons > ul { min-width: 16rem; }
 
 /* Sourcetype onboarding checklist: a mark per step, the state also in words for screen readers. */
 .onboarding li { padding: 2px 0; }

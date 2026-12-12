@@ -25,7 +25,7 @@ export function Sparkline({ series, width = 160, height = 36, label, unit = "eve
   const last = counts[counts.length - 1];
   const week = counts.slice(-7);
   const avg = week.reduce((a, b) => a + b, 0) / (week.length || 1);
-  const tip = (i: number) => `${dayLabel(start, i)}: ${counts[i].toLocaleString()} ${unit}${i === counts.length - 1 ? " (today, still filling)" : ""}`;
+  const tip = (i: number) => `${dayLabel(start, i)}: ${counts[i].toLocaleString()} ${unit}${i === counts.length - 1 ? " (the latest day: it may be partial)" : ""}`;
   return (
     <span className="spark">
       <svg width={width} height={height} role="img"

@@ -269,7 +269,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
         {trend && (
           <section className="size-card size-card-wide" aria-labelledby="size-trend-h">
             <h2 id="size-trend-h">Events a day: {here.name}</h2>
-            <p className="muted small">The largest parts here by their events, stacked. Hover a day for its numbers; the last day is still filling.</p>
+            <p className="muted small">The largest parts here by their events, stacked. Hover a day for its numbers; the latest day may be partial.</p>
             <StackedTrend data={trend} width={VW - 32} onPick={goTo} />
           </section>
         )}

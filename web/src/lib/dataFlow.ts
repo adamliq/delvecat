@@ -124,6 +124,8 @@ export interface DataFlowModel {
   hosts: number;
   /** Forwarders by name: the same forwarder sending to two stacks is one machine. */
   forwarderMachines: number;
+  /** Of those, Splunk Stream forwarders (not in the forwarding tiers, which follow splunkd). */
+  streamForwarders: number;
   outputs: Entity[];
   routing: Routing[];
 }
@@ -349,6 +351,17 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
       for (const r of rs) have.set(r.id, r);
       main.readers.set(k, [...have.values()]);
     }
+    // And everything that collects it on any stack (each stack lists its own HEC tokens).
+    for (const [k, cs] of fi.collectors) {
+      const have = new Map((main.collectors.get(k) ?? []).map((x) => [x.id, x]));
+      for (const x of cs) have.set(x.id, x);
+      main.collectors.set(k, [...have.values()]);
+    }
+    const copyCollect = new Map(fi.sourcetypes.filter((x) => x.collect !== "unknown").map((x) => [x.st.name, x.collect]));
+    for (const x of main.sourcetypes) if (x.collect === "unknown" && copyCollect.has(x.st.name)) x.collect = copyCollect.get(x.st.name)!;
+    const hec = hecEventsPerDay(main.collectors.get("hec") ?? [], main.index.name);
+    if (hec > 0) main.hecPerDay = hec;
+    if (hec >= 100 && hec > Math.max(10, main.perDay) * 10 && !main.problems.includes("hecMismatch")) main.problems.push("hecMismatch");
     if (main.readers.size) main.problems = main.problems.filter((p) => p !== "unread");
     if (fi.problems.includes("unhealthy") && !main.problems.includes("unhealthy")) main.problems.push("unhealthy");
   }
@@ -372,6 +385,7 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
     forwarders: [...catalog.ofType("forwarder"), ...catalog.ofType("streamForwarder")],
     hosts: new Set(catalog.ofType("host").map((h) => h.name.toLowerCase())).size,
     forwarderMachines: new Set([...catalog.ofType("forwarder"), ...catalog.ofType("streamForwarder")].map((f) => f.name.toLowerCase())).size,
+    streamForwarders: new Set(catalog.ofType("streamForwarder").map((f) => f.name.toLowerCase())).size,
     outputs: catalog.ofType("outputGroup"),
     routing,
   };

@@ -370,7 +370,8 @@ export function SearchPage() {
   const box = (f: Facet) => <FacetBox key={f} facet={f} counts={facets[f]} selected={filters[f] ?? []} names={names} onToggle={(v) => toggle(f, v)}
     onClear={() => update((next) => next.delete(f))} />;
   // A detection's ES next steps (action.notable.param.next_steps) that contain these words.
-  const stepsBox = hasSteps && (
+  // Only with results to narrow (or a phrase typed): on an empty page it reads as nonsense.
+  const stepsBox = hasSteps && (results.length > 0 || !!stepsText) && (
     <fieldset className="facet">
       <legend><span>Next steps contain</span></legend>
       <form onSubmit={(e) => { e.preventDefault(); setSteps(stepsDraft); }}>

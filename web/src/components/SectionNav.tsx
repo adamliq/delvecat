@@ -15,7 +15,9 @@ export function SectionNav({ deps }: { deps: string }) {
       const next = heads.map((h) => {
         // data-nav names a heading whose text has a number in the middle ("Puts 2 objects at risk").
         const title = (h.dataset.nav ?? h.firstChild?.textContent ?? h.textContent ?? "").trim();
-        let id = `s-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+        // A heading with an id of its own (a section's aria-labelledby names it) keeps it.
+        let id = h.id && !h.id.startsWith("s-") && !used.has(h.id) ? h.id
+          : `s-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
         while (used.has(id)) id += "-";
         used.add(id);
         if (h.id !== id) h.id = id;
