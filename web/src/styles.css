@@ -883,7 +883,7 @@ a.spl-link:hover { text-decoration-style: solid; }
 .help-toc { position: sticky; top: calc(var(--header-h, 60px) + 12px); display: grid; gap: 8px; max-height: calc(100vh - var(--header-h, 60px) - 24px); overflow-y: auto; overscroll-behavior: contain; }
 .help-toc input { width: 100%; }
 .help-toc li { margin: 2px 0; }
-.help-body { display: grid; gap: 8px; max-width: 860px; }
+.help-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 860px; }
 .help-section { scroll-margin-top: 72px; }
 .help-section h2 { margin-top: 8px; }
 .help-figure { margin: 12px 0 16px; }
@@ -892,6 +892,8 @@ a.spl-link:hover { text-decoration-style: solid; }
 /* Each page or problem is a heading of its own (h3 under the section's h2), for screen reader navigation. */
 .help-defs .help-term { font-size: 1rem; font-weight: 600; margin: 14px 0 2px; }
 .help-defs .help-def { margin: 2px 0 0; }
+/* Links in running text are underlined, not told apart by colour alone. */
+.help-defs .help-def a { text-decoration: underline; }
 @media (max-width: 760px) { .help-layout { grid-template-columns: minmax(0, 1fr); } .help-toc { position: static; max-height: none; } }
 .help-toc .link-btn { text-align: left; }
 .help-toc input { padding: 6px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }

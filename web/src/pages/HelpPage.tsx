@@ -325,6 +325,7 @@ const SECTIONS: Section[] = [
     keywords: "permissions access delvecat_user delvecat_publisher admin sc_admin",
     body: (
       <>
+        <div className="table-wrap">
         <table className="mini-table">
           <thead><tr><th>Role</th><th>Can</th></tr></thead>
           <tbody>
@@ -333,6 +334,7 @@ const SECTIONS: Section[] = [
             <tr><td><code>admin</code>, <code>sc_admin</code></td><td>Everything.</td></tr>
           </tbody>
         </table>
+        </div>
         <p>
           Everyone who can open the app sees the whole catalog, including objects their own Splunk permissions hide.
           Give the role accordingly, or publish a redacted catalog.
@@ -472,6 +474,7 @@ const SECTIONS: Section[] = [
           for this release on the same machine.
         </p>
         <div className="table-wrap">
+          <div className="table-wrap">
           <table className="mini-table">
             <caption>Measured on 0.106.0 (the app served directly, not through Splunk)</caption>
             <thead>
@@ -494,8 +497,10 @@ const SECTIONS: Section[] = [
               <tr><td>SQL console on a later visit (tables kept in the browser): first join; storage used</td><td>0.7 s; 0.6 GB</td><td>1.1 s; 1.3 GB</td><td>1.3 s; 2.1 GB</td></tr>
             </tbody>
           </table>
+          </div>
         </div>
         <div className="table-wrap">
+          <div className="table-wrap">
           <table className="mini-table">
             <caption>Measured in Splunk 10.4 on earlier versions (not measured again)</caption>
             <thead>
@@ -507,6 +512,7 @@ const SECTIONS: Section[] = [
               <tr><td>Opening it in Splunk Web: first time; again (copy saved in the browser)</td><td>7 s; 6 s</td><td>12 s; 11 s</td><td>24 s; 20 s</td></tr>
             </tbody>
           </table>
+          </div>
         </div>
         <p>
           What changed in 0.106.0: the SQL console&apos;s relationship indexes hold the type and the other end, so a join that filters
