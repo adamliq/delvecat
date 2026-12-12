@@ -396,6 +396,8 @@ def redact_bundle(
             for k in USER_PROPS:
                 if props.get(k) and props[k] not in ("nobody", "system"):
                     props[k] = rename("user", str(props[k]))
+        if profile.users == "pseudonymize" and e["type"] == "app" and props.get("author"):
+            props["author"] = rename("user", str(props["author"]))
         if profile.users == "pseudonymize" and e["type"] == "deploymentApp":
             # Who wrote a deployment app (app.conf, app.manifest) can be a person.
             if props.get("author"):
@@ -405,6 +407,8 @@ def redact_bundle(
                 mf["authors"] = [rename("user", str(a)) for a in mf["authors"]]
         if profile.urls == "drop" and e["type"] == "deploymentApp":
             props.pop("redirectsClientsTo", None)  # another deployment server's address
+            if props.pop("forwardsTo", None):  # the indexers its outputs.conf sends to
+                counts["urls"] += 1
         tl = props.get("threatlist")
         if profile.users == "pseudonymize" and isinstance(tl, dict) and tl.get("siteUser"):
             # The account an intelligence download signs in to its feed with.
@@ -521,6 +525,10 @@ def redact_bundle(
                 "endpoint",
             ):
                 if (ms.get("settings") or {}).pop(k, None):
+                    counts["urls"] += 1
+            for k, v in list((ms.get("settings") or {}).items()):
+                if isinstance(v, str) and GUID_TEXT.search(v):
+                    ms["settings"][k] = GUID_TEXT.sub("<id>", v)
                     counts["urls"] += 1
             if ms.pop("subscriptionIds", None):
                 counts["urls"] += 1

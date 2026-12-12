@@ -160,7 +160,7 @@ def drilldown_properties(c: dict[str, Any]) -> dict[str, Any]:
         if isinstance(d, dict) and str(d.get("search") or "").strip():
             drilldowns.append(
                 {
-                    "name": str(d.get("name") or "").strip() or None,
+                    "name": _no_address(d.get("name")),
                     "search": str(d["search"]).strip(),
                     "earliestOffset": _offset(d.get("earliest_offset")),
                     "latestOffset": _offset(d.get("latest_offset")),
@@ -172,7 +172,7 @@ def drilldown_properties(c: dict[str, Any]) -> dict[str, Any]:
     if single and not any(d["search"] == single for d in drilldowns):
         drilldowns.append(
             {
-                "name": str(c.get(p + "drilldown_name") or "").strip() or None,
+                "name": _no_address(c.get(p + "drilldown_name")),
                 "search": single,
                 "earliestOffset": _offset(c.get(p + "drilldown_earliest_offset")),
                 "latestOffset": _offset(c.get(p + "drilldown_latest_offset")),
@@ -205,6 +205,12 @@ def drilldown_properties(c: dict[str, Any]) -> dict[str, Any]:
 
 _NEXT_STEPS_MAX = 4000
 _ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+
+
+def _no_address(text: Any) -> str | None:
+    """A drilldown's name with email addresses replaced by <user>."""
+    out = _ADDRESS.sub("<user>", str(text or "")).strip()
+    return out or None
 # A credential word, one ":" or "=" (not "==", "=~", "!=" or ":="), and its value.
 _CREDENTIAL = re.compile(
     r"(?i)\b(password|passwd|pwd|secret|token|api[_ -]?key|client[_ -]?secret)"

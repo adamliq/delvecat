@@ -257,6 +257,9 @@ _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$")
 _QUERY_MAX = 8000
 # A full Azure resource id (/subscriptions/<id>/resourceGroups/...): identifies the customer.
 _RESOURCE_ID = re.compile(r"/subscriptions/[^\s'\"|)]+", re.I)
+_KEYED = re.compile(
+    r"SharedAccessKey|AccountKey=|SharedAccessSignature|[?&]sig=|password|secret", re.I
+)
 _TABLE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _UNION = re.compile(r"\bunion\b([^|]*)", re.I)
 # join / lookup, its options (kind=..., hint.x=...), then "(subquery" or a bare table.
@@ -357,7 +360,13 @@ def microsoft_input(kind: str, app: str | None, c: dict[str, Any]) -> dict[str, 
     account_key = next((k for k in ACCOUNT_SETTINGS if c.get(k)), None)
     account = str(c[account_key]) if account_key else None
     # The setting read as the account is shown as the account, not again among the settings.
-    names = {k: c[k] for k in NAMING_SETTINGS if k != account_key and c.get(k) not in (None, "")}
+    # Values that carry a key (an Event Hub connection string in "endpoint") are refused, and
+    # full resource ids (a blob prefix "resourceId=/SUBSCRIPTIONS/...") are cut down.
+    names = {
+        k: _RESOURCE_ID.sub("<resource id>", str(c[k])) if isinstance(c[k], str) else c[k]
+        for k in NAMING_SETTINGS
+        if k != account_key and c.get(k) not in (None, "") and not _KEYED.search(str(c[k]))
+    }
     query = resource_graph_query(c.get("resource_graph_query"))
     start = str(c.get("start_time") or "").strip()
     subs = subscription_ids(c)

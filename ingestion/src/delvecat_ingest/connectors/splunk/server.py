@@ -221,14 +221,6 @@ def _first(v: Any) -> str | None:
     return s or None
 
 
-def _host_of_uri(uri: Any) -> str | None:
-    """The host of a management URI ("https://idx1.example:8089"), without the port."""
-    s = str(uri or "")
-    _, sep, rest = s.partition("://")
-    host = (rest if sep else s).split("/")[0].rsplit(":", 1)[0].strip("[]")
-    return host or None
-
-
 def _cluster_state(
     entries: Callable[[str, str], list[dict[str, Any]]], missed: list[str]
 ) -> dict[str, Any] | None:
@@ -409,7 +401,8 @@ def extract_servers(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
 
     for e in entries("/services/search/distributed/peers", "search peers"):
         c = content(e)
-        s = find(c.get("peerName") or _host_of_uri(e.get("name")))
+        # Named by its peer name only: a server object is never named by its address.
+        s = find(c.get("peerName"))
         if s is None:
             continue
         s["observed"]["searchPeerStatus"] = _first(c.get("status"))
@@ -426,7 +419,7 @@ def extract_servers(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
             peers = entries("/services/cluster/master/peers", "indexer cluster peers")
         for e in peers:
             c = content(e)
-            s = find(c.get("label") or _host_of_uri(c.get("host_port_pair")))
+            s = find(c.get("label"))
             if s is None:
                 continue
             o = s["observed"]
@@ -456,7 +449,7 @@ def extract_servers(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     if own & _SHC_ROLES:
         for e in entries("/services/shcluster/member/members", "search head cluster members"):
             c = content(e)
-            s = find(c.get("label") or _host_of_uri(c.get("mgmt_uri")))
+            s = find(c.get("label"))
             if s is None:
                 continue
             s["observed"]["shcStatus"] = _first(c.get("status"))

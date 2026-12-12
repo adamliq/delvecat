@@ -12,6 +12,14 @@ from ...splunk_rest import as_bool, iter_entries
 from ...transport import EndpointForbidden, EndpointNotFound
 from .common import Ctx, add_global, content, epoch_to_iso, permissions, ref, split_list
 
+_EMAIL = re.compile(r"<?[^\s<>@,;]+@[^\s<>@,;]+>?")
+
+
+def _no_email(text: Any) -> str | None:
+    """An app's author with any email address left out (names only)."""
+    out = _EMAIL.sub("", str(text or "")).strip(" ,;:()[]")
+    return out or None
+
 
 def extract_apps(ctx: Ctx, out: ExtractResult) -> int:
     n = 0
@@ -29,7 +37,7 @@ def extract_apps(ctx: Ctx, out: ExtractResult) -> int:
             updatedAt=e.get("updated"),
             properties={
                 "version": c.get("version"),
-                "author": c.get("author"),
+                "author": _no_email(c.get("author")),
                 "visible": as_bool(c.get("visible", True)),
                 "configured": as_bool(c.get("configured", False)),
             },
