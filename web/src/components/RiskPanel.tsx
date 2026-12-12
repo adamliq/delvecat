@@ -59,7 +59,7 @@ export function BlastRadius({ catalog, entity }: { catalog: Catalog; entity: Ent
   );
   return (
     <section>
-      <h2>Puts {plural(hit.length, "object")} at risk</h2>
+      <h2 data-nav="Puts at risk">Puts {plural(hit.length, "object")} at risk</h2>
       <p className="muted small">Objects that depend on this one and may be missing data or failing until it is fixed.</p>
       <PagedList items={hit} render={row} />
     </section>

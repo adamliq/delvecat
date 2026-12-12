@@ -459,7 +459,7 @@ export function EntityPage() {
           {observed !== undefined && (
             <section>
               <h2>Observed</h2>
-              <p className="muted small">Measured {new Date(measuredAt(catalog.bundle, entity.instance)).toLocaleString()}; ages are counted from then.</p>
+              <p className="muted small">Measured {new Date(measuredAt(catalog.bundle, entity.instance)).toLocaleString()}; ages are counted from the build, with the age then in brackets when the two are a day or more apart.</p>
               <PropValue value={Object.fromEntries(Object.entries((observed ?? {}) as Record<string, unknown>)
             .filter(([k]) => k !== "dailyEvents"))} />
             </section>

@@ -13,7 +13,8 @@ export function SectionNav({ deps }: { deps: string }) {
       const heads = [...root.querySelectorAll<HTMLHeadingElement>("section > h2")].filter((h) => !h.closest("[hidden]"));
       const used = new Set<string>();
       const next = heads.map((h) => {
-        const title = (h.firstChild?.textContent ?? h.textContent ?? "").trim();
+        // data-nav names a heading whose text has a number in the middle ("Puts 2 objects at risk").
+        const title = (h.dataset.nav ?? h.firstChild?.textContent ?? h.textContent ?? "").trim();
         let id = `s-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
         while (used.has(id)) id += "-";
         used.add(id);
