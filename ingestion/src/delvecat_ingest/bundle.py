@@ -658,9 +658,16 @@ def validate(bundle: dict[str, Any], schema_path: Path | None = None) -> list[st
     results: list[list[str]] = []
     if len(entities) >= _PARALLEL_FROM and (os.cpu_count() or 1) > 1:
         try:
+            import multiprocessing as mp
             from concurrent.futures import ProcessPoolExecutor
 
-            with ProcessPoolExecutor(max_workers=min(len(jobs), os.cpu_count() or 1)) as pool:
+            # Jobs are sent to the workers, so they need nothing of this process: a forked
+            # worker would still hold (and, as Python touches it, copy) the whole catalog,
+            # several gigabytes each at a million objects, and the machine runs out of memory.
+            methods = mp.get_all_start_methods()
+            ctx = mp.get_context("forkserver" if "forkserver" in methods else "spawn")
+            workers = min(len(jobs), os.cpu_count() or 1)
+            with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
                 results = list(pool.map(_entity_job, jobs))
         except (OSError, RuntimeError, ImportError):  # no processes here: one at a time
             results = []
