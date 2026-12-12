@@ -1149,7 +1149,7 @@ main h1[tabindex="-1"]:focus, main h2[tabindex="-1"]:focus { outline: none; }
 /* Links inside text and table cells are underlined: colour alone does not set them apart
    (in dark mode their blue is close to the text). Buttons, chips, tabs and nodes styled as
    controls keep their own look. */
-main :is(p, dt, dd, td, li, .tile-label, .muted, .small) a:not(.btn):not(.chip):not(.tile):not(.tab):not(.lineage-node):not(.entity-name):not(.link-btn) {
+main :is(p, dt, dd, td, li, .tile-label, .muted, .small) a:not(.btn):not(.chip):not(.tile):not(.tab):not(.lineage-node):not(.entity-name):not(.link-btn):not(.server-glance-item) {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
@@ -1972,7 +1972,7 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-link-list a { overflow-wrap: anywhere; }
 /* The server at a glance: counts that open their group. */
 .server-glance { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 8px 0; padding: 0; }
-.server-glance-item { font: inherit; font-size: 0.85rem; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: inherit; cursor: pointer; }
+.server-glance-item { display: inline-block; text-decoration: none; font: inherit; font-size: 0.85rem; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: inherit; cursor: pointer; }
 .server-glance-item:hover { border-color: var(--accent); }
 .server-glance-item strong { font-variant-numeric: tabular-nums; }
 .server-glance-warning::before, .server-glance-critical::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--warn); }
@@ -1983,6 +1983,14 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-panel-max .server-panel-jump { top: -20px; }
 .server-panel-jump select { width: auto; padding: 2px 6px; font-size: inherit; }
 .server-panel-fold { margin-left: auto; }
+.server-panel-pages { list-style: none; margin: 0; padding: 0; display: flex; flex: 0 1 auto; border-bottom: 0; }
+.server-panel .server-section > .server-panel-groups:first-child, .server-panel .server-section > h3.visually-hidden + .server-panel-groups { margin-top: 12px; }
+.server-panel-pages .tab { display: inline-block; text-decoration: none; padding: 6px 10px; }
+.server-panel-pages .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.server-page-count { font-weight: 400; }
+.server-panel h4.server-findings-title { margin: 12px 0 4px; font-size: 1rem; }
+.server-page-steps { display: flex; gap: 12px; margin: 16px 0 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.server-page-next { margin-left: auto; }
 .server-compare-pick select { width: auto; padding: 2px 6px; font-size: inherit; }
 /* Sections, and the groups in them: a heading with a button that folds the group. */
 .server-section { scroll-margin-top: 56px; }

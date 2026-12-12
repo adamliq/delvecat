@@ -4,7 +4,7 @@
  * can be folded and jumped to; downloaded as JSON or CSV; or set beside another server.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { hecFacts, hecStatusText, type HecInfo } from "../components/HecSummary";
 import { Sparkline } from "../components/Sparkline";
@@ -89,6 +89,10 @@ export const SECTIONS: [section: string, groups: string[]][] = [
 ];
 /** The groups, in the order the panel shows them. */
 export const GROUP_ORDER = SECTIONS.flatMap(([, gs]) => gs);
+/** The section (page) a group is on; findings are on the overview. */
+export const sectionOf = (group: string) => SECTIONS.find(([, gs]) => gs.includes(group))?.[0] ?? SECTIONS[0][0];
+/** A section's name in the address (sec=data). */
+export const sectionParam = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 export interface Ctx {
   catalog: Catalog; stackName: (id: string) => string; builtAt?: string;
@@ -363,7 +367,7 @@ function inputsGroup(inputs: [string, ServerInput[]][], stackName: (id: string) 
       `${windows.length} Windows inputs`));
   }
   if (inputs.some(([k]) => k === "udp")) {
-    out.push(rich("UDP", <span className="muted">Syslog straight into Splunk over UDP is lost while splunkd restarts; Splunk recommends a syslog collector (such as Splunk Connect for Syslog) in front.</span>, "syslog over UDP: consider a syslog collector"));
+    out.push(rich("UDP syslog", <span className="muted">Syslog straight into Splunk over UDP is lost while splunkd restarts; Splunk recommends a syslog collector (such as Splunk Connect for Syslog) in front.</span>, "syslog over UDP: consider a syslog collector"));
   }
   return out;
 }
@@ -599,8 +603,6 @@ function loadFolds(): Record<string, boolean> {
 function saveFolds(f: Record<string, boolean>) {
   try { localStorage.setItem(FOLDS_KEY, JSON.stringify(f)); } catch { /* kept for this visit only */ }
 }
-/** Beside the list only the overview starts open; over the whole page, everything. */
-const foldedAtFirst = (title: string, wide: boolean) => !wide && !SECTIONS[0][1].includes(title);
 
 /** Scroll to an element, then put focus on it (or its first button) without scrolling again. */
 function goTo(id: string) {
@@ -615,7 +617,7 @@ function goTo(id: string) {
   });
 }
 
-export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGroup, onMaximise, onCompare, onClose }: {
+export function ServerPanel({ row, all, compareWith, ctx, maximised, group, section, onMaximise, onCompare, onClose }: {
   row: ServerRow;
   /** Every server, to pick one to compare with. */
   all: ServerRow[];
@@ -623,8 +625,10 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
   ctx: Ctx;
   /** Over the whole page (the facts in columns), not a panel on the side. */
   maximised: boolean;
-  /** The group to open and go to (from the address), and where to say one was gone to. */
-  group?: string; onGroup?: (title: string | null) => void;
+  /** The group to open and go to (from the address). */
+  group?: string;
+  /** The section page shown (from the address, sec=); the overview when none. */
+  section?: string;
   onMaximise: (on: boolean) => void;
   onCompare: (key: string | null) => void; onClose: () => void;
 }) {
@@ -637,7 +641,8 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
   // What the reader folded or opened is kept; groups opened by going to them are not.
   const [folds, setFolds] = useState<Record<string, boolean>>(loadFolds);
   const [opened, setOpened] = useState<Record<string, boolean>>(() => (group && GROUP_ORDER.includes(group) ? { [group]: false } : {}));
-  const isFolded = (t: string) => opened[t] ?? folds[t] ?? foldedAtFirst(t, wide);
+  // Each section is a page of its own, so its groups start open.
+  const isFolded = (t: string) => opened[t] ?? folds[t] ?? false;
   const setFold = (patch: Record<string, boolean>) => {
     setOpened((o) => Object.fromEntries(Object.entries(o).filter(([t]) => !(t in patch))));
     setFolds((f) => { const n = { ...f, ...patch }; saveFolds(n); return n; });
@@ -647,6 +652,7 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
   // Escape closes it and focus goes back to the server's name in the table.
   useEffect(() => {
     setOpened(group && GROUP_ORDER.includes(group) ? { [group]: false } : {});
+    shown.current = page.name; lastGroup.current = group;
     if (group && GROUP_ORDER.includes(group)) goTo(groupId(group));
     else heading.current?.focus();
     // Only when another server is chosen, not on every change of the address.
@@ -662,11 +668,13 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-server="${CSS.escape(row.key)}"]`)?.focus());
   };
   const main = row.objects.find((e) => e.type === "forwarder" || e.type === "splunkServer") ?? row.objects[0];
-  const jump = (title: string) => {
-    if (title === "Findings") { goTo("server-group-findings"); return; }
-    openForNow([title]);
-    onGroup?.(title);
-    goTo(groupId(title));
+  const [params] = useSearchParams();
+  /** The address of a section page (and a group on it). */
+  const pageHref = (name: string, grp?: string) => {
+    const next = new URLSearchParams(params);
+    if (name === SECTIONS[0][0]) next.delete("sec"); else next.set("sec", sectionParam(name));
+    if (grp) next.set("grp", grp); else next.delete("grp");
+    return { search: `?${next}` };
   };
   const download = (kind: "json" | "csv") => {
     const x = serverExport(row, groups, ctx);
@@ -678,6 +686,35 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
   const sections = SECTIONS.map(([name, titles]) => ({
     name, groups: groups.filter(([t]) => titles.includes(t)), missing: titles.filter((t) => !groups.some(([x]) => x === t)),
   }));
+  const pages = sections.filter((x) => x.name === SECTIONS[0][0] || x.groups.length);
+  // The page the address names, else the one its group is on, else the overview.
+  const page = pages.find((x) => sectionParam(x.name) === section)
+    ?? pages.find((x) => group && x.name === sectionOf(group)) ?? pages[0];
+  const pageAt = pages.indexOf(page);
+  const overview = page === pages[0];
+  // On going to another page: to its group if the address names one, else to its heading.
+  const shown = useRef(page.name);
+  useEffect(() => {
+    if (shown.current === page.name) return;
+    shown.current = page.name;
+    if (group && GROUP_ORDER.includes(group) && sectionOf(group) === page.name) { openForNow([group]); goTo(groupId(group)); }
+    else requestAnimationFrame(() => {
+      // To the top of the page, with focus on its tab in the menu.
+      const tab = document.querySelector<HTMLElement>('.server-panel-pages [aria-current="page"]');
+      tab?.closest(".server-panel-jump")?.scrollIntoView({ block: "start" });
+      tab?.focus({ preventScroll: true });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page.name]);
+  // Another group on the same page.
+  const lastGroup = useRef(group);
+  useEffect(() => {
+    if (lastGroup.current === group) return;
+    lastGroup.current = group;
+    if (group && GROUP_ORDER.includes(group) && sectionOf(group) === page.name) { openForNow([group]); goTo(groupId(group)); }
+    else if (group === "Findings") goTo("server-group-findings");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [group]);
   return (
     <>
       {!wide && <div className="server-panel-backdrop" aria-hidden="true" onClick={close} />}
@@ -727,85 +764,112 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, onGr
               <ul className="server-glance" aria-label="At a glance">
                 {glance.map((g) => (
                   <li key={`${g.group}:${g.label}`}>
-                    <button type="button" className={`server-glance-item${g.tone ? ` server-glance-${g.tone}` : ""}`} onClick={() => jump(g.group)}>
+                    <Link className={`server-glance-item${g.tone ? ` server-glance-${g.tone}` : ""}`} to={pageHref(sectionOf(g.group), g.group)}
+                      onClick={() => { if (g.group === group) { if (g.group === "Findings") goTo("server-group-findings"); else { openForNow([g.group]); goTo(groupId(g.group)); } } }}>
                       <strong>{g.value.toLocaleString()}</strong> {g.label}
-                    </button>
+                    </Link>
                   </li>
                 ))}
               </ul>
             )}
-            <nav className="server-panel-jump small" aria-label="Jump to">
-              {sections.filter((x) => x.groups.length).map((x) => (
-                <button key={x.name} type="button" className="link-btn" onClick={() => { openForNow(x.groups.map(([t]) => t)); goTo(sectionId(x.name)); }}>{x.name}</button>
-              ))}
-              <select aria-label="Go to group" value="" onChange={(e) => e.target.value && jump(e.target.value)}>
-                <option value="">Group…</option>
-                {sections.filter((x) => x.groups.length).map((x) => (
-                  <optgroup key={x.name} label={x.name}>{x.groups.map(([t]) => <option key={t} value={t}>{t}</option>)}</optgroup>
+            <nav className="server-panel-jump small" aria-label="Server sections">
+              <ul className="tabs server-panel-pages">
+                {pages.map((x) => (
+                  <li key={x.name}>
+                    <Link className={`tab${x === page ? " tab-active" : ""}`} to={pageHref(x.name)} aria-current={x === page ? "page" : undefined}>
+                      {x.name}{x.name === SECTIONS[0][0] && row.checks.length > 0 && <span className="muted server-page-count"> ({row.checks.length})</span>}
+                    </Link>
+                  </li>
                 ))}
-              </select>
-              <span className="server-panel-fold">
-                <button type="button" className="link-btn" onClick={() => setFold(Object.fromEntries(groups.map(([t]) => [t, true])))}>Fold all</button>
-                {" · "}
-                <button type="button" className="link-btn" onClick={() => setFold(Object.fromEntries(groups.map(([t]) => [t, false])))}>Unfold all</button>
-              </span>
+              </ul>
+              <GroupPicker pages={pages} pageHref={pageHref} />
+              {page.groups.length > 1 && (
+                <span className="server-panel-fold">
+                  <button type="button" className="link-btn" onClick={() => setFold(Object.fromEntries(page.groups.map(([t]) => [t, true])))}>Fold all</button>
+                  {" · "}
+                  <button type="button" className="link-btn" onClick={() => setFold(Object.fromEntries(page.groups.map(([t]) => [t, false])))}>Unfold all</button>
+                </span>
+              )}
             </nav>
-            <h3 id="server-group-findings" tabIndex={-1}>Findings</h3>
-            {row.checks.length ? (
-              <ul className="plain-list">
-                {row.checks.map((c, i) => (
-                  <li key={i}>
-                    <span className={`status-label status-${tone(c.status)}`}>{HEALTH_LABEL[c.status] ?? c.status}</span>{" "}
-                    <strong>{CHECK_TITLES[c.check] ?? c.check}</strong>: {c.message}{" "}
-                    <span className="muted">(on <Link to={entityPath(c.on.id)}>{typeLabel(c.on.type)}</Link>)</span>
-                  </li>
-                ))}
-              </ul>
-            ) : <p className="muted">None.</p>}
-            {sections.filter((x) => x.groups.length).map(({ name, groups: gs, missing }) => (
-              <section key={name} id={sectionId(name)} className="server-section" aria-labelledby={`${sectionId(name)}-title`}>
-                <h3 id={`${sectionId(name)}-title`} className="server-section-title" tabIndex={-1}>{name}</h3>
-                {gs.length > 0 && (
-                  <div className="server-panel-groups">
-                    {gs.map(([title, fs]) => {
-                      const folded = isFolded(title);
-                      return (
-                        <div key={title} id={groupId(title)} className={`server-group${fs.some((f) => f.wide) ? " server-group-wide" : ""}`}>
-                          <h4 className="server-group-title">
-                            <button type="button" aria-expanded={!folded} aria-controls={`${groupId(title)}-facts`} onClick={() => setFold({ [title]: !folded })}>
-                              {title}{folded && <span className="muted server-group-count"> ({fs.length})</span>}
-                            </button>
-                          </h4>
-                          <dl id={`${groupId(title)}-facts`} className="facts" hidden={folded}>
-                            {fs.map((f) => <div key={f.label} className={`fact-pair${f.wide ? " fact-wide" : ""}`}><dt>{f.label}</dt><dd>{f.node}</dd></div>)}
-                          </dl>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                {missing.length > 0 && <p className="muted small server-missing">Nothing in this catalog for {missing.join(", ")}.</p>}
-              </section>
-            ))}
-            {sections.some((x) => !x.groups.length) && (
-              <p className="muted small server-missing">
-                Not known for this server: {sections.filter((x) => !x.groups.length).map((x) => x.name).join(", ")}.
-                {!row.built.length && " A build on this server (or the stack it reports to) would show more."}
-              </p>
+            <section id={sectionId(page.name)} className="server-section" aria-labelledby={`${sectionId(page.name)}-title`}>
+              <h3 id={`${sectionId(page.name)}-title`} className="visually-hidden">
+                {page.name}<span className="visually-hidden">, page {pageAt + 1} of {pages.length}</span>
+              </h3>
+              {overview && (
+                <>
+                  <h4 id="server-group-findings" className="server-findings-title" tabIndex={-1}>Findings</h4>
+                  {row.checks.length ? (
+                    <ul className="plain-list">
+                      {row.checks.map((c, i) => (
+                        <li key={i}>
+                          <span className={`status-label status-${tone(c.status)}`}>{HEALTH_LABEL[c.status] ?? c.status}</span>{" "}
+                          <strong>{CHECK_TITLES[c.check] ?? c.check}</strong>: {c.message}{" "}
+                          <span className="muted">(on <Link to={entityPath(c.on.id)}>{typeLabel(c.on.type)}</Link>)</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="muted">None.</p>}
+                </>
+              )}
+              {page.groups.length > 0 && (
+                <div className="server-panel-groups">
+                  {page.groups.map(([title, fs]) => {
+                    const folded = isFolded(title);
+                    return (
+                      <div key={title} id={groupId(title)} className={`server-group${fs.some((f) => f.wide) ? " server-group-wide" : ""}`}>
+                        <h4 className="server-group-title">
+                          <button type="button" aria-expanded={!folded} aria-controls={`${groupId(title)}-facts`} onClick={() => setFold({ [title]: !folded })}>
+                            {title}{folded && <span className="muted server-group-count"> ({fs.length})</span>}
+                          </button>
+                        </h4>
+                        <dl id={`${groupId(title)}-facts`} className="facts" hidden={folded}>
+                          {fs.map((f) => <div key={f.label} className={`fact-pair${f.wide ? " fact-wide" : ""}`}><dt>{f.label}</dt><dd>{f.node}</dd></div>)}
+                        </dl>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {page.missing.length > 0 && <p className="muted small server-missing">Nothing in this catalog for {page.missing.join(", ")}.</p>}
+              {overview && sections.some((x) => !x.groups.length) && (
+                <p className="muted small server-missing">
+                  Not known for this server: {sections.filter((x) => !x.groups.length).map((x) => x.name).join(", ")}.
+                  {!row.built.length && " A build on this server (or the stack it reports to) would show more."}
+                </p>
+              )}
+            </section>
+            {pages.length > 1 && (
+              <nav className="server-page-steps small" aria-label="Previous and next section">
+                {pageAt > 0 && <Link to={pageHref(pages[pageAt - 1].name)}><span aria-hidden="true">← </span>{pages[pageAt - 1].name}</Link>}
+                {pageAt < pages.length - 1 && <Link className="server-page-next" to={pageHref(pages[pageAt + 1].name)}>{pages[pageAt + 1].name}<span aria-hidden="true"> →</span></Link>}
+              </nav>
             )}
-            {row.objects.length > 0 && <h3>In the catalog</h3>}
-            <ul className="plain-list">
+            {overview && row.objects.length > 0 && <h3>In the catalog</h3>}
+            {overview && <ul className="plain-list">
               {objectsByType(row.objects).map((g) => (
                 <li key={g.type}>
                   <Link to={entityPath(g.first.id)}>{typeLabel(g.type)}</Link>
                   {g.instances.length > 0 && <span className="muted"> · {g.instances.length === 1 ? stackName(g.instances[0]) : <span title={g.instances.map(stackName).join(", ")}>{plural(g.instances.length, "stack")}</span>}</span>}
                 </li>
               ))}
-            </ul>
+            </ul>}
           </>
         )}
       </aside>
     </>
+  );
+}
+
+/** Go to any group, on whichever page it is. */
+function GroupPicker({ pages, pageHref }: { pages: { name: string; groups: Group[] }[]; pageHref: (name: string, grp?: string) => { search: string } }) {
+  const navigate = useNavigate();
+  return (
+    <select aria-label="Go to group" value="" onChange={(e) => { const t = e.target.value; if (t) navigate(pageHref(sectionOf(t), t)); }}>
+      <option value="">Group…</option>
+      {pages.filter((x) => x.groups.length).map((x) => (
+        <optgroup key={x.name} label={x.name}>{x.groups.map(([t]) => <option key={t} value={t}>{t}</option>)}</optgroup>
+      ))}
+    </select>
   );
 }
 

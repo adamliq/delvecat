@@ -67,7 +67,7 @@ export function ServersPage() {
 
   // Which columns show: those with a value in a row shown, unless the reader chose otherwise.
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
-  const select = (r: ServerRow) => setParam({ sel: r.key, grp: null });
+  const select = (r: ServerRow) => setParam({ sel: r.key, grp: null, sec: null });
   const columns: ServerColumn[] = [
     {
       id: "name", fixed: true, label: "Server", value: (r) => r.name,
@@ -240,9 +240,9 @@ export function ServersPage() {
       {selected && (
         <ServerPanel row={selected} all={all} compareWith={all.find((r) => r.key === params.get("cmp") && r.key !== selected.key)}
           ctx={{ catalog, stackName, builtAt }} maximised={params.get("panel") === "max"}
-          group={params.get("grp") ?? undefined} onGroup={(g) => setParam({ grp: g })}
+          group={params.get("grp") ?? undefined} section={params.get("sec") ?? undefined}
           onMaximise={(on) => setParam({ panel: on ? "max" : null })} onCompare={(key) => setParam({ cmp: key })}
-          onClose={() => setParam({ sel: null, panel: null, cmp: null, grp: null })} />
+          onClose={() => setParam({ sel: null, panel: null, cmp: null, grp: null, sec: null })} />
       )}
     </div>
   );
