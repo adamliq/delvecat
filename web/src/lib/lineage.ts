@@ -566,7 +566,9 @@ export function hasLineage(catalog: Catalog, id: string): boolean {
  * Breadth-first and stops at the first match, so it does not build the whole
  * upstream set (which on large catalogs reaches much of the graph).
  */
-export function anyUpstream(catalog: Catalog, id: string, maxDepth: number, test: (e: Entity) => boolean): boolean {
+/** Is there an object upstream (within ``maxDepth`` links) the test accepts? A test answering
+ * "stop" ends the walk on that branch: nothing behind that object counts. */
+export function anyUpstream(catalog: Catalog, id: string, maxDepth: number, test: (e: Entity) => boolean | "stop"): boolean {
   const up = flow(catalog).up;
   const seen = new Set([id]);
   let frontier = [id];
@@ -578,8 +580,9 @@ export function anyUpstream(catalog: Catalog, id: string, maxDepth: number, test
         if (found || seen.has(from)) return;
         seen.add(from);
         const ent = catalog.byId.get(from);
-        if (ent && test(ent)) found = true;
-        else next.push(from);
+        const t = ent ? test(ent) : false;
+        if (t === true) found = true;
+        else if (t !== "stop") next.push(from);
       });
       if (found) return true;
     }

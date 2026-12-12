@@ -87,7 +87,7 @@ describe("what would let a detection fire", () => {
     edges: [{ from: "acme:tag:authentication", to: "acme:sourcetype:linux_secure", type: "appliesTo" }],
   } as unknown as CatalogBundle);
   const det = (state: DetectionStatus["state"], extra: Partial<Entity> = {}, dataModels: string[] = []): DetectionStatus =>
-    ({ entity: ent({ id: "acme:correlationSearch:x", type: "correlationSearch", name: "x", app: "SA", ...extra }), state, techniques: [], dataModels });
+    ({ entity: ent({ id: "acme:correlationSearch:x", type: "correlationSearch", name: "x", app: "SA", ...extra }), state, techniques: [], dataModels, blockers: [], mutedBy: [] });
 
   it("explains each reason", () => {
     expect(howToFix(catalog, det("disabled"))[0]).toMatch(/Enable it in Splunk \(app SA\)/);

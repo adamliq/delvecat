@@ -837,6 +837,49 @@ def _parsing_checks(obs: dict[str, Any], checks: list[dict[str, str]]) -> None:
         _check(checks, "parsing", "warning", f"Other parsing warnings: {times(n)}")
 
 
+def _runs_checks(
+    e: dict[str, Any],
+    props: dict[str, Any],
+    sched: dict[str, Any],
+    scheduler_since: datetime,
+    as_of: datetime,
+    checks: list[dict[str, str]],
+) -> None:
+    """Runs the schedule asks for against the runs the scheduler log has. Counted from the
+    later of the log's start and when the search was last changed (Splunk's ``updated``): a
+    search made this week is not expected to have run before it existed. (The catalog's own
+    first-seen time is the build time on a first build, so it is not used.)"""
+    rate = runs_per_day(props.get("cronSchedule"))
+    if not rate:
+        return
+    start = scheduler_since
+    changed = _parse(e.get("updatedAt"))
+    if changed and changed > start:
+        start = changed
+    covered_days = max(0.0, (as_of - start).total_seconds() / 86400)
+    expected = rate * min(covered_days, HEALTH_WINDOW_DAYS)
+    detection = e["type"] == "correlationSearch"
+    total = sched.get("total") or 0
+    if not total:
+        if expected >= 2:
+            _check(
+                checks,
+                "notRunning",
+                "critical" if detection else "warning",
+                f"Scheduled to run about {expected:.0f} times since "
+                f"{start.date()}, but the scheduler has no record of it"
+                + (": the detection cannot fire" if detection else ""),
+            )
+    elif expected >= 10 and total < expected * 0.5:
+        _check(
+            checks,
+            "fewerRuns",
+            "warning",
+            f"Ran {total:,} times since {start.date()}; its schedule asks for about "
+            f"{expected:,.0f}",
+        )
+
+
 def _scheduler_checks(
     e: dict[str, Any],
     usage: dict[str, Any],
@@ -872,7 +915,15 @@ def _scheduler_checks(
     elif ratio > warn:
         _check(checks, "skipped", "warning", f"Skipped {skipped} of {total} runs{why}{reason}")
     if s.get("failed"):
-        _check(checks, "failed", "warning", f"{s['failed']} failed runs")
+        # A detection whose runs mostly fail stays quiet when it should fire.
+        bad = e.get("type") == "correlationSearch" and s["failed"] * 2 >= total
+        _check(
+            checks,
+            "failed",
+            "critical" if bad else "warning",
+            f"{s['failed']} failed runs"
+            + (f" of {total}: the detection cannot fire" if bad else ""),
+        )
     # Runtime: against the time between runs where there is one (a run that outlasts it
     # makes the next wait or be skipped), else against a fixed limit.
     mx, avg = s.get("maxRuntimeSecs") or 0, s.get("avgRuntimeSecs") or 0
@@ -3517,25 +3568,14 @@ def evaluate_health(
                 if e["type"] == "savedSearch":
                     _results_unread_checks(e, unread_targets(e), checks)
             _uses_disabled_checks(loads_disabled.get(e["id"], []), checks)
-            # Lookup errors or alert fires show it ran, whatever the scheduler log missed.
-            ran_anyway = bool(obs.get("lookupErrors") or usage.get("alertFires"))
-            if (
-                props.get("isScheduled")
-                and not usage.get("scheduler")
-                and scheduler_since
-                and not ran_anyway
-            ):
-                rate = runs_per_day(props.get("cronSchedule"))
-                covered_days = max(0.0, (as_of - scheduler_since).total_seconds() / 86400)
-                expected = rate * min(covered_days, HEALTH_WINDOW_DAYS) if rate else 0
-                if expected >= 2:
-                    _check(
-                        checks,
-                        "notRunning",
-                        "warning",
-                        f"Scheduled to run about {expected:.0f} times since "
-                        f"{scheduler_since.date()}, but the scheduler has no record of it",
-                    )
+            # Lookup errors, alert fires or risk events show it ran, whatever the scheduler
+            # log missed.
+            ran_anyway = bool(
+                obs.get("lookupErrors") or usage.get("alertFires") or usage.get("riskEvents")
+            )
+            sched = usage.get("scheduler") or {}
+            if props.get("isScheduled") and scheduler_since and not ran_anyway:
+                _runs_checks(e, props, sched, scheduler_since, as_of, checks)
         elif e["type"] in ("forwarder", "streamForwarder"):
             age = _age_hours(as_of, obs.get("lastSeen"))
             if age is not None and age > FORWARDER_SILENT_HOURS:

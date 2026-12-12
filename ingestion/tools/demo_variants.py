@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from delvecat_ingest.bundle import content_hash, load_bundle, write_bundle
+from delvecat_ingest.health import evaluate_health
 
 Edit = Callable[[dict[str, Any]], None]
 
@@ -234,6 +235,7 @@ def vary(bundle: dict[str, Any], name: str) -> dict[str, Any]:
     drop = {full(s) for s in spec["drop"]} & by_id.keys()
     bundle["entities"] = [e for e in bundle["entities"] if e["id"] not in drop]
     bundle["edges"] = [x for x in bundle["edges"] if x["from"] not in drop and x["to"] not in drop]
+    changed: set[str] = set()
     for short, edits, groups in spec["edit"]:
         e = by_id.get(full(short))
         if e is None or e["id"] in drop:
@@ -241,6 +243,7 @@ def vary(bundle: dict[str, Any], name: str) -> dict[str, Any]:
         for edit in edits:
             edit(e)
         _restamp(e, name, groups)
+        changed.add(e["id"])
     for short, new_name, edits in spec["add"]:
         src = by_id.get(full(short))
         if src is None:
@@ -254,8 +257,34 @@ def vary(bundle: dict[str, Any], name: str) -> dict[str, Any]:
             edit(e)
         _restamp(e, name + new_name, ("search",))
         bundle["entities"].append(e)
+        changed.add(e["id"])
     bundle.pop("edgeTable", None)
+    _rejudge(bundle, changed)
     return bundle
+
+
+def _rejudge(bundle: dict[str, Any], changed: set[str]) -> None:
+    """Health of the edited objects as the build would judge them after the edits (a search
+    disabled here keeps no findings from before). Judged on a copy, and only the edited
+    objects take the result: the others keep what their build found."""
+    if not changed:
+        return
+    report = bundle.get("ingestionReport") or []
+    available = {
+        r["connector"].split(".", 1)[1]
+        for r in report
+        if r.get("status") == "ok" and r["connector"].startswith("splunk.")
+    }
+    since = (bundle["instances"][0].get("properties") or {}).get("schedulerLogSince")
+    ents = copy.deepcopy(bundle["entities"])
+    evaluate_health(ents, bundle["generatedAt"], since, bundle["edges"], available)
+    judged = {e["id"]: e.get("health") for e in ents}
+    for e in bundle["entities"]:
+        if e["id"] in changed:
+            if judged.get(e["id"]):
+                e["health"] = judged[e["id"]]
+            else:
+                e.pop("health", None)
 
 
 def main() -> None:

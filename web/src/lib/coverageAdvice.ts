@@ -56,8 +56,21 @@ function sourcetypesWithTag(catalog: Catalog, instance: string, tag: string): st
 
 export function howToFix(catalog: Catalog, d: DetectionStatus): string[] {
   const e: Entity = d.entity;
-  if (d.state === "disabled") return [`Enable it in Splunk${e.app ? ` (app ${e.app})` : ""}, if it is still wanted.`];
-  if (d.state === "broken") {
+  const states = d.blockers?.length ? [...new Set(d.blockers.map((b) => b.state))] : [d.state];
+  const out: string[] = [];
+  if (d.state === "conflict") {
+    out.push(`It ${d.fired ? `fired ${d.fired.toLocaleString()} times` : ""}${d.fired && d.riskEvents ? " and " : ""}${d.riskEvents ? `made ${d.riskEvents.toLocaleString()} risk events` : ""} in the usage window, so the checks below may be out of date or wrong: confirm before acting.`);
+  }
+  for (const st of states) out.push(...adviceFor(catalog, d, e, st));
+  return [...new Set(out)];
+}
+
+function adviceFor(catalog: Catalog, d: DetectionStatus, e: Entity, state: DetectionStatus["state"]): string[] {
+  if (state === "disabled") return [`Enable it in Splunk${e.app ? ` (app ${e.app})` : ""}, if it is still wanted.`];
+  if (state === "muted") {
+    return d.mutedBy.filter((m) => m.whole).map((m) => `Its findings are suppressed by ${m.entity.name}${m.end ? ` until ${m.end.slice(0, 10)}` : " with no end"}: end the suppression, or narrow it to the noise it was meant for.`);
+  }
+  if (state === "broken") {
     return (e.lineage?.unresolved ?? []).map((ref) => {
       const [kind, ...rest] = ref.split(":");
       const name = rest.join(":");
@@ -66,10 +79,17 @@ export function howToFix(catalog: Catalog, d: DetectionStatus): string[] {
       return tags ? `${base}: it is part of the Splunk Common Information Model add-on (Splunk_SA_CIM); its events carry the tags ${tags.join(", ")}.` : `${base}.`;
     });
   }
-  if (d.state === "failing") {
-    return (d.reasons ?? []).map((x) => `${checkTitle(x.check)}: ${x.message}. See How to fix on the Health page.`);
+  if (state === "failing") {
+    return (d.reasons ?? d.blockers.filter((b) => b.state === "failing").map((b) => ({ check: "", message: b.message })))
+      .map((x) => `${x.check ? `${checkTitle(x.check)}: ` : ""}${x.message}. See How to fix on the Health page.`);
   }
-  if (d.state === "noData") {
+  if (state === "noData") {
+    // An incident rule reads risk events, not raw data: it needs its risk rules running.
+    if ((e.properties as { rbaRole?: string } | undefined)?.rbaRole === "incidentRule") {
+      const rules = catalog.entities.filter((x) => x.instance === e.instance && (x.properties as { rbaRole?: string } | undefined)?.rbaRole === "riskOnly");
+      const live = rules.filter((x) => !x.disabled);
+      return [`It reads risk events, and the risk index has none: check its risk rules are enabled and making risk events${rules.length ? ` (${live.length} of ${rules.length} risk rules on this stack are enabled: ${live.slice(0, 5).map((x) => x.displayName ?? x.name).join(", ")}${live.length > 5 ? "…" : ""})` : " (no risk rules on this stack)"}.`];
+    }
     if (!d.dataModels.length) return ["Nothing upstream has events: check the indexes and sourcetypes it searches are receiving data (Lineage tab)."];
     return d.dataModels.map((m) => {
       const tags = CIM_TAGS[m];

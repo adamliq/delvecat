@@ -44,6 +44,7 @@ export const CHECK_TITLES: Record<string, string> = {
   neverFinds: "Alert never finds anything",
   remoteDispatch: "Run failed on another cluster member",
   notRunning: "Scheduled but not running",
+  fewerRuns: "Runs fewer times than scheduled",
   windowOverlap: "Time range many times the schedule",
   alertNoAction: "Alert with no action",
   riskNoObject: "Risk action with no risk object",

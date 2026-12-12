@@ -127,3 +127,41 @@ describe("loadAttack", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("detection status evidence", () => {
+  const mk = (ents: Entity[], edges: CatalogBundle["edges"]) => new Catalog({
+    schemaVersion: "0.1.2", generatedAt: "2026-06-01T00:00:00Z", generator: { name: "t", version: "0" },
+    instances: [{ id: "i", name: "i", kind: "splunkEnterprise" }], entities: ents, edges,
+  } as CatalogBundle);
+  it("does not see data behind an index measured empty", () => {
+    const rule = det("rule", [], { properties: { mitreAttack: [] } });
+    const incident = det("incident", ["T1110"]);
+    const c = mk([
+      e("i:index:auth", "index", { properties: { observed: { totalEventCount: 10 } } }),
+      e("i:index:risk", "index", { properties: { observed: { totalEventCount: 0 } } }),
+      rule, incident,
+    ], [
+      { from: "i:index:auth", to: rule.id, type: "feeds" },
+      { from: rule.id, to: "i:index:risk", type: "writes" },
+      { from: "i:index:risk", to: incident.id, type: "feeds" },
+    ]);
+    expect(detectionStatus(c, incident).state).toBe("noData");
+    expect(detectionStatus(c, rule).state).toBe("ready");
+  });
+  it("lists every blocker, flags usage that disagrees, and knows suppressions", () => {
+    const fired = det("fired", ["T1110"], { lineage: { unresolved: ["dataModel:Endpoint"] }, usage: { alertFires: 1500, lastFired: "2026-05-31T10:00:00Z" } } as Partial<Entity>);
+    const off = det("off", ["T1110"], { disabled: true, lineage: { unresolved: ["macro:m"] } } as Partial<Entity>);
+    const hushed = det("hushed", ["T1110"]);
+    const sup = e("i:esSuppression:quiet", "esSuppression", { properties: { detections: ["hushed"], wholeDetection: true, end: "2026-07-01T00:00:00Z" } });
+    const c = mk([e("i:index:auth", "index", { properties: { observed: { totalEventCount: 10 } } }), fired, off, hushed, sup],
+      [{ from: "i:index:auth", to: fired.id, type: "feeds" }, { from: "i:index:auth", to: off.id, type: "feeds" }, { from: "i:index:auth", to: hushed.id, type: "feeds" }]);
+    const f = detectionStatus(c, fired);
+    expect(f.state).toBe("conflict");
+    expect(f.fired).toBe(1500);
+    expect(f.lastFired).toBe("2026-05-31T10:00:00Z");
+    expect(detectionStatus(c, off).blockers.map((b) => b.state)).toEqual(["disabled", "broken"]);
+    const h = detectionStatus(c, hushed);
+    expect(h.state).toBe("muted");
+    expect(h.mutedBy[0].entity.id).toBe(sup.id);
+  });
+});

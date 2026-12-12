@@ -24,7 +24,7 @@ export interface Section {
 /** Every check belongs to one section; a check not listed goes to "Other". */
 export const SECTIONS: Section[] = [
   { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "scriptErrors", "fileErrors", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub"], empty: "Every index, sourcetype and input looks healthy." },
-  { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
+  { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "fewerRuns", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "lookups", title: "Lookups", checks: ["lookupErrors", "lookupMissingFile", "automaticLookupMissing"], empty: "No scheduled run failed on a lookup, and every lookup's file, collection and definition is there." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2", "serverDown", "clusterFactorsNotMet", "peerVersionSkew", "serverHealth", "searchHeadIndexes"], empty: "splunkd reports itself healthy, the license and KV store are fine, and nothing asks for Python 2." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
@@ -147,6 +147,11 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "It is scheduled but the scheduler never ran it: whatever relies on it is not happening.",
     fix: "Check its owner still exists, the app is enabled, the cron schedule is valid, and the scheduler is enabled on this search head.",
     spl: (e) => `| rest /servicesNS/-/-/saved/searches splunk_server=local search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app eai:acl.owner disabled is_scheduled cron_schedule next_scheduled_time`,
+  },
+  fewerRuns: {
+    why: "It runs far less often than its schedule says: the gaps are time it is not watching, and results built on it (summaries, lookups, alerts) are older than they look.",
+    fix: "Look at its skipped runs and skip reasons, whether it was disabled for a while, and whether its runs outlast the time between them. A schedule window or lower priority can make the scheduler drop runs when it is busy.",
+    spl: (e) => `index=_internal sourcetype=scheduler savedsearch_name="${e.name.replace(/"/g, "")}" earliest=-7d | timechart span=1h count by status`,
   },
   alertNoisy: {
     why: "An alert that fires many times a day trains people to ignore it; real problems get lost.",

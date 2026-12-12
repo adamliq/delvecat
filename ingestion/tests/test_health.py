@@ -108,10 +108,11 @@ def search(name, cron="*/15 * * * *", scheduled=True, **usage):
 
 
 def test_scheduler_checks():
-    skipping = search("skip", scheduler={"total": 10, "skipped": 6, "lastSkipReason": "quota"})
-    some = search("some", scheduler={"total": 10, "skipped": 2})
+    # 12 hours every 15 minutes: 48 runs.
+    skipping = search("skip", scheduler={"total": 48, "skipped": 29, "lastSkipReason": "quota"})
+    some = search("some", scheduler={"total": 48, "skipped": 10})
     # Runs every 15 minutes: a 16-minute run outlasts the time to the next.
-    slow = search("slow", scheduler={"total": 4, "maxRuntimeSecs": 960, "failed": 1})
+    slow = search("slow", scheduler={"total": 48, "maxRuntimeSecs": 960, "failed": 1})
     silent = search("silent")
     weekly = search("weekly", cron="0 3 * * 1")
     ents = [skipping, some, slow, silent, weekly]
@@ -123,6 +124,25 @@ def test_scheduler_checks():
     assert checks(silent) == [("notRunning", "warning")]
     assert checks(weekly) == []  # not due yet within the covered period
     evaluate_health([search("silent2")], AS_OF, None)  # no scheduler data: do not judge
+
+
+def test_runs_expected_from_creation_and_risk_evidence():
+    # Ran 5 of the 48 runs its schedule asks for: fewer runs than expected.
+    few = search("few", scheduler={"total": 5})
+    # Changed an hour ago: about 4 runs expected since, none seen yet is not "many".
+    new = search("new")
+    new["updatedAt"] = "2026-11-06T11:00:00Z"
+    # No scheduler record, but it made risk events: it ran.
+    risky = search("risky", riskEvents=40)
+    # A detection with no record at all: it cannot fire.
+    det = search("det")
+    det["type"] = "correlationSearch"
+    evaluate_health([few, new, risky, det], AS_OF, "2026-11-06T00:00:00Z")
+    assert checks(few) == [("fewerRuns", "warning")]
+    assert "about 48" in few["health"]["checks"][0]["message"]
+    assert "since 2026-11-06" in [c for c in new["health"]["checks"]][0]["message"]
+    assert checks(risky) == []
+    assert checks(det) == [("notRunning", "critical")]
 
 
 def test_usage_matching_and_unused_rules():
@@ -219,10 +239,10 @@ def test_recorded_instance_is_judged_as_of_its_recording(tmp_path):
     assert validate(b) == []
     by = {e["id"]: e for e in b["entities"]}
     blind = by["dev:correlationSearch:DA-ESS-ContentUpdate/ESCU - Suspicious PowerShell Execution"]
-    # Never run, and its data model is not on the stack.
+    # Its data model is not on the stack. Changed a minute before the recording: not yet
+    # expected to have run.
     assert sorted(checks(blind)) == [
         ("blindSearch", "critical"),
-        ("notRunning", "warning"),
         ("riskNoObject", "warning"),  # its risk action names no risk object
         ("windowOverlap", "warning"),  # every 30 minutes over the last 24 hours
     ]

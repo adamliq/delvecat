@@ -11,7 +11,7 @@ export interface AttackData {
   techniques: { id: string; name: string; tactics: string[]; parent?: string }[];
 }
 
-export type DetectionState = "ready" | "disabled" | "broken" | "noData" | "failing";
+export type DetectionState = "ready" | "disabled" | "broken" | "noData" | "failing" | "muted" | "conflict";
 
 export const STATE_LABELS: Record<DetectionState, string> = {
   ready: "Can fire",
@@ -19,6 +19,8 @@ export const STATE_LABELS: Record<DetectionState, string> = {
   broken: "Broken reference",
   noData: "No data feeding it",
   failing: "Health says it cannot fire",
+  muted: "Muted by a suppression",
+  conflict: "Fired, though checks say it cannot",
 };
 
 /** Health findings that mean a detection finds nothing or does not run, whatever its lineage
@@ -28,6 +30,7 @@ const BLOCKING_CHECKS: Record<string, "critical" | "any"> = {
   blindSearch: "critical",
   summariesOnlyUnaccelerated: "critical",
   notRunning: "any",
+  failed: "critical",
   lookupErrors: "critical",
 };
 
@@ -38,6 +41,15 @@ export interface DetectionStatus {
   dataModels: string[];
   /** For "failing": the Health findings that stop it, as the Health page words them. */
   reasons?: { check: string; message: string }[];
+  /** Everything that stops it, first the one its state names (a disabled detection can also
+   * have no data and a broken reference). */
+  blockers: { state: Exclude<DetectionState, "ready" | "conflict">; message: string }[];
+  /** Suppressions in force that hide its findings: whole (all of them) or partly. */
+  mutedBy: { entity: Entity; whole: boolean; end?: string }[];
+  /** Its own usage: when it last fired and what it made in the usage window. */
+  lastFired?: string;
+  fired?: number;
+  riskEvents?: number;
 }
 
 const props = (e: Entity) => (e.properties ?? {}) as Record<string, unknown>;
@@ -47,14 +59,34 @@ export function isDetection(e: Entity): boolean {
   return e.type === "correlationSearch" || (Array.isArray(props(e).mitreAttack) && (props(e).mitreAttack as unknown[]).length > 0);
 }
 
-/** Does real data flow into this detection (an upstream index or sourcetype with events)? */
+/** Does real data flow into this detection (an upstream index or sourcetype with events)?
+ * An index with a measured count is the answer for what is behind it: an empty risk index
+ * is not filled by the busy indexes its risk rules read. */
 function hasData(catalog: Catalog, e: Entity): boolean {
   return anyUpstream(catalog, e.id, 10, (u) => {
     const o = observed(u);
-    if (u.type === "index") return Number(o.totalEventCount ?? 0) > 0;
+    if (u.type === "index") {
+      if (o.totalEventCount === undefined || o.totalEventCount === null) return false;
+      return Number(o.totalEventCount) > 0 ? true : "stop";
+    }
     if (u.type === "sourcetype") return Number(o.eventCount ?? 0) > 0;
     return false;
   });
+}
+
+/** ES suppressions in force on a detection's stack that name it. */
+function suppressionsOf(catalog: Catalog, e: Entity): DetectionStatus["mutedBy"] {
+  const now = Date.parse(catalog.bundle.generatedAt);
+  const out: DetectionStatus["mutedBy"] = [];
+  for (const s of catalog.ofType("esSuppression")) {
+    if (s.instance !== e.instance || s.disabled) continue;
+    const p = props(s) as { detections?: string[]; start?: string; end?: string; wholeDetection?: boolean };
+    if (!p.detections?.includes(e.name)) continue;
+    if (p.end && Date.parse(p.end) <= now) continue;
+    if (p.start && Date.parse(p.start) > now) continue;
+    out.push({ entity: s, whole: !!p.wholeDetection, ...(p.end ? { end: p.end } : {}) });
+  }
+  return out;
 }
 
 const statusCache = new WeakMap<Catalog, Map<string, DetectionStatus>>();
@@ -76,16 +108,30 @@ function computeStatus(catalog: Catalog, e: Entity): DetectionStatus {
     .filter((x) => x.type === "reads" && catalog.byId.get(x.to)?.type === "dataModel")
     .map((x) => catalog.byId.get(x.to)!.name);
   for (const u of e.lineage?.unresolved ?? []) if (u.startsWith("dataModel:")) dataModels.push(u.slice(10));
-  let state: DetectionState = "ready";
   const checks = (e.health?.checks ?? []) as { check: string; status: string; message?: string }[];
   const reasons = checks
     .filter((c) => BLOCKING_CHECKS[c.check] && (BLOCKING_CHECKS[c.check] === "any" || c.status === "critical"))
     .map((c) => ({ check: c.check, message: c.message ?? "" }));
-  if (e.disabled) state = "disabled";
-  else if (e.lineage?.unresolved?.length) state = "broken";
-  else if (!hasData(catalog, e)) state = "noData";
-  else if (reasons.length) state = "failing";
-  return { entity: e, state, techniques, dataModels, ...(state === "failing" ? { reasons } : {}) };
+  const mutedBy = suppressionsOf(catalog, e);
+  const blockers: DetectionStatus["blockers"] = [];
+  if (e.disabled) blockers.push({ state: "disabled", message: "Disabled" });
+  if (e.lineage?.unresolved?.length) blockers.push({ state: "broken", message: `Refers to what is not there: ${e.lineage.unresolved.join(", ")}` });
+  if (!hasData(catalog, e)) blockers.push({ state: "noData", message: "No index or sourcetype with events feeds it" });
+  for (const r of reasons) blockers.push({ state: "failing", message: r.message });
+  for (const m of mutedBy) if (m.whole) blockers.push({ state: "muted", message: `Muted by ${m.entity.name}${m.end ? ` until ${m.end.slice(0, 10)}` : ""}` });
+  const u = (e.usage ?? {}) as { alertFires?: number; riskEvents?: number; lastFired?: string };
+  const fired = u.alertFires || undefined, riskEvents = u.riskEvents || undefined;
+  let state = (blockers[0]?.state ?? "ready") as DetectionState;
+  // It fired or made risk events in the window, yet a check (not its own switch) says it
+  // cannot: the evidence disagrees, and someone should look.
+  if (state !== "ready" && state !== "disabled" && state !== "muted" && (fired || riskEvents)) state = "conflict";
+  return {
+    entity: e, state, techniques, dataModels, blockers, mutedBy,
+    ...(reasons.length && state === "failing" ? { reasons } : {}),
+    ...(u.lastFired ? { lastFired: u.lastFired } : {}),
+    ...(fired ? { fired } : {}),
+    ...(riskEvents ? { riskEvents } : {}),
+  };
 }
 
 export type CellState = "covered" | "weak" | "none";
@@ -107,7 +153,8 @@ export interface Coverage {
   unknownTechniques: string[];
 }
 
-/** ATT&CK coverage: a top-level technique is covered when a detection that can fire maps
+/** ATT&CK coverage: a top-level technique is covered when a detection that can fire (or fired)
+ * maps
  * to it or to one of its sub-techniques; weak when detections exist but none can fire. */
 export function coverage(catalog: Catalog, attack: AttackData): Coverage {
   const detections = catalog.entities.filter(isDetection).map((e) => detectionStatus(catalog, e));
@@ -127,7 +174,8 @@ export function coverage(catalog: Catalog, attack: AttackData): Coverage {
   for (const t of attack.techniques) if (t.parent) subCount.set(t.parent, (subCount.get(t.parent) ?? 0) + 1);
   const cellFor = (t: AttackData["techniques"][number]): TechniqueCell => {
     const ds = byTop.get(t.id) ?? [];
-    const state: CellState = ds.some((d) => d.state === "ready") ? "covered" : ds.length ? "weak" : "none";
+    // A detection that fired in the window covers its technique, whatever the checks say.
+    const state: CellState = ds.some((d) => d.state === "ready" || d.state === "conflict") ? "covered" : ds.length ? "weak" : "none";
     return { id: t.id, name: t.name, state, detections: ds, subtechniques: subCount.get(t.id) ?? 0 };
   };
   const top = attack.techniques.filter((t) => !t.parent);

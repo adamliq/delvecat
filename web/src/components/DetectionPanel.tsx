@@ -32,7 +32,22 @@ export function DetectionPanel({ catalog, entity }: { catalog: Catalog; entity: 
           <span className={`status-label ${status.state === "ready" ? "status-good" : "status-warning"}`}>
             {status.state === "ready" ? "✓" : "!"} {STATE_LABELS[status.state]}
           </span>
+          {status.blockers.length > 0 && (
+            <ul className="plain-list small">{status.blockers.map((b, i) => <li key={i}>{b.message}</li>)}</ul>
+          )}
+          {status.mutedBy.filter((m) => !m.whole).map((m) => (
+            <div key={m.entity.id} className="small muted">Partly suppressed by <Link to={entityPath(m.entity.id)}>{m.entity.name}</Link>{m.end ? ` until ${m.end.slice(0, 10)}` : ""}</div>
+          ))}
         </dd>
+        {(status.lastFired || status.fired || status.riskEvents) ? (
+          <>
+            <dt>Last fired</dt>
+            <dd>{status.lastFired ? new Date(status.lastFired).toLocaleString() : "not recorded"}
+              {status.fired ? <span className="muted small"> · {status.fired.toLocaleString()} times</span> : null}
+              {status.riskEvents ? <span className="muted small"> · {status.riskEvents.toLocaleString()} risk events</span> : null}
+              <span className="muted small"> (usage window)</span></dd>
+          </>
+        ) : null}
         {list("mitreAttack").length > 0 && (
           <>
             <dt>MITRE ATT&CK</dt>

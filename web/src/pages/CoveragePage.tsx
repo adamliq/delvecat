@@ -107,6 +107,10 @@ export function CoveragePage() {
 
   const ready = cov.detections.filter((d) => d.state === "ready");
   const blocked = cov.detections.filter((d) => d.state !== "ready");
+  const disabled = blocked.filter((d) => d.state === "disabled");
+  const muted = blocked.filter((d) => d.state === "muted");
+  const conflict = blocked.filter((d) => d.state === "conflict");
+  const broken = blocked.length - disabled.length - muted.length - conflict.length;
   const fixes = new Map(blocked.map((d) => [d, howToFix(catalog, d)]));
   const roleOf = (e: Entity) => (e.properties as { rbaRole?: string } | undefined)?.rbaRole;
   const riskOnly = cov.detections.filter((d) => roleOf(d.entity) === "riskOnly");
@@ -135,7 +139,10 @@ export function CoveragePage() {
       <StatTiles label="Coverage at a glance">
         <StatTile value={cov.detections.length.toLocaleString()} label="detections" />
         <StatTile value={ready.length.toLocaleString()} label="can fire" />
-        <StatTile value={blocked.length.toLocaleString()} label="cannot fire" severity={blocked.length ? "warning" : undefined} />
+        <StatTile value={broken.toLocaleString()} label="enabled but cannot fire" title="Broken references, no data, or Health findings that stop them" severity={broken ? "critical" : undefined} />
+        <StatTile value={disabled.length.toLocaleString()} label="disabled" />
+        {muted.length > 0 && <StatTile value={muted.length.toLocaleString()} label="muted by a suppression" title="Enabled, but a suppression in force hides all of their findings" severity="warning" />}
+        {conflict.length > 0 && <StatTile value={conflict.length.toLocaleString()} label="fired, though checks say they cannot" title="Their usage shows they fired or made risk events: the checks may be stale or wrong" severity="warning" />}
         <StatTile value={riskOnly.length.toLocaleString()} label="risk rules (risk only)" title="Detections that only create risk events: they make findings through an incident rule" to={searchPath({ rbaRole: "Risk rule (risk only)" })} />
         <StatTile value={incidentRules.length.toLocaleString()} label="finding-based detections" title="Detections that read risk events or findings and turn them into findings (incident rules)" to={searchPath({ rbaRole: "Finding-based detection (incident rule)" })} />
         <StatTile value={noDrilldown.length.toLocaleString()} label="findings with no drilldown" title="Enabled detections that make findings but give the analyst no drilldown search" to={searchPath({ drilldown: "no drilldown" })} />
@@ -152,9 +159,16 @@ export function CoveragePage() {
             csvName="delvecat-detections-that-cannot-fire.csv"
             columns={[
               { label: "Detection", value: (d) => d.entity.displayName ?? d.entity.name, render: (d) => <><DetectionLink d={d} /><StackTag instance={d.entity.instance} /></> },
-              { label: "Why", value: (d) => STATE_LABELS[d.state], render: (d) => (
+              { label: "Why", value: (d) => [STATE_LABELS[d.state], ...d.blockers.map((b) => b.message)].join("; "), render: (d) => (
                 <><span className="status-label status-warning">! {STATE_LABELS[d.state]}</span>
-                  {d.entity.lineage?.unresolved?.length ? <div className="muted small">{d.entity.lineage.unresolved.join(", ")}</div> : null}</>
+                  {d.blockers.length > (d.state === "conflict" ? 0 : 1) || d.state === "conflict"
+                    ? <ul className="plain-list muted small">{d.blockers.map((b, i) => <li key={i}>{b.message}</li>)}</ul>
+                    : d.entity.lineage?.unresolved?.length ? <div className="muted small">{d.entity.lineage.unresolved.join(", ")}</div> : null}</>
+              ) },
+              { label: "Last fired", value: (d) => d.lastFired ?? "", render: (d) => (
+                <span className="small">{d.lastFired ? new Date(d.lastFired).toLocaleString() : <span className="muted">not in the window</span>}
+                  {d.fired ? <div className="muted">{d.fired.toLocaleString()} times</div> : null}
+                  {d.riskEvents ? <div className="muted">{d.riskEvents.toLocaleString()} risk events</div> : null}</span>
               ) },
               { label: "Techniques", value: (d) => d.techniques.join(", ") },
               { label: "Data models", value: (d) => d.dataModels.join(", ") },
