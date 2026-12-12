@@ -16,3 +16,6 @@ splunk-app/delvecat/appserver/static/build/
 splunk-app/delvecat/local/
 splunk-app/delvecat/metadata/local.meta
 splunk-app/delvecat/bin/lib/
+
+# Worktrees made by Claude Code agents (copies of this repository).
+.claude/worktrees/
