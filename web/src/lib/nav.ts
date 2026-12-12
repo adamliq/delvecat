@@ -21,20 +21,27 @@ export const MENUS: NavMenu[] = [
       { to: "/search", label: "Browse", hint: "Search and filter every object" },
       { to: "/domains", label: "Domains", hint: "Business domains and data products" },
       { to: "/schemas", label: "Schemas", hint: "Fields of sourcetypes, lookups and collections" },
-      { to: "/compare", label: "Compare", hint: "Two or more schemas side by side" },
-      { to: "/stacks", label: "Stacks", hint: "Knowledge objects the same, different or on one stack only" },
+      { to: "/compare", label: "Compare fields", hint: "Two or more schemas side by side" },
       { to: "/graph", label: "Object graph", hint: "Every object and relationship, explored one hop at a time" },
-      { to: "/dataflow", label: "Data flow", hint: "How data is collected, routed, stored and read" },
-      { to: "/datasize", label: "Data size", hint: "Disk, licence and events by stack, index and sourcetype; indexes near their size cap" },
-      { to: "/servers", label: "Servers", hint: "Every Splunk server, one row per machine: roles, version, OS, data sent, deployment and findings" },
-      { to: "/deployment", label: "Deployment", hint: "Deployment servers: tiers, server classes, apps, clients and where data goes" },
       { to: "/glossary", label: "Glossary", hint: "Business terms and the fields they name" },
     ],
     also: ["/entity/", "/products/", "/properties"],
   },
   {
+    id: "platform",
+    label: "Platform",
+    items: [
+      { to: "/servers", label: "Servers", hint: "Every Splunk server, one row per machine: roles, version, OS, data sent, deployment and findings" },
+      { to: "/datasize", label: "Data size", hint: "Disk, license and events by stack, index and sourcetype; indexes near their size cap" },
+      { to: "/dataflow", label: "Data flow", hint: "How data is collected, routed, stored and read" },
+      { to: "/deployment", label: "Deployment", hint: "Deployment servers: tiers, server classes, apps, clients and where data goes" },
+      { to: "/stacks", label: "Stacks", hint: "Knowledge objects the same, different or on one stack only" },
+    ],
+    also: [],
+  },
+  {
     id: "quality",
-    label: "Quality and risk",
+    label: "Health",
     items: [
       { to: "/findings", label: "Findings", hint: "Problems to fix, by severity" },
       { to: "/health", label: "Health", hint: "Data, searches, forwarders and tokens" },
@@ -58,12 +65,13 @@ export const MENUS: NavMenu[] = [
 
 export const HELP: NavItem = { to: "/help", label: "Help", hint: "How to use Licoryx Delvecat" };
 export const WELCOME: NavItem = { to: "/welcome", label: "Getting started", hint: "What Delvecat does, where to look and first steps" };
-export const TEST_LIBRARY: NavItem = { to: "/test-library", label: "Test library", hint: "Every numbered check a build runs, and every part a build collects from the Build page" };
+export const TEST_LIBRARY: NavItem = { to: "/test-library", label: "Test library", hint: "Every numbered check a build runs: when it warns, when it is critical, how to fix it" };
+export const BUILD_PARTS: NavItem = { to: "/build-parts", label: "Build parts", hint: "Every part a build collects, step by step: REST endpoints and searches" };
 /** The Help menu, at the end of the bar. */
-export const HELP_MENU: NavMenu = { id: "help", label: "Help", items: [WELCOME, HELP, TEST_LIBRARY], also: ["/checks"] };
+export const HELP_MENU: NavMenu = { id: "help", label: "Help", items: [WELCOME, HELP, TEST_LIBRARY, BUILD_PARTS], also: ["/checks"] };
 export const ADMIN: NavItem[] = [
   { to: "/build", label: "Build", hint: "Build, schedule, export and import the catalog" },
-  { to: "/testing", label: "Testing", hint: "Connectivity to other stacks; what limited the build" },
+  { to: "/testing", label: "Connectivity", hint: "Connectivity to other stacks; what limited the build" },
 ];
 
 /** Every page, for the command palette. */

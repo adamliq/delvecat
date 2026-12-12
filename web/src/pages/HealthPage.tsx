@@ -24,6 +24,7 @@ import { StatTile, StatTiles } from "../components/StatTile";
 import { FilterBar } from "../components/FilterBar";
 import { jumpTo, scrollBehavior } from "../lib/motion";
 import { StatusLabel } from "../components/StatusLabel";
+import { SectionNav } from "../components/SectionNav";
 import { inOrder } from "../lib/order";
 
 // Other pages still import it from here.
@@ -359,7 +360,7 @@ export function HealthPage() {
   const webUrl = (e: Entity) => webUrlOf(bundle, e);
 
   return (
-    <div className="stack">
+    <div className="stack" data-sections="">
       <div>
         <div className="title-row">
           <h1>Health</h1>
@@ -451,6 +452,15 @@ export function HealthPage() {
           ))}
         </div>
         <span className="muted small results-count" role="status" tabIndex={-1} ref={countRef}>{list.length.toLocaleString()} finding{list.length === 1 ? "" : "s"}{active ? " match" : ""} on {listObjects.toLocaleString()} object{listObjects === 1 ? "" : "s"}</span>
+        <Link className="btn btn-small" to={`/findings${(() => {
+          const q = new URLSearchParams();
+          const add = (k: string, v?: string) => { if (v && v !== NONE) q.set(k, v); };
+          add("status", filters.status); add("check", filters.check); add("instance", filters.instance);
+          add("app", filters.app); add("owner", filters.owner); add("q", filters.text);
+          if (filters.onlyNew) q.set("new", "1");
+          if (filters.showHandled) q.set("acked", "1");
+          const t = q.toString(); return t ? `?${t}` : "";
+        })()}`} title="The same findings as one sortable list, with these filters">Open in Findings</Link>
         <button type="button" className="btn btn-small" disabled={!list.length}
           onClick={() => downloadCsvRows("delvecat-health-findings.csv", HEALTH_CSV, list, csvRow)}>Download CSV</button>
       </div>
@@ -460,6 +470,7 @@ export function HealthPage() {
           : IN_SPLUNK ? <>Catalog publishers and admins can accept or snooze findings; everyone sees what they decided.</> : null}
       </p>
 
+      <SectionNav deps={`${view}|${sections.map((s) => s.id).join(",")}`} />
       {view === "objects" && sections.map((s) => (
         <section key={s.id} id={`health-${s.id}`}>
           <h2>{s.title} <span className="muted">({s.rows.length})</span></h2>
@@ -473,15 +484,19 @@ export function HealthPage() {
             columns={[
               { label: "Object", value: (r) => r.entity.displayName ?? r.entity.name, render: (r) => <ObjectCell e={r.entity} /> },
               { label: "Status", value: (r) => (r.status === "critical" ? 0 : 1), render: (r) => <StatusLabel status={r.status} /> },
-              { label: "Findings", value: (r) => r.items.map((x) => x.message).join("; "), render: (r) => r.items.map((x) => (
+              { label: "Findings", value: (r) => r.items.map((x) => x.message).join("; "), render: (r) => [...r.items].sort((a, b) => (a.status === "critical" ? 0 : 1) - (b.status === "critical" ? 0 : 1)).map((x) => (
                 <div key={x.check} className={`finding${x.handled ? " finding-handled" : ""}`}>
                   <div>
+                    {/* Which finding made the object critical: each says its own severity. */}
+                    {r.items.length > 1 && <><StatusLabel status={x.status} />{" "}</>}
                     <strong className="small">{checkTitle(x.check)}</strong>{x.isNew && <> <NewBadge /></>}
                     {x.since && !x.isNew && compare && <span className="muted small" title={new Date(x.since).toLocaleString()}> · first seen {ago(x.since)}</span>}
                   </div>
                   <div>{x.message}</div>
-                  <RemedyBox item={x} webUrl={webUrl(x.entity)} inSplunk={IN_SPLUNK} prefix={prefix} />
-                  <AckControl compact item={x} canWrite={canWrite} onSave={(st, d, n) => save(x, st, d, n)} onRemove={remove} />
+                  <div className="finding-actions">
+                    <RemedyBox item={x} webUrl={webUrl(x.entity)} inSplunk={IN_SPLUNK} prefix={prefix} />
+                    <AckControl compact item={x} canWrite={canWrite} onSave={(st, d, n) => save(x, st, d, n)} onRemove={remove} />
+                  </div>
                 </div>
               )) },
               { label: "Owner", value: (r) => ownerOf(r.entity), render: (r) => ownerOf(r.entity) || <span className="muted">—</span> },

@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
-import { BuildPartsLibrary } from "../components/BuildPartsLibrary";
 import { DataTable, type Column } from "../components/DataTable";
 import { FilterBar } from "../components/FilterBar";
 import { LazyDetails } from "../components/LazyDetails";
@@ -143,9 +142,8 @@ export function ChecksPage() {
       <div>
         <h1>Test library</h1>
         <p className="lede">
-          Every check a build runs against Splunk, numbered (type a number in Contains to find that check), and below it{" "}
-          <a href="#parts-h" onClick={(e) => { e.preventDefault(); document.getElementById("parts-h")?.scrollIntoView(); }}>every part a build collects</a>{" "}
-          from the Build page. For the checks: what it applies to, when it warns and when it is critical, the thresholds
+          Every check a build runs against Splunk, numbered (type a number in Contains to find that check). What a build
+          collects, part by part, is under <Link to="/build-parts">Build parts</Link>. For each check: what it applies to, when it warns and when it is critical, the thresholds
           it uses, what data it needs, and how many objects it flags in this catalog. Findings from these checks are on the{" "}
           <Link to="/findings">Findings</Link> and <Link to="/health">Health</Link> pages.
         </p>
@@ -181,7 +179,6 @@ export function ChecksPage() {
         csvName="delvecat-test-library.csv"
         empty={<p className="muted">No check matches these filters.</p>}
       />
-      <BuildPartsLibrary q={f.q} />
     </div>
   );
 }

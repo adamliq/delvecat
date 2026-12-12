@@ -11,6 +11,8 @@ describe("menu bar", () => {
     expect(menuOf("/commands/stats")).toBe("analyse");
     expect(menuOf("/glossary/Storefront")).toBe("explore");
     expect(menuOf("/health")).toBe("quality");
+    expect(menuOf("/servers")).toBe("platform");
+    expect(menuOf("/build-parts")).toBe("help");
     expect(menuOf("/build")).toBe("admin");
     expect(menuOf("/")).toBeUndefined();
     expect(ALL_PAGES.map((p) => p.label)).toEqual(expect.arrayContaining(["Help", "Test library"]));

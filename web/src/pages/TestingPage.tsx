@@ -52,7 +52,7 @@ export function clampSeconds(text: string): number {
   return Math.min(30, Math.max(2, n));
 }
 
-/** Testing: check that this Splunk can reach another stack with the app installed. */
+/** Connectivity: check that this Splunk can reach another stack with the app installed. */
 export function TestingPage() {
   const [url, setUrl] = useState(() => recentTargets()[0] ?? "");
   const [token, setToken] = useState("");
@@ -91,7 +91,7 @@ export function TestingPage() {
   return (
     <div className="stack">
       <div>
-        <h1>Testing</h1>
+        <h1>Connectivity</h1>
         <p className="lede">Check that this Splunk can reach another stack that has Licoryx Delvecat installed, and that nothing limited the last build.</p>
       </div>
 

@@ -2218,3 +2218,7 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .card .card-title:hover, .domain-card .card-title:hover { text-decoration: underline; }
 /* Filters in the shared card on every page; the REST exposure filters clear the card above them. */
 .rx-filters.filter-bar { margin-top: 16px; }
+/* A finding's "How to fix" and "Acknowledge" on one line (they open below it). */
+.finding-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: flex-start; }
+.finding-actions > * { margin: 0; }
+.finding-actions > details[open] { flex-basis: 100%; }

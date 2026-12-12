@@ -11,7 +11,8 @@ import { IN_SPLUNK } from "../lib/splunkSource";
 /** What each area of the menu bar answers, in the order of MENUS. */
 const AREA_QUESTIONS: Record<string, { title: string; question: string }> = {
   explore: { title: "Find and trace", question: "What is there, what does it hold, where does its data come from and what uses it?" },
-  quality: { title: "Quality and risk", question: "What is broken, what is at risk, and what should be fixed first?" },
+  platform: { title: "Platform", question: "Which servers run Splunk, how much data does each stack hold, and how does it flow?" },
+  quality: { title: "Health", question: "What is broken, what is at risk, and what should be fixed first?" },
   analyse: { title: "Analyse", question: "How well documented and used is it, and what can a query tell you?" },
 };
 /** How many links each area card shows; the menu bar has the rest. */

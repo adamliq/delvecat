@@ -40,7 +40,7 @@ describe("WelcomePage", () => {
     expect(html).toContain("<strong>2</strong> stacks");
     expect(html).toMatch(/<strong>1<\/strong> have health problems/);
     expect(html).toContain("Where to look");
-    expect(html).toContain("Quality and risk");
+    expect(html).toContain("Platform");
     expect(html).toContain('href="/findings"');
     expect(html).toContain("First steps");
     expect(html).toContain("<kbd>/</kbd>");
