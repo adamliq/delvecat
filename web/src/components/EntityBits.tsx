@@ -14,7 +14,7 @@ export function TypeBadge({ entity }: { entity: Pick<Entity, "type"> }) {
 }
 
 /** Owners, tags, classifications and glossary terms as linked chips. */
-export function AnnotationChips({ entity, compact = false }: { entity: Entity; compact?: boolean }) {
+export function AnnotationChips({ entity, compact = false, hideDomain = false }: { entity: Entity; compact?: boolean; hideDomain?: boolean }) {
   const a = entity.annotations;
   if (!a) return null;
   const groups: [string, string, string[] | undefined, (v: string) => string][] = [
@@ -26,7 +26,7 @@ export function AnnotationChips({ entity, compact = false }: { entity: Entity; c
     ["term", "Term", a.glossaryTerms, (v) => glossaryPath(v)],
   ];
   // Compact chips sit under a line that already names the owners.
-  const items = groups.filter(([kind]) => !(compact && kind === "owner")).flatMap(([kind, label, values, to]) =>
+  const items = groups.filter(([kind]) => !(compact && kind === "owner") && !(hideDomain && kind === "domain")).flatMap(([kind, label, values, to]) =>
     (values ?? []).map((v) => (
       <Link key={`${kind}:${v}`} to={to(v)} className={`chip chip-${kind}`} title={`${label}: ${v}`}>
         {!compact && <span className="chip-kind">{label}</span>}
@@ -43,7 +43,8 @@ export function Highlight({ text, terms }: { text: string; terms?: string[] }) {
   return <>{highlightParts(text, terms).map(([t, hit], i) => (hit ? <mark key={i}>{t}</mark> : <span key={i}>{t}</span>))}</>;
 }
 
-export function EntityRow({ entity, match }: { entity: Entity; match?: Match }) {
+/** `inDomain`: listed on its domain's page, so its domain chip would only repeat the page. */
+export function EntityRow({ entity, match, inDomain }: { entity: Entity; match?: Match; inDomain?: boolean }) {
   const description = effectiveDescription(entity);
   const summary = summaryChips(usePropertyDefs(), entity);
   const risk = useRisk(entity.id);
@@ -89,7 +90,7 @@ export function EntityRow({ entity, match }: { entity: Entity; match?: Match }) 
           <code><Highlight text={snippet.text} terms={match?.terms} /></code>
         </p>
       )}
-      <AnnotationChips entity={entity} compact />
+      <AnnotationChips entity={entity} compact hideDomain={inDomain} />
       {summary.length > 0 && (
         <span className="chips">
           {summary.map((c) => <span key={c.id} className="chip chip-property">{c.text}</span>)}

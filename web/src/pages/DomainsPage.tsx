@@ -173,7 +173,7 @@ export function DomainsPage() {
       )}
       <section>
         <h2>Assets in this domain <span className="muted">({own.length.toLocaleString()}{assets.length > own.length ? `, ${assets.length.toLocaleString()} with sub-domains` : ""})</span></h2>
-        <ul className="entity-list">{own.slice(0, ASSET_LIMIT).map((e) => <EntityRow key={e.id} entity={e} />)}</ul>
+        <ul className="entity-list">{own.slice(0, ASSET_LIMIT).map((e) => <EntityRow key={e.id} entity={e} inDomain />)}</ul>
         {own.length > ASSET_LIMIT && <p className="small"><Link to={searchPath({ domain: name })}>See all {own.length.toLocaleString()}</Link></p>}
       </section>
     </div>

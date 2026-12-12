@@ -324,6 +324,18 @@ function BundleBanner() {
  * the thirty-odd tables: the boxes are collected again a moment after the page changes, and
  * each is measured only when it or its content changes size (a ResizeObserver), not on
  * every scroll. */
+/** The nearest heading above an element in reading order (a sibling's or an ancestor's). */
+function headingBefore(el: Element): string | undefined {
+  for (let n: Element | null = el; n; n = n.parentElement) {
+    for (let p = n.previousElementSibling; p; p = p.previousElementSibling) {
+      const h = p.matches("h1, h2, h3, h4") ? p : [...p.querySelectorAll("h1, h2, h3, h4")].pop();
+      const t = h?.textContent?.trim();
+      if (t) return t;
+    }
+  }
+  return undefined;
+}
+
 function useScrollRegions(root: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const el = root.current;
@@ -341,7 +353,7 @@ function useScrollRegions(root: RefObject<HTMLElement | null>) {
         box.setAttribute("role", "region");
         // Named by its caption, else the heading of its section; each name once on the page.
         const caption = box.querySelector("caption")?.textContent?.trim();
-        const heading = box.closest("section, [role=tabpanel], .card")?.querySelector("h2, h3, h4")?.textContent?.trim();
+        const heading = box.closest("section, [role=tabpanel], .card")?.querySelector("h2, h3, h4")?.textContent?.trim() ?? headingBefore(box);
         const base = caption || (heading ? `${heading}: table` : "Table");
         let name = base;
         for (let k = 2; names.has(name); k++) name = `${base} ${k}`;

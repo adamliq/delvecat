@@ -192,7 +192,7 @@ export function Home() {
         <div className="cards">
           {bundle.instances.map((i) => (
             <div key={i.id} className="card">
-              <div className="card-title">{i.name}</div>
+              <h3 className="card-title">{i.name}</h3>
               <div className="muted">
                 {KIND_LABELS[i.kind] ?? i.kind}
                 {i.version && <> · {i.version}</>}
@@ -212,7 +212,7 @@ export function Home() {
               <HecSummary hec={(i.properties as Record<string, unknown> | undefined)?.httpEventCollector} />
               {i.properties && Object.keys(i.properties).length > 0 && (
                 <details className="card-details">
-                  <summary>Details</summary>
+                  <summary>Details<span className="visually-hidden"> of {i.name}</span></summary>
                   <PropValue value={i.properties} />
                 </details>
               )}

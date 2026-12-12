@@ -217,6 +217,7 @@ export function ServersPage() {
 
       <section className="servers-list">
         <div className="servers-list-head">
+          <span className="visually-hidden" role="status">{rows.length === all.length ? `All ${all.length} servers shown` : `${rows.length} of ${all.length} servers shown`}</span>
           <h2>{rows.length === all.length ? "All servers" : "Servers shown"} <span className="muted">({rows.length.toLocaleString()}{rows.length === all.length ? "" : ` of ${all.length.toLocaleString()}`})</span></h2>
           <span className="servers-list-tools">
           <details className="columns-menu">
@@ -240,6 +241,7 @@ export function ServersPage() {
           </button>
           </span>
         </div>
+        <p className="muted small servers-scroll-hint">The table scrolls sideways for more columns; the name stays in view.</p>
         <DataTable rows={rows} rowKey={(r) => r.key} limit={300} label="Servers" scroll
           className="mini-table servers-table" rowClassName={(r) => (r.key === selected?.key ? "row-selected" : undefined)}
           empty={<p className="muted">No server matches these filters.</p>}

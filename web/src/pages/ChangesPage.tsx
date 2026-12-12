@@ -179,7 +179,7 @@ export function ChangesPage() {
           <h2 id="caps-h">Capabilities <span className="muted">({caps.length})</span></h2>
           <p className="muted small">Granted to or taken from roles (their own, or inherited from a role they import), and capabilities defined or removed.</p>
           <div className="table-wrap">
-            <table className="data-table changes-caps">
+            <table className="mini-table changes-caps">
               <thead><tr><th scope="col">Capability</th><th scope="col">Granted to</th><th scope="col">Taken from</th></tr></thead>
               <tbody>
                 {caps.map((c) => {
@@ -208,7 +208,7 @@ export function ChangesPage() {
         <section aria-labelledby="by-type-h">
           <h2 id="by-type-h">By type</h2>
           <div className="table-wrap">
-            <table className="data-table changes-by-type">
+            <table className="mini-table changes-by-type">
               <thead><tr><th scope="col">Type</th><th scope="col" className="num">Added</th><th scope="col" className="num">Modified</th><th scope="col" className="num">Removed</th></tr></thead>
               <tbody>
                 {byType.map((t) => (
@@ -229,7 +229,7 @@ export function ChangesPage() {
           <h2 id="rels-h">Relationships</h2>
           <p className="muted small">Relationships gained and lost, e.g. a role that can now search an index. Not ad-hoc searches&apos; or field-level ones. Each build lists up to 500 of each.</p>
           <div className="table-wrap">
-            <table className="data-table changes-by-type">
+            <table className="mini-table changes-by-type">
               <thead><tr><th scope="col">Relationship</th><th scope="col" className="num">Gained</th><th scope="col" className="num">Lost</th></tr></thead>
               <tbody>
                 {relCounts.map(([t, c]) => (

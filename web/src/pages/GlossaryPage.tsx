@@ -104,7 +104,7 @@ export function GlossaryPage() {
             </select>
           </label>
           <label className="sort"><input type="checkbox" checked={unusedOnly} onChange={(e) => update({ unused: e.target.checked })} /> Only unused terms</label>
-          <span className="muted small">{rows.length} of {glossary.length}</span>
+          <span className="muted small" role="status">{rows.length} of {glossary.length} terms</span>
         </div>
       )}
       <dl className="glossary">

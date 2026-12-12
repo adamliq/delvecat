@@ -97,7 +97,7 @@ export function AppMatrix({ servers }: { servers: TopoServer[] }) {
       <div className="topo-toolbar">
         <input type="search" placeholder="Filter apps" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter apps" />
         <label><input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} /> Only differences, failures and apps no class deploys</label>
-        <span className="muted small">{plural(rows.length, "app")}{rows.length !== all.length ? ` of ${all.length.toLocaleString()}` : ""}</span>
+        <span className="muted small" role="status">{plural(rows.length, "app")}{rows.length !== all.length ? ` of ${all.length.toLocaleString()}` : ""}</span>
       </div>
       <div className="table-wrap topo-matrix-wrap">
         <table className="mini-table topo-matrix">
@@ -169,6 +169,10 @@ export function TopoTree({ servers }: { servers: TopoServer[] }) {
     <div>
       <div className="topo-toolbar">
         <input type="search" placeholder="Find a class, app, input or index" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find in the tree" />
+        {q && <span className="muted small" role="status">{(() => {
+          const n = servers.filter((s) => s.classes.some((c) => m(c.cls.name) || c.apps.some((a) => m(a.app.name) || a.inputs.some((i) => m(i.name) || m(prop<string>(i, "index") ?? ""))))).length;
+          return n ? `found under ${plural(n, "deployment server")}` : "nothing found";
+        })()}</span>}
       </div>
       <ul className="topo-tree">
         {servers.map((s) => {

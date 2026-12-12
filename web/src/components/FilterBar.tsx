@@ -55,7 +55,7 @@ export function FilterBar({ fields, chips: more = [], count, onClearAll, extra, 
   return (
     <div className="filter-bar" role="search" aria-label={label}>
       <div className="fb-toggle">
-        {count && <strong>{shown}</strong>}
+        {count && <strong role="status" aria-live="polite">{shown}</strong>}
         <button type="button" className="btn btn-small" aria-expanded={open} onClick={() => setOpen(!open)}>
           Filters{chips.length ? ` (${chips.length})` : ""} {open ? "▴" : "▾"}
         </button>

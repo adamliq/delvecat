@@ -132,7 +132,7 @@ h2 { font-size: 1.1rem; margin: 0 0 0.6rem; }
 .stat-action:hover, .stat-action:focus-visible { border-color: var(--accent); }
 .stat-action::after { content: "›"; position: absolute; right: 11px; top: 9px; color: var(--muted); font-size: 1.1rem; line-height: 1; }
 .tile-num { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font-size: 1.6rem; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.15; }
-.tile-label { color: var(--text); font-size: 0.92rem; overflow-wrap: break-word; word-break: normal; }
+.tile-label { color: var(--text); font-size: 0.92rem; overflow-wrap: normal; word-break: normal; hyphens: auto; }
 .stat-note { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 2px; color: var(--muted); font-size: 0.8rem; }
 .stat-pending .tile-num { color: var(--muted); }
 .stat-sev { align-self: center; display: inline-flex; align-items: center; justify-content: center; min-width: 1.15rem; height: 1.15rem; padding: 0 4px; margin-left: 0;
@@ -189,7 +189,7 @@ h3 { font-size: 0.95rem; margin: 0 0 0.4rem; }
 .card-title { font-weight: 650; }
 .card details { margin-top: 8px; }
 summary { cursor: pointer; color: var(--accent); }
-.rel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px 24px; }
+.rel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 16px 24px; }
 .rel-group { min-width: 0; }
 .rel-type { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.3px; }
 .chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
@@ -568,7 +568,7 @@ span.seg { display: flex; align-items: center; padding-left: 8px; border-radius:
 
 /* KPI tiles with target */
 .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 12px; }
-.kpi { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.kpi { display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .kpi-label { font-size: 0.8rem; color: var(--muted); }
 .kpi-value { font-size: 1.6rem; font-weight: 650; }
 .kpi-track { position: relative; height: 8px; border-radius: 4px; background: var(--viz-track); }
@@ -668,7 +668,8 @@ button.tile { font: inherit; color: inherit; text-align: left; cursor: pointer; 
 .seg button { font: inherit; background: var(--surface); color: var(--text); border: 0; padding: 3px 10px; cursor: pointer; }
 .seg button + button { border-left: 1px solid var(--border); }
 .seg button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.sql-side-tabs { margin-bottom: 8px; flex-wrap: wrap; }
+.sql-side-tabs { margin-bottom: 8px; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+.sql-side-tabs > * { white-space: nowrap; flex-shrink: 0; }
 .sql-examples-list input[type="search"] { width: 100%; margin-bottom: 6px; }
 .sql-examples-list li { padding: 3px 0; }
 .sql-example { text-align: left; }
@@ -888,8 +889,9 @@ a.spl-link:hover { text-decoration-style: solid; }
 .help-figure { margin: 12px 0 16px; }
 .help-figure img { display: block; width: 100%; height: auto; border-radius: 8px; }
 .help-figure figcaption { margin-top: 6px; font-size: 13px; color: var(--muted); }
-.help-defs dt { font-weight: 600; margin-top: 10px; }
-.help-defs dd { margin: 2px 0 0; }
+/* Each page or problem is a heading of its own (h3 under the section's h2), for screen reader navigation. */
+.help-defs .help-term { font-size: 1rem; font-weight: 600; margin: 14px 0 2px; }
+.help-defs .help-def { margin: 2px 0 0; }
 @media (max-width: 760px) { .help-layout { grid-template-columns: minmax(0, 1fr); } .help-toc { position: static; max-height: none; } }
 .help-toc .link-btn { text-align: left; }
 .help-toc input { padding: 6px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
@@ -2241,3 +2243,11 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
   .objectgraph-page .bloom-svg, .dataflow-page .bloom-svg, .deployment-page .bloom-svg { height: max(360px, 62vh); }
 }
 .index-key-facts { margin: 12px 0 8px; }
+/* HEC problems on a stack card: each on its own line, no separator dots beside the status dot. */
+.hec-flag { display: block; margin-top: 2px; }
+
+/* Servers table: the name stays in view while the columns scroll sideways. */
+.servers-table th:first-child, .servers-table td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; box-shadow: 1px 0 0 var(--border); }
+.servers-table tr.row-selected td:first-child { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface); box-shadow: inset 3px 0 0 var(--accent), 1px 0 0 var(--border); }
+.servers-scroll-hint { display: none; }
+@media (max-width: 1280px) { .servers-scroll-hint { display: block; margin: 0 0 4px; } }

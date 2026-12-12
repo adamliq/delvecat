@@ -96,9 +96,9 @@ export function HecSummary({ hec }: { hec: unknown }) {
           <>on{h.port ? `, port ${h.port}` : ""}{h.ssl === false ? " (no SSL)" : ""}</>
         )}
         {invalid > 0 && (
-          <> · <span className="status-label status-warning">! {invalid.toLocaleString()} requests with an invalid token</span></>
+          <span className="hec-flag"><span className="status-label status-warning">! {invalid.toLocaleString()} requests with an invalid token</span></span>
         )}
-        {blockedQueue && <> · <span className="status-label status-warning">! queue blocked</span></>}
+        {blockedQueue && <span className="hec-flag"><span className="status-label status-warning">! queue blocked</span></span>}
       </p>
       {(facts.length > 0 || daily) && (
         <details className="card-details">

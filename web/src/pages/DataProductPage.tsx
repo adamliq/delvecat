@@ -67,9 +67,12 @@ export function DataProductPage() {
         ) : null}
       </div>
       <RollupTiles r={r} browse={searchPath({ dataProduct: product.name })} riskPending={!risk} />
-      <section className="rel-grid">
+      <section aria-labelledby="product-boundary-h">
+        <h2 id="product-boundary-h">Outside the product</h2>
+        <div className="rel-grid">
         <Boundary title="Depends on (outside the product)" items={edges?.inputs} empty="Nothing outside the product feeds it." />
         <Boundary title="Used by (outside the product)" items={edges?.consumers} empty="Nothing outside the product uses it." />
+        </div>
       </section>
       {byType.map(([t, ofType]) => (
         <section key={t}>

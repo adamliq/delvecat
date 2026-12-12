@@ -117,6 +117,7 @@ export function SchemasPage() {
 
       <section>
         <h2>Sourcetypes <span className="muted">({rows.length} of {all.length})</span></h2>
+        <span className="visually-hidden" role="status">{rows.length} of {all.length} sourcetypes shown</span>
         {rows.length === 0 ? <p className="muted">No sourcetypes match. Loosen a filter or clear them all.</p> : (
           <DataTable
             rows={rows}
