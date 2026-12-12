@@ -7,7 +7,7 @@ import { CatalogCtx } from "../lib/CatalogContext";
 import { demoBundle, demoBundleWithEdge } from "../lib/demoCatalog.testutil";
 import { ageText, byHealth, eventsSeen, hecTokens, serverInputs, isStale, licencePct, serverFacts, kbText, objectsByType, servers, versionMismatches, type ServerRow } from "../lib/servers";
 import { ServersPage } from "./ServersPage";
-import { SECTIONS, sectionParam, serverExport, serverGlance, serverGroups } from "./ServerPanel";
+import { findingText, SECTIONS, sectionParam, serverExport, serverGlance, serverGroups } from "./ServerPanel";
 
 const demo = new Catalog(demoBundle());
 
@@ -145,7 +145,7 @@ describe("servers page", () => {
     expect(titlesOf(html).indexOf("Data")).toBeLessThan(titlesOf(html).indexOf("HEC"));
     expect(html).toContain("on, port 8088");
     expect(html).toContain("Tokens (6)");
-    expect(html).toContain("32,133,600 events");
+    expect(html).toContain("32,133,600");
     expect(html).toContain("1 disabled, 1 with no events");
     // A forwarder has no stack built on it: no HEC group.
     const uf = servers(demo).find((r) => r.name === "uf-linux-01")!;
@@ -176,7 +176,9 @@ describe("servers page", () => {
     const sh = servers(demo).find((r) => r.name === "9306d2af8296")!;
     const html = everyPage(sh.key, "&panel=max");
     const titles = titlesOf(html);
-    expect(titles).toEqual(["Identity", "Resources", "Licence", "Data", "Data flow", "Indexes", "Inputs", "HEC", "Searches", "Apps",
+    // State first on the overview; identity last. Maximised, groups with a table (Indexes, HEC)
+    // come after the rest of their page so they do not split its columns.
+    expect(titles).toEqual(["Resources", "Licence", "Identity", "Data", "Data flow", "Inputs", "Indexes", "HEC", "Searches", "Apps",
       "Data models and summaries", "Access", "Exposure", "Deployment server", "Changes since the last build", "Seen by"]);
     expect(html).toContain('aria-label="Server sections"');
     expect(html).toContain("Fold all");
@@ -256,7 +258,7 @@ describe("servers page", () => {
     expect(html).toMatch(/aria-expanded="true" aria-controls="server-group-hec-facts">HEC</);
     // Each count at a glance leads to its group's page.
     const p2 = page(`/servers?sel=${encodeURIComponent(sh.key)}`);
-    expect(p2).toMatch(/class="server-glance-item"[^>]*href="[^"]*sec=data&amp;grp=HEC"/);
+    expect(p2).toMatch(/class="server-glance-item[^"]*"[^>]*href="[^"]*sec=data&amp;grp=HEC"/);
   });
 
   it("sums the server up at a glance, each count leading to its group", () => {
@@ -264,7 +266,12 @@ describe("servers page", () => {
     const stackName = (id: string) => id;
     const g = serverGlance(sh, { catalog: demo, stackName, builtAt: demo.bundle.generatedAt });
     expect(g.map((x) => x.group)).toEqual(expect.arrayContaining(["Indexes", "Inputs", "HEC", "Apps"]));
-    expect(g.find((x) => x.group === "HEC")!.value).toBe(6);
+    expect(g.find((x) => x.label === "HEC tokens")!.value).toBe(6);
+    // Problems first, then signals, then plain counts.
+    const rank = (x: (typeof g)[number]) => (x.tone === "critical" ? 0 : x.tone === "warning" ? 1 : x.count ? 3 : 2);
+    expect(g.map(rank)).toEqual([...g.map(rank)].sort((a, b) => a - b));
+    expect(g.find((x) => x.label === "HEC errors")).toMatchObject({ value: 477, tone: "warning" });
+    expect(g.find((x) => x.group === "Licence")).toMatchObject({ value: "94%", tone: "warning" });
     expect(g.every((x) => typeof x.value === "string" || x.value > 0)).toBe(true);
     expect(page(`/servers?sel=${encodeURIComponent(sh.key)}`)).toContain('aria-label="At a glance"');
   });
@@ -337,9 +344,43 @@ describe("what a Splunk admin looks for on a server", () => {
 
   it("keeps the staging machine smaller than production", () => {
     const g = glance(stg("f20554d281a6"));
-    const v = (group: string) => g.find((x) => x.group === group)?.value;
+    const v = (group: string) => g.find((x) => x.group === group && x.count)?.value;
     expect(v("Indexes")).toBe(20);
     expect(v("Apps")).toBe(29);
     expect(v("HEC")).toBe(3);
+  });
+});
+
+describe("what a reader sees first", () => {
+  const all = servers(demo);
+  const sh = all.find((r) => r.name === "9306d2af8296")!;
+  const html = page(`/servers?sel=${encodeURIComponent(sh.key)}`);
+
+  it("lists critical findings first, without repeating the title", () => {
+    const statuses = [...html.matchAll(/class="server-finding"><span class="status-label status-(\w+)"/g)].map((m) => m[1]);
+    expect(statuses[0]).toBe("critical");
+    expect(statuses.lastIndexOf("critical")).toBeLessThan(statuses.indexOf("warning"));
+    expect(findingText("splunkd health report", "splunkd's health report: yellow: Disk")).toBe("yellow: Disk");
+    expect(findingText("Blocked queues", "Queues blocked part of the time")).toBe("Queues blocked part of the time");
+  });
+
+  it("marks the pages that have problems in the menu, and says so to screen readers", () => {
+    expect(html).toMatch(/>Data<span class="server-page-flag server-page-flag-(warning|critical)"/);
+    expect(html).toMatch(/>Security<span class="server-page-flag server-page-flag-warning"[^>]*><\/span><span class="visually-hidden"> \(has warnings\)/);
+    expect(html).toMatch(/>Overview<span class="server-page-count"> 7<\/span><span class="server-page-flag server-page-flag-critical"/);
+  });
+
+  it("shows states in colour, blocked queues as a table and licence use as a bar", () => {
+    const data = page(`/servers?sel=${encodeURIComponent(sh.key)}&sec=data`);
+    expect(data).toContain("server-queue-table");
+    expect(html).toMatch(/splunkd health.*status-good[^>]*>green/s);
+    expect(html).toMatch(/Licence used today.*class="meter"/s);
+  });
+
+  it("marks facts known on one server only apart from real differences when comparing", () => {
+    const uf = all.find((r) => r.name === "uf-linux-01")!;
+    const cmp = page(`/servers?sel=${encodeURIComponent(sh.key)}&cmp=${encodeURIComponent(uf.key)}`);
+    expect(cmp).toContain("server-compare-missing");
+    expect(cmp).toMatch(/known on one server only/);
   });
 });
