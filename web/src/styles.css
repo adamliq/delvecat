@@ -284,6 +284,7 @@ a.chip:hover { text-decoration: none; border-color: var(--accent); }
 .lineage-node-name { font-size: 0.85rem; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lineage-more { position: absolute; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 0.85rem; border: 1px dashed var(--border); border-radius: 6px; }
 .notice { border: 1px solid var(--warn); border-radius: 8px; padding: 12px 14px; background: var(--surface); }
+.notice-info { border-color: var(--accent); background: var(--accent-soft); }
 .notice p { margin: 0.3rem 0; }
 .notice .chip { margin-right: 4px; }
 

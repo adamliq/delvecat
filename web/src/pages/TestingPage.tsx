@@ -105,10 +105,10 @@ export function TestingPage() {
           published there. Every check only reads. The token is sent once for this test and is not stored.
         </p>
         {!IN_SPLUNK && (
-          <p className="notice">The test runs from the Splunk app: open Licoryx Delvecat in Splunk to use it. A browser cannot reach another Splunk's management port itself.</p>
+          <p className="notice notice-info">The test runs from the Splunk app: open Licoryx Delvecat in Splunk to use it. A browser cannot reach another Splunk's management port itself.</p>
         )}
         {IN_SPLUNK && allowed === false && (
-          <p className="notice">Only catalog publishers (the delvecat_publisher role) and admins can run connection tests.</p>
+          <p className="notice notice-info">Only catalog publishers (the delvecat_publisher role) and admins can run connection tests.</p>
         )}
         <form className="testing-form" onSubmit={(e) => void run(e)}>
           <label>
