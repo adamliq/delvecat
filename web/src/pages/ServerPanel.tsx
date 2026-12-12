@@ -63,6 +63,7 @@ const fact = (label: string, v: string | number | undefined | null): Fact | unde
 const rich = (label: string, node: ReactNode, text: string): Fact => ({ label, node, text });
 const facts = (...xs: (Fact | undefined | false)[]): Fact[] => xs.filter((x): x is Fact => !!x);
 const nameOf = (e: Entity) => e.displayName ?? e.name;
+const gb = (mbs: number) => `${(mbs / 1024).toFixed(1)} GB`;
 const mb = (n: number) => (n > 0 && n < 0.1 ? "< 0.1 MB" : n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`);
 
 /** Linked objects, one a line, each with its finding mark and a note. */
@@ -108,7 +109,7 @@ const Status = ({ tone: t, children }: { tone: "good" | "warning" | "critical"; 
 type Tone = "good" | "warning" | "critical";
 /** A bar for a share (0–1); the number beside it says the same, so it is hidden from screen readers. */
 const Meter = ({ share, tone }: { share: number; tone?: Tone }) => (
-  <span className="meter" aria-hidden="true"><span className={`meter-fill${tone ? ` meter-${tone}` : ""}`} style={{ width: `${Math.max(2, Math.min(100, share * 100))}%` }} /></span>
+  <span className="server-meter" aria-hidden="true"><span className={`server-meter-fill${tone ? ` server-meter-${tone}` : ""}`} style={{ width: `${Math.max(2, Math.min(100, share * 100))}%` }} /></span>
 );
 /** Counts as a short two-column list, the non-zero ones in a tone. */
 const Counts = ({ rows, tone }: { rows: [string, number][]; tone?: Tone }) => (
@@ -160,7 +161,8 @@ export function serverGroups(row: ServerRow, { catalog, stackName, builtAt, all 
         const state = kv?.split(",")[0].trim();
         return [kv ? rich("KV store", <><Status tone={colourTone(state) ?? "warning"}>{state}</Status>{kv.slice(state!.length)}</>, kv) : undefined];
       })(),
-      ...more("Resources", ["splunkd features not green", "KV store"]),
+      // The certificate is a security fact (and the stack-wide list is the finding's): see Exposure.
+      ...more("Resources", ["splunkd features not green", "KV store", "Default certificate"]),
     )],
     ["Indexer cluster", clusterGroup(row, cluster)],
     ["Licence", licenceGroup(row, extra.Licence ?? [])],
@@ -216,9 +218,13 @@ function healthFact(health: string | undefined, features: string | undefined): F
   if (!health && !features) return undefined;
   // "File Monitor Input / Ingestion Latency (yellow); …"
   const parts = (features ?? "").split("; ").filter(Boolean).map((x) => { const m = /^(.*) \((\w+)\)$/.exec(x); return m ? { name: m[1], colour: m[2] } : { name: x, colour: "" }; });
+  // As the Monitoring Console does: the worst feature is the server's colour.
+  const rank = (c?: string) => (c === "red" ? 2 : c === "yellow" ? 1 : c === "green" ? 0 : -1);
+  const worst = [health, ...parts.map((f) => f.colour)].reduce<string | undefined>((a, c) => (rank(c) > rank(a) ? c : a), undefined);
   return rich("splunkd health", (
     <>
-      {health && <Status tone={colourTone(health) ?? "warning"}>{health}</Status>}
+      {worst && <Status tone={colourTone(worst) ?? "warning"}>{worst}</Status>}
+      {health && worst !== health && <span className="muted"> (splunkd reports {health} overall)</span>}
       {parts.length > 0 && <ul className="plain-list server-link-list">
         {parts.map((f) => <li key={f.name}><Status tone={colourTone(f.colour) ?? "warning"}>{f.colour || "not green"}</Status> {f.name}</li>)}
       </ul>}
@@ -236,10 +242,11 @@ function queuesFact(row: ServerRow, extra: [string, string | undefined] | undefi
   const tone = (q: { share: number }): Tone => (status === "critical" && q.share === worst ? "critical" : "warning");
   return rich(extra[0], (
     <table className="mini-table server-queue-table">
-      <thead><tr><th>Queue</th><th className="num">Blocked</th><th><span className="visually-hidden">Share of the window</span></th></tr></thead>
+      <caption className="visually-hidden">Blocked queues, in pipeline order</caption>
+      <thead><tr><th scope="col">Queue</th><th scope="col" className="num">Blocked</th><th aria-hidden="true" /></tr></thead>
       <tbody>
         {qs.map((q) => (
-          <tr key={q.queue}><td>{q.queue}</td><td className="num"><Status tone={tone(q)}>{pctText(q.share)}</Status></td><td className="server-queue-bar"><Meter share={q.share} tone={tone(q)} /></td></tr>
+          <tr key={q.queue}><th scope="row">{q.queue.split("_").flatMap((part, i) => (i ? [<wbr key={i} />, `_${part}`] : [part]))}</th><td className="num"><Status tone={tone(q)}>{pctText(q.share)}</Status></td><td className="server-queue-bar" aria-hidden="true"><Meter share={q.share} tone={tone(q)} /></td></tr>
         ))}
       </tbody>
     </table>
@@ -256,7 +263,9 @@ function licenceGroup(row: ServerRow, base: [string, string | undefined][]): Fac
       return rich(label, <span className="server-meter-line"><Meter share={pct / 100} tone={tone} />{tone ? <Status tone={tone}>{v}</Status> : v}</span>, v);
     }
     // Messages licensing shows now, for the pool; the series below is the total a day.
-    if (label === "Licence messages") return fact("Licence messages (now)", v);
+    if (label === "Licence messages") {
+      return /\b(WARN|ERROR)\b/.test(v) ? rich("Licence messages (now)", <Status tone={/\bERROR\b/.test(v) ? "critical" : "warning"}>{v}</Status>, v) : fact("Licence messages (now)", v);
+    }
     return fact(label, v);
   }));
   const d = licenceDaily(row);
@@ -267,14 +276,16 @@ function licenceGroup(row: ServerRow, base: [string, string | undefined][]): Fac
     const over = quota ? d.counts.filter((c) => c > quota).length : 0;
     // On a licence manager the licence log covers every licence peer, not this server alone.
     const pool = row.roles.includes("Licence manager");
-    const note = `average ${mb(avg)}, peak ${mb(max)}${quota ? `, quota ${mb(quota)}` : ""}`;
+    const note = `average ${gb(avg)}, peak ${gb(max)}${quota ? `, quota ${gb(quota)}` : ""}`;
+    // In GB, as licensing shows it.
+    const inGb = { ...d, counts: d.counts.map((c) => Math.round(c / 102.4) / 10) };
     out.push(rich(`Used a day${pool ? ", all licence peers" : ""} (${plural(d.counts.length, "day")})`, (
-      <><Sparkline series={d} width={140} unit="MB" showUnit limit={quota} limitLabel="quota" label="Licence used per day" /><span className="muted small server-spark-note">{note}</span></>
+      <><Sparkline series={inGb} width={140} unit="GB" showUnit limit={quota ? Math.round(quota / 102.4) / 10 : undefined} limitLabel="quota" label="Licence used per day" /><span className="muted small server-spark-note">{note}</span></>
     ), `${d.counts.map((c) => Math.round(c)).join(" ")} MB (${note})`));
     if (quota) {
       out.push(over
         ? rich("Days over quota", <><Status tone="warning">{over}</Status> of {d.counts.length}<span className="muted">: Splunk counts a licence warning for each</span></>, `${over} of ${d.counts.length} days`)
-        : rich("Days over quota", <>none of {d.counts.length}<span className="muted">{pool ? " (the total a day of all peers; a pool can still warn on its own quota)" : ""}</span></>, `0 of ${d.counts.length} days`));
+        : rich("Days over quota", <>none of {d.counts.length}{pool ? " (all peers together; one pool can still go over its own quota)" : ""}</>, `0 of ${d.counts.length} days`));
     }
   }
   return out;
@@ -320,6 +331,9 @@ function flowGroup(catalog: Catalog, row: ServerRow, all: ServerRow[]): Fact[] {
           <li key={x.row.key}><Link to={`/servers?sel=${encodeURIComponent(x.row.key)}`}>{x.row.name}</Link>
             <span className="muted">{x.kbReceived24h !== undefined ? ` · ${kbText(x.kbReceived24h)} in 24 h` : ""}</span></li>
         ))}
+        {receivers.length > 1 && receivers.some((x) => x.kbReceived24h !== undefined) && (
+          <li className="muted small">Each as that receiver&apos;s stack counted it: load-balanced, they share what it sent; cloned, each gets all of it.</li>
+        )}
       </ul>
     ), receivers.map((x) => `${x.row.name}${x.kbReceived24h !== undefined ? ` (${kbText(x.kbReceived24h)})` : ""}`).join(", ")));
     // Its output queue blocked while a receiver's queues were: the receiver holds it up.
@@ -327,9 +341,9 @@ function flowGroup(catalog: Catalog, row: ServerRow, all: ServerRow[]): Fact[] {
     if (mine.some((q) => q.queue.startsWith("tcpout"))) {
       const cause = receivers.map((x) => ({ r: x.row, q: blockedQueues(x.row) })).filter((x) => x.q.length);
       if (cause.length) {
-        out.push(rich("Likely cause", (
+        out.push(rich("May contribute", (
           <>{cause.map((x, i) => <span key={x.r.key}>{i > 0 && "; "}<Link to={`/servers?sel=${encodeURIComponent(x.r.key)}`}>{x.r.name}</Link>: {x.q.map(queueText).join(", ")} blocked</span>)}
-            <span className="muted">: this forwarder&apos;s output waits on it</span></>
+            <span className="muted">: when a receiver&apos;s queues fill, this forwarder&apos;s output waits</span></>
         ), cause.map((x) => `${x.r.name}: ${x.q.map(queueText).join(", ")} blocked`).join("; ")));
       }
     }
@@ -372,13 +386,14 @@ function indexesGroup(catalog: Catalog, row: ServerRow): Fact[] {
   const top = stats.slice(0, 10);
   // A search head or forwarder knows of the stack's indexes; only an indexer holds them.
   const stores = row.roles.some((r) => r === "Indexer" || r === "Cluster peer");
-  const table = (rows: typeof stats) => (
+  const table = (rows: typeof stats, caption: string) => (
     <table className="mini-table server-index-table">
-      <thead><tr><th>Index</th><th className="num">Size</th><th className="num col-cap" title="Share of its size cap (maxTotalDataSizeMB)">Of cap</th><th className="num">Events</th><th className="num col-retention">Retention</th><th className="num">Licence/day</th></tr></thead>
+      <caption className="visually-hidden">{caption}</caption>
+      <thead><tr><th scope="col">Index</th><th className="num">Size</th><th className="num col-cap" title="Share of its size cap (maxTotalDataSizeMB)">Of cap</th><th className="num">Events</th><th className="num col-retention">Retention</th><th className="num">Licence/day</th></tr></thead>
       <tbody>
         {rows.map((s) => (
           <tr key={s.index.id}>
-            <td className="server-index-name"><HealthMark e={s.index} /><Link to={entityPath(s.index.id)}>{s.index.name}</Link></td>
+            <th scope="row" className="server-index-name"><HealthMark e={s.index} /><Link to={entityPath(s.index.id)}>{s.index.name}</Link></th>
             <td className="num">{s.sizeMB !== undefined ? mb(s.sizeMB) : "—"}</td>
             <td className="num col-cap">{s.capUsed === undefined ? "—" : s.capUsed >= 0.9 ? <Status tone="warning">{Math.round(s.capUsed * 100)}%</Status> : s.capUsed < 0.01 ? "< 1%" : `${Math.round(s.capUsed * 100)}%`}</td>
             <td className="num">{s.events?.toLocaleString() ?? "—"}</td>
@@ -400,8 +415,8 @@ function indexesGroup(catalog: Catalog, row: ServerRow): Fact[] {
     ), capFirst.map((s) => `${s.index.name} (~${Math.round(s.capFirstDays!)} d)`).join(", ")),
     { ...rich(stats.length > top.length ? "Largest" : "By size", (
       <>
-        {table(top)}
-        {stats.length > top.length && <details className="card-details"><summary>All {stats.length}</summary>{table(stats.slice(top.length))}</details>}
+        {table(top, stats.length > top.length ? `The ${top.length} largest indexes` : "Indexes by size")}
+        {stats.length > top.length && <details className="card-details"><summary>All {stats.length}</summary>{table(stats.slice(top.length), `The other ${stats.length - top.length} indexes`)}</details>}
       </>
     ), stats.map((s) => `${s.index.name} ${s.sizeMB ?? "?"} MB${s.capUsed !== undefined ? ` (${Math.round(s.capUsed * 100)}% of cap)` : ""} ${s.events ?? "?"} events, retention ${retention(s)}`).join("; ")), wide: true },
   );
@@ -481,13 +496,14 @@ function hecGroup(row: ServerRow, tokens: Entity[]): Fact[] {
     const also = (t: Entity) => { const a = props(t).allowedIndexes; return Array.isArray(a) && a.length > 1 ? `may write ${(a as string[]).join(", ")}` : ""; };
     out.push({ ...rich(`Tokens (${tokens.length})`, (
       <table className="mini-table server-token-table">
-        <thead><tr><th>Token</th><th className="num">Events</th><th>Index : sourcetype</th><th>Ack</th><th>State</th></tr></thead>
+        <caption className="visually-hidden">HEC tokens, busiest first</caption>
+        <thead><tr><th scope="col">Token</th><th className="num">Events</th><th>Index : sourcetype</th><th>Ack</th><th>State</th></tr></thead>
         <tbody>
           {tokens.map((t) => {
             const quiet = t.disabled || t.usage?.unused;
             return (
               <tr key={t.id} className={quiet ? "muted" : undefined}>
-                <td><Link to={entityPath(t.id)}>{t.name.replace(/^http:\/\//, "")}</Link></td>
+                <th scope="row"><Link to={entityPath(t.id)}>{t.name.replace(/^http:\/\//, "")}</Link></th>
                 <td className="num">{events(t)?.toLocaleString() ?? "—"}</td>
                 <td>{target(t)}{also(t) && <span className="muted small server-spark-note">{also(t)}</span>}</td>
                 <td>{props(t).useAck === true ? "yes" : "—"}</td>
@@ -518,12 +534,20 @@ function hecFact(h: HecInfo, label: string, v: string): Fact {
     const tone: Tone | undefined = q.blockedSamples ? "critical" : share >= 0.8 ? "warning" : undefined;
     const rest = v.replace(/^capacity [\d,]+ KB, peak [\d,]+ KB \/ /, "");
     return rich("Queue", (
-      <><span className="server-meter-line"><Meter share={share} tone={tone} />peak {q.peakKb.toLocaleString()} KB of {q.maxSizeKb.toLocaleString()} KB ({pctText(share)})</span>
+      <><span className="server-meter-line"><Meter share={share} tone={tone} />{tone
+        ? <Status tone={tone}>peak {q.peakKb.toLocaleString()} KB of {q.maxSizeKb.toLocaleString()} KB ({pctText(share)}){q.blockedSamples ? ", blocked" : ""}</Status>
+        : <>peak {q.peakKb.toLocaleString()} KB of {q.maxSizeKb.toLocaleString()} KB ({pctText(share)})</>}</span>
         <span className="muted small server-spark-note">{rest}</span></>
     ), v);
   }
   return rich(label, v, v);
 }
+
+/** A group with more facts than this may break across columns (between its facts). */
+const LONG_GROUP = 8;
+
+/** Fewer scheduled runs than this, and the share skipped is not coloured. */
+const SKIP_MIN_RUNS = 50;
 
 /** Checks named in "By check" before "and N more". */
 const BY_CHECK = 5;
@@ -540,7 +564,7 @@ function searchesGroup(catalog: Catalog, row: ServerRow): Fact[] {
     fact("Scheduled searches", s.scheduled.length),
     fact("Correlation searches", s.correlation.length || undefined),
     s.runs > 0 && rich(`Scheduler${window}`, (
-      <>{s.runs.toLocaleString()} runs, {skipShare >= 0.05 ? <Status tone="warning">{skipText}</Status> : skipText}, {s.failed.toLocaleString()} failed</>
+      <>{s.runs.toLocaleString()} runs, {skipShare >= 0.05 && s.runs >= SKIP_MIN_RUNS ? <Status tone="warning">{skipText}</Status> : skipText}, {s.failed.toLocaleString()} failed</>
     ), `${s.runs} runs, ${skipText}, ${s.failed} failed`),
     lim && rich("Searches at once", (
       <>{lim.total} in all, {lim.scheduler} for the scheduler ({lim.summaries} of them for acceleration)
@@ -610,8 +634,12 @@ function accessGroup(catalog: Catalog, row: ServerRow, builtAt?: string): Fact[]
 
 function exposureGroup(catalog: Catalog, row: ServerRow): Fact[] {
   const x = exposure(catalog, row);
-  if (!x.restDefinitions.length && !x.webRules.length && !x.endpoints.length) return [];
+  // Whether this server itself uses a certificate from Splunk's default authority.
+  const cert = row.defaultCertSeenBy?.length
+    ? rich("Default certificate", <Status tone="warning">in use: Splunk&apos;s own certificate authority</Status>, "in use: Splunk's own certificate authority") : undefined;
+  if (!x.restDefinitions.length && !x.webRules.length && !x.endpoints.length) return cert ? [cert] : [];
   return facts(
+    cert,
     x.restDefinitions.length > 0 && rich(`Custom REST handlers (${x.restDefinitions.length})`, <Links items={x.restDefinitions} />, linksText(x.restDefinitions)),
     x.webRules.length > 0 && rich(`Splunk Web expose rules (${x.webRules.length})`, <Links items={x.webRules} />, linksText(x.webRules)),
     fact("REST endpoints called", x.endpoints.length || undefined),
@@ -671,7 +699,10 @@ export function serverGlance(row: ServerRow, { catalog, builtAt, all = [] }: Ctx
   const licence = licencePct(row);
   const skipShare = s.runs ? s.skipped / s.runs : 0;
   const hec = row.built.map((i) => (i.properties as Record<string, unknown> | undefined)?.httpEventCollector as HecInfo | undefined).find(Boolean);
-  const hecErrors = (hec?.totals?.errors ?? 0) + (hec?.totals?.parserErrors ?? 0);
+  // Every reason HEC refused or failed a request, as the Monitoring Console counts HEC errors.
+  const ht = hec?.totals;
+  const hecErrors = ht ? (ht.errors ?? 0) + (ht.parserErrors ?? 0) + (ht.authFailures ?? 0) + (ht.toDisabled ?? 0) + (ht.incorrectUrl ?? 0) + (ht.oversized ?? 0) : 0;
+  const hecBlocked = hec?.queue?.blockedSamples ?? 0;
   const indexes = indexStats(catalog, row);
   const fullest = indexes.filter((x) => (x.capUsed ?? 0) >= 0.9).sort((a, b) => b.capUsed! - a.capUsed!)[0];
   const xs: (Glance | false | undefined)[] = [
@@ -682,11 +713,13 @@ export function serverGlance(row: ServerRow, { catalog, builtAt, all = [] }: Ctx
     !!cluster?.peer?.status && { label: "cluster peer", value: cluster.peer.status, group: "Indexer cluster", tone: /^up$/i.test(cluster.peer.status) ? undefined : "critical" },
     cluster?.manager?.replicationFactorMet === false && { label: "replication factor", value: "not met", group: "Indexer cluster", tone: "critical" },
     licence !== undefined && { label: "of licence quota", value: `${licence}%`, group: "Licence", tone: licence >= 100 ? "critical" : licence >= 90 ? "warning" : undefined },
-    skipShare >= 0.05 && { label: "of searches skipped", value: pctText(skipShare), group: "Searches", tone: "warning" },
+    // A share of a few runs says little: the count, coloured only once there are enough runs.
+    skipShare >= 0.05 && { label: `of ${s.runs.toLocaleString()} scheduled runs skipped`, value: s.skipped, group: "Searches", tone: s.runs >= SKIP_MIN_RUNS ? "warning" : undefined },
     hecErrors > 0 && { label: hecErrors === 1 ? "HEC error" : "HEC errors", value: hecErrors, group: "HEC", tone: "warning" },
+    hecBlocked > 0 && { label: `HEC queue blocked (of ${(hec?.queue?.samples ?? 0).toLocaleString()} samples)`, value: hecBlocked, group: "HEC", tone: "critical" },
     !!fullest && { label: `of its size cap (${fullest.index.name})`, value: pctText(fullest.capUsed!), group: "Indexes", tone: "warning" },
-    expired > 0 && { label: expired === 1 ? "token expired" : "tokens expired", value: expired, group: "Access", tone: "warning" },
-    expiring > 0 && { label: expiring === 1 ? "token expiring" : "tokens expiring", value: expiring, group: "Access", tone: "warning" },
+    expired > 0 && { label: expired === 1 ? "auth token expired" : "auth tokens expired", value: expired, group: "Access", tone: "warning" },
+    expiring > 0 && { label: expiring === 1 ? "auth token expiring" : "auth tokens expiring", value: expiring, group: "Access", tone: "warning" },
     !!cluster?.newerVersion && { label: `(cluster on ${cluster.newerVersion})`, value: row.version ?? "", group: "Identity", tone: "warning" },
     !!phoned && { label: "phoned home", value: ageText(phoned, builtAt), group: "Deployment", tone: isStale(row, builtAt) ? "warning" : undefined },
     sender && row.kbReceived24h !== undefined && { label: "sent in 24 h", value: kbText(row.kbReceived24h), group: "Data" },
@@ -747,10 +780,9 @@ function goTo(id: string) {
   requestAnimationFrame(() => {
     const el = document.getElementById(id);
     if (!el) return;
-    // Clear of the jump bar, which stays at the top of the panel.
-    const bar = el.closest(".server-panel")?.querySelector<HTMLElement>(".server-panel-jump");
-    if (bar) el.style.scrollMarginTop = `${bar.offsetHeight + 8}px`;
-    el.scrollIntoView({ block: "start", behavior: "smooth" });
+    // Clear of the menu bar: the panel's scroll-padding-top follows its height (see ServerPanel).
+    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
     (el.querySelector<HTMLElement>("h3[tabindex], h4 button") ?? el).focus({ preventScroll: true });
   });
 }
@@ -838,6 +870,16 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
   };
   const findings = [...row.checks].sort((a, b) => (STATUS_RANK[a.status] ?? 2) - (STATUS_RANK[b.status] ?? 2));
   const allFolded = page.groups.length > 0 && page.groups.every(([t]) => isFolded(t));
+  // The panel keeps what gets focus (by Tab too) clear of the menu bar that stays at its top.
+  useEffect(() => {
+    const panel = heading.current?.closest<HTMLElement>(".server-panel");
+    const bar = panel?.querySelector<HTMLElement>(".server-panel-jump");
+    if (!panel || !bar || typeof ResizeObserver === "undefined") return;
+    const set = () => panel.style.setProperty("--jump-h", `${getComputedStyle(bar).position === "sticky" ? bar.offsetHeight + 8 : 8}px`);
+    const ro = new ResizeObserver(set);
+    ro.observe(bar); set();
+    return () => ro.disconnect();
+  }, [row.key, compareWith]);
   // Once the heading has scrolled away, the bar that stays in view names the server.
   const [headGone, setHeadGone] = useState(false);
   useEffect(() => {
@@ -936,22 +978,22 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
                     <li key={x.name}>
                       <Link className={`tab${x === page ? " tab-active" : ""}`} to={pageHref(x.name)} aria-current={x === page ? "page" : undefined}>
                         {x.name}
-                        {x.name === SECTIONS[0][0] && row.checks.length > 0 && <span className="server-page-count"> {row.checks.length}</span>}
+                        {x.name === SECTIONS[0][0] && row.checks.length > 0 && <span className="server-page-count"> {row.checks.length}<span className="visually-hidden"> {row.checks.length === 1 ? "finding" : "findings"}</span></span>}
                         {t && <><span className={`server-page-flag server-page-flag-${t}`} aria-hidden="true" /><span className="visually-hidden"> ({t === "critical" ? "has critical problems" : "has warnings"})</span></>}
                       </Link>
                     </li>
                   );
                 })}
               </ul>
-              <span className="server-panel-tools small">
+            </nav>
+            <div className="server-panel-tools small">
                 <GroupPicker pages={pages} pageHref={pageHref} />
                 {page.groups.length > 1 && (
                   <button type="button" className="link-btn server-panel-fold" onClick={() => setFold(Object.fromEntries(page.groups.map(([t]) => [t, !allFolded])))}>
                     {allFolded ? "Unfold all" : "Fold all"}
                   </button>
                 )}
-              </span>
-            </nav>
+            </div>
             <section id={sectionId(page.name)} className="server-section" aria-labelledby={`${sectionId(page.name)}-title`}>
               <h3 id={`${sectionId(page.name)}-title`} className="visually-hidden">
                 {page.name}<span className="visually-hidden">, page {pageAt + 1} of {pages.length}</span>
@@ -976,12 +1018,12 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
                 </>
               )}
               {page.groups.length > 0 && (
-                <div className="server-panel-groups">
+                <div className="server-panel-groups" style={wide ? { columnCount: Math.max(1, Math.min(3, page.groups.filter(([, fs]) => !fs.some((f) => f.wide)).length)) } : undefined}>
                   {/* Maximised, in columns: groups with a table go after the rest, so they do not split the columns. */}
                   {(wide ? [...page.groups.filter(([, fs]) => !fs.some((f) => f.wide)), ...page.groups.filter(([, fs]) => fs.some((f) => f.wide))] : page.groups).map(([title, fs]) => {
                     const folded = isFolded(title);
                     return (
-                      <div key={title} id={groupId(title)} className={`server-group${fs.some((f) => f.wide) ? " server-group-wide" : ""}`}>
+                      <div key={title} id={groupId(title)} className={`server-group${fs.some((f) => f.wide) ? " server-group-wide" : fs.length > LONG_GROUP ? " server-group-long" : ""}`}>
                         <h4 className="server-group-title">
                           <button type="button" aria-expanded={!folded} aria-controls={`${groupId(title)}-facts`} onClick={() => setFold({ [title]: !folded })}>
                             {title}{folded && <span className="muted server-group-count"> ({fs.length})</span>}
@@ -1025,11 +1067,20 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
   );
 }
 
-/** Go to any group, on whichever page it is. */
+/** Go to any group, on whichever page it is. Arrow keys only move the choice (a select must
+ * not navigate while it is browsed); Enter, or a choice made with the pointer, goes. */
 function GroupPicker({ pages, pageHref }: { pages: { name: string; groups: Group[] }[]; pageHref: (name: string, grp?: string) => { search: string } }) {
   const navigate = useNavigate();
+  const [choice, setChoice] = useState("");
+  const keyboard = useRef(false);
+  const go = (t: string) => { if (!t) return; setChoice(""); keyboard.current = false; navigate(pageHref(sectionOf(t), t)); };
   return (
-    <select aria-label="Go to group" value="" onChange={(e) => { const t = e.target.value; if (t) navigate(pageHref(sectionOf(t), t)); }}>
+    <select aria-label="Go to group" value={choice}
+      onPointerDown={() => { keyboard.current = false; }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") { e.preventDefault(); go(choice); } else if (e.key !== "Tab") keyboard.current = true;
+      }}
+      onChange={(e) => { setChoice(e.target.value); if (!keyboard.current) go(e.target.value); }}>
       <option value="">Go to group…</option>
       {pages.filter((x) => x.groups.length).map((x) => (
         <optgroup key={x.name} label={x.name}>{x.groups.map(([t]) => <option key={t} value={t}>{t}</option>)}</optgroup>

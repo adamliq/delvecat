@@ -2017,7 +2017,7 @@ def _platform_checks(
             )
         )
     if used and quota and used >= LICENSE_WARNING_RATIO * quota:
-        lic.append(f"{used:,.0f} MB of the {quota:,.0f} MB daily quota used today")
+        lic.append(f"{used / 1024:,.1f} GB of the {quota / 1024:,.1f} GB daily quota used today")
     if lic:
         error = any(k.startswith("ERROR") for k in messages) or bool(
             used and quota and used > quota

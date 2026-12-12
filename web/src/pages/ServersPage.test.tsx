@@ -270,7 +270,12 @@ describe("servers page", () => {
     // Problems first, then signals, then plain counts.
     const rank = (x: (typeof g)[number]) => (x.tone === "critical" ? 0 : x.tone === "warning" ? 1 : x.count ? 3 : 2);
     expect(g.map(rank)).toEqual([...g.map(rank)].sort((a, b) => a - b));
-    expect(g.find((x) => x.label === "HEC errors")).toMatchObject({ value: 477, tone: "warning" });
+    // Every reason HEC refused a request: 477 errors, 17 auth, 1,830 disabled token, 4 wrong URL, 9 oversized.
+    expect(g.find((x) => x.label === "HEC errors")).toMatchObject({ value: 2337, tone: "warning" });
+    expect(g.find((x) => x.label.startsWith("HEC queue blocked"))).toMatchObject({ value: 2, tone: "critical" });
+    // Few runs: a count, not coloured.
+    expect(g.find((x) => x.group === "Searches" && !x.count)).toMatchObject({ value: 2, label: "of 12 scheduled runs skipped", tone: undefined });
+    expect(g.some((x) => x.label === "auth tokens expired")).toBe(true);
     expect(g.find((x) => x.group === "Licence")).toMatchObject({ value: "94%", tone: "warning" });
     expect(g.every((x) => typeof x.value === "string" || x.value > 0)).toBe(true);
     expect(page(`/servers?sel=${encodeURIComponent(sh.key)}`)).toContain('aria-label="At a glance"');
@@ -321,7 +326,7 @@ describe("what a Splunk admin looks for on a server", () => {
   it("follows a forwarder's data to its receivers and names the likely cause of its blocked queues", () => {
     const t = text(byName("uf-linux-01"));
     expect(t).toMatch(/Sends to \(2\)/);
-    expect(t).toContain("Likely cause");
+    expect(t).toContain("May contribute");
     expect(t).toContain("indexqueue 10% blocked");
     expect(t).toContain("tcpout:primary_indexers");
     expect(t).toContain("Sent (24 h)");
@@ -330,7 +335,9 @@ describe("what a Splunk admin looks for on a server", () => {
 
   it("marks search heads, default certificates and Windows inputs on Linux", () => {
     expect(byName("9306d2af8296").roles).toContain("Search head");
-    expect(text(byName("acme-idx01"))).toContain("Default certificate in use");
+    // On the Security page, for this server only.
+    expect(text(byName("acme-idx01"))).toMatch(/Exposure Default certificate ! in use/);
+    expect(text(byName("9306d2af8296"))).not.toContain("Default certificate seen on");
   });
 
   it("shows search limits, the licence quota, expired tokens and summaries left behind", () => {
@@ -367,14 +374,15 @@ describe("what a reader sees first", () => {
   it("marks the pages that have problems in the menu, and says so to screen readers", () => {
     expect(html).toMatch(/>Data<span class="server-page-flag server-page-flag-(warning|critical)"/);
     expect(html).toMatch(/>Security<span class="server-page-flag server-page-flag-warning"[^>]*><\/span><span class="visually-hidden"> \(has warnings\)/);
-    expect(html).toMatch(/>Overview<span class="server-page-count"> 7<\/span><span class="server-page-flag server-page-flag-critical"/);
+    expect(html).toMatch(/>Overview<span class="server-page-count"> 7<span class="visually-hidden"> findings<\/span><\/span><span class="server-page-flag server-page-flag-critical"/);
   });
 
   it("shows states in colour, blocked queues as a table and licence use as a bar", () => {
     const data = page(`/servers?sel=${encodeURIComponent(sh.key)}&sec=data`);
     expect(data).toContain("server-queue-table");
-    expect(html).toMatch(/splunkd health.*status-good[^>]*>green/s);
-    expect(html).toMatch(/Licence used today.*class="meter"/s);
+    // The worst feature is the server's colour, as in the Monitoring Console.
+    expect(html).toMatch(/splunkd health<\/dt><dd><span class="status-label status-warning">! yellow<\/span><span class="muted"> \(splunkd reports green overall\)/);
+    expect(html).toMatch(/Licence used today.*class="server-meter"/s);
   });
 
   it("marks facts known on one server only apart from real differences when comparing", () => {

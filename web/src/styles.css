@@ -1957,8 +1957,13 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 /* Maximised: over the whole page below the top bar, the facts in columns. */
 .server-panel.server-panel-max { left: 0; width: auto; border-left: 0; box-shadow: none; padding: 20px max(24px, calc((100vw - 1400px) / 2)) 32px; }
 /* Newspaper columns: short and tall groups pack without holes; a group with a table spans them all. */
-.server-panel-max .server-panel-groups { column-width: 380px; column-gap: 40px; }
-.server-panel-max .server-group { break-inside: avoid; padding-bottom: 4px; }
+.server-panel-max .server-panel-groups { column-width: 340px; column-gap: 40px; }
+.server-panel-max .server-group { break-inside: avoid; padding: 16px 0 4px; }
+.server-panel-max .server-group-title { margin-top: 0; break-after: avoid; }
+/* A long group may go on in the next column, between its facts. */
+.server-panel-max .server-group-long { break-inside: auto; }
+.server-panel-max .facts dt { break-after: avoid; }
+.server-panel-max .facts dd { break-inside: avoid; }
 .server-panel-max .server-group-wide { column-span: all; }
 .server-panel-max .server-panel-head h2 { font-size: 1.4rem; }
 .server-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -1972,7 +1977,7 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-panel h3 { margin: 18px 0 6px; font-size: 0.95rem; }
 .server-panel .plain-list li { padding: 3px 0; }
 .server-findings { max-width: 95ch; }
-.server-panel .server-finding { padding: 6px 0 6px 18px; text-indent: -18px; }
+.server-panel .plain-list li.server-finding { padding: 6px 0 6px 20px; text-indent: -20px; }
 .server-finding .status-label { font-size: 0.8rem; }
 .server-finding-on { display: block; text-indent: 0; }
 .server-input-list a, .hec-token-list a { overflow-wrap: anywhere; }
@@ -1983,9 +1988,12 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
   border: 1px solid transparent; border-radius: 999px; background: var(--code-bg); color: inherit; cursor: pointer; }
 .server-glance-item:hover { background: var(--surface); border-color: var(--accent); }
 .server-glance-item strong { font-variant-numeric: tabular-nums; font-size: 0.95rem; margin-right: 4px; }
-.server-glance-warning { border-color: color-mix(in srgb, var(--status-warning) 55%, transparent); }
-.server-glance-critical { border-color: color-mix(in srgb, var(--status-critical) 55%, transparent); }
-.server-glance-warning::before, .server-glance-critical::before { content: ""; display: inline-block; flex: none; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--status-warning); }
+.server-glance-warning { border-color: color-mix(in srgb, var(--sev-warning) 70%, transparent); }
+.server-glance-critical { border-color: color-mix(in srgb, var(--sev-critical) 70%, transparent); }
+/* The status colours of the dots elsewhere, with an edge dark enough to see on the pill. */
+.server-glance-warning::before, .server-glance-critical::before { content: ""; display: inline-block; flex: none; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%;
+  background: var(--status-warning); box-shadow: 0 0 0 1px var(--sev-warning); }
+.server-glance-critical::before { box-shadow: 0 0 0 1px var(--sev-critical); }
 /* Critical is a diamond, not only another colour. */
 .server-glance-critical::before { background: var(--status-critical); border-radius: 1px; transform: rotate(45deg); }
 /* Plain counts: how much there is, after the signals. */
@@ -1993,30 +2001,35 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-glance-count strong { color: var(--text); font-size: 0.85rem; }
 /* Jump to a section or group, and folding them; stays in view while the panel scrolls. */
 /* The section menu on its own row, the group picker and fold below; stays in view while the panel scrolls. */
-.server-panel-jump { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 4px 0 6px; padding: 0 0 8px;
-  border-bottom: 1px solid var(--border); position: sticky; top: -16px; z-index: 2; background: var(--surface); box-shadow: 0 1px 0 var(--border); }
+.server-panel-jump { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 4px -20px 0; padding: 0 20px;
+  position: sticky; top: -16px; z-index: 2; background: var(--surface); }
+.server-panel-max .server-panel-jump { margin-inline: calc(-1 * max(24px, (100vw - 1400px) / 2)); padding-inline: max(24px, calc((100vw - 1400px) / 2)); }
+/* What gets focus, by Tab as well, scrolls clear of the bar (its height is set by the panel). */
+.server-panel { scroll-padding-top: var(--jump-h, 56px); }
+@media (max-height: 560px) { .server-panel-jump { position: static; } }
 .server-panel-jump-name { flex: 1 1 100%; padding-top: 8px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.server-panel-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; flex: 1 1 100%; }
+.server-panel-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0 6px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .server-panel-max .server-panel-jump { top: -20px; }
-.server-panel-jump select { width: auto; min-height: 28px; padding: 3px 8px; font-size: inherit; }
+.server-panel-tools select { width: auto; min-height: 28px; padding: 3px 8px; font-size: inherit; }
 .server-panel-fold { margin-left: auto; }
-.server-panel-pages { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; flex: 1 1 100%; border-bottom: 1px solid var(--border); }
+.server-panel-pages { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; flex: 1 1 100%; border-bottom: 1px solid var(--border); }
+.server-panel:not(.server-panel-max) .server-panel-pages .tab { padding-inline: 8px; }
 .server-panel .server-section > .server-panel-groups:first-child, .server-panel .server-section > h3.visually-hidden + .server-panel-groups { margin-top: 12px; }
 .server-panel-pages .tab { position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 36px; text-decoration: none; padding: 8px 12px; font-size: 0.9rem; margin-bottom: -1px; }
 .server-panel-pages .tab-active { border-bottom-width: 3px; }
 .server-panel-pages .tab:not(.tab-active):hover { border-bottom-color: var(--border); }
 .server-panel-pages .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .server-page-count { font-weight: 600; font-variant-numeric: tabular-nums; }
-.server-page-flag { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--status-warning); }
-.server-page-flag-critical { background: var(--status-critical); border-radius: 1px; transform: rotate(45deg); }
+.server-page-flag { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--status-warning); box-shadow: 0 0 0 1px var(--sev-warning); }
+.server-page-flag-critical { background: var(--status-critical); box-shadow: 0 0 0 1px var(--sev-critical); border-radius: 1px; transform: rotate(45deg); }
 .server-page-steps { display: flex; gap: 12px; margin: 24px 0 8px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 0.9rem; }
 .server-page-steps a { display: inline-flex; align-items: center; min-height: 28px; text-decoration: none; font-weight: 500; }
 .server-page-next { margin-left: auto; }
 /* One focus ring for everything in the panel that can be clicked. */
-.server-glance-item:focus-visible, .server-panel-jump select:focus-visible, .server-group-title button:focus-visible,
-.server-page-steps a:focus-visible, .server-panel-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.server-panel :is(a, button, select, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.server-panel-pages .tab:focus-visible { outline-offset: -2px; }
 .server-glance-item:focus-visible { border-radius: 999px; }
-.server-compare-pick select { width: auto; padding: 2px 6px; font-size: inherit; }
+.server-compare-pick select { width: auto; min-height: 28px; padding: 3px 6px; font-size: inherit; }
 /* Sections, and the groups in them: a heading with a button that folds the group. */
 .server-section { scroll-margin-top: 56px; }
 .server-panel h3.server-section-title { margin: 22px 0 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
@@ -2074,12 +2087,9 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 @media (max-width: 700px) {
   .server-panel { top: 0; width: 100vw; border-left: 0; box-shadow: none; z-index: 60; }
   .server-panel-maximise { display: none; }
-  /* The menu wraps and stays in view; the picker and fold scroll away with the rest. */
-  .server-panel-pages { flex-wrap: wrap; }
-  .server-panel-pages .tab { padding: 8px 10px; }
+  /* The menu scrolls sideways (with a fade at its end) and stays in view; fold is left out. */
+  .server-panel-pages { mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
   .server-panel-tools .server-panel-fold { display: none; }
-  .server-glance { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
-  .server-glance-item { white-space: nowrap; }
   .servers-filter-toggle { display: inline-block; margin: 0 0 12px; }
   .servers-filters:not(.open) { display: none; }
   .servers-filters .filters label, .servers-filters .filters label.filter-fit { flex: 1 1 100%; }
@@ -2110,26 +2120,39 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .partition-matches { display: grid; gap: 4px; margin: 4px 0 8px; }
 
 /* Bars and counts in the server panel. */
-.meter { display: inline-block; flex: none; width: 80px; height: 8px; border-radius: 4px; background: var(--code-bg); border: 1px solid var(--border); overflow: hidden; vertical-align: middle; }
-.meter-fill { display: block; height: 100%; background: var(--accent); border-radius: 0 3px 3px 0; }
-.meter-warning { background: var(--status-warning); }
-.meter-critical { background: var(--status-critical); }
+/* The panel's own bars (the app's .meter is for table cells): the validated track, and
+   severity fills dark enough to see against it. */
+.server-meter { display: inline-block; flex: none; width: 80px; height: 8px; border-radius: 4px; background: var(--viz-track); overflow: hidden; vertical-align: middle; }
+.server-meter-fill { display: block; height: 100%; background: var(--viz-series-1); border-radius: 4px; }
+.server-meter-warning { background: var(--sev-warning); }
+.server-meter-critical { background: var(--sev-critical); }
 .server-meter-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.server-queue-table { width: auto; }
-.server-queue-table td, .server-queue-table th { padding: 2px 8px 2px 0; white-space: nowrap; }
+.server-queue-table { width: auto; max-width: 100%; }
+.server-queue-table td, .server-queue-table th { padding: 2px 8px 2px 0; white-space: nowrap; text-align: left; }
+.server-queue-table tbody th { font-weight: normal; white-space: normal; overflow-wrap: normal; }
+.server-panel:not(.server-panel-max) .server-queue-bar .server-meter { width: 56px; }
 .server-queue-table .status-label, .server-count-list .status-label { white-space: nowrap; }
 /* A group as wide as the page keeps a label column of a usual width. */
 .server-panel .server-group-wide .facts { grid-template-columns: minmax(8rem, 13rem) minmax(0, 1fr); }
-.server-queue-bar .meter { width: 120px; }
-.server-count-list li { display: flex; justify-content: space-between; gap: 12px; max-width: 22rem; }
-.server-count-list .num { font-variant-numeric: tabular-nums; }
+.server-panel-max .server-queue-bar .server-meter { width: 120px; }
+.server-count-list li { display: grid; grid-template-columns: minmax(0, 14rem) auto; gap: 12px; }
+.server-count-list .num { font-variant-numeric: tabular-nums; text-align: left; }
 .server-token-table { width: 100%; }
-.server-token-table td, .server-token-table th { padding: 2px 6px; }
+.server-token-table td, .server-token-table th { padding: 2px 6px; white-space: nowrap; text-align: left; }
+.server-token-table td.num { text-align: right; }
+.server-token-table tbody th { font-weight: normal; }
+.server-token-table td:nth-child(3) { white-space: normal; }
+.server-index-table tbody th { font-weight: normal; text-align: left; }
+/* Maximised, tables keep their columns near their names. */
+.server-panel-max .server-group-wide table { width: auto; min-width: 55%; }
+.server-panel-max .server-token-table td:nth-child(3) { max-width: 40ch; }
 .server-token-table tr.muted td { color: var(--muted); }
 @media (max-width: 520px) { .server-token-table th:nth-child(4), .server-token-table td:nth-child(4) { display: none; } }
 /* Touch screens: targets of 44px, as elsewhere in the app. */
 @media (pointer: coarse) {
-  .server-panel-pages .tab, .server-glance-item, .server-panel-jump select, .server-group-title button, .server-page-steps a, .server-panel-fold { min-height: 44px; }
+  .server-panel-pages .tab, .server-glance-item, .server-panel-tools select, .server-group-title button, .server-page-steps a, .server-panel-fold,
+  .server-compare-pick select, .server-panel-head .btn { min-height: 44px; }
+  .server-panel-links a, .server-panel-links .link-btn { display: inline-flex; align-items: center; min-height: 44px; }
 }
 /* Dark: a panel beside the list needs a stronger edge than a shadow. */
 @media (prefers-color-scheme: dark) {
@@ -2138,3 +2161,7 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 }
 :root[data-theme="dark"] .server-panel:not(.server-panel-max) { box-shadow: -1px 0 0 var(--border), -12px 0 32px rgba(0, 0, 0, 0.5); }
 :root[data-theme="dark"] .server-index-table td { border-color: color-mix(in srgb, var(--border) 70%, var(--text) 30%); }
+
+/* Beside the list and on a phone the plain counts are left out of the glance strip (the
+   menu leads to them): the problems wrap, all in view. */
+.server-panel:not(.server-panel-max) .server-glance-count { display: none; }

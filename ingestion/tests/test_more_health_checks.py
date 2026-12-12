@@ -235,7 +235,7 @@ def test_platform_checks():
     assert "1 pool over quota error, 2 license window warnings" in c[("license", "critical")]
     assert "KV store is failed, not ready" in c[("kvStore", "critical")]
     evaluate_health([near, off, off_used, kv], AS_OF)
-    assert checks(near) == {("license", "warning"): "950 MB of the 1,000 MB daily quota used today"}
+    assert checks(near) == {("license", "warning"): "0.9 GB of the 1.0 GB daily quota used today"}
     assert not checks(off)  # disabled and nothing uses it
     assert "1 KV store collection is defined" in checks(off_used)[("kvStore", "warning")]
 
