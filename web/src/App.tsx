@@ -42,6 +42,8 @@ const ObjectGraphPage = page(() => import("./pages/ObjectGraphPage"), "ObjectGra
 const InsightsPage = page(() => import("./pages/InsightsPage"), "InsightsPage");
 const PropertiesPage = page(() => import("./pages/PropertiesPage"), "PropertiesPage");
 const SchemasPage = page(() => import("./pages/SchemasPage"), "SchemasPage");
+const AccelerationPage = page(() => import("./pages/AccelerationPage"), "AccelerationPage");
+const SchedulerPage = page(() => import("./pages/SchedulerPage"), "SchedulerPage");
 
 function Body() {
   const { state } = useCatalogState();
@@ -71,6 +73,8 @@ function Body() {
       <Route path="/servers" element={<ServersPage />} />
       <Route path="/dataflow" element={<DataFlowPage />} />
       <Route path="/datasize" element={<DataSizePage />} />
+      <Route path="/scheduler" element={<SchedulerPage />} />
+      <Route path="/acceleration" element={<AccelerationPage />} />
       <Route path="/graph" element={<ObjectGraphPage />} />
       <Route path="/schemas" element={<SchemasPage />} />
       <Route path="/coverage" element={<CoveragePage />} />

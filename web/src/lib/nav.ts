@@ -41,6 +41,8 @@ export const MENUS: NavMenu[] = [
       { to: "/dataflow", label: "Data flow", hint: "How data is collected, routed, stored, read" },
       { to: "/deployment", label: "Deployment", hint: "Server classes, apps, clients and outputs" },
       { to: "/stacks", label: "Stacks", hint: "Objects that differ between stacks" },
+      { to: "/scheduler", label: "Scheduler load", hint: "When scheduled searches start; skipped runs", groupStart: true },
+      { to: "/acceleration", label: "Data model acceleration", hint: "Summaries, their size and who reads them" },
     ],
     also: [],
   },
