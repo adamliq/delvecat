@@ -84,7 +84,17 @@ function hasData(catalog: Catalog, e: Entity): boolean {
       // (a search head's own indexes.conf), with its data on the indexers: look further up.
       let written = false;
       catalog.eachEdgeOfType(u.id, false, "writes", () => { written = true; return false; });
-      return written ? "stop" : false;
+      if (written) return "stop";
+      // A sourcetype that counts its events by index answers for this index alone: its
+      // events in other indexes do not fill this one.
+      let here: boolean | undefined;
+      catalog.eachEdgeOfType(u.id, false, "feeds", (_x, s) => {
+        const by = s?.type === "sourcetype" ? observed(s).eventsByIndex as Record<string, unknown> | undefined : undefined;
+        if (!by || typeof by !== "object") return;
+        if (Number(by[u.name] ?? 0) > 0) { here = true; return false; }
+        here = false;
+      });
+      return here === undefined ? false : here || "stop";
     }
     // Indexes and sourcetypes decide it: what sends them data (hosts by the thousand,
     // inputs, sources) adds nothing but walking.
@@ -139,14 +149,16 @@ function computeStatus(catalog: Catalog, e: Entity): DetectionStatus {
   if (!hasData(catalog, e)) blockers.push({ state: "noData", message: "No index or sourcetype with events feeds it" });
   for (const r of reasons) blockers.push({ state: "failing", message: r.message });
   for (const m of mutedBy) if (m.whole) blockers.push({ state: "muted", message: `Muted by ${m.entity.name}${m.end ? ` until ${m.end.slice(0, 10)}` : ""}` });
-  const u = (e.usage ?? {}) as { alertFires?: number; riskEvents?: number; lastFired?: string };
+  const u = (e.usage ?? {}) as { alertFires?: number; riskEvents?: number; lastFired?: string; lastRisk?: string };
   const fired = u.alertFires || undefined, riskEvents = u.riskEvents || undefined;
   let state = (blockers[0]?.state ?? "ready") as DetectionState;
   // It fired or made risk events in the window, yet a check (not its own switch) says it
   // cannot: the evidence disagrees, and someone should look.
   // A failing check covers the last day only: a firing weeks ago does not contradict it.
   const built = Date.parse(catalog.bundle.generatedAt);
-  const firedLately = !!u.lastFired && built - Date.parse(u.lastFired) <= 2 * 86400000;
+  // Risk rules record their last risk event, not a firing: either one is evidence.
+  const latest = Math.max(...[u.lastFired, u.lastRisk].map((t) => (t ? Date.parse(t) : 0) || 0));
+  const firedLately = latest > 0 && built - latest <= 2 * 86400000;
   const evidence = state === "failing" ? firedLately : !!(fired || riskEvents);
   if (state !== "ready" && state !== "disabled" && state !== "muted" && evidence) state = "conflict";
   return {

@@ -147,15 +147,19 @@ export function overviewIndexes(model: DataFlowModel): { own: FlowIndex[]; unrea
  * index name, only the tokens whose default index it is (a token's events are counted once, for
  * the index it writes to unless the event names another; "main" when the token sets none). */
 export function hecEventsPerDay(tokens: Entity[], index?: string): number {
-  let n = 0;
+  // A token on two stacks searching one cluster is listed twice with the same count (both
+  // read the cluster's _introspection): counted once by name, the larger of the two.
+  const byName = new Map<string, number>();
   for (const t of tokens) {
     if (index !== undefined && (prop<string>(t, "index") || "main") !== index) continue;
     const u = (t.usage ?? {}) as Record<string, unknown>;
     const events = typeof u.hecEvents === "number" ? u.hecEvents : 0;
     const m = /^-(\d+)([dhm])/.exec(String(u.hecWindow ?? "-30d"));
     const days = m ? Number(m[1]) / (m[2] === "d" ? 1 : m[2] === "h" ? 24 : 1440) : 30;
-    if (events > 0 && days > 0) n += events / days;
+    if (events > 0 && days > 0) byName.set(t.name, Math.max(byName.get(t.name) ?? 0, events / days));
   }
+  let n = 0;
+  for (const v of byName.values()) n += v;
   return n;
 }
 
@@ -364,9 +368,14 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
     for (const x of main.sourcetypes) if (x.collect === "unknown" && copyCollect.has(x.st.name)) x.collect = copyCollect.get(x.st.name)!;
     const hec = hecEventsPerDay(main.collectors.get("hec") ?? [], main.index.name);
     if (hec > 0) main.hecPerDay = hec;
-    if (hec >= 100 && hec > Math.max(10, main.perDay) * 10 && !main.problems.includes("hecMismatch")) main.problems.push("hecMismatch");
-    if (main.readers.size) main.problems = main.problems.filter((p) => p !== "unread");
-    if (fi.problems.includes("unhealthy") && !main.problems.includes("unhealthy")) main.problems.push("unhealthy");
+    // The flags again, from the merged row (the same rules as for each copy above).
+    const hecDay = main.hecPerDay ?? 0;
+    const unhealthy = main.problems.includes("unhealthy") || fi.problems.includes("unhealthy");
+    main.problems = [];
+    if (main.perDay > 0 && !main.readers.size && !main.internal) main.problems.push("unread");
+    if (main.perDay === 0 && hecDay === 0 && main.readers.size) main.problems.push("empty");
+    if (hecDay >= 100 && hecDay > Math.max(10, main.perDay) * 10) main.problems.push("hecMismatch");
+    if (unhealthy) main.problems.push("unhealthy");
   }
 
   const routing: Routing[] = catalog.ofType("transform")

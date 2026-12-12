@@ -55,3 +55,19 @@ describe("per-type counts", () => {
     expect(c.countOfType("missing", false, "reads")).toBe(0);
   });
 });
+
+describe("pass 2 review", () => {
+  it("a recent risk event contradicts a failing risk rule", () => {
+    const r = e("i:correlationSearch:r", "correlationSearch", { health: failing, usage: { riskEvents: 500, lastRisk: "2026-02-28T12:00:00Z" } });
+    const idx = e("i:index:auth", "index", { properties: { observed: { totalEventCount: 5 } } });
+    expect(detectionStatus(cat([r, idx], [{ from: r.id, to: idx.id, type: "reads" }]), r).state).toBe("conflict");
+  });
+
+  it("an empty index is not filled by its sourcetype's events in another index", () => {
+    const st = e("i:sourcetype:wineventlog", "sourcetype", { properties: { observed: { eventCount: 50, eventsByIndex: { wineventlog_old: 50 } } } });
+    const win = e("i:index:win", "index", { properties: { observed: { totalEventCount: 0 } } });
+    const d = e("i:correlationSearch:d", "correlationSearch");
+    const c = cat([st, win, d], [{ from: d.id, to: win.id, type: "reads" }, { from: st.id, to: win.id, type: "feeds" }]);
+    expect(detectionStatus(c, d).state).not.toBe("ready");
+  });
+});
