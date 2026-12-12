@@ -134,8 +134,8 @@ export function FindingsPage() {
     return [
       { label: "Severity", value: (x) => (x.status === "critical" ? 0 : 1), render: (x) => <StatusLabel status={x.status} /> },
       { label: "Finding", className: "findings-check", value: (x) => checkTitle(x.check), render: (x) => (
-        <>{checkTitle(x.check)}{x.isNew && <> <NewBadge /></>}
-          <div><Link className="small" to={`/health?check=${encodeURIComponent(x.check)}&object=${encodeURIComponent(x.entity.id)}`}>on the Health page</Link></div></>
+        // The finding's name opens it on the Health page (one link, not a repeated "on the Health page").
+        <><Link to={`/health?check=${encodeURIComponent(x.check)}&object=${encodeURIComponent(x.entity.id)}`} title="Open this finding on the Health page">{checkTitle(x.check)}<span className="visually-hidden"> on the Health page</span></Link>{x.isNew && <> <NewBadge /></>}</>
       ) },
       {
         label: "Object",
@@ -158,7 +158,7 @@ export function FindingsPage() {
         ? <span title={new Date(x.since).toLocaleString()}>{ago(x.since)}</span> : <span className="muted">—</span>) }] : []),
       { label: "App", value: (x) => x.entity.app ?? "" },
       { label: "Owner", value: (x) => findingOwners(x.entity).join(", ") },
-      ...(multiStack ? [{ label: "Instance", value: (x: Item) => instanceName(x.entity.instance) }] : []),
+      ...(multiStack ? [{ label: "Stack", value: (x: Item) => instanceName(x.entity.instance) }] : []),
     ];
   }, [catalog, prefix, canWrite, save, remove, hasSince, multiStack]);
 
