@@ -74,7 +74,7 @@ From the demo catalog (`make dev`): four instances, merged.
 </td>
 <td width="50%" valign="top">
 
-**Data size**<br>Disk, licence and events by stack, index and sourcetype.
+**Data size**<br>Disk, license and events by stack, index and sourcetype.
 
 <a href="docs/screenshots/readme/datasize.png"><img src="docs/screenshots/readme/datasize.png" alt="Data size" width="100%"></a>
 

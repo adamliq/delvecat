@@ -86,7 +86,7 @@ describe("more of what a server's objects say", () => {
   });
 
   it("a server a stack was built on: licence, KV store, splunkd features", () => {
-    expect(facts("9306d2af8296", "Licence")["Licence used today"]).toBe("4.7 GB of 5.0 GB (94%)");
+    expect(facts("9306d2af8296", "License")["License used today"]).toBe("4.7 GB of 5.0 GB (94%)");
     expect(facts("9306d2af8296", "Resources")["KV store"]).toBe("ready, wiredTiger");
     expect(facts("9306d2af8296", "Resources")["splunkd features not green"]).toContain("Ingestion Latency (yellow)");
     expect(licencePct(by("9306d2af8296"))).toBe(94);
@@ -178,11 +178,11 @@ describe("servers page", () => {
     const titles = titlesOf(html);
     // State first on the overview; identity last. Maximised, groups with a table (Indexes, HEC)
     // come after the rest of their page so they do not split its columns.
-    expect(titles).toEqual(["Resources", "Licence", "Identity", "Data", "Data flow", "Inputs", "Indexes", "HEC", "Searches", "Apps",
+    expect(titles).toEqual(["Resources", "License", "Identity", "Data", "Data flow", "Inputs", "Indexes", "HEC", "Searches", "Apps",
       "Data models and summaries", "Access", "Exposure", "Deployment server", "Changes since the last build", "Seen by"]);
     expect(html).toContain('aria-label="Server sections"');
     expect(html).toContain("Fold all");
-    expect(html).toContain("Used a day, all licence peers (30 days before today)");
+    expect(html).toContain("Used a day, all license peers (30 days before today)");
     expect(html).toContain("27 (18.8 GB");
     expect(html).toContain("Receives from (2)");
     expect(html).toContain("Download JSON");
@@ -209,7 +209,7 @@ describe("servers page", () => {
     expect(j.groups.HEC.Status).toBe("on, port 8088");
     expect(j.groups.Apps.Apps).toBe("42, 4 disabled");
     expect(x.csv.split("\n")[0]).toBe('"Group","Fact","Value"');
-    expect(x.csv).toContain('"Licence","Licence used today","4.7 GB of 5.0 GB (94%)"');
+    expect(x.csv).toContain('"License","License used today","4.7 GB of 5.0 GB (94%)"');
   });
 
   it("adds the Receives HEC role and the inputs and HEC token columns", () => {
@@ -279,7 +279,7 @@ describe("servers page", () => {
     // Few runs: a count, not coloured.
     expect(g.find((x) => x.group === "Searches" && !x.count)).toMatchObject({ value: 2, label: "of 12 scheduled runs skipped", tone: undefined });
     expect(g.some((x) => x.label === "auth tokens expired")).toBe(true);
-    expect(g.find((x) => x.group === "Licence")).toMatchObject({ value: "94%", tone: "warning" });
+    expect(g.find((x) => x.group === "License")).toMatchObject({ value: "94%", tone: "warning" });
     expect(g.every((x) => typeof x.value === "string" || x.value > 0)).toBe(true);
     expect(page(`/servers?sel=${encodeURIComponent(sh.key)}`)).toContain('aria-label="At a glance"');
   });
@@ -351,13 +351,13 @@ describe("what a Splunk admin looks for on a server", () => {
     expect(byName("acme-idx01").checks.find((c) => c.check === "defaultCertificate")?.message).toMatch(/^This server uses a certificate/);
   });
 
-  it("shows search limits, the licence quota, expired tokens and summaries left behind", () => {
+  it("shows search limits, the license quota, expired tokens and summaries left behind", () => {
     const sh = byName("9306d2af8296");
     const t = text(sh);
     expect(t).toContain("Searches at once");
     expect(t).toMatch(/Expired \(\d+\)/);
     expect(t).toContain("acceleration off: summary left on disk");
-    expect(t).toContain("Used a day, all licence peers");
+    expect(t).toContain("Used a day, all license peers");
   });
 
   it("keeps the staging machine smaller than production", () => {
@@ -388,12 +388,12 @@ describe("what a reader sees first", () => {
     expect(html).toMatch(/>Overview<span class="server-page-count"> 7<span class="visually-hidden"> findings<\/span><\/span><span class="server-page-flag server-page-flag-critical"/);
   });
 
-  it("shows states in colour, blocked queues as a table and licence use as a bar", () => {
+  it("shows states in colour, blocked queues as a table and license use as a bar", () => {
     const data = page(`/servers?sel=${encodeURIComponent(sh.key)}&sec=data`);
     expect(data).toContain("server-queue-table");
     // The worst feature is the server's colour, as in the Monitoring Console.
     expect(html).toMatch(/splunkd health<\/dt><dd><span class="status-label status-warning">! yellow<\/span><span class="muted"> \(splunkd reports green overall\)/);
-    expect(html).toMatch(/Licence used today.*class="server-meter"/s);
+    expect(html).toMatch(/License used today.*class="server-meter"/s);
   });
 
   it("marks facts known on one server only apart from real differences when comparing", () => {

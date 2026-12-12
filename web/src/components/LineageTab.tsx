@@ -11,6 +11,7 @@ import { useSliced } from "../lib/sliced";
 import { entityPath } from "../lib/routes";
 import { LineageGraph } from "./LineageGraph";
 import { useFlow } from "../lib/useFlow";
+import { defaultSearchRoles, noIndexSearches } from "../lib/indexFacts";
 
 const SUMMARY_LIMIT = 12;
 /** Objects added to the list at a time when it is shown in full (there can be tens of thousands). */
@@ -155,14 +156,16 @@ export function UsedBy({ catalog, entity, onShow }: { catalog: Catalog; entity: 
     );
   }
   const { direct, total, capped } = deps;
+  const roles = defaultSearchRoles(catalog, entity);
   const counts = new Map<EntityType, number>();
   [...direct, ...rely.map((r) => r.entity)].forEach((e) => counts.set(e.type, (counts.get(e.type) ?? 0) + 1));
   const more = total - direct.length;
   return (
     <section>
       <h2>Used by</h2>
+      {roles.length > 0 && <DefaultReaders catalog={catalog} entity={entity} roles={roles} />}
       {total === 0 && rely.length === 0 ? (
-        <p className="muted small">Nothing in the catalog depends on this object.</p>
+        roles.length ? null : <p className="muted small">Nothing in the catalog depends on this object.</p>
       ) : (
         <p>
           {[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([t, n]) => `${n.toLocaleString()} ${n === 1 ? typeLabel(t) : pluralTypeLabel(t)}`).join(", ")}
@@ -172,6 +175,21 @@ export function UsedBy({ catalog, entity, onShow }: { catalog: Catalog; entity: 
         </p>
       )}
     </section>
+  );
+}
+
+/** An index searched by default for some roles: a search naming no index reads it for them. */
+function DefaultReaders({ catalog, entity, roles }: { catalog: Catalog; entity: Entity; roles: Entity[] }) {
+  const n = useMemo(() => noIndexSearches(catalog, entity).length, [catalog, entity]);
+  return (
+    <p>
+      Searched by default for {roles.length === 1 ? "the role" : `${roles.length} roles`}{" "}
+      {roles.slice(0, 8).map((r, i) => <span key={r.id}>{i ? ", " : ""}<Link to={entityPath(r.id)}>{r.name}</Link></span>)}
+      {roles.length > 8 && <span className="muted"> and {roles.length - 8} more</span>}
+      {n > 0
+        ? <span className="muted"> · {n.toLocaleString()} search{n === 1 ? "" : "es"} on this stack name no index, so read it when someone holding one of them runs them</span>
+        : <span className="muted"> · a search that names no index reads it for them</span>}
+    </p>
   );
 }
 

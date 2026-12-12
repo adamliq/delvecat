@@ -1,7 +1,7 @@
 /**
  * The data size explorer: how much data each stack, index and sourcetype holds or takes in,
  * by one measure at a time, laid out as a treemap to zoom into. Built from what the build
- * already counts (index sizes and caps, licence use, events a day); nothing new is collected.
+ * already counts (index sizes and caps, license use, events a day); nothing new is collected.
  *
  * A sourcetype's size in an index is an estimate: the index's size split by the sourcetype's
  * share of the index's events (its own count there).
@@ -15,7 +15,7 @@ export type Measure = "disk" | "licence" | "daily" | "stored";
 
 export const MEASURES: { id: Measure; label: string; about: string }[] = [
   { id: "disk", label: "Disk size", about: "Size of the index on disk now (currentDBSizeMB)." },
-  { id: "licence", label: "Licence a day", about: "Average licence use a day, from the licence usage log." },
+  { id: "licence", label: "License a day", about: "Average license use a day, from the license usage log." },
   { id: "daily", label: "Events a day", about: "Average events a day over the last week." },
   { id: "stored", label: "Events stored", about: "Events held in the index now (totalEventCount)." },
 ];
@@ -384,8 +384,10 @@ const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumF
 export function valueText(v: number, m: Measure): string {
   if (m === "disk") return mbText(v);
   if (m === "licence") return `${mbText(v)} a day`;
-  if (m === "daily") return `${compact.format(v)} a day`;
-  return `${compact.format(v)} events`;
+  // Events are whole: an average of 12.4 a day reads as 12.
+  const whole = compact.format(v < 1000 ? Math.round(v) : v);
+  if (m === "daily") return `${whole} event${whole === "1" ? "" : "s"} a day`;
+  return `${whole} events`;
 }
 
 const DAY = 86400000;

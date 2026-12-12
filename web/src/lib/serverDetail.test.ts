@@ -72,7 +72,7 @@ describe("what a server's stacks say", () => {
     expect(deploymentServing(demo, uf)).toBeUndefined();
   });
 
-  it("licence used a day, and changes since the build before", () => {
+  it("license used a day, and changes since the build before", () => {
     const l = licenceDaily(sh)!;
     expect(l.counts.length).toBe(30);
     expect(licenceDaily(uf)).toBeUndefined();

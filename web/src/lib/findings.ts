@@ -123,7 +123,7 @@ export const CHECK_TITLES: Record<string, string> = {
   inactivePrivileged: "Idle user with high-risk capabilities",
   futureEvents: "Events stamped in the future",
   splunkdHealth: "splunkd health report",
-  license: "Licence warnings or quota",
+  license: "License warnings or quota",
   kvStore: "KV store not ready",
   linksToMissingPage: "Links to a page that is not here",
   kvStoreNotMigrated: "KV store not moved to PostgreSQL",

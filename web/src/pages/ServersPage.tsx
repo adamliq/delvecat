@@ -96,7 +96,7 @@ export function ServersPage() {
     ) : EMPTY },
     { id: "received", label: "Received (24 h)", value: (r) => r.kbReceived24h, render: (r) => (r.kbReceived24h === undefined ? EMPTY : <span className="nowrap">{kbText(r.kbReceived24h)}</span>), className: "num" },
     { id: "events", label: "Events seen", value: (r) => eventsSeen(r), render: (r) => orEmpty(eventsSeen(r)), className: "num" },
-    { id: "licence", label: "Licence used", value: (r) => licencePct(r), render: (r) => {
+    { id: "licence", label: "License used", value: (r) => licencePct(r), render: (r) => {
       const pct = licencePct(r);
       return pct === undefined ? EMPTY : <span className={pct >= 90 ? "status-label status-warning" : undefined}>{pct}%</span>;
     }, className: "num" },
@@ -142,7 +142,7 @@ export function ServersPage() {
         <summary>Where servers come from</summary>
         <p className="muted">
           The stacks built (roles from Splunk&apos;s server info), the servers they reach (search peers, indexer cluster,
-          search head cluster and licence peers, from the <em>Splunk servers</em> build part: roles, version, CPU, memory
+          search head cluster and license peers, from the <em>Splunk servers</em> build part: roles, version, CPU, memory
           and state), forwarders seen sending, deployment clients, Stream forwarders, hosts that are one of these
           machines, Edge Processors and Splunk Cloud stacks. Roles of one machine are joined by name, as the build links
           them (<em>same machine</em>).

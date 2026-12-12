@@ -26,7 +26,7 @@ describe("servers", () => {
   it("puts stacks built on one machine in one row, with their server roles", () => {
     const row = rows.find((r) => r.built.some((i) => i.id === "acme"))!;
     expect(row.built.map((i) => i.id).sort()).toEqual(["acme", "acme-ds"]);
-    expect(row.roles).toEqual(expect.arrayContaining(["Indexer", "Deployment server", "Licence manager"]));
+    expect(row.roles).toEqual(expect.arrayContaining(["Indexer", "Deployment server", "License manager"]));
     expect(row.objects.some((e) => e.type === "instance")).toBe(true);
   });
 

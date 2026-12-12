@@ -32,7 +32,8 @@ describe("health check reference", () => {
     expect(thresholdValue("parsingMinEventsPerDay", 1000)).toBe("1,000 a day");
     expect(thresholdValue("windowOverlapFactor", 3)).toBe("3× the schedule interval");
     expect(thresholdValue("dispatchTtlLongSecs", 86400)).toBe("24 hours");
-    expect(thresholdValue("queueBlockedWarningRatio", 0.01)).toBe("1%");
+    expect(thresholdValue("queueBlockedWarningRatio", 0.05)).toBe("5%");
+    expect(thresholdValue("forwarderSilentHours", 0.25)).toBe("15 minutes");
   });
   it("has no code names left in the text", () => {
     for (const [id, r] of Object.entries(CHECK_RULES)) {

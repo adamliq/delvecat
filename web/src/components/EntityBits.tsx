@@ -20,7 +20,7 @@ export function AnnotationChips({ entity, compact = false }: { entity: Entity; c
   const groups: [string, string, string[] | undefined, (v: string) => string][] = [
     ["domain", "Domain", a.domain ? [a.domain] : undefined, (v) => domainPath(v)],
     ["product", "Data product", a.dataProducts, (v) => productPath(v)],
-    ["owner", "Owner", a.owners, (v) => searchPath({ owner: v })],
+    ["owner", "Owner (team)", a.owners, (v) => searchPath({ owner: v })],
     ["classification", "Classification", a.classifications, (v) => searchPath({ classification: v })],
     ["tag", "Tag", a.tags, (v) => searchPath({ tag: v })],
     ["term", "Term", a.glossaryTerms, (v) => glossaryPath(v)],

@@ -31,7 +31,7 @@ export const PART_GROUPS: PartGroup[] = [
     name: "Platform",
     parts: [
       { id: "serverInfo", label: "Server information" },
-      { id: "servers", label: "Splunk servers this one reaches (search peers, cluster and licence peers: roles, version, resources, state)" },
+      { id: "servers", label: "Splunk servers this one reaches (search peers, cluster and license peers: roles, version, resources, state)" },
       { id: "apps", label: "Apps" },
       { id: "users", label: "Users" },
       { id: "roles", label: "Roles" },
@@ -106,7 +106,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "usageAdhocSearches", label: "Ad-hoc searches", searches: true, slow: true },
       { id: "usageUsers", label: "User activity", searches: true },
       { id: "usageDashboardViews", label: "Dashboard views", searches: true },
-      { id: "healthPlatform", label: "Platform health (splunkd health report, licence, KV store)" },
+      { id: "healthPlatform", label: "Platform health (splunkd health report, license, KV store)" },
       { id: "healthScheduler", label: "Scheduler health", searches: true },
       { id: "healthLicense", label: "License usage", searches: true },
       { id: "healthDailyVolume", label: "Daily volume", searches: true },

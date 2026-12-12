@@ -81,7 +81,7 @@ export function NodeProperties({ catalog, entity }: { catalog: Catalog; entity: 
   const facts: [string, ReactNode][] = [
     ["Instance", catalog.bundle.instances.find((i) => i.id === entity.instance)?.name ?? entity.instance],
     ...(entity.app ? [["App", entity.app] as [string, ReactNode]] : []),
-    ...(entity.owner ? [["Owner", entity.owner] as [string, ReactNode]] : []),
+    ...(entity.owner ? [["Splunk owner", entity.owner] as [string, ReactNode]] : []),
     ...(entity.disabled ? [["Enabled", "No"] as [string, ReactNode]] : []),
     ...(entity.health?.status && entity.health.status !== "ok"
       ? [["Health", <span key="h" className={`status-label status-${entity.health.status}`}>{entity.health.checks?.map((c) => c.message).join("; ") || entity.health.status}</span>] as [string, ReactNode]]

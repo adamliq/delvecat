@@ -422,7 +422,7 @@ def extract_license(ctx: Ctx, out: ExtractResult) -> int:
 
 
 def _license_daily(ctx: Ctx, out: ExtractResult) -> int:
-    """The licence used a day, from the licence manager's daily rollover summaries: totals
+    """The license used a day, from the license manager's daily rollover summaries: totals
     only (MB a day), for a trend beside today's use against the quota. A rollover summary is
     written just after midnight for the day before, so it counts for that day."""
     try:

@@ -86,7 +86,7 @@ const linksText = (items: Entity[]) => items.map(nameOf).join(", ");
 /** The panel's sections and the groups in each, in the order it shows them. */
 export const SECTIONS: [section: string, groups: string[]][] = [
   // State first: what is wrong shows before what the server is.
-  ["Overview", ["Indexer cluster", "Resources", "Licence", "Service", "Identity"]],
+  ["Overview", ["Indexer cluster", "Resources", "License", "Service", "Identity"]],
   ["Data", ["Data", "Data flow", "Indexes", "Inputs", "HEC"]],
   ["Workload", ["Searches", "Apps", "Data models and summaries"]],
   ["Security", ["Access", "Exposure"]],
@@ -120,7 +120,7 @@ const Counts = ({ rows, tone }: { rows: [string, number][]; tone?: Tone }) => (
     {rows.map(([label, n]) => <li key={label}><span>{label}</span><span className="num">{tone && n > 0 ? <Status tone={tone}>{n.toLocaleString()}</Status> : n.toLocaleString()}</span></li>)}
   </ul>
 );
-/** splunkd's colours (and KV store and licence states) in the Monitoring Console's tones. */
+/** splunkd's colours (and KV store and license states) in the Monitoring Console's tones. */
 const colourTone = (c?: string): Tone | undefined =>
   !c ? undefined : /^(green|ready|ok|valid)$/i.test(c) ? "good" : /^(red|failed|expired|invalid)$/i.test(c) ? "critical" : "warning";
 /** File names that may break at a slash or dot, not in the middle of a word. */
@@ -172,7 +172,7 @@ export function serverGroups(row: ServerRow, { catalog, stackName, builtAt, all 
       ...more("Resources", ["splunkd features not green", "KV store", "Default certificate"]),
     )],
     ["Indexer cluster", clusterGroup(row, cluster, builtAt)],
-    ["Licence", licenceGroup(row, extra.Licence ?? [])],
+    ["License", licenceGroup(row, extra.License ?? [])],
     ["Data", facts(
       // What the stacks received from it: on a forwarder, what it sent.
       fact(sender ? "Sent (24 h)" : "Received (24 h)", kbText(row.kbReceived24h)),
@@ -264,14 +264,14 @@ function licenceGroup(row: ServerRow, base: [string, string | undefined][]): Fac
   const pct = licencePct(row);
   const out = facts(...base.map(([label, v]): Fact | undefined => {
     if (!v) return undefined;
-    if (label === "Licence state") return rich(label, <Status tone={colourTone(v) ?? "warning"}>{v}</Status>, v);
-    if (label === "Licence used today" && pct !== undefined) {
+    if (label === "License state") return rich(label, <Status tone={colourTone(v) ?? "warning"}>{v}</Status>, v);
+    if (label === "License used today" && pct !== undefined) {
       const tone: Tone | undefined = pct >= 100 ? "critical" : pct >= 90 ? "warning" : undefined;
       return rich(label, <span className="server-meter-line"><Meter share={pct / 100} tone={tone} />{tone ? <Status tone={tone}>{v}</Status> : v}</span>, v);
     }
     // Messages licensing shows now, for the pool; the series below is the total a day.
-    if (label === "Licence messages") {
-      return /\b(WARN|ERROR)\b/.test(v) ? rich("Licence messages (now)", <Status tone={/\bERROR\b/.test(v) ? "critical" : "warning"}>{v}</Status>, v) : fact("Licence messages (now)", v);
+    if (label === "License messages") {
+      return /\b(WARN|ERROR)\b/.test(v) ? rich("License messages (now)", <Status tone={/\bERROR\b/.test(v) ? "critical" : "warning"}>{v}</Status>, v) : fact("License messages (now)", v);
     }
     return fact(label, v);
   }));
@@ -281,18 +281,18 @@ function licenceGroup(row: ServerRow, base: [string, string | undefined][]): Fac
     const inst = row.objects.find((e) => e.type === "instance");
     const quota = inst ? num(((inst.properties ?? {}) as Record<string, Record<string, unknown>>).observed?.licenseQuotaMB) : undefined;
     const over = quota ? d.counts.filter((c) => c > quota).length : 0;
-    // On a licence manager the licence log covers every licence peer, not this server alone.
-    const pool = row.roles.includes("Licence manager");
+    // On a license manager the license log covers every license peer, not this server alone.
+    const pool = row.roles.includes("License manager");
     const note = `average ${gb(avg)}, peak ${gb(max)}${quota ? `, quota ${gb(quota)}` : ""}`;
     // In GB, as licensing shows it.
     const inGb = { ...d, counts: d.counts.map((c) => Math.round(c / 102.4) / 10) };
     // From RolloverSummary, written as each day closes: the days before today.
-    out.push(rich(`Used a day${pool ? ", all licence peers" : ""} (${plural(d.counts.length, "day")} before today)`, (
-      <><Sparkline series={inGb} width={140} unit="GB" showUnit limit={quota ? Math.round(quota / 102.4) / 10 : undefined} limitLabel="quota" label="Licence used per day" /><span className="muted small server-spark-note">{note}</span></>
+    out.push(rich(`Used a day${pool ? ", all license peers" : ""} (${plural(d.counts.length, "day")} before today)`, (
+      <><Sparkline series={inGb} width={140} unit="GB" showUnit limit={quota ? Math.round(quota / 102.4) / 10 : undefined} limitLabel="quota" label="License used per day" /><span className="muted small server-spark-note">{note}</span></>
     ), `${d.counts.map((c) => Math.round(c)).join(" ")} MB (${note})`));
     if (quota) {
       out.push(over
-        ? rich("Days over quota", <><Status tone="warning">{over}</Status> of {d.counts.length}<span className="muted">: Splunk counts a licence warning for each</span></>, `${over} of ${d.counts.length} days`)
+        ? rich("Days over quota", <><Status tone="warning">{over}</Status> of {d.counts.length}<span className="muted">: Splunk counts a license warning for each</span></>, `${over} of ${d.counts.length} days`)
         : rich("Days over quota", <>none of {d.counts.length}{pool ? " (all peers together; one pool can still go over its own quota)" : ""}</>, `0 of ${d.counts.length} days`));
     }
   }
@@ -401,7 +401,7 @@ function indexesGroup(catalog: Catalog, row: ServerRow): Fact[] {
   const table = (rows: typeof stats, caption: string) => (
     <table className="mini-table server-index-table">
       <caption className="visually-hidden">{caption}</caption>
-      <thead><tr><th scope="col">Index</th><th className="num">Size</th><th className="num col-cap" title="Share of its size cap (maxTotalDataSizeMB)">Of cap</th><th className="num">Events</th><th className="num col-retention">Retention</th><th className="num">Licence/day</th></tr></thead>
+      <thead><tr><th scope="col">Index</th><th className="num">Size</th><th className="num col-cap" title="Share of its size cap (maxTotalDataSizeMB)">Of cap</th><th className="num">Events</th><th className="num col-retention">Retention</th><th className="num">License/day</th></tr></thead>
       <tbody>
         {rows.map((s) => (
           <tr key={s.index.id}>
@@ -422,7 +422,7 @@ function indexesGroup(catalog: Catalog, row: ServerRow): Fact[] {
     capFirst.length > 0 && rich("Size cap before retention", (
       <>
         <Links items={capFirst.map((s) => s.index)} note={(e) => ` · cap in about ${Math.round(capFirst.find((s) => s.index === e)!.capFirstDays!).toLocaleString()} days`} />
-        <span className="muted small">Estimated from its licence volume a day (on disk about half): its oldest data is then removed by size, before its retention.</span>
+        <span className="muted small">Estimated from its license volume a day (on disk about half): its oldest data is then removed by size, before its retention.</span>
       </>
     ), capFirst.map((s) => `${s.index.name} (~${Math.round(s.capFirstDays!)} d)`).join(", ")),
     { ...rich(stats.length > top.length ? "Largest" : "By size", (
@@ -713,7 +713,7 @@ export function serverGlance(row: ServerRow, { catalog, builtAt, all = [] }: Ctx
   const topQueue = queues.reduce<(typeof queues)[number] | undefined>((a, q) => (!a || q.share > a.share ? q : a), undefined);
   const sender = !row.built.length && row.roles.some((r) => FORWARDER_ROLES.includes(r));
   const phoned = row.objects.map((e) => e.type === "deploymentClient" ? str(((e.properties ?? {}) as Record<string, Record<string, unknown>>).observed?.lastPhoneHome) : undefined).find(Boolean);
-  const licence = licencePct(row);
+  const license = licencePct(row);
   const skipShare = s.runs ? s.skipped / s.runs : 0;
   const hec = row.built.map((i) => (i.properties as Record<string, unknown> | undefined)?.httpEventCollector as HecInfo | undefined).find(Boolean);
   // Every reason HEC refused or failed a request, as the Monitoring Console counts HEC errors.
@@ -730,12 +730,12 @@ export function serverGlance(row: ServerRow, { catalog, builtAt, all = [] }: Ctx
   const xs: (Glance | false | undefined)[] = [
     row.checks.length > 0 && { label: row.checks.length === 1 ? "finding" : "findings", value: row.checks.length, group: "Findings", tone: worst },
     // What matters on each kind of server: a forwarder's traffic, queues and check-ins; a
-    // cluster peer's state; licence use; skipped searches; HEC errors; an index near its cap.
+    // cluster peer's state; license use; skipped searches; HEC errors; an index near its cap.
     !!topQueue && { label: `blocked${queues.length > 1 ? ` (+${queues.length - 1} more)` : ""}`, value: queueText(topQueue), group: "Data", tone: queueTone },
     !!cluster?.peer?.status && { label: "cluster peer", value: cluster.peer.status, group: "Indexer cluster", tone: /^up$/i.test(cluster.peer.status) ? undefined : "critical" },
     cluster?.state?.replicationFactorMet === false && { label: "not met", value: "replication factor", group: "Indexer cluster", tone: "critical" },
     cluster?.state?.searchFactorMet === false && { label: "not met", value: "search factor", group: "Indexer cluster", tone: "critical" },
-    licence !== undefined && { label: "of licence quota", value: `${licence}%`, group: "Licence", tone: licence >= 100 ? "critical" : licence >= 90 ? "warning" : undefined },
+    license !== undefined && { label: "of license quota", value: `${license}%`, group: "License", tone: license >= 100 ? "critical" : license >= 90 ? "warning" : undefined },
     // A share of a few runs says little: the count, coloured only once there are enough runs.
     skipShare >= 0.05 && { label: `of ${s.runs.toLocaleString()} scheduled runs skipped`, value: s.skipped, group: "Searches", tone: s.runs >= SKIP_MIN_RUNS ? "warning" : undefined },
     hecErrors > 0 && { label: `${hecErrors === 1 ? "HEC error" : "HEC errors"}${hecIn ? ` ${hecIn}` : ""}${hecMain ? ` (${hecMain[1]!.toLocaleString()} ${hecMain[0]})` : ""}`, value: hecErrors, group: "HEC", tone: "warning" },

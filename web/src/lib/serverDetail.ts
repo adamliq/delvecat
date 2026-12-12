@@ -39,7 +39,7 @@ export interface IndexStat {
   retentionDefault: boolean;
   /** Share of its size cap (maxTotalDataSizeMB) in use. */
   capUsed?: number;
-  /** Days until the size cap is reached at today's licence volume (disk ≈ half the raw
+  /** Days until the size cap is reached at today's license volume (disk ≈ half the raw
    * volume, Splunk's rule of thumb), when that comes before its retention. */
   capFirstDays?: number;
   /** Nothing arrived in the days the build counted (all zero), or it holds no events. */
@@ -47,7 +47,7 @@ export interface IndexStat {
 }
 
 const DEFAULT_FROZEN_SECS = 188_697_600;
-/** What an index takes on disk for each MB of licence (raw) volume: Splunk's rule of thumb. */
+/** What an index takes on disk for each MB of license (raw) volume: Splunk's rule of thumb. */
 const DISK_SHARE = 0.5;
 /** Splunk's own indexes that are normally empty: not worth a "receiving nothing". */
 export const QUIET_INDEXES = new Set(["history", "splunklogger"]);
@@ -286,7 +286,7 @@ export function serverChanges(changes: ChangeSummary | undefined, row: ServerRow
   };
 }
 
-/** The licence used a day on a server a stack was built on (MB), when the build read it. */
+/** The license used a day on a server a stack was built on (MB), when the build read it. */
 export function licenceDaily(row: ServerRow): DailySeries | undefined {
   for (const i of row.built) {
     const d = (i.properties as Record<string, unknown> | undefined)?.licenseDaily as DailySeries | undefined;

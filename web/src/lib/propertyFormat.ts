@@ -46,7 +46,7 @@ const LABELS: Record<string, string> = {
   riskIndex: "Risk index written",
   findingIndex: "Finding index written",
   currentDBSizeMB: "Current size",
-  licenseMBPerDay: "Licence use per day",
+  licenseMBPerDay: "License use per day",
   totalEventCount: "Events",
   retentionDays: "Retention (days)",
   maxTotalDataSizeMB: "Size limit",
@@ -192,6 +192,12 @@ const SPLUNK_NAME = /^[A-Z0-9_]+(-.*)?$|[.:]|^[A-Z]+-/;
 export function propLabel(key: string): string {
   if (LABELS[key]) return LABELS[key];
   if (SPLUNK_NAME.test(key)) return key;
+  // A unit at the end of the name goes in brackets: ingestDelaySecs -> "Ingest delay (seconds)".
+  const unit = /^(.+?)(Secs|Seconds|Days|Mins|Minutes|Hours|Pct|MB|GB|KB)$/.exec(key);
+  if (unit && /[a-z]$/.test(unit[1])) {
+    const u = ({ Secs: "seconds", Seconds: "seconds", Days: "days", Mins: "minutes", Minutes: "minutes", Hours: "hours", Pct: "%", MB: "MB", GB: "GB", KB: "KB" } as Record<string, string>)[unit[2]];
+    return `${propLabel(unit[1])} (${u})`;
+  }
   const words = key
     .replace(/_/g, " ")
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
@@ -239,6 +245,11 @@ export function fmtDuration(secs: number): string {
 
 /** A number with the unit its key implies, or undefined if the key implies none. */
 export function numberWithUnit(key: string, n: number): string | undefined {
+  if (key === "licenseMBPerDay") {
+    const gb = n / 1024;
+    const small = n < 1 ? `${Math.round(n * 1024).toLocaleString()} KB` : fmtSizeMB(n);
+    return gb >= 0.01 ? `${gb.toLocaleString(undefined, { maximumFractionDigits: 2 })} GB a day` : `under 0.01 GB a day (${small})`;
+  }
   if (/MBPerDay$/.test(key)) return `${n < 1 ? `${Math.round(n * 1024).toLocaleString()} KB` : fmtSizeMB(n)} a day`;
   if (/(SizeMB|sizeMB|MB)$/.test(key)) return fmtSizeMB(n);
   if (/(Secs|Seconds|InSecs)$/.test(key)) return fmtDuration(n);

@@ -106,7 +106,7 @@ def _flat_features(row: dict[str, Any]) -> dict[str, str]:
 
 def _optional(ctx: Ctx, path: str) -> dict[str, Any] | None:
     """A response, or None where this Splunk does not offer it or the build user may not
-    read it (Splunk Cloud keeps the licence to itself)."""
+    read it (Splunk Cloud keeps the license to itself)."""
     try:
         return ctx.transport.get(path)
     except (EndpointNotFound, EndpointForbidden):
@@ -115,7 +115,7 @@ def _optional(ctx: Ctx, path: str) -> dict[str, Any] | None:
 
 def extract_platform_health(ctx: Ctx, out: ExtractResult) -> int:
     """The Splunk platform's own health: features splunkd's health report marks red or
-    yellow, licence warnings and violations, licence use against the quota today, and
+    yellow, license warnings and violations, license use against the quota today, and
     whether the KV store is ready. Recorded on one object for the instance."""
     observed: dict[str, Any] = {}
     read = 0
@@ -180,7 +180,7 @@ def extract_platform_health(ctx: Ctx, out: ExtractResult) -> int:
         "instance",
         ctx.instance,
         displayName="Splunk platform",
-        description="The Splunk instance itself: splunkd's health report, the licence "
+        description="The Splunk instance itself: splunkd's health report, the license "
         "and the KV store.",
         observed=observed,
     )
@@ -271,7 +271,7 @@ def extract_servers(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     memory use (server/status/resource-usage/hostwide), and their state as this server
     sees them: search peers (search/distributed/peers), indexer cluster peers (on a cluster
     manager: site, searchable, buckets), search head cluster members (on a member: status,
-    captain) and licence peers (on a licence manager: warnings). Settings, counts and
+    captain) and license peers (on a license manager: warnings). Settings, counts and
     states only: no GUIDs, addresses, ports, URIs or credentials are kept."""
     from ...splunk_rest import iter_entries
 
@@ -455,7 +455,7 @@ def extract_servers(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
                     set(s["properties"].get("roles") or []) | {"shc_captain"}
                 )
     if own & _LICENSE_ROLES:
-        for e in entries("/services/licenser/peers", "licence peers"):
+        for e in entries("/services/licenser/peers", "license peers"):
             c = content(e)
             s = find(c.get("label"))
             if s is None:

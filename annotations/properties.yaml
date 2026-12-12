@@ -1,15 +1,15 @@
 # Structured properties: typed custom fields, defined once and set on any entry
 # with `properties:`. Values are validated by `delvecat-ingest lint-annotations`.
 structuredProperties:
-  - id: retentionTier
-    displayName: Retention tier
-    description: Storage tier agreed with the data owner.
+  - id: serviceTier
+    displayName: Service tier
+    description: Service level agreed with the data owner (not Splunk's hot, warm and cold buckets).
     type: string
     allowedValues:
-      - {value: hot, description: Searchable on fast storage}
-      - {value: warm, description: "Searchable, slower storage"}
-      - {value: cold, description: Rarely searched}
-      - {value: archive, description: Frozen; restore before searching}
+      - {value: gold, description: Business critical; searched around the clock}
+      - {value: silver, description: Searched daily}
+      - {value: bronze, description: Rarely searched}
+      - {value: archive, description: Kept for compliance only}
     appliesTo: [index]
     required: true
     showInFilters: true
@@ -38,13 +38,13 @@ structuredProperties:
 
 annotations:
   - match: {type: index, app: acme_web}
-    properties: {retentionTier: hot, costCenter: CC-WEB-120}
+    properties: {serviceTier: gold, costCenter: CC-WEB-120}
   - id: acme:index:firewall
-    properties: {retentionTier: warm, costCenter: CC-SEC-300, complianceScope: [PCI-DSS, ISO27001]}
+    properties: {serviceTier: silver, costCenter: CC-SEC-300, complianceScope: [PCI-DSS, ISO27001]}
   - id: acme:index:wineventlog
-    properties: {retentionTier: warm, costCenter: CC-SEC-300, complianceScope: [SOX, ISO27001]}
+    properties: {serviceTier: silver, costCenter: CC-SEC-300, complianceScope: [SOX, ISO27001]}
   - id: acme:index:db_orders
-    properties: {retentionTier: hot, costCenter: CC-DATA-410, complianceScope: [PCI-DSS, GDPR]}
+    properties: {serviceTier: gold, costCenter: CC-DATA-410, complianceScope: [PCI-DSS, GDPR]}
   - id: acme:index:web
     properties: {complianceScope: [GDPR]}
   - id: acme:correlationSearch:DA-ESS-ContentUpdate/ESCU - Brute Force Access Behavior Detected

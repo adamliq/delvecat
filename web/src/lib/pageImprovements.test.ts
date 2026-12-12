@@ -24,7 +24,7 @@ describe("ages count from when the catalog was measured", () => {
     expect(new Date(parseDate("2026-11-06 07:45:00 UTC")).toISOString()).toBe("2026-11-06T07:45:00.000Z");
     expect(propLabel("currentDBSizeMB")).toBe("Current size");
     expect(numberWithUnit("currentDBSizeMB", 19200)).toBe("18.8 GB");
-    expect(numberWithUnit("licenseMBPerDay", 0.005)).toBe("5 KB a day");
+    expect(numberWithUnit("licenseMBPerDay", 0.005)).toBe("under 0.01 GB a day (5 KB)");
     expect(valueLabel("alertSeverity", "4")).toBe("4 (medium)");
   });
 });

@@ -49,6 +49,10 @@ DELAY_WARNING_SECS = 600
 DELAY_CRITICAL_SECS = 3600
 SKIP_WARNING_RATIO = 0.10
 SKIP_CRITICAL_RATIO = 0.50
+# Searches that must run (schedule_priority higher or highest, ES correlation searches): as
+# health.conf's searches_skipped treats high-priority searches, a few skips already matter.
+SKIP_PRIORITY_WARNING_RATIO = 0.01
+SKIP_PRIORITY_CRITICAL_RATIO = 0.10
 RUNTIME_WARNING_SECS = 300  # searches with no regular schedule; others: their interval
 LAG_WARNING_SECS = 60  # average start this late after the scheduled time
 LAG_MAX_WARNING_SECS = 300  # or one run this late
@@ -57,12 +61,14 @@ BUSY_MINUTE_MIN = 10  # searches due in one minute of the hour before it is crow
 BUSY_MINUTE_FACTOR = 3  # ... and this many times the stack's average minute
 NEVER_FINDS_MIN_RUNS = 7  # runs with no results before an alert is called quiet
 LATE_DATA_MIN_SECS = 60  # ingest delay below this is not worth a finding
-FORWARDER_SILENT_HOURS = 1
+FORWARDER_SILENT_HOURS = 0.25  # the Monitoring Console calls a forwarder missing after 15 minutes
 HEALTH_WINDOW_DAYS = 7
 TOKEN_EXPIRY_WARNING_DAYS = 14  # a token expiring this soon breaks whatever uses it
 TOKEN_STALE_DAYS = 90  # not used for this long: probably not needed
 SUMMARY_UNUSED_DAYS = 30  # an acceleration summary no search used for this long
 RETENTION_SIZE_RATIO = 0.9  # an index this full freezes data by size, not by age
+RETENTION_KEPT_CRITICAL_RATIO = 0.1  # ... critical when it keeps under this share of its retention
+TRUNCATED_CRITICAL_RATIO = 0.01  # share of a sourcetype's events cut before truncation is critical
 ALERT_NOISY_PER_DAY = 24  # an alert firing more than hourly on average is hard to act on
 SPLUNKBASE_STALE_DAYS = 3  # the Splunkbase catalogue refreshes daily: older means it stopped
 SUMMARY_SOURCETYPES = ("stash", "stash_new", "stash_hec")  # summary data: delay by design
@@ -71,9 +77,9 @@ FUTURE_CRITICAL_SECS = 86400  # events stamped this far ahead: a wrong time zone
 SUMMARY_BEHIND_HOURS = 6  # an acceleration summary whose newest data is this old
 SUMMARY_COMPLETE_WARNING = 95  # ... or that covers less than this percent of its range
 LOOKUP_LARGE_MB = 25  # Splunk's default max_memtable_bytes: larger files are indexed on disk
-LICENSE_WARNING_RATIO = 0.9  # of the licence quota used today
+LICENSE_WARNING_RATIO = 0.9  # of the license quota used today
 PARSING_MIN_EVENTS_PER_DAY = 1000  # a sourcetype this busy should say how to parse itself
-QUEUE_BLOCKED_WARNING_RATIO = 0.01  # share of the time a queue was blocked
+QUEUE_BLOCKED_WARNING_RATIO = 0.05  # share of the time blocked (1% is ordinary back-pressure)
 QUEUE_BLOCKED_CRITICAL_RATIO = 0.10
 QUEUE_SAMPLE_SECS = 30  # metrics.log writes each queue's state this often
 DATA_GAP_HOURS = 3  # hours in a row without data, in a sourcetype that sends hourly
@@ -96,6 +102,8 @@ def thresholds() -> dict[str, float]:
         "delayCriticalSecs": DELAY_CRITICAL_SECS,
         "skipWarningRatio": SKIP_WARNING_RATIO,
         "skipCriticalRatio": SKIP_CRITICAL_RATIO,
+        "skipPriorityWarningRatio": SKIP_PRIORITY_WARNING_RATIO,
+        "skipPriorityCriticalRatio": SKIP_PRIORITY_CRITICAL_RATIO,
         "runtimeWarningSecs": RUNTIME_WARNING_SECS,
         "lagWarningSecs": LAG_WARNING_SECS,
         "lagMaxWarningSecs": LAG_MAX_WARNING_SECS,
@@ -107,6 +115,8 @@ def thresholds() -> dict[str, float]:
         "tokenStaleDays": TOKEN_STALE_DAYS,
         "summaryUnusedDays": SUMMARY_UNUSED_DAYS,
         "retentionSizeRatio": RETENTION_SIZE_RATIO,
+        "retentionKeptCriticalRatio": RETENTION_KEPT_CRITICAL_RATIO,
+        "truncatedCriticalRatio": TRUNCATED_CRITICAL_RATIO,
         "alertNoisyPerDay": ALERT_NOISY_PER_DAY,
         "riskNoisyPerDay": RISK_NOISY_PER_DAY,
         "splunkbaseStaleDays": SPLUNKBASE_STALE_DAYS,
@@ -723,6 +733,9 @@ def _age_hours(as_of: datetime, ts: Any) -> float | None:
 def _fmt_age(hours: float) -> str:
     if hours >= 48:
         return f"{hours / 24:.1f} days"
+    if hours < 1:
+        m = max(1, round(hours * 60))
+        return f"{m} minute{'' if m == 1 else 's'}"
     n = round(hours)
     return f"{n} hour{'' if n == 1 else 's'}"
 
@@ -793,11 +806,16 @@ def _parsing_checks(obs: dict[str, Any], checks: list[dict[str, str]]) -> None:
         return f"{n:,} time{'s' if n != 1 else ''} in {window}"
 
     if n := kinds.get("truncated"):
+        # Critical once a real share of the events is cut; one long line now and then is a warning.
+        events = obs.get("eventCount") or 0
+        share = n / events if events else None
         _check(
             checks,
             "truncated",
-            "critical",
-            f"Lines cut at the truncate limit {times(n)}: the rest of each of those events is lost",
+            "critical" if share is None or share >= TRUNCATED_CRITICAL_RATIO else "warning",
+            f"Lines cut at the truncate limit {times(n)}"
+            + (f" ({share:.1%} of its events)" if share is not None else "")
+            + ": the rest of each of those events is lost",
         )
     if n := kinds.get("timestamp"):
         _check(
@@ -840,10 +858,19 @@ def _scheduler_checks(
         )
     else:
         reason = f" (last reason: {s['lastSkipReason']})" if s.get("lastSkipReason") else ""
-    if ratio > SKIP_CRITICAL_RATIO:
-        _check(checks, "skipped", "critical", f"Skipped {skipped} of {total} runs{reason}")
-    elif ratio > SKIP_WARNING_RATIO:
-        _check(checks, "skipped", "warning", f"Skipped {skipped} of {total} runs{reason}")
+    p = e.get("properties") or {}
+    priority = str(p.get("schedulePriority") or "")
+    high = e.get("type") == "correlationSearch" or priority in ("higher", "highest")
+    crit, warn = (
+        (SKIP_PRIORITY_CRITICAL_RATIO, SKIP_PRIORITY_WARNING_RATIO)
+        if high
+        else (SKIP_CRITICAL_RATIO, SKIP_WARNING_RATIO)
+    )
+    why = " (a high-priority search)" if high else ""
+    if ratio > crit:
+        _check(checks, "skipped", "critical", f"Skipped {skipped} of {total} runs{why}{reason}")
+    elif ratio > warn:
+        _check(checks, "skipped", "warning", f"Skipped {skipped} of {total} runs{why}{reason}")
     if s.get("failed"):
         _check(checks, "failed", "warning", f"{s['failed']} failed runs")
     # Runtime: against the time between runs where there is one (a run that outlasts it
@@ -1095,7 +1122,8 @@ def _schedule_checks(
                 f"{_dur(interval - window)} in every {_dur(interval)} is never searched",
             )
         else:
-            if window > WINDOW_OVERLAP_FACTOR * interval:
+            # Throttled (alert.suppress): the same events do not alert again, by design.
+            if window > WINDOW_OVERLAP_FACTOR * interval and not p.get("alertSuppress"):
                 _check(
                     checks,
                     "windowOverlap",
@@ -1215,10 +1243,12 @@ def _retention_checks(
     if (age := _age_hours(as_of, obs.get("earliestEvent"))) is not None:
         kept = f"; its oldest data is {_fmt_age(age)} old"
     days = p.get("retentionDays")
+    # Critical when it keeps only a sliver of what its retention promises.
+    short = age is not None and bool(days) and age / 24 < RETENTION_KEPT_CRITICAL_RATIO * days
     _check(
         checks,
         "retentionBySize",
-        "warning",
+        "critical" if short else "warning",
         f"Uses {size:,} MB of its {limit:,} MB limit: the oldest data is frozen by size"
         + (f" before its {days:g}-day retention" if days else "")
         + kept,
@@ -1980,7 +2010,7 @@ def _splunk_version(v: Any) -> tuple[int, ...]:
 def _platform_checks(
     e: dict[str, Any], obs: dict[str, Any], kv_collections: int, checks: list[dict[str, str]]
 ) -> None:
-    """The instance itself: splunkd's health report, the licence and the KV store."""
+    """The instance itself: splunkd's health report, the license and the KV store."""
     features = obs.get("splunkdFeatures") or {}
     red = sorted(f for f, c in features.items() if c == "red")
     yellow = sorted(f for f, c in features.items() if c == "yellow")
@@ -2009,7 +2039,7 @@ def _platform_checks(
     lic = []
     if messages:
         lic.append(
-            "licence messages: "
+            "license messages: "
             + ", ".join(
                 f"{n} {k.split(' ', 1)[1].replace('_', ' ')} "
                 f"{'error' if k.startswith('ERROR') else 'warning'}{'s' if n != 1 else ''}"
@@ -2526,7 +2556,7 @@ def _index_unread_checks(
 ) -> None:
     """An index that takes data every day that nothing reads: no search, dashboard,
     detection or data model in the catalog names it or its sourcetypes, and no one searched
-    it in the usage window. Its licence and storage buy nothing."""
+    it in the usage window. Its license and storage buy nothing."""
     if e["name"].startswith("_") or writers or (e.get("usage") or {}).get("adhocSearches"):
         return
     daily = _recent_daily(obs)
@@ -2540,7 +2570,7 @@ def _index_unread_checks(
         "warning",
         f"Takes about {daily:,.0f} events a day, but nothing in the catalog reads it (no "
         "search, dashboard, detection or data model) and no one searched it in the usage "
-        "window: its licence and storage buy nothing",
+        "window: its license and storage buy nothing",
     )
 
 

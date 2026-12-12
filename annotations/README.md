@@ -110,14 +110,14 @@ Typed fields your team defines, validated at build time (see
 
 ```yaml
 structuredProperties:
-  - id: retentionTier
-    displayName: Retention tier
+  - id: serviceTier
+    displayName: Service tier
     type: string                 # string | number | boolean | date | url
     appliesTo: [index]           # omit for every type
     required: true               # optional: requiredWhere: {app: acme_*}
     allowedValues:
-      - {value: hot, description: Searchable on fast storage}
-      - cold
+      - {value: gold, description: Business critical}
+      - bronze
     showInFilters: true          # a search facet
     showInSummary: true          # a chip on search results
   - id: complianceScope
@@ -127,7 +127,7 @@ structuredProperties:
 annotations:
   - id: acme:index:web
     properties:
-      retentionTier: hot
+      serviceTier: gold
       complianceScope: [PCI-DSS, GDPR]
 ```
 

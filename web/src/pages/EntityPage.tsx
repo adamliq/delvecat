@@ -20,7 +20,7 @@ import { RelationGraph } from "../components/RelationGraph";
 import { SchemaTab } from "../components/SchemaTab";
 import { BlastRadius, RiskBanner } from "../components/RiskPanel";
 import { UsagePanel } from "../components/UsagePanel";
-import { StoragePanel } from "../components/StoragePanel";
+import { IndexKeyFacts, StoragePanel } from "../components/StoragePanel";
 import { IndexTimePanel } from "../components/IndexTimePanel";
 import { isDetection } from "../lib/coverage";
 import { AnnotationChips, TypeBadge } from "../components/EntityBits";
@@ -297,6 +297,10 @@ export function EntityPage() {
         <PropContext.Provider value={{ catalog, entity }}>
         <SectionNav deps={entity.id} />
         <div className="stack" data-sections="">
+          {entity.type === "index" && (() => {
+            const from = catalog.edgesTo(entity.id).filter((e) => e.type === "feeds").map((e) => catalog.byId.get(e.from)?.type);
+            return <IndexKeyFacts entity={entity} sourcetypes={from.filter((t) => t === "sourcetype").length} hosts={from.filter((t) => t === "host").length} />;
+          })()}
           <dl className="facts">
             <dt>Product</dt>
             <dd><Link to={searchPath({ product: entity.product })}>{PRODUCT_LABELS[entity.product]}</Link></dd>

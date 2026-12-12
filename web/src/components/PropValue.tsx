@@ -63,10 +63,12 @@ export function PropValue({ value, name }: { value: unknown; name?: string }): R
   }
   const entries = Object.entries(value as Record<string, unknown>);
   if (!entries.length) return <span className="muted">none</span>;
+  // A map keyed by names (eventsByIndex, parsingWarnings): its keys are Splunk's, kept as they are.
+  const named = !!name && (/By[A-Z]\w*$/.test(name) || /Warnings$|Kinds$/.test(name));
   return (
     <dl className="facts nested">
       {entries.map(([k, v]) => (
-        <div key={k} className="fact-pair"><dt title={k}>{propLabel(k)}</dt><dd><PropValue value={v} name={k} /></dd></div>
+        <div key={k} className="fact-pair"><dt title={k}>{named ? k : propLabel(k)}</dt><dd><PropValue value={v} name={k} /></dd></div>
       ))}
     </dl>
   );

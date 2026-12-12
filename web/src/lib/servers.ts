@@ -1,7 +1,7 @@
 /**
  * Every Splunk server the catalog knows of, one row per machine: the stacks built (their
  * server roles from server/info), the servers they reach (search peers, cluster and
- * licence peers: the Servers part), forwarders seen sending, deployment clients, Stream
+ * license peers: the Servers part), forwarders seen sending, deployment clients, Stream
  * forwarders, hosts that are one of these machines, Edge Processors and Splunk Cloud
  * stacks. The roles of one machine are joined by the build's sameMachine links (by name)
  * and by splunkServerOf (a host or forwarder that is a stack's own server).
@@ -97,8 +97,8 @@ const SPLUNK_ROLES: Record<string, string> = {
   cluster_master: "Cluster manager",
   cluster_manager: "Cluster manager",
   deployment_server: "Deployment server",
-  license_master: "Licence manager",
-  license_manager: "Licence manager",
+  license_master: "License manager",
+  license_manager: "License manager",
   management_console: "Monitoring console",
   heavyweight_forwarder: "Heavy forwarder",
   lightweight_forwarder: "Light forwarder",
@@ -117,7 +117,7 @@ export const ROLE_ORDER = [
   "Indexer",
   "Cluster manager",
   "Cluster peer",
-  "Licence manager",
+  "License manager",
   "Monitoring console",
   "Deployment server",
   "Stream app",
@@ -294,7 +294,7 @@ export function servers(catalog: Catalog): ServerRow[] {
         state("SHC member", o.shcStatus);
         if (o.shcCaptain === true && !r.states.includes("SHC captain")) r.states.push("SHC captain");
         if (o.searchable === false) state("indexer cluster", "not searchable");
-        if (typeof o.licenseWarnings === "number" && o.licenseWarnings > 0) state("licence warnings", String(o.licenseWarnings));
+        if (typeof o.licenseWarnings === "number" && o.licenseWarnings > 0) state("license warnings", String(o.licenseWarnings));
       } else if (e.type === "forwarder") {
         r.roles.push(FORWARDER_KINDS[str(p.fwdType) ?? ""] ?? "Universal forwarder");
         addVersion(r, str(p.version));
@@ -541,7 +541,7 @@ const list = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === "s
  * and forwarders sent (events, blocked queues), its deployment client (phone home, app
  * states), and Splunk Cloud, Edge Processor and Stream details. */
 export function serverFacts(row: ServerRow): FactGroups {
-  const g: FactGroups = { Identity: [], Resources: [], Licence: [], Data: [], Deployment: [], Service: [] };
+  const g: FactGroups = { Identity: [], Resources: [], License: [], Data: [], Deployment: [], Service: [] };
   const first = <T,>(f: (e: Entity) => T | undefined, type?: string) => {
     for (const e of row.objects) if (!type || e.type === type) { const v = f(e); if (v !== undefined && v !== null && v !== "") return v; }
     return undefined;
@@ -549,15 +549,15 @@ export function serverFacts(row: ServerRow): FactGroups {
   for (const inst of row.built) {
     const p = (inst.properties ?? {}) as Record<string, unknown>;
     g.Identity.push(["Server name", str(p.serverName)], ["Product", PRODUCT_TYPES[str(p.productType) ?? ""] ?? str(p.productType)], ["Build", str(p.build)]);
-    g.Licence.push(["Licence state", str(p.licenseState)]);
+    g.License.push(["License state", str(p.licenseState)]);
   }
   const inst = row.objects.find((e) => e.type === "instance");
   if (inst) {
     const o = observed(inst);
     const used = num(o.licenseUsedMB), quota = num(o.licenseQuotaMB);
-    if (used !== undefined) g.Licence.push(["Licence used today", `${(used / 1024).toFixed(1)} GB${quota ? ` of ${(quota / 1024).toFixed(1)} GB (${Math.round((used / quota) * 100)}%)` : ""}`]);
+    if (used !== undefined) g.License.push(["License used today", `${(used / 1024).toFixed(1)} GB${quota ? ` of ${(quota / 1024).toFixed(1)} GB (${Math.round((used / quota) * 100)}%)` : ""}`]);
     const msgs = o.licenseMessages as Record<string, number> | undefined;
-    if (msgs && Object.keys(msgs).length) g.Licence.push(["Licence messages", Object.entries(msgs).map(([k, n]) => `${k} ×${n}`).join(", ")]);
+    if (msgs && Object.keys(msgs).length) g.License.push(["License messages", Object.entries(msgs).map(([k, n]) => `${k} ×${n}`).join(", ")]);
     const features = o.splunkdFeatures as Record<string, string> | undefined;
     if (features && Object.keys(features).length) g.Resources.push(["splunkd features not green", Object.entries(features).map(([k, c]) => `${k} (${c})`).join("; ")]);
     if (str(o.kvStoreStatus)) g.Resources.push(["KV store", [str(o.kvStoreStatus), str(o.kvStoreEngine)].filter(Boolean).join(", ")]);
@@ -711,7 +711,7 @@ export function eventsSeen(row: ServerRow): number | undefined {
   return n;
 }
 
-/** Licence used today as a share of the quota, on a server a stack was built on. */
+/** License used today as a share of the quota, on a server a stack was built on. */
 export function licencePct(row: ServerRow): number | undefined {
   const inst = row.objects.find((e) => e.type === "instance");
   if (!inst) return undefined;
