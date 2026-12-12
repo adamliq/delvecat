@@ -3,7 +3,7 @@
  * facts per subject (identity, data, inputs, HEC, searches, apps, access...), each one that
  * can be folded and jumped to; downloaded as JSON or CSV; or set beside another server.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { fmtWindow, hecFacts, hecStatusText, type HecInfo } from "../components/HecSummary";
@@ -814,16 +814,24 @@ function goTo(id: string) {
     // target while it scrolls: once settled, put it just below the bar.
     const panel = el.closest<HTMLElement>(".server-panel"), bar = panel?.querySelector<HTMLElement>(".server-panel-jump");
     if (!panel || !bar) return;
+    // Without smooth scrolling the scroll-padding (which counts the name row) already lands it.
+    if (still) return;
     let done = false;
+    // The reader scrolling meanwhile wins: no correction then.
+    const INPUT = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    const cancel = () => { done = true; };
+    INPUT.forEach((t) => panel.addEventListener(t, cancel, { once: true, passive: true }));
     const settle = () => {
+      INPUT.forEach((t) => panel.removeEventListener(t, cancel));
       if (done) return;
       done = true;
       const below = getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().bottom : panel.getBoundingClientRect().top;
       const off = el.getBoundingClientRect().top - below - 8;
-      if (Math.abs(off) > 2) panel.scrollTop += off;
+      // Only the name row's worth: anything more is not this effect.
+      if (Math.abs(off) > 2 && Math.abs(off) <= NAME_ROW + 16) panel.scrollTop += off;
     };
-    if (still) requestAnimationFrame(settle);
-    else { panel.addEventListener("scrollend", settle, { once: true }); setTimeout(settle, 900); }
+    panel.addEventListener("scrollend", settle, { once: true });
+    setTimeout(settle, 900);
   });
 }
 
@@ -992,7 +1000,7 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
             row.checks.length > 0 && <Link key="findings" to={`/findings?q=${encodeURIComponent(row.name)}`}>Show its findings</Link>,
             <button key="json" type="button" className="link-btn" onClick={() => download("json")}>Download JSON</button>,
             <button key="csv" type="button" className="link-btn" onClick={() => download("csv")}>Download CSV</button>,
-          ].filter(Boolean).flatMap((x, i) => (i ? [" · ", x] : [x]))}
+          ].filter(Boolean).map((x) => <span key={(x as ReactElement).key} className="sep-item">{x}</span>)}
           <label className="server-compare-pick">
             Compare with{" "}
             <select value={compareWith?.key ?? ""} onChange={(e) => onCompare(e.target.value || null)}>

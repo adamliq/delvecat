@@ -1,3 +1,4 @@
+import { StackTag } from "../components/StackTag";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DataTable } from "../components/DataTable";
 import { Link } from "react-router-dom";
@@ -150,7 +151,7 @@ export function CoveragePage() {
             rowKey={(d) => d.entity.id}
             csvName="delvecat-detections-that-cannot-fire.csv"
             columns={[
-              { label: "Detection", value: (d) => d.entity.displayName ?? d.entity.name, render: (d) => <DetectionLink d={d} /> },
+              { label: "Detection", value: (d) => d.entity.displayName ?? d.entity.name, render: (d) => <><DetectionLink d={d} /><StackTag instance={d.entity.instance} /></> },
               { label: "Why", value: (d) => STATE_LABELS[d.state], render: (d) => (
                 <><span className="status-label status-warning">! {STATE_LABELS[d.state]}</span>
                   {d.entity.lineage?.unresolved?.length ? <div className="muted small">{d.entity.lineage.unresolved.join(", ")}</div> : null}</>

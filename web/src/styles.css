@@ -868,7 +868,7 @@ a.spl-link:hover { text-decoration-style: solid; }
 
 /* Help */
 .help-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start; }
-.help-toc { position: sticky; top: 72px; display: grid; gap: 8px; }
+.help-toc { position: sticky; top: calc(var(--header-h, 60px) + 12px); display: grid; gap: 8px; max-height: calc(100vh - var(--header-h, 60px) - 24px); overflow-y: auto; overscroll-behavior: contain; }
 .help-toc input { width: 100%; }
 .help-toc li { margin: 2px 0; }
 .help-body { display: grid; gap: 8px; max-width: 860px; }
@@ -879,7 +879,7 @@ a.spl-link:hover { text-decoration-style: solid; }
 .help-figure figcaption { margin-top: 6px; font-size: 13px; color: var(--muted); }
 .help-defs dt { font-weight: 600; margin-top: 10px; }
 .help-defs dd { margin: 2px 0 0; }
-@media (max-width: 760px) { .help-layout { grid-template-columns: 1fr; } .help-toc { position: static; } }
+@media (max-width: 760px) { .help-layout { grid-template-columns: minmax(0, 1fr); } .help-toc { position: static; max-height: none; } }
 .help-toc .link-btn { text-align: left; }
 .help-toc input { padding: 6px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
 .testing-form > label.sort { display: inline-flex; gap: 6px; align-items: center; }
@@ -902,9 +902,12 @@ a.spl-link:hover { text-decoration-style: solid; }
 .code-copy { position: absolute; top: 6px; right: 6px; opacity: 0.85; }
 .code-block pre.code { padding-right: 70px; }
 
-/* Long tables scroll inside themselves, so their header row stays in view. */
-.data-table-scroll .table-wrap { max-height: 70vh; overflow: auto; }
-.data-table-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); box-shadow: inset 0 -1px 0 var(--border); }
+/* Long tables are part of the page (a box that scrolls inside the page clipped rows on a desktop
+   and caught the scroll on a phone); paging keeps them short, and they scroll sideways only. */
+.data-table-scroll .table-wrap { overflow-x: auto; }
+.data-table-scroll thead th { background: var(--surface); box-shadow: inset 0 -1px 0 var(--border); }
+/* What gets focus, by Tab either way or by a jump, stays clear of the sticky top bar. */
+html { scroll-padding-top: calc(var(--header-h, 60px) + 8px); }
 
 /* Printed reports (Health, Findings...): content only, every row and panel. */
 @media print {
@@ -1212,7 +1215,7 @@ a mark { color: var(--text); }
 .bloom-neighbours { margin: 4px 0; padding-left: 18px; }
 .bloom-help { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 10px; }
 .bloom-find { position: relative; }
-.bloom-find input { min-width: 320px; }
+.bloom-find input { min-width: min(320px, 100%); }
 .bloom-matches { position: absolute; z-index: 5; top: 100%; left: 0; min-width: 320px; margin: 2px 0 0; padding: 4px 0; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
 .bloom-matches button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 5px 10px; font: inherit; color: inherit; cursor: pointer; }
 .bloom-matches button:hover, .bloom-matches button:focus-visible { background: var(--accent-soft); }
@@ -1315,7 +1318,7 @@ a mark { color: var(--text); }
 .size-stat-value { font-size: 1.35rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .size-stat-note { font-size: 0.78rem; color: var(--muted); }
 .size-legend { margin: 2px 0 4px; }
-.size-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-top: 14px; }
+.size-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 14px; margin-top: 14px; }
 .size-card { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 10px 14px; min-width: 0; }
 .size-card-wide { grid-column: 1 / -1; }
 .size-card h2 { font-size: 1rem; margin: 2px 0 4px; }
@@ -2182,3 +2185,24 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 /* Servers table: a state a line, wide enough that a down peer's row stays a few lines tall. */
 .servers-state { min-width: 14rem; }
 .servers-states li { padding: 0; }
+/* Separated links: the dot starts a wrapped line rather than ending one. */
+.sep-item + .sep-item::before { content: "·"; margin: 0 6px 0 2px; color: var(--muted); }
+/* Phones and high zoom: the sticky bars may not take the screen. "On this page" keeps to one line
+   that scrolls sideways; on a short screen nothing sticks. */
+@media (max-width: 600px) {
+  .section-nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+}
+@media (max-height: 500px) {
+  .topbar, .section-nav { position: static; }
+  html { scroll-padding-top: 8px; }
+  [data-sections] section > h2 { scroll-margin-top: 8px; }
+}
+/* REST exposure filters fit a 320px screen. */
+.rx-filters .sort { flex-wrap: wrap; max-width: 100%; }
+.rx-filters label { white-space: nowrap; }
+.rx-filters select { min-width: 0; max-width: 100%; }
+/* An object's stack beside its name (two stacks, one name). */
+.stack-tag { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted); font-size: 0.75rem; line-height: 1.4; white-space: nowrap; vertical-align: 1px; font-weight: normal; }
+/* A note that figures are older than they look (shared look with the server panel's). */
+.callout-warning { margin: 6px 0 10px; padding: 6px 10px; border-left: 3px solid var(--status-warning); border-radius: 4px;
+  background: color-mix(in srgb, var(--status-warning) 12%, transparent); }

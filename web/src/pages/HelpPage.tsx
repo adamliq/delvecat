@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useCatalog } from "../lib/CatalogContext";
 import { IN_SPLUNK } from "../lib/splunkSource";
-import { scrollBehavior } from "../lib/motion";
+import { jumpTo } from "../lib/motion";
 import collectionTopology from "../../../docs/collection-topology.svg";
 import onlineOfflineTopology from "../../../docs/online-offline-topology.svg";
 import componentsCollected from "../../../docs/components-collected.svg";
@@ -586,7 +586,7 @@ export function HelpPage() {
     () => new Set(SECTIONS.filter((s) => !words.length || words.every((w) => (texts.get(s.id) ?? s.title.toLowerCase()).includes(w))).map((s) => s.id)),
     [words.join(" "), texts], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const go = (id: string) => refs.current.get(id)?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+  const go = (id: string) => jumpTo(refs.current.get(id));
   const gen = catalog.bundle.generator;
 
   return (

@@ -97,11 +97,14 @@ export function ago(iso: string, now = Date.now()): string {
 /** Days before the build that the oldest part of the catalog was measured, when it is a day
  * or more: an imported stack's data is as old as the copy taken (sent, or failing that,
  * imported). Undefined when every part is as fresh as the build. */
-export function oldestMeasured(bundle: { generatedAt: string; instances?: { name?: string; id: string; imported?: { at?: string; sentAt?: string } }[] }): { days: number; at: string; stack: string } | undefined {
+export function oldestMeasured(bundle: { generatedAt: string; instances?: { name?: string; id: string; imported?: { at?: string; sentAt?: string } }[]; ingestionReport?: { connector?: string; instance?: string; message?: string }[] }): { days: number; at: string; stack: string } | undefined {
   const built = new Date(bundle.generatedAt).getTime();
   let worst: { days: number; at: string; stack: string } | undefined;
+  // A stack's usage and health figures as of when they were measured ("as of …"), which can be
+  // well before the build that published them.
+  const healthAt = (id: string) => bundle.ingestionReport?.find((r) => r.connector === "health" && (r.instance === id || !r.instance))?.message?.replace(/^as of /, "");
   for (const i of bundle.instances ?? []) {
-    const at = i.imported?.sentAt ?? i.imported?.at;
+    const at = i.imported?.sentAt ?? i.imported?.at ?? healthAt(i.id);
     const t = at ? new Date(at).getTime() : NaN;
     if (!Number.isFinite(t)) continue;
     const days = Math.floor((built - t) / 86400000);

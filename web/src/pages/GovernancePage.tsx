@@ -1,3 +1,4 @@
+import { StackTag } from "../components/StackTag";
 import { useMemo, type ReactNode } from "react";
 import { DataTable } from "../components/DataTable";
 import { Link } from "react-router-dom";
@@ -14,7 +15,7 @@ import { inOrder } from "../lib/order";
 
 function Name({ e }: { e?: Entity }) {
   if (!e) return null;
-  return <Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link>;
+  return <><Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link><StackTag instance={e.instance} /></>;
 }
 
 
@@ -58,7 +59,7 @@ function RiskyCapabilities() {
         rowKey={(r) => r.c.id}
         csvName="delvecat-high-risk-capabilities.csv"
         columns={[
-          { label: "Capability", value: (r) => r.c.name, render: (r) => <Link to={entityPath(r.c.id)}><code>{r.c.name}</code></Link> },
+          { label: "Capability", value: (r) => r.c.name, render: (r) => <><Link to={entityPath(r.c.id)}><code>{r.c.name}</code></Link><StackTag instance={r.c.instance} /></> },
           { label: "Lets a user", value: (r) => r.c.description ?? "" },
           { label: "Roles", value: (r) => r.h.direct.length + r.h.inherited.length, render: (r) => (
             <>{[...r.h.direct, ...r.h.inherited].slice(0, 6).map((x, i) => <span key={x.id}>{i > 0 && ", "}<Link to={entityPath(x.id)}>{x.name}</Link></span>)}{r.h.direct.length + r.h.inherited.length > 6 ? " …" : ""}</>

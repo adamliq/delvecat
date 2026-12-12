@@ -125,7 +125,7 @@ export function DomainsPage() {
         ) : (
           <>
             <DomainTree items={all} summaries={summaries} />
-            <p className="muted small">{plural(idx.unassigned, "object has", "objects have")} no domain. <Link to={searchPath({})}>Browse</Link> and filter by Domain to review them.</p>
+            <p className="muted small">{plural(idx.unassigned, "object has", "objects have")} no domain (configured objects and those only seen in the data). <Link to={searchPath({})}>Browse</Link> and filter by Domain to review them.</p>
           </>
         )}
         {products.length > 0 && (

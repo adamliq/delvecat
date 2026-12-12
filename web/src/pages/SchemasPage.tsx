@@ -1,3 +1,4 @@
+import { StackTag } from "../components/StackTag";
 import { useDeferredValue, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
@@ -124,7 +125,7 @@ export function SchemasPage() {
             columns={[
               { label: "Sourcetype", value: (r) => r.st.displayName ?? r.st.name, render: (r) => (
                 <>
-                  <Link to={`${entityPath(r.st.id)}?tab=fields`}>{r.st.displayName ?? r.st.name}</Link>
+                  <Link to={`${entityPath(r.st.id)}?tab=fields`}>{r.st.displayName ?? r.st.name}</Link><StackTag instance={r.st.instance} />
                   {hits(r).length > 0 && <div className="small">{hits(r).map((h) => <code key={h} className="hit">{h}</code>)}</div>}
                 </>
               ) },
@@ -152,7 +153,7 @@ export function SchemasPage() {
               columns={[
                 { label: "Lookup", value: (r) => r.e.displayName ?? r.e.name, render: (r) => (
                   <>
-                    <Link to={`${entityPath(r.e.id)}?tab=fields`}>{r.e.displayName ?? r.e.name}</Link>
+                    <Link to={`${entityPath(r.e.id)}?tab=fields`}>{r.e.displayName ?? r.e.name}</Link><StackTag instance={r.e.instance} />
                     {lookupHits(r).length > 0 && <div className="small">{lookupHits(r).map((h) => <code key={h} className="hit">{h}</code>)}</div>}
                   </>
                 ) },

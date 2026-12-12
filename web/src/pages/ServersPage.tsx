@@ -7,6 +7,7 @@ import { plural } from "../lib/labels";
 import {
   ageText, byHealth, eventsSeen, isStale, licencePct, kbText, roleCounts, servers, versionCounts, versionMismatches, type ServerRow,
 } from "../lib/servers";
+import { jumpTo } from "../lib/motion";
 import { useUrlState } from "../lib/urlState";
 import { HEALTH_LABEL, HealthLabel, RoleTags, ServerPanel, when } from "./ServerPanel";
 
@@ -149,7 +150,7 @@ export function ServersPage() {
           onClick={() => setParam({ seen: seen === "stale" ? null : "stale" })} active={seen === "stale"} />
         <StatTile value={versions.length.toLocaleString()} label={versions.length === 1 ? "Version in use" : "Versions in use"}
           note={mismatches.length ? plural(mismatches.length, "mismatch", "mismatches") : undefined} severity={mismatches.length ? "warning" : undefined}
-          onClick={() => document.getElementById("server-versions")?.scrollIntoView({ behavior: "smooth", block: "start" })} />
+          onClick={() => jumpTo(document.getElementById("server-versions"))} />
       </StatTiles>
 
       <button type="button" className="btn btn-small servers-filter-toggle" aria-expanded={filtersOpen} aria-controls="server-filters" onClick={() => setFiltersOpen(!filtersOpen)}>

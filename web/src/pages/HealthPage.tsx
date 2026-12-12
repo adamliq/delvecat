@@ -1,3 +1,4 @@
+import { StackTag } from "../components/StackTag";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flag, useUrlState } from "../lib/urlState";
 import { Link } from "react-router-dom";
@@ -21,7 +22,7 @@ import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { wholeCatalog } from "../lib/stacks";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { FilterBar } from "../components/FilterBar";
-import { scrollBehavior } from "../lib/motion";
+import { jumpTo, scrollBehavior } from "../lib/motion";
 import { StatusLabel } from "../components/StatusLabel";
 import { inOrder } from "../lib/order";
 
@@ -37,7 +38,7 @@ function asOf(message?: string): string {
 
 function ObjectCell({ e }: { e: Entity }) {
   return (
-    <><span className="muted rel-type">{typeLabel(e.type)}</span> <Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link>
+    <><span className="muted rel-type">{typeLabel(e.type)}</span> <Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link><StackTag instance={e.instance} />
       {e.app && <div className="muted small">{e.app}</div>}</>
   );
 }
@@ -104,7 +105,7 @@ function AtRisk() {
           { label: "Risk", value: ({ risk }) => (risk.severity === "critical" ? 0 : 1), render: ({ risk }) => <StatusLabel status={risk.severity} /> },
           { label: "Caused by", value: ({ risk }) => risk.causes.map((c) => c.root.displayName ?? c.root.name).join("; "), render: ({ risk }) => risk.causes.map((c) => (
             <div key={c.root.id}>
-              <Link to={entityPath(c.root.id)}>{c.root.displayName ?? c.root.name}</Link>: {c.problems.map((p) => p.summary).join("; ")}
+              <Link to={entityPath(c.root.id)}>{c.root.displayName ?? c.root.name}</Link><StackTag instance={c.root.instance} />: {c.problems.map((p) => p.summary).join("; ")}
               <span className="muted small"> · {c.depth === 1 ? "direct" : `${c.depth} hops`}{c.partial ? " · partly" : ""}</span>
             </div>
           )) },
@@ -181,7 +182,7 @@ function Cleanup() {
         empty={<p className="muted">Nothing unused{builtin ? "" : " in custom apps"}.</p>}
         columns={[
           { label: "Object", value: ({ e }) => e.displayName ?? e.name, render: ({ e }) => (
-            <><span className="muted rel-type">{typeLabel(e.type)}</span> <Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link>{e.disabled && <span className="muted small"> (disabled)</span>}</>
+            <><span className="muted rel-type">{typeLabel(e.type)}</span> <Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link><StackTag instance={e.instance} />{e.disabled && <span className="muted small"> (disabled)</span>}</>
           ) },
           { label: "App", value: ({ e }) => e.app ?? "", render: ({ e, builtin: b }) => <>{e.app ?? "—"}{b && <span className="muted small"> (built-in)</span>}</> },
           { label: "Owner", value: ({ e }) => ownerOf(e), render: ({ e }) => ownerOf(e) || <span className="muted">—</span> },
@@ -301,7 +302,9 @@ export function HealthPage() {
     const warning = new Set<string>();
     for (const x of open) (x.status === "critical" ? critical : warning).add(x.entity.id);
     for (const id of critical) warning.delete(id);
-    return { critical: critical.size, warning: warning.size, isNew: open.filter((x) => x.isNew).length };
+    // The findings too: Findings counts those, so each tile says both.
+    const findings = { critical: open.filter((x) => x.status === "critical").length, warning: open.filter((x) => x.status !== "critical").length };
+    return { critical: critical.size, warning: warning.size, isNew: open.filter((x) => x.isNew).length, findings };
   }, [open]);
 
   const owners = useMemo(() => [...new Set(all.map((x) => ownerOf(x.entity)).filter(Boolean))].sort(), [all]);
@@ -327,7 +330,7 @@ export function HealthPage() {
     setFilters(focusFilters(filters, patch), v); // on the stack chosen, as the tiles count
     showList();
   };
-  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+  const jump = (id: string) => jumpTo(document.getElementById(id));
 
   const save = async (x: Item, state: AckState, days: number | undefined, note: string) => {
     const until = days ? new Date(Date.now() + days * 86400000).toISOString() : undefined;
@@ -340,9 +343,10 @@ export function HealthPage() {
     setAcks((a) => a.filter((y) => y._key !== ack._key));
   };
 
-  const tiles: { num: number; label: string; one?: string; tone?: "critical" | "warning"; onClick: () => void; title: string }[] = [
-    { num: objectTiles.critical, label: "objects critical", one: "object critical", tone: "critical", onClick: () => focus({ status: "critical" }), title: "Show critical findings" },
-    { num: objectTiles.warning, label: "objects with warnings", one: "object with warnings", tone: "warning", onClick: () => focus({ status: "warning" }), title: "Show warnings" },
+  const nFindings = (n: number, what: string) => `${n.toLocaleString()} ${what}${n === 1 ? "" : "s"}`;
+  const tiles: { num: number; label: string; one?: string; note?: string; tone?: "critical" | "warning"; onClick: () => void; title: string }[] = [
+    { num: objectTiles.critical, label: "objects critical", one: "object critical", note: nFindings(objectTiles.findings.critical, "critical finding"), tone: "critical", onClick: () => focus({ status: "critical" }), title: "Show critical findings" },
+    { num: objectTiles.warning, label: "objects with warnings", one: "object with warnings", note: `only warnings; ${nFindings(objectTiles.findings.warning, "warning")} in all`, tone: "warning", onClick: () => focus({ status: "warning" }), title: "Show warnings" },
     ...(compare ? [
       { num: objectTiles.isNew, label: "new since the last build", onClick: () => focus({ onlyNew: true }), title: "Show findings that are new" },
       { num: resolved.length, label: "fixed since the last build", onClick: () => jump("resolved"), title: "Show what was fixed" },
@@ -362,7 +366,14 @@ export function HealthPage() {
           <button type="button" className="btn btn-small" onClick={() => window.print()} title="Print or save as PDF: every finding on this page, with how to fix it">Print report</button>
         </div>
         <p className="lede">Data freshness, volume, ingestion and scheduler problems, tokens, storage, and objects nobody uses.</p>
-        <p className="muted small">{asOf(report.message)}</p>
+        {(() => {
+          // Measured well before the build that published it: say so where the figures are read.
+          const t = Date.parse(report.message?.replace(/^as of /, "") ?? ""), built = Date.parse(catalog.bundle.generatedAt);
+          const days = Number.isNaN(t) ? 0 : Math.floor((built - t) / 86400000);
+          return days >= 2
+            ? <p className="small callout-warning" role="note"><StatusLabel status="warning" /> {asOf(report.message)} That is {days} days before this build, so these findings may be out of date.</p>
+            : <p className="muted small">{asOf(report.message)}</p>;
+        })()}
         {printing && sections.some((s) => s.rows.length > PRINT_PER_AREA) && (
           <p className="small">This printed report shows the first {PRINT_PER_AREA} objects of each area, worst first. Download the CSV from the Health page for every finding.</p>
         )}
@@ -377,7 +388,7 @@ export function HealthPage() {
       <StatTiles label="Health at a glance">
         {tiles.map((t) => (
           <StatTile key={t.label} value={t.num.toLocaleString()} label={t.num === 1 ? t.one ?? t.label : t.label}
-            severity={t.tone && t.num > 0 ? t.tone : undefined} onClick={t.onClick} title={t.title} />
+            note={t.note} severity={t.tone && t.num > 0 ? t.tone : undefined} onClick={t.onClick} title={t.title} />
         ))}
       </StatTiles>
 

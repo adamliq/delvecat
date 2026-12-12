@@ -1,3 +1,4 @@
+import { StackTag } from "./StackTag";
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
@@ -113,7 +114,7 @@ function Worklist({ catalog, includeVendor, title, lacks }: { catalog: Catalog; 
         csvName="delvecat-worklist.csv"
         limit={100}
         columns={[
-          { label: "Object", value: (e) => e.displayName ?? e.name, render: (e) => <><span className="muted rel-type">{typeLabel(e.type)}</span> <Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link></> },
+          { label: "Object", value: (e) => e.displayName ?? e.name, render: (e) => <><span className="muted rel-type">{typeLabel(e.type)}</span> <Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link><StackTag instance={e.instance} /></> },
           { label: "App", value: (e) => e.app ?? "" },
           { label: "Splunk owner", value: (e) => e.owner ?? "" },
           { label: "Domain", value: (e) => e.annotations?.domain ?? "" },

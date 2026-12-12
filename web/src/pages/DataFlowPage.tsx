@@ -1,3 +1,4 @@
+import { StackTag } from "../components/StackTag";
 import { onTabKeys } from "../lib/tabKeys";
 import { useMemo, useState } from "react";
 import { useDataFlow } from "../lib/useDataFlow";
@@ -266,7 +267,7 @@ function IndexRow({ i, open }: { i: FlowIndex; open: (id: string) => void }) {
   return (
     <tr className={i.problems.length ? "dataflow-problem" : ""}>
       <th scope="row">
-        <button type="button" className="link-btn" onClick={() => open(i.index.id)} title="Trace what feeds it and what reads it">{i.index.name}</button>
+        <button type="button" className="link-btn" onClick={() => open(i.index.id)} title="Trace what feeds it and what reads it">{i.index.name}</button><StackTag instance={i.index.instance} />
         {i.problems.map((p) => <div key={p} className="small status-label status-warning">{PROBLEM_LABEL[p]}</div>)}
       </th>
       <td>{i.series ? <Sparkline series={i.series} width={110} height={24} label={`Daily events for ${i.index.name}`} /> : null}<div className="small">{perDay(i.perDay)}</div></td>

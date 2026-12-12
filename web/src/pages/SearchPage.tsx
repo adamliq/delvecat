@@ -1,3 +1,4 @@
+import { StackTag } from "../components/StackTag";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Entity, EntityType, Product } from "../generated/catalog";
 import { Link } from "react-router-dom";
@@ -245,7 +246,7 @@ function ResultTable({ results, instances, matches }: { results: Entity[]; insta
       className="mini-table result-table"
       columns={[
         { label: "Type", className: "rt-type", value: (e) => typeLabel(e.type) },
-        { label: "Name", className: "rt-name", value: (e) => e.displayName ?? e.name, render: (e) => <Link to={entityPath(e.id)} state={{ from: window.location.hash.replace(/^#/, "") || "/" }} className={splTitleClass(e)}><Highlight text={e.displayName ?? e.name} terms={terms(e)} /></Link> },
+        { label: "Name", className: "rt-name", value: (e) => e.displayName ?? e.name, render: (e) => <><Link to={entityPath(e.id)} state={{ from: window.location.hash.replace(/^#/, "") || "/" }} className={splTitleClass(e)}><Highlight text={e.displayName ?? e.name} terms={terms(e)} /></Link><StackTag instance={e.instance} /></> },
         ...(many ? [{ label: "Instance", className: "rt-inst", value: (e: Entity) => instances[e.instance] ?? e.instance }] : []),
         { label: "App", className: "rt-app", value: (e) => e.app ?? "" },
         { label: "Owner", value: (e) => owners(e).join(", ") || e.owner || "" },

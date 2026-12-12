@@ -1,3 +1,4 @@
+import { StackTag } from "./StackTag";
 import { memo, useState } from "react";
 import { dayLabel } from "../lib/health";
 import type { SizeNode } from "../lib/dataSize";
@@ -116,7 +117,7 @@ export const CapBars = memo(function CapBars({ nodes, onPick, selected }: { node
         const f = n.index!.full!;
         return (
           <li key={n.id} className={selected === n.id ? "selected" : ""}>
-            <button type="button" className="link-btn size-bar-name" onClick={() => onPick(n)} title={n.name}>{n.name}</button>
+            <button type="button" className="link-btn size-bar-name" onClick={() => onPick(n)} title={n.name}>{n.name}</button><StackTag instance={n.entity?.instance} />
             <span className="size-bar-track" aria-hidden="true">
               <span className={`size-bar-fill ${f >= 0.9 ? "hot" : ""}`} style={{ width: scale(f) }} />
               <span className="size-bar-mark" style={{ left: scale(0.9) }} />
