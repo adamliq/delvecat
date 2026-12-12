@@ -146,7 +146,11 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
   const own = model.indexes.filter((i) => !i.internal && !i.copyOf);
   for (const i of own) {
     for (const [k, es] of i.collectors) { const c = collect.get(k) ?? { n: new Set(), perDay: 0 }; es.forEach((e) => c.n.add(`${e.type}|${e.name}`)); collect.set(k, c); } // by name: a token on two stacks is one token
-    for (const s of i.sourcetypes) { const c = collect.get(s.collect) ?? { n: new Set(), perDay: 0 }; c.perDay += s.perDay; collect.set(s.collect, c); }
+    let byType = 0;
+    for (const s of i.sourcetypes) { const c = collect.get(s.collect) ?? { n: new Set(), perDay: 0 }; c.perDay += s.perDay; byType += s.perDay; collect.set(s.collect, c); }
+    // Events the index counts that no sourcetype accounts for (none measured by sourcetype):
+    // not known how they came in, so Collected adds up to Stored.
+    if (i.perDay - byType > 0.5) { const c = collect.get("unknown") ?? { n: new Set(), perDay: 0 }; c.perDay += i.perDay - byType; collect.set("unknown", c); }
     for (const [k, es] of i.readers) { const u = use.get(k) ?? { n: new Set(), indexes: 0 }; es.forEach((e) => u.n.add(e.id)); u.indexes++; use.set(k, u); }
   }
   const collectRows = [...collect.entries()].sort((a, b) => b[1].perDay - a[1].perDay || b[1].n.size - a[1].n.size);
@@ -169,7 +173,7 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
   const routeBoxes = [
     { view: "forwarding", title: `${plural(model.hosts, "host")}${model.forwarderMachines ? ` · ${fwdText(model)}` : ""}`, sub: tiers === undefined ? "send data in" : tiers ? `through ${plural(tiers, "forwarding tier")} (${plural(intermediates, "intermediate")})` : "straight to the indexers" },
     { view: "routing", title: `${plural(model.outputs.length, "output group")}`, sub: servers.size ? `to ${plural(servers.size, "receiver")}` : "no receivers known" },
-    { view: "routing", title: `${plural(model.routing.length, "routing transform")}`, sub: [toIdx && `${toIdx} to an index`, toOut && `${toOut} to output groups`, drops && `${drops} drop events`].filter(Boolean).join(" · ") || "none" },
+    { view: "routing", title: `${plural(model.routing.length, "routing transform")}`, sub: [toIdx && `${toIdx} to index`, toOut && `${toOut} to outputs`, drops && `${drops} drop`].filter(Boolean).join(" · ") || "none" },
   ];
   const mid = (i: number) => 30 + i * (rowH + gap) + rowH / 2;
   // Connector width carries the amount (R-58): daily volume in, objects using out.
@@ -208,7 +212,7 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
         <g key={i} {...act(b.view, `${b.title}: open ${b.view}`)} transform={`translate(${colX[1]},${H / 2 - (routeBoxes.length * (rowH + gap)) / 2 + i * (rowH + gap)})`}>
           <rect width={boxW} height={rowH} rx={6} />
           <text x={10} y={19} className="topo-diagram-name small">{b.title}</text>
-          <text x={10} y={37} className="topo-diagram-sub">{short(b.sub, 40)}</text>
+          <text x={10} y={37} className="topo-diagram-sub">{short(b.sub, 40)}{b.sub.length > 40 && <title>{b.sub}</title>}</text>
         </g>
       ))}
       <g {...act("indexes", "Indexes: open the list")} transform={`translate(${colX[2]},${storeY})`}>
@@ -290,7 +294,7 @@ function IndexRow({ i, open }: { i: FlowIndex; open: (id: string) => void }) {
       <td className="num">{i.hosts ? i.hosts.toLocaleString() : ""}</td>
       <td className="small">{[...i.collectors.entries()].map(([k, es]) => <div key={k}>{COLLECT_LABEL[k]} <span className="muted">{es.length}</span></div>)}{i.routedBy.length > 0 && <div>Routed here by {plural(i.routedBy.length, "transform")}</div>}</td>
       <td className="small">{[...i.readers.entries()].map(([k, es]) => <div key={k}>{USE_LABEL[k]} <span className="muted">{es.length}</span></div>)}{!i.readers.size && <span className="muted">Nothing</span>}</td>
-      <td className="small">{ret ? `${Math.round(ret)} days` : ""}</td>
+      <td className="small">{ret ? `${Math.round(ret).toLocaleString()} days` : ""}</td>
     </tr>
   );
 }

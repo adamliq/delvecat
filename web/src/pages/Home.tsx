@@ -209,7 +209,7 @@ export function Home() {
               {tierLabel(catalog, i) && <div className="small">{tierLabel(catalog, i)}</div>}
               <DeploymentTiers bundle={bundle} id={i.id} />
               <p className="small stack-counts">
-                <Link to={searchPath({ instance: i.id })}>{(perInstance.get(i.id)?.objects ?? 0).toLocaleString()} objects</Link>
+                <Link to={searchPath({ instance: i.id })}>{(perInstance.get(i.id)?.objects ?? 0).toLocaleString()} objects</Link>{counts.observed > 0 && <span className="muted small"> (hosts and sources included)</span>}
                 <InstanceFindings counts={healthReport ? perInstance.get(i.id) : undefined} id={i.id} />
               </p>
               <p className="small muted">

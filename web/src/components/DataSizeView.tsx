@@ -169,11 +169,11 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
           <Stat label={`License pool${pool.stacks > 1 ? "s" : ""} a day`}
             value={pool.quota ? `${mbText(pool.mb)} of ${mbText(pool.quota)}` : mbText(pool.mb)}
             warn={!!pool.quota && pool.mb >= pool.quota * 0.9}
-            note={`${pool.quota ? `${Math.round((pool.mb / pool.quota) * 100)}% of the quota, ` : ""}7-day average; broken down by index: ${sum.licenceMBPerDay ? mbText(sum.licenceMBPerDay) : "not counted"}`} />
+            note={`${pool.quota ? `${Math.round((pool.mb / pool.quota) * 100)}% of the quota, ` : ""}7-day average; ${sum.licenceMBPerDay ? `${mbText(sum.licenceMBPerDay)} of it is split by index here (the rest is from other indexes or not split)` : "not split by index"}`} />
         ) : (
           <Stat label="License a day" value={sum.licenceMBPerDay ? mbText(sum.licenceMBPerDay) : "not counted"} note="per index, as license_usage.log counts it" />
         )}
-        <Stat label="Events a day" value={compact.format(sum.perDay)} note="average of the last 7 days" />
+        <Stat label="Events a day" value={compact.format(Math.round(sum.perDay))} note="average of the last 7 days" />
         <Stat label="Nearly full" value={sum.nearlyFull.length.toLocaleString()} note="90% or more of the size cap" warn={sum.nearlyFull.length > 0}
           action={sum.nearlyFull.length ? () => { setColourBy("cap"); goTo(sum.nearlyFull[0].id); } : undefined} />
         <Stat label="Held, nobody reads" value={mbText(sum.unreadMB)} note={`${sum.unread.length.toLocaleString()} ${sum.unread.length === 1 ? "index" : "indexes"}`} warn={sum.unreadMB > 0}
@@ -467,7 +467,7 @@ function Panel({ n, measure, total, zoom }: { n: SizeNode; measure: Measure; tot
         </dl>
       )}
       {n.series && (
-        <div className="size-panel-trend"><span className="small muted">Events a day</span> <Sparkline series={n.series} width={150} height={32} label={`${n.name}, events a day`} /></div>
+        <div className="size-panel-trend"><span className="small muted">Events by day</span> <Sparkline series={n.series} width={150} height={32} label={`${n.name}, events a day`} /></div>
       )}
       {n.kind === "index" && n.unread && <p className="small"><span className="badge badge-warn">nobody reads it</span> no search, dashboard, data model or other reader was found.</p>}
       {n.children?.length ? (

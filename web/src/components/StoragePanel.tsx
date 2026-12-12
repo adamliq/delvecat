@@ -33,12 +33,17 @@ export function IndexKeyFacts({ entity, sourcetypes, hosts }: { entity: Entity; 
   const perDay = counts.length ? Math.round(perDayOf({ counts, start: "" } as never)) : undefined;
   const busiest = counts.length ? Math.max(...counts) : 0;
   const size = obs.currentDBSizeMB as number | undefined;
+  const stored = typeof obs.totalEventCount === "number" ? obs.totalEventCount : undefined;
   const limit = (p.maxGlobalDataSizeMB ?? p.maxTotalDataSizeMB) as number | undefined;
   const lic = obs.licenseMBPerDay as number | undefined;
   const days = p.retentionDays as number | undefined;
   return (
     <StatTiles label="Key facts">
-      <StatTile value={perDay?.toLocaleString()} label="events a day" note={counts.length ? `average of ${counts.length === 1 ? "1 day" : `${counts.length} days`}; busiest ${busiest.toLocaleString()}` : "none measured"} />
+      {perDay !== undefined
+        ? <StatTile value={perDay.toLocaleString()} label="events a day" note={`average of ${counts.length === 1 ? "1 day" : `${counts.length} days`}; busiest ${busiest.toLocaleString()}`} />
+        : stored !== undefined
+          ? <StatTile value={stored.toLocaleString()} label={stored === 1 ? "event stored" : "events stored"} note="events a day not measured" />
+          : <StatTile value="—" label="events a day" note="not measured" />}
       {lic !== undefined && <StatTile value={gbDay(lic)} unit="GB" label="license a day" note={lic < 1 ? `${Math.round(lic * 1024).toLocaleString()} KB a day` : undefined} />}
       <StatTile value={size !== undefined ? fmtMB(size) : "—"} label="on disk" note={size !== undefined && limit ? `${Math.round((size / limit) * 100)}% of its ${fmtMB(limit)} cap` : undefined} />
       {days !== undefined && <StatTile value={days.toLocaleString()} label="days kept" note="then frozen" />}

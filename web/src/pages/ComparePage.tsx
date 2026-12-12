@@ -29,7 +29,7 @@ export function ComparePage() {
   const optionById = useMemo(() => new Map(options.map((o) => [o.id, o])), [options]);
   const models = useMemo(() => catalog.ofType("dataModel").filter((e) => dataModelFields(e).names.size > 0), [catalog]);
   const optionLabel = (o: Entity) =>
-    `${o.displayName ?? o.name}${o.type !== "sourcetype" ? ` (${typeLabel(o.type).toLowerCase()})` : ""}${catalog.bundle.instances.length > 1 ? ` (${o.instance})` : ""}`;
+    `${o.displayName ?? o.name}${o.type !== "sourcetype" ? ` (${typeLabel(o.type).replace(/\b([A-Z])(?=[a-z])/g, (c) => c.toLowerCase())})` : ""}${catalog.bundle.instances.length > 1 ? ` (${o.instance})` : ""}`;
   // Thousands of schemas: a box that finds one rather than a select of every one.
   const bigList = options.length > SELECT_MAX;
   const pairs = useMemo(() => (bigList ? options.map((o): [string, string] => [o.id, optionLabel(o)]) : []), [options, bigList]); // eslint-disable-line react-hooks/exhaustive-deps

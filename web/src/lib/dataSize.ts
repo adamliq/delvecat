@@ -185,7 +185,16 @@ function buildTree(catalog: Catalog, flows: FlowIndex[], m: Measure, opts: { int
   });
   stacks.sort((a, b) => b.value - a.value);
   const top = stacks.length === 1 ? stacks[0].children! : stacks;
-  return new Node({ id: "root", name: "Everything", kind: "root", value: top.reduce((t, k) => t + k.value, 0) }, () => sumSeries(top.map((k) => k.series)), () => top);
+  // Everything counts an index shared by stacks on one cluster once (its largest copy): each
+  // stack's own total keeps it, as that stack sees it.
+  const once = new Map<string, SizeNode>();
+  for (const kids of byStack.values()) for (const i of kids) {
+    const k = i.shared ?? i.id, had = once.get(k);
+    if (!had || i.value > had.value) once.set(k, i);
+  }
+  let total = 0;
+  for (const i of once.values()) total += i.value;
+  return new Node({ id: "root", name: "Everything", kind: "root", value: total }, () => sumSeries([...once.values()].map((k) => k.series)), () => top);
 }
 
 /** Index facts, worked out once per index. */

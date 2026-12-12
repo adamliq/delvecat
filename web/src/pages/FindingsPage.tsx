@@ -195,7 +195,7 @@ export function FindingsPage() {
         {statusTile("warning", counts.warning, "warning")}
         <StatTile value={shown.length.toLocaleString()} label={`finding${shown.length === 1 ? "" : "s"}`} note={`on ${counts.objects.toLocaleString()} object${counts.objects === 1 ? "" : "s"}`} title="Findings that match the filters, and the objects they are on" />
         {hasPrevious(catalog.bundle) && (
-          <StatTile value={counts.isNew.toLocaleString()} label="new since the last build" note={(() => { const at = previousBuildAt(catalog.bundle); return at ? new Date(at).toLocaleString() : undefined; })()} active={onlyNew} onClick={() => set("new", onlyNew ? "" : "1")} />
+          <StatTile value={counts.isNew.toLocaleString()} label="new since the last build" note={(() => { const at = previousBuildAt(catalog.bundle); return at ? `previous build ${new Date(at).toLocaleString()}` : undefined; })()} active={onlyNew} onClick={() => set("new", onlyNew ? "" : "1")} />
         )}
         {handled > 0 && (
           <StatTile value={handled.toLocaleString()} label="acknowledged" note={showHandled ? "shown" : "hidden"} active={showHandled} onClick={() => set("acked", showHandled ? "" : "1")} title="Accepted or snoozed" />
