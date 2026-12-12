@@ -37,6 +37,9 @@ export interface SizeNode {
   series?: DailySeries;
   /** Nobody reads the index (no search, dashboard, data model or other reader found). */
   unread?: boolean;
+  /** The same index seen from another stack that searches the same indexer cluster: totals
+   * count each shared key once. */
+  shared?: string;
 }
 
 export interface IndexFacts {
@@ -103,12 +106,12 @@ function measureOf(f: IndexFacts, m: Measure): number {
  * drawn, and a tree of tens of thousands of indexes is built at once. */
 class Node implements SizeNode {
   id: string; name: string; kind: SizeNode["kind"]; value: number;
-  entity?: Entity; index?: IndexFacts; estimated?: boolean; count?: number; unread?: boolean;
+  entity?: Entity; index?: IndexFacts; estimated?: boolean; count?: number; unread?: boolean; shared?: string;
   private s?: DailySeries | null;
   private c?: SizeNode[] | null;
   constructor(init: Omit<SizeNode, "series" | "children">, private makeSeries?: () => DailySeries | undefined, private makeChildren?: () => SizeNode[] | undefined) {
     this.id = init.id; this.name = init.name; this.kind = init.kind; this.value = init.value;
-    this.entity = init.entity; this.index = init.index; this.estimated = init.estimated; this.count = init.count; this.unread = init.unread;
+    this.entity = init.entity; this.index = init.index; this.estimated = init.estimated; this.count = init.count; this.unread = init.unread; this.shared = init.shared;
   }
   get series(): DailySeries | undefined {
     if (this.s === undefined) this.s = this.makeSeries?.() ?? null;
@@ -135,8 +138,27 @@ export function sizeTree(catalog: Catalog, m: Measure, opts: { internal?: boolea
   return tree;
 }
 
+/** The indexer clusters each stack searches, by its search peers' cluster labels. Two stacks
+ * that search the same cluster see the same indexes on it. */
+export function clustersByStack(catalog: Catalog): Map<string, string> {
+  const labels = new Map<string, Set<string>>();
+  for (const s of catalog.ofType("splunkServer")) {
+    const label = (s.properties as Record<string, unknown> | undefined)?.clusterLabel;
+    if (typeof label !== "string" || !label) continue;
+    const set = labels.get(s.instance) ?? new Set<string>();
+    set.add(label);
+    labels.set(s.instance, set);
+  }
+  return new Map([...labels].map(([i, set]) => [i, [...set].sort().join("+")]));
+}
+
 function buildTree(catalog: Catalog, flows: FlowIndex[], m: Measure, opts: { internal?: boolean; keepEmpty?: boolean }): SizeNode {
   const byStack = new Map<string, SizeNode[]>();
+  const clusters = clustersByStack(catalog);
+  // An index of the same name on stacks searching the same cluster: one index, seen twice.
+  const sharedBy = new Map<string, number>();
+  const keyOf = (fi: FlowIndex) => { const c = clusters.get(fi.index.instance); return c ? `${c}|${fi.index.name}` : undefined; };
+  for (const fi of flows) { const k = keyOf(fi); if (k) sharedBy.set(k, (sharedBy.get(k) ?? 0) + 1); }
   for (const fi of flows) {
     const f = factsOf(fi);
     if (f.internal && !opts.internal) continue;
@@ -160,7 +182,9 @@ function buildTree(catalog: Catalog, flows: FlowIndex[], m: Measure, opts: { int
       if (children.length > 1 || (children.length === 1 && children[0].name !== fi.index.name)) return children.sort((a, b) => b.value - a.value);
       return undefined;
     };
-    const node = new Node({ id: fi.index.id, name: fi.index.name, kind: "index", value, entity: fi.index, index: f, unread }, () => fi.series ?? undefined, parts);
+    const k = keyOf(fi);
+    const shared = k && (sharedBy.get(k) ?? 0) > 1 ? k : undefined;
+    const node = new Node({ id: fi.index.id, name: fi.index.name, kind: "index", value, entity: fi.index, index: f, unread, shared }, () => fi.series ?? undefined, parts);
     let list = byStack.get(fi.index.instance);
     if (!list) byStack.set(fi.index.instance, (list = []));
     list.push(node);
@@ -441,12 +465,24 @@ export function indexesUnder(n: SizeNode): SizeNode[] {
 export interface SizeSummary {
   diskMB: number; licenceMBPerDay: number; perDay: number; indexes: number;
   nearlyFull: SizeNode[]; unreadMB: number; unread: SizeNode[];
+  /** Copies of indexes left out of the totals: the same index seen from another stack that
+   * searches the same indexer cluster. */
+  sharedCopies: number;
   /** Indexes whose size cap removes data before their retention would. */
   cutShort: { node: SizeNode; heldDays: number; retentionDays: number }[];
 }
 
 export function summarize(n: SizeNode): SizeSummary {
-  const ix = indexesUnder(n);
+  // An index shared by stacks that search the same cluster is counted once (its largest copy).
+  const once = new Map<string, SizeNode>();
+  let sharedCopies = 0;
+  for (const i of indexesUnder(n)) {
+    const k = i.shared ?? i.id;
+    const had = once.get(k);
+    if (had) sharedCopies++;
+    if (!had || (i.index?.diskMB ?? 0) > (had.index?.diskMB ?? 0)) once.set(k, i);
+  }
+  const ix = [...once.values()];
   const sum = (f: (x: IndexFacts) => number | undefined) => ix.reduce((t, i) => t + (f(i.index!) ?? 0), 0);
   const unread = ix.filter((i) => i.unread && (i.index!.diskMB ?? 0) > 0);
   const cutShort = ix.filter((i) => {
@@ -457,6 +493,6 @@ export function summarize(n: SizeNode): SizeSummary {
   return {
     diskMB: sum((f) => f.diskMB), licenceMBPerDay: sum((f) => f.licenceMBPerDay), perDay: sum((f) => f.perDay), indexes: ix.length,
     nearlyFull: ix.filter((i) => (i.index!.full ?? 0) >= 0.9).sort((a, b) => b.index!.full! - a.index!.full!),
-    unreadMB: unread.reduce((t, i) => t + (i.index!.diskMB ?? 0), 0), unread, cutShort,
+    unreadMB: unread.reduce((t, i) => t + (i.index!.diskMB ?? 0), 0), unread, cutShort, sharedCopies,
   };
 }

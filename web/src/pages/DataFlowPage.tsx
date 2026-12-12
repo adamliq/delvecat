@@ -81,7 +81,7 @@ export function DataFlowPage() {
       <StatTiles label="Data flow totals">
         <StatTile value={own.length.toLocaleString()} label={own.length === 1 ? "index" : "indexes"} note="internal ones left out" to="?view=indexes" />
         <StatTile value={compact.format(total)} label="events a day" note="last week's average" />
-        <StatTile value={model.hosts.toLocaleString()} label={model.hosts === 1 ? "host" : "hosts"} note={model.forwarders.length ? plural(model.forwarders.length, "forwarder") : undefined} />
+        <StatTile value={model.hosts.toLocaleString()} label={model.hosts === 1 ? "host" : "hosts"} note={model.forwarderMachines ? plural(model.forwarderMachines, "forwarder") : undefined} />
         <StatTile value={model.outputs.length.toLocaleString()} label={model.outputs.length === 1 ? "output group" : "output groups"} note={model.routing.length ? plural(model.routing.length, "routing transform") : undefined} />
       </StatTiles>
       <div className="chips topo-summary">
@@ -162,7 +162,7 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
   const storeH = Math.min(H - 30 - gap, 84 + (top.length + (more ? 1 : 0)) * 18);
   const storeY = 30 + (H - 30 - gap - storeH) / 2;
   const routeBoxes = [
-    { view: "forwarding", title: `${plural(model.hosts, "host")}${model.forwarders.length ? ` · ${plural(model.forwarders.length, "forwarder")}` : ""}`, sub: tiers === undefined ? "send data in" : tiers ? `through ${plural(tiers, "forwarding tier")} (${plural(intermediates, "intermediate")})` : "straight to the indexers" },
+    { view: "forwarding", title: `${plural(model.hosts, "host")}${model.forwarderMachines ? ` · ${plural(model.forwarderMachines, "forwarder")}` : ""}`, sub: tiers === undefined ? "send data in" : tiers ? `through ${plural(tiers, "forwarding tier")} (${plural(intermediates, "intermediate")})` : "straight to the indexers" },
     { view: "routing", title: `${plural(model.outputs.length, "output group")}`, sub: servers.size ? `to ${plural(servers.size, "receiver")}` : "no receivers known" },
     { view: "routing", title: `${plural(model.routing.length, "routing transform")}`, sub: [toIdx && `${toIdx} to an index`, toOut && `${toOut} to output groups`, drops && `${drops} drop events`].filter(Boolean).join(" · ") || "none" },
   ];

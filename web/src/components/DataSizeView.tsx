@@ -149,7 +149,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
   return (
     <div className="size-view" ref={view}>
       <StatTiles className="size-stats" label="Totals">
-        <Stat label="On disk" value={mbText(sum.diskMB)} note={`${sum.indexes.toLocaleString()} ${sum.indexes === 1 ? "index" : "indexes"}`} />
+        <Stat label="On disk" value={mbText(sum.diskMB)} note={`${sum.indexes.toLocaleString()} ${sum.indexes === 1 ? "index" : "indexes"}${sum.sharedCopies ? `; ${sum.sharedCopies.toLocaleString()} seen from two stacks on one cluster counted once` : ""}`} />
         <Stat label="License a day" value={sum.licenceMBPerDay ? mbText(sum.licenceMBPerDay) : "not counted"}
           note={pool ? `per index; the license pool${pool.stacks > 1 ? "s" : ""} used ${mbText(pool.mb)} a day` : "per index, as license_usage.log counts it"} />
         <Stat label="Events a day" value={compact.format(sum.perDay)} note="average of the last 7 days" />

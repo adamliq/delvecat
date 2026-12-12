@@ -111,7 +111,10 @@ export interface Routing {
 export interface DataFlowModel {
   indexes: FlowIndex[];
   forwarders: Entity[];
+  /** Hosts by name: the same machine seen from two stacks is one host. */
   hosts: number;
+  /** Forwarders by name: the same forwarder sending to two stacks is one machine. */
+  forwarderMachines: number;
   outputs: Entity[];
   routing: Routing[];
 }
@@ -332,7 +335,8 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
   return {
     indexes,
     forwarders: [...catalog.ofType("forwarder"), ...catalog.ofType("streamForwarder")],
-    hosts: catalog.ofType("host").length,
+    hosts: new Set(catalog.ofType("host").map((h) => h.name.toLowerCase())).size,
+    forwarderMachines: new Set([...catalog.ofType("forwarder"), ...catalog.ofType("streamForwarder")].map((f) => f.name.toLowerCase())).size,
     outputs: catalog.ofType("outputGroup"),
     routing,
   };

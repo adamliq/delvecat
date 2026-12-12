@@ -107,3 +107,19 @@ describe("data size at scale", () => {
     expect([...matchesIn(root, "acc")].sort()).toEqual(["a:index:web", "a:index:web>a:sourcetype:access", "root", "stack:a"]);
   });
 });
+
+describe("stacks that search one indexer cluster", () => {
+  it("count an index both see once in the totals", () => {
+    const peer = (stack: string, name: string) => ent(`${stack}:splunkServer:${name}`, { clusterLabel: "idx", roles: ["search_peer"] });
+    const shared = new Catalog({ ...bundle, entities: [
+      ix("a", "firewall", 1000, 5000, 10), ix("b", "firewall", 1000, 5000, 10), ix("b", "local", 100, 5000, 10),
+      peer("a", "idx01"), peer("b", "idx01"),
+    ], edges: [] } as unknown as CatalogBundle);
+    const sum = summarize(sizeTree(shared, "disk", { keepEmpty: true }));
+    expect(sum.diskMB).toBe(1100);
+    expect(sum.indexes).toBe(2);
+    expect(sum.sharedCopies).toBe(1);
+    // Without a shared cluster, two stacks' namesakes are two indexes.
+    expect(summarize(sizeTree(catalog, "disk", { keepEmpty: true })).sharedCopies).toBe(0);
+  });
+});
