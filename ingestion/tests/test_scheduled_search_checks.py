@@ -73,7 +73,7 @@ def test_runtime_is_judged_against_the_interval():
     tight = search("tight", scheduler={"total": 96, "avgRuntimeSecs": 1000, "maxRuntimeSecs": 1100})
     evaluate_health([daily, tight], AS_OF)
     assert not any(k[0] == "runtime" for k in checks(daily))  # 20 minutes of 24 hours
-    assert "most runs overlap the next" in checks(tight)[("runtime", "critical")]
+    assert "the next run usually waits or is skipped" in checks(tight)[("runtime", "critical")]
 
 
 def test_skip_reasons_are_counted_by_cause():

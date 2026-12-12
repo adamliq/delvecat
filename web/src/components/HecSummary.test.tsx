@@ -15,6 +15,12 @@ function panel(entity: Entity): string {
 }
 
 describe("HEC on an instance", () => {
+  it("flags the queue once it is blocked in 1% of samples or more", () => {
+    const html = renderToStaticMarkup(
+      <HecSummary hec={{ enabled: true, port: 8088, queue: { maxSizeKb: 500, blockedSamples: 15, samples: 1440, window: "-24h" } }} />,
+    );
+    expect(html).toContain("queue blocked");
+  });
   it("shows totals, acknowledgement, queue, settings and invalid-token senders", () => {
     const html = renderToStaticMarkup(
       <HecSummary hec={{
@@ -27,7 +33,8 @@ describe("HEC on an instance", () => {
       }} />,
     );
     expect(html).toContain("10 requests with an invalid token");
-    expect(html).toContain("queue blocked");
+    // Blocked in 2 of 1,440 samples (0.14%): under the 1% the Blocked queues finding uses.
+    expect(html).not.toContain("queue blocked");
     expect(html).toContain("125 events, 5 KB in 130 requests in the last 30 days");
     expect(html).toContain("5 with errors; 5 failed authentication");
     expect(html).toContain("0 requests waited for acknowledgement, 60 acknowledged; 70 ack status queries");

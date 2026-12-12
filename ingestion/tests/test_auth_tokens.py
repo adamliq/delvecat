@@ -65,8 +65,9 @@ def test_expiring_expired_never_expiring_and_stale():
 def test_token_of_a_user_splunk_no_longer_has():
     _, by_id = _build()
     leaver = by_id[LEAVER]
-    assert leaver["health"]["status"] == "critical"
-    assert "user no longer exists" in _checks(leaver)["tokenNoOwner"]["message"]
+    # A warning: SAML and LDAP users are listed only once Splunk has cached them.
+    assert leaver["health"]["status"] == "warning"
+    assert "not in Splunk's user list" in _checks(leaver)["tokenNoOwner"]["message"]
     # Without the users part, nobody is judged to be missing.
     _, by_id = _build(parts={"authTokens"})
     assert "tokenNoOwner" not in _checks(by_id[LEAVER])

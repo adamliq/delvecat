@@ -455,7 +455,7 @@ export function HealthPage() {
         <Link className="btn btn-small" to={`/findings${(() => {
           const q = new URLSearchParams();
           const add = (k: string, v?: string) => { if (v && v !== NONE) q.set(k, v); };
-          add("status", filters.status); add("check", filters.check); add("instance", filters.instance);
+          add("status", filters.status); add("section", filters.section); add("check", filters.check); add("instance", filters.instance);
           add("app", filters.app); add("owner", filters.owner); add("q", filters.text);
           if (filters.onlyNew) q.set("new", "1");
           if (filters.showHandled) q.set("acked", "1");

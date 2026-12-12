@@ -439,7 +439,7 @@ export const REMEDIES: Record<string, Remedy> = {
     fix: "Ask its owner; disable it, then delete it if nothing breaks.",
   },
   tokenNoOwner: {
-    why: "Its user no longer exists, so no one is responsible for it.",
+    why: "Its user is not in Splunk's user list: deleted, or a SAML or LDAP user Splunk has not seen lately. If deleted, no one is responsible for it.",
     fix: "Find what uses it, issue a token for a current user, and delete this one.",
   },
   // --- data sources: parsing, names, the default index, inputs, queues, gaps, readers

@@ -85,7 +85,8 @@ export function HecSummary({ hec }: { hec: unknown }) {
   const daily = seriesOfDays(h.daily, "events");
   const q = h.queue;
   const facts = hecFacts(h);
-  const blockedQueue = Boolean(q && ((q.blockedSamples ?? 0) > 0 || (q.insertionFailures ?? 0) > 0));
+  // Toned as the Blocked queues finding and the server panel grade it: 1% of samples or more.
+  const blockedQueue = Boolean(q && ((q.samples && (q.blockedSamples ?? 0) / q.samples >= 0.01) || (q.insertionFailures ?? 0) > 0));
   return (
     <div className="small hec-summary">
       <p>

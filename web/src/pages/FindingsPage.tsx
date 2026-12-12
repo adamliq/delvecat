@@ -6,7 +6,7 @@ import { AckControl, NewBadge, RemedyBox, webUrlOf } from "../components/HealthP
 import { ackStore, type Ack, type AckState } from "../lib/acks";
 import { checkTitle, filterFindings, findingOwners, NO_OWNER, prepareFindingText, sortFindings } from "../lib/findings";
 import { runSliced } from "../lib/sliced";
-import { ago, findingsByName, hasPrevious, withAcks, type Item } from "../lib/healthView";
+import { SECTIONS, ago, findingsByName, hasPrevious, sectionOf, withAcks, type Item } from "../lib/healthView";
 import { usePrinting } from "../lib/printing";
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { typeGroup, typeLabel } from "../lib/labels";
@@ -67,6 +67,8 @@ export function FindingsPage() {
     owner: params.get("owner") ?? "",
     instance: params.get("instance") ?? "",
     text: params.get("q") ?? "",
+    /** A Health page area (data, searches, ...), as the Health page's Area filter. */
+    section: params.get("section") ?? "",
   };
   const onlyNew = params.get("new") === "1";
   const filterKey = JSON.stringify(f);
@@ -81,7 +83,7 @@ export function FindingsPage() {
     const p = previous.current;
     const list = filterFindings(p && p.all === all && p.rest === rest && text.startsWith(p.text) ? p.list : all, g);
     previous.current = { all, rest, text, list };
-    return list;
+    return g.section ? list.filter((x) => sectionOf(x.check) === g.section) : list;
   }, [all, filterKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // What the status and "new only" tiles count, and the findings that pass every filter.
   const anyStatus = useMemo(() => (onlyNew ? anyStatusAll.filter((x) => x.isNew) : anyStatusAll), [anyStatusAll, onlyNew]);
@@ -199,10 +201,11 @@ export function FindingsPage() {
           ...(f.status ? [{ key: "status", label: "Status", value: f.status === "critical" ? "Critical" : "Warning", onRemove: () => set("status", "") }] : []),
           ...(onlyNew ? [{ key: "new", label: "Only", value: "new since the last build", onRemove: () => set("new", "") }] : []),
         ]}
-        onClearAll={() => setParams((p) => { const n = new URLSearchParams(p); for (const k of ["status", "check", "type", "area", "app", "owner", "instance", "q", "new"]) n.delete(k); return n; })}
+        onClearAll={() => setParams((p) => { const n = new URLSearchParams(p); for (const k of ["status", "check", "type", "area", "section", "app", "owner", "instance", "q", "new"]) n.delete(k); return n; })}
         fields={[
           { kind: "search", key: "q", label: "Contains", value: f.text, placeholder: "text, finding, object, app or owner", onChange: (v) => set("q", v) },
           { kind: "select", key: "check", label: "Finding", value: f.check, options: choices.checks.map((c) => [c, checkTitle(c)]), allLabel: "All findings", onChange: (v) => set("check", v) },
+          { kind: "select", key: "section", label: "Health area", value: f.section, options: SECTIONS.filter((x) => all.some((i) => sectionOf(i.check) === x.id)).map((x): [string, string] => [x.id, x.title]), allLabel: "Every area", onChange: (v) => set("section", v) },
           { kind: "select", key: "type", label: "Object type", value: f.area, options: choices.types.map((x) => [x, x]), allLabel: "All types", onChange: (v) => set("type", v) },
           { kind: "select", key: "owner", label: "Owner", value: f.owner, options: choices.owners, allLabel: "Any owner", onChange: (v) => set("owner", v) },
           { kind: "select", key: "app", label: "App", value: f.app, options: choices.apps.map((x) => [x, x]), allLabel: "All apps", onChange: (v) => set("app", v) },

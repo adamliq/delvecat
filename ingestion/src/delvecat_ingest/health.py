@@ -883,7 +883,7 @@ def _scheduler_checks(
                 "runtime",
                 "critical",
                 f"Runs take {_dur(avg)} on average, longer than the {_dur(interval)} between "
-                "runs: most runs overlap the next",
+                "runs: the next run usually waits or is skipped",
             )
         elif mx > interval:
             _check(
@@ -1458,8 +1458,13 @@ def _token_checks(
         _check(
             checks,
             "tokenNoOwner",
-            "critical",
-            "Its user no longer exists in Splunk" if user else "No user",
+            "warning",
+            # SAML and LDAP users are listed only once Splunk has cached them, so a missing
+            # user may simply not have logged in lately: a warning, not proof of deletion.
+            "Its user is not in Splunk's user list (deleted, or a SAML or LDAP user "
+            "not seen lately)"
+            if user
+            else "No user",
         )
 
 
@@ -3287,7 +3292,14 @@ def evaluate_health(
                 if e["type"] == "savedSearch":
                     _results_unread_checks(e, unread_targets(e), checks)
             _uses_disabled_checks(loads_disabled.get(e["id"], []), checks)
-            if props.get("isScheduled") and not usage.get("scheduler") and scheduler_since:
+            # Lookup errors or alert fires show it ran, whatever the scheduler log missed.
+            ran_anyway = bool(obs.get("lookupErrors") or usage.get("alertFires"))
+            if (
+                props.get("isScheduled")
+                and not usage.get("scheduler")
+                and scheduler_since
+                and not ran_anyway
+            ):
                 rate = runs_per_day(props.get("cronSchedule"))
                 covered_days = max(0.0, (as_of - scheduler_since).total_seconds() / 86400)
                 expected = rate * min(covered_days, HEALTH_WINDOW_DAYS) if rate else 0

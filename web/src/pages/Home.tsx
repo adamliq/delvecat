@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { stackRoles } from "../lib/servers";
 import { Link } from "react-router-dom";
 import { deploymentNeighbours, tierLabel } from "../lib/tiers";
 import type { CatalogBundle, Entity, EntityType } from "../generated/catalog";
@@ -152,7 +153,7 @@ export function Home() {
   const history = bundle.healthHistory ?? [];
   const glance: { num: string | undefined; of?: string; label: string; to: string; title?: string; tone?: "critical" | "warning"; trend?: number[]; note?: string }[] = [
     ...(healthReport ? [
-      { num: `${critical} / ${unhealthy.length - critical}`, label: "objects critical / with warnings", to: "/health", tone: critical ? "critical" as const : unhealthy.length ? "warning" as const : undefined,
+      { num: `${critical} · ${unhealthy.length - critical}`, label: "objects critical · with warnings", to: "/health", tone: critical ? "critical" as const : unhealthy.length ? "warning" as const : undefined,
         trend: history.map((h) => h.critical + h.warning), note: history.length > 1 ? `last ${history.length} builds` : undefined, title: "Open the health report" },
       { num: unusedCustom.toLocaleString(), label: "unused objects in custom apps", to: "/health", title: "Cleanup report on the Health page", note: "cleanup report", trend: history.some((h) => h.unused !== undefined) ? history.map((h) => h.unused ?? 0) : undefined },
     ] : []),
@@ -165,7 +166,7 @@ export function Home() {
     ...(broken ? [{ num: broken.toLocaleString(), label: "objects with broken references", to: searchPath({ issue: "broken reference" }), tone: "warning" as const, title: "Macros, lookups, indexes or saved searches that are missing or not shared" }] : []),
     ...(noIndex ? [{ num: noIndex.toLocaleString(), label: "searches without an index", to: searchPath({ issue: "no index specified" }), title: "Results depend on the user's default indexes" }] : []),
     ...((bundle.structuredProperties?.length ?? 0) > 0 ? [{ num: missingRequired.toLocaleString(), label: "objects missing a required property", to: "/properties", tone: missingRequired ? "warning" as const : undefined }] : []),
-    ...((bundle.domains?.length ?? 0) > 0 ? [{ num: `${bundle.domains!.length} / ${bundle.dataProducts?.length ?? 0}`, label: "domains / data products", to: "/domains" }] : []),
+    ...((bundle.domains?.length ?? 0) > 0 ? [{ num: `${bundle.domains!.length} · ${bundle.dataProducts?.length ?? 0}`, label: "domains · data products", to: "/domains" }] : []),
   ];
   const recent = recentIds().map((id) => catalog.byId.get(id)).filter((e): e is NonNullable<typeof e> => !!e).slice(0, 10);
   const typeGroups = (() => {
@@ -208,7 +209,7 @@ export function Home() {
                   ? <>Imported {i.imported.at ? agoText(i.imported.at) : ""}{i.imported.by ? ` by ${i.imported.by}` : ""}{i.imported.from ? ` from ${i.imported.from.replace(/^(stack|file) /, "")}` : ""}</>
                   : <>Built here {agoText(bundle.generatedAt)}</>}
               </p>
-              {i.roles?.length ? <p className="small">Roles: {i.roles.join(", ")}</p> : null}
+              {(() => { const r = stackRoles(i); return r.length ? <p className="small">Roles: {r.join(", ")}</p> : null; })()}
               <HecSummary hec={(i.properties as Record<string, unknown> | undefined)?.httpEventCollector} />
               {i.properties && Object.keys(i.properties).length > 0 && (
                 <details className="card-details">

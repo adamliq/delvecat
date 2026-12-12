@@ -71,9 +71,9 @@ export function DataFlowPage() {
       </div>
     );
   }
-  const total = model.indexes.reduce((t, i) => t + i.perDay, 0);
   // Counted as the index list shows them by default: without internal indexes.
   const { own, unread, empty } = overview;
+  const total = own.reduce((t, i) => t + i.perDay, 0);
   const summary = (
     <>
       <p className="lede">How data comes in (inputs, HTTP Event Collector, DB Connect, Stream, searches writing results), where it is routed, the indexes it lands in, and what reads it. Volumes are the last week&apos;s average events a day the build counted; a sourcetype&apos;s share of an index is from its own count there.</p>

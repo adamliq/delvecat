@@ -1016,8 +1016,8 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
           <>
             {glance.length > 0 && (
               <ul className="server-glance" aria-label="At a glance">
-                {glance.map((g) => (
-                  <li key={`${g.group}:${g.label}`}>
+                {glance.map((g, i) => (
+                  <li key={`${g.group}:${g.label}:${i}`}>
                     <Link className={`server-glance-item${g.tone ? ` server-glance-${g.tone}` : ""}${g.count ? " server-glance-count" : ""}`} to={pageHref(sectionOf(g.group), g.group)}
                       onClick={() => { if (g.group === group) { if (g.group === "Findings") goTo("server-group-findings"); else { openForNow([g.group]); goTo(groupId(g.group)); } } }}>
                       {g.tone && <span className="visually-hidden">{g.tone === "critical" ? "Critical: " : "Warning: "}</span>}
