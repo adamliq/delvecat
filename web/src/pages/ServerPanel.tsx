@@ -306,17 +306,18 @@ function clusterGroup(row: ServerRow, c: ReturnType<typeof clusterInfo>, builtAt
   const m = c.state;
   // Another server's reading: say whose, and how old when that server has not been seen lately.
   const age = c.managerRow && builtAt && isStale(c.managerRow, builtAt) ? `, ${ageText(c.managerRow.lastSeen, builtAt)}` : "";
-  const from = c.managerRow ? <span className="muted"> (as {c.managerRow.name}, the manager, read it{age})</span> : null;
   const factor = (n: number | undefined, met: boolean | undefined) =>
     n === undefined ? undefined : met === false ? <>{n} <Status tone="critical">not met</Status></> : met ? `${n}, met` : String(n);
   const peerTone = (s?: string) => (!s ? undefined : /^up$/i.test(s) ? "good" : "critical") as "good" | "critical" | undefined;
   return facts(
     fact("Cluster", [c.label, row.site ? `site ${row.site}` : ""].filter(Boolean).join(", ")),
+    // Peer status, buckets and the factors below are all the manager's reading.
+    c.managerRow && rich("As read by", <><Link to={`/servers?sel=${encodeURIComponent(c.managerRow.key)}`}>{c.managerRow.name}</Link>, the manager{age && <>, <Status tone="warning">{age.slice(2)}</Status></>}</>, `${c.managerRow.name}, the manager${age}`),
     c.peer?.status !== undefined && rich("Peer status", <Status tone={peerTone(c.peer.status)!}>{c.peer.status}</Status>, c.peer.status),
     c.peer?.searchable !== undefined && rich("Searchable", c.peer.searchable ? "yes" : <Status tone="critical">no</Status>, c.peer.searchable ? "yes" : "no"),
     fact("Buckets", c.peer?.buckets),
-    m?.replicationFactor !== undefined && rich("Replication factor", <>{factor(m.replicationFactor, m.replicationFactorMet)}{from}</>, `${m.replicationFactor}${m.replicationFactorMet === false ? " (not met)" : ""}`),
-    m?.searchFactor !== undefined && rich("Search factor", <>{factor(m.searchFactor, m.searchFactorMet)}{from}</>, `${m.searchFactor}${m.searchFactorMet === false ? " (not met)" : ""}`),
+    m?.replicationFactor !== undefined && rich("Replication factor", factor(m.replicationFactor, m.replicationFactorMet), `${m.replicationFactor}${m.replicationFactorMet === false ? " (not met)" : ""}`),
+    m?.searchFactor !== undefined && rich("Search factor", factor(m.searchFactor, m.searchFactorMet), `${m.searchFactor}${m.searchFactorMet === false ? " (not met)" : ""}`),
     m?.maintenanceMode === true && rich("Maintenance mode", <Status tone="warning">on</Status>, "on"),
     m?.indexingReady === false && rich("Ready to index", <Status tone="critical">no</Status>, "no"),
     c.members.length > 0 && rich(`${c.manager ? "Peers" : "Other members"} (${c.members.length})`, (
@@ -911,7 +912,10 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
   const allFolded = page.groups.length > 0 && page.groups.every(([t]) => isFolded(t));
   // Maximised: the groups without a table go in columns; three whole ones or fewer, a grid column each.
   const whole = page.groups.filter(([, fs]) => !fs.some((f) => f.wide));
-  const few = wide && whole.length <= 3 && !whole.some(([, fs]) => fs.length > LONG_GROUP);
+  // By rendered size, not fact count (a list of eleven links is one fact): about 45 characters a line.
+  const weight = (fs: Fact[]) => fs.reduce((n, f) => n + Math.max(1, Math.ceil(f.text.length / 45)), 0);
+  const weights = whole.map(([, fs]) => weight(fs));
+  const few = wide && whole.length <= 3 && weights.every((w) => w <= 24) && Math.max(...weights) <= 2.5 * Math.min(...weights);
   // The panel keeps what gets focus (by Tab too) clear of the menu bar that stays at its top.
   useEffect(() => {
     const panel = heading.current?.closest<HTMLElement>(".server-panel");

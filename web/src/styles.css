@@ -2101,6 +2101,7 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
   /* The menu scrolls sideways (with a fade at its end) and stays in view; fold is left out. */
   .server-panel-tools .server-panel-fold { display: none; }
   .server-compare-pick { flex: 1 1 100%; display: flex; align-items: center; gap: 6px; }
+  .server-glance-item { border-radius: 12px; }
   .server-compare-pick select { flex: 1; min-width: 0; }
   .servers-filter-toggle { display: inline-block; margin: 0 0 12px; }
   .servers-filters:not(.open) { display: none; }

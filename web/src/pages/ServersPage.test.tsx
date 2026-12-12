@@ -325,7 +325,8 @@ describe("what a Splunk admin looks for on a server", () => {
     expect(m).toContain("Peers (2)");
     expect(glance(mgr).some((g) => g.value === "replication factor" && g.label === "not met")).toBe(true);
     // A down peer: its cluster's copies, as the manager read them.
-    expect(t).toMatch(/Replication factor 2 ✕ not met \(as f20554d281a6, the manager, read it/);
+    expect(t).toMatch(/As read by f20554d281a6 ?, the manager, ! 36 days ago/);
+    expect(t).toMatch(/Replication factor 2 ✕ not met/);
     expect(glance(idx02).some((g) => g.value === "replication factor")).toBe(true);
   });
 
