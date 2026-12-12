@@ -19,6 +19,7 @@ function page<K extends string>(load: () => Promise<Record<K, ComponentType>>, n
 }
 const BuildPage = page(() => import("./pages/BuildPage"), "BuildPage");
 const CoveragePage = page(() => import("./pages/CoveragePage"), "CoveragePage");
+const MicrosoftCoveragePage = page(() => import("./pages/MicrosoftCoveragePage"), "MicrosoftCoveragePage");
 const DataProductPage = page(() => import("./pages/DataProductPage"), "DataProductPage");
 const DomainsPage = page(() => import("./pages/DomainsPage"), "DomainsPage");
 const GlossaryPage = page(() => import("./pages/GlossaryPage"), "GlossaryPage");
@@ -78,6 +79,7 @@ function Body() {
       <Route path="/graph" element={<ObjectGraphPage />} />
       <Route path="/schemas" element={<SchemasPage />} />
       <Route path="/coverage" element={<CoveragePage />} />
+      <Route path="/microsoft-coverage" element={<MicrosoftCoveragePage />} />
       <Route path="/health" element={<HealthPage />} />
       <Route path="/findings" element={<FindingsPage />} />
       <Route path="/test-library" element={<ChecksPage />} />
