@@ -10,6 +10,7 @@ import { HecSummary } from "../components/HecSummary";
 import { effectiveDescription } from "../lib/annotate";
 import { detectionStatus, detectionsOf } from "../lib/coverage";
 import { useCountedInSlices } from "../lib/useAfterPaint";
+import { isCollecting, microsoftCoverage, msScore } from "../lib/microsoftCoverage";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { flowLater } from "../lib/lineage";
 import { daysAgo } from "../lib/healthView";
@@ -131,8 +132,8 @@ export function Home() {
       if (e.lineage?.implicitIndex) c.noIndex++;
       if (e.health && (e.health.status === "warning" || e.health.status === "critical")) {
         c.unhealthy++; if (e.health.status === "critical") c.critical++;
-        // Worked out in the browser from an imported Azure export: not in the build's trend.
-        if (e.health.checks.every((k) => k.check === "azureEventHub" || k.check === "azureToMain")) c.imported++;
+        // Worked out in the browser (an imported Azure export, Microsoft log gaps): not in the build's trend.
+        if (e.health.checks.every((k) => k.check === "azureEventHub" || k.check === "azureToMain" || k.check === "msLogGap")) c.imported++;
       }
     }
     return { ...c, byProduct: [...products.entries()], settingsByProduct: settings, perInstance, soarInSplunk };
@@ -152,6 +153,15 @@ export function Home() {
     () => flowLater(catalog), // the lineage index each detection's check walks
   );
   const risk = useRiskMap(catalog); // worked out after the page appears
+  // Microsoft cloud log coverage, when any Microsoft add-on input is catalogued.
+  const ms = useMemo(() => {
+    if (!catalog.ofType("input").some((e) => (e.properties as { microsoft?: unknown } | undefined)?.microsoft)) return undefined;
+    const rows = microsoftCoverage(catalog, "", "", { light: true }).rows;
+    return {
+      n: rows.length, collected: rows.filter((r) => isCollecting(r.state)).length, score: msScore(rows),
+      criticalGaps: rows.filter((r) => r.log.priority === "critical" && !isCollecting(r.state)).length,
+    };
+  }, [catalog]);
   const atRisk = risk?.size;
   // Whether health was measured (by any stack: one chosen may have no report of its own).
   const healthReport = wholeCatalog(bundle).ingestionReport?.find((r) => r.connector === "health");
@@ -168,7 +178,7 @@ export function Home() {
   const glance: { num: string | undefined; of?: string; label: string; to: string; title?: string; tone?: "critical" | "warning"; trend?: number[]; note?: string }[] = [
     ...(healthReport ? [
       { num: `${critical} · ${unhealthy.length - critical}`, label: "objects critical · with warnings", to: "/health", tone: critical ? "critical" as const : unhealthy.length ? "warning" as const : undefined,
-        trend: history.map((h) => h.critical + h.warning), note: [history.length > 1 ? `last ${history.length} builds` : "", counts.imported ? `${counts.imported} from imported Azure settings, not in the trend` : ""].filter(Boolean).join("; ") || undefined, title: "Open the health report" },
+        trend: history.map((h) => h.critical + h.warning), note: [history.length > 1 ? `last ${history.length} builds` : "", counts.imported ? `${counts.imported} worked out in the browser (Azure and Microsoft logs), not in the trend` : ""].filter(Boolean).join("; ") || undefined, title: "Open the health report" },
       { num: unusedCustom.toLocaleString(), label: "unused objects in custom apps", to: "/health", title: "Cleanup report on the Health page", note: "cleanup report", trend: history.some((h) => h.unused !== undefined) ? history.map((h) => h.unused ?? 0) : undefined },
     ] : []),
     ...(atRisk === undefined
@@ -176,6 +186,7 @@ export function Home() {
       : atRisk ? [{ num: atRisk.toLocaleString(), label: "at risk from upstream problems", to: searchPath({ risk: ["critical", "warning"] }), tone: "warning" as const }] : []),
     ...(!detections ? [{ num: undefined, label: "detections can fire", note: "working it out", to: "/coverage" }]
       : detections.n ? [{ num: detections.firing.toLocaleString(), of: detections.n.toLocaleString(), label: "detections can fire", note: "ATT&CK and CIM coverage", to: "/coverage", tone: detections.firing < detections.n ? "warning" as const : undefined, title: "ATT&CK and CIM coverage" }] : []),
+    ...(ms ? [{ num: `${ms.collected}`, of: `${ms.n}`, label: "Microsoft cloud logs collected, fully or partly", note: `coverage score ${ms.score}%`, to: "/microsoft-coverage", tone: ms.criticalGaps ? "critical" as const : ms.collected < ms.n ? "warning" as const : undefined, title: "Microsoft cloud log coverage" }] : []),
     ...(gov && gov.sensitiveStores > 0 ? [{ num: gov.sensitiveStores.toLocaleString(), label: `sensitive data stores${gov.exposedToEveryone ? `, ${gov.exposedToEveryone.toLocaleString()} readable by every role` : ""}`, to: "/governance", tone: gov.exposedToEveryone ? "warning" as const : undefined }] : []),
     ...(broken ? [{ num: broken.toLocaleString(), label: "objects with broken references", to: searchPath({ issue: "broken reference" }), tone: "warning" as const, title: "Macros, lookups, indexes or saved searches that are missing or not shared" }] : []),
     ...(noIndex ? [{ num: noIndex.toLocaleString(), label: "searches without an index", to: searchPath({ issue: "no index specified" }), title: "Results depend on the user's default indexes" }] : []),

@@ -386,3 +386,37 @@ def test_cloud_services_inputs_when_the_inputs_endpoint_is_forbidden():
     # Read from the add-on instead: the part is not partial.
     report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
     assert report["splunk.modularInputs"] == "ok"
+
+
+def test_tenant_services_lists_enabled_inputs_directly_and_through_accounts():
+    from delvecat_ingest.connectors.splunk.microsoft import tenant_services
+
+    t = {"id": "t", "type": "azureTenant", "name": "t", "properties": {}}
+    ms = lambda svc: {"microsoft": {"service": svc}}  # noqa: E731
+    ents = [
+        t,
+        {"id": "i1", "type": "input", "name": "a", "properties": ms("Entra ID sign-ins")},
+        {"id": "i2", "type": "input", "name": "b", "properties": ms("Defender for Cloud")},
+        {
+            "id": "i3",
+            "type": "input",
+            "name": "c",
+            "disabled": True,
+            "properties": ms("Azure activity log"),
+        },
+        {"id": "i4", "type": "input", "name": "d", "properties": {}},
+    ]
+    edges = [{"from": i, "to": "t", "type": "uses"} for i in ("i1", "i2", "i3", "i4")]
+    assert tenant_services(ents, edges) == 1
+    assert t["properties"]["collectedServices"] == ["Defender for Cloud", "Entra ID sign-ins"]
+
+
+def test_fixture_tenant_records_collected_services():
+    from pathlib import Path
+
+    from delvecat_ingest.inapp import build_here
+    from delvecat_ingest.transport import FixtureTransport
+
+    b = build_here(FixtureTransport(Path("tests/fixtures/splunk-9.4-dev")), "acme")
+    (t,) = [e for e in b["entities"] if e["type"] == "azureTenant"]
+    assert "Entra ID sign-ins" in t["properties"]["collectedServices"]

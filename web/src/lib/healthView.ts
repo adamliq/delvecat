@@ -23,7 +23,7 @@ export interface Section {
 
 /** Every check belongs to one section; a check not listed goes to "Other". */
 export const SECTIONS: Section[] = [
-  { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "sourcetypeUnmapped", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "scriptErrors", "fileErrors", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub", "azureToMain"], empty: "Every index, sourcetype and input looks healthy." },
+  { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "sourcetypeUnmapped", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "scriptErrors", "fileErrors", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub", "azureToMain", "msLogGap"], empty: "Every index, sourcetype and input looks healthy." },
   { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "fewerRuns", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "lookups", title: "Lookups", checks: ["lookupErrors", "lookupMissingFile", "automaticLookupMissing"], empty: "No scheduled run failed on a lookup, and every lookup's file, collection and definition is there." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2", "serverDown", "clusterFactorsNotMet", "peerVersionSkew", "serverHealth", "searchHeadIndexes"], empty: "splunkd reports itself healthy, the license and KV store are fine, and nothing asks for Python 2." },
@@ -567,6 +567,10 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "The index takes data every day, but no search, dashboard, detection or data model reads it and no one searched it: its license and storage buy nothing.",
     fix: "Ask whoever owns the data whether it is needed. If not, stop the inputs that send it; if it must be kept (compliance), shorten its retention or move it to cheaper storage and accept the finding.",
     spl: (e) => `index=_audit action=search info=completed search="*${e.name.replace(/"/g, "")}*" | stats count latest(_time) as last by user | eval last=strftime(last, "%F %T")`,
+  },
+  msLogGap: {
+    why: "Logs Splunk does not collect from a Microsoft tenant leave its detections blind: sign-ins, audit and Defender data are what identity and cloud detections search.",
+    fix: "Open Microsoft cloud logs (Security menu) for the tenant: each gap says which add-on input to add, or which diagnostic category to send to an event hub an input reads.",
   },
   azureEventHub: {
     why: "Azure sends this resource's logs to an event hub that no enabled Event Hub input of the Splunk Add-on for Microsoft Cloud Services reads (or to no event hub at all): they never reach Splunk, and the hub keeps them only for its retention period.",

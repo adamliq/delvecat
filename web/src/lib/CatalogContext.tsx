@@ -17,6 +17,7 @@ import { productOf, soarFacets } from "./soar";
 import { isVendor } from "./insights";
 import { roleCapabilities, userCapabilities } from "./capabilities";
 import { propertyDefs, propertyFacets } from "./structured";
+import { applyMicrosoftFindings } from "./microsoftCoverage";
 import { azureSignature, azureStore, fetchStaticAzure, withAzureSettings, type AzureDiagnostic } from "./azureDiagnostics";
 import { tenantSignature, tenantStore, withTenantNames, type AzureTenantName } from "./azureTenants";
 import { withDeploymentServers } from "./deploymentServers";
@@ -61,6 +62,8 @@ const sourcetypeFieldNames = (catalog: Catalog, st: Entity) => schemaFields(cata
 
 function ready(bundle: CatalogBundle, origin: string, built?: Catalog, parentSearch?: EntitySearch): State {
   const catalog = built ?? new Catalog(bundle);
+  // Microsoft cloud log gaps as findings on the Azure tenants (imported settings counted).
+  if (catalog.ofType("azureTenant").length) applyMicrosoftFindings(catalog);
   // Worked out when the browser is idle after the page appears (seconds on large
   // catalogs); the "at risk" filter computes it at once if used before that.
   void riskLater(catalog);

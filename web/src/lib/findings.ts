@@ -35,6 +35,7 @@ export const CHECK_TITLES: Record<string, string> = {
   duplicateMonitor: "Monitor inputs reading the same files",
   indexUnread: "Index nothing reads",
   azureEventHub: "Azure logs no Event Hub input reads",
+  msLogGap: "Microsoft cloud logs not collected",
   skipped: "Skipped scheduled runs",
   failed: "Failed scheduled runs",
   runtime: "Long run time",

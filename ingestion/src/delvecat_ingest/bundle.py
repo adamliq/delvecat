@@ -19,7 +19,7 @@ from .bulk import bulk
 from .compat import UTC
 from .connectors.splunk.access import drop_disallowed
 from .connectors.splunk.data import threatlist_sources
-from .connectors.splunk.microsoft import subscription_tenants, tenant_via_account
+from .connectors.splunk.microsoft import subscription_tenants, tenant_services, tenant_via_account
 from .connectors.splunk.rest_exposure import carry_previous
 from .drilldown import drilldown_objects
 from .federated import link_federated
@@ -465,6 +465,7 @@ def assemble(
         if key not in seen:
             seen.add(key)
             edges.append(edge)
+    tenant_services(entities, edges)
     field_edges = 0
     for edge in link_fields(entities, edges):
         key = (edge["from"], edge["to"], edge["type"])

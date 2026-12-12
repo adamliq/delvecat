@@ -2340,3 +2340,10 @@ td.sched-reasons > ul { min-width: 16rem; }
   .dataflow-perday { min-width: 9em; }
   .dataflow-table td .spark svg { max-width: 80px; }
 }
+
+/* Microsoft cloud log coverage */
+.ms-issue { margin: 0 0 4px; }
+.ms-priority { font-size: 0.75rem; font-weight: 600; vertical-align: middle; }
+.ms-priority-critical { border-color: var(--status-critical); }
+.ms-priority-high { border-color: var(--status-warning); }
+.ms-log-col { min-width: 13rem; }

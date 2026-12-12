@@ -219,6 +219,28 @@ def subscription_tenants(
     return out
 
 
+def tenant_services(entities: list[dict[str, Any]], edges: list[dict[str, Any]]) -> int:
+    """Each Azure tenant's ``collectedServices``: the Microsoft services enabled add-on
+    inputs read from it (directly, or through their account: run after tenant_via_account).
+    Part of the tenant's content, so a build that starts or stops collecting a service from
+    a tenant shows as a change of the tenant. Diagnostic settings imported in the app are
+    not known here. Returns the number of tenants given services."""
+    by_id = {e["id"]: e for e in entities if e["type"] in ("input", "azureTenant")}
+    services: dict[str, set[str]] = {}
+    for x in edges:
+        if x["type"] != "uses":
+            continue
+        i, t = by_id.get(x["from"]), by_id.get(x["to"])
+        if not i or not t or i["type"] != "input" or t["type"] != "azureTenant":
+            continue
+        svc = ((i.get("properties") or {}).get("microsoft") or {}).get("service")
+        if svc and not i.get("disabled"):
+            services.setdefault(t["id"], set()).add(str(svc))
+    for tid, svcs in services.items():
+        by_id[tid].setdefault("properties", {})["collectedServices"] = sorted(svcs)
+    return len(services)
+
+
 def link_tenant(
     ctx: Ctx, out: ExtractResult, from_id: str, tenant_id: Any, **kw: str | None
 ) -> None:
