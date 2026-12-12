@@ -1,3 +1,4 @@
+import { StackTag } from "./StackTag";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
@@ -267,7 +268,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
               <ul className="size-short">
                 {sum.cutShort.slice(0, 10).map((c) => (
                   <li key={c.node.id}>
-                    <button type="button" className="link-btn" onClick={() => goTo(c.node.id)}>{c.node.name}</button>
+                    <button type="button" className="link-btn" onClick={() => goTo(c.node.id)}>{c.node.name}<StackTag instance={c.node.entity?.instance} /></button>
                     <span className="small"> holds {days(c.heldDays)} of {days(c.retentionDays)}</span>
                     <span className="size-short-bar" aria-hidden="true"><span style={{ width: `${Math.min(100, (c.heldDays / c.retentionDays) * 100)}%` }} /></span>
                   </li>
@@ -280,7 +281,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
               <h3 className="small">Held, nobody reads</h3>
               <ul className="size-short">
                 {[...sum.unread].sort((a, b) => (b.index!.diskMB ?? 0) - (a.index!.diskMB ?? 0)).slice(0, 5).map((n) => (
-                  <li key={n.id}><button type="button" className="link-btn" onClick={() => { setColourBy("read"); goTo(n.id); }}>{n.name}</button> <span className="small muted">{mbText(n.index!.diskMB ?? 0)}</span></li>
+                  <li key={n.id}><button type="button" className="link-btn" onClick={() => { setColourBy("read"); goTo(n.id); }}>{n.name}<StackTag instance={n.entity?.instance} /></button> <span className="small muted">{mbText(n.index!.diskMB ?? 0)}</span></li>
                 ))}
               </ul>
             </>

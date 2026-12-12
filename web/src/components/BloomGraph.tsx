@@ -47,6 +47,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   /** Objects to show instead of a starting object (a query's results), with the links between them. */
   seed?: { key: string; ids: string[] };
 }) {
+  // Two stacks can hold an object of one name: the node's name then says which.
+  const multiStack = catalog.bundle.instances.length > 1;
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const stageDef = (id: string) => model.stages.find((x) => x.id === id);
   const typeName = (e: Entity) => model.typeName?.(e) ?? typeLabel(e.type);
@@ -1287,7 +1289,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
               const dim = mark.trim() ? !marked(n) && n.id !== selShown : !!hovered && !near.has(n.id) && !path?.ids.has(n.id);
               const first = prio.has(n.id);
               const group = membersOf.get(n.id);
-              const name = n.cluster ? `Group of ${n.label}` : n.bundle ? n.label : group ? `Machine ${n.label}: ${group.map((m) => typeName(m.entity!)).join(", ")}` : `${typeName(n.entity!)}: ${n.label}`;
+              const name = n.cluster ? `Group of ${n.label}` : n.bundle ? n.label : group ? `Machine ${n.label}: ${group.map((m) => typeName(m.entity!)).join(", ")}` : `${typeName(n.entity!)}: ${n.label}${multiStack && n.entity?.instance ? ` on ${n.entity.instance}` : ""}`;
               const badge = n.entity && model.badgeOf?.(n.entity);
               const ring = n.entity && ringOf.get(stackOfNode(n)?.key ?? "");
               return (

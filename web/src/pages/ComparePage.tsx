@@ -177,8 +177,8 @@ export function ComparePage() {
                   <tr key={r.name}>
                     <td><code>{r.name}</code></td>
                     <td><span className={`status-chip seg-chip-${r.status}`}><span aria-hidden>{STATUS[r.status].icon}</span> {STATUS[r.status].label}</span></td>
-                    <td>{r.a ? <Link to={entityPath(r.a.id)}>{typeOf(r.a)}</Link> : <span className="muted">absent</span>}</td>
-                    <td>{r.b ? <Link to={entityPath(r.b.id)}>{typeOf(r.b)}</Link> : <span className="muted">absent</span>}</td>
+                    <td>{r.a ? <Link to={entityPath(r.a.id)} aria-label={`${r.name} in A: ${typeOf(r.a)}`}>{typeOf(r.a)}</Link> : <span className="muted">absent</span>}</td>
+                    <td>{r.b ? <Link to={entityPath(r.b.id)} aria-label={`${r.name} in B: ${typeOf(r.b)}`}>{typeOf(r.b)}</Link> : <span className="muted">absent</span>}</td>
                     <td className="num">{r.a ? pct(nullRate(r.a)) : "–"} / {r.b ? pct(nullRate(r.b)) : "–"}</td>
                     <td>{terms.length ? terms.map((t, i) => <span key={t}>{i > 0 && ", "}<Link to={glossaryPath(t)}>{t}</Link></span>) : <span className="muted">—</span>}</td>
                   </tr>

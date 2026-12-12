@@ -265,7 +265,15 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
 /** Ctrl+K (or ⌘K): jump to any page or object by name; recently viewed objects first. A
  * dialog: Layout puts the page behind it out of reach while it is open, Escape closes it
  * wherever focus is, and focus goes back to where it was. */
-interface PaletteRow { key: string; label: string; kind: string; to?: string; run?: () => void }
+interface PaletteRow { key: string; label: string; kind: string; to?: string; run?: () => void; stack?: string }
+
+/** The stack after each object row whose type and name another row shares (main on acme and
+ * on acme-stg), so the options read apart. */
+function tagRepeats(rows: PaletteRow[]): PaletteRow[] {
+  const seen = new Map<string, number>();
+  for (const r of rows) if (r.stack !== undefined) seen.set(`${r.kind}|${r.label}`, (seen.get(`${r.kind}|${r.label}`) ?? 0) + 1);
+  return rows.map((r) => (r.stack !== undefined && (seen.get(`${r.kind}|${r.label}`) ?? 0) < 2 ? { ...r, stack: undefined } : r));
+}
 
 export function CommandPalette({ open, setOpen, search, byId }: {
   open: boolean; setOpen: (open: boolean) => void; search?: EntitySearch; byId?: Map<string, Entity>;
@@ -313,7 +321,7 @@ export function CommandPalette({ open, setOpen, search, byId }: {
     const objects: Entity[] = t.length >= 2 && search
       ? search.suggest(t, 12)
       : recentIds().map((id) => byId?.get(id)).filter((e): e is Entity => !!e).slice(0, 8);
-    return [...commands, ...pages.slice(0, t ? 6 : 4), ...objects.map((e) => ({ key: e.id, to: entityPath(e.id), label: name(e), kind: typeLabel(e.type) }))];
+    return tagRepeats([...commands, ...pages.slice(0, t ? 6 : 4), ...objects.map((e) => ({ key: e.id, to: entityPath(e.id), label: name(e), kind: typeLabel(e.type), stack: e.instance }))]);
   };
   // Worked out again each time it opens: the objects viewed since then come first.
   const rows = useMemo(() => rowsFor(typed), [typed, search, byId, indexReady, open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -365,7 +373,7 @@ export function CommandPalette({ open, setOpen, search, byId }: {
             {rows.map((r, i) => (
               <li key={r.key} id={optionId(i)} role="option" aria-selected={i === cur} className={i === cur ? "selected" : undefined}
                 onMouseEnter={() => setSel(i)} onMouseDown={(e) => { e.preventDefault(); go(r); }}>
-                <span className="type-tag">{r.kind}</span> {r.label}
+                <span className="type-tag">{r.kind}</span> {r.label}{r.stack && <span className="stack-tag"><span className="visually-hidden">on </span>{r.stack}</span>}
               </li>
             ))}
           </ul>

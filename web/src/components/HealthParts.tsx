@@ -3,6 +3,7 @@ import { CopyStatus, useCopy } from "./CopyButton";
 import { LazyDetails } from "./LazyDetails";
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { ackLabel, type Ack, type AckState } from "../lib/acks";
+import { announce } from "../lib/announce";
 import { checkTitle } from "../lib/findings";
 import { remedy, searchLink, type CheckCount, type Item } from "../lib/healthView";
 import { trendPositions } from "../lib/trend";
@@ -227,12 +228,9 @@ export function AckControl({ item, canWrite, onSave, onRemove, compact }: {
     }
   };
   const what = `${checkTitle(item.check)} on ${item.entity.displayName ?? item.entity.name}`;
-  // Always there (empty until something is done), so the text is announced when it changes.
-  const announce = (
-    <span role="status" className="visually-hidden">
-      {done === "saved" && item.ack ? `${ackLabel(item.ack)}: ${what}` : done === "undone" && !item.ack ? `Open again: ${what}` : ""}
-    </span>
-  );
+  // Said through the page's one live region (lib/announce) once the change has landed.
+  const said = done === "saved" && item.ack ? `${ackLabel(item.ack)}: ${what}` : done === "undone" && !item.ack ? `Open again: ${what}` : "";
+  useEffect(() => { if (said) announce(said); }, [said]);
   if (item.ack) {
     const state = (
       <div className={`ack-state${item.handled ? "" : " ack-lapsed"}${done === "saved" ? " ack-just" : ""}`}>
@@ -241,7 +239,7 @@ export function AckControl({ item, canWrite, onSave, onRemove, compact }: {
         {error && <div className="error small">{error}</div>}
       </div>
     );
-    return canWrite ? <>{state}{announce}</> : state;
+    return state;
   }
   if (!canWrite) return null;
   const save = (days?: number) => void act(() => onSave(days ? "snoozed" : "accepted", days, note.trim()), "saved");
@@ -263,7 +261,7 @@ export function AckControl({ item, canWrite, onSave, onRemove, compact }: {
       {error && <div className="error small">{error}</div>}
     </div>
   );
-  return <>{compact ? <details className="ack-compact" open={done === "undone" || undefined}><summary>Acknowledge</summary>{buttons}</details> : buttons}{announce}</>;
+  return <>{compact ? <details className="ack-compact" open={done === "undone" || undefined}><summary>Acknowledge</summary>{buttons}</details> : buttons}</>;
 }
 
 export function NewBadge() {

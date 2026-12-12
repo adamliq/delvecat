@@ -906,7 +906,7 @@ a.spl-link:hover { text-decoration-style: solid; }
 .help-defs .help-term { font-size: 1rem; font-weight: 600; margin: 14px 0 2px; }
 .help-defs .help-def { margin: 2px 0 0; }
 /* Links in running text are underlined, not told apart by colour alone. */
-.help-defs .help-def a { text-decoration: underline; }
+.help-defs .help-def a, .help-term a { text-decoration: underline; }
 @media (max-width: 760px) { .help-layout { grid-template-columns: minmax(0, 1fr); } .help-toc { position: static; max-height: none; } }
 .help-toc .link-btn { text-align: left; }
 .help-toc input { padding: 6px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
@@ -1581,8 +1581,8 @@ a mark { color: var(--text); }
 .bloom-link-label.on { fill: var(--accent-strong, var(--accent)); font-weight: 600; }
 .bloom-unexpanded { opacity: 0; transition: opacity 120ms; }
 .bloom-node:hover .bloom-unexpanded, .bloom-node:focus-visible .bloom-unexpanded, .bloom-node.selected .bloom-unexpanded, .bloom-unexpanded.key { opacity: 1; }
-.bloom-link.flow { stroke-dasharray: 6 4; animation: bloom-flow 1.2s linear infinite; }
-@keyframes bloom-flow { to { stroke-dashoffset: -20; } }
+/* Links drawn the way data flows: a still dash (the arrowheads give the direction; no endless animation, WCAG 2.2.2). */
+.bloom-link.flow { stroke-dasharray: 6 4; }
 .bloom-float { position: relative; z-index: 3; }
 .bloom-float-bar { position: sticky; top: 64px; z-index: 3; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); margin-bottom: 8px; }
 .bloom-more.drawer { margin: 0 0 8px; }
