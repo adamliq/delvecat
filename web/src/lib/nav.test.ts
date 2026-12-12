@@ -8,15 +8,17 @@ describe("menu bar", () => {
     expect(MENUS.flatMap((m) => m.items.map((i) => i.to))).toEqual(expect.arrayContaining(["/search", "/changes", "/compare", "/findings", "/sql"]));
     expect(menuOf("/entity/acme%3Aindex%3Aweb")).toBe("explore");
     expect(menuOf("/compare")).toBe("explore");
-    expect(menuOf("/commands/stats")).toBe("analyse");
+    expect(menuOf("/commands/stats")).toBe("explore");
+    expect(menuOf("/coverage")).toBe("security");
+    expect(menuOf("/properties")).toBe("explore");
     expect(menuOf("/glossary/Storefront")).toBe("explore");
     expect(menuOf("/health")).toBe("quality");
     expect(menuOf("/servers")).toBe("platform");
     expect(menuOf("/build-parts")).toBe("help");
     expect(menuOf("/build")).toBe("admin");
     expect(menuOf("/")).toBeUndefined();
-    expect(ALL_PAGES.map((p) => p.label)).toEqual(expect.arrayContaining(["Help", "Test library"]));
-    expect(menuOf("/test-library")).toBe("help");
+    expect(ALL_PAGES.map((p) => p.label)).toEqual(expect.arrayContaining(["User guide", "Test library", "Health report"]));
+    expect(menuOf("/test-library")).toBe("quality");
     expect(menuOf("/help")).toBe("help");
   });
 

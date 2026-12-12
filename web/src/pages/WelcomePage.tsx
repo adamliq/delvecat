@@ -10,10 +10,10 @@ import { IN_SPLUNK } from "../lib/splunkSource";
 
 /** What each area of the menu bar answers, in the order of MENUS. */
 const AREA_QUESTIONS: Record<string, { title: string; question: string }> = {
-  explore: { title: "Find and trace", question: "What is there, what does it hold, where does its data come from and what uses it?" },
+  explore: { title: "Find and trace", question: "What is there, what does it hold, where does its data come from and what uses it? SQL answers the rest." },
   platform: { title: "Platform", question: "Which servers run Splunk, how much data does each stack hold, and how does it flow?" },
-  quality: { title: "Health", question: "What is broken, what is at risk, and what should be fixed first?" },
-  analyse: { title: "Analyse", question: "How well documented and used is it, and what can a query tell you?" },
+  quality: { title: "Health", question: "What is broken, what is at risk, what changed, and how well is it documented?" },
+  security: { title: "Security", question: "Which attacks can your detections see, who can reach sensitive data, and what is exposed over REST?" },
 };
 /** How many links each area card shows; the menu bar has the rest. */
 const AREA_LINKS = 5;

@@ -7,7 +7,7 @@ import { ALL_PAGES, type NavItem } from "../lib/nav";
 import { recentIds } from "../lib/recent";
 import { entityPath, searchPath } from "../lib/routes";
 import { chooseTheme, THEME_COMMANDS } from "../lib/theme";
-import { isPaletteKey, isSearchKey } from "../lib/keys";
+import { isPaletteKey, isSearchKey, paletteKeyLabel } from "../lib/keys";
 
 /** An entry of a Menu that is an action (a button), not a page. */
 export interface MenuAction { key: string; label: string; hint: string; onSelect: () => void }
@@ -49,6 +49,9 @@ export function Menu({ label, items, active, badge, align = "left", flat = false
   busy?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [flatOpen, setFlatOpen] = useState(!!active);
+  // Going to a page in another menu opens that menu's fold the next time the sheet shows.
+  useEffect(() => { if (active) setFlatOpen(true); }, [active]);
   const [focusAt, setFocusAt] = useState<"first" | "last" | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -71,20 +74,26 @@ export function Menu({ label, items, active, badge, align = "left", flat = false
   }, [open, focusAt]);
   if (flat) {
     const id = `menu-${label.replace(/\W+/g, "-").toLowerCase()}`;
+    // In the phone Menu sheet each menu folds: the one holding the current page starts open,
+    // so the sheet is a short list of menus rather than every page at once.
     return (
-      <div className={`menu menu-flat${active ? " active" : ""}`} role="group" aria-labelledby={id}>
-        <div className="menu-flat-label" id={id}>{label}{badge}</div>
+      <div className={`menu menu-flat${active ? " active" : ""}${flatOpen ? " open" : ""}`} role="group" aria-labelledby={id}>
+        <button type="button" className="menu-flat-label" id={id} aria-expanded={flatOpen} aria-controls={`${id}-items`} onClick={() => setFlatOpen(!flatOpen)}>
+          <span>{label}{badge}</span><span className="menu-caret" aria-hidden>{flatOpen ? "▴" : "▾"}</span>
+        </button>
+        <div id={`${id}-items`} hidden={!flatOpen}>
         {items.map((i) => isAction(i) ? (
           <button key={i.key} type="button" className="menu-item" onClick={i.onSelect}>
             <span className="menu-item-label">{i.label}</span>
             <span className="menu-item-hint">{i.hint}</span>
           </button>
         ) : (
-          <NavLink key={i.to} to={i.to} className="menu-item">
+          <NavLink key={i.to} to={i.to} className={`menu-item${i.groupStart ? " menu-item-group" : ""}`}>
             <span className="menu-item-label">{i.label}{i.badge}</span>
             <span className="menu-item-hint">{i.hint}</span>
           </NavLink>
         ))}
+        </div>
       </div>
     );
   }
@@ -125,7 +134,7 @@ export function Menu({ label, items, active, badge, align = "left", flat = false
               <span className="menu-item-hint">{i.hint}</span>
             </button>
           ) : (
-            <NavLink key={i.to} to={i.to} role="menuitem" className="menu-item">
+            <NavLink key={i.to} to={i.to} role="menuitem" className={`menu-item${i.groupStart ? " menu-item-group" : ""}`}>
               <span className="menu-item-label">{i.label}{i.badge}</span>
               <span className="menu-item-hint">{i.hint}</span>
             </NavLink>
@@ -222,7 +231,8 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
       <input
         ref={input}
         type="search"
-        placeholder="Search  ( / )"
+        placeholder="Search pages and objects  ( / )"
+        title={`Search pages and objects. ${paletteKeyLabel()} opens Go to.`}
         value={q}
         onChange={(e) => { setQ(e.target.value); setSel(-1); setFocus(true); }}
         onFocus={() => { clearTimeout(blurTimer.current); setFocus(true); }}

@@ -208,22 +208,23 @@ export function Layout({ children }: { children: ReactNode }) {
               label={m.label}
               flat={narrow}
               active={section === m.id}
-              badge={m.id === "quality" ? badge(findingCount, "findings need attention") : undefined}
+              // One count on the menu: critical objects (red) when any, else the findings to look at.
+              badge={m.id === "quality" ? (criticalCount ? badge(criticalCount, "critical objects", " nav-badge-critical") : badge(findingCount, "findings")) : undefined}
               items={m.items.map((i) => ({
                 ...i,
                 badge: i.to === "/findings" ? badge(findingCount, "findings")
-                  : i.to === "/health" ? badge(criticalCount, "critical", " nav-badge-critical")
+                  : i.to === "/health" ? badge(criticalCount, "critical objects", " nav-badge-critical")
                   : i.to === "/changes" && newBuild ? badge(changeCount, "changes in a new build", " nav-badge-new")
                   : undefined,
               }))}
             />
           ))}
           <Menu label={HELP_MENU.label} flat={narrow} active={section === HELP_MENU.id} items={HELP_MENU.items} />
+          {/* On phones Admin is one more fold of the Menu sheet, with Build in it. */}
+          {narrow && IN_SPLUNK && builder && <Menu label="Admin" flat items={ADMIN} active={section === "admin"} />}
         </nav>
         <SearchBox search={ready?.search} />
-        <button type="button" className="btn btn-small palette-button" title={`Go to a page or object by name (${paletteKeyLabel(mac)})`} aria-label={`Go to a page or object (${paletteKeyLabel(mac)})`} onClick={() => window.dispatchEvent(new Event("delvecat:palette"))}>
-          Go to… <kbd>{mac ? "⌘ K" : "Ctrl K"}</kbd>
-        </button>
+        {/* One box finds pages and objects; Go to (Ctrl K or ⌘ K) is its keyboard twin. */}
         {allInstances.length > 1 && (
           <label className="stack-pick">
             <span className="visually-hidden">Stack</span>
@@ -244,17 +245,23 @@ export function Layout({ children }: { children: ReactNode }) {
             </span>
           );
         })()}
-        {bundle && (
-          <Link to="/changes" className={`freshness${newBuild ? " is-new" : ""}`} title={`Built ${new Date(bundle.generatedAt).toLocaleString()}${newBuild ? ": new since you last looked at Changes" : ""}`}>
-            {newBuild && <span className="dot" aria-hidden />}Built {ago(bundle.generatedAt, now)}
-          </Link>
-        )}
         {bundle && (() => {
+          // One status chip: when the catalog was built and, when older, how old its data is.
           const old = oldestMeasured(bundle);
-          return old && (
-            <span className={`freshness${old.days > STALE_DAYS ? " is-stale" : ""}`} title={`${old.stack} was measured on ${new Date(old.at).toLocaleString()}, ${old.days} days before this build: its figures are that old.`}>
-              {old.days > STALE_DAYS && <span aria-hidden>⚠ </span>}{old.days >= 1 ? <>data {old.days} days old</> : <>measured {ago(old.at, now)}</>}
-            </span>
+          const stale = old && old.days > STALE_DAYS;
+          const title = [
+            `Built ${new Date(bundle.generatedAt).toLocaleString()}${newBuild ? ": new since you last looked at Changes" : ""}`,
+            old ? `${old.stack} was measured on ${new Date(old.at).toLocaleString()}, ${old.days} days before this build: its figures are that old.` : "",
+          ].filter(Boolean).join("\n");
+          return (
+            <Link to="/changes" className={`freshness${newBuild ? " is-new" : ""}`} title={title}>
+              <span className="fresh-built">{newBuild && <span className="dot" aria-hidden />}Built {ago(bundle.generatedAt, now)}</span>
+              {old && (
+                <span className={`fresh-stale${stale ? " is-stale" : ""}`}>
+                  <span className="fresh-sep" aria-hidden> · </span>{stale && <span aria-hidden>⚠ </span>}data {old.days} days old
+                </span>
+              )}
+            </Link>
           );
         })()}
 
@@ -268,7 +275,7 @@ export function Layout({ children }: { children: ReactNode }) {
             )}
             {/* Build has its own button; the Admin menu holds the rest. */}
             {/* A dropdown even on phones: it sits in the header bar, not in the folded menu sheet. */}
-            {builder && <Menu label="Admin" items={ADMIN.filter((i) => i.to !== "/build")} active={section === "admin" && location.pathname !== "/build"} align="right" />}
+            {builder && !narrow && <Menu label="Admin" items={ADMIN.filter((i) => i.to !== "/build")} active={section === "admin" && location.pathname !== "/build"} align="right" />}
             <a className="btn" href={splunkHomeUrl()} title="Back to Splunk's home page">
               Splunk
             </a>

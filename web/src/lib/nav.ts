@@ -3,7 +3,10 @@
 export interface NavItem {
   to: string;
   label: string;
+  /** One line, about 45 characters: what the page answers. */
   hint: string;
+  /** Starts a new group in its menu (a thin divider above it). */
+  groupStart?: boolean;
 }
 export interface NavMenu {
   id: string;
@@ -20,22 +23,24 @@ export const MENUS: NavMenu[] = [
     items: [
       { to: "/search", label: "Browse", hint: "Search and filter every object" },
       { to: "/domains", label: "Domains", hint: "Business domains and data products" },
-      { to: "/schemas", label: "Schemas", hint: "Fields of sourcetypes, lookups and collections" },
-      { to: "/compare", label: "Compare fields", hint: "Two or more schemas side by side" },
-      { to: "/graph", label: "Object graph", hint: "Every object and relationship, explored one hop at a time" },
       { to: "/glossary", label: "Glossary", hint: "Business terms and the fields they name" },
+      { to: "/schemas", label: "Schemas", hint: "Fields of sourcetypes, lookups, collections", groupStart: true },
+      { to: "/compare", label: "Compare fields", hint: "Two or more schemas side by side" },
+      { to: "/properties", label: "Properties", hint: "Structured properties and who is missing them" },
+      { to: "/graph", label: "Object graph", hint: "Every object and link, one hop at a time" },
+      { to: "/sql", label: "SQL", hint: "Query the catalog with SQL", groupStart: true },
     ],
-    also: ["/entity/", "/products/", "/properties"],
+    also: ["/entity/", "/products/", "/commands/"],
   },
   {
     id: "platform",
     label: "Platform",
     items: [
-      { to: "/servers", label: "Servers", hint: "Every Splunk server, one row per machine: roles, version, OS, data sent, deployment and findings" },
-      { to: "/datasize", label: "Data size", hint: "Disk, license and events by stack, index and sourcetype; indexes near their size cap" },
-      { to: "/dataflow", label: "Data flow", hint: "How data is collected, routed, stored and read" },
-      { to: "/deployment", label: "Deployment", hint: "Deployment servers: tiers, server classes, apps, clients and where data goes" },
-      { to: "/stacks", label: "Stacks", hint: "Knowledge objects the same, different or on one stack only" },
+      { to: "/servers", label: "Servers", hint: "One row per machine: roles, version, health" },
+      { to: "/datasize", label: "Data size", hint: "Disk, license and events by index" },
+      { to: "/dataflow", label: "Data flow", hint: "How data is collected, routed, stored, read" },
+      { to: "/deployment", label: "Deployment", hint: "Server classes, apps, clients and outputs" },
+      { to: "/stacks", label: "Stacks", hint: "Objects that differ between stacks" },
     ],
     also: [],
   },
@@ -43,35 +48,34 @@ export const MENUS: NavMenu[] = [
     id: "quality",
     label: "Health",
     items: [
-      { to: "/findings", label: "Findings", hint: "Problems to fix, by severity" },
-      { to: "/health", label: "Health", hint: "Data, searches, forwarders and tokens" },
-      { to: "/coverage", label: "Coverage", hint: "Detections against MITRE ATT&CK" },
-      { to: "/governance", label: "Governance", hint: "Sensitive data and who can reach it" },
-      { to: "/rest-exposure", label: "REST exposure", hint: "REST routes (restmap.conf), the Splunk Web rules that expose them, and their methods" },
+      { to: "/findings", label: "Findings", hint: "Every problem to fix, most severe first" },
+      { to: "/health", label: "Health report", hint: "Problems by area, trends and cleanup" },
       { to: "/changes", label: "Changes", hint: "What changed since earlier builds" },
+      { to: "/insights", label: "Insights", hint: "Documentation, owners and what is used", groupStart: true },
+      { to: "/test-library", label: "Test library", hint: "Every check: when it warns, how to fix it" },
+    ],
+    also: ["/checks"],
+  },
+  {
+    id: "security",
+    label: "Security",
+    items: [
+      { to: "/coverage", label: "Coverage", hint: "Detections against MITRE ATT&CK and CIM" },
+      { to: "/governance", label: "Governance", hint: "Sensitive data and who can reach it" },
+      { to: "/rest-exposure", label: "REST exposure", hint: "REST routes and the web rules exposing them" },
     ],
     also: [],
   },
-  {
-    id: "analyse",
-    label: "Analyse",
-    items: [
-      { to: "/insights", label: "Insights", hint: "Documentation, usage, owners and commands" },
-      { to: "/sql", label: "SQL", hint: "Query the catalog with SQL" },
-    ],
-    also: ["/commands/"],
-  },
 ];
 
-export const HELP: NavItem = { to: "/help", label: "Help", hint: "How to use Licoryx Delvecat" };
-export const WELCOME: NavItem = { to: "/welcome", label: "Getting started", hint: "What Delvecat does, where to look and first steps" };
-export const TEST_LIBRARY: NavItem = { to: "/test-library", label: "Test library", hint: "Every numbered check a build runs: when it warns, when it is critical, how to fix it" };
-export const BUILD_PARTS: NavItem = { to: "/build-parts", label: "Build parts", hint: "Every part a build collects, step by step: REST endpoints and searches" };
+export const HELP: NavItem = { to: "/help", label: "User guide", hint: "How to use Licoryx Delvecat" };
+export const WELCOME: NavItem = { to: "/welcome", label: "Getting started", hint: "Where to look and first steps" };
+export const BUILD_PARTS: NavItem = { to: "/build-parts", label: "Build parts", hint: "What a build collects: endpoints, searches" };
 /** The Help menu, at the end of the bar. */
-export const HELP_MENU: NavMenu = { id: "help", label: "Help", items: [WELCOME, HELP, TEST_LIBRARY, BUILD_PARTS], also: ["/checks"] };
+export const HELP_MENU: NavMenu = { id: "help", label: "Help", items: [WELCOME, HELP, BUILD_PARTS], also: [] };
 export const ADMIN: NavItem[] = [
-  { to: "/build", label: "Build", hint: "Build, schedule, export and import the catalog" },
-  { to: "/testing", label: "Connectivity", hint: "Connectivity to other stacks; what limited the build" },
+  { to: "/build", label: "Build", hint: "Build, schedule, export and import" },
+  { to: "/testing", label: "Connectivity", hint: "Reach to other stacks; what limited the build" },
 ];
 
 /** Every page, for the command palette. */
