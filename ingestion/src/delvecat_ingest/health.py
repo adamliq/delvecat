@@ -1617,6 +1617,16 @@ RISKY_COMMANDS = {
     "input": "adds inputs",
     "outputcsv": "writes a CSV file on the search head",
 }
+# Commands that write into an index or a lookup. Scheduled searches use them by design
+# (summary indexing, lookup generation; lineage shows what they write), so they count as
+# risky only elsewhere: an ad hoc search, a dashboard or an unscheduled report.
+WRITING_COMMANDS = {
+    "collect": "writes events into an index",
+    "mcollect": "writes metrics into an index",
+    "meventcollect": "writes metrics into an index",
+    "tscollect": "writes tsidx files on the search head",
+    "outputlookup": "overwrites or appends to a lookup",
+}
 
 
 # Objects whose owner is a Splunk user (authentication tokens have their own check).
@@ -1656,6 +1666,8 @@ def _command_checks(
     """Searches running commands that delete data, run programs or send data out."""
     commands = (e.get("lineage") or {}).get("commands") or []
     found = [f"{c} ({RISKY_COMMANDS[c]})" for c in commands if c in RISKY_COMMANDS]
+    if not (e.get("properties") or {}).get("isScheduled"):
+        found += [f"{c} ({WRITING_COMMANDS[c]})" for c in commands if c in WRITING_COMMANDS]
     found += [f"{c} ({why})" for c in commands if (why := risky_custom.get((e.get("instance"), c)))]
     if found:
         _check(checks, "riskyCommand", "warning", "Runs " + "; ".join(found))

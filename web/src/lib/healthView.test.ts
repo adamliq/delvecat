@@ -42,8 +42,9 @@ describe("sections and remedies", () => {
   });
 
   it("links a search to the instance's Splunk Web, this Splunk Web, or nowhere", () => {
-    expect(searchLink("index=main", "https://sh:8000/", false)).toBe("https://sh:8000/app/search/search?q=search%20index%3Dmain");
-    expect(searchLink("| tstats count", undefined, true, "/en-GB")).toBe("/en-GB/app/search/search?q=%7C%20tstats%20count");
+    expect(searchLink("index=main", "https://sh:8000/", false)).toBe("https://sh:8000/app/search/search?q=search%20index%3Dmain&earliest=-24h&latest=now");
+    expect(searchLink("| tstats count", undefined, true, "/en-GB")).toBe("/en-GB/app/search/search?q=%7C%20tstats%20count&earliest=-24h&latest=now");
+    expect(searchLink("index=main", "https://sh", false, "", "-7d")).toContain("earliest=-7d");
     expect(searchLink("index=main", undefined, false)).toBeUndefined();
   });
 });

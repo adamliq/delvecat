@@ -186,7 +186,7 @@ function Cleanup() {
             <><span className="muted rel-type">{typeLabel(e.type)}</span> <Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link><StackTag instance={e.instance} />{e.disabled && <span className="muted small"> (disabled)</span>}</>
           ) },
           { label: "App", value: ({ e }) => e.app ?? "", render: ({ e, builtin: b }) => <>{e.app ?? "—"}{b && <span className="muted small"> (built-in)</span>}</> },
-          { label: "Owner", value: ({ e }) => ownerOf(e), render: ({ e }) => ownerOf(e) || <span className="muted">—</span> },
+          { label: "Splunk owner", value: ({ e }) => ownerOf(e), render: ({ e }) => ownerOf(e) || <span className="muted">—</span> },
           { label: "Last used", value: ({ e }) => e.usage?.lastUsed ?? "", render: ({ e }) => (e.usage?.lastUsed ? <span title={new Date(e.usage.lastUsed).toLocaleString()}>{ago(e.usage.lastUsed, asOf(e))}</span> : <span className="muted">not in the window</span>) },
           { label: "Last changed", value: ({ e }) => e.updatedAt ?? "", render: ({ e }) => (e.updatedAt ? <span title={new Date(e.updatedAt).toLocaleString()}>{ago(e.updatedAt, asOf(e))}</span> : <span className="muted">—</span>) },
           { label: "Size", value: ({ mb }) => mb ?? -1, render: ({ mb }) => (mb ? sizeText(mb) : <span className="muted">—</span>) },
@@ -434,7 +434,7 @@ export function HealthPage() {
               ? [{ kind: "select" as const, key: "instance", label: "Stack", value: filters.instance ?? "", allLabel: "Every stack",
                   options: bundle.instances.map((i): [string, string] => [i.id, i.name ?? i.id]), onChange: (v: string) => set({ instance: v }) }]
               : []),
-            { kind: "select", key: "owner", label: "Owner", value: filters.owner ?? "", allLabel: "Any owner",
+            { kind: "select", key: "owner", label: "Splunk owner", value: filters.owner ?? "", allLabel: "Any Splunk owner",
               options: [...owners.map((o): [string, string] => [o, o]), ...(all.some((x) => !ownerOf(x.entity)) ? [[NONE, "No owner"] as [string, string]] : [])], onChange: (v) => set({ owner: v }) },
             { kind: "select", key: "app", label: "App", value: filters.app ?? "", allLabel: "Any app",
               options: [...apps.map((x): [string, string] => [x, x]), ...(all.some((x) => !x.entity.app) ? [[NONE, "No app"] as [string, string]] : [])], onChange: (v) => set({ app: v }) },
@@ -500,7 +500,7 @@ export function HealthPage() {
                   </div>
                 </div>
               )) },
-              { label: "Owner", value: (r) => ownerOf(r.entity), render: (r) => ownerOf(r.entity) || <span className="muted">—</span> },
+              { label: "Splunk owner", value: (r) => ownerOf(r.entity), render: (r) => ownerOf(r.entity) || <span className="muted">—</span> },
               ...(s.id === "data" || s.id === "searches"
                 ? [{ label: s.id === "data" ? "Daily events" : "Per day", noSort: true, value: () => "", render: (r: { entity: Entity }) => <Trend e={r.entity} section={s.id} /> }]
                 : []),
@@ -519,7 +519,7 @@ export function HealthPage() {
             empty={<p className="muted">No findings.</p>}
             csvName={view === "owners" ? "delvecat-health-by-owner.csv" : "delvecat-health-by-app.csv"}
             columns={[
-              { label: view === "owners" ? "Owner" : "App", value: (r) => r.key, render: (r) => (
+              { label: view === "owners" ? "Splunk owner" : "App", value: (r) => r.key, render: (r) => (
                 <button type="button" className="link-btn" onClick={() => focus({ ...filters, [view === "owners" ? "owner" : "app"]: r.key || NONE }, "objects")}>
                   {r.key || <span className="muted">(none)</span>}
                 </button>

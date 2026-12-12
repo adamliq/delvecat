@@ -4,7 +4,7 @@ import { DataTable, type Column } from "../components/DataTable";
 import { useCatalog } from "../lib/CatalogContext";
 import { AckControl, NewBadge, RemedyBox, webUrlOf } from "../components/HealthParts";
 import { ackStore, type Ack, type AckState } from "../lib/acks";
-import { checkTitle, filterFindings, findingOwners, NO_OWNER, prepareFindingText, sortFindings } from "../lib/findings";
+import { checkTitle, filterFindings, findingTeams, NO_OWNER, prepareFindingText, sortFindings, splunkOwner } from "../lib/findings";
 import { runSliced } from "../lib/sliced";
 import { SECTIONS, ago, findingsByName, hasPrevious, previousBuildAt, sectionOf, withAcks, type Item } from "../lib/healthView";
 import { usePrinting } from "../lib/printing";
@@ -65,6 +65,8 @@ export function FindingsPage() {
     area: params.get("type") ?? params.get("area") ?? "",
     app: params.get("app") ?? "",
     owner: params.get("owner") ?? "",
+    splunkOwner: params.get("splunkOwner") ?? "",
+    team: params.get("team") ?? "",
     instance: params.get("instance") ?? "",
     text: params.get("q") ?? "",
     /** A Health page area (data, searches, ...), as the Health page's Area filter. */
@@ -101,24 +103,28 @@ export function FindingsPage() {
   // Choices for the filters, from every finding (worked out once, not on each keystroke).
   const choices = useMemo(() => {
     const uniq = (xs: Iterable<string>) => [...new Set(xs)].sort((a, b) => inOrder(a, b));
-    const checks = new Set<string>(), types = new Set<string>(), apps = new Set<string>(), owners = new Set<string>();
-    let ownerless = false;
+    const checks = new Set<string>(), types = new Set<string>(), apps = new Set<string>(), owners = new Set<string>(), teams = new Set<string>();
+    let ownerless = false, teamless = false;
     for (const x of all) {
       checks.add(x.check);
       types.add(typeGroup(x.entity.type));
       if (x.entity.app) apps.add(x.entity.app);
-      const o = findingOwners(x.entity);
-      if (!o.length) ownerless = true;
-      for (const y of o) owners.add(y);
+      const o = splunkOwner(x.entity);
+      if (!o) ownerless = true; else owners.add(o);
+      const t = findingTeams(x.entity);
+      if (!t.length) teamless = true;
+      for (const y of t) teams.add(y);
     }
     return {
       checks: [...checks].sort((a, b) => inOrder(checkTitle(a), checkTitle(b))),
       types: uniq(types),
       apps: uniq(apps),
       owners: [...uniq(owners).map((o): [string, string] => [o, o]), ...(ownerless ? [[NO_OWNER, "No owner"] as [string, string]] : [])],
+      teams: teams.size ? [...uniq(teams).map((o): [string, string] => [o, o]), ...(teamless ? [[NO_OWNER, "No team"] as [string, string]] : [])] : [],
     };
   }, [all]);
   const hasSince = useMemo(() => raw.some((x) => !!x.since), [raw]);
+  const hasTeams = useMemo(() => raw.some((x) => findingTeams(x.entity).length > 0), [raw]);
   const printing = usePrinting();
   const set = (key: string, value: string) =>
     setParams((p) => {
@@ -157,10 +163,11 @@ export function FindingsPage() {
       ...(hasSince ? [{ label: "First seen", value: (x: Item) => x.since ?? "", render: (x: Item) => (x.since
         ? <span title={new Date(x.since).toLocaleString()}>{ago(x.since)}</span> : <span className="muted">—</span>) }] : []),
       { label: "App", value: (x) => x.entity.app ?? "" },
-      { label: "Owner", value: (x) => findingOwners(x.entity).join(", ") },
+      { label: "Splunk owner", value: (x) => splunkOwner(x.entity) },
+      { label: "Owning team", value: (x) => findingTeams(x.entity).join(", "), csvOnly: !hasTeams },
       ...(multiStack ? [{ label: "Stack", value: (x: Item) => instanceName(x.entity.instance) }] : []),
     ];
-  }, [catalog, prefix, canWrite, save, remove, hasSince, multiStack]);
+  }, [catalog, prefix, canWrite, save, remove, hasSince, multiStack, hasTeams]);
 
   const statusTile = (status: "critical" | "warning", n: number, label: string) => (
     <StatTile value={n.toLocaleString()} label={`${label}${n === 1 ? "" : "s"}`} severity={n ? status : undefined}
@@ -200,14 +207,17 @@ export function FindingsPage() {
         chips={[
           ...(f.status ? [{ key: "status", label: "Status", value: f.status === "critical" ? "Critical" : "Warning", onRemove: () => set("status", "") }] : []),
           ...(onlyNew ? [{ key: "new", label: "Only", value: "new since the last build", onRemove: () => set("new", "") }] : []),
+          // An older link's combined owner (team, else Splunk owner).
+          ...(f.owner ? [{ key: "owner", label: "Owner", value: f.owner === NO_OWNER ? "none" : f.owner, onRemove: () => set("owner", "") }] : []),
         ]}
-        onClearAll={() => setParams((p) => { const n = new URLSearchParams(p); for (const k of ["status", "check", "type", "area", "section", "app", "owner", "instance", "q", "new"]) n.delete(k); return n; })}
+        onClearAll={() => setParams((p) => { const n = new URLSearchParams(p); for (const k of ["status", "check", "type", "area", "section", "app", "owner", "splunkOwner", "team", "instance", "q", "new"]) n.delete(k); return n; })}
         fields={[
           { kind: "search", key: "q", label: "Contains", value: f.text, placeholder: "text, finding, object, app or owner", onChange: (v) => set("q", v) },
           { kind: "select", key: "check", label: "Finding", value: f.check, options: choices.checks.map((c) => [c, checkTitle(c)]), allLabel: "All findings", onChange: (v) => set("check", v) },
           { kind: "select", key: "section", label: "Health area", value: f.section, options: SECTIONS.filter((x) => all.some((i) => sectionOf(i.check) === x.id)).map((x): [string, string] => [x.id, x.title]), allLabel: "Every area", onChange: (v) => set("section", v) },
           { kind: "select", key: "type", label: "Object type", value: f.area, options: choices.types.map((x) => [x, x]), allLabel: "All types", onChange: (v) => set("type", v) },
-          { kind: "select", key: "owner", label: "Owner", value: f.owner, options: choices.owners, allLabel: "Any owner", onChange: (v) => set("owner", v) },
+          { kind: "select", key: "splunkOwner", label: "Splunk owner", value: f.splunkOwner, options: choices.owners, allLabel: "Any Splunk owner", onChange: (v) => set("splunkOwner", v) },
+          ...(choices.teams.length ? [{ kind: "select" as const, key: "team", label: "Owning team", value: f.team, options: choices.teams, allLabel: "Any team", onChange: (v: string) => set("team", v) }] : []),
           { kind: "select", key: "app", label: "App", value: f.app, options: choices.apps.map((x) => [x, x]), allLabel: "All apps", onChange: (v) => set("app", v) },
           ...(multiStack
             ? [{ kind: "select" as const, key: "instance", label: "Stack", value: f.instance, options: catalog.bundle.instances.map((i): [string, string] => [i.id, i.name ?? i.id]), allLabel: "All stacks", onChange: (v: string) => set("instance", v) }]

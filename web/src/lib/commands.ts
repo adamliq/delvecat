@@ -18,6 +18,16 @@ export const RISKY_COMMANDS: Record<string, string> = {
   outputcsv: "writes a CSV file on the search head",
 };
 
+/** Commands that write into an index or lookup: risky outside scheduled searches (ad hoc,
+ * dashboards), where nobody planned the write (as the ingestion's riskyCommand check has it). */
+export const WRITING_COMMANDS: Record<string, string> = {
+  collect: "writes events into an index",
+  mcollect: "writes metrics into an index",
+  meventcollect: "writes metrics into an index",
+  tscollect: "writes tsidx files on the search head",
+  outputlookup: "overwrites or appends to a lookup",
+};
+
 export const commandsOf = (e: Entity): string[] => e.lineage?.commands ?? [];
 
 /** The catalogued custom command of this name on the entity's instance, if any. */

@@ -203,6 +203,11 @@ export function sortFindings<T extends Finding>(list: readonly T[], inNameOrder 
 /** Everyone a finding's object belongs to: the owners annotated in the catalog, else its Splunk owner. */
 export const findingOwners = (e: Entity): string[] => (e.annotations?.owners?.length ? e.annotations.owners : e.owner ? [e.owner] : []);
 
+/** The teams the catalog's annotations name as owning it (not Splunk's owner). */
+export const findingTeams = (e: Entity): string[] => e.annotations?.owners ?? [];
+/** The Splunk user that owns it. */
+export const splunkOwner = (e: Entity): string => e.owner ?? "";
+
 /** Filter value for objects without an owner. */
 export const NO_OWNER = "(none)";
 
@@ -212,8 +217,12 @@ export interface FindingFilters {
   /** Object type group (Searches, Data, ...). */
   area?: string;
   app?: string;
-  /** An owner, or NO_OWNER. */
+  /** An owner (annotated team, else Splunk owner), or NO_OWNER: the older, combined filter. */
   owner?: string;
+  /** A Splunk owner (user), or NO_OWNER. */
+  splunkOwner?: string;
+  /** An owning team from the catalog's annotations, or NO_OWNER. */
+  team?: string;
   /** Instance (stack) id. */
   instance?: string;
   text?: string;
@@ -250,6 +259,8 @@ export function filterFindings<T extends Finding>(all: T[], f: FindingFilters): 
       (!f.app || (x.entity.app ?? "") === f.app) &&
       (!f.instance || x.entity.instance === f.instance) &&
       (!f.owner || (f.owner === NO_OWNER ? !findingOwners(x.entity).length : findingOwners(x.entity).includes(f.owner))) &&
+      (!f.splunkOwner || splunkOwner(x.entity) === (f.splunkOwner === NO_OWNER ? "" : f.splunkOwner)) &&
+      (!f.team || (f.team === NO_OWNER ? !findingTeams(x.entity).length : findingTeams(x.entity).includes(f.team))) &&
       (!text || haystack(x).includes(text)),
   );
 }

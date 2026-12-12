@@ -35,6 +35,17 @@ function onStack(b: CatalogBundle, instance: string, here: Set<string>): (id: st
 export function changesOn(c: ChangeSummary, keep: (id: string) => boolean): ChangeSummary {
   const out: ChangeSummary = { ...c, added: c.added.filter(keep), modified: c.modified.filter(keep), removed: c.removed.filter((r) => keep(r.id)) };
   if (c.details) out.details = Object.fromEntries(Object.entries(c.details).filter(([id]) => keep(id)));
+  // Relationships with an end on the stack; counted again from what is listed (the build
+  // lists up to 500 of each, so for one stack the counts can be lower than the stack's own).
+  const r = c.relationships as { counts: Record<string, { added?: number; removed?: number }>; added: { from: string; to: string; type: string }[]; removed: { from: string; to: string; type: string }[] } | undefined;
+  if (r) {
+    const added = r.added.filter((l) => keep(l.from) || keep(l.to));
+    const removed = r.removed.filter((l) => keep(l.from) || keep(l.to));
+    const counts: Record<string, { added?: number; removed?: number }> = {};
+    for (const l of added) (counts[l.type] ??= {}).added = (counts[l.type].added ?? 0) + 1;
+    for (const l of removed) (counts[l.type] ??= {}).removed = (counts[l.type].removed ?? 0) + 1;
+    out.relationships = { ...r, counts, added, removed } as ChangeSummary["relationships"];
+  }
   return out;
 }
 

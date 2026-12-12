@@ -48,6 +48,12 @@ HIGH_RISK: dict[str, str] = {
     "never_expire": "keep a password that never expires",
     "edit_field_filter": "change field filters, which mask sensitive data",
     "edit_fields_filter_exemption": "exempt roles from field filters",
+    "run_commands_ignoring_field_filter": "run commands that see fields field filters hide",
+    "run_collect": "write search results into any index with | collect",
+    "run_mcollect": "write metrics into any index with | mcollect",
+    "rest_properties_set": "change configuration files over REST",
+    "upload_lookup_files": "upload lookup files, which searches then trust",
+    "schedule_rtsearch": "schedule real-time searches, which hold a search slot forever",
 }
 CORE_APPS = {"system", "search", "launcher"}
 

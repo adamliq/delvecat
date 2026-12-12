@@ -13,7 +13,9 @@ import type { Catalog } from "../lib/catalog";
 import { buildChanges, buildPoints, capabilityChanges, changesByType, combineChanges, combineRelationships, type BuildChanges, type ChangedLink, type DiffRow, type RangeChanges } from "../lib/changes";
 export type { DiffRow };
 
-import { DiffTable, keyLabel } from "../components/DiffTable";
+import { changeWords, DiffTable, keyLabel } from "../components/DiffTable";
+import { StackTag } from "../components/StackTag";
+import { impact } from "../lib/lineage";
 import { inOrder } from "../lib/order";
 
 export { DiffTable };
@@ -141,6 +143,8 @@ export function ChangesPage() {
   // summary's own control), with the link inside.
   const label = (r: ChangedRow) => <><span className="muted rel-type">{typeLabel((r.entity?.type ?? r.type) as Entity["type"])}</span> {r.entity ? r.entity.displayName ?? r.entity.name : r.name}{!r.entity && <span className="muted small"> (removed since)</span>}</>;
   const when = (i: number) => new Date(points[i]).toLocaleString();
+  const multi = catalog.bundle.instances.length > 1;
+  const stackCol = multi ? [{ label: "Stack", value: (r: ChangedRow) => catalog.bundle.instances.find((i) => i.id === (r.entity?.instance ?? r.id.split(":")[0]))?.name ?? r.id.split(":")[0] }] : [];
 
   return (
     <div className="stack">
@@ -269,8 +273,8 @@ export function ChangesPage() {
             return (
               <li key={e.id}>
                 {rows.length ? (
-                  <LazyDetails summary={<>{label(e)} <span className="muted small">{rows.map((r) => keyLabel(r.key)).slice(0, 4).join(", ")}{rows.length > 4 ? "…" : ""}{changes.partial.has(e.id) ? " · some changes have no details kept" : ""}{changes.readded.has(e.id) ? " · removed and added again" : ""}</span></>}>
-                    {() => <>{e.entity && <p className="small"><Link to={entityPath(e.id)}>Open {e.entity.displayName ?? e.entity.name}</Link></p>}<DiffTable rows={rows} /></>}
+                  <LazyDetails summary={<>{label(e)}{multi && <StackTag instance={e.entity?.instance ?? e.id.split(":")[0]} />} {changeWords(rows).map((w) => <span key={w} className="badge">{w}</span>)} <span className="muted small">{rows.map((r) => keyLabel(r.key)).slice(0, 4).join(", ")}{rows.length > 4 ? "…" : ""}{changes.partial.has(e.id) ? " · some changes have no details kept" : ""}{changes.readded.has(e.id) ? " · removed and added again" : ""}</span></>}>
+                    {() => <ModifiedDetail catalog={catalog} row={e} rows={rows} />}
                   </LazyDetails>
                 ) : <>{name(e)} <span className="muted small">({changes.readded.has(e.id) ? "removed and added again" : "details not kept"})</span></>}
               </li>
@@ -286,6 +290,7 @@ export function ChangesPage() {
             { label: "Object", value: (r) => (r.entity ? r.entity.displayName ?? r.entity.name : r.name ?? ""), render: name },
             { label: "App", value: (r) => r.entity?.app ?? "" },
             { label: "Owner", value: (r) => r.entity?.owner ?? "" },
+            ...stackCol,
           ]} />
       </section>
 
@@ -296,14 +301,43 @@ export function ChangesPage() {
             { label: "Type", value: (r) => typeLabel(r.type as Entity["type"]) },
             { label: "Name", value: (r) => r.name },
             { label: "Id", value: (r) => r.id, render: (r) => <code className="small">{r.id}</code> },
+            ...(multi ? [{ label: "Stack", value: (r: { id: string }) => catalog.bundle.instances.find((i) => i.id === r.id.split(":")[0])?.name ?? r.id.split(":")[0] }] : []),
           ]} />
       </section>
     </div>
   );
 }
 
+/** A modified object opened: who owns it and when Splunk last changed it, what depends on
+ * it downstream (what the change can affect), then setting by setting. */
+function ModifiedDetail({ catalog, row, rows }: { catalog: Catalog; row: ChangedRow; rows: DiffRow[] }) {
+  const e = row.entity;
+  const affected = e ? impact(catalog, e.id, 3) : [];
+  const byType = new Map<string, number>();
+  for (const x of affected) byType.set(x.type, (byType.get(x.type) ?? 0) + 1);
+  return (
+    <>
+      {e && (
+        <p className="small">
+          <Link to={entityPath(e.id)}>Open {e.displayName ?? e.name}</Link>
+          {e.owner ? <> · owner <strong>{e.owner}</strong></> : null}
+          {e.updatedAt ? <> · last changed in Splunk {new Date(e.updatedAt).toLocaleString()}</> : <span className="muted"> · Splunk does not say when it changed</span>}
+        </p>
+      )}
+      {e && (
+        <p className="small">
+          {affected.length
+            ? <>Can affect {affected.length.toLocaleString()} object{affected.length === 1 ? "" : "s"} downstream: {[...byType].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([t, n]) => `${n} ${n === 1 ? typeLabel(t as Entity["type"]).toLowerCase() : pluralTypeLabel(t as Entity["type"]).toLowerCase()}`).join(", ")} (<Link to={`${entityPath(e.id)}?tab=lineage`}>lineage</Link>)</>
+            : <span className="muted">Nothing downstream depends on it.</span>}
+        </p>
+      )}
+      <DiffTable rows={rows} />
+    </>
+  );
+}
+
 /** One end of a changed relationship: a link to the object, or its id when it is gone. */
 function LinkEnd({ catalog, id }: { catalog: Catalog; id: string }) {
   const e = catalog.byId.get(id);
-  return e ? <Link to={entityPath(id)}>{e.displayName ?? e.name}</Link> : <span className="muted">{id}</span>;
+  return e ? <><Link to={entityPath(id)}>{e.displayName ?? e.name}</Link>{catalog.bundle.instances.length > 1 && <StackTag instance={e.instance} />}</> : <span className="muted">{id}</span>;
 }

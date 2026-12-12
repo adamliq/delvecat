@@ -2,7 +2,7 @@ import { Link, useParams } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
-import { commandsOf, customRisk, RISKY_COMMANDS } from "../lib/commands";
+import { commandsOf, customRisk, RISKY_COMMANDS, WRITING_COMMANDS } from "../lib/commands";
 import { splTitleClass, typeLabel } from "../lib/labels";
 import { entityPath, searchPath } from "../lib/routes";
 import { inOrder } from "../lib/order";
@@ -15,7 +15,7 @@ export function CommandPage() {
   const searches = catalog.entities.filter((e) => commandsOf(e).includes(name));
   const custom = new Map<string, Entity>(); // stack -> the custom command of this name there
   for (const c of catalog.ofType("searchCommand")) if (c.name === name) custom.set(c.instance, c);
-  const risk = RISKY_COMMANDS[name] ?? [...custom.values()].map(customRisk).find(Boolean);
+  const risk = RISKY_COMMANDS[name] ?? (WRITING_COMMANDS[name] ? `${WRITING_COMMANDS[name]} (risky outside scheduled searches)` : undefined) ?? [...custom.values()].map(customRisk).find(Boolean);
   const stacks = new Set(searches.map((s) => s.instance));
   const multi = catalog.bundle.instances.length > 1;
   const stackName = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;

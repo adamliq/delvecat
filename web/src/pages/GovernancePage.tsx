@@ -72,6 +72,45 @@ function RiskyCapabilities() {
   );
 }
 
+const BYPASS_CAPS = ["run_commands_ignoring_field_filter", "edit_fields_filter_exemption"];
+
+/** Roles that see past field filters: exempted by a filter, or holding a capability that
+ * ignores or grants exemptions. */
+function FieldFilterBypass() {
+  const { catalog } = useCatalog();
+  const rows = useMemo(() => {
+    const by = new Map<string, { role: Entity; why: Set<string> }>();
+    const add = (role: Entity | undefined, why: string) => {
+      if (!role) return;
+      const r = by.get(role.id) ?? { role, why: new Set<string>() };
+      r.why.add(why);
+      by.set(role.id, r);
+    };
+    for (const f of catalog.ofType("fieldFilter")) {
+      const p = (f.properties ?? {}) as { field?: string; roleExemptions?: string[] };
+      for (const name of p.roleExemptions ?? []) add(catalog.findOne(f.instance, "role", name), `exempt from the ${p.field ?? f.name} filter`);
+    }
+    for (const c of catalog.ofType("capability")) {
+      if (!BYPASS_CAPS.includes(c.name)) continue;
+      const h = holders(catalog, c);
+      for (const r of [...h.direct, ...h.inherited]) add(r, `holds ${c.name}`);
+    }
+    return [...by.values()].sort((a, b) => inOrder(a.role.name, b.role.name));
+  }, [catalog]);
+  if (!catalog.ofType("fieldFilter").length) return null;
+  return (
+    <section>
+      <h2>Roles that can bypass field filters <span className="muted">({rows.length})</span></h2>
+      <p className="muted small">Field filters hide or hash sensitive fields at search time. These roles see past them: a filter exempts them, or they hold run_commands_ignoring_field_filter or edit_fields_filter_exemption.</p>
+      {rows.length ? (
+        <ul className="plain-list">
+          {rows.map((r) => <li key={r.role.id}><Link to={entityPath(r.role.id)}>{r.role.name}</Link><StackTag instance={r.role.instance} /> <span className="muted small">{[...r.why].join("; ")}</span></li>)}
+        </ul>
+      ) : <p className="muted small">None: no role is exempted or holds those capabilities.</p>}
+    </section>
+  );
+}
+
 export function GovernancePage() {
   const { catalog } = useCatalog();
   const [params, setParams] = useHistoryParams();
@@ -134,6 +173,7 @@ export function GovernancePage() {
         <h1>Governance</h1>
         <p className="muted">No sensitive classifications in this bundle. Classify fields, sourcetypes, indexes or lookups in <code>annotations/</code> (for example <code>classifications: [PII.Email]</code>) to see who can reach them.</p>
         <RiskyCapabilities />
+      <FieldFilterBypass />
       </div>
     );
   }
@@ -203,6 +243,7 @@ export function GovernancePage() {
       )}
 
       <RiskyCapabilities />
+      <FieldFilterBypass />
 
       <section>
         <h2>Sensitive data and who can reach it</h2>

@@ -73,7 +73,7 @@ export const REMEDIES: Record<string, Remedy> = {
   volume: {
     why: "A sudden drop usually means a source stopped sending; a spike can be a loop, a debug log left on, or an attack, and it costs license.",
     fix: "Compare today with the usual day by host and source; look for one host or source that changed.",
-    spl: (e) => `| tstats count where ${e.type === "index" ? `index=${q(e.name)}` : `index=* sourcetype=${q(e.name)}`} by _time span=1h, host | timechart span=1h sum(count) by host limit=10`,
+    spl: (e) => `| tstats count where ${e.type === "index" ? `index=${q(e.name)}` : `index=* sourcetype=${q(e.name)}`} by host, _time span=1h | timechart span=1h sum(count) by host limit=10`,
   },
   ingestDelay: {
     why: "Events arrive late, so real-time and scheduled searches miss them, and detections fire late or never.",
@@ -490,7 +490,8 @@ export const REMEDIES: Record<string, Remedy> = {
   duplicateMonitor: {
     why: "Two monitor inputs read the same files on the same machines: which one's index, sourcetype and other settings apply is not defined, and the same events can be indexed twice.",
     fix: "Keep one stanza for the files: remove the other, or narrow them so they do not meet (a more precise path, whitelist or blacklist).",
-    spl: () => `| rest splunk_server=local /servicesNS/-/-/data/inputs/monitor | table title eai:acl.app index sourcetype whitelist blacklist disabled`,
+    // Monitor inputs live on the forwarders: their own logs say which stanzas watch a path.
+    spl: (e) => `index=_internal sourcetype=splunkd component=TailingProcessor "Adding watch on path" ${q(e.name.replace(/^monitor:\/\//, ""))} | stats count latest(_time) as last by host | convert ctime(last)`,
   },
   queueBlocked: {
     why: "A blocked queue stops the data behind it: on a forwarder data waits (and is lost from sources that cannot wait, like network inputs); on an indexer everything sent to it slows down.",
@@ -560,7 +561,7 @@ export const REMEDIES: Record<string, Remedy> = {
   riskRetentionShort: {
     why: "Incident rules count risk over their look-back (often 7 days). Events older than the index keeps are gone, so a slow build-up of risk never crosses the threshold.",
     fix: "Keep the risk index at least as long as the longest incident rule looks back (frozenTimePeriodInSecs in indexes.conf), or shorten the rules' window.",
-    spl: (e) => `| rest splunk_server=local /services/data/indexes/${encodeURIComponent(e.name)} | eval days=frozenTimePeriodInSecs/86400 | table title days currentDBSizeMB`,
+    spl: (e) => `| rest splunk_server=* /services/data/indexes/${encodeURIComponent(e.name)} | eval days=frozenTimePeriodInSecs/86400 | table splunk_server title days currentDBSizeMB maxTotalDataSizeMB`,
   },
   riskRuleSilent: {
     why: "The search runs but its risk action never made an event: either it never has results, or its results lack the risk object field, so it adds nothing to anyone's risk.",
@@ -704,8 +705,10 @@ export const REMEDIES: Record<string, Remedy> = {
 export const remedy = (check: string): Remedy | undefined => REMEDIES[check];
 
 /** A Splunk search link: the instance's Splunk Web when known, this Splunk Web inside the app. */
-export function searchLink(spl: string, webUrl: string | undefined, inSplunk: boolean, prefix = ""): string | undefined {
-  const query = `q=${encodeURIComponent(spl.startsWith("|") ? spl : `search ${spl}`)}`;
+/** A link that opens the search in Splunk, over the last 24 hours unless the search sets its
+ * own time (an earliest= in it wins). */
+export function searchLink(spl: string, webUrl: string | undefined, inSplunk: boolean, prefix = "", earliest = "-24h"): string | undefined {
+  const query = `q=${encodeURIComponent(spl.startsWith("|") ? spl : `search ${spl}`)}&earliest=${encodeURIComponent(earliest)}&latest=now`;
   if (webUrl) return `${webUrl.replace(/\/$/, "")}/app/search/search?${query}`;
   if (inSplunk) return `${prefix}/app/search/search?${query}`;
   return undefined;

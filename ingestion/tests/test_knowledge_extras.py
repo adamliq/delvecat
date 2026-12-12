@@ -203,3 +203,20 @@ def test_unused_dashboards_say_whether_a_menu_links_them(bundle):
     if "storefront_health" in reasons:
         assert "in its app's menu" in reasons["storefront_health"]
     assert any("in no app's menu" in r for r in reasons.values() if r)
+
+
+def test_writing_commands_are_risky_only_outside_scheduled_searches():
+    from delvecat_ingest.health import _command_checks
+
+    def run(scheduled):
+        e = {
+            "lineage": {"commands": ["stats", "collect", "outputlookup"]},
+            "properties": {"isScheduled": scheduled},
+        }
+        out: list = []
+        _command_checks(e, {}, out)
+        return out
+
+    assert run(True) == []
+    msg = run(False)[0]["message"]
+    assert "collect (writes events into an index)" in msg and "outputlookup" in msg

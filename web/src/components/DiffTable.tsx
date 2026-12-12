@@ -6,6 +6,20 @@ import { listChange } from "../lib/changes";
 const show = (v: unknown) => (v === null || v === undefined ? <span className="muted">—</span> : typeof v === "string" ? v : JSON.stringify(v));
 export const keyLabel = (k: string) => k.replace(/^properties\./, "");
 
+/** What a set of changed settings means, in words: "enabled", "permissions changed"... */
+export function changeWords(rows: DiffRow[]): string[] {
+  const out: string[] = [];
+  const has = (re: RegExp) => rows.some((r) => re.test(r.key));
+  const dis = rows.find((r) => r.key === "disabled");
+  if (dis) out.push(dis.after ? "disabled" : "enabled");
+  if (has(/^(sharing|owner|permissions(\.|$))/)) out.push("permissions or owner changed");
+  if (has(/capabilit|importedRoles|srchIndexes|imported/i)) out.push("role access changed");
+  if (has(/accelerat/i)) out.push("acceleration changed");
+  if (has(/cronSchedule|isScheduled|schedule/i)) out.push("schedule changed");
+  if (has(/properties\.(search|definition|qualifiedSearch)$/)) out.push("search changed");
+  return out;
+}
+
 /** Before and after, key by key. */
 export function DiffTable({ rows }: { rows: DiffRow[] }) {
   return (
