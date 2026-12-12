@@ -78,6 +78,20 @@ const LABELS: Record<string, string> = {
   datasets: "Data model objects searched",
   maxAggregateValues: "Most values kept per field",
   soarRoleId: "SOAR role ID",
+  viaMissionControl: "Via Mission Control",
+  missionControl: "Mission Control",
+  configuredInES: "Configured in ES",
+  pollIntervalMinutes: "Poll every",
+  pollIntervalMins: "Poll every",
+  pollIntervalSecs: "Poll every",
+  pollIntervalSeconds: "Poll every",
+  interval_mins: "Poll every",
+  pollLabel: "Polls into label",
+  polls: "Polls for data",
+  runsOnAllLabels: "Runs on every label",
+  soarServer: "SOAR server",
+  soarAssets: "SOAR assets",
+  soarInstance: "SOAR stack",
   immutable: "Built in (cannot change)",
   dispatchAs: "Runs as",
   uiDispatchApp: "Opens in app",
@@ -248,8 +262,12 @@ export function fmtDuration(secs: number): string {
   return `${Math.round(secs / 8640) / 10} days`;
 }
 
+/** Identifiers and ports are codes, not amounts: shown without a thousands separator. */
+export const isCodeNumber = (key: string): boolean => /^(id|ID|port|Port)s?$|[a-z0-9](Id|ID|Port)s?$/.test(key);
+
 /** A number with the unit its key implies, or undefined if the key implies none. */
 export function numberWithUnit(key: string, n: number): string | undefined {
+  if (/(Minutes|Mins|_mins)$/.test(key)) return `${n.toLocaleString()} minute${n === 1 ? "" : "s"}`;
   if (key === "licenseMBPerDay") {
     const gb = n / 1024;
     const small = n < 1 ? `${Math.round(n * 1024).toLocaleString()} KB` : fmtSizeMB(n);

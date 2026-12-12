@@ -342,11 +342,14 @@ export interface View {
 export const VIEWS: View[] = [
   {
     name: "depends",
-    doc: "Dependencies, one direction: object_id depends on on_id (a search on the index it reads, an index on the sourcetype that feeds it). Walk it with WITH RECURSIVE for everything upstream or downstream of an object.",
+    doc: "Dependencies, one direction: object_id depends on on_id (a search on the index it reads, an index on the sourcetype that feeds it; a detection on the alert action it triggers, not on a SOAR label or playbook it hands off to). Walk it with WITH RECURSIVE for everything upstream or downstream of an object.",
     columns: [col("object_id", "TEXT", "The object that depends"), col("on_id", "TEXT", "What it depends on"), col("type", "TEXT", "The relationship (reads, uses, feeds, writes, ...)")],
     over: ["edges"],
     sql: `CREATE VIEW depends AS
-      SELECT from_id AS object_id, to_id AS on_id, type FROM edges WHERE type IN ('reads', 'uses', 'mapsTo', 'triggers', 'readsField')
+      SELECT from_id AS object_id, to_id AS on_id, type FROM edges WHERE type IN ('reads', 'uses', 'mapsTo', 'readsField')
+      UNION ALL
+      SELECT x.from_id, x.to_id, x.type FROM edges x WHERE x.type = 'triggers'
+        AND x.to_id NOT LIKE '%:soarLabel:%' AND x.to_id NOT LIKE '%:soarPlaybook:%'
       UNION ALL
       SELECT to_id AS object_id, from_id AS on_id, type FROM edges WHERE type IN ('definesField', 'feeds', 'writes', 'accelerates', 'deploys')`,
   },

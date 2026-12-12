@@ -20,6 +20,7 @@ import { OBSERVED_TYPES, PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, typeGroup
 import { entityPath, searchPath } from "../lib/routes";
 import { recentIds } from "../lib/recent";
 import { isBuiltinSetting } from "../lib/search";
+import { isSoarObject, productOf } from "../lib/soar";
 import { wholeCatalog } from "../lib/stacks";
 import { isExposedToEveryone, isSensitiveStore } from "../lib/governance";
 import { markWelcomeSeen, welcomeSeen } from "./WelcomePage";
@@ -98,9 +99,14 @@ export function Home() {
     const settings = new Map<Entity["product"], number>();
     // Objects and findings per instance (stack), for the instance cards.
     const perInstance = new Map<string, { objects: number; critical: number; warning: number }>();
+    // SOAR objects counted by type (as Object types and the Product filter count them), and
+    // the Splunk side of SOAR (its add-on, Send to SOAR) apart.
+    let soarInSplunk = 0;
     for (const e of bundle.entities) {
-      if (isBuiltinSetting(e)) settings.set(e.product, (settings.get(e.product) ?? 0) + 1);
-      else products.set(e.product, (products.get(e.product) ?? 0) + 1);
+      const product = productOf(e);
+      if (product === "soar" && !isSoarObject(e)) soarInSplunk++;
+      if (isBuiltinSetting(e)) settings.set(product, (settings.get(product) ?? 0) + 1);
+      else products.set(product, (products.get(product) ?? 0) + 1);
       let inst = perInstance.get(e.instance);
       if (!inst) perInstance.set(e.instance, (inst = { objects: 0, critical: 0, warning: 0 }));
       inst.objects++;
@@ -129,9 +135,9 @@ export function Home() {
         if (e.health.checks.every((k) => k.check === "azureEventHub" || k.check === "azureToMain")) c.imported++;
       }
     }
-    return { ...c, byProduct: [...products.entries()], settingsByProduct: settings, perInstance };
+    return { ...c, byProduct: [...products.entries()], settingsByProduct: settings, perInstance, soarInSplunk };
   }, [bundle]);
-  const { byProduct, settingsByProduct, perInstance } = counts;
+  const { byProduct, settingsByProduct, perInstance, soarInSplunk } = counts;
   const { described, owned, classified, missingRequired, broken, unusedCustom, noIndex, critical } = counts;
   const total = counts.configured || 1;
   // Which detections can fire: worked out just after the page appears (tenths of a second on
@@ -295,6 +301,7 @@ export function Home() {
             <li key={product}>
               <Link to={searchPath({ product })}>{PRODUCT_LABELS[product]}</Link> — {n.toLocaleString()} objects
               {settingsByProduct.get(product) ? <span className="muted small"> (and {settingsByProduct.get(product)!.toLocaleString()} built-in settings Browse lists only when asked)</span> : null}
+              {product === "soar" && soarInSplunk > 0 ? <span className="muted small"> ({(n - soarInSplunk).toLocaleString()} in SOAR, {soarInSplunk.toLocaleString()} in Splunk: the SOAR add-on and its alert action)</span> : null}
             </li>
           ))}
         </ul>

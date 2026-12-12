@@ -13,6 +13,8 @@ import { DataModelFeeders } from "../components/DataModelFeeders";
 import { DataSources } from "../components/DataSources";
 import { DetectionPanel } from "../components/DetectionPanel";
 import { SecurityLinksPanel } from "../components/SecurityLinksPanel";
+import { SoarPanel } from "../components/SoarPanel";
+import { isSoarObject, playbookState, productOf, STATELESS_TYPES } from "../lib/soar";
 import { RBA_KEYS, RbaPanel } from "../components/RbaPanel";
 import { DRILLDOWN_KEYS, DrilldownPanel } from "../components/DrilldownPanel";
 import { GovernancePanel } from "../components/GovernancePanel";
@@ -318,15 +320,17 @@ export function EntityPage() {
           })()}
           <dl className="facts">
             <dt>Product</dt>
-            <dd><Link to={searchPath({ product: entity.product })}>{PRODUCT_LABELS[entity.product]}</Link></dd>
+            <dd><Link to={searchPath({ product: productOf(entity) })}>{PRODUCT_LABELS[productOf(entity)]}</Link></dd>
             <dt>Instance</dt><dd>{instance?.name ?? entity.instance}</dd>
             {entity.app && (<><dt>App</dt><dd><Link to={searchPath({ app: entity.app })}>{entity.app}</Link></dd></>)}
             {entity.owner && (
               <><dt>Splunk owner</dt><dd>{ownerUser ? <Link to={entityPath(ownerUser.id)}>{entity.owner}</Link> : entity.owner}</dd></>
             )}
             {entity.sharing && (<><dt>Sharing</dt><dd>{entity.sharing}</dd></>)}
-            <dt>Status</dt><dd>{entity.disabled ? "Disabled" : "Enabled"}</dd>
-            {entity.updatedAt && (<><dt>Updated in Splunk</dt><dd>{new Date(entity.updatedAt).toLocaleString()}</dd></>)}
+            {entity.type === "soarPlaybook" ? (playbookState(entity) && (
+              <><dt>Status</dt><dd>{playbookState(entity)}{playbookState(entity) === "Inactive" && (entity.properties as { playbookType?: unknown } | undefined)?.playbookType === "input" && <span className="muted small"> · an input playbook runs when another playbook calls it, active or not</span>}</dd></>
+            )) : !STATELESS_TYPES.has(entity.type) && <><dt>Status</dt><dd>{entity.disabled ? "Disabled" : "Enabled"}</dd></>}
+            {entity.updatedAt && (<><dt>{isSoarObject(entity) ? "Updated in SOAR" : "Updated in Splunk"}</dt><dd>{new Date(entity.updatedAt).toLocaleString()}</dd></>)}
             {entity.version !== undefined && (
               <>
                 <dt>Catalog version</dt>
@@ -352,6 +356,7 @@ export function EntityPage() {
 
           {isDetection(entity) && <DetectionPanel catalog={catalog} entity={entity} />}
           <SecurityLinksPanel catalog={catalog} entity={entity} />
+          <SoarPanel catalog={catalog} entity={entity} />
           <DataModelFeeders catalog={catalog} entity={entity} />
           <OnboardingChecklist catalog={catalog} entity={entity} />
 

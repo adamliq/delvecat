@@ -3,6 +3,7 @@ import type { EdgeType, Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import { inOrder } from "./order";
 import { finish } from "./sliced";
+import { triggerDependency } from "./edgeSemantics";
 
 /**
  * "At risk" objects depend, directly or through other objects, on something
@@ -13,6 +14,11 @@ import { finish } from "./sliced";
  * are the exception: a detection depends on the alert action it triggers, not
  * the other way round, so a disabled detection does not put a shared action at
  * risk, but a broken action puts every detection that triggers it at risk.
+ * Only the detection: what it writes (its notables, its risk events) does not go
+ * through the action, so the risk stops there, unless the action is one that writes
+ * the detection's results (notable, risk). A trigger that hands off to something
+ * that runs on its own (a SOAR label, a SOAR playbook) is no dependency at all: a
+ * playbook with a broken asset does not put the label or the detection at risk.
  *
  * When a target has several producers of the same kind (an index fed by many
  * sourcetypes, or written by many searches), one bad producer only partly
@@ -56,7 +62,7 @@ export interface Risk {
 const MAX_DEPTH = 10;
 /** Must match RULES_VERSION in the ingestion's risk.py: a catalog written with other
  * rules has its riskTable ignored, and risk is worked out here instead. */
-export const RISK_RULES_VERSION = 1;
+export const RISK_RULES_VERSION = 2;
 
 /** An object's own problems, the ones that put what depends on it at risk. */
 export function problems(e: Entity): Problem[] {
@@ -212,20 +218,26 @@ function* fromTableSteps(catalog: Catalog, table: { ids: string[]; rows: number[
 function* computeRiskSteps(catalog: Catalog): Generator<void, Map<string, Risk>> {
 
   // dependents: id -> objects that depend on it
-  const dependents = new Map<string, { dep: string; producerKey?: string }[]>();
+  // stop: the dependent is at risk, but nothing that depends on it is (through this).
+  const dependents = new Map<string, { dep: string; producerKey?: string; stop?: boolean }[]>();
   const producers = new Map<string, number>(); // "target|edge type" -> producer count
-  const add = (dep: string, on: string, producerKey?: string) => {
+  const add = (dep: string, on: string, producerKey?: string, stop?: boolean) => {
     if (dep === on) return;
+    const item = stop ? { dep, producerKey, stop } : { dep, producerKey };
     const list = dependents.get(on);
-    if (list) list.push({ dep, producerKey });
-    else dependents.set(on, [{ dep, producerKey }]);
+    if (list) list.push(item);
+    else dependents.set(on, [item]);
   };
   const { ids, from, to, typeOf, typeNames, length } = catalog.edges;
   const kinds = typeNames.map((t) => DEPENDS[t]);
+  const triggers = typeNames.indexOf("triggers");
   for (let p = 0; p < length; p++) {
     if ((p + 1) % (STEP * 25) === 0) yield;
     const d = kinds[typeOf[p]];
-    if (d === "fromNeedsTo") add(ids[from[p]], ids[to[p]]);
+    if (typeOf[p] === triggers) {
+      const how = triggerDependency(catalog.byId.get(ids[to[p]]));
+      if (how !== "none") add(ids[from[p]], ids[to[p]], undefined, how === "only");
+    } else if (d === "fromNeedsTo") add(ids[from[p]], ids[to[p]]);
     else if (d === "toNeedsFrom") {
       const key = `${ids[to[p]]}|${typeNames[typeOf[p]]}`;
       producers.set(key, (producers.get(key) ?? 0) + 1);
@@ -247,7 +259,7 @@ function* computeRiskSteps(catalog: Catalog): Generator<void, Map<string, Risk>>
     for (let depth = 1; depth <= MAX_DEPTH && frontier.length; depth++) {
       const next: string[] = [];
       for (const id of frontier) {
-        for (const { dep, producerKey } of dependents.get(id) ?? []) {
+        for (const { dep, producerKey, stop } of dependents.get(id) ?? []) {
           if (seen.has(dep)) continue;
           const partial = shared(producerKey);
           if (partial && onlyDisabled) continue;
@@ -261,7 +273,7 @@ function* computeRiskSteps(catalog: Catalog): Generator<void, Map<string, Risk>>
           risk.severity = worst(risk.severity, level);
           risk.causes.push({ root, problems: own, depth, via, ...(partial ? { partial } : {}) });
           out.set(dep, risk);
-          if (!partial) next.push(dep);
+          if (!partial && !stop) next.push(dep);
         }
       }
       frontier = next;

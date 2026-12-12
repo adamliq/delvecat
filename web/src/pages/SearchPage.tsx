@@ -70,6 +70,10 @@ const FACET_TITLES: Record<string, string> = {
   playbookType: "Playbook type",
   playbookTrigger: "Playbook trigger",
   playbookRepository: "Playbook repository",
+  playbookState: "Playbook state",
+  soarLabel: "SOAR label",
+  soarAsset: "SOAR asset",
+  soarApp: "SOAR app",
   capability: "Has capability",
 };
 

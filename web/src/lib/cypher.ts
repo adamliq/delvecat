@@ -803,4 +803,5 @@ export const CYPHER_EXAMPLES: { title: string; query: string }[] = [
   { title: "Lookups used by other lookups or searches", query: "MATCH (l:lookup)<-[:uses]-(x)\nRETURN l.name AS lookup, collect(x.name) AS usedBy" },
   { title: "Fields read by searches, the most read first", query: "MATCH (s)-[:readsField]->(f:field)\nRETURN f.name AS field, count(DISTINCT s) AS searches ORDER BY searches DESC LIMIT 20" },
   { title: "Correlation searches and the actions they trigger", query: "MATCH (c:correlationSearch)-[:triggers]->(a)\nRETURN c.name AS detection, collect(a.name) AS actions" },
+  { title: "SOAR: detection → label → playbook → asset", query: "MATCH (d:correlationSearch)-[:triggers]->(l:soarLabel)-[:triggers]->(p:soarPlaybook)-[:uses]->(a:soarAsset)\nRETURN d.name AS detection, l.name AS label, p.name AS playbook, collect(DISTINCT a.name) AS assets\nORDER BY detection" },
 ];

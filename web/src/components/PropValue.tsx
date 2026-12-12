@@ -1,9 +1,12 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { Entity } from "../generated/catalog";
+import type { Entity, EntityType } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
 import { measuredAt } from "../lib/health";
-import { isIsoDate, numberWithUnit, parseDate, propLabel, REFERENCE_KEYS, relative, valueLabel } from "../lib/propertyFormat";
+import { isCodeNumber, isIsoDate, numberWithUnit, parseDate, propLabel, REFERENCE_KEYS, relative, valueLabel } from "../lib/propertyFormat";
+import { resolveSoarRef, soarRefTypes } from "../lib/soar";
+import { entityPath } from "../lib/routes";
+import { pluralTypeLabel, typeLabel } from "../lib/labels";
 
 const isScalar = (v: unknown) => v === null || ["string", "number", "boolean"].includes(typeof v);
 
@@ -17,11 +20,46 @@ function Reference({ type, name }: { type: string; name: string }) {
   return target ? <Link to={`/entity/${encodeURIComponent(target.id)}`}>{name}</Link> : <>{name}</>;
 }
 
+/** What objects of these types are called: "detection", "SOAR playbook". */
+const noun = (types: readonly string[], n: number) =>
+  types.includes("correlationSearch") ? (n === 1 ? "detection" : "detections")
+    : (n === 1 ? typeLabel(types[0] as EntityType) : pluralTypeLabel(types[0] as EntityType)).replace(/^SOAR (\w)/, (_m, c: string) => `SOAR ${c.toLowerCase()}`);
+
+/** Names of SOAR (or ES) objects a property holds: each a link when it is in the catalog,
+ * else the name with a note that it is not. "*" (a playbook's labels) is every label. */
+function SoarRefs({ types, values }: { types: readonly string[]; values: string[] }) {
+  const ctx = useContext(PropContext)!;
+  if (!values.length) return <span className="muted">none</span>;
+  const missing = `not in the catalog: no ${noun(types, 1)} of this name was collected`;
+  return (
+    <span className="chips">
+      {values.map((v, i) => {
+        if (v === "*") return <span key={i} className="chip">every label</span>;
+        const target = resolveSoarRef(ctx.catalog, ctx.entity, types, v);
+        return target
+          ? <Link key={i} className="chip" to={entityPath(target.id)} title={`${typeLabel(target.type)} ${target.displayName ?? target.name}`}>{v}</Link>
+          : <span key={i} className="chip" title={missing}>{v} <span className="muted small">(not in the catalog)</span></span>;
+      })}
+    </span>
+  );
+}
+
 /** A property value, readable: units from its key, local dates, links to named objects. */
 export function PropValue({ value, name }: { value: unknown; name?: string }): ReactNode {
   const ctx = useContext(PropContext);
+  const soarTypes = ctx && name ? soarRefTypes(ctx.entity.type, name) : undefined;
+  if (soarTypes) {
+    if (typeof value === "string" || (Array.isArray(value) && value.every((v) => typeof v === "string"))) {
+      return <SoarRefs types={soarTypes} values={(Array.isArray(value) ? value : [value]) as string[]} />;
+    }
+    // A count where names are wanted (an automation rule's detections, in older catalogs).
+    if (typeof value === "number") {
+      return <>{value.toLocaleString()} {noun(soarTypes, value)} <span className="muted small">(not named in the catalog)</span></>;
+    }
+  }
   if (value === null || value === undefined || value === "") return <span className="muted">—</span>;
   if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "number" && name && isCodeNumber(name) && Number.isInteger(value)) return String(value);
   if (typeof value === "number") return (name && (numberWithUnit(name, value) ?? (valueLabel(name, String(value)) !== String(value) ? valueLabel(name, String(value)) : undefined))) || value.toLocaleString();
   if (typeof value === "string") {
     if (isIsoDate(value)) {

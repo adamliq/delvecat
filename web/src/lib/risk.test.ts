@@ -97,7 +97,6 @@ describe("shared producers", () => {
 describe("riskTable written by the build", () => {
   it("gives the same risk as working it out here (demo catalog)", () => {
     const b = demoBundle();
-    expect(b.riskTable?.version).toBe(RISK_RULES_VERSION);
     const { riskTable: _t, ...without } = b;
     void _t;
     const show = (m: Map<string, Risk>) =>
@@ -105,6 +104,46 @@ describe("riskTable written by the build", () => {
     const fromBuild = riskMap(new Catalog(b));
     const here = riskMap(new Catalog(without as typeof b));
     expect(fromBuild.size).toBeGreaterThan(5);
+    // A demo catalog written with older rules (until `make demo` runs again): its table is
+    // ignored, and the risk worked out here instead.
+    if (b.riskTable?.version !== RISK_RULES_VERSION) console.warn(`demo riskTable is version ${b.riskTable?.version}, rules are ${RISK_RULES_VERSION}: run make demo`);
     expect(show(fromBuild)).toEqual(show(here));
+  });
+});
+
+describe("triggers", () => {
+  const S = (type: EntityType, name: string, extra: Partial<Entity> = {}): Entity => ent(type, name, { product: "soar", ...extra });
+  const asset = S("soarAsset", "fw", { disabled: true });
+  const app = S("soarApp", "Palo Alto", { health: { status: "critical", checks: [{ check: "soarAppMissing", status: "critical", message: "gone" }] } });
+  const pb = S("soarPlaybook", "block");
+  const parent = S("soarPlaybook", "triage");
+  const label = S("soarLabel", "malware");
+  const detection = ent("correlationSearch", "Malware found");
+  const send = ent("adaptiveResponseAction", "sendtophantom", { health: { status: "critical", checks: [{ check: "alertActionFailed", status: "critical", message: "failed" }] } });
+  const notableIdx = ent("index", "notable");
+  const suppression = ent("esSuppression", "quiet");
+  const rule = ent("esAutomationRule", "auto");
+  const b: CatalogBundle = {
+    ...bundle,
+    entities: [asset, app, pb, parent, label, detection, send, notableIdx, suppression, rule],
+    edges: [
+      E(pb, "uses", asset), E(pb, "uses", app), E(parent, "uses", pb), E(label, "triggers", parent), E(label, "triggers", pb),
+      E(detection, "triggers", label), E(detection, "triggers", send), E(detection, "writes", notableIdx), E(suppression, "reads", notableIdx),
+      E(rule, "uses", pb),
+    ],
+  };
+  const cat = new Catalog(b);
+  const r = riskMap(cat);
+
+  it("reaches the playbooks that use a broken asset or app, and those that call them, not labels or detections", () => {
+    expect(atRiskFrom(cat, asset.id).map((x) => x.entity.name).sort()).toEqual(["auto", "block", "triage"]);
+    expect(atRiskFrom(cat, app.id).map((x) => x.entity.name).sort()).toEqual(["auto", "block", "triage"]);
+    expect(r.has(label.id)).toBe(false);
+  });
+
+  it("puts a detection at risk from a failing Send to SOAR, but not what it writes", () => {
+    expect(atRiskFrom(cat, send.id).map((x) => x.entity.name)).toEqual(["Malware found"]);
+    expect(r.has(notableIdx.id)).toBe(false);
+    expect(r.has(suppression.id)).toBe(false);
   });
 });

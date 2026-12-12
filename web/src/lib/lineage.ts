@@ -1,17 +1,19 @@
 import type { EdgeType, Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import { finish } from "./sliced";
+import { triggerDependency } from "./edgeSemantics";
 
 /**
  * Lineage follows data flow. "feeds" and "writes" point downstream already;
  * "reads", "uses" and "mapsTo" point from the consumer to its source, so they
  * are reversed. Structural edges (contains, memberOf, grantsAccess, ...) are not
- * lineage.
+ * lineage, and neither is "triggers": a detection starting an alert action, or a SOAR
+ * label starting a playbook, passes control, not data the other object depends on (see
+ * edgeSemantics: an alert action is "relied on" by what triggers it, below).
  */
 const FLOW: Partial<Record<EdgeType, "forward" | "reverse">> = {
   feeds: "forward",
   writes: "forward",
-  triggers: "forward",
   accelerates: "forward",
   deploys: "forward",
   reads: "reverse",
@@ -624,13 +626,17 @@ export function anyUpstream(catalog: Catalog, id: string, maxDepth: number, test
  * them: a role importing another role, a user holding a role, a search reading a field. Not
  * lineage, but the object is still in use: "Used by" counts them so it never says nothing
  * depends on a role that users hold or a field that searches read. */
-const RELIES: EdgeType[] = ["inherits", "memberOf", "readsField"];
+const RELIES: EdgeType[] = ["inherits", "memberOf", "readsField", "triggers"];
 
-/** The objects that rely on an object through RELIES relationships, by relationship. */
+/** The objects that rely on an object through RELIES relationships, by relationship. A
+ * detection relies on the alert action it triggers; nothing relies on what a trigger hands
+ * off to (a SOAR label or playbook). */
 export function reliers(catalog: Catalog, id: string): { type: EdgeType; entity: Entity }[] {
   const seen = new Set<string>();
   const out: { type: EdgeType; entity: Entity }[] = [];
+  const self = catalog.byId.get(id);
   for (const type of RELIES) {
+    if (type === "triggers" && (!self || triggerDependency(self) === "none")) continue;
     catalog.eachEdgeOfType(id, false, type, (e, entity) => {
       if (!entity || e.from === id || seen.has(e.from)) return;
       seen.add(e.from);

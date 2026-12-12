@@ -12,7 +12,8 @@ import { lookupColumns } from "./lookups";
 import { dataModelColumns } from "./dataModels";
 import { schemaFields } from "./schema";
 import { fieldName } from "./fieldLineage";
-import { EntitySearch, isBuiltinSetting } from "./search";
+import { EntitySearch, FACETS, isBuiltinSetting } from "./search";
+import { productOf, soarFacets } from "./soar";
 import { isVendor } from "./insights";
 import { roleCapabilities, userCapabilities } from "./capabilities";
 import { propertyDefs, propertyFacets } from "./structured";
@@ -92,6 +93,10 @@ function ready(bundle: CatalogBundle, origin: string, built?: Catalog, parentSea
     },
     // Objects by the roles of the server they are on (deployment_server, indexer...).
     serverRole: (e) => serverRoles.get(e.instance) ?? [],
+    // SOAR objects under SOAR, as Home counts them.
+    product: (e) => [productOf(e)],
+    // SOAR: by label, asset, app and playbook state; unused assets and apps.
+    ...soarFacets(catalog, FACETS.usage),
   }, parentSearch);
   // After the page appears: first the counts for browsing everything (under a second of idle
   // time at 300,000 objects, so opening Search soon after is quick), the findings and the

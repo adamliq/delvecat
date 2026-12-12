@@ -8,6 +8,7 @@ import { PRODUCT_LABELS, typeLabel } from "../lib/labels";
 import { summaryChips } from "../lib/structured";
 import { StatusLabel } from "./StatusLabel";
 import { domainPath, entityPath, glossaryPath, productPath, searchPath } from "../lib/routes";
+import { playbookState, productOf } from "../lib/soar";
 
 export function TypeBadge({ entity }: { entity: Pick<Entity, "type"> }) {
   return <span className={`badge badge-${entity.type}`}>{typeLabel(entity.type)}</span>;
@@ -65,7 +66,9 @@ export function EntityRow({ entity, match, inDomain, inProduct }: { entity: Enti
         <Link to={entityPath(entity.id)} state={{ from: `${window.location.hash.replace(/^#/, "") || "/"}` }} className={`entity-name${entity.type === "adhocSearch" ? " spl-title" : ""}`}>
           <Highlight text={entity.displayName ?? entity.name} terms={match?.terms} />
         </Link>
-        {entity.disabled && <span className="muted-tag">disabled</span>}
+        {entity.type === "soarPlaybook"
+          ? playbookState(entity) === "Inactive" && <span className="muted-tag">inactive</span>
+          : entity.disabled && <span className="muted-tag">disabled</span>}
         {status && <span className="health-pill" title={problems.map((c) => c.message).join("\n")}><StatusLabel status={status} /></span>}
         {risk && (
           <span className={`status-label risk-pill status-${risk.severity}`} title={`Depends on: ${risk.causes.map((c) => c.root.name).join(", ")}`}>
@@ -74,7 +77,7 @@ export function EntityRow({ entity, match, inDomain, inProduct }: { entity: Enti
         )}
       </div>
       <div className="entity-row-meta">
-        {PRODUCT_LABELS[entity.product]}
+        {PRODUCT_LABELS[productOf(entity)]}
         {instance && <> · {instance}</>}
         {entity.app && <> · app <span className="entity-app">{entity.app}</span></>}
         {owners(entity).length > 0 && <> · owned by {owners(entity).join(", ")}</>}
