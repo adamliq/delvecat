@@ -373,6 +373,75 @@
    },
    "name": "threat_hosts_lookup",
    "updated": "2026-11-06T07:33:03+00:00"
+  },
+  {
+   "acl": {
+    "app": "DA-ESS-TIM",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "ess_admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "global"
+   },
+   "author": "nobody",
+   "content": {
+    "CAN_OPTIMIZE": true,
+    "CLEAN_KEYS": true,
+    "DEFAULT_VALUE": "",
+    "DEPTH_LIMIT": "1000",
+    "DEST_KEY": "",
+    "FORMAT": "",
+    "KEEP_EMPTY_VALS": false,
+    "LOOKAHEAD": "4096",
+    "MATCH_LIMIT": "100000",
+    "MV_ADD": false,
+    "REGEX": "",
+    "SOURCE_KEY": "_raw",
+    "WRITE_META": "False",
+    "collection": "tim_iocs",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "DA-ESS-TIM",
+    "eai:userName": "nobody",
+    "external_type": "kvstore",
+    "fields_array": [
+     "_key",
+     "indicator",
+     "indicator_type",
+     "threat_key",
+     "source",
+     "weight",
+     "updated"
+    ],
+    "fields_list": "_key, indicator, indicator_type, threat_key, source, weight, updated",
+    "type": "kvstore"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/DA-ESS-TIM/data/transforms/lookups/tim_iocs",
+   "links": {
+    "_reload": "/servicesNS/nobody/DA-ESS-TIM/data/transforms/lookups/tim_iocs/_reload",
+    "alternate": "/servicesNS/nobody/DA-ESS-TIM/data/transforms/lookups/tim_iocs",
+    "disable": "/servicesNS/nobody/DA-ESS-TIM/data/transforms/lookups/tim_iocs/disable",
+    "edit": "/servicesNS/nobody/DA-ESS-TIM/data/transforms/lookups/tim_iocs",
+    "list": "/servicesNS/nobody/DA-ESS-TIM/data/transforms/lookups/tim_iocs",
+    "move": "/servicesNS/nobody/DA-ESS-TIM/data/transforms/lookups/tim_iocs/move",
+    "remove": "/servicesNS/nobody/DA-ESS-TIM/data/transforms/lookups/tim_iocs"
+   },
+   "name": "tim_iocs",
+   "updated": "2026-11-06T07:40:12+00:00"
   }
  ],
  "generator": {
@@ -382,7 +451,7 @@
  "messages": [],
  "paging": {
   "offset": 0,
-  "total": 6
+  "total": 7
  },
  "updated": "2026-11-06T07:34:37+00:00"
 }

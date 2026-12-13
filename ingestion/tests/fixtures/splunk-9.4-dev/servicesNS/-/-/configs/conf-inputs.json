@@ -886,6 +886,55 @@
    },
    "name": "threatmatch://certificate_common_name",
    "updated": "2026-11-06T07:33:09+00:00"
+  },
+  {
+   "acl": {
+    "app": "DA-ESS-ThreatIntelligence",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "user"
+     ],
+     "write": [
+      "admin",
+      "ess_admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "DA-ESS-ThreatIntelligence",
+    "eai:userName": "nobody",
+    "host": "sh-i-0fac453bfa742d92c.acme.splunkcloud.com",
+    "index": "default",
+    "interval": "5,35 * * * *",
+    "earliest_time": "-45m@m",
+    "latest_time": "-5m@m",
+    "threat_search_spec": "{\n    \"source\": \"src\",\n    \"datasets\": [\n        {\n            \"datamodel\": \"Network_Traffic\",\n            \"object\": \"All_Traffic\",\n            \"aggregates\": [\n                {\n                    \"attribute\": \"sourcetype\",\n                    \"alias\": \"sourcetype\"\n                },\n                {\n                    \"attribute\": \"All_Traffic.dest\",\n                    \"alias\": \"dest\"\n                }\n            ],\n            \"match_field\": \"All_Traffic.src\",\n            \"summariesonly\": \"true\"\n        },\n        {\n            \"datamodel\": \"Authentication\",\n            \"object\": \"Authentication\",\n            \"aggregates\": [\n                {\n                    \"attribute\": \"sourcetype\",\n                    \"alias\": \"sourcetype\"\n                },\n                {\n                    \"attribute\": \"Authentication.user\",\n                    \"alias\": \"user\"\n                }\n            ],\n            \"match_field\": \"Authentication.src\",\n            \"summariesonly\": \"true\"\n        }\n    ],\n    \"max_aggregate_values\": 100\n}"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fsrc",
+   "links": {
+    "_reload": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fsrc/_reload",
+    "alternate": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fsrc",
+    "disable": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fsrc/disable",
+    "edit": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fsrc",
+    "list": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fsrc",
+    "move": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fsrc/move",
+    "remove": "/servicesNS/nobody/DA-ESS-ThreatIntelligence/configs/conf-inputs/threatmatch%3A%252F%252Fsrc"
+   },
+   "name": "threatmatch://src",
+   "updated": "2026-11-06T07:33:09+00:00"
   }
  ],
  "generator": {
@@ -895,7 +944,7 @@
  "messages": [],
  "paging": {
   "offset": 0,
-  "total": 14
+  "total": 20
  },
  "updated": "2026-11-06T07:34:41+00:00"
 }

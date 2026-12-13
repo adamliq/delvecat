@@ -50,6 +50,198 @@
    },
    "name": "acme_failed_login",
    "updated": "2026-11-06T01:54:21+00:00"
+  },
+  {
+   "acl": {
+    "app": "exposure-analytics",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "color": "none",
+    "description": "Exposure Analytics data source crowdstrike_hosts",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "exposure-analytics",
+    "eai:userName": "nobody",
+    "priority": 1,
+    "search": "index=main sourcetype=crowdstrike:device",
+    "tags": []
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_crowdstrike_hosts",
+   "links": {
+    "_reload": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_crowdstrike_hosts/_reload",
+    "alternate": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_crowdstrike_hosts",
+    "disable": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_crowdstrike_hosts/disable",
+    "edit": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_crowdstrike_hosts",
+    "list": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_crowdstrike_hosts",
+    "move": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_crowdstrike_hosts/move",
+    "remove": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_crowdstrike_hosts"
+   },
+   "name": "ea_source_crowdstrike_hosts",
+   "updated": "2026-11-06T02:10:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "exposure-analytics",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "color": "none",
+    "description": "Exposure Analytics data source ad_users",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "exposure-analytics",
+    "eai:userName": "nobody",
+    "priority": 1,
+    "search": "index=main sourcetype=ActiveDirectory objectCategory=*Person*",
+    "tags": []
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_ad_users",
+   "links": {
+    "_reload": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_ad_users/_reload",
+    "alternate": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_ad_users",
+    "disable": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_ad_users/disable",
+    "edit": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_ad_users",
+    "list": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_ad_users",
+    "move": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_ad_users/move",
+    "remove": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_ad_users"
+   },
+   "name": "ea_source_ad_users",
+   "updated": "2026-11-06T02:10:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "exposure-analytics",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "color": "none",
+    "description": "Exposure Analytics data source tenable_vulns",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "exposure-analytics",
+    "eai:userName": "nobody",
+    "priority": 1,
+    "search": "index=main sourcetype=tenable:sc:vuln",
+    "tags": []
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_tenable_vulns",
+   "links": {
+    "_reload": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_tenable_vulns/_reload",
+    "alternate": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_tenable_vulns",
+    "disable": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_tenable_vulns/disable",
+    "edit": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_tenable_vulns",
+    "list": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_tenable_vulns",
+    "move": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_tenable_vulns/move",
+    "remove": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_tenable_vulns"
+   },
+   "name": "ea_source_tenable_vulns",
+   "updated": "2026-11-06T02:10:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "exposure-analytics",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "color": "none",
+    "description": "Exposure Analytics data source 01",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "exposure-analytics",
+    "eai:userName": "nobody",
+    "priority": 1,
+    "search": "index=main sourcetype=okta:im2 eventType=user.*",
+    "tags": []
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_01",
+   "links": {
+    "_reload": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_01/_reload",
+    "alternate": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_01",
+    "disable": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_01/disable",
+    "edit": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_01",
+    "list": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_01",
+    "move": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_01/move",
+    "remove": "/servicesNS/nobody/exposure-analytics/saved/eventtypes/ea_source_01"
+   },
+   "name": "ea_source_01",
+   "updated": "2026-11-06T02:10:00+00:00"
   }
  ],
  "generator": {
@@ -59,7 +251,7 @@
  "messages": [],
  "paging": {
   "offset": 0,
-  "total": 1
+  "total": 5
  },
  "updated": "2026-11-06T07:34:37+00:00"
 }
