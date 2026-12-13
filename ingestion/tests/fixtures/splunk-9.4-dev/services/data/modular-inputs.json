@@ -120,9 +120,39 @@
     "title": "Intelligence Downloads"
    },
    "updated": "2026-11-06T07:30:00+00:00"
+  },
+  {
+   "name": "cisco_meraki_accesspoints",
+   "acl": {
+    "app": "Splunk_TA_cisco_meraki",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "title": "Access Points",
+    "description": "Access Points"
+   },
+   "updated": "2026-11-06T07:30:00+00:00",
+   "id": "https://localhost:8089/servicesNS/nobody/Splunk_TA_cisco_meraki/data/modular-inputs/cisco_meraki_accesspoints",
+   "links": {}
+  },
+  {
+   "name": "streamfwd",
+   "acl": {
+    "app": "Splunk_TA_stream",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "title": "Splunk Stream Forwarder",
+    "description": "Splunk Stream Forwarder"
+   },
+   "updated": "2026-11-06T07:30:00+00:00",
+   "id": "https://localhost:8089/servicesNS/nobody/Splunk_TA_stream/data/modular-inputs/streamfwd",
+   "links": {}
   }
  ],
  "paging": {
-  "total": 10
+  "total": 12
  }
 }

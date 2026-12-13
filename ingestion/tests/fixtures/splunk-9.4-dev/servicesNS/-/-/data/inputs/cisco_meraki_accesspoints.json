@@ -1,0 +1,26 @@
+{
+ "entry": [
+  {
+   "name": "acme_hq_wireless",
+   "acl": {
+    "app": "Splunk_TA_cisco_meraki",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "disabled": false,
+    "index": "firewall",
+    "interval": "86400",
+    "organization_name": "acme_meraki_org",
+    "start_from_days_ago": "7",
+    "api_key": "fake-meraki-key-should-never-appear"
+   },
+   "updated": "2026-11-06T07:30:00+00:00",
+   "id": "https://localhost:8089/servicesNS/nobody/Splunk_TA_cisco_meraki/data/inputs/cisco_meraki_accesspoints/acme_hq_wireless",
+   "links": {}
+  }
+ ],
+ "paging": {
+  "total": 1
+ }
+}

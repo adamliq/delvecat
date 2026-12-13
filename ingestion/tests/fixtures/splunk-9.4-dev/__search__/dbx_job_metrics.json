@@ -1,0 +1,26 @@
+{
+ "earliest": "-24h",
+ "results": [
+  {
+   "job": "orders_rising",
+   "runs": "288",
+   "failed": "0",
+   "rows_read": "5120",
+   "rows_written": "",
+   "errors": "0",
+   "last_status": "COMPLETED",
+   "last": "1793950200"
+  },
+  {
+   "job": "fraud_flags_out",
+   "runs": "24",
+   "failed": "3",
+   "rows_read": "",
+   "rows_written": "612",
+   "errors": "3",
+   "last_status": "FAILED",
+   "last": "1793948400"
+  }
+ ],
+ "spl": "index=_internal sourcetype=dbx_job_metrics | eval job=coalesce(input_name, output_name, name), failed=if(upper(status)=\"COMPLETED\" OR upper(status)=\"SUCCESS\", 0, 1) | stats count as runs sum(failed) as failed sum(read_count) as rows_read sum(write_count) as rows_written sum(error_count) as errors latest(status) as last_status max(_time) as last by job"
+}

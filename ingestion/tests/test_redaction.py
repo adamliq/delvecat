@@ -447,3 +447,21 @@ def test_public_profile_drops_dataset_locations_and_the_cloud_tenant():
         e for e in b["entities"] if e["type"] == "soarAsset" and e["properties"].get("runsAs")
     )
     assert asset["properties"]["runsAs"] != "automation"  # a pseudonym
+
+
+def test_public_profile_drops_splunk_cloud_self_storage_bucket():
+    """ACS reports an index's Self Storage (DDSS) bucket: it names the customer's cloud
+    account, so a public catalog keeps the index without it."""
+    from delvecat_ingest.bundle import assemble
+    from delvecat_ingest.connectors import splunk_cloud_acs
+    from delvecat_ingest.transport import FixtureTransport
+
+    r = splunk_cloud_acs.extract(FixtureTransport(HERE / "fixtures" / "acs-sample"), "c")
+    b = assemble([{"id": "c", "name": "c", "kind": "splunkCloud"}], r)
+    idx = next(e for e in b["entities"] if e["id"] == "c:index:cloud_fw_archive")
+    assert idx["properties"]["selfStorageBucketPath"] == "s3://acme-ddss-example/fw-archive"
+    redact_bundle(b, load_profile("public"), salt="s")
+    idx = next(e for e in b["entities"] if e["id"] == "c:index:cloud_fw_archive")
+    assert "selfStorageBucketPath" not in idx["properties"]
+    assert idx["properties"]["searchableDays"] == 30
+    assert "acme-ddss-example" not in json.dumps(b)

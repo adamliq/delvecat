@@ -14,6 +14,13 @@
    "index": "stream",
    "lastSeen": "1793936105",
    "sourcetype": "stream:http"
+  },
+  {
+   "count": "1440",
+   "host": "streamfwd-dmz-01",
+   "index": "stream",
+   "lastSeen": "1793936105",
+   "sourcetype": "stream:http_slow"
   }
  ],
  "spl": "| tstats count max(_time) as lastSeen where (index=* OR index=_*) sourcetype=stream:* by host, sourcetype, index"

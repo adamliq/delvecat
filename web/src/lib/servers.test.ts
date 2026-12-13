@@ -32,14 +32,16 @@ describe("servers", () => {
 
   it("lists an Edge Processor or Cloud stack once however many stacks name it", () => {
     expect(rows.filter((r) => r.roles.includes("Edge Processor"))).toHaveLength(1);
-    expect(rows.filter((r) => r.roles.includes("Splunk Cloud"))).toHaveLength(1);
+    expect(rows.filter((r) => r.objects.some((e) => e.type === "splunkCloudTenant"))).toHaveLength(1);
+    // and the Splunk Cloud stack built over ACS, a row of its own
+    expect(rows.filter((r) => r.roles.includes("Splunk Cloud") && r.built.some((i) => i.id === "acme-cloud"))).toHaveLength(1);
     expect(by("acme.api.scs.splunk.com").version).toBe("10.6.2.5");
   });
 
   it("marks the stack with the Stream app, and what a Stream forwarder sends", () => {
     expect(rows.find((r) => r.built.some((i) => i.id === "acme-stg"))!.roles).toContain("Stream app");
     const fwd = by("streamfwd-dmz-01");
-    expect(fwd.streams).toEqual(["stream:dns", "stream:http"]);
+    expect(fwd.streams).toEqual(["stream:dns", "stream:http", "stream:http_slow"]);
     expect(fwd.streamEvents).toBeGreaterThan(0);
   });
 

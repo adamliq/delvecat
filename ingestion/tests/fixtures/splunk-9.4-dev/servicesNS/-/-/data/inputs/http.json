@@ -278,7 +278,8 @@
     "indexes": [
      "main"
     ],
-    "sourcetype": "iot:sensor"
+    "sourcetype": "iot:sensor",
+    "outputgroup": "siem_group"
    },
    "id": "https://localhost:8089/servicesNS/nobody/splunk_httpinput/data/inputs/http/http%3A%252F%252Flegacy_iot",
    "links": {

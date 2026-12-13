@@ -32,7 +32,8 @@
     "eai:userName": "nobody",
     "interval": "0 * * * *",
     "search": "index=db_orders sourcetype=mysql:orders amount>100 | table order_id amount",
-    "table_name": "shop.fraud_flags"
+    "table_name": "shop.fraud_flags",
+    "customized_mappings": "order_id:ORDER_REF:12,amount:FLAG_AMOUNT:3"
    },
    "id": "https://localhost:8089/servicesNS/nobody/splunk_app_db_connect/configs/conf-db_outputs/fraud_flags_out",
    "links": {

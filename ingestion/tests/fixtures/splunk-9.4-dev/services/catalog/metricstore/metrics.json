@@ -1,0 +1,42 @@
+{
+ "entry": [
+  {
+   "name": "cpu.idle",
+   "content": {}
+  },
+  {
+   "name": "cpu.system",
+   "content": {}
+  },
+  {
+   "name": "cpu.user",
+   "content": {}
+  },
+  {
+   "name": "disk.used_pct",
+   "content": {}
+  },
+  {
+   "name": "mem.used",
+   "content": {}
+  },
+  {
+   "name": "net.bytes_in",
+   "content": {}
+  },
+  {
+   "name": "net.bytes_out",
+   "content": {}
+  }
+ ],
+ "generator": {
+  "build": "1b0c587000b8",
+  "version": "9.4.17"
+ },
+ "messages": [],
+ "paging": {
+  "offset": 0,
+  "total": 7
+ },
+ "updated": "2026-11-06T07:34:36+00:00"
+}

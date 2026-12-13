@@ -42,6 +42,51 @@
    },
    "name": "orders_reader",
    "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "splunk_app_db_connect",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "admin",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "admin",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "splunk_app_db_connect",
+    "eai:userName": "nobody",
+    "username": "svc_fake_dw",
+    "password": "fake-dw-password-should-never-appear"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/splunk_app_db_connect/configs/conf-identities/dw_reader",
+   "links": {
+    "_reload": "/servicesNS/nobody/splunk_app_db_connect/configs/conf-identities/dw_reader/_reload",
+    "alternate": "/servicesNS/nobody/splunk_app_db_connect/configs/conf-identities/dw_reader",
+    "disable": "/servicesNS/nobody/splunk_app_db_connect/configs/conf-identities/dw_reader/disable",
+    "edit": "/servicesNS/nobody/splunk_app_db_connect/configs/conf-identities/dw_reader",
+    "list": "/servicesNS/nobody/splunk_app_db_connect/configs/conf-identities/dw_reader",
+    "move": "/servicesNS/nobody/splunk_app_db_connect/configs/conf-identities/dw_reader/move",
+    "remove": "/servicesNS/nobody/splunk_app_db_connect/configs/conf-identities/dw_reader"
+   },
+   "name": "dw_reader",
+   "updated": "2026-11-06T07:33:05+00:00"
   }
  ],
  "generator": {

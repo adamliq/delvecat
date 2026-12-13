@@ -1,4 +1,5 @@
 {"__list__": [
   {"name": "web", "datatype": "event", "searchableDays": 90, "maxDataSizeMB": 0, "totalEventCount": "391220144", "totalRawSizeMB": "48210", "splunkArchivalRetentionDays": 365},
-  {"name": "cloud_only_audit", "datatype": "event", "searchableDays": 400, "maxDataSizeMB": 512000, "totalEventCount": "1200", "totalRawSizeMB": "3"}
+  {"name": "cloud_only_audit", "datatype": "event", "searchableDays": 400, "maxDataSizeMB": 512000, "totalEventCount": "1200", "totalRawSizeMB": "3"},
+  {"name": "cloud_fw_archive", "datatype": "event", "searchableDays": 30, "maxDataSizeMB": 102400, "totalEventCount": "88412003", "totalRawSizeMB": "20488", "selfStorageBucketPath": "s3://acme-ddss-example/fw-archive"}
 ]}

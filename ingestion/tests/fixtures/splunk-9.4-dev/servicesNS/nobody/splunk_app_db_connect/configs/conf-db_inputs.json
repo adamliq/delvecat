@@ -85,7 +85,8 @@
     "mode": "rising",
     "query": "SELECT order_id, status, amount, updated_at FROM shop.orders WHERE updated_at > ? ORDER BY updated_at ASC",
     "sourcetype": "mysql:orders",
-    "tail_rising_column_name": "updated_at"
+    "tail_rising_column_name": "updated_at",
+    "input_timestamp_column_name": "updated_at"
    },
    "id": "https://localhost:8089/servicesNS/nobody/splunk_app_db_connect/configs/conf-db_inputs/orders_rising",
    "links": {

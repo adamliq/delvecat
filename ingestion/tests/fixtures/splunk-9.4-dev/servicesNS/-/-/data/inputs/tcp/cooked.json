@@ -1,5 +1,54 @@
 {
- "entry": [],
+ "entry": [
+  {
+   "acl": {
+    "app": "search",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "acme_soc",
+      "acme_web_analyst",
+      "admin",
+      "power",
+      "splunk-system-role",
+      "user"
+     ],
+     "write": [
+      "admin",
+      "splunk-system-role"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "_rcvbuf": 1572864,
+    "connection_host": "ip",
+    "disabled": false,
+    "eai:acl": null,
+    "group": "listenerports",
+    "host": "$decideOnStartup",
+    "host_resolved": "splunk",
+    "index": "default"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/search/data/inputs/tcp/cooked/9997",
+   "links": {
+    "_reload": "/servicesNS/nobody/search/data/inputs/tcp/cooked/9997/_reload",
+    "alternate": "/servicesNS/nobody/search/data/inputs/tcp/cooked/9997",
+    "connections": "/servicesNS/nobody/search/data/inputs/tcp/cooked/9997",
+    "disable": "/servicesNS/nobody/search/data/inputs/tcp/cooked/9997/disable",
+    "edit": "/servicesNS/nobody/search/data/inputs/tcp/cooked/9997",
+    "list": "/servicesNS/nobody/search/data/inputs/tcp/cooked/9997",
+    "remove": "/servicesNS/nobody/search/data/inputs/tcp/cooked/9997"
+   },
+   "name": "9997",
+   "updated": "1970-01-01T00:00:00+00:00"
+  }
+ ],
  "generator": {
   "build": "1b0c587000b8",
   "version": "9.4.17"
@@ -7,7 +56,7 @@
  "messages": [],
  "paging": {
   "offset": 0,
-  "total": 0
+  "total": 1
  },
  "updated": "2026-11-06T07:34:36+00:00"
 }

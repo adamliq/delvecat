@@ -82,7 +82,8 @@
     "host": "$decideOnStartup",
     "host_resolved": "splunk",
     "index": "default",
-    "sourcetype": ""
+    "sourcetype": "",
+    "host_regex": "^/var/log/acme/batch/([^/]+)"
    },
    "id": "https://localhost:8089/servicesNS/nobody/acme_web/data/inputs/monitor/%252Fvar%252Flog%252Facme%252Fbatch%252Fexport.log",
    "links": {
@@ -131,7 +132,8 @@
     "host_resolved": "splunk",
     "index": "acme_archive",
     "sourcetype": "acme:archive",
-    "recursive": true
+    "recursive": true,
+    "host_segment": "5"
    },
    "id": "https://localhost:8089/servicesNS/nobody/acme_web/data/inputs/monitor/%252Fvar%252Flog%252Facme%252Fbatch",
    "links": {

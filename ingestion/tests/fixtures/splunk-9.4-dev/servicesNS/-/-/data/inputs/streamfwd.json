@@ -1,0 +1,25 @@
+{
+ "entry": [
+  {
+   "name": "streamfwd",
+   "acl": {
+    "app": "Splunk_TA_stream",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "disabled": false,
+    "index": "default",
+    "interval": "60",
+    "splunk_stream_app_location": "https://stream_svc:fake-stream-pass@splunk-sh.acme.example:8000/en-us/custom/splunk_app_stream/?token=fake-stream-token",
+    "stream_forwarder_id": ""
+   },
+   "updated": "2026-11-06T07:30:00+00:00",
+   "id": "https://localhost:8089/servicesNS/nobody/Splunk_TA_stream/data/inputs/streamfwd/streamfwd",
+   "links": {}
+  }
+ ],
+ "paging": {
+  "total": 1
+ }
+}
