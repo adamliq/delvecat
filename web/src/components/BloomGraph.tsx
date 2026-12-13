@@ -1423,14 +1423,14 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                   )}
                   {path && routes && routes.list.length > 1 && (
                     <div>
-                      <p className="muted">{routes.more ? "More than " : ""}{routes.list.length} routes of this length{routes.more ? "; the first" : ""}:</p>
+                      <p className="muted">{routes.more ? `${routes.list.length} of more than ${routes.list.length}` : routes.list.length} routes with {(routes.list[0].objects.length - 1).toLocaleString()} link{routes.list[0].objects.length === 2 ? "" : "s"}:</p>
                       <ol className="bloom-routes">
                         {routes.list.map((rt, i) => (
                           <li key={i}>
                             {/* Every route a button, the drawn one marked: choosing one keeps the focus where it is. */}
                             <button type="button" className="link-btn" aria-current={i === routes.at ? "true" : undefined}
                               onClick={() => { if (i !== routes.at) findPath(routes.from, routes.to, { allowBusy: routes.allowBusy, at: i }); }}>
-                              {rt.objects.length > 2 ? <>via <Arrows names={rt.objects.slice(1, -1).map((o) => <>{o.displayName ?? o.name}{repeatedNames(routes.list).has(o.displayName ?? o.name) && <StackTag instance={o.instance} />}</>)} /></> : "directly"}</button>
+                              {rt.objects.length > 2 ? <>via <Arrows names={rt.objects.slice(1, -1).map((o) => <>{o.displayName ?? o.name} <span className="muted">{typeName(o).toLowerCase()}</span>{repeatedNames(routes.list).has(o.displayName ?? o.name) && <StackTag instance={o.instance} />}</>)} /></> : "directly"}</button>
                             {i === routes.at && <span className="muted"> · drawn</span>}
                           </li>
                         ))}

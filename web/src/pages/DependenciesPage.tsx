@@ -103,15 +103,15 @@ function LoopsView() {
       </p>
       {!loops.length ? <p className="notice">No loops: nothing depends on itself, directly or round a circle.</p> : (
         <>
-          {!toFix && <p className="small"><strong>No loops to fix.</strong> The only ones are searches that read what they write.</p>}
-          <ul className="plain-list dep-kinds">
+          {!toFix && <p className="small"><strong>No loops to fix.</strong></p>}
+          {toFix > 0 && <ul className="plain-list dep-kinds">
             {(Object.keys(LOOP_KIND) as LoopKind[]).filter((k) => counts.get(k)).map((k) => (
               <li key={k}><KindLabel kind={k} /> <strong>{counts.get(k)}</strong> <span className="small muted">{LOOP_KIND[k].about}</span></li>
             ))}
-          </ul>
+          </ul>}
           {info > 0 && (
             <p className="small">
-              <label><input type="checkbox" checked={showInfo} onChange={(e) => update({ info: e.target.checked ? "1" : null })} /> Show the {info} search{info === 1 ? "" : "es"} that read what {info === 1 ? "it writes" : "they write"} (usually on purpose)</label>
+              <label><input type="checkbox" checked={showInfo} onChange={(e) => update({ info: e.target.checked ? "1" : null })} /> Show the {info} search{info === 1 ? "" : "es"} that read what {info === 1 ? "it writes" : "they write"} (usually a tracker kept up to date on purpose)</label>
             </p>
           )}
           {shown.length > 0 && (
@@ -155,6 +155,14 @@ function ReliedView() {
   if (!r) return <ViewBody title="Most relied on" status="Working out what is most relied on…"><Working what="what is most relied on" /></ViewBody>;
   return (
     <ViewBody title="Most relied on" status={`The ${rows.length} most relied on${type ? ` ${pluralTypeLabel(type as EntityType).toLowerCase()}` : ""}, highest first.`}>
+      <div className="dep-select">
+        <label>Type{" "}
+          <select value={type} onChange={(e) => update({ type: e.target.value || null })}>
+            <option value="">All types</option>
+            {types.map(([t, n]) => <option key={t} value={t}>{pluralTypeLabel(t as EntityType)} ({n.toLocaleString()})</option>)}
+          </select>
+        </label>
+      </div>
       <p className="small muted">The objects most depended on, directly or through others: change or lose one, and much stops working.</p>
       <details className="small muted dep-about">
         <summary>How this is worked out</summary>
@@ -165,14 +173,6 @@ function ReliedView() {
           pick a stack at the top of the page to see one.
         </p>
       </details>
-      <div className="dep-select">
-        <label>Type{" "}
-          <select value={type} onChange={(e) => update({ type: e.target.value || null })}>
-            <option value="">All types</option>
-            {types.map(([t, n]) => <option key={t} value={t}>{pluralTypeLabel(t as EntityType)} ({n.toLocaleString()})</option>)}
-          </select>
-        </label>
-      </div>
       <DataTable
         label="Most relied on: top 100"
         csvName="delvecat-most-relied-on"
@@ -212,8 +212,8 @@ function IslandsView() {
         <DataTable
           label="Islands"
           csvName="delvecat-islands"
+          className="mini-table dep-islands"
           count={false}
-          className="mini-table"
           rows={r.islands}
           rowKey={(x) => x.members[0].id}
           limit={50}
@@ -258,8 +258,8 @@ function DuplicatesView() {
               { label: "Alike", className: "nowrap", value: (g) => g.similarity, render: (g) => <>{g.identical ? <strong>Same SPL</strong> : `${Math.floor(g.similarity * 100)}%`}{g.members.length > 2 && <span className="muted small"><br />{g.members.length} searches</span>}</> },
               { label: "Searches", noSort: true, value: (g) => g.members.map((e) => `${e.name} (${e.app ?? ""})`).join("; "),
                 render: (g) => (
-                  <ul className="plain-list small">
-                    {g.members.map((e) => <li key={e.id}><Obj e={e} type={false} stack={false} /> <span className="muted">{e.app ? `in ${e.app}` : ""}{e.disabled ? ", disabled" : ""}</span></li>)}
+                  <ul className="plain-list small dep-members">
+                    {g.members.map((e) => <li key={e.id}><Obj e={e} type={false} stack={false} /> <span className="muted">{e.app ? `· ${e.app} app` : ""}{e.disabled ? ", disabled" : ""}</span></li>)}
                   </ul>
                 ) },
               { label: "Stack", value: (g) => g.members[0].instance, render: (g) => <StackTag instance={g.members[0].instance} /> },
@@ -299,8 +299,8 @@ function SharedTable({ label, rows, a, b }: { label: string; rows: Shared[]; a: 
       limit={50}
       columns={[
         { label: "Object", value: (x) => x.entity.name, render: (x) => <><Obj e={x.entity} />{x.busy && <span className="muted small" title={`Over ${BUSY_LINKS.toLocaleString()} links: not gone through`}> (busy)</span>}</> },
-        { label: `Steps from ${nameOf(a)}`, className: "num", value: (x) => x.a },
-        { label: `Steps from ${nameOf(b)}`, className: "num", value: (x) => x.b },
+        { label: "Links from first", title: nameOf(a), className: "num dep-links", value: (x) => x.a },
+        { label: "Links from second", title: nameOf(b), className: "num dep-links", value: (x) => x.b },
       ]}
     />
   );
@@ -356,7 +356,7 @@ function CommonView() {
               {r.down.length ? <SharedTable label="Depend on both" rows={r.down} a={a} b={b} /> : <p className="muted small">Nothing within six links.</p>}
             </>
           )}
-          <p className="small"><Link to={`/graph?start=${encodeURIComponent(a.id)}`}>See how they are connected in the object graph</Link> <span className="muted">(select it, then “How is it connected to…”)</span></p>
+          {!apart && <p className="small"><Link to={`/graph?start=${encodeURIComponent(a.id)}`}>See how they are connected in the object graph</Link> <span className="muted">(select it, then “How is it connected to…”)</span></p>}
         </div>
       )}
     </ViewBody>
@@ -370,6 +370,12 @@ function ChainsView() {
   const rows = useSliced(() => followChains(catalog, t), [catalog, t]);
   const reached = rows?.filter((r) => r.ends > 0).length ?? 0;
   const short = (rows?.length ?? 0) - reached;
+  // Internal indexes (_audit, _internal…) reach no detection by design: after the others.
+  const ordered = useMemo(() => {
+    if (!rows) return [];
+    const inner = (r: { ends: number; start: Entity }) => !r.ends && r.start.type === "index" && r.start.name.startsWith("_");
+    return [...rows.filter((r) => !r.ends && !inner(r)), ...rows.filter(inner), ...rows.filter((r) => r.ends > 0)];
+  }, [rows]);
   // Lower case, except initials (KV).
   const lower = (x: string) => pluralTypeLabel(x as EntityType).split(" ").map((w) => (/^[A-Z]{2}/.test(w) ? w : w.toLowerCase())).join(" ");
   const toWhat = t.to.map(lower).join(" or ");
@@ -394,13 +400,13 @@ function ChainsView() {
             csvName={`delvecat-chains-${t.id}`}
             className="mini-table dep-chains"
             count={false}
-            rows={rows}
+            rows={ordered}
             rowKey={(r) => r.start.id}
             limit={50}
             columns={[
               { label: "Starts at", value: (r) => r.start.name, render: (r) => <Obj e={r.start} type={false} /> },
-              { label: "Ends reached", className: "num", value: (r) => r.ends, render: (r) => r.ends ? `${r.ends}${r.capped ? "+" : ""}` : <span className="status-label status-warning"><span aria-hidden="true">! </span>None{r.capped ? " found" : ""}</span> },
-              { label: "One way", noSort: true, value: (r) => r.example?.map((e) => e.name).join(" → ") ?? "", render: (r) => r.example ? <span className="small"><Chain items={r.example.slice(1)} /></span> : null },
+              { label: "Ends reached", className: "num", value: (r) => r.ends, render: (r) => r.ends ? `${r.ends}${r.capped ? "+" : ""}` : <span className="muted">None{r.capped ? " found" : ""}</span> },
+              { label: "One way", noSort: true, value: (r) => r.example?.map((e) => e.name).join(" → ") ?? "", render: (r) => r.example ? <span className="small"><Chain items={r.example.slice(1)} /></span> : <span className="muted cell-empty" aria-label="none">—</span> },
             ]}
           />
         </>

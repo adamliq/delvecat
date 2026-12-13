@@ -683,7 +683,7 @@ function DependencyNotes({ entity }: { entity: Entity }) {
         const k = LOOP_KIND[l.kind];
         const others = l.members.filter((e) => e.id !== entity.id);
         return (
-          <p key={l.members.map((e) => e.id).join("|")} className={k.tone === "info" ? "small muted" : "notice small"}>
+          <p key={l.members.map((e) => e.id).join("|")} className={k.tone === "info" ? "small muted dep-note" : "notice small"}>
             {/* A store in a loop of searches reading what they write: say who, not "a loop". */}
             {(l.kind === "sharedStore" || l.kind === "selfUpdating") && STORE_TYPES.has(entity.type)
               ? <><strong>Read and written by</strong>{" "}</>
@@ -694,7 +694,7 @@ function DependencyNotes({ entity }: { entity: Entity }) {
         );
       })}
       {copies && (
-        <p className="small notice">
+        <p className="small muted dep-note">
           <strong>{copies.identical ? "Same SPL as" : `SPL ${Math.floor(copies.similarity * 100)}% alike to`}</strong>{" "}
           {copies.members.filter((e) => e.id !== entity.id).slice(0, 3).map((e, i) => <Fragment key={e.id}>{i > 0 && ", "}<Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link></Fragment>)}
           {copies.members.length > 4 && ` and ${copies.members.length - 4} more`}: a candidate to merge, if their schedules and time ranges agree.{" "}
