@@ -12,7 +12,8 @@ import type { Catalog } from "../lib/catalog";
 import { bloomWith, type GraphModel, type Neighbour } from "../lib/graphModel";
 import { typeCode } from "../lib/typeCodes";
 import { originOf } from "../lib/stacks";
-import { shortestPath } from "../lib/graphPath";
+import { shortestPaths, type Route } from "../lib/graphPath";
+import { BUSY_LINKS } from "../lib/graphAnalysis";
 import { downloadPng, downloadSvg } from "../lib/svgExport";
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import { markStyle } from "../lib/marks";
@@ -100,6 +101,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const [pathQ, setPathQ] = useState("");
   const [path, setPath] = useState<{ ids: Set<string>; keys: Set<string>; names: string[] } | null>(null);
   const [pathNote, setPathNote] = useState<string | null>(null);
+  // The other routes of the same length, and the busy objects not gone through.
+  const [routes, setRoutes] = useState<{ from: Entity; to: Entity; list: Route[]; at: number; more: boolean; busy: Entity[]; allowBusy: boolean } | null>(null);
   const [q, setQ] = useState("");
   const [note, setNote] = useState<string | null>(null);
   // Arrows in the stored direction, as Cypher matches them; the way data flows on request
@@ -293,6 +296,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   /** Unmark the path: its objects stay, and a copied link no longer marks it either. */
   const clearPath = () => {
     setPath(null);
+    setRoutes(null);
     let i = trail.current.length - 1;
     while (i >= 0 && !(trail.current[i][0] === "t" && trail.current[i].length === 3)) i--;
     if (i < 0 || replaying.current || seededRef.current) return;
@@ -421,7 +425,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const roots = useRef<Set<string>>(new Set());
   const begin = useCallback((e: Entity) => {
     roots.current = new Set([e.id]);
-    setPath(null); setPathNote(null);
+    setPath(null); setPathNote(null); setRoutes(null);
     nodes.current.clear();
     edges.current.clear();
     const n = node(e);
@@ -738,13 +742,21 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const pathMatches = useMemo(() => model.startable(catalog, pathQ), [model, catalog, pathQ]);
   /** Draw the shortest path from the selected object to another, and mark it. */
   /** Add the shortest path between two objects to the graph and mark it; a note when not found. */
-  const placePath = (from: Entity, to: Entity): string | null => {
-    const r = shortestPath(model, catalog, from.id, to.id);
-    if (!r.found) {
-      return r.reason === "limit"
+  const placePath = (from: Entity, to: Entity, opts: { allowBusy?: boolean; at?: number; fallback?: boolean } = {}): string | null => {
+    const allowBusy = !!opts.allowBusy;
+    let found = shortestPaths(model, catalog, from.id, to.id, { maxDegree: allowBusy ? Infinity : BUSY_LINKS });
+    // An address replayed: the path it drew may have gone through busy objects.
+    if (!found.found && opts.fallback && found.busy.length) found = shortestPaths(model, catalog, from.id, to.id);
+    const busy = found.busy;
+    if (!found.found) {
+      setRoutes(busy.length && !allowBusy ? { from, to, list: [], at: 0, more: false, busy, allowBusy } : null);
+      return found.reason === "limit"
         ? `Stopped: the search looked at too many objects before the two met. Try objects that are fewer links apart.`
-        : `${to.displayName ?? to.name} is not connected to ${from.displayName ?? from.name} within ${r.maxLinks} links.`;
+        : `${to.displayName ?? to.name} is not connected to ${from.displayName ?? from.name} within ${found.maxLinks} links${busy.length && !allowBusy ? ", leaving out busy objects" : ""}.`;
     }
+    const at = Math.min(opts.at ?? 0, found.routes.length - 1);
+    const r = found.routes[at];
+    setRoutes({ from, to, list: found.routes, at, more: found.more, busy, allowBusy });
     const missing = r.objects.filter((o) => !nodes.current.has(o.id)).length;
     const pathCap = roomLeft(nodes.current.size, drawnRef.current);
     if (missing > pathCap.room) return pathCap.why ?? `No room for ${missing.toLocaleString()} more objects: hide or fold some first.`;
@@ -754,10 +766,10 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     setPath({ ids: new Set(r.objects.map((o) => o.id)), keys: new Set(r.links.map((l) => `${l.source}>${l.target}`)), names: r.objects.map((o) => o.displayName ?? o.name) });
     return null;
   };
-  const findPath = (from: Entity, to: Entity) => {
+  const findPath = (from: Entity, to: Entity, opts: { allowBusy?: boolean; at?: number } = {}) => {
     setPathQ(""); setPathNote("Looking for a path…"); setPath(null);
     setTimeout(() => {
-      const note = placePath(from, to);
+      const note = placePath(from, to, opts);
       setPathNote(note);
       if (!note) { record(["t", from.id, to.id]); restart(); }
     }, 10);
@@ -775,7 +787,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         else if (st[0] === "c") opened.add(st[1]);
         else if (st[0] === "f") fold(st[1]);
         else if (st[0] === "h") hide(st[1]);
-        else if (st[0] === "t") { const a = ent(st[1]), b = ent(st[2]); if (a && b && nodes.current.has(a.id) && !placePath(a, b) && st[3] === false) setPath(null); }
+        else if (st[0] === "t") { const a = ent(st[1]), b = ent(st[2]); if (a && b && nodes.current.has(a.id) && !placePath(a, b, { fallback: true }) && st[3] === false) { setPath(null); setRoutes(null); } }
       }
     } finally { replaying.current = false; }
     trail.current = r.steps;
@@ -1383,6 +1395,28 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                   {path && (
                     <p role="status"><strong>Path</strong> ({(path.names.length - 1).toLocaleString()} link{path.names.length === 2 ? "" : "s"}): {path.names.join(" → ")}{" "}
                       <button type="button" className="link-btn" onClick={clearPath}>Clear</button></p>
+                  )}
+                  {path && routes && routes.list.length > 1 && (
+                    <div>
+                      <p className="muted">{routes.more ? "More than " : ""}{routes.list.length} routes of this length{routes.more ? "; the first" : ""}:</p>
+                      <ol className="bloom-routes">
+                        {routes.list.map((rt, i) => (
+                          <li key={i}>
+                            {i === routes.at
+                              ? <strong aria-current="true">{rt.objects.slice(1, -1).map((o) => o.displayName ?? o.name).join(" → ") || "directly"} (drawn)</strong>
+                              : <button type="button" className="link-btn" onClick={() => findPath(routes.from, routes.to, { allowBusy: routes.allowBusy, at: i })}>
+                                via {rt.objects.slice(1, -1).map((o) => o.displayName ?? o.name).join(" → ")}</button>}
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
+                  {routes && routes.busy.length > 0 && !routes.allowBusy && (
+                    <p className="muted">
+                      Not gone through {routes.busy.length === 1 ? "a busy object" : `${routes.busy.length.toLocaleString()} busy objects`} (over {BUSY_LINKS.toLocaleString()} links each, such as{" "}
+                      {routes.busy.slice(0, 2).map((e) => e.displayName ?? e.name).join(" and ")}): a path through {routes.busy.length === 1 ? "it" : "them"} says little.{" "}
+                      <button type="button" className="link-btn" onClick={() => findPath(routes.from, routes.to, { allowBusy: true })}>Go through busy objects</button>
+                    </p>
                   )}
                 </div>
               )}

@@ -1,7 +1,9 @@
 import { onTabKeys } from "../lib/tabKeys";
 import { stageOf } from "../lib/flowGraph";
 import { inDeployment } from "../lib/deploymentGraph";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { useSliced } from "../lib/sliced";
+import { LOOP_KIND, findLoops, loopsOf, nearDuplicates } from "../lib/graphAnalysis";
 import { TierPanel } from "../components/TierPanel";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { CopyButton } from "../components/CopyButton";
@@ -286,6 +288,7 @@ export function EntityPage() {
           </div>
         </div>
         <SameMachineLine entity={entity} />
+        <DependencyNotes entity={entity} />
         {description ? (
           <p className="lede">{description}</p>
         ) : (
@@ -659,4 +662,38 @@ function msPageOf(e: Entity): string | undefined {
   if (e.type === "azureEventHub" || e.type === "azureDiagnosticSetting" || e.type === "azureDiagnosticCategory") return `${at}&view=hubs`;
   if (e.type === "azureSubscription") return `${at}&view=subscriptions`;
   return undefined;
+}
+
+/** Whether the object is in a loop, or a near copy of other searches (Dependency analysis). */
+function DependencyNotes({ entity }: { entity: Entity }) {
+  const { catalog } = useCatalog();
+  const loops = useSliced(() => findLoops(catalog), [catalog]);
+  const searchy = entity.type === "savedSearch" || entity.type === "correlationSearch";
+  const dups = useSliced(function* () { return searchy ? yield* nearDuplicates(catalog) : []; }, [catalog, searchy]);
+  const mine = loops ? loopsOf(loops, entity.id) : [];
+  const copies = dups?.find((g) => g.members.some((e) => e.id === entity.id));
+  if (!mine.length && !copies) return null;
+  return (
+    <>
+      {mine.map((l) => {
+        const k = LOOP_KIND[l.kind];
+        const others = l.members.filter((e) => e.id !== entity.id);
+        return (
+          <p key={l.members.map((e) => e.id).join("|")} className={k.tone === "info" ? "small muted" : "notice small"}>
+            <strong>{l.size === 1 ? "Refers to itself" : `In a loop of ${l.size}`}</strong> ({k.label.toLowerCase()})
+            {others.length > 0 && <>{" "}with {others.slice(0, 3).map((e, i) => <Fragment key={e.id}>{i > 0 && ", "}<Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link></Fragment>)}{others.length > 3 && ` and ${l.size - 4} more`}</>}.{" "}
+            <Link to="/dependencies">All loops</Link>
+          </p>
+        );
+      })}
+      {copies && (
+        <p className="small notice">
+          <strong>{copies.identical ? "Same SPL as" : `SPL ${Math.floor(copies.similarity * 100)}% alike to`}</strong>{" "}
+          {copies.members.filter((e) => e.id !== entity.id).slice(0, 3).map((e, i) => <Fragment key={e.id}>{i > 0 && ", "}<Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link></Fragment>)}
+          {copies.members.length > 4 && ` and ${copies.members.length - 4} more`}: a candidate to merge.{" "}
+          <Link to="/dependencies?view=duplicates">All near-duplicates</Link>
+        </p>
+      )}
+    </>
+  );
 }

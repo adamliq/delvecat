@@ -2540,3 +2540,20 @@ p .link-btn, .ms-filter-note .link-btn, .ms-group-index .link-btn { text-decorat
   .topo-tabs .tab.active { border-bottom: 3px solid Highlight; }
   .link-btn { color: LinkText; }
 }
+
+/* Dependency analysis. */
+.dep-page [role=tablist] { margin-top: 8px; }
+.dep-page .topo-tabs { flex-wrap: wrap; overflow: visible; mask-image: none; -webkit-mask-image: none; }
+#dep-panel > section > p:first-of-type { max-width: 80ch; }
+.dep-kinds { display: grid; gap: 6px; margin: 8px 0 12px; }
+.dep-kinds li { display: grid; grid-template-columns: minmax(16rem, auto) 3rem 1fr; gap: 8px; align-items: baseline; }
+.dep-chain { overflow-wrap: anywhere; }
+.dep-pickers { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 0 16px; }
+.dep-pick { display: flex; flex-direction: column; gap: 4px; min-width: min(100%, 22rem); }
+.dep-page h3 { margin: 20px 0 8px; }
+.bloom-routes { margin: 4px 0 8px; padding-left: 1.4rem; }
+.bloom-routes li { margin: 2px 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .dep-kinds li { grid-template-columns: 1fr auto; }
+  .dep-kinds li > .small { grid-column: 1 / -1; }
+}

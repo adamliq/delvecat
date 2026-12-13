@@ -40,6 +40,7 @@ const ServersPage = page(() => import("./pages/ServersPage"), "ServersPage");
 const DataFlowPage = page(() => import("./pages/DataFlowPage"), "DataFlowPage");
 const DataSizePage = page(() => import("./pages/DataSizePage"), "DataSizePage");
 const ObjectGraphPage = page(() => import("./pages/ObjectGraphPage"), "ObjectGraphPage");
+const DependenciesPage = page(() => import("./pages/DependenciesPage"), "DependenciesPage");
 const InsightsPage = page(() => import("./pages/InsightsPage"), "InsightsPage");
 const PropertiesPage = page(() => import("./pages/PropertiesPage"), "PropertiesPage");
 const SchemasPage = page(() => import("./pages/SchemasPage"), "SchemasPage");
@@ -77,6 +78,7 @@ function Body() {
       <Route path="/scheduler" element={<SchedulerPage />} />
       <Route path="/acceleration" element={<AccelerationPage />} />
       <Route path="/graph" element={<ObjectGraphPage />} />
+      <Route path="/dependencies" element={<DependenciesPage />} />
       <Route path="/schemas" element={<SchemasPage />} />
       <Route path="/coverage" element={<CoveragePage />} />
       <Route path="/microsoft-coverage" element={<MicrosoftCoveragePage />} />

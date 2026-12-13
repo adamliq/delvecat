@@ -30,6 +30,8 @@ export const MENUS: NavMenu[] = [
       { to: "/compare", label: "Compare fields", hint: "Two or more schemas side by side" },
       { to: "/properties", label: "Properties", hint: "Structured properties and who is missing them" },
       { to: "/graph", label: "Object graph", hint: "Every object and link, one hop at a time" },
+      { to: "/dependencies", label: "Dependency analysis", hint: "Loops, what most relies on, near-duplicates",
+        keywords: "dependency dependencies loop loops cycle circular recursive macro pagerank centrality betweenness single point of failure duplicate duplicates near-duplicate similar searches jaccard common shared crosspoints chains islands orphan unused" },
       { to: "/sql", label: "SQL", hint: "Query the catalog with SQL", groupStart: true },
     ],
     also: ["/entity/", "/products/", "/commands/"],

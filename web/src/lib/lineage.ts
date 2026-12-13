@@ -26,6 +26,10 @@ const FLOW: Partial<Record<EdgeType, "forward" | "reverse">> = {
  * this type runs the other way round to the relationship. */
 export const isReversed = (type: string): boolean => FLOW[type as EdgeType] === "reverse";
 
+/** 1 when a relationship of this type is stored the way data flows, -1 when the other way
+ * round, 0 when it is not a flow at all. */
+export const flowDirection = (type: string): 1 | -1 | 0 => (FLOW[type as EdgeType] === "forward" ? 1 : FLOW[type as EdgeType] === "reverse" ? -1 : 0);
+
 export interface FlowEdge {
   from: string; // upstream
   to: string; // downstream
