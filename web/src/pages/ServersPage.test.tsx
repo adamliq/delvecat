@@ -277,7 +277,7 @@ describe("servers page", () => {
     expect(g.find((x) => x.label.startsWith("HEC queue"))).toMatchObject({ label: "HEC queue peak", value: "92%", tone: "warning" });
     expect(g.find((x) => x.label.startsWith("HEC errors"))!.label).toMatch(/^HEC errors( in [^(]+)? \(1,830 to a disabled token\)$/);
     // Few runs: a count, not coloured.
-    expect(g.find((x) => x.group === "Searches" && !x.count)).toMatchObject({ value: 2, label: "of 12 scheduled runs skipped", tone: undefined });
+    expect(g.find((x) => x.group === "Searches" && !x.count)).toMatchObject({ value: 2, label: "of 13 scheduled runs skipped", tone: undefined });
     expect(g.some((x) => x.label === "auth tokens expired")).toBe(true);
     expect(g.find((x) => x.group === "License")).toMatchObject({ value: "94%", tone: "warning" });
     expect(g.every((x) => typeof x.value === "string" || x.value > 0)).toBe(true);

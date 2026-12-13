@@ -63,7 +63,8 @@ def test_internal_keeps_domains_public_drops(bundle):
         "cc": ["$result.owner$"],
         "from": "*@acme.example",
     }
-    assert counts["emails"] == 4 + 3  # the alert, plus the scheduled view's three
+    # The alert, the scheduled view's three, and the email action's sender and default "to".
+    assert counts["emails"] == 4 + 3 + 2
     public = copy.deepcopy(bundle)
     redact_bundle(public, load_profile("public"), salt="t")
     assert "alertRecipients" not in _props(public)
@@ -76,6 +77,8 @@ def test_email_action_default_sender():
             body = super().get(path, params)
             if path.endswith("alerts/alert_actions"):
                 body = copy.deepcopy(body)
+                # In place of the fixture's own email action.
+                body["entry"] = [e for e in body["entry"] if e["name"] != "email"]
                 body["entry"].append(
                     {
                         "name": "email",
@@ -105,6 +108,17 @@ def test_email_action_default_sender():
     )
     assert action["properties"]["sender"] == "*@acme.example"
     assert action["properties"]["defaultRecipients"] == {"bcc": ["*@acme.example"]}
+
+
+def test_fixture_email_action_defaults(bundle):
+    action = next(
+        e
+        for e in bundle["entities"]
+        if e["type"] == "adaptiveResponseAction" and e["name"] == "email"
+    )
+    assert action["properties"]["sender"] == "splunk-alerts@acme.example"
+    assert action["properties"]["defaultRecipients"] == {"to": ["soc-team@acme.example"]}
+    assert "FAKE-smtp-pass" not in json.dumps(bundle)  # auth_password is never read
 
 
 def test_bare_default_sender_is_kept():

@@ -2,6 +2,57 @@
  "entry": [
   {
    "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "global"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "command": "sendemail \"server=$action.email.mailserver{default=localhost}$\" \"to=$action.email.to$\"",
+    "description": "Send an email notification to specified recipients",
+    "from": "splunk-alerts@acme.example",
+    "to": "soc-team@acme.example",
+    "cc": "",
+    "bcc": "",
+    "is_custom": "0",
+    "label": "Send email",
+    "mailserver": "smtp.acme.example",
+    "auth_password": "FAKE-smtp-pass-1234",
+    "auth_username": "splunk-alerts",
+    "payload_format": "",
+    "python.version": "python3",
+    "track_alert": "0"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/alerts/alert_actions/email",
+   "links": {
+    "alternate": "/servicesNS/nobody/system/alerts/alert_actions/email",
+    "list": "/servicesNS/nobody/system/alerts/alert_actions/email"
+   },
+   "name": "email",
+   "updated": "2026-10-02T09:14:00+00:00"
+  },
+  {
+   "acl": {
     "app": "SplunkEnterpriseSecuritySuite",
     "can_change_perms": true,
     "can_list": true,

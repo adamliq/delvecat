@@ -276,6 +276,129 @@
    },
    "name": "acme_debug_drop_all",
    "updated": "2026-11-06T07:33:03+00:00"
+  },
+  {
+   "acl": {
+    "app": "TA-acme-firewall",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "global"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "TA-acme-firewall",
+    "eai:userName": "nobody",
+    "REGEX": "action=blocked",
+    "FORMAT": "siem_syslog",
+    "DEST_KEY": "_SYSLOG_ROUTING",
+    "SOURCE_KEY": "_raw"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/fw_copy_to_syslog",
+   "links": {
+    "alternate": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/fw_copy_to_syslog",
+    "list": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/fw_copy_to_syslog"
+   },
+   "name": "fw_copy_to_syslog",
+   "updated": "2026-10-02T09:14:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "TA-acme-firewall",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "global"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "TA-acme-firewall",
+    "eai:userName": "nobody",
+    "REGEX": "severity=critical",
+    "FORMAT": "",
+    "DEST_KEY": "_HTTP_ROUTING",
+    "SOURCE_KEY": "_raw"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/fw_copy_to_hec",
+   "links": {
+    "alternate": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/fw_copy_to_hec",
+    "list": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/fw_copy_to_hec"
+   },
+   "name": "fw_copy_to_hec",
+   "updated": "2026-10-02T09:14:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "TA-acme-firewall",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "global"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "TA-acme-firewall",
+    "eai:userName": "nobody",
+    "REGEX": "^(.*src=)\\d+\\.\\d+\\.\\d+\\.\\d+(.*)$",
+    "FORMAT": "$1x.x.x.x$2",
+    "DEST_KEY": "_raw",
+    "SOURCE_KEY": "_raw"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/fw_mask_src_ip",
+   "links": {
+    "alternate": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/fw_mask_src_ip",
+    "list": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/fw_mask_src_ip"
+   },
+   "name": "fw_mask_src_ip",
+   "updated": "2026-10-02T09:14:00+00:00"
   }
  ],
  "generator": {

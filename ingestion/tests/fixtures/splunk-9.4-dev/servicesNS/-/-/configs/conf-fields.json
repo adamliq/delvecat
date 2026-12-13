@@ -133,6 +133,49 @@
     "eai:appName": "TA-acme-firewall",
     "eai:userName": "nobody"
    }
+  },
+  {
+   "name": "fw_rule_tags",
+   "id": "https://localhost:8089/servicesNS/nobody/TA-acme-firewall/configs/conf-fields/fw_rule_tags",
+   "updated": "1970-01-01T00:00:00+00:00",
+   "links": {
+    "alternate": "/servicesNS/nobody/system/configs/conf-fields/date_hour",
+    "list": "/servicesNS/nobody/system/configs/conf-fields/date_hour",
+    "_reload": "/servicesNS/nobody/system/configs/conf-fields/date_hour/_reload",
+    "edit": "/servicesNS/nobody/system/configs/conf-fields/date_hour",
+    "disable": "/servicesNS/nobody/system/configs/conf-fields/date_hour/disable"
+   },
+   "author": "nobody",
+   "acl": {
+    "app": "TA-acme-firewall",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "INDEXED": "false",
+    "INDEXED_VALUE": "false",
+    "TOKENIZER": "([^;]+)",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "TA-acme-firewall",
+    "eai:userName": "nobody"
+   }
   }
  ],
  "paging": {

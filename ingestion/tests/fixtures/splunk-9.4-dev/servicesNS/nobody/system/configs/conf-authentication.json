@@ -1,0 +1,164 @@
+{
+ "entry": [
+  {
+   "name": "authentication",
+   "acl": {
+    "app": "system",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "authType": "SAML",
+    "authSettings": "acme_okta"
+   },
+   "updated": "2026-11-06T07:30:00+00:00",
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-authentication/authentication"
+  },
+  {
+   "name": "splunk_auth",
+   "acl": {
+    "app": "system",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "minPasswordLength": "12",
+    "minPasswordUppercase": "1",
+    "minPasswordLowercase": "1",
+    "minPasswordDigit": "1",
+    "minPasswordSpecial": "1",
+    "expirePasswordDays": "90",
+    "expireAlertDays": "15",
+    "expireUserAccounts": "true",
+    "forceWeakPasswordChange": "true",
+    "lockoutUsers": "true",
+    "lockoutAttempts": "5",
+    "lockoutThresholdMins": "5",
+    "lockoutMins": "30",
+    "enablePasswordHistory": "true",
+    "passwordHistoryCount": "24",
+    "verboseLoginFailMsg": "false",
+    "constantLoginTime": "0.5"
+   },
+   "updated": "2026-11-06T07:30:00+00:00",
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-authentication/splunk_auth"
+  },
+  {
+   "name": "acme_ad",
+   "acl": {
+    "app": "system",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "host": "ad.acme.example",
+    "port": "636",
+    "SSLEnabled": "1",
+    "sslVerifyServerCert": "1",
+    "bindDN": "CN=svc-splunk,OU=Service,DC=acme,DC=example",
+    "bindDNpassword": "FAKE-ldap-bind-Zq81x",
+    "userBaseDN": "OU=People,DC=acme,DC=example",
+    "userBaseFilter": "(memberOf=CN=Splunk Users,OU=Groups,DC=acme,DC=example)",
+    "userNameAttribute": "sAMAccountName",
+    "realNameAttribute": "displayName",
+    "emailAttribute": "mail",
+    "groupBaseDN": "OU=Groups,DC=acme,DC=example",
+    "groupBaseFilter": "(cn=splunk-*)",
+    "groupNameAttribute": "cn",
+    "groupMemberAttribute": "member",
+    "groupMappingAttribute": "dn",
+    "nestedGroups": "1",
+    "dynamicGroupFilter": "(objectclass=groupOfURLs)",
+    "dynamicMemberAttribute": "memberURL",
+    "sizelimit": "1000",
+    "timelimit": "15",
+    "network_timeout": "20",
+    "pagelimit": "500",
+    "anonymous_referrals": "0",
+    "enableRangeRetrieval": "1"
+   },
+   "updated": "2026-11-06T07:30:00+00:00",
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-authentication/acme_ad"
+  },
+  {
+   "name": "acme_okta",
+   "acl": {
+    "app": "system",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "entityId": "splunk-acme-prod",
+    "idpSSOUrl": "https://acme.okta.com/app/splunk/exk1fake/sso/saml",
+    "idpSLOUrl": "https://acme.okta.com/app/splunk/exk1fake/slo/saml",
+    "issuerId": "http://www.okta.com/exk1fake",
+    "idpCertPath": "/opt/splunk/etc/auth/idpCerts/okta.pem",
+    "idpCertificatePayload": "-----BEGIN CERTIFICATE-----FAKECERTMIIDpDCCAoygAwIBAgIGAYFAKE-----END CERTIFICATE-----",
+    "ssoBinding": "HTTPPost",
+    "sloBinding": "HTTPPost",
+    "signAuthnRequest": "true",
+    "signedAssertion": "true",
+    "signatureAlgorithm": "RSA-SHA256",
+    "nameIdFormat": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+    "idpAttributeQueryUrl": "https://acme.okta.com/api/v1/attrquery",
+    "attributeQuerySoapPassword": "FAKE-soap-pass-71x2",
+    "scriptPath": "SAML_script_okta.py",
+    "scriptParams": "orgUrl=https://acme.okta.com",
+    "defaultRoleIfMissing": "user",
+    "excludedAutoMappedRoles": "admin;sc_admin",
+    "lockRoleToFullDN": "true",
+    "assertionTimeSkew": "300"
+   },
+   "updated": "2026-11-06T07:30:00+00:00",
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-authentication/acme_okta"
+  },
+  {
+   "name": "authenticationResponseAttrMap_SAML",
+   "acl": {
+    "app": "system",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "role": "groups",
+    "realName": "displayName",
+    "mail": "email"
+   },
+   "updated": "2026-11-06T07:30:00+00:00",
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-authentication/authenticationResponseAttrMap_SAML"
+  },
+  {
+   "name": "roleMap_SAML",
+   "acl": {
+    "app": "system",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "admin": "acme-splunk-admins",
+    "user": "acme-soc-analysts",
+    "acme_soc": "acme-soc-analysts"
+   },
+   "updated": "2026-11-06T07:30:00+00:00",
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-authentication/roleMap_SAML"
+  },
+  {
+   "name": "roleMap_acme_ad",
+   "acl": {
+    "app": "system",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "power": "legacy-ops"
+   },
+   "updated": "2026-11-06T07:30:00+00:00",
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-authentication/roleMap_acme_ad"
+  }
+ ],
+ "paging": {
+  "offset": 0,
+  "perPage": 0,
+  "total": 7
+ }
+}

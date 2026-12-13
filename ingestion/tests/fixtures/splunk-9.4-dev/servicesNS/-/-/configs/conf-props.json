@@ -27,9 +27,10 @@
    "content": {
     "TRANSFORMS": "",
     "TRANSFORMS-route": "fw_drop_heartbeat, fw_threats_to_risk",
-    "TRANSFORMS-fwd": "fw_copy_to_siem",
+    "TRANSFORMS-fwd": "fw_copy_to_siem, fw_copy_to_syslog, fw_copy_to_hec",
     "SEDCMD-mask_cards": "s/\\d{12}(\\d{4})/XXXXXXXXXXXX\\1/g",
-    "REPORT-kv": "acme_fw_kv"
+    "REPORT-kv": "acme_fw_kv",
+    "RULESET-mask_src": "fw_mask_src_ip"
    },
    "id": "https://127.0.0.1:8089/servicesNS/nobody/TA-acme-firewall/configs/conf-props/acme:fw",
    "links": {

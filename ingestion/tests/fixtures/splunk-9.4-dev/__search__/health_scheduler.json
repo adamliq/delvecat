@@ -72,14 +72,14 @@
       "savedsearch_name": "Web - Hourly Status Summary",
       "skipped": "2",
       "success": "2",
-      "total": "4",
+      "total": "5",
       "user": "admin",
       "_time": "1793923200",
       "avgLag": "95.3",
       "maxLag": "241.0",
       "lagRuns": "2",
       "withResults": "2",
-      "remoteErrors": "0",
+      "remoteErrors": "1",
       "lastReason": "The maximum number of concurrent historical scheduled searches on this instance has been reached"
     },
     {
