@@ -14,6 +14,7 @@ import { CHECK_TITLES } from "../lib/findings";
 import { downloadText, seriesOfDays, toCsv } from "../lib/health";
 import { plural, typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
+import { deploymentTier, deploymentTierText, forwardingPlace, forwardingTierText, receiveForward, receiveForwardText } from "../lib/serverTiers";
 import {
   accessStats, appStats, appUpdateText, deploymentServing, exposure, indexStats, licenceDaily, outputText, outputsOf,
   clusterInfo, deployedOutputs, HEAVY_SECS, QUIET_INDEXES, receiversOf, searchLimits, searchStats, sendersTo, serverChanges, summaries,
@@ -146,9 +147,14 @@ export function serverGroups(row: ServerRow, { catalog, stackName, builtAt, all 
   const extraOf = (title: string, label: string) => (extra[title] ?? []).find(([l]) => l.startsWith(label));
   // Rarely needed, and the panel's heading says the name: kept with where it is seen from.
   const BUILD_FACTS = ["Server name", "Product", "Build"];
+  const dsTier = deploymentTier(catalog, row);
+  const place = forwardingPlace(catalog, row);
   const groups: Group[] = [
     ["Identity", facts(
       fact("Roles", row.roles.join(", ")),
+      dsTier && fact("Deployment server tier", deploymentTierText(dsTier)),
+      fact("Receives and forwards", receiveForwardText(receiveForward(catalog, row, place))),
+      place && fact("Forwarding tier", forwardingTierText(place)),
       cluster?.newerVersion
         ? rich("Version", <>{version} <Status tone="warning">older than its cluster ({cluster.newerVersion})</Status></>, `${version} (older than its cluster: ${cluster.newerVersion})`)
         : fact("Version", version),
