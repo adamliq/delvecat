@@ -1,0 +1,90 @@
+{
+ "entry": [
+  {
+   "acl": {
+    "app": "",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": []
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "author": "system",
+   "content": {
+    "activeLicenseGroup": "Forwarder",
+    "activeLicenseSubgroup": "Production",
+    "build": "1b0c587000b8",
+    "conf_generation": 43,
+    "cpu_arch": "x86_64",
+    "eai:acl": null,
+    "federated_search_enabled": true,
+    "fips_mode": false,
+    "guid": "4B1E7C2A-6D0F-4E8B-9A31-2C5D8E7F0A14",
+    "health_info": "green",
+    "health_version": 2516298467,
+    "host": "acme-ds-eu",
+    "host_fqdn": "acme-ds-eu.acme.example",
+    "host_resolved": "acme-ds-eu",
+    "isConverged": false,
+    "isForwarding": true,
+    "isFree": false,
+    "isTrial": false,
+    "kvStoreStatus": "ready",
+    "licenseKeys": [],
+    "licenseSignature": "",
+    "licenseState": "OK",
+    "license_labels": [
+     "Splunk Forwarder"
+    ],
+    "manager_guid": "4B1E7C2A-6D0F-4E8B-9A31-2C5D8E7F0A14",
+    "manager_uri": "self",
+    "master_guid": "4B1E7C2A-6D0F-4E8B-9A31-2C5D8E7F0A14",
+    "master_uri": "self",
+    "max_users": 4294967295,
+    "mode": "normal",
+    "numberOfCores": 4,
+    "numberOfVirtualCores": 4,
+    "os_build": "#1 SMP PREEMPT_DYNAMIC @0",
+    "os_name": "Linux",
+    "os_name_extended": "Linux",
+    "os_version": "6.18.44-fc-v242",
+    "physicalMemoryMB": 16086,
+    "product_type": "enterprise",
+    "rtsearch_enabled": true,
+    "serverName": "acme-ds-eu",
+    "server_roles": [
+     "deployment_server"
+    ],
+    "shutting_down": "0",
+    "startup_time": 1793950336,
+    "staticAssetId": "F5F74B10EEC4232E9D3D65D00AAC892F72762E3C5AC362733E0CA674CD88EE1A",
+    "version": "9.4.17",
+    "versionControlEnabled": true
+   },
+   "id": "https://localhost:8089/services/server/info/server-info",
+   "links": {
+    "alternate": "/services/server/info/server-info",
+    "list": "/services/server/info/server-info"
+   },
+   "name": "server-info",
+   "updated": "1970-01-01T00:00:00+00:00"
+  }
+ ],
+ "generator": {
+  "build": "1b0c587000b8",
+  "version": "9.4.17"
+ },
+ "messages": [],
+ "paging": {
+  "offset": 0,
+  "total": 1
+ },
+ "updated": "2026-11-06T07:34:34+00:00"
+}

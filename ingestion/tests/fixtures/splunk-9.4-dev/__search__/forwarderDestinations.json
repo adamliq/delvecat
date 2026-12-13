@@ -1,0 +1,38 @@
+{
+ "earliest": "-24h",
+ "results": [
+  {
+   "host": "hf-acme-01",
+   "destIp": "10.20.0.11",
+   "destPort": "9997",
+   "kb": "9100.300",
+   "name": "acme_indexers:10.20.0.11:9997:0",
+   "lastSeen": "1793950461.502"
+  },
+  {
+   "host": "hf-acme-01",
+   "destIp": "10.20.0.12",
+   "destPort": "9997",
+   "kb": "8874.000",
+   "name": "acme_indexers:10.20.0.12:9997:0",
+   "lastSeen": "1793950461.390"
+  },
+  {
+   "host": "hf-acme-02",
+   "destIp": "10.20.0.11",
+   "destPort": "9997",
+   "kb": "8650.700",
+   "name": "acme_indexers:10.20.0.11:9997:0",
+   "lastSeen": "1793950460.611"
+  },
+  {
+   "host": "hf-acme-02",
+   "destIp": "10.20.0.12",
+   "destPort": "9997",
+   "kb": "8912.400",
+   "name": "acme_indexers:10.20.0.12:9997:0",
+   "lastSeen": "1793950460.877"
+  }
+ ],
+ "spl": "index=_internal sourcetype=splunkd group=tcpout_connections | stats latest(_time) as lastSeen sum(kb) as kb latest(name) as name by host destIp destPort | head 200000"
+}

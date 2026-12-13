@@ -14,7 +14,8 @@ PARTS = ../web/.demo-parts
 FIXTURE = tests/fixtures/splunk-9.4-dev
 INGEST = cd ingestion && uv run delvecat-ingest
 VARIANTS = cd ingestion && uv run python tools/demo_variants.py
-OTHER_PARTS = $(PARTS)/staging.json $(PARTS)/deployment-server.json $(PARTS)/soar.json $(PARTS)/uba.json
+OTHER_PARTS = $(PARTS)/staging.json $(PARTS)/deployment-server.json $(PARTS)/deployment-server-eu.json \
+	$(PARTS)/soar.json $(PARTS)/uba.json
 
 demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA, merged, with history)
 	rm -rf web/.demo-parts && mkdir -p web/.demo-parts
@@ -24,6 +25,10 @@ demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA,
 	$(INGEST) build --fixtures $(FIXTURE) --instance acme-ds --instance-name "Acme deployment server" \
 		--only serverInfo,apps --no-usage --products deploymentServer \
 		--deployment-apps-dir ../deploy/deployment-apps --strict --out $(PARTS)/deployment-server.json
+	# A second-tier deployment server: a deployment client of acme-ds, passing its apps on.
+	$(INGEST) build --fixtures tests/fixtures/ds-eu-sample --instance acme-ds-eu \
+		--instance-name "Acme EU deployment server" --only serverInfo --no-usage --products deploymentServer \
+		--deployment-apps-dir tests/fixtures/ds-eu-sample/deployment-apps --strict --out $(PARTS)/deployment-server-eu.json
 	$(INGEST) build --instance soar --soar-fixtures tests/fixtures/soar-sample --out $(PARTS)/soar.json
 	$(INGEST) build --instance uba --ueba-fixtures tests/fixtures/ueba-sample --out $(PARTS)/uba.json
 	$(INGEST) build --fixtures $(FIXTURE) --instance acme-stg --instance-name "Acme staging search head" \

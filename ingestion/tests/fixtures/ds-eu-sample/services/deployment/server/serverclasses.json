@@ -1,0 +1,136 @@
+{
+ "entry": [
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "*"
+     ]
+    },
+    "removable": true,
+    "sharing": "system"
+   },
+   "author": "nobody",
+   "content": {
+    "blacklist-size": 0,
+    "currentDownloads": "0",
+    "eai:acl": null,
+    "excludeFromUpdate": "",
+    "issueReload": false,
+    "loadTime": 1793950385,
+    "machineTypesFilter": "linux-x86_64",
+    "packageTypesFilter": "",
+    "repositoryList": {
+     "acme_linux_inputs": null,
+     "acme_linux_scripts": null,
+     "acme_eu_outputs": null,
+     "acme_eu_syslog_inputs": null
+    },
+    "repositoryLocation": "$SPLUNK_HOME/etc/deployment-apps",
+    "restartIfNeeded": false,
+    "restartSplunkWeb": false,
+    "restartSplunkd": false,
+    "stateOnClient": "enabled",
+    "updaterRunningFilter": "",
+    "whitelist-size": 1,
+    "whitelist.0": "uf-eu-*"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/deployment/server/serverclasses/eu_linux_hosts",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_linux_hosts/_reload",
+    "alternate": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_linux_hosts",
+    "applications": "/servicesNS/nobody/system/deployment/serverclasses/eu_linux_hosts/applications",
+    "clients": "/servicesNS/nobody/system/deployment/serverclasses/eu_linux_hosts/clients",
+    "edit": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_linux_hosts",
+    "list": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_linux_hosts",
+    "reload": "/servicesNS/nobody/system/deployment/serverclasses/eu_linux_hosts/reload",
+    "remove": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_linux_hosts"
+   },
+   "name": "eu_linux_hosts",
+   "updated": "1970-01-01T00:00:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "*"
+     ]
+    },
+    "removable": true,
+    "sharing": "system"
+   },
+   "author": "nobody",
+   "content": {
+    "blacklist-size": 0,
+    "currentDownloads": "0",
+    "eai:acl": null,
+    "excludeFromUpdate": "",
+    "issueReload": false,
+    "loadTime": 1793950385,
+    "machineTypesFilter": "",
+    "packageTypesFilter": "",
+    "repositoryList": {
+     "acme_linux_inputs": null,
+     "acme_linux_scripts": null,
+     "acme_eu_outputs": null,
+     "acme_eu_syslog_inputs": null
+    },
+    "repositoryLocation": "$SPLUNK_HOME/etc/deployment-apps",
+    "restartIfNeeded": false,
+    "restartSplunkWeb": false,
+    "restartSplunkd": false,
+    "stateOnClient": "enabled",
+    "updaterRunningFilter": "",
+    "whitelist-size": 1,
+    "whitelist.0": "uf-eu-syslog*"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/deployment/server/serverclasses/eu_syslog_collectors",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_syslog_collectors/_reload",
+    "alternate": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_syslog_collectors",
+    "applications": "/servicesNS/nobody/system/deployment/serverclasses/eu_syslog_collectors/applications",
+    "clients": "/servicesNS/nobody/system/deployment/serverclasses/eu_syslog_collectors/clients",
+    "edit": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_syslog_collectors",
+    "list": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_syslog_collectors",
+    "reload": "/servicesNS/nobody/system/deployment/serverclasses/eu_syslog_collectors/reload",
+    "remove": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_syslog_collectors"
+   },
+   "name": "eu_syslog_collectors",
+   "updated": "1970-01-01T00:00:00+00:00"
+  }
+ ],
+ "generator": {
+  "build": "1b0c587000b8",
+  "version": "9.4.17"
+ },
+ "messages": [],
+ "paging": {
+  "offset": 0,
+  "total": 2
+ },
+ "updated": "2026-11-06T07:34:41+00:00"
+}

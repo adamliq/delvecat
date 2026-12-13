@@ -1,0 +1,106 @@
+{
+ "earliest": "-24h",
+ "results": [
+  {
+   "hostname": "hf-acme-01",
+   "host": "acme-idx01.acme.example",
+   "kb": "9100.300",
+   "sourceIp": "10.20.1.21",
+   "destPort": "9997",
+   "ssl": "true",
+   "ack": "true",
+   "lastSeen": "1793950461.502"
+  },
+  {
+   "hostname": "hf-acme-01",
+   "host": "acme-idx02.acme.example",
+   "kb": "8874.000",
+   "sourceIp": "10.20.1.21",
+   "destPort": "9997",
+   "ssl": "true",
+   "ack": "true",
+   "lastSeen": "1793950461.390"
+  },
+  {
+   "hostname": "hf-acme-02",
+   "host": "acme-idx02.acme.example",
+   "kb": "8912.400",
+   "sourceIp": "10.20.1.22",
+   "destPort": "9997",
+   "ssl": "true",
+   "ack": "true",
+   "lastSeen": "1793950460.877"
+  },
+  {
+   "hostname": "hf-acme-02",
+   "host": "acme-idx01.acme.example",
+   "kb": "8650.700",
+   "sourceIp": "10.20.1.22",
+   "destPort": "9997",
+   "ssl": "true",
+   "ack": "true",
+   "lastSeen": "1793950460.611"
+  },
+  {
+   "hostname": "web-01",
+   "host": "hf-acme-01",
+   "kb": "2210.400",
+   "sourceIp": "172.18.0.4",
+   "destPort": "9997",
+   "ssl": "false",
+   "ack": "false",
+   "lastSeen": "1793950455.031"
+  },
+  {
+   "hostname": "web-01",
+   "host": "hf-acme-02",
+   "kb": "2034.900",
+   "sourceIp": "172.18.0.4",
+   "destPort": "9997",
+   "ssl": "false",
+   "ack": "false",
+   "lastSeen": "1793950454.112"
+  },
+  {
+   "hostname": "uf-linux-01",
+   "host": "hf-acme-01",
+   "kb": "760.200",
+   "sourceIp": "172.18.0.3",
+   "destPort": "9997",
+   "ssl": "false",
+   "ack": "false",
+   "lastSeen": "1793950457.258"
+  },
+  {
+   "hostname": "uf-linux-01",
+   "host": "hf-acme-02",
+   "kb": "688.518",
+   "sourceIp": "172.18.0.3",
+   "destPort": "9997",
+   "ssl": "false",
+   "ack": "false",
+   "lastSeen": "1793950452.004"
+  },
+  {
+   "hostname": "uf-eu-01",
+   "host": "hf-acme-01",
+   "kb": "300.000",
+   "sourceIp": "10.30.1.11",
+   "destPort": "9997",
+   "ssl": "true",
+   "ack": "true",
+   "lastSeen": "1793950449.640"
+  },
+  {
+   "hostname": "uf-eu-01",
+   "host": "hf-acme-02",
+   "kb": "212.000",
+   "sourceIp": "10.30.1.11",
+   "destPort": "9997",
+   "ssl": "true",
+   "ack": "true",
+   "lastSeen": "1793950447.205"
+  }
+ ],
+ "spl": "index=_internal sourcetype=splunkd group=tcpin_connections | stats latest(_time) as lastSeen sum(kb) as kb latest(sourceIp) as sourceIp latest(destPort) as destPort latest(ssl) as ssl latest(ack) as ack by hostname host | sort 0 - kb | head 200000"
+}

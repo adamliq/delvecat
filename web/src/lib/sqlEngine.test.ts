@@ -238,9 +238,10 @@ describe("the deployment server apps example", () => {
     const { e } = filled();
     const r = e.query(EXAMPLES.find((x) => x.title.startsWith("Deployment server apps"))!.sql);
     expect(r.columns.slice(0, 6)).toEqual(["deployment_server", "app", "label", "app_version", "splunkbase_title", "splunkbase_version"]);
-    const linux = r.rows.find((x) => x[1] === "acme_linux_inputs")!;
-    expect(linux[0]).toBe("Acme deployment server");
-    expect(linux[3]).toBe("2.3.0");
-    expect(r.rows.every((x) => x[0] === "Acme deployment server")).toBe(true);
+    const linux = r.rows.filter((x) => x[1] === "acme_linux_inputs");
+    // On the deployment server, and passed on to the EU one below it.
+    expect(linux.map((x) => x[0]).sort()).toEqual(["Acme EU deployment server", "Acme deployment server"]);
+    expect(linux.every((x) => x[3] === "2.3.0")).toBe(true);
+    expect(r.rows.every((x) => ["Acme deployment server", "Acme EU deployment server"].includes(x[0] as string))).toBe(true);
   });
 });

@@ -22,6 +22,24 @@
    "title": "indexAndForward",
    "index": "1",
    "selectiveIndexing": "1"
+  },
+  {
+   "splunk_server": "hf-acme-01",
+   "title": "tcpout",
+   "indexAndForward": "0",
+   "defaultGroup": "acme_indexers"
+  },
+  {
+   "splunk_server": "hf-acme-02",
+   "title": "tcpout",
+   "indexAndForward": "0",
+   "defaultGroup": "acme_indexers"
+  },
+  {
+   "splunk_server": "hf-acme-02",
+   "title": "indexAndForward",
+   "index": "1",
+   "selectiveIndexing": "0"
   }
  ]
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog } from "./catalog";
+import { demoBundle } from "./demoCatalog.testutil";
 import { servers } from "./servers";
 import { deploymentTier, deploymentTierText, forwardingPlace, forwardingTierText, receiveForward, receiveForwardText } from "./serverTiers";
 
@@ -53,5 +54,35 @@ describe("server tiers", () => {
       "No: forwards, receives none; indexAndForward not read (outputs.conf of this server is not in the catalog)");
     expect(forwardingPlace(c, rowOf(c, "mc"))).toBeUndefined();
     expect(receiveForwardText(receiveForward(c, rowOf(c, "mc"), undefined))).toBeUndefined();
+  });
+});
+
+describe("server tiers in the demo catalogue", () => {
+  const demo = () => new Catalog(demoBundle());
+  const byName = (c: Catalog, re: RegExp) => servers(c).find((r) => re.test(r.name))!;
+
+  it("puts the EU deployment server below acme-ds, which passes apps on to it", () => {
+    const c = demo();
+    const top = servers(c).find((r) => r.built.some((i) => i.id === "acme-ds"))!;
+    expect(deploymentTierText(deploymentTier(c, top)!)).toBe("1st tier of a multi-tier deployment: passes apps on to Acme EU deployment server");
+    const eu = servers(c).find((r) => r.built.some((i) => i.id === "acme-ds-eu"))!;
+    expect(deploymentTierText(deploymentTier(c, eu)!)).toBe("2nd tier of a multi-tier deployment: takes apps from Acme deployment server");
+  });
+
+  it("chains universal forwarders through the heavy forwarders to the indexers", () => {
+    const c = demo();
+    const hf1 = byName(c, /^hf-acme-01/);
+    const p1 = forwardingPlace(c, hf1)!;
+    expect(forwardingTierText(p1)).toBe("2nd of 3 tiers (intermediate forwarder): receives from 4 universal forwarders; sends to acme-idx01.acme.example, acme-idx02.acme.example");
+    expect(receiveForwardText(receiveForward(c, hf1, p1))).toBe("Yes: receives and forwards Splunk data; indexAndForward false: sends on without indexing here");
+    const hf2 = byName(c, /^hf-acme-02/);
+    expect(receiveForwardText(receiveForward(c, hf2, forwardingPlace(c, hf2)))).toBe(
+      "Yes: receives and forwards Splunk data; indexAndForward true ([indexAndForward] index = true): keeps a copy and indexes it here");
+    expect(forwardingTierText(forwardingPlace(c, byName(c, /^uf-linux-01/))!)).toBe("1st of 3 tiers (where data starts): sends to hf-acme-01, hf-acme-02");
+    for (const idx of [/^acme-idx01/, /^acme-idx02/]) {
+      const r = byName(c, idx);
+      expect(forwardingTierText(forwardingPlace(c, r)!)).toBe("3rd of 3 tiers (where data is indexed): receives from hf-acme-01, hf-acme-02");
+      expect(receiveForwardText(receiveForward(c, r, forwardingPlace(c, r)))).toBe("No: receives Splunk data and forwards none");
+    }
   });
 });

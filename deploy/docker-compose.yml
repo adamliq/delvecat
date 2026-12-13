@@ -19,6 +19,10 @@ services:
       - splunk-var:/opt/splunk/var
       # Deployment apps served by this instance acting as a Deployment Server.
       - ./deployment-apps:/opt/delvecat-deployment-apps:ro
+    networks:
+      default:
+        # acme_all_outputs sends to the demo's heavy forwarders: here, this instance.
+        aliases: [hf-acme-01.acme.example, hf-acme-02.acme.example]
 
   forwarder:
     profiles: [forwarder]

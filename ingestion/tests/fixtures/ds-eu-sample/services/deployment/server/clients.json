@@ -1,0 +1,271 @@
+{
+ "entry": [
+  {
+   "acl": {
+    "app": "",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "admin",
+      "splunk-system-role"
+     ],
+     "write": [
+      "admin",
+      "splunk-system-role"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "author": "system",
+   "content": {
+    "applications": {
+     "acme_linux_inputs": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_linux_inputs-1793950385.bundle",
+      "checksum": "5019075835286561291",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "eu_linux_hosts"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     },
+     "acme_linux_scripts": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_linux_scripts-1793950385.bundle",
+      "checksum": "6620183746193027541",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "eu_linux_hosts"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     },
+     "acme_eu_outputs": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_eu_outputs-1793950385.bundle",
+      "checksum": "8301927465019283746",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "eu_linux_hosts"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     }
+    },
+    "averagePhoneHomeInterval": 30,
+    "build": "1b0c587000b8",
+    "clientName": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+    "dns": "uf-eu-01.acme.example",
+    "eai:acl": null,
+    "guid": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+    "hostname": "uf-eu-01",
+    "id": "connection_10.30.1.11_8089_uf-eu-01.acme.example_uf-eu-01_linux-x86%64_C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24_C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+    "instanceId": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+    "instanceName": "uf-eu-01",
+    "ip": "10.30.1.11",
+    "lastPhoneHomeTime": 1793950449,
+    "mgmt": "8089",
+    "name": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+    "package": "universal_forwarder",
+    "packageType": "tgz",
+    "serverClasses": {
+     "eu_linux_hosts": {
+      "excludeFromUpdate": "",
+      "issueReload": false,
+      "loadTime": 1793950385,
+      "repositoryLocation": "$SPLUNK_HOME/etc/deployment-apps",
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": false,
+      "stateOnClient": "enabled"
+     }
+    },
+    "splunkVersion": "9.4.17",
+    "utsname": "linux-x86_64"
+   },
+   "id": "https://localhost:8089/services/deployment/server/clients/C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+   "links": {
+    "alternate": "/services/deployment/server/clients/C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+    "list": "/services/deployment/server/clients/C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+    "remove": "/services/deployment/server/clients/C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24"
+   },
+   "name": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+   "updated": "1970-01-01T00:00:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "admin",
+      "splunk-system-role"
+     ],
+     "write": [
+      "admin",
+      "splunk-system-role"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "author": "system",
+   "content": {
+    "applications": {
+     "acme_linux_inputs": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_linux_inputs-1793950385.bundle",
+      "checksum": "5019075835286561291",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "eu_linux_hosts"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     },
+     "acme_linux_scripts": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_linux_scripts-1793950385.bundle",
+      "checksum": "6620183746193027541",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "eu_linux_hosts"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     },
+     "acme_eu_outputs": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_eu_outputs-1793950385.bundle",
+      "checksum": "8301927465019283746",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "eu_linux_hosts"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     },
+     "acme_eu_syslog_inputs": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_eu_syslog_inputs-1793950385.bundle",
+      "checksum": "1928374650192837465",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "eu_syslog_collectors"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     }
+    },
+    "averagePhoneHomeInterval": 30,
+    "build": "1b0c587000b8",
+    "clientName": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B25",
+    "dns": "uf-eu-syslog-01.acme.example",
+    "eai:acl": null,
+    "guid": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B25",
+    "hostname": "uf-eu-syslog-01",
+    "id": "connection_10.30.1.12_8089_uf-eu-syslog-01.acme.example_uf-eu-syslog-01_linux-x86%64_C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B25_C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B25",
+    "instanceId": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B25",
+    "instanceName": "uf-eu-syslog-01",
+    "ip": "10.30.1.12",
+    "lastPhoneHomeTime": 1793950434,
+    "mgmt": "8089",
+    "name": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B25",
+    "package": "universal_forwarder",
+    "packageType": "tgz",
+    "serverClasses": {
+     "eu_linux_hosts": {
+      "excludeFromUpdate": "",
+      "issueReload": false,
+      "loadTime": 1793950385,
+      "repositoryLocation": "$SPLUNK_HOME/etc/deployment-apps",
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": false,
+      "stateOnClient": "enabled"
+     },
+     "eu_syslog_collectors": {
+      "excludeFromUpdate": "",
+      "issueReload": false,
+      "loadTime": 1793950385,
+      "repositoryLocation": "$SPLUNK_HOME/etc/deployment-apps",
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": false,
+      "stateOnClient": "enabled"
+     }
+    },
+    "splunkVersion": "9.4.17",
+    "utsname": "linux-x86_64"
+   },
+   "id": "https://localhost:8089/services/deployment/server/clients/C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B25",
+   "links": {
+    "alternate": "/services/deployment/server/clients/C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B25",
+    "list": "/services/deployment/server/clients/C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B25",
+    "remove": "/services/deployment/server/clients/C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B25"
+   },
+   "name": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B25",
+   "updated": "1970-01-01T00:00:00+00:00"
+  }
+ ],
+ "generator": {
+  "build": "1b0c587000b8",
+  "version": "9.4.17"
+ },
+ "messages": [],
+ "paging": {
+  "offset": 0,
+  "total": 2
+ },
+ "updated": "2026-11-06T07:34:41+00:00"
+}

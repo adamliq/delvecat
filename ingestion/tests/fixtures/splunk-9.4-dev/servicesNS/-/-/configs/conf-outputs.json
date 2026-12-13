@@ -82,7 +82,8 @@
    },
    "content": {
     "disabled": false,
-    "type": "udp"
+    "type": "udp",
+    "defaultGroup": "siem_syslog"
    }
   },
   {
