@@ -11,6 +11,7 @@ import { checkTitle } from "./findings";
 import type { DailySeries } from "./health";
 import { stackOf, wholeCatalog } from "./stacks";
 import { inOrder, sortedBy } from "./order";
+import { tenantIdOf } from "./azureTenants";
 
 export type Severity = "warning" | "critical";
 
@@ -58,6 +59,8 @@ export interface Remedy {
   fixFor?: (e: Entity) => string | undefined;
   /** A search to look into it, for this object. */
   spl?: (e: Entity) => string;
+  /** A page of this app that shows it, for this object: [path, link text]. */
+  page?: (e: Entity) => [string, string];
 }
 
 const q = (v: string) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
@@ -571,11 +574,16 @@ export const REMEDIES: Record<string, Remedy> = {
   addOnErrors: {
     why: "A Microsoft add-on input that cannot sign in or lacks permission collects nothing; throttling, Event Hub checkpoint and network errors leave gaps. The data looks quiet rather than broken, so detections stay silent.",
     fix: "Authentication: renew the client secret or certificate of the add-on's Entra ID app registration and update the account on the add-on's Configuration page. Permission: grant the API permissions the add-on's documentation lists and admin consent. Throttling: lengthen the input's interval or split it. Event Hub: give each input its own consumer group and check the checkpoint storage account.",
+    page: () => ["/microsoft-coverage?state=issues", "Open Microsoft cloud log coverage"],
     spl: () => "index=_internal (source=*splunk*ta*microsoft*cloudservices* OR source=*splunk*ta*o365* OR source=*ta*ms*aad* OR source=*splunk*ta*ms*security* OR sourcetype=splunk:ta:o365:log) (level=ERROR OR level=CRITICAL OR log_level=ERROR OR log_level=CRITICAL OR \"ERROR pid=\") | rex \"\\bdatainput=\\\"?(?<input>[^\\\"|,\\s]+)\" | fillnull value=\"-\" input | stats count latest(_time) as last by source, input | convert ctime(last) | sort - count",
   },
   msLogGap: {
     why: "Logs Splunk does not collect from a Microsoft tenant leave its detections blind: sign-ins, audit and Defender data are what identity and cloud detections search.",
     fix: "Open Microsoft cloud logs (Security menu) for the tenant: each gap says which add-on input to add, or which diagnostic category to send to an event hub an input reads.",
+    page: (e) => {
+      const t = tenantIdOf(e) ?? "";
+      return [`/microsoft-coverage${t ? `?tenant=${encodeURIComponent(t)}` : ""}`, "Open its Microsoft cloud log coverage"];
+    },
   },
   azureEventHub: {
     why: "Azure sends this resource's logs to an event hub that no enabled Event Hub input of the Splunk Add-on for Microsoft Cloud Services reads (or to no event hub at all): they never reach Splunk, and the hub keeps them only for its retention period.",

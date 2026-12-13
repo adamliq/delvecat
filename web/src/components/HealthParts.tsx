@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { CopyStatus, useCopy } from "./CopyButton";
 import { LazyDetails } from "./LazyDetails";
@@ -169,11 +170,13 @@ function RemedyBody({ item, webUrl, inSplunk, prefix }: { item: Item; webUrl?: s
   const r = remedy(item.check)!;
   const { copied, copy, status } = useCopy(2000);
   const spl = r.spl?.(item.entity);
+  const page = r.page?.(item.entity);
   const link = spl ? searchLink(spl, webUrl, inSplunk, prefix) : undefined;
   return (
     <>
       <p><strong>Why it matters.</strong> {r.why}</p>
       <p><strong>What to do.</strong> {r.fixFor?.(item.entity) ?? r.fix}</p>
+      {page && <p><Link to={page[0]}>{page[1]}</Link></p>}
       {spl && (
         <div className="remedy-spl">
           <code>{spl}</code>

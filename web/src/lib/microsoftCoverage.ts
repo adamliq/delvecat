@@ -334,6 +334,13 @@ export interface MsPart { name: string; kind: "category" | "content type"; state
 /** Problems with data a log already sends (item: is it working, not just set up). */
 export type MsIssue = "silent" | "addOnErrors" | "late" | "searchesMissLate" | "duplicate" | "sharedConsumerGroup" | "shortRetention" | "noCim" | "retiredApi";
 
+/** How bad each issue is (add-on errors: critical when they stop collection). The same
+ * issue has the same tone in the Event hubs table. */
+export const MS_ISSUE_TONE: Record<MsIssue, "warning" | "critical"> = {
+  silent: "critical", addOnErrors: "warning", late: "warning", searchesMissLate: "warning", duplicate: "warning",
+  sharedConsumerGroup: "critical", shortRetention: "warning", noCim: "warning", retiredApi: "warning",
+};
+
 export const MS_ISSUE: Record<MsIssue, string> = {
   silent: "No recent events",
   addOnErrors: "Add-on errors",
@@ -380,7 +387,8 @@ export interface MsLogRow {
   needing: Entity[];
   /** The sourcetype is shared by every log of an event hub: searches may be for other logs. */
   sharedSourcetype: boolean;
-  issues: { issue: MsIssue; message: string }[];
+  /** Each with how bad it is: critical when the log is lost or half lost. */
+  issues: { issue: MsIssue; tone: "warning" | "critical"; message: string }[];
   fix: string;
 }
 
@@ -633,7 +641,8 @@ export function microsoftCoverage(catalog: Catalog, stack = "", tenant = "", opt
     else if (mine.length || cats.some((c) => c.status === disabledLabel)) state = "disabled";
     else if (cats.length) state = "notRead";
     else state = "missing";
-    const issues: MsLogRow["issues"] = [];
+    const issues: { issue: MsIssue; message: string }[] = [];
+    let errorsStop = false;
     if (isCollecting(state) && events !== undefined && (events === 0 || (latest && built - Date.parse(latest) > SILENT_HOURS * 3600_000))) {
       issues.push({ issue: "silent", message: latest ? `No events since ${latest.slice(0, 16).replace("T", " ")} UTC (over ${SILENT_HOURS} hours before the build).` : "No events in the window the build measured." });
     }
@@ -647,6 +656,7 @@ export function microsoftCoverage(catalog: Catalog, stack = "", tenant = "", opt
     }
     if (Object.keys(addOnErrors).length) {
       const stops = (addOnErrors.auth ?? 0) + (addOnErrors.permission ?? 0) > 0;
+      errorsStop = stops;
       const said = Object.entries(addOnErrors).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n.toLocaleString()} ${ERROR_WORD[k] ?? k}`).join(", ");
       issues.push({ issue: "addOnErrors", message: `Its inputs' add-on logged errors: ${said}.${stops ? " Authentication or permission errors stop collection: renew the app registration's secret or certificate, or grant the missing API permission." : ""}` });
     }
@@ -686,7 +696,7 @@ export function microsoftCoverage(catalog: Catalog, stack = "", tenant = "", opt
       events, latest, perDay, mbPerDay, delaySecs, lateSearches, addOnErrors, retentionDays, dataModels: [...models].sort(),
       searches: list, detections: list.filter(isDetection).length, needing,
       sharedSourcetype: sts.has(EVENT_HUB_ST),
-      issues,
+      issues: issues.map((i) => ({ ...i, tone: i.issue === "addOnErrors" && errorsStop ? "critical" : MS_ISSUE_TONE[i.issue] })),
       fix: state === "missing" ? missingFix(log) : MS_STATE[state].fix,
     };
   });
@@ -760,7 +770,9 @@ export function tenantCoverage(catalog: Catalog, stack = ""): MsTenantRow[] {
 
 export interface MsSubscription {
   entity: Entity;
+  /** Tenant names (ids where unnamed), and ids. */
   tenants: string[];
+  tenantIds: string[];
   /** Whether an enabled Azure activity log input reads it. */
   activityLog: "collected" | "disabled" | "missing";
   /** Services of the Microsoft inputs that name it. */
@@ -776,14 +788,16 @@ export function msSubscriptions(catalog: Catalog, stack = ""): MsSubscription[] 
     const inputs: Entity[] = [];
     catalog.eachEdgeOfType(s.id, false, "uses", (_e, other) => { if (other?.type === "input" && msOf(other).service) inputs.push(other); });
     const tenants: string[] = [];
+    const tenantIds: string[] = [];
     catalog.eachEdgeOfType(s.id, true, "memberOf", (_e, other) => {
       const t = other && tenantIdOf(other);
-      if (t) tenants.push(idx.tenants.get(t)?.label ?? t);
+      if (t) { tenants.push(idx.tenants.get(t)?.label ?? t); tenantIds.push(t); }
     });
     const activity = inputs.filter((i) => msOf(i).service === "Azure activity log");
     return {
       entity: s,
       tenants: [...new Set(tenants)].sort(),
+      tenantIds: [...new Set(tenantIds)].sort(),
       activityLog: activity.some((i) => !i.disabled) ? "collected" : activity.length ? "disabled" : "missing",
       services: [...new Set(inputs.map((i) => msOf(i).service!))].sort(),
       inputs,

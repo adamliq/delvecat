@@ -1,42 +1,84 @@
-import { useMemo } from "react";
+import { Fragment, useMemo, useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useCatalog } from "../lib/CatalogContext";
 import { DataTable } from "../components/DataTable";
 import { StackTag } from "../components/StackTag";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { Meter } from "../components/Meter";
+import { LazyDetails } from "../components/LazyDetails";
 import { entityPath, searchPath } from "../lib/routes";
 import { useUrlState } from "../lib/urlState";
 import { oneOf } from "../lib/params";
 import { downloadText, toCsv } from "../lib/health";
+import { jumpTo } from "../lib/motion";
+import { onTabKeys } from "../lib/tabKeys";
+import { usePrinting } from "../lib/printing";
 import {
   MS_GROUPS, MS_ISSUE, MS_PRIORITY, MS_STATE, gapOrder, isCollecting, microsoftCoverage, msAddOns, msCounts, msReport,
   msRetired, msScore, msSubscriptions, msTenants, tenantCoverage,
-  type MsLogRow, type MsPart, type MsPriority, type MsState, type MsTenantRow,
+  type MsGroup, type MsLogRow, type MsPart, type MsPriority, type MsState, type MsTenantRow,
 } from "../lib/microsoftCoverage";
 import { HUB_ISSUE, HUB_STATE, eventHubCoverage, hubCounts, type HubRow } from "../lib/eventHubCoverage";
 
-const STATES = ["all", "collected", "partly", "notRead", "disabled", "missing", "issues"] as const;
+const STATES = ["all", "collected", "partly", "notReaching", "missing", "issues"] as const;
+type StateFilter = (typeof STATES)[number];
+const VIEWS = ["logs", "tenants", "hubs", "subscriptions", "addons"] as const;
+type View = (typeof VIEWS)[number];
 const TONE_CLASS = { good: "status-good", warning: "status-warning", critical: "status-critical" } as const;
+const TONE_ICON = { good: "✓", warning: "!", critical: "✕" } as const;
 const PART_ICON: Record<MsPart["state"], string> = { read: "✓", notRead: "!", absent: "✕" };
 const PART_WORD: Record<MsPart["state"], string> = { read: "sent and read", notRead: "sent, not read", absent: "not sent" };
+/** Group headings: "Azure" next to "Azure subscriptions" reads as the same thing. */
+const GROUP_TITLE: Record<MsGroup, string> = { "Entra ID": "Entra ID", "Microsoft 365": "Microsoft 365", Defender: "Defender", Azure: "Azure resources" };
+const FILTER_TEXT: Record<Exclude<StateFilter, "all">, string> = {
+  collected: "collected",
+  partly: "partly collected",
+  notReaching: "not reaching Splunk, or whose input is disabled",
+  missing: "not collected",
+  issues: "collected with problems",
+};
+const SEVERITY_ORDER = { critical: 0, warning: 1, good: 2 } as const;
+const STATE_ORDER: Record<MsState, number> = { missing: 0, notRead: 1, disabled: 2, partly: 3, collected: 4 };
+
+const matches = (r: MsLogRow, s: StateFilter) =>
+  s === "all" || (s === "issues" ? r.issues.length > 0 : s === "notReaching" ? r.state === "notRead" || r.state === "disabled" : r.state === s);
 
 function StateLabel({ state }: { state: MsState }) {
   const s = MS_STATE[state];
   return <span className={`status-label ${TONE_CLASS[s.tone]}`}>{s.icon} {s.label}</span>;
 }
 
+/** Priority is not a status: a neutral chip, never a status colour. */
 function PriorityChip({ p }: { p: MsPriority }) {
-  return <span className={`chip ms-priority ms-priority-${p}`} title={`Priority: ${MS_PRIORITY[p].label}`}>{MS_PRIORITY[p].label}</span>;
+  return <span className="chip ms-priority" title={`How much detections and investigations rely on it: ${MS_PRIORITY[p].label}`}><span className="chip-kind">priority</span>{MS_PRIORITY[p].label.toLowerCase()}</span>;
 }
 
 const name = (e: { displayName?: string | null; name: string }) => e.displayName ?? e.name;
 const fmt = (n: number) => (n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(n < 10 ? 1 : 0));
+const ago = (builtAt: string, latest: string) => {
+  const h = Math.max(0, Math.floor((Date.parse(builtAt) - Date.parse(latest)) / 3600_000));
+  return h < 48 ? `${h} h` : `${Math.floor(h / 24)} days`;
+};
+
+/** Issues as one labelled line each; the explanation and fix open on demand (and in print). */
+function IssueList({ issues, fix }: { issues: { label: string; tone: "warning" | "critical"; message: string }[]; fix?: string }) {
+  if (!issues.length && !fix) return <span className="muted cell-empty">—</span>;
+  return (
+    <div className="small ms-todo">
+      {issues.map((i) => (
+        <LazyDetails key={i.label + i.message} className="ms-issue" summary={<span className={`status-label ${TONE_CLASS[i.tone]}`}>{TONE_ICON[i.tone]} {i.label}</span>}>
+          {() => <p className="ms-issue-text">{i.message}</p>}
+        </LazyDetails>
+      ))}
+      {fix && <p className="ms-issue-text">{fix}</p>}
+    </div>
+  );
+}
 
 function Via({ r }: { r: MsLogRow }) {
-  if (!r.inputs.length && !r.categories.length) return <span className="muted">—</span>;
+  if (!r.inputs.length && !r.categories.length) return <span className="muted cell-empty">—</span>;
   return (
-    <ul className="plain-list">
+    <ul className="plain-list small">
       {r.inputs.map((i) => (
         <li key={i.id}>
           <Link to={entityPath(i.id)}>{i.name.replace(/^[^:]+:\/\//, "")}</Link>
@@ -44,12 +86,16 @@ function Via({ r }: { r: MsLogRow }) {
           <StackTag instance={i.instance} />
         </li>
       ))}
-      {r.categories.map((c) => (
-        <li key={c.entity.id}>
-          <Link to={entityPath(c.entity.id)}>{c.name}</Link>
-          <span className="muted small"> diagnostic category, {String((c.entity.properties as { resource?: string } | undefined)?.resource ?? "")}: {c.status}</span>
-        </li>
-      ))}
+      {r.categories.map((c) => {
+        const resource = String((c.entity.properties as { resource?: string } | undefined)?.resource ?? "");
+        return (
+          <li key={c.entity.id} title={`Diagnostic category of ${resource}: ${c.status}`}>
+            <span aria-hidden="true">{c.read ? "✓" : "!"} </span>
+            <Link to={entityPath(c.entity.id)}>{c.name}</Link>
+            <span className="muted"> ({resource}{c.read ? "" : `: ${c.status.toLowerCase()}`})</span>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -57,20 +103,21 @@ function Via({ r }: { r: MsLogRow }) {
 function Parts({ parts }: { parts: MsPart[] }) {
   if (!parts.length) return null;
   const read = parts.filter((p) => p.state === "read").length;
-  const kind = parts[0].kind === "category" ? "categories" : "content types";
+  const one = parts.length === 1;
+  const kind = parts[0].kind === "category" ? (one ? "category" : "categories") : (one ? "content type" : "content types");
   return (
     <div className="small">
       <span className="muted">{read} of {parts.length} {kind}:</span>{" "}
-      <span className="chips">{parts.map((p) => <span key={p.name} className="chip" title={`${p.name}: ${PART_WORD[p.state]}`}>{PART_ICON[p.state]} {p.name}</span>)}</span>
+      <span className="chips">{parts.map((p) => <span key={p.name} className="chip" title={`${p.name}: ${PART_WORD[p.state]}`}><span aria-hidden="true">{PART_ICON[p.state]} </span>{p.name}<span className="visually-hidden">: {PART_WORD[p.state]}</span></span>)}</span>
     </div>
   );
 }
 
 function Landing({ r }: { r: MsLogRow }) {
-  if (!r.sourcetypes.length && !r.indexes.length) return <span className="muted">—</span>;
+  if (!r.sourcetypes.length && !r.indexes.length) return <span className="muted cell-empty">—</span>;
   return (
     <span>
-      {r.sourcetypes.map((s) => <code key={s} className="chip">{s}</code>)}
+      <span className="chips">{r.sourcetypes.map((s) => <code key={s} className="chip">{s}</code>)}</span>
       {r.indexes.length > 0 && <div className="small muted">index {r.indexes.join(", ")}{r.retentionDays !== undefined && <>, kept {Math.round(r.retentionDays)} days</>}</div>}
       {r.dataModels.length > 0 && <div className="small muted">CIM: {r.dataModels.join(", ")}</div>}
     </span>
@@ -78,13 +125,12 @@ function Landing({ r }: { r: MsLogRow }) {
 }
 
 function DataSeen({ r, builtAt }: { r: MsLogRow; builtAt: string }) {
-  if (r.events === undefined && !r.latest) return <span className="muted">Not measured</span>;
-  const ago = r.latest ? Math.max(0, Math.floor((Date.parse(builtAt) - Date.parse(r.latest)) / 3600_000)) : undefined;
+  if (r.events === undefined && !r.latest) return <span className="muted small cell-empty">not measured</span>;
   return (
     <span className="small">
-      {r.perDay !== undefined ? <>{fmt(r.perDay)} events a day</> : <>{(r.events ?? 0).toLocaleString()} events</>}
+      {r.perDay !== undefined ? <>{fmt(r.perDay)} a day</> : <>{(r.events ?? 0).toLocaleString()} events</>}
       {r.mbPerDay !== undefined && <div className="muted">{fmt(r.mbPerDay)} MB a day</div>}
-      {ago !== undefined && <div className="muted">latest {ago < 48 ? `${ago} h` : `${Math.floor(ago / 24)} days`} before the build</div>}
+      {r.latest && <div className="muted">latest {ago(builtAt, r.latest)} before the build</div>}
       {r.delaySecs !== undefined && <div className="muted">arrives {r.delaySecs < 120 ? `${r.delaySecs} s` : `${Math.round(r.delaySecs / 60)} min`} late</div>}
     </span>
   );
@@ -103,7 +149,7 @@ function Searches({ r }: { r: MsLogRow }) {
       </span>
     );
   }
-  if (!r.sourcetypes.length) return <span className="muted">—</span>;
+  if (!r.sourcetypes.length) return <span className="muted cell-empty">—</span>;
   if (!r.searches.length) return <span className="muted small">No search reads it{r.needing.length ? `; ${r.needing.length} detection${r.needing.length === 1 ? " names" : "s name"} it` : ""}</span>;
   const shown = r.searches.slice(0, 3);
   return (
@@ -118,21 +164,14 @@ function Searches({ r }: { r: MsLogRow }) {
   );
 }
 
-function Todo({ r }: { r: MsLogRow }) {
-  if (!r.fix && !r.issues.length) return <span className="muted">—</span>;
-  return (
-    <div className="small">
-      {r.issues.map((i) => <p key={i.issue + i.message} className="ms-issue"><span className="status-label status-warning">! {MS_ISSUE[i.issue]}</span> {i.message}</p>)}
-      {r.fix && <p className="ms-issue">{r.fix}</p>}
-    </div>
-  );
-}
-
-function LogChips({ rows }: { rows: MsLogRow[] }) {
-  if (!rows.length) return <span className="muted">—</span>;
+/** The most important first, then "+N more" (all in the title and the CSV). */
+function LogChips({ rows, max = 6 }: { rows: MsLogRow[]; max?: number }) {
+  if (!rows.length) return <span className="muted cell-empty">—</span>;
+  const shown = rows.slice(0, max);
   return (
     <span className="chips">
-      {rows.map((r) => <span key={r.log.id} className="chip" title={`${r.log.group}: ${MS_STATE[r.state].label}; priority ${MS_PRIORITY[r.log.priority].label}`}>{MS_STATE[r.state].icon} {r.log.name}</span>)}
+      {shown.map((r) => <span key={r.log.id} className="chip" title={`${r.log.group}: ${MS_STATE[r.state].label}; priority ${MS_PRIORITY[r.log.priority].label}`}><span aria-hidden="true">{MS_STATE[r.state].icon} </span>{r.log.name}</span>)}
+      {rows.length > max && <span className="muted small" title={rows.slice(max).map((r) => r.log.name).join(", ")}>+{rows.length - max} more</span>}
     </span>
   );
 }
@@ -142,15 +181,20 @@ function TenantTable({ rows, onPick }: { rows: MsTenantRow[]; onPick: (tenantId:
   return (
     <section>
       <h2>Tenant coverage</h2>
-      <p className="small muted">
-        The Entra ID tenants the Microsoft add-ons collect from, and which of the key logs each one sends to Splunk. An input
-        counts for the tenant it, or its account, names; a diagnostic setting for the tenant of the Event Hub inputs that read it.
-        {" "}The score weighs logs by priority (critical 3, high 2, medium 1; partly collected counts half).
-        {" "}Name tenants on the Build page (tenant id, tenant name) to see names here. A change in what a tenant sends shows on the <Link to={searchPath({ type: "azureTenant" })}>tenant</Link> and on <Link to="/changes">Changes</Link> after the next build.
-      </p>
+      <p className="small muted">Which of the key logs each Entra ID tenant sends to Splunk, gaps most important first.</p>
+      <details className="small ms-how">
+        <summary>How tenants are counted</summary>
+        <p className="muted">
+          An input counts for the tenant it, or its account, names; a diagnostic setting for the tenant of the Event Hub inputs that read it.
+          The score weighs logs by priority (critical 3, high 2, medium 1; partly collected counts half).
+          {" "}<Link to="/build?tab=imports">Name tenants on the Build page</Link> to see names here. A change in what a tenant sends shows on
+          the <Link to={searchPath({ type: "azureTenant" })}>tenant</Link> and on <Link to="/changes">Changes</Link> after the next build.
+        </p>
+      </details>
       <DataTable
         label="Tenant coverage"
         csvName="microsoft-coverage-tenants"
+        className="mini-table ms-table"
         rows={rows}
         rowKey={(t) => t.tenant.tenantId}
         initialSort={{ column: 1, dir: "ascending" }}
@@ -162,15 +206,18 @@ function TenantTable({ rows, onPick }: { rows: MsTenantRow[]; onPick: (tenantId:
               {t.tenant.entities.map((e) => <StackTag key={e.id} instance={e.instance} />)}
             </span>
           ) },
-          { label: "Score", value: (t) => t.score, render: (t) => (
-            <Meter value={t.score} max={100} label={`${t.score}% · ${t.counts.collected + t.counts.partly} / ${t.rows.length} logs`} name={`Coverage of ${t.tenant.label}`} />
+          { label: "Score", className: "ms-score-col", value: (t) => t.score, render: (t) => (
+            <span>
+              <Meter value={t.score} max={100} label={`${t.score}%`} name={`Coverage of ${t.tenant.label}`} />
+              <div className="muted small">{t.counts.collected} collected, {t.counts.partly} partly, of {t.rows.length}</div>
+            </span>
           ) },
-          { label: "Collected logs", value: (t) => t.rows.filter((r) => isCollecting(r.state)).map((r) => r.log.name).join("; "),
-            render: (t) => <LogChips rows={t.rows.filter((r) => isCollecting(r.state))} />, noSort: true },
-          { label: "Gaps, most important first", value: (t) => t.rows.filter((r) => !isCollecting(r.state)).length,
+          { label: "Gaps, most important first", value: (t) => t.rows.filter((r) => !isCollecting(r.state)).map((r) => r.log.name).join("; "),
             render: (t) => <LogChips rows={t.rows.filter((r) => !isCollecting(r.state)).sort(gapOrder)} /> },
+          { label: "Collected", value: (t) => t.rows.filter((r) => isCollecting(r.state)).map((r) => r.log.name).join("; "),
+            render: (t) => <LogChips rows={t.rows.filter((r) => isCollecting(r.state))} />, noSort: true },
           { label: "Logs", value: () => "", noSort: true, render: (t) => (
-            <button type="button" className="btn btn-small" onClick={() => onPick(t.tenant.tenantId)} aria-label={`Show the logs of ${t.tenant.label}`}>Show its logs</button>
+            <button type="button" className="link-btn nowrap" onClick={() => onPick(t.tenant.tenantId)} aria-label={`Show the logs of ${t.tenant.label}`}>Show its logs</button>
           ) },
         ]}
       />
@@ -178,13 +225,20 @@ function TenantTable({ rows, onPick }: { rows: MsTenantRow[]; onPick: (tenantId:
   );
 }
 
+/** A hub's status, as bad as its worst issue: a hub read but silent is not "good". */
+function hubLabel(r: HubRow): { label: string; tone: "good" | "warning" | "critical" } {
+  const s = HUB_STATE[r.state];
+  const worst = r.issues.some((i) => i.tone === "critical") ? "critical" : r.issues.length ? "warning" : undefined;
+  if (s.tone === "good" && worst) return { label: `${s.label}, with problems`, tone: worst };
+  return { label: s.label, tone: worst === "critical" ? "critical" : s.tone };
+}
+
 function HubData({ r, builtAt }: { r: HubRow; builtAt: string }) {
-  if (r.events === undefined && !r.latest) return <span className="muted small">Not measured</span>;
-  const ago = r.latest ? Math.max(0, Math.floor((Date.parse(builtAt) - Date.parse(r.latest)) / 3600_000)) : undefined;
+  if (r.events === undefined && !r.latest) return <span className="muted small cell-empty">not measured</span>;
   return (
     <span className="small">
-      {r.perDay !== undefined ? <>{fmt(r.perDay)} events a day</> : <>{(r.events ?? 0).toLocaleString()} events</>}
-      {ago !== undefined && <div className="muted">latest {ago < 48 ? `${ago} h` : `${Math.floor(ago / 24)} days`} before the build</div>}
+      {r.perDay !== undefined ? <>{fmt(r.perDay)} a day</> : <>{(r.events ?? 0).toLocaleString()} events</>}
+      {r.latest && <div className="muted">latest {ago(builtAt, r.latest)} before the build</div>}
     </span>
   );
 }
@@ -196,39 +250,45 @@ function EventHubTable({ rows, builtAt, imported }: { rows: HubRow[]; builtAt: s
     <section>
       <h2>Event hubs</h2>
       <p className="small muted">
-        The Azure event hubs that imported diagnostic settings send to, or that Event Hub inputs of the Splunk Add-on for Microsoft
-        Cloud Services read (matched by namespace and event hub name), with their consumer groups.{" "}
         {c.hubs} event hub{c.hubs === 1 ? "" : "s"}: {c.read} read, {c.unread} not read, {c.withIssues} with problems.
-        {!imported && <> Which logs each one carries is known once the diagnostic settings are <Link to="/build">imported on the Build page</Link>.</>}
+        {!imported && <> Which logs each one carries is known once the diagnostic settings are <Link to="/build?tab=imports">imported on the Build page</Link>.</>}
       </p>
+      <details className="small ms-how">
+        <summary>How event hubs are matched</summary>
+        <p className="muted">
+          The event hubs imported diagnostic settings send to, and those Event Hub inputs of the Splunk Add-on for Microsoft Cloud Services
+          read, matched by namespace and event hub name. Events per hub are counted by the source the add-on gives them
+          (<code>eventhub://namespace/hub;</code>), when the build has the <em>Events per Azure event hub</em> part.
+        </p>
+      </details>
       <DataTable
         label="Event hubs"
         csvName="microsoft-coverage-event-hubs"
+        className="mini-table ms-table"
         rows={rows}
         rowKey={(r) => r.key}
+        initialSort={{ column: 1, dir: "ascending" }}
         columns={[
-          { label: "Event hub", className: "ms-log-col", value: (r) => `${r.namespace}/${r.hub}`, render: (r) => {
-            const s = HUB_STATE[r.state];
-            return (
-              <span>
-                {r.entities[0] ? <Link to={entityPath(r.entities[0].id)}><strong>{r.hub}</strong></Link> : <strong>{r.hub}</strong>}
-                <div className="muted small">namespace {r.namespace}</div>
-                <span className={`status-label ${TONE_CLASS[s.tone]}`}>{s.icon} {s.label}</span>
-              </span>
-            );
+          { label: "Event hub", className: "ms-name-col", value: (r) => `${r.namespace}/${r.hub}`, render: (r) => (
+            <span>
+              {r.entities[0] ? <Link to={entityPath(r.entities[0].id)}><strong>{r.hub}</strong></Link> : <strong>{r.hub}</strong>}
+              <div className="muted small">namespace {r.namespace}</div>
+            </span>
+          ) },
+          { label: "Status", value: (r) => SEVERITY_ORDER[hubLabel(r).tone] * 10 - r.issues.length, render: (r) => {
+            const s = hubLabel(r);
+            return <span className={`status-label ${TONE_CLASS[s.tone]}`}>{TONE_ICON[s.tone]} {s.label}</span>;
           } },
           { label: "Sent by", value: (r) => r.settings.length, render: (r) => {
             if (!r.settings.length) return <span className="muted small">{imported ? "No imported setting" : "Not known"}</span>;
             return (
               <span className="small">
-                {r.settings.length} diagnostic setting{r.settings.length === 1 ? "" : "s"}{r.resources.length > 0 && <>: {r.resources.slice(0, 3).join(", ")}{r.resources.length > 3 && `, and ${r.resources.length - 3} more`}</>}
-                {r.categories.length > 0 && <div className="chips">{r.categories.slice(0, 8).map((x) => <span key={x} className="chip">{x}</span>)}{r.categories.length > 8 && <span className="muted"> +{r.categories.length - 8}</span>}</div>}
+                {r.settings.length} setting{r.settings.length === 1 ? "" : "s"}{r.resources.length > 0 && <>: {r.resources.slice(0, 3).join(", ")}{r.resources.length > 3 && `, and ${r.resources.length - 3} more`}</>}
+                {r.logs.length > 0 && <div className="chips">{r.logs.map((l) => <span key={l.id} className="chip" title={`${l.group}; priority ${MS_PRIORITY[l.priority].label}; categories ${r.categories.join(", ")}`}>{l.name}</span>)}</div>}
+                {!r.logs.length && r.categories.length > 0 && <div className="muted">{r.categories.join(", ")}</div>}
               </span>
             );
           } },
-          { label: "Key logs", value: (r) => r.logs.map((l) => l.name).join("; "), render: (r) => r.logs.length
-            ? <span className="chips">{r.logs.map((l) => <span key={l.id} className="chip" title={`${l.group}; priority ${MS_PRIORITY[l.priority].label}`}>{l.name}</span>)}</span>
-            : <span className="muted">—</span>, noSort: true },
           { label: "Read by", value: (r) => r.readers.map((i) => i.name).join("; "), noSort: true, render: (r) => r.readers.length ? (
             <ul className="plain-list small">
               {r.readers.map((i) => (
@@ -240,19 +300,43 @@ function EventHubTable({ rows, builtAt, imported }: { rows: HubRow[]; builtAt: s
                 </li>
               ))}
             </ul>
-          ) : <span className="muted">No input</span> },
+          ) : <span className="muted small">No input</span> },
           { label: "Lands in", value: (r) => [...r.indexes, ...r.sourcetypes].join(" "), render: (r) => r.indexes.length
-            ? <span className="small">index {r.indexes.join(", ")}<div>{r.sourcetypes.map((x) => <code key={x} className="chip">{x}</code>)}</div></span>
-            : <span className="muted">—</span> },
-          { label: "Data", value: (r) => r.perDay ?? r.events ?? -1, render: (r) => <HubData r={r} builtAt={builtAt} /> },
-          { label: "What to do", value: (r) => [...r.issues.map((i) => i.message), HUB_STATE[r.state].fix].join(" "), render: (r) => (
-            !r.issues.length && !HUB_STATE[r.state].fix ? <span className="muted">—</span> : (
-              <div className="small">
-                {r.issues.map((i) => <p key={i.issue + i.message} className="ms-issue"><span className={`status-label ${TONE_CLASS[i.tone]}`}>{i.tone === "critical" ? "✕" : "!"} {HUB_ISSUE[i.issue]}</span> {i.message}</p>)}
-                {HUB_STATE[r.state].fix && <p className="ms-issue">{HUB_STATE[r.state].fix}</p>}
-              </div>
-            )
-          ) },
+            ? <span className="small"><span className="chips">{r.sourcetypes.map((x) => <code key={x} className="chip">{x}</code>)}</span><div className="muted">index {r.indexes.join(", ")}</div></span>
+            : <span className="muted cell-empty">—</span> },
+          { label: "Data", className: "ms-data-col", value: (r) => r.perDay ?? r.events ?? -1, render: (r) => <HubData r={r} builtAt={builtAt} /> },
+          { label: "What to do", className: "ms-todo-col", value: (r) => [...r.issues.map((i) => i.message), HUB_STATE[r.state].fix].join(" "), noSort: true,
+            render: (r) => <IssueList issues={r.issues.map((i) => ({ label: HUB_ISSUE[i.issue], tone: i.tone, message: i.message }))} fix={HUB_STATE[r.state].fix || undefined} /> },
+        ]}
+      />
+    </section>
+  );
+}
+
+/** One group of key logs; a fix every row shares is said once, above the table. */
+function LogGroup({ group, rows, builtAt }: { group: MsGroup; rows: MsLogRow[]; builtAt: string }) {
+  const fixes = new Set(rows.map((r) => r.fix));
+  const shared = rows.length > 1 && fixes.size === 1 ? [...fixes][0] : "";
+  return (
+    <section>
+      <h3>{GROUP_TITLE[group]}</h3>
+      {shared && <p className="small ms-shared-fix"><strong>For each of these:</strong> {shared}</p>}
+      <DataTable
+        label={`${GROUP_TITLE[group]} logs`}
+        csvName={`microsoft-coverage-${group.toLowerCase().replace(/\W+/g, "-")}`}
+        className="mini-table ms-table"
+        rows={rows}
+        rowKey={(r) => r.log.id}
+        initialSort={{ column: 1, dir: "ascending" }}
+        columns={[
+          { label: "Log", className: "ms-name-col", value: (r) => r.log.name, render: (r) => <><strong>{r.log.name}</strong> <PriorityChip p={r.log.priority} /><div className="muted small">{r.log.why}</div></> },
+          { label: "Status", value: (r) => STATE_ORDER[r.state] * 10 - MS_PRIORITY[r.log.priority].weight, render: (r) => <><StateLabel state={r.state} /><Parts parts={r.parts} /></> },
+          { label: "Collected through", value: (r) => [...r.inputs.map((i) => i.name), ...r.categories.map((c) => c.name)].join("; "), render: (r) => <Via r={r} />, noSort: true },
+          { label: "Lands in", value: (r) => [...r.sourcetypes, ...r.indexes].join(" "), render: (r) => <Landing r={r} /> },
+          { label: "Data", className: "ms-data-col", value: (r) => r.perDay ?? r.events ?? -1, render: (r) => <DataSeen r={r} builtAt={builtAt} /> },
+          { label: "Used by", className: "ms-used-col", title: "Searches and detections that read it, or detections that need it", value: (r) => (isCollecting(r.state) ? r.searches.length : -r.needing.length), render: (r) => <Searches r={r} /> },
+          { label: "What to do", className: "ms-todo-col", noSort: true, value: (r) => [...r.issues.map((i) => i.message), r.fix].join(" "),
+            render: (r) => <IssueList issues={r.issues.map((i) => ({ label: MS_ISSUE[i.issue], tone: i.tone, message: i.message }))} fix={shared ? undefined : r.fix || undefined} /> },
         ]}
       />
     </section>
@@ -264,6 +348,8 @@ function EventHubTable({ rows, builtAt, imported }: { rows: HubRow[]; builtAt: s
 export function MicrosoftCoveragePage() {
   const { catalog } = useCatalog();
   const [params, update] = useUrlState();
+  const panel = useRef<HTMLDivElement>(null);
+  const printing = usePrinting();
   const stacks = useMemo(() => {
     const withMs = new Set(catalog.ofType("input").filter((e) => (e.properties as { microsoft?: unknown } | undefined)?.microsoft).map((e) => e.instance));
     return catalog.bundle.instances.filter((i) => withMs.has(i.id));
@@ -274,141 +360,108 @@ export function MicrosoftCoveragePage() {
   const tenant = tenants.find((t) => t.tenantId === params.get("tenant")?.toLowerCase());
   const cov = useMemo(() => microsoftCoverage(catalog, stack, tenant?.tenantId ?? ""), [catalog, stack, tenant]);
   const byTenant = useMemo(() => tenantCoverage(catalog, stack), [catalog, stack]);
-  const subs = useMemo(() => msSubscriptions(catalog, stack), [catalog, stack]);
+  const subsAll = useMemo(() => msSubscriptions(catalog, stack), [catalog, stack]);
+  const subs = tenant ? subsAll.filter((s) => s.tenantIds.includes(tenant.tenantId)) : subsAll;
   const addOns = useMemo(() => msAddOns(catalog, stack), [catalog, stack]);
   const retired = useMemo(() => msRetired(catalog, stack), [catalog, stack]);
   const hubs = useMemo(() => eventHubCoverage(catalog, stack, tenant?.tenantId ?? ""), [catalog, stack, tenant]);
+  const builtAt = catalog.bundle.generatedAt ?? new Date().toISOString();
+
+  // Tabs shown only when they have something; the logs always.
+  const views: [View, string, number | undefined][] = [
+    ["logs", "Key logs", undefined],
+    ...(!tenant && byTenant.length > 1 ? [["tenants", "Tenants", byTenant.length] as [View, string, number]] : []),
+    ...(hubs.length ? [["hubs", "Event hubs", hubs.length] as [View, string, number]] : []),
+    ...(subs.length ? [["subscriptions", "Azure subscriptions", subs.length] as [View, string, number]] : []),
+    ...(addOns.length || retired.length ? [["addons", "Add-ons", addOns.length] as [View, string, number]] : []),
+  ];
+  const asked = oneOf(params.get("view"), VIEWS, "logs");
+  const view: View = views.some(([v]) => v === asked) ? asked : "logs";
+
+  const heading = (
+    <div className="title-row">
+      <div className="ms-title">
+        <h1>Microsoft cloud log coverage</h1>
+        <span className="badge" title="A first version: what it counts may change">Preview</span>
+      </div>
+      {stacks.length > 0 && (
+        <div className="ms-actions print-hide">
+          <button type="button" className="btn btn-small" onClick={() => downloadText(`microsoft-cloud-log-coverage${stack ? `-${stack}` : ""}.csv`, toCsv(msReport(catalog, stack)))}
+            title="Every tenant and log, with status, data, retention, detections and what to do">Download audit report (CSV)</button>
+          <button type="button" className="btn btn-small" onClick={() => window.print()}>Print</button>
+        </div>
+      )}
+    </div>
+  );
+
+  if (!stacks.length) {
+    return (
+      <div className="stack">
+        {heading}
+        <p className="notice">
+          No input of a Microsoft add-on (Cloud Services, Office 365, Microsoft Azure, Microsoft Security) is on the stacks shown, so there is
+          nothing to measure here: every key log would read as not collected. If another stack collects them, choose it, or all stacks, in the
+          stack picker at the top.
+        </p>
+      </div>
+    );
+  }
+
   const counts = msCounts(cov.rows);
   const score = msScore(cov.rows);
   const withIssues = cov.rows.filter((r) => r.issues.length);
   const blocked = cov.rows.filter((r) => !isCollecting(r.state)).reduce((n, r) => n + r.needing.length, 0);
-  const rows = cov.rows.filter((r) => state === "all" || (state === "issues" ? r.issues.length > 0 : r.state === state));
-  const pick = (s: (typeof STATES)[number]) => update({ state: s === state || s === "all" ? null : s });
-  const builtAt = catalog.bundle.generatedAt ?? new Date().toISOString();
-  const report = () => downloadText(`microsoft-cloud-log-coverage${stack ? `-${stack}` : ""}.csv`, toCsv(msReport(catalog, stack)));
+  const rows = cov.rows.filter((r) => matches(r, state));
+  const pick = (s: StateFilter) => {
+    update({ state: s === state || s === "all" ? null : s, view: null });
+    // The tables are below the tiles: bring them into view, as Health and Servers do.
+    requestAnimationFrame(() => jumpTo(panel.current));
+  };
+  const tile = (s: Exclude<StateFilter, "all">) => ({ onClick: () => pick(s), active: state === s, title: state === s ? "Show all logs" : "Show only these (again to show all)" });
+  const notReaching = counts.notRead + counts.disabled;
+  const tab = (v: View) => update({ view: v === "logs" ? null : v });
 
-  return (
-    <div className="stack">
-      <div>
-        <h1>Microsoft cloud log coverage <span className="badge" title="A first version: tell us what it gets wrong">Preview</span></h1>
-        <p className="lede">
-          Which key Microsoft cloud logs Splunk collects: through the inputs of the Microsoft add-ons, or through Azure
-          diagnostic settings streamed to an event hub an Event Hub input reads. For each log: how it is collected, whether
-          events arrive, how long they are kept, and which searches use it or detections need it. From the catalog only;
-          nothing is asked of Azure or Microsoft 365.
-        </p>
-      </div>
-
-      <div className="filters sched-pick print-hide">
-        {stacks.length > 1 && (
-          <label>Stack{" "}
-            <select value={stack} onChange={(e) => update({ stack: e.target.value || null })}>
-              <option value="">All stacks</option>
-              {stacks.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </label>
-        )}
-        {tenants.length > 0 && (
-          <label>Tenant{" "}
-            <select value={tenant?.tenantId ?? ""} onChange={(e) => update({ tenant: e.target.value || null })}>
-              <option value="">All tenants</option>
-              {tenants.map((t) => <option key={t.tenantId} value={t.tenantId}>{t.label}</option>)}
-            </select>
-          </label>
-        )}
-        <button type="button" className="btn btn-small" onClick={report} title="Every tenant and log, with status, data, retention, detections and what to do">Download audit report (CSV)</button>
-        <button type="button" className="btn btn-small" onClick={() => window.print()}>Print</button>
-      </div>
-      {tenant && (
-        <p className="small">
-          Showing the logs collected from the tenant <strong>{tenant.label}</strong>.
-          {cov.unknownTenant > 0 && <> {cov.unknownTenant} Microsoft input{cov.unknownTenant === 1 ? " names" : "s name"} no tenant and {cov.unknownTenant === 1 ? "is" : "are"} left out.</>}
-          {cov.unknownTenantCategories > 0 && <> {cov.unknownTenantCategories} diagnostic categor{cov.unknownTenantCategories === 1 ? "y goes" : "ies go"} to event hubs no input reads, so {cov.unknownTenantCategories === 1 ? "its" : "their"} tenant is not known: see them with all tenants.</>}
-          {" "}<button type="button" className="link-btn" onClick={() => update({ tenant: null })}>Show all tenants</button>
-        </p>
-      )}
-
-      <StatTiles label="Microsoft cloud logs">
-        <StatTile value={score} unit="%" label="coverage score" note="weighted by priority" />
-        <StatTile value={counts.collected} of={cov.rows.length} label="collected" onClick={() => pick("collected")} active={state === "collected"} />
-        <StatTile value={counts.partly} label="partly collected" severity={counts.partly ? "warning" : undefined} onClick={() => pick("partly")} active={state === "partly"} />
-        <StatTile value={counts.notRead + counts.disabled} label="not reaching Splunk, or input disabled" severity={counts.notRead + counts.disabled ? "warning" : undefined}
-          onClick={() => pick(counts.notRead ? "notRead" : "disabled")} active={state === "notRead" || state === "disabled"} />
-        <StatTile value={counts.missing} label="not collected" severity={counts.missing ? "critical" : undefined} onClick={() => pick("missing")} active={state === "missing"} />
-        <StatTile value={withIssues.length} label="collected logs with problems" note="silent, errors, late, twice, retention, CIM" severity={withIssues.length ? "warning" : undefined} onClick={() => pick("issues")} active={state === "issues"} />
-        <StatTile value={blocked} label="detections need a log not collected" severity={blocked ? "critical" : undefined} to="/coverage" />
-      </StatTiles>
-
-      {cov.hubInputs > 0 && !cov.settingsImported && (
-        <p className="notice">
-          {cov.hubInputs} Event Hub input{cov.hubInputs === 1 ? " reads" : "s read"} Azure logs, but which logs flow through them is not known:
-          {" "}<Link to="/build">import the Azure diagnostic settings on the Build page</Link> to count Entra ID, Defender and resource logs sent to event hubs.
-        </p>
-      )}
-
-      {!tenant && byTenant.length > 0 && (
-        <TenantTable rows={byTenant} onPick={(t) => update({ tenant: t, state: null })} />
-      )}
-
-      {state !== "all" && (
-        <p className="small">Showing logs that are {state === "issues" ? "collected with problems" : MS_STATE[state].label.toLowerCase()}. <button type="button" className="link-btn" onClick={() => pick("all")}>Show all</button></p>
-      )}
-
-      {MS_GROUPS.map((g) => {
-        const these = rows.filter((r) => r.log.group === g);
-        if (!these.length) return null;
-        return (
-          <section key={g}>
-            <h2>{g}</h2>
-            <DataTable
-              label={`${g} logs`}
-              csvName={`microsoft-coverage-${g.toLowerCase().replace(/\W+/g, "-")}`}
-              rows={these}
-              rowKey={(r) => r.log.id}
-              columns={[
-                { label: "Log", className: "ms-log-col", value: (r) => r.log.name, render: (r) => <><strong>{r.log.name}</strong> <PriorityChip p={r.log.priority} /><div className="muted small">{r.log.why}</div></> },
-                { label: "Status", value: (r) => MS_STATE[r.state].label, render: (r) => <><StateLabel state={r.state} /><Parts parts={r.parts} /></> },
-                { label: "Collected through", value: (r) => [...r.inputs.map((i) => i.name), ...r.categories.map((c) => c.name)].join("; "), render: (r) => <Via r={r} />, noSort: true },
-                { label: "Lands in", value: (r) => [...r.sourcetypes, ...r.indexes].join(" "), render: (r) => <Landing r={r} /> },
-                { label: "Data", value: (r) => r.perDay ?? r.events ?? -1, render: (r) => <DataSeen r={r} builtAt={builtAt} /> },
-                { label: "Searches and detections", value: (r) => (isCollecting(r.state) ? r.searches.length : -r.needing.length), render: (r) => <Searches r={r} /> },
-                { label: "What to do", value: (r) => [...r.issues.map((i) => i.message), r.fix].join(" "), render: (r) => <Todo r={r} /> },
-              ]}
-            />
-          </section>
-        );
-      })}
-      {!rows.length && <p className="muted">No log matches.</p>}
-
-      {hubs.length > 0 && <EventHubTable rows={hubs} builtAt={builtAt} imported={cov.settingsImported} />}
-
-      {subs.length > 0 && (
+  const section = (v: View): ReactNode => {
+    let content: ReactNode;
+    if (v === "tenants") content = <TenantTable rows={byTenant} onPick={(t) => update({ tenant: t, state: null, view: null })} />;
+    else if (v === "hubs") content = <EventHubTable rows={hubs} builtAt={builtAt} imported={cov.settingsImported} />;
+    else if (v === "subscriptions") {
+      content = (
         <section>
           <h2>Azure subscriptions</h2>
-          <p className="small muted">The Azure subscriptions Microsoft inputs name, and whether an enabled Azure activity log input reads each one. Subscriptions no input names are not known here; activity logs sent by diagnostic settings cannot be matched to a subscription (their ids are not kept).</p>
+          <p className="small muted">The subscriptions Microsoft inputs name, and whether an enabled Azure activity log input reads each one.</p>
+          <details className="small ms-how">
+            <summary>What is not counted</summary>
+            <p className="muted">Subscriptions no input names are not known here; activity logs sent by diagnostic settings cannot be matched to a subscription (their ids are not kept).</p>
+          </details>
           <DataTable
             label="Azure subscriptions"
             csvName="microsoft-coverage-subscriptions"
+            className="mini-table ms-table"
             rows={subs}
             rowKey={(s) => s.entity.id}
             columns={[
               { label: "Subscription", value: (s) => s.entity.name, render: (s) => <span><Link to={entityPath(s.entity.id)}>{name(s.entity)}</Link> <StackTag instance={s.entity.instance} /></span> },
               { label: "Tenant", value: (s) => s.tenants.join(", ") || "—" },
               { label: "Activity log", value: (s) => s.activityLog, render: (s) => <StateLabel state={s.activityLog === "collected" ? "collected" : s.activityLog === "disabled" ? "disabled" : "missing"} /> },
-              { label: "Read by", value: (s) => s.services.join(", "), render: (s) => s.services.length ? <span className="small">{s.services.join(", ")}</span> : <span className="muted">—</span> },
+              { label: "Read by", value: (s) => s.services.join(", "), render: (s) => s.services.length ? <span className="small">{s.services.join(", ")}</span> : <span className="muted cell-empty">—</span> },
             ]}
           />
         </section>
-      )}
-
-      {(addOns.length > 0 || retired.length > 0) && (
+      );
+    } else if (v === "addons") {
+      content = (
         <section>
           <h2>Microsoft add-ons</h2>
-          <p className="small muted">The Microsoft add-ons installed or used, their versions on each stack, and add-ons or Microsoft APIs that were retired (as known at this release). Newer versions come from the Splunkbase Version Catalog app, when it is installed.</p>
+          <p className="small muted">
+            The Microsoft add-ons installed or used and their versions on each stack (all tenants), and add-ons or Microsoft APIs that were retired.
+            Newer versions come from the Splunkbase Version Catalog app, when it is installed.
+          </p>
           {addOns.length > 0 && (
             <DataTable
               label="Microsoft add-ons"
               csvName="microsoft-add-ons"
+              className="mini-table ms-table"
               rows={addOns}
               rowKey={(a) => a.folder}
               columns={[
@@ -419,9 +472,9 @@ export function MicrosoftCoveragePage() {
                   ))}</ul>
                 ) },
                 { label: "Enabled inputs", value: (a) => a.inputs },
-                { label: "To do", value: (a) => a.problems.join(" "), render: (a) => a.problems.length
-                  ? <div className="small">{a.problems.map((p) => <p key={p} className="ms-issue"><span className="status-label status-warning">!</span> {p}</p>)}</div>
-                  : <span className="muted">—</span> },
+                { label: "To do", className: "ms-todo-col", value: (a) => a.problems.join(" "), render: (a) => a.problems.length
+                  ? <div className="small">{a.problems.map((p) => <p key={p} className="ms-issue-text"><span className="status-label status-warning">! To do</span> {p}</p>)}</div>
+                  : <span className="muted cell-empty">—</span> },
               ]}
             />
           )}
@@ -436,7 +489,104 @@ export function MicrosoftCoveragePage() {
             </>
           )}
         </section>
+      );
+    } else {
+      content = (
+        <>
+          <h2 className="visually-hidden">Key logs</h2>
+          {cov.hubInputs > 0 && !cov.settingsImported && (
+            <p className="notice">
+              {cov.hubInputs} Event Hub input{cov.hubInputs === 1 ? " reads" : "s read"} Azure logs, but which logs flow through them is not known:
+              {" "}<Link to="/build?tab=imports">import the Azure diagnostic settings on the Build page</Link> to count Entra ID, Defender and resource logs sent to event hubs.
+            </p>
+          )}
+          {state !== "all" && (
+            <p className="small ms-filter-note" role="status">
+              Showing logs {FILTER_TEXT[state]}: {rows.length} of {cov.rows.length}. <button type="button" className="link-btn" onClick={() => pick("all")}>Show all</button>
+            </p>
+          )}
+          {MS_GROUPS.map((g) => {
+            const these = rows.filter((r) => r.log.group === g);
+            return these.length ? <LogGroup key={g} group={g} rows={these} builtAt={builtAt} /> : null;
+          })}
+          {!rows.length && <p className="muted">No log matches.</p>}
+        </>
+      );
+    }
+    return content;
+  };
+
+  return (
+    <div className="stack ms-page">
+      <div>
+        {heading}
+        <p className="lede">
+          Which key Microsoft cloud logs reach Splunk, whether they work, and which detections need the ones that do not. From the catalog only;
+          nothing is asked of Azure or Microsoft 365.
+        </p>
+        <details className="small ms-how">
+          <summary>How this is worked out</summary>
+          <p className="muted">
+            A log counts as collected through an input of a Microsoft add-on, or through an Azure diagnostic category streamed to an event hub that an
+            Event Hub input reads (the settings are imported on the Build page). For each log: how it is collected, whether events arrive and how late,
+            how long they are kept, and which searches use it or detections need it. With all stacks, what every stack collects counts together.
+          </p>
+        </details>
+      </div>
+
+      {(stacks.length > 1 || tenants.length > 0) && (
+        <div className="filters sched-pick print-hide">
+          {stacks.length > 1 && (
+            <label>Stack{" "}
+              <select value={stack} onChange={(e) => update({ stack: e.target.value || null })}>
+                <option value="">All stacks</option>
+                {stacks.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </label>
+          )}
+          {tenants.length > 0 && (
+            <label>Tenant{" "}
+              <select value={tenant?.tenantId ?? ""} onChange={(e) => update({ tenant: e.target.value || null })}>
+                <option value="">All tenants</option>
+                {tenants.map((t) => <option key={t.tenantId} value={t.tenantId}>{t.label}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
       )}
+      {tenant && (
+        <p className="small">
+          Showing the logs collected from the tenant <strong>{tenant.label}</strong>.
+          {cov.unknownTenant > 0 && <> {cov.unknownTenant} Microsoft input{cov.unknownTenant === 1 ? " names" : "s name"} no tenant and {cov.unknownTenant === 1 ? "is" : "are"} left out.</>}
+          {cov.unknownTenantCategories > 0 && <> {cov.unknownTenantCategories} diagnostic categor{cov.unknownTenantCategories === 1 ? "y goes" : "ies go"} to event hubs no input reads, so {cov.unknownTenantCategories === 1 ? "its" : "their"} tenant is not known: see them with all tenants.</>}
+          {" "}<button type="button" className="link-btn" onClick={() => update({ tenant: null })}>Show all tenants</button>
+        </p>
+      )}
+
+      <StatTiles label="Microsoft cloud logs">
+        <StatTile value={score} unit="%" label="coverage score" note="weighted by priority" severity={score < 50 ? "critical" : score < 80 ? "warning" : undefined} />
+        <StatTile value={counts.collected} of={cov.rows.length} label="collected" {...tile("collected")} />
+        <StatTile value={counts.partly} label="partly collected" severity={counts.partly ? "warning" : undefined} {...tile("partly")} />
+        <StatTile value={notReaching} label="not reaching Splunk, or input disabled" severity={notReaching ? "warning" : undefined} {...tile("notReaching")} />
+        <StatTile value={counts.missing} label="not collected" severity={counts.missing ? "critical" : undefined} {...tile("missing")} />
+        <StatTile value={withIssues.length} label="collected logs with problems" note="silent, errors, late, twice, retention, CIM" severity={withIssues.length ? "warning" : undefined} {...tile("issues")} />
+        <StatTile value={blocked} label="detections need a log not collected" severity={blocked ? "critical" : undefined} note={blocked ? "on Coverage" : undefined} to={blocked ? "/coverage" : undefined} />
+      </StatTiles>
+
+      {views.length > 1 && (
+        <div className="tabs topo-tabs print-hide" role="tablist" aria-label="Sections" onKeyDown={onTabKeys}>
+          {views.map(([id, label, n]) => (
+            <button key={id} id={`ms-tab-${id}`} type="button" role="tab" aria-selected={view === id} aria-controls="ms-panel" tabIndex={view === id ? 0 : -1}
+              className={view === id ? "tab active" : "tab"} onClick={() => tab(id)}>
+              {label}{n !== undefined && <span className="muted"> {n}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      <div id="ms-panel" ref={panel} role={views.length > 1 ? "tabpanel" : undefined} aria-labelledby={views.length > 1 ? `ms-tab-${view}` : undefined} className="ms-panel">
+        {/* A printed report has every section, not only the open tab. */}
+        {printing ? views.map(([v]) => <Fragment key={v}>{section(v)}</Fragment>) : section(view)}
+      </div>
     </div>
   );
 }

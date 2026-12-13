@@ -45,7 +45,7 @@ const SECTIONS: Section[] = [
     body: (
       <>
       <p>
-        The menu bar groups the pages into <strong>Explore</strong> (including SQL), <strong>Platform</strong>, <strong>Health</strong> (findings, the health report, changes, insights and the test library), <strong>Security</strong> (coverage, governance, REST exposure) and <strong>Help</strong>.
+        The menu bar groups the pages into <strong>Explore</strong> (including SQL), <strong>Platform</strong>, <strong>Health</strong> (findings, the health report, changes, insights and the test library), <strong>Security</strong> (coverage, Microsoft cloud logs, governance, REST exposure) and <strong>Help</strong>.
         Press <kbd>/</kbd> to jump to the search box (it suggests objects as you type) and <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>⌘</kbd> <kbd>K</kbd> on a Mac)
         to go to any page or object by name. <em>Built … ago</em> links to what changed, with a dot when a build has
         been published since you last looked. With several stacks, the stack picker limits every page to one of them.
