@@ -207,7 +207,7 @@ describe("servers page", () => {
     const j = JSON.parse(x.json);
     expect(j.name).toBe("9306d2af8296");
     expect(j.groups.HEC.Status).toBe("on, port 8088");
-    expect(j.groups.Apps.Apps).toBe("42, 4 disabled");
+    expect(j.groups.Apps.Apps).toBe("45, 4 disabled");
     expect(x.csv.split("\n")[0]).toBe('"Group","Fact","Value"');
     expect(x.csv).toContain('"License","License used today","4.7 GB of 5.0 GB (94%)"');
   });
@@ -364,7 +364,7 @@ describe("what a Splunk admin looks for on a server", () => {
     const g = glance(stg("f20554d281a6"));
     const v = (group: string) => g.find((x) => x.group === group && x.count)?.value;
     expect(v("Indexes")).toBe(20);
-    expect(v("Apps")).toBe(29);
+    expect(v("Apps")).toBe(32);
     expect(v("HEC")).toBe(3);
   });
 });

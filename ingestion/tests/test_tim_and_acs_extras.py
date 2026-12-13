@@ -31,6 +31,9 @@ def test_tim_cloud_feeds_with_indicator_counts():
     assert by_id["acme:threatIntelSource:tim_osint"]["properties"]["observed"]["indicators"] == 75
     report = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
     assert report["enterpriseSecurity.timCloud"] == "ok"
+    # Each feed feeds the tim_iocs lookup (DA-ESS-TIM's KV store lookup).
+    edges = {(e["from"], e["type"], e["to"]) for e in bundle["edges"]}
+    assert (feed["id"], "feeds", "acme:lookup:DA-ESS-TIM/tim_iocs") in edges
     # Only counts are asked for: the search returns no indicator.
     assert "stats count" in TIM_SEARCH and "table" not in TIM_SEARCH
 
@@ -352,7 +355,18 @@ def test_threat_matching_searches():
     out = ExtractResult()
     extract_threat_matching(Ctx(FixtureTransport(FIXTURE), "acme"), out)
     reads = {(r.known, r.edge_type, r.target.type, r.target.name) for r in out.refs}
-    assert reads == {(cert["id"], "reads", "dataModel", "Certificates")}
+    assert {r for r in reads if r[0] == cert["id"]} == {
+        (cert["id"], "reads", "dataModel", "Certificates")
+    }
+    src = by_id["acme:threatMatch:src"]
+    assert {r for r in reads if r[0] == src["id"]} == {
+        (src["id"], "reads", "dataModel", "Network_Traffic"),
+        (src["id"], "reads", "dataModel", "Authentication"),
+    }
+    # A data model the stack has is linked; one it lacks (Certificates) is not.
+    edges = {(e["from"], e["type"], e["to"]) for e in bundle["edges"]}
+    assert (src["id"], "reads", "acme:dataModel:Splunk_SA_CIM/Network_Traffic") in edges
+    assert not any(f == cert["id"] and t == "reads" for f, t, _ in edges)
     assert "host" not in p
     lookups = by_id["acme:threatMatch:_dispatch_lookup_generating_searches"]["properties"]
     assert lookups["interval"] == "600" and "datasets" not in lookups

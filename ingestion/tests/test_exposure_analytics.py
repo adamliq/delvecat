@@ -38,6 +38,13 @@ def test_sources_with_inventories_priorities_and_health():
         "Pass",
     )
     assert p["lastSeen"].startswith("2026-") and "health" not in cs
+    # It uses its eventtype (ea_source_<id>, in the app).
+    edges = {(e["from"], e["type"], e["to"]) for e in b["edges"]}
+    assert (
+        cs["id"],
+        "uses",
+        "acme:eventtype:exposure-analytics/ea_source_crowdstrike_hosts",
+    ) in edges
     ad = by_id["acme:ariSource:ad_users"]
     assert ad["disabled"] is True and ad["properties"]["feeds"] == ["user"]
     assert "healthVerdict" not in ad["properties"]  # "--": never seen
