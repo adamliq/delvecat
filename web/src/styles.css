@@ -2565,6 +2565,7 @@ p .link-btn, .ms-filter-note .link-btn, .ms-group-index .link-btn { text-decorat
 .dep-share-bar > span { display: block; height: 100%; background: var(--accent); }
 .dep-short { color: var(--warn); }
 .dep-page input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dep-focus:focus { outline: none; }
 .bloom-routes { margin: 4px 0 12px; padding-left: 1.4rem; }
 .bloom-routes li { margin: 2px 0; overflow-wrap: anywhere; }
 .bloom-routes .link-btn { text-align: left; }

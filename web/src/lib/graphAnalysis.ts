@@ -740,7 +740,8 @@ export interface CommonGround {
   downMore: boolean;
 }
 
-function reachFrom(g: DepGraph, s: number, upward: boolean, maxDepth: number, maxLinks: number, busy: Set<number>): Map<number, number> {
+/** ``ends`` (the two picked) are always gone through, and never called busy. */
+function reachFrom(g: DepGraph, s: number, upward: boolean, maxDepth: number, maxLinks: number, busy: Set<number>, ends: number[]): Map<number, number> {
   const start = upward ? g.upStart : g.downStart, adj = upward ? g.up : g.down;
   const dist = new Map<number, number>([[s, 0]]);
   let front = [s];
@@ -752,7 +753,7 @@ function reachFrom(g: DepGraph, s: number, upward: boolean, maxDepth: number, ma
         if (dist.has(w)) continue;
         dist.set(w, d);
         // Busy: noted when reached (also at the last step), not gone on through.
-        if (degree(g, w) > maxLinks) busy.add(w); else next.push(w);
+        if (degree(g, w) > maxLinks && !ends.includes(w)) busy.add(w); else next.push(w);
       }
     }
     front = next;
@@ -783,14 +784,14 @@ export function* commonGroundSteps(catalog: Catalog, aId: string, bId: string, m
     }
     return out.sort((p, q) => Math.max(p.a, p.b) - Math.max(q.a, q.b) || p.a + p.b - (q.a + q.b) || p.entity.name.localeCompare(q.entity.name)).slice(0, limit + 1);
   };
-  const upA = reachFrom(g, a, true, maxDepth, maxLinks, busy);
+  const upA = reachFrom(g, a, true, maxDepth, maxLinks, busy, [a, b]);
   yield;
-  const upB = reachFrom(g, b, true, maxDepth, maxLinks, busy);
+  const upB = reachFrom(g, b, true, maxDepth, maxLinks, busy, [a, b]);
   yield;
   const up = side(upA, upB);
-  const downA = reachFrom(g, a, false, maxDepth, maxLinks, busy);
+  const downA = reachFrom(g, a, false, maxDepth, maxLinks, busy, [a, b]);
   yield;
-  const downB = reachFrom(g, b, false, maxDepth, maxLinks, busy);
+  const downB = reachFrom(g, b, false, maxDepth, maxLinks, busy, [a, b]);
   yield;
   const down = side(downA, downB);
   return { up: up.slice(0, limit), down: down.slice(0, limit), upMore: up.length > limit, downMore: down.length > limit, busy: [...busy].flatMap((u) => { const e = catalog.entityOfNumber(u); return e ? [e] : []; }) };

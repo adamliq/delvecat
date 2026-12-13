@@ -170,4 +170,15 @@ describe("dependency analysis", () => {
     const exact = commonGround(c, "s:savedSearch:errors", "s:correlationSearch:brute", 6, BUSY_LINKS, all);
     expect([exact.up.length, exact.upMore]).toEqual([all, false]);
   });
+  it("always goes through the two picked, even a busy one", () => {
+    const readers = Array.from({ length: 5 }, (_, i) => ent(`s:savedSearch:r${i}`));
+    const cb = bundle([ent("s:index:web"), ent("s:input:mon"), ent("s:savedSearch:a"), ...readers], [
+      { from: "s:input:mon", to: "s:index:web", type: "feeds" },
+      { from: "s:savedSearch:a", to: "s:index:web", type: "reads" },
+      ...readers.map((r) => ({ from: r.id, to: "s:index:web", type: "reads" })),
+    ]);
+    const g = commonGround(cb, "s:savedSearch:a", "s:index:web", 6, 3);
+    expect(g.up.map((x) => x.entity.name)).toEqual(["mon"]);
+    expect(g.busy).toEqual([]);
+  });
 });

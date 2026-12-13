@@ -685,10 +685,10 @@ function DependencyNotes({ entity }: { entity: Entity }) {
         return (
           <p key={l.members.map((e) => e.id).join("|")} className={k.tone === "info" ? "small muted" : "notice small"}>
             {/* A store in a loop of searches reading what they write: say who, not "a loop". */}
-            {l.kind === "sharedStore" || (l.kind === "selfUpdating" && STORE_TYPES.has(entity.type))
+            {(l.kind === "sharedStore" || l.kind === "selfUpdating") && STORE_TYPES.has(entity.type)
               ? <><strong>Read and written by</strong>{" "}</>
               : <><strong>{l.size === 1 ? "Refers to itself" : `In a loop of ${l.size}`}</strong> ({k.label.toLowerCase()}){others.length > 0 && " with "}</>}
-            {others.length > 0 && <>{others.slice(0, 3).map((e, i) => <Fragment key={e.id}>{i > 0 && ", "}<Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link></Fragment>)}{others.length > 3 && ` and ${l.size - (l.members.some((e) => e.id === entity.id) ? 1 : 0) - 3} more`}</>}{l.kind === "sharedStore" || (l.kind === "selfUpdating" && STORE_TYPES.has(entity.type)) ? " (usually a tracker kept up to date on purpose)" : ""}.{" "}
+            {others.length > 0 && <>{others.slice(0, 3).map((e, i) => <Fragment key={e.id}>{i > 0 && ", "}<Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link></Fragment>)}{others.length > 3 && ` and ${l.size - 1 - 3} more`}</>}{l.kind === "selfUpdating" && STORE_TYPES.has(entity.type) ? " (usually a tracker kept up to date on purpose)" : ""}.{" "}
             <Link to={k.tone === "info" ? "/dependencies?info=1" : "/dependencies"}>All loops</Link>
           </p>
         );

@@ -1,4 +1,4 @@
-import { createContext, Fragment, useContext, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Entity, EntityType } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
@@ -56,17 +56,6 @@ function ViewBody({ title, status, children }: { title: string; status: string; 
 
 function Working({ what }: { what: string }) {
   return <p className="muted" aria-hidden="true">Working out {what}…</p>;
-}
-
-/** The button pressed goes away: the focus goes to what replaces it once drawn, not to the page. */
-function focusLater(selector: string) {
-  const tries = { n: 0 };
-  const go = () => {
-    const el = document.querySelector<HTMLElement>(selector);
-    if (el) { if (!el.hasAttribute("tabindex")) el.tabIndex = -1; el.focus(); }
-    else if (++tries.n < 100) setTimeout(go, 50);
-  };
-  setTimeout(go, 0);
 }
 
 /** A link to the object in the graph, named for it (there is one in every row). */
@@ -326,7 +315,17 @@ function CommonView() {
   const r = useSliced(function* () { return a && b ? yield* commonGroundSteps(catalog, a.id, b.id, 6, busyToo ? Infinity : BUSY_LINKS) : undefined; }, [catalog, a, b, busyToo]);
   const working = !!(a && b && a.id !== b.id && !r);
   const apart = !!(a && b && a.instance !== b.instance);
+  // "Go through them" goes away when pressed: the focus goes to the results once they are
+  // drawn (to the working note meanwhile), not to the page.
+  const wantFocus = useRef(false);
+  const results = useRef<HTMLDivElement>(null);
+  const workingNote = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!wantFocus.current) return;
+    if (r) { wantFocus.current = false; results.current?.focus(); } else workingNote.current?.focus();
+  }, [r, working]);
   const status = !a || !b ? "" : a.id === b.id ? "Pick two different objects." : !r ? "Working out what they share…"
+    : !r.up.length && !r.down.length ? (apart ? "They are on different stacks: they share nothing." : "They share nothing within six links.")
     : `They both depend on ${r.up.length}${r.upMore ? "+" : ""}, and ${r.down.length}${r.downMore ? "+" : ""} depend on both.`;
   return (
     <ViewBody title="What two share" status={status}>
@@ -339,14 +338,14 @@ function CommonView() {
         <Picker label="Second" value={b} onPick={(e) => update({ b: e.id })} />
       </div>
       {a && b && a.id === b.id && <p className="notice">Pick two different objects.</p>}
-      {working && <Working what="what they share" />}
+      {working && <div ref={workingNote} tabIndex={-1} className="dep-focus"><Working what="what they share" /></div>}
       {r && a && b && a.id !== b.id && (
-        <>
+        <div ref={results} tabIndex={-1} className="dep-focus">
           {r.busy.length > 0 && !busyToo && (
             <p className="small muted">
               Not gone through {r.busy.length === 1 ? "one busy object" : `${r.busy.length} busy objects`} (over {BUSY_LINKS.toLocaleString()} links each, such as{" "}
               {r.busy.slice(0, 2).map((e) => e.displayName ?? e.name).join(" and ")}): they are listed if both reach them, but what lies beyond them is shared by almost everything.{" "}
-              <button type="button" className="link-btn" onClick={() => { update({ busy: "1" }); focusLater("#dep-panel h3"); }}>Go through them</button>
+              <button type="button" className="link-btn" onClick={() => { wantFocus.current = true; update({ busy: "1" }); }}>Go through them</button>
             </p>
           )}
           {!r.up.length && !r.down.length ? <p className="muted small">{apart ? "These two are on different stacks, so they share nothing." : "They share nothing within six links."}</p> : (
@@ -358,7 +357,7 @@ function CommonView() {
             </>
           )}
           <p className="small"><Link to={`/graph?start=${encodeURIComponent(a.id)}`}>See how they are connected in the object graph</Link> <span className="muted">(select it, then “How is it connected to…”)</span></p>
-        </>
+        </div>
       )}
     </ViewBody>
   );
