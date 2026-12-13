@@ -574,7 +574,8 @@ export const REMEDIES: Record<string, Remedy> = {
   addOnErrors: {
     why: "A Microsoft add-on input that cannot sign in or lacks permission collects nothing; throttling, Event Hub checkpoint and network errors leave gaps. The data looks quiet rather than broken, so detections stay silent.",
     fix: "Authentication: renew the client secret or certificate of the add-on's Entra ID app registration and update the account on the add-on's Configuration page. Permission: grant the API permissions the add-on's documentation lists and admin consent. Throttling: lengthen the input's interval or split it. Event Hub: give each input its own consumer group and check the checkpoint storage account.",
-    page: (e) => [`/microsoft-coverage?state=issues&stack=${encodeURIComponent(e.instance)}`, "Open Microsoft cloud log coverage"],
+    // The input's own rows marked; an Event Hub input's problems are on the Event hubs tab.
+    page: (e) => [`/microsoft-coverage?stack=${encodeURIComponent(e.instance)}&input=${encodeURIComponent(e.id)}${e.name.startsWith("mscs_azure_event_hub://") ? "&view=hubs" : "&state=issues"}`, "Open in Microsoft cloud logs"],
     spl: () => "index=_internal (source=*splunk*ta*microsoft*cloudservices* OR source=*splunk*ta*o365* OR source=*ta*ms*aad* OR source=*splunk*ta*ms*security* OR sourcetype=splunk:ta:o365:log) (level=ERROR OR level=CRITICAL OR log_level=ERROR OR log_level=CRITICAL OR \"ERROR pid=\") | rex \"\\bdatainput=\\\"?(?<input>[^\\\"|,\\s]+)\" | fillnull value=\"-\" input | stats count latest(_time) as last by source, input | convert ctime(last) | sort - count",
   },
   msLogGap: {
@@ -583,12 +584,13 @@ export const REMEDIES: Record<string, Remedy> = {
     page: (e) => {
       const t = tenantIdOf(e) ?? "";
       // The finding is worked out per stack: the page opens on the same stack, so the numbers agree.
-      return [`/microsoft-coverage?stack=${encodeURIComponent(e.instance)}${t ? `&tenant=${encodeURIComponent(t)}` : ""}`, "Open its Microsoft cloud log coverage"];
+      return [`/microsoft-coverage?stack=${encodeURIComponent(e.instance)}${t ? `&tenant=${encodeURIComponent(t)}` : ""}`, "Open in Microsoft cloud logs"];
     },
   },
   azureEventHub: {
     why: "Azure sends this resource's logs to an event hub that no enabled Event Hub input of the Splunk Add-on for Microsoft Cloud Services reads (or to no event hub at all): they never reach Splunk, and the hub keeps them only for its retention period.",
     fix: "Add an Event Hub input for the setting's namespace and event hub (or enable the one there), or change the diagnostic setting to send to a hub an input reads. Then import the setting again on the Build page.",
+    page: (e) => [`/microsoft-coverage?stack=${encodeURIComponent(e.instance)}&view=hubs`, "Open in Microsoft cloud logs"],
     spl: () => "| rest splunk_server=local /servicesNS/-/-/data/inputs/mscs_azure_event_hub | table title eai:acl.app disabled event_hub_namespace event_hub_name consumer_group index",
   },
   nullQueued: {

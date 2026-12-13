@@ -13,6 +13,9 @@ import { downloadText, toCsv } from "../lib/health";
 import { jumpTo } from "../lib/motion";
 import { onTabKeys } from "../lib/tabKeys";
 import { usePrinting } from "../lib/printing";
+import { scrollBehavior } from "../lib/motion";
+import { IN_SPLUNK } from "../lib/splunkSource";
+import { useHistoryParams } from "../lib/urlState";
 import {
   MS_GROUPS, MS_ISSUE, MS_PRIORITY, MS_STATE, gapOrder, isCollecting, microsoftCoverage, msAddOns, msCounts, msReport,
   msRetired, msScore, msSubscriptions, msTenants, tenantCoverage,
@@ -32,7 +35,8 @@ const PART_WORD: Record<MsPart["state"], string> = { read: "sent and read", notR
 const GROUP_TITLE: Record<MsGroup, string> = { "Entra ID": "Entra ID", "Microsoft 365": "Microsoft 365", Defender: "Defender", Azure: "Azure resources" };
 const SEV_WORD = { good: "", warning: "Warning: ", critical: "Critical: " } as const;
 type Tone = "good" | "warning" | "critical";
-const IMPORTS = "/build?tab=imports&section=build-azure";
+/** Fixes that only send the reader back to the row's own cells: never lettered and shared. */
+const NOT_SHARED = new Set([MS_STATE.partly.fix]);
 const FILTER_TEXT: Record<Exclude<StateFilter, "all">, string> = {
   collected: "collected",
   partly: "partly collected",
@@ -60,29 +64,52 @@ function StateLabel({ state }: { state: MsState }) {
   return <Sev tone={s.tone} icon={s.icon} label={s.label} />;
 }
 
+/** A link to the Build page's imports, or (outside Splunk, where there is no Build page) its name. */
+function BuildLink({ section = "build-azure", children }: { section?: string; children: ReactNode }) {
+  if (!IN_SPLUNK) return <span title="In the Delvecat app in Splunk">{children}</span>;
+  return <Link to={`/build?tab=imports&section=${section}`}>{children}</Link>;
+}
+
 /** A fix's text, with "the Build page" a link to where the import is done. */
 function FixText({ text }: { text: string }) {
   const at = text.indexOf("the Build page");
   if (at < 0) return <>{text}</>;
-  return <>{text.slice(0, at)}<Link to={IMPORTS}>the Build page</Link>{text.slice(at + "the Build page".length)}</>;
+  return <>{text.slice(0, at)}<BuildLink>the Build page</BuildLink>{!IN_SPLUNK && " (in the Delvecat app in Splunk)"}{text.slice(at + "the Build page".length)}</>;
 }
 
-/** Fixes two or more rows share, lettered: said once above the table, each row points to its letter. */
-function sharedFixes(fixes: string[]): Map<string, string> {
+/** Long names (sourcetypes, categories, inputs) break at their parts, not anywhere:
+ * after ":", "_", "/" and "." and before an inner capital ("ServicePrincipal|SignInLogs"). */
+function Brk({ text }: { text: string }) {
+  const parts = text.split(/(?<=[:_/.])|(?<=[a-z])(?=[A-Z])/);
+  return <>{parts.map((p, i) => <Fragment key={i}>{i > 0 && <wbr />}{p}</Fragment>)}</>;
+}
+
+/** A fix shared by rows of one table: its letter, and the id of its line above the table. */
+type FixKey = { key: string; id: string; one: boolean };
+
+/** Fixes two or more rows share, lettered: said once above the table, each row points to it.
+ * A fix that only says "see the rows" is never shared (it would point back at the row). */
+function sharedFixes(fixes: string[], scope: string): Map<string, FixKey> {
   const n = new Map<string, number>();
-  for (const f of fixes) if (f) n.set(f, (n.get(f) ?? 0) + 1);
-  const keys = new Map<string, string>();
-  for (const [f, c] of n) if (c > 1) keys.set(f, String.fromCharCode(65 + keys.size));
-  return keys;
+  for (const f of fixes) if (f && !NOT_SHARED.has(f)) n.set(f, (n.get(f) ?? 0) + 1);
+  const many = [...n].filter(([, c]) => c > 1);
+  return new Map(many.map(([f], i) => {
+    const key = String.fromCharCode(65 + i);
+    return [f, { key, id: `ms-fix-${scope}-${key}`, one: many.length === 1 }];
+  }));
 }
 
-function SharedFixes({ keys, all }: { keys: Map<string, string>; all: boolean }) {
+function SharedFixes({ keys, all, of }: { keys: Map<string, FixKey>; all: boolean; of: string }) {
   if (!keys.size) return null;
-  if (all && keys.size === 1) return <p className="small ms-shared-fix"><strong>For each of these:</strong> <FixText text={[...keys.keys()][0]} /></p>;
+  const list = [...keys];
+  if (list.length === 1) {
+    const [f, k] = list[0];
+    return <p className="small ms-shared-fix" id={k.id} tabIndex={-1}><strong>{all ? "For each of these:" : `For several of these ${of}:`}</strong> <FixText text={f} /></p>;
+  }
   return (
     <div className="small ms-shared-fix">
-      <strong>What to do, for several of these</strong> (each row names its letter):
-      <ol>{[...keys].map(([f, k]) => <li key={k}><span className="ms-fix-key">{k}</span><FixText text={f} /></li>)}</ol>
+      <strong>What to do, for several of these {of}</strong> (each row names its letter):
+      <ol role="list">{list.map(([f, k]) => <li key={k.key} id={k.id} tabIndex={-1}><span className="ms-fix-key">{k.key}</span><span><FixText text={f} /></span></li>)}</ol>
     </div>
   );
 }
@@ -103,7 +130,7 @@ type Issue = { label: string; tone: "warning" | "critical"; message: string };
 
 /** Issues as one labelled line each; the explanation opens on demand (and in print). Four or
  * more fold behind "N problems"; a fix shared with other rows is its letter. */
-function IssueList({ issues, fix, fixKey }: { issues: Issue[]; fix?: string; fixKey?: string }) {
+function IssueList({ issues, fix, fixKey }: { issues: Issue[]; fix?: string; fixKey?: FixKey }) {
   if (!issues.length && !fix) return <span className="muted cell-empty">—</span>;
   const list = issues.map((i) => (
     <LazyDetails key={i.label + i.message} className="ms-issue" summary={<Sev tone={i.tone} label={i.label} word />}>
@@ -118,7 +145,14 @@ function IssueList({ issues, fix, fixKey }: { issues: Issue[]; fix?: string; fix
         ? <LazyDetails className="ms-issue ms-issues" summary={<Sev tone={worst} label={`${issues.length} problems`} word />}>{() => <div className="ms-todo">{list}</div>}</LazyDetails>
         : list}
       {fix && (fixKey
-        ? <p className={`ms-issue-text ms-see${then}`}>Fix: see <strong>{fixKey}</strong> above</p>
+        ? (
+          <p className={`ms-issue-text ms-see${then}`}>
+            {/* On a phone, and to a screen reader, the fix itself: the shared line may be cards away. */}
+            <span className="ms-see-ptr">Fix: <button type="button" className="link-btn" onClick={() => jumpTo(document.getElementById(fixKey.id))}>
+              {fixKey.one ? "as above" : <>see <strong>{fixKey.key}</strong> above</>}</button></span>
+            <span className="ms-see-full"><FixText text={fix} /></span>
+          </p>
+        )
         : <p className={`ms-issue-text${then}`}><FixText text={fix} /></p>)}
     </div>
   );
@@ -144,7 +178,7 @@ function Via({ r }: { r: MsLogRow }) {
     <ul className="plain-list small">
       {r.inputs.map((i) => (
         <li key={i.id}>
-          <Link to={entityPath(i.id)}>{i.name.replace(/^[^:]+:\/\//, "")}</Link>
+          <Link to={entityPath(i.id)}><Brk text={i.name.replace(/^[^:]+:\/\//, "")} /></Link>
           {i.disabled && <span className="muted"> (disabled)</span>}
           <StackTag instance={i.instance} />
         </li>
@@ -154,9 +188,9 @@ function Via({ r }: { r: MsLogRow }) {
         const one = cats.length === 1;
         return (
           <li key={status} title={cats.map((c) => `${c.name} (${resourceOf(c)})`).join("\n")}>
-            <span aria-hidden="true">{read ? "✓" : "!"} </span>
+            <span aria-hidden="true">{read ? "✓" : "!"}{"\u00a0"}</span>
             {!one && <span className="muted">{cats.length} {read ? "read" : status.toLowerCase()}: </span>}
-            {shown.map((c, i) => <Fragment key={c.entity.id}>{i > 0 && ", "}<Link to={entityPath(c.entity.id)}>{c.name}</Link></Fragment>)}
+            {shown.map((c, i) => <Fragment key={c.entity.id}>{i > 0 && ", "}<Link to={entityPath(c.entity.id)}><Brk text={c.name} /></Link></Fragment>)}
             {cats.length > shown.length && <span className="muted">, +{cats.length - shown.length} more</span>}
             {one && <span className="muted"> ({resourceOf(cats[0])}{read ? "" : `: ${status.toLowerCase()}`})</span>}
           </li>
@@ -184,7 +218,7 @@ function Parts({ parts }: { parts: MsPart[] }) {
     <div className="small">
       <span className="muted">{read} of {parts.length} {kind}:</span>{" "}
       <span className="chips">
-        {shown.map((p) => <span key={p.name} className="chip" title={`${p.name}: ${PART_WORD[p.state]}`}><span aria-hidden="true">{PART_ICON[p.state]} </span>{p.name}<span className="visually-hidden">: {PART_WORD[p.state]}</span></span>)}
+        {shown.map((p) => <span key={p.name} className="chip" title={`${p.name}: ${PART_WORD[p.state]}`}><span aria-hidden="true">{PART_ICON[p.state]}{"\u00a0"}</span><Brk text={p.name} /><span className="visually-hidden">: {PART_WORD[p.state]}</span></span>)}
         {sorted.length > shown.length && <span className="muted small" title={sorted.slice(4).map((p) => `${p.name}: ${PART_WORD[p.state]}`).join("\n")}>+{sorted.length - shown.length} more</span>}
       </span>
     </div>
@@ -195,7 +229,7 @@ function Landing({ r }: { r: MsLogRow }) {
   if (!r.sourcetypes.length && !r.indexes.length) return <span className="muted cell-empty">—</span>;
   return (
     <span>
-      <span className="chips">{r.sourcetypes.map((s) => <code key={s} className="chip">{s}</code>)}</span>
+      <span className="chips">{r.sourcetypes.map((s) => <code key={s} className="chip"><Brk text={s} /></code>)}</span>
       {r.indexes.length > 0 && <div className="small muted">index {r.indexes.join(", ")}{r.retentionDays !== undefined && <>, kept {Math.round(r.retentionDays)} days</>}</div>}
       {r.dataModels.length > 0 && <div className="small muted">CIM: {r.dataModels.join(", ")}</div>}
     </span>
@@ -258,14 +292,14 @@ function LogChips({ rows, max = 6 }: { rows: MsLogRow[]; max?: number }) {
 function TenantTable({ rows, onPick }: { rows: MsTenantRow[]; onPick: (tenantId: string) => void }) {
   return (
     <section>
-      <h2>Tenants</h2>
+      <h2 className="visually-hidden ms-print-h2">Tenants</h2>
       <p className="small muted">Which of the key logs each Entra ID tenant sends to Splunk, gaps most important first.</p>
       <details className="small ms-how">
         <summary>How tenants are counted</summary>
         <p className="muted">
           An input counts for the tenant it, or its account, names; a diagnostic setting for the tenant of the Event Hub inputs that read it.
           The score weighs logs by priority (critical 3, high 2, medium 1; partly collected counts half).
-          {" "}<Link to="/build?tab=imports&section=build-azure-tenants">Name tenants on the Build page</Link> to see names here. A change in what a tenant sends shows on
+          {" "}<BuildLink section="build-azure-tenants">Name tenants on the Build page</BuildLink> to see names here. A change in what a tenant sends shows on
           the <Link to={searchPath({ type: "azureTenant" })}>tenant</Link> and on <Link to="/changes">Changes</Link> after the next build.
         </p>
       </details>
@@ -323,16 +357,17 @@ function HubData({ r, builtAt }: { r: HubRow; builtAt: string }) {
 }
 
 /** Every event hub known: who sends to it, which inputs read it, and what is wrong. */
-function EventHubTable({ rows, builtAt, imported }: { rows: HubRow[]; builtAt: string; imported: boolean }) {
+function EventHubTable({ rows, builtAt, imported, hl }: { rows: HubRow[]; builtAt: string; imported: boolean; hl?: string }) {
   const c = hubCounts(rows);
-  const keys = sharedFixes(rows.map((r) => HUB_STATE[r.state].fix));
+  const keys = sharedFixes(rows.map((r) => HUB_STATE[r.state].fix), "hubs");
+  const all = rows.length > 1 && keys.size === 1 && rows.every((x) => keys.has(HUB_STATE[x.state].fix));
   const measured = rows.some((r) => r.events !== undefined || r.latest);
   return (
     <section>
-      <h2>Event hubs</h2>
+      <h2 className="visually-hidden ms-print-h2">Event hubs</h2>
       <p className="small muted">
         {c.hubs} event hub{c.hubs === 1 ? "" : "s"}: {c.read} read, {c.unread} not read, {c.withIssues} with problems{measured ? "" : "; events per hub not measured in this build"}.
-        {!imported && <> Which logs each one carries is known once the diagnostic settings are <Link to={IMPORTS}>imported on the Build page</Link>.</>}
+        {!imported && <> Which logs each one carries is known once the diagnostic settings are <BuildLink>imported on the Build page</BuildLink>.</>}
       </p>
       <details className="small ms-how">
         <summary>How event hubs are matched</summary>
@@ -342,37 +377,38 @@ function EventHubTable({ rows, builtAt, imported }: { rows: HubRow[]; builtAt: s
           (<code>eventhub://namespace/hub;</code>), when the build has the <em>Events per Azure event hub</em> part.
         </p>
       </details>
-      <SharedFixes keys={keys} all={rows.length > 1 && rows.every((r) => keys.has(HUB_STATE[r.state].fix))} />
+      <SharedFixes keys={keys} all={all} of="event hubs" />
       <DataTable
         label="Event hubs"
         csvName="microsoft-coverage-event-hubs"
-        className="mini-table ms-table"
+        className="mini-table ms-table ms-hubs-table"
         rows={rows}
         rowKey={(r) => r.key}
+        rowClassName={(r) => (hl && r.readers.some((i) => i.id === hl) ? "row-selected" : undefined)}
         count={false}
         initialSort={{ column: 1, dir: "ascending" }}
         columns={[
-          { label: "Event hub", className: "ms-name-col", value: (r) => `${r.namespace}/${r.hub}`, render: (r) => (
+          { label: "Event hub", className: "ms-hc-name ms-name-col", value: (r) => `${r.namespace}/${r.hub}`, render: (r) => (
             <span>
               {r.entities[0] ? <Link to={entityPath(r.entities[0].id)}><strong>{r.hub}</strong></Link> : <strong>{r.hub}</strong>}
               <div className="muted small">namespace {r.namespace}</div>
             </span>
           ) },
-          { label: "Status", value: (r) => SEVERITY_ORDER[hubLabel(r).tone] * 10 - r.issues.length, render: (r) => {
+          { label: "Status", className: "ms-hc-status", value: (r) => SEVERITY_ORDER[hubLabel(r).tone] * 10 - r.issues.length, render: (r) => {
             const s = hubLabel(r);
             return <Sev tone={s.tone} label={s.label} />;
           } },
-          { label: "Sent by", value: (r) => r.settings.length, render: (r) => {
+          { label: "Sent by", className: "ms-hc-sent", value: (r) => r.settings.length, render: (r) => {
             if (!r.settings.length) return <span className="muted small">{imported ? "No imported setting" : "Not known"}</span>;
             return (
               <span className="small">
                 {r.settings.length} setting{r.settings.length === 1 ? "" : "s"}{r.resources.length > 0 && <>: {r.resources.slice(0, 3).join(", ")}{r.resources.length > 3 && `, and ${r.resources.length - 3} more`}</>}
-                {r.logs.length > 0 && <div className="chips">{r.logs.map((l) => <span key={l.id} className="chip" title={`${l.group}; priority ${MS_PRIORITY[l.priority].label}; categories ${r.categories.join(", ")}`}>{l.name}</span>)}</div>}
+                {r.logs.length > 0 && <div className="chips ms-block-chips">{r.logs.map((l) => <span key={l.id} className="chip" title={`${l.group}; priority ${MS_PRIORITY[l.priority].label}; categories ${r.categories.join(", ")}`}>{l.name}</span>)}</div>}
                 {!r.logs.length && r.categories.length > 0 && <div className="muted">{r.categories.join(", ")}</div>}
               </span>
             );
           } },
-          { label: "Read by", className: "ms-reader-col", value: (r) => r.readers.map((i) => i.name).join("; "), noSort: true, render: (r) => r.readers.length ? (
+          { label: "Read by", className: "ms-hc-read ms-reader-col", value: (r) => r.readers.map((i) => i.name).join("; "), noSort: true, render: (r) => r.readers.length ? (
             <ul className="plain-list small">
               {r.readers.map((i) => (
                 <li key={i.id}>
@@ -384,14 +420,13 @@ function EventHubTable({ rows, builtAt, imported }: { rows: HubRow[]; builtAt: s
               ))}
             </ul>
           ) : <span className="muted small">No input</span> },
-          { label: "Lands in", value: (r) => [...r.indexes, ...r.sourcetypes].join(" "), render: (r) => r.indexes.length
-            ? <span className="small"><span className="chips">{r.sourcetypes.map((x) => <code key={x} className="chip">{x}</code>)}</span><div className="muted">index {r.indexes.join(", ")}</div></span>
+          { label: "Lands in", className: "ms-hc-lands", value: (r) => [...r.indexes, ...r.sourcetypes].join(" "), render: (r) => r.indexes.length
+            ? <span className="small"><span className="chips">{r.sourcetypes.map((x) => <code key={x} className="chip"><Brk text={x} /></code>)}</span><div className="muted">index {r.indexes.join(", ")}</div></span>
             : <span className="muted cell-empty">—</span> },
-          ...(measured ? [{ label: "Data", className: "ms-data-col", value: (r: HubRow) => r.perDay ?? r.events ?? -1, render: (r: HubRow) => <HubData r={r} builtAt={builtAt} /> }] : []),
-          { label: "What to do", className: "ms-todo-col", value: (r) => [...r.issues.map((i) => i.message), HUB_STATE[r.state].fix].join(" "), noSort: true,
+          ...(measured ? [{ label: "Data", className: "ms-hc-data ms-data-col", value: (r: HubRow) => r.perDay ?? r.events ?? -1, render: (r: HubRow) => <HubData r={r} builtAt={builtAt} /> }] : []),
+          { label: "What to do", className: "ms-hc-todo ms-todo-col", value: (r) => [...r.issues.map((i) => i.message), HUB_STATE[r.state].fix].join(" "), noSort: true,
             render: (r) => {
               const fix = HUB_STATE[r.state].fix || undefined;
-              const all = rows.length > 1 && keys.size === 1 && rows.every((x) => keys.has(HUB_STATE[x.state].fix));
               return <IssueList issues={r.issues.map((i) => ({ label: HUB_ISSUE[i.issue], tone: i.tone, message: i.message }))} fix={all ? undefined : fix} fixKey={fix ? keys.get(fix) : undefined} />;
             } },
         ]}
@@ -401,20 +436,22 @@ function EventHubTable({ rows, builtAt, imported }: { rows: HubRow[]; builtAt: s
 }
 
 /** One group of key logs, on the grid every group shares; fixes several rows share are said once, above. */
-function LogGroup({ group, rows, builtAt, coverage }: { group: MsGroup; rows: MsLogRow[]; builtAt: string; coverage: string }) {
-  const keys = sharedFixes(rows.map((r) => r.fix));
+function LogGroup({ group, rows, builtAt, coverage, hl }: { group: MsGroup; rows: MsLogRow[]; builtAt: string; coverage: string; hl?: string }) {
+  const slug = group.toLowerCase().replace(/\W+/g, "-");
+  const keys = sharedFixes(rows.map((r) => r.fix), slug);
   const all = rows.length > 1 && keys.size === 1 && rows.every((r) => keys.has(r.fix));
   const measured = rows.some((r) => r.events !== undefined || r.latest);
   return (
-    <section>
-      <h3>{GROUP_TITLE[group]} <span className="ms-h-count">· {rows.length} log{rows.length === 1 ? "" : "s"}{measured ? "" : ", events not measured in this build"}</span></h3>
-      <SharedFixes keys={keys} all={all} />
+    <section className="ms-group" id={`ms-group-${slug}`}>
+      <h3>{GROUP_TITLE[group]} <span className="ms-h-count"><span aria-hidden="true">· </span>{rows.length} log{rows.length === 1 ? "" : "s"}</span></h3>
+      <SharedFixes keys={keys} all={all} of="logs" />
       <DataTable
         label={`${GROUP_TITLE[group]} logs`}
         csvName={`microsoft-coverage-${group.toLowerCase().replace(/\W+/g, "-")}`}
         className={`mini-table ms-table ms-logs-table${measured ? "" : " no-data"}`}
         rows={rows}
         rowKey={(r) => r.log.id}
+        rowClassName={(r) => (hl && r.inputs.some((i) => i.id === hl) ? "row-selected" : undefined)}
         count={false}
         initialSort={{ column: 1, dir: "ascending" }}
         columns={[
@@ -436,8 +473,11 @@ function LogGroup({ group, rows, builtAt, coverage }: { group: MsGroup; rows: Ms
  * Azure logs Splunk collects, whether they work, and what the gaps cost. */
 export function MicrosoftCoveragePage() {
   const { catalog } = useCatalog();
-  const { scope, setScope } = useCatalogState();
+  const { scope, setScope, full } = useCatalogState();
   const [params, update] = useUrlState();
+  const [, setParams] = useHistoryParams();
+  /** An input to point at (from a finding about it): its rows are marked and scrolled to. */
+  const hl = params.get("input") ?? undefined;
   const note = useRef<HTMLParagraphElement>(null);
   // Set by a tile: once the note for the new filter is drawn, it is scrolled to and focused.
   const jumpPending = useRef(false);
@@ -452,7 +492,9 @@ export function MicrosoftCoveragePage() {
   useEffect(() => {
     if (!jumpPending.current) return;
     jumpPending.current = false;
-    jumpTo(note.current);
+    // The tiles stay in view (which filter is on), the note under them takes the focus.
+    document.querySelector<HTMLElement>(".ms-panel .tiles")?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+    note.current?.focus({ preventScroll: true });
   }, [state]);
   const tenants = useMemo(() => msTenants(catalog, stack), [catalog, stack]);
   const tenant = tenants.find((t) => t.tenantId === params.get("tenant")?.toLowerCase());
@@ -478,11 +520,38 @@ export function MicrosoftCoveragePage() {
   const asked = oneOf(params.get("view"), VIEWS, "logs");
   const view: View = views.some(([v]) => v === asked) ? asked : "logs";
 
-  // A link asked for a stack the stack picker at the top leaves out: say so, rather than show another stack's numbers.
+  // The address says what is shown: a tab, tenant or filter this view ignores is dropped
+  // (replacing the entry, so back still works), and a shared link opens the same page.
+  const paramText = params.toString();
+  useEffect(() => {
+    const next = new URLSearchParams(paramText);
+    if (next.has("view") && next.get("view") !== (view === "logs" ? null : view)) next.delete("view");
+    if (next.has("tenant") && !tenant) next.delete("tenant");
+    if (next.has("state") && next.get("state") !== state) next.delete("state");
+    if (next.toString() !== paramText) setParams(next, { replace: true });
+  }, [paramText, view, tenant, state, setParams]);
+
+  // An input asked for: its first row in view, once.
+  const shownInput = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!hl || shownInput.current === hl) return;
+    shownInput.current = hl;
+    requestAnimationFrame(() => jumpTo(document.querySelector<HTMLElement>(".ms-panel tr.row-selected")));
+  }, [hl, view]);
+
+  // A link asked for a stack this page cannot show: say why, rather than show other numbers silently.
+  const everyStack = full.status === "ready" ? full.catalog.bundle.instances : catalog.bundle.instances;
+  const stackName = (id: string) => everyStack.find((i) => i.id === id)?.name ?? id;
+  const shownHere = catalog.bundle.instances.some((i) => i.id === askedStack);
+  const inCatalog = everyStack.some((i) => i.id === askedStack);
   const stackHidden = askedStack && !stack && (
     <p className="notice">
-      This link asked for the stack <strong>{askedStack}</strong>, which is not among the stacks shown{scope ? <> (the stack picker at the top shows <strong>{scope}</strong>)</> : null}.
-      {scope && <> <button type="button" className="link-btn" onClick={() => setScope("")}>Show all stacks</button></>}
+      {shownHere
+        ? <>The stack <strong>{stackName(askedStack)}</strong> has no Microsoft add-on inputs: showing {stacks.length ? "every stack that has" : "what there is"}.</>
+        : inCatalog
+          ? <>This link asked for the stack <strong>{stackName(askedStack)}</strong>, which the stack picker at the top leaves out{scope ? <> (it shows <strong>{stackName(scope)}</strong>)</> : null}.</>
+          : <>This link asked for a stack, <strong>{askedStack}</strong>, that is not in this catalog: showing all stacks.</>}
+      {!shownHere && inCatalog && scope && <> <button type="button" className="link-btn" onClick={() => setScope("")}>Show all stacks</button></>}
     </p>
   );
 
@@ -532,18 +601,21 @@ export function MicrosoftCoveragePage() {
     ? { onClick: () => pick(s), active: state === s, title: state === s ? "Show all logs" : "Show only these (again to show all)" }
     : {});
   const notReaching = counts.notRead + counts.disabled;
-  const tab = (v: View) => update({ view: v === "logs" ? null : v });
+  const groupsShown = MS_GROUPS.map((g) => [g, rows.filter((r) => r.log.group === g).length] as const).filter(([, n]) => n > 0);
+  const measuredAny = cov.rows.some((r) => r.events !== undefined || r.latest);
+  // The state filter is the Key logs tab's: it does not ride along to tabs it does not filter.
+  const tab = (v: View) => update({ view: v === "logs" ? null : v, ...(v === "logs" ? {} : { state: null }) });
 
   const section = (v: View): ReactNode => {
     if (v === "tenants") return <TenantTable rows={byTenant} onPick={(t) => update({ tenant: t, state: null, view: null })} />;
-    if (v === "hubs") return <EventHubTable rows={hubs} builtAt={builtAt} imported={cov.settingsImported} />;
+    if (v === "hubs") return <EventHubTable rows={hubs} builtAt={builtAt} imported={cov.settingsImported} hl={hl} />;
     if (v === "subscriptions") {
       return (
         <section>
-          <h2>Azure subscriptions</h2>
+          <h2 className="visually-hidden ms-print-h2">Azure subscriptions</h2>
           <p className="small muted">
             {subs.length} subscription{subs.length === 1 ? "" : "s"} Microsoft inputs name, and whether an enabled Azure activity log input reads each one.
-            {unnamed && <> <Link to="/build?tab=imports&section=build-azure-tenants">Name tenants on the Build page</Link> to see names, not ids.</>}
+            {unnamed && <> <BuildLink section="build-azure-tenants">Name tenants on the Build page</BuildLink> to see names, not ids.</>}
           </p>
           <details className="small ms-how">
             <summary>What is not counted</summary>
@@ -576,7 +648,7 @@ export function MicrosoftCoveragePage() {
       }, new Map<string, { name: string; message: string; inputs: (typeof retired)[number]["input"][] }>()).values()];
       return (
         <section>
-          <h2>Add-ons</h2>
+          <h2 className="visually-hidden ms-print-h2">Add-ons</h2>
           <p className="small muted">
             The Microsoft add-ons installed or used and their versions on each stack (all tenants), and add-ons or Microsoft APIs that were retired.
             Newer versions come from the Splunkbase Version Catalog app, when it is installed.
@@ -600,7 +672,7 @@ export function MicrosoftCoveragePage() {
                   ) },
                 { label: "Enabled inputs", value: (a) => a.inputs },
                 { label: "To do", className: "ms-todo-col", value: (a) => a.problems.join(" "), render: (a) => a.problems.length
-                  ? <div className="small">{a.problems.map((p) => <p key={p} className="ms-issue-text"><Sev tone="warning" label="To do" word /> {p}</p>)}</div>
+                  ? <div className="small">{a.problems.map((p) => <p key={p} className="ms-issue-text"><Sev tone="warning" label="Action" word /> {p}</p>)}</div>
                   : <span className="muted cell-empty">—</span> },
               ]}
             />
@@ -608,11 +680,15 @@ export function MicrosoftCoveragePage() {
           {retiredRows.length > 0 && (
             <>
               <h3>Inputs on retired APIs or add-ons</h3>
-              <ul className="plain-list">
+              <ul className="plain-list ms-retired">
                 {retiredRows.map((r) => (
-                  <li key={r.name + r.message} className="ms-hang">
-                    <Sev tone="warning" label="Retired" word /> <Link to={entityPath(r.inputs[0].id)}>{r.name}</Link>{" "}
-                    {r.inputs.map((i) => <StackTag key={i.id} instance={i.instance} />)} <span className="small">{r.message}</span>
+                  <li key={r.name + r.message}>
+                    <Sev tone="warning" label="Retired" word />
+                    <span>
+                      <Link to={entityPath(r.inputs[0].id)}><Brk text={r.name} /></Link>{" "}
+                      {r.inputs.map((i) => <StackTag key={i.id} instance={i.instance} />)}
+                      <span className="small muted ms-retired-why">{r.message}</span>
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -638,17 +714,29 @@ export function MicrosoftCoveragePage() {
         {cov.hubInputs > 0 && !cov.settingsImported && (
           <p className="notice">
             {cov.hubInputs} Event Hub input{cov.hubInputs === 1 ? " reads" : "s read"} Azure logs, but which logs flow through them is not known:
-            {" "}<Link to={IMPORTS}>import the Azure diagnostic settings on the Build page</Link> to count Entra ID, Defender and resource logs sent to event hubs.
+            {" "}<BuildLink>import the Azure diagnostic settings on the Build page</BuildLink> to count Entra ID, Defender and resource logs sent to event hubs.
           </p>
         )}
+        {/* Focus moves here when a tile is chosen, which announces it: no live region as well. */}
         {state !== "all" && (
-          <p className="small ms-filter-note" role="status" ref={note} tabIndex={-1}>
+          <p className="small ms-filter-note" ref={note} tabIndex={-1}>
             Showing logs {FILTER_TEXT[state]}: {rows.length} of {cov.rows.length}. <button type="button" className="link-btn" onClick={() => pick("all")}>Show all</button>
           </p>
         )}
+        {/* A long tab: where each group starts, with what the filter leaves in it. */}
+        {groupsShown.length > 1 && (
+          <nav className="small ms-group-index print-hide" aria-label="Groups of key logs">
+            {groupsShown.map(([g, n], i) => (
+              <Fragment key={g}>{i > 0 && <span aria-hidden="true"> · </span>}
+                <button type="button" className="link-btn" onClick={() => jumpTo(document.getElementById(`ms-group-${g.toLowerCase().replace(/\W+/g, "-")}`))}>{GROUP_TITLE[g]} {n}</button>
+              </Fragment>
+            ))}
+            {!measuredAny && <span className="muted"> · events per log not measured in this build</span>}
+          </nav>
+        )}
         {MS_GROUPS.map((g) => {
           const these = rows.filter((r) => r.log.group === g);
-          return these.length ? <LogGroup key={g} group={g} rows={these} builtAt={builtAt} coverage={coverage} /> : null;
+          return these.length ? <LogGroup key={g} group={g} rows={these} builtAt={builtAt} coverage={coverage} hl={hl} /> : null;
         })}
         {!rows.length && <p className="muted">No log matches.</p>}
       </>
@@ -698,7 +786,7 @@ export function MicrosoftCoveragePage() {
               </select>
             </label>
           )}
-          {unnamed && <Link className="small ms-name-tenants" to="/build?tab=imports&section=build-azure-tenants">Name tenants</Link>}
+          {unnamed && IN_SPLUNK && <Link className="small ms-name-tenants" to="/build?tab=imports&section=build-azure-tenants">Name tenants</Link>}
         </div>
       )}
       {tenant && (

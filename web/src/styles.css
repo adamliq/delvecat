@@ -621,6 +621,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 
 .nav-badge { display: inline-block; min-width: 1.4em; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: var(--sev-warning); color: var(--on-sev); font-size: 0.7rem; font-weight: 600; line-height: 1.5; text-align: center; vertical-align: middle; }
 .th-sort { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; font-weight: 600; color: inherit; min-height: 24px; }
+.th-print { display: none; }
 .th-sort:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: 2px; border-radius: 3px; }
 /* Sort arrows (R-44): full muted colour, readable at 4.5:1; the sorted column's in text colour. */
 .th-arrow { font-size: 0.85em; color: var(--muted); }
@@ -773,12 +774,7 @@ mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; 
 /* An active filter tile keeps its severity bar as well as the "chosen" bar. */
 .tile-btn.active.tile-critical { box-shadow: inset 4px 0 0 var(--sev-critical), inset 0 -3px 0 var(--accent); }
 .tile-btn.active.tile-warning { box-shadow: inset 4px 0 0 var(--sev-warning), inset 0 -3px 0 var(--accent); }
-/* Windows high contrast drops box shadows: the chosen tile and tab need a real border. */
-@media (forced-colors: active) {
-  .tile-btn.active { outline: 3px solid Highlight; outline-offset: 2px; }
-  .topo-tabs .tab { border-bottom-color: Canvas; }
-  .topo-tabs .tab.active { border-bottom: 3px solid Highlight; }
-}
+
 .mini-trend { flex: none; }
 .mini-trend polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .mini-trend.critical polyline { stroke: var(--sev-critical); }
@@ -1094,7 +1090,8 @@ main.content:focus { outline: none; }
 .topo-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 8px 0 12px; flex-wrap: wrap; }
 .topo-tabs .tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 6px 12px; font: inherit; color: var(--muted); cursor: pointer; }
 .topo-tabs .tab.active { color: var(--text, inherit); border-bottom-color: var(--accent); font-weight: 600; }
-.topo-tabs .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+/* Inset (the row scrolls on phones and would clip it), clear of the chosen tab's underline. */
+.topo-tabs .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -5px; border-radius: 6px; }
 .topo-toolbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 10px; }
 .topo-matrix-wrap { max-height: 70vh; overflow: auto; }
 .topo-matrix th[scope=row] { text-align: left; white-space: nowrap; font-weight: 500; }
@@ -2370,7 +2367,9 @@ td.sched-reasons > ul { min-width: 16rem; }
 .ms-panel section > p.small { max-width: 75ch; }
 .ms-page .tile-label { hyphens: manual; }
 /* Long category names wrap inside their cell instead of widening the column. */
-.ms-page .chip { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+/* Long names wrap at their parts (<wbr> after ":" and "_", before inner capitals), not anywhere. */
+.ms-page .chip { white-space: normal; overflow-wrap: break-word; max-width: 100%; }
+.ms-block-chips { display: flex; margin-top: 2px; }
 .ms-priority { font-size: 0.75rem; display: block; width: fit-content; margin: 2px 0; }
 .ms-name-col { min-width: 13rem; }
 .ms-data-col { min-width: 7.5rem; }
@@ -2378,6 +2377,12 @@ td.sched-reasons > ul { min-width: 16rem; }
 .ms-score-col { min-width: 9rem; }
 .ms-todo-col { min-width: 16rem; }
 .ms-reader-col { min-width: 10rem; }
+.ms-hc-lands { min-width: 10rem; }
+.ms-hc-status { min-width: 9rem; }
+.ms-hc-sent { min-width: 11rem; }
+.ms-hubs-table .status-label { white-space: normal; }
+.ms-panel section > h3 { margin-top: 24px; }
+.ms-panel .tiles { grid-template-columns: repeat(min(var(--cols, 6), 6), minmax(min(100%, var(--tile-min)), 1fr)); }
 /* The key-log tables share one grid, so columns line up from one group to the next. */
 @media (min-width: 601px) {
   .ms-logs-table { table-layout: fixed; width: 100%; min-width: 900px; }
@@ -2390,7 +2395,8 @@ td.sched-reasons > ul { min-width: 16rem; }
   .ms-logs-table .ms-c-used { width: 9%; }
   .ms-logs-table .ms-c-todo { width: 23%; }
   .ms-logs-table.no-data .ms-c-todo { width: 32%; }
-  .ms-logs-table td { overflow-wrap: anywhere; }
+  .ms-logs-table td { overflow-wrap: break-word; }
+  .ms-logs-table .status-label { white-space: normal; }
 }
 .ms-todo { display: flex; flex-direction: column; gap: 4px; }
 .ms-issue > summary { cursor: pointer; color: var(--text); }
@@ -2398,21 +2404,33 @@ td.sched-reasons > ul { min-width: 16rem; }
 .ms-issue > summary:hover .status-label { text-decoration: underline; }
 .ms-issue-text { margin: 4px 0 2px; max-width: 60ch; }
 .ms-issue > .ms-issue-text { margin-left: 1.1rem; }
+.ms-issues > .ms-todo { margin: 4px 0 0 0.5rem; padding-left: 0.6rem; border-left: 1px solid var(--border); }
+.ms-see-full { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .ms-todo > .ms-then { border-top: 1px solid var(--border); padding-top: 4px; }
 .ms-see { color: var(--muted); }
 .ms-see strong { color: var(--text); }
-.ms-shared-fix { margin: 0 0 8px; padding: 8px 12px; border-left: 3px solid var(--border); background: var(--surface); max-width: 90ch; }
+.ms-shared-fix { margin: 0 0 8px; padding: 8px 12px; border-left: 3px solid var(--border); background: var(--surface); }
+.ms-shared-fix:focus-visible, .ms-shared-fix li:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ms-shared-fix ol { margin: 4px 0 0; padding-left: 0; list-style: none; }
-.ms-shared-fix li { margin: 2px 0; padding-left: 1.6rem; text-indent: -1.6rem; }
-.ms-fix-key { display: inline-block; width: 1.6rem; text-indent: 0; font-weight: 600; }
-.ms-filter-note { margin: 0 0 4px; }
+.ms-shared-fix li { margin: 2px 0; display: grid; grid-template-columns: 1.6rem 1fr; }
+.ms-fix-key { font-weight: 600; }
+.ms-filter-note { margin: 12px 0 0; }
 .ms-filter-note:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-.ms-panel > section + section, .ms-panel h3 { margin-top: 32px; }
-.ms-panel h3 { margin-bottom: 4px; }
+.ms-panel > section + section { margin-top: 32px; }
+.ms-panel > :first-child:not(.visually-hidden), .ms-panel > .visually-hidden + * { margin-top: 0; }
 .ms-panel h3 .ms-h-count { font-weight: 400; color: var(--muted); font-size: 0.9rem; }
-.ms-panel h3 + .data-table, .ms-panel h3 + .ms-shared-fix { margin-top: 4px; }
+/* A key-log group: heading and its CSV button on one line, the shared fix, then the table. */
+.ms-group { display: grid; grid-template-columns: 1fr auto; align-items: end; column-gap: 12px; margin-top: 32px; }
+.ms-group > h3 { grid-row: 1; grid-column: 1; margin: 0; }
+.ms-group > .data-table { display: contents; }
+.ms-group .data-table-bar { grid-row: 1; grid-column: 2; margin: 0; }
+.ms-group .data-table-bar > span:empty { display: none; }
+.ms-group > .ms-shared-fix { grid-row: 2; grid-column: 1 / -1; margin: 8px 0 0; }
+.ms-group .table-wrap, .ms-group .table-more { grid-column: 1 / -1; margin-top: 8px; }
+.ms-group-index { margin: 12px 0 0; }
+.ms-retired li { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: baseline; }
+.ms-retired-why { display: block; }
 .ms-page [role=tablist] { margin-top: 16px; }
-.ms-hang { padding-left: 1.5rem; text-indent: -1.5rem; }
 /* Phones: each row a card, as on Findings; empty cells left out. */
 @media (max-width: 600px) {
   .ms-table, .ms-table tbody, .ms-table tr, .ms-table td { display: block; width: 100%; }
@@ -2427,6 +2445,14 @@ td.sched-reasons > ul { min-width: 16rem; }
   .ms-page > div:first-child { display: flex; flex-direction: column; }
   .ms-page > div:first-child .ms-actions { order: 3; margin-top: 8px; }
   .ms-title h1 { display: inline; }
+  /* All the tabs in sight: they wrap rather than scroll off the side. */
+  .ms-page .topo-tabs { flex-wrap: wrap; overflow: visible; mask-image: none; -webkit-mask-image: none; }
+  .ms-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ms-filters select { width: 100%; min-width: 0; }
+  .ms-filters .ms-name-tenants { grid-column: 1 / -1; padding: 0; }
+  /* A row's shared fix may be cards away: show it in full instead of "see A above". */
+  .ms-see-ptr { display: none; }
+  .ms-see-full { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; color: var(--text); }
 }
 @media print {
   .ms-table { table-layout: fixed; width: 100%; }
@@ -2440,7 +2466,16 @@ td.sched-reasons > ul { min-width: 16rem; }
   .ms-logs-table .ms-c-data, .ms-logs-table .ms-c-used { width: 10%; }
   .ms-logs-table .ms-c-todo { width: 26%; }
   .ms-logs-table.no-data .ms-c-todo { width: 36%; }
-  .ms-page .chip { white-space: normal; }
+  .ms-hubs-table .ms-hc-name { width: 14%; }
+  .ms-hubs-table .ms-hc-status { width: 13%; }
+  .ms-hubs-table .ms-hc-sent { width: 16%; }
+  .ms-hubs-table .ms-hc-read { width: 14%; }
+  .ms-hubs-table .ms-hc-lands { width: 13%; min-width: 0; }
+  .ms-hubs-table .ms-hc-data { width: 8%; }
+  .ms-hubs-table .ms-hc-todo { width: 22%; }
+  .th-sort { display: none !important; }
+  .th-print { display: inline; font-weight: 600; }
+  .ms-page .chip { white-space: normal; overflow-wrap: anywhere; }
   .ms-table thead { display: table-header-group; }
   .ms-page h2, .ms-page h3 { break-after: avoid; }
   .ms-how { display: none; }
@@ -2455,6 +2490,19 @@ td.sched-reasons > ul { min-width: 16rem; }
     --bg: #fff; --surface: #fff; --text: #000; --muted: #4b5563; --border: #999; --control-border: #666; --code-bg: #fff;
     --accent: #1d4ed8; --accent-soft: #eef3ff; --danger: #b42318; --warn: #9a6700;
     --sev-critical: #b42318; --sev-warning: #9a6700; --sev-ok: #1a7f37; --on-sev: #fff; --on-accent: #fff;
+    --viz-series-1: #2a78d6; --viz-track: #cde2fb; --viz-grid: #e6e8ec; --viz-baseline: #c3c7cf; --trend-warning: #b36b00;
     color-scheme: light;
   }
+}
+
+/* A text button in a sentence is underlined: its colour alone does not tell it from the words around it. */
+p .link-btn, .ms-filter-note .link-btn, .ms-group-index .link-btn { text-decoration: underline; text-underline-offset: 2px; }
+
+/* Windows high contrast drops box shadows and colours: the chosen tile and tab need a real
+ * border, and only the chosen tab has one (after the tab rules, which it overrides). */
+@media (forced-colors: active) {
+  .tile-btn.active { outline: 3px solid Highlight; outline-offset: 2px; }
+  .topo-tabs .tab { border-bottom-style: none; }
+  .topo-tabs .tab.active { border-bottom: 3px solid Highlight; }
+  .link-btn { color: LinkText; }
 }

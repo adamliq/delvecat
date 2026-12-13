@@ -66,7 +66,7 @@ export const MENUS: NavMenu[] = [
     items: [
       { to: "/coverage", label: "Coverage", hint: "Detections against MITRE ATT&CK and CIM" },
       { to: "/microsoft-coverage", label: "Microsoft cloud logs", hint: "Entra ID, Microsoft 365, Defender, Azure logs",
-        keywords: "microsoft cloud log coverage office 365 o365 m365 exchange sharepoint teams entra azure tenant event hub eventhub subscription add-on mscs sentinel defender" },
+        keywords: "microsoft cloud log coverage office 365 o365 m365 exchange sharepoint teams entra azure tenant event hub eventhub diagnostic settings subscription add-on mscs sentinel defender" },
       { to: "/governance", label: "Governance", hint: "Sensitive data and who can reach it" },
       { to: "/rest-exposure", label: "REST exposure", hint: "REST routes and the web rules exposing them" },
     ],

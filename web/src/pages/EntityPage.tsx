@@ -279,9 +279,8 @@ export function EntityPage() {
               return key ? <Link className="btn btn-small" to={`/servers?sel=${encodeURIComponent(key)}`} title="The machine's row on the Servers page: all its roles, version, data and findings">Servers</Link> : null;
             })()}
             {/* A tenant, or a Microsoft add-on input: its key logs on the Microsoft page, same stack. */}
-            {(entity.type === "azureTenant" || (entity.type === "input" && !!(entity.properties as { microsoft?: unknown } | undefined)?.microsoft)) && (
-              <Link className="btn btn-small" to={`/microsoft-coverage?stack=${encodeURIComponent(entity.instance)}${entity.type === "azureTenant" ? `&tenant=${encodeURIComponent(tenantIdOf(entity) ?? "")}` : ""}`}
-                title="Which key Microsoft cloud logs reach Splunk, and what is wrong">Microsoft cloud logs</Link>
+            {msPageOf(entity) && (
+              <Link className="btn btn-small" to={msPageOf(entity)!} title="Which key Microsoft cloud logs reach Splunk, and what is wrong">Microsoft cloud logs</Link>
             )}
             {entity.type === "index" && <Link className="btn btn-small" to={`/datasize?in=${encodeURIComponent(entity.id)}${entity.name.startsWith("_") ? "&internal=1" : ""}`}>Data size</Link>}
           </div>
@@ -648,4 +647,16 @@ function SameMachineLine({ entity }: { entity: Entity }) {
       )}
     </p>
   );
+}
+
+/** Where an object shows on the Microsoft cloud logs page, on its own stack: a tenant its key
+ * logs, a Microsoft input its rows, event hubs and diagnostic settings the Event hubs tab, a
+ * subscription the subscriptions tab. */
+function msPageOf(e: Entity): string | undefined {
+  const at = `/microsoft-coverage?stack=${encodeURIComponent(e.instance)}`;
+  if (e.type === "azureTenant") return `${at}&tenant=${encodeURIComponent(tenantIdOf(e) ?? "")}`;
+  if (e.type === "input" && (e.properties as { microsoft?: unknown } | undefined)?.microsoft) return `${at}&input=${encodeURIComponent(e.id)}`;
+  if (e.type === "azureEventHub" || e.type === "azureDiagnosticSetting" || e.type === "azureDiagnosticCategory") return `${at}&view=hubs`;
+  if (e.type === "azureSubscription") return `${at}&view=subscriptions`;
+  return undefined;
 }

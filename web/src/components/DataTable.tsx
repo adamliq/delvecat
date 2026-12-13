@@ -189,7 +189,7 @@ export function DataTable<T>({
       {csvName && (
         <div className="data-table-bar">
           {count ? <span className="muted small">{rows.length.toLocaleString()} row{rows.length === 1 ? "" : "s"}</span> : <span />}
-          <button type="button" className="btn btn-small" onClick={exportCsv} disabled={!rows.length || exporting}>{exporting ? "Preparing CSV…" : "Download CSV"}</button>
+          <button type="button" className="btn btn-small" onClick={exportCsv} disabled={!rows.length || exporting} aria-label={label ? `Download ${label} as CSV` : undefined}>{exporting ? "Preparing CSV…" : "Download CSV"}</button>
         </div>
       )}
       <div className="table-wrap">
@@ -201,10 +201,14 @@ export function DataTable<T>({
               {columns.map((c, i) => c.csvOnly ? null : (
                 <th key={i} className={cls[i]} title={c.title} aria-sort={sort?.column === i ? sort.dir : undefined}>
                   {c.noSort ? c.label : (
-                    <button type="button" className="th-sort" onClick={() => toggle(i)}>
-                      {c.label}
-                      <span className="th-arrow" aria-hidden="true">{sort?.column === i ? (sort.dir === "ascending" ? "▲" : "▼") : "↕"}</span>
-                    </button>
+                    <>
+                      <button type="button" className="th-sort" onClick={() => toggle(i)}>
+                        {c.label}
+                        <span className="th-arrow" aria-hidden="true">{sort?.column === i ? (sort.dir === "ascending" ? "▲" : "▼") : "↕"}</span>
+                      </button>
+                      {/* Printed pages repeat the header row, but browsers leave buttons out of the copies. */}
+                      <span className="th-print" aria-hidden="true">{c.label}</span>
+                    </>
                   )}
                 </th>
               ))}

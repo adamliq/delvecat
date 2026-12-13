@@ -318,7 +318,7 @@ export type MsState = "collected" | "partly" | "notRead" | "disabled" | "missing
 /** What each state means, said in words with an icon (never colour alone). */
 export const MS_STATE: Record<MsState, { label: string; icon: string; tone: "good" | "warning" | "critical"; fix: string }> = {
   collected: { label: "Collected", icon: "✓", tone: "good", fix: "" },
-  partly: { label: "Partly collected", icon: "!", tone: "warning", fix: "Some of its categories or content types are not read, or some inputs are disabled: see the rows." },
+  partly: { label: "Partly collected", icon: "!", tone: "warning", fix: "Some of its categories or content types are not read, or some of its inputs are disabled: the Status and Collected through columns say which." },
   notRead: { label: "Not reaching Splunk", icon: "✕", tone: "critical", fix: "Diagnostic settings switch it on, but send it to no event hub an enabled Event Hub input reads: send it to one, or add an input for its event hub." },
   disabled: { label: "Input disabled", icon: "!", tone: "warning", fix: "The input that would collect it is disabled: enable it." },
   missing: { label: "Not collected", icon: "✕", tone: "critical", fix: "" },
@@ -555,9 +555,12 @@ export function microsoftCoverage(catalog: Catalog, stack = "", tenant = "", opt
   const forTenant = (e: Entity) => !tenant || tenantsOf(catalog, e).includes(tenant.toLowerCase());
   const allInputs = catalog.ofType("input").filter((e) => on(e) && msOf(e).service);
   const inputs = allInputs.filter(forTenant);
-  const allCategories = catalog.ofType(AZURE_CATEGORY).filter(on);
+  // Diagnostic settings describe Azure, not a stack: wherever they were imported, they count for
+  // every stack. A category is read on a stack only when an Event Hub input of that stack reads it.
+  const allCategories = catalog.ofType(AZURE_CATEGORY);
   const categories = allCategories.filter(forTenant);
   const hubs = idx.hubs.filter((h) => !stack || h.instance === stack);
+  const hubNames = new Set(hubs.map((h) => h.name));
   const readLabel = AZURE_STATUS.read.label;
   const disabledLabel = AZURE_STATUS.disabled.label;
   const stOn = (name: string) => (idx.sourcetypes.get(name) ?? []).filter(on);
@@ -570,7 +573,10 @@ export function microsoftCoverage(catalog: Catalog, stack = "", tenant = "", opt
       const setting = idx.settingOf.get(c.id);
       return categoryCarries(log, c.name, String(props(c).categoryKind ?? "log"), setting ? String(props(setting).resourceType ?? "") : undefined);
     }).map((c) => {
-      const status = String(props(c).azureStatus ?? "");
+      let status = String(props(c).azureStatus ?? "");
+      if (stack && (status === readLabel || status === disabledLabel) && !((props(c).readBy as string[] | undefined) ?? []).some((n) => hubNames.has(n))) {
+        status = "Read on another stack";
+      }
       return { entity: c, name: c.name, read: status === readLabel, status };
     });
     // Expected parts: categories (Event Hubs), or content types (Office 365 audit).
@@ -704,7 +710,7 @@ export function microsoftCoverage(catalog: Catalog, stack = "", tenant = "", opt
     rows,
     inputs,
     hubInputs: hubs.length,
-    settingsImported: catalog.ofType("azureDiagnosticSetting").some(on),
+    settingsImported: catalog.ofType("azureDiagnosticSetting").length > 0,
     unknownTenant: tenant ? allInputs.filter((e) => !tenantsOf(catalog, e).length).length : 0,
     unknownTenantCategories: tenant ? allCategories.filter((e) => !tenantsOf(catalog, e).length).length : 0,
   };
@@ -834,7 +840,7 @@ function retiredInputs(inputs: Entity[], short = false): string[] {
     const r = RETIRED_SERVICES[ms.service ?? ""];
     if (r) out.add(r);
     if (ms.addOn === MS_ADD_ONS["TA-MS-AAD"].name) {
-      out.add(short ? `Read by the ${ms.addOn}, which Splunk no longer supports: see Microsoft add-ons below.` : `${ms.addOn}: ${MS_ADD_ONS["TA-MS-AAD"].retired}`);
+      out.add(short ? `Read by the ${ms.addOn}, which Splunk no longer supports: see the Add-ons tab.` : `${ms.addOn}: ${MS_ADD_ONS["TA-MS-AAD"].retired}`);
     }
   }
   return [...out];

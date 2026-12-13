@@ -6,6 +6,7 @@ import { Catalog } from "../lib/catalog";
 import { CatalogCtx } from "../lib/CatalogContext";
 import { withAzureSettings, type AzureDiagnostic } from "../lib/azureDiagnostics";
 import { MicrosoftCoveragePage } from "./MicrosoftCoveragePage";
+import { microsoftCoverage } from "../lib/microsoftCoverage";
 
 const hubInput = (name: string, hub: string, instance = "a") =>
   ({
@@ -19,7 +20,7 @@ const setting = (name: string, resourceType: string, logs: string[], hub: string
   ({ _key: name, kind: "azureDiagnosticSetting", name, resourceType, resourceName: name, eventHubNamespace: "ns1", eventHubName: hub, logs, logsOff: [], metrics: [], otherDestinations: [], at: "2026-01-01" });
 const bundle = (entities: Entity[]): CatalogBundle => ({
   schemaVersion: "0.1.2", generatedAt: "2026-01-10T00:00:00Z", generator: { name: "t", version: "0" },
-  instances: [{ id: "a", name: "A", kind: "splunkEnterprise" }, { id: "b", name: "B", kind: "splunkEnterprise" }],
+  instances: [{ id: "a", name: "A", kind: "splunkEnterprise" }, { id: "b", name: "B", kind: "splunkEnterprise" }, { id: "c", name: "Stack C", kind: "splunkEnterprise" }],
   entities, edges: [],
 }) as CatalogBundle;
 
@@ -29,8 +30,11 @@ const catalog = new Catalog(withAzureSettings(bundle([hubInput("entra", "aad"), 
   setting("st", "Microsoft.Storage/storageAccounts", ["StorageRead"], "nobody-reads-either"),
 ]));
 
-function page(path: string, scope = ""): string {
-  const state = { status: "ready" as const, catalog, search: {} as never, origin: "test" };
+/** One Event Hub input nothing sends to, and no settings: most counts are 0. */
+const bare = new Catalog(bundle([hubInput("x", "nothing-sends")]));
+
+function page(path: string, scope = "", cat = catalog): string {
+  const state = { status: "ready" as const, catalog: cat, search: {} as never, origin: "test" };
   const ctx = { state, full: state, scope, setScope: () => undefined, openFiles: async () => undefined, reload: async () => undefined };
   return renderToStaticMarkup(<CatalogCtx.Provider value={ctx}><MemoryRouter initialEntries={[path]}><MicrosoftCoveragePage /></MemoryRouter></CatalogCtx.Provider>);
 }
@@ -50,7 +54,7 @@ describe("Microsoft cloud log coverage page", () => {
   });
 
   it("does not make a tile with nothing to show a filter", () => {
-    const html = page("/microsoft-coverage?stack=b");
+    const html = page("/microsoft-coverage", "", bare);
     const tiles = [...html.matchAll(/<(div|button)[^>]*class="tile stat-tile([^"]*)"[^>]*><span class="tile-num">(\d+)/g)].map((m) => ({ tag: m[1], cls: m[2], n: Number(m[3]) }));
     expect(tiles).toHaveLength(6);
     expect(tiles.some((t) => t.n === 0)).toBe(true);
@@ -58,17 +62,34 @@ describe("Microsoft cloud log coverage page", () => {
     for (const t of tiles.slice(1)) expect(t.tag).toBe(t.n ? "button" : "div");
   });
 
-  it("says a fix several event hubs share once, lettered, and each row points to it", () => {
+  it("says a fix several event hubs share once, and each row points to it", () => {
     const t = text(page("/microsoft-coverage?view=hubs"));
-    // Two hubs nobody reads share one fix; the hub that is read has none.
-    expect(t).toContain("What to do, for several of these");
-    expect(t.match(/Fix: see A above/g)).toHaveLength(2);
+    // Two hubs nobody reads share one fix, said once; the hub that is read has none.
+    expect(t).toContain("For several of these event hubs:");
+    expect(t.match(/Fix: as above/g)).toHaveLength(2);
     expect(t).toMatch(/Sent, not read/);
   });
 
-  it("says when a link asks for a stack the stack picker leaves out, rather than show another stack", () => {
-    const t = text(page("/microsoft-coverage?stack=zzz", "a"));
-    expect(t).toContain("This link asked for the stack zzz");
-    expect(t).toContain("Show all stacks");
+  it("says why a stack a link asks for is not shown, rather than show other numbers silently", () => {
+    expect(text(page("/microsoft-coverage?stack=zzz"))).toContain("asked for a stack, zzz , that is not in this catalog");
+    // A stack shown, but with no Microsoft inputs: named, and why.
+    expect(text(page("/microsoft-coverage?stack=c"))).toContain("The stack Stack C has no Microsoft add-on inputs");
+  });
+
+  it("counts diagnostic settings imported on another stack, but reads a category only through this stack's inputs", () => {
+    const two = new Catalog(withAzureSettings(bundle([hubInput("entra", "aad", "a"), hubInput("kv", "other-hub", "b")]), [
+      setting("entra", "microsoft.aadiam", ["SignInLogs"], "aad"),
+    ]));
+    const signIns = (stack: string) => microsoftCoverage(two, stack).rows.find((r) => r.log.id === "entra-signins")!;
+    expect(signIns("a").categories.map((c) => [c.name, c.read])).toEqual([["SignInLogs", true]]);
+    // Stack b has the import too (no "import the settings" notice), but no input of its own reads the category.
+    expect(microsoftCoverage(two, "b").settingsImported).toBe(true);
+    expect(signIns("b").categories.map((c) => [c.name, c.read, c.status])).toEqual([["SignInLogs", false, "Read on another stack"]]);
+    expect(signIns("b").state).toBe("notRead");
+  });
+
+  it("marks the rows of an input a link asks for", () => {
+    const html = page("/microsoft-coverage?view=hubs&input=" + encodeURIComponent("a:input:mscs_azure_event_hub://entra"));
+    expect(html).toMatch(/<tr class="row-selected">/);
   });
 });
