@@ -30,7 +30,7 @@ export const HUB_ISSUE: Record<HubIssue, string> = {
   defaultConsumerGroup: "$Default consumer group",
   addOnErrors: "Add-on errors",
   toMain: "Lands in main",
-  silent: "Nothing arrives",
+  silent: "No recent events",
   nothingEnabled: "Setting sends nothing",
   readTwice: "Read twice",
 };

@@ -13,6 +13,7 @@ import { DataModelFeeders } from "../components/DataModelFeeders";
 import { DataSources } from "../components/DataSources";
 import { DetectionPanel } from "../components/DetectionPanel";
 import { SecurityLinksPanel } from "../components/SecurityLinksPanel";
+import { tenantIdOf } from "../lib/azureTenants";
 import { SoarPanel } from "../components/SoarPanel";
 import { isSoarObject, playbookState, productOf, STATELESS_TYPES } from "../lib/soar";
 import { RBA_KEYS, RbaPanel } from "../components/RbaPanel";
@@ -277,6 +278,11 @@ export function EntityPage() {
               const key = serverKeyOf(catalog, entity.id);
               return key ? <Link className="btn btn-small" to={`/servers?sel=${encodeURIComponent(key)}`} title="The machine's row on the Servers page: all its roles, version, data and findings">Servers</Link> : null;
             })()}
+            {/* A tenant, or a Microsoft add-on input: its key logs on the Microsoft page, same stack. */}
+            {(entity.type === "azureTenant" || (entity.type === "input" && !!(entity.properties as { microsoft?: unknown } | undefined)?.microsoft)) && (
+              <Link className="btn btn-small" to={`/microsoft-coverage?stack=${encodeURIComponent(entity.instance)}${entity.type === "azureTenant" ? `&tenant=${encodeURIComponent(tenantIdOf(entity) ?? "")}` : ""}`}
+                title="Which key Microsoft cloud logs reach Splunk, and what is wrong">Microsoft cloud logs</Link>
+            )}
             {entity.type === "index" && <Link className="btn btn-small" to={`/datasize?in=${encodeURIComponent(entity.id)}${entity.name.startsWith("_") ? "&internal=1" : ""}`}>Data size</Link>}
           </div>
         </div>

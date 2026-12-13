@@ -100,6 +100,7 @@ export function DataTable<T>({
   label,
   rowClassName,
   scroll,
+  count = true,
 }: {
   rows: T[];
   columns: Column<T>[];
@@ -119,6 +120,8 @@ export function DataTable<T>({
   rowClassName?: (row: T) => string | undefined;
   /** Always scroll inside the table with the header kept in view, however few rows. */
   scroll?: boolean;
+  /** "12 rows" beside Download CSV; off where the text above already says how many. */
+  count?: boolean;
 }) {
   // Large tables show a page at a time: rendering thousands of rows can exhaust the browser.
   const [paged, setShown] = useState(limit);
@@ -185,7 +188,7 @@ export function DataTable<T>({
     <div className={`data-table${scroll || Math.min(shown, rows.length) > 25 ? " data-table-scroll" : ""}`}>
       {csvName && (
         <div className="data-table-bar">
-          <span className="muted small">{rows.length.toLocaleString()} row{rows.length === 1 ? "" : "s"}</span>
+          {count ? <span className="muted small">{rows.length.toLocaleString()} row{rows.length === 1 ? "" : "s"}</span> : <span />}
           <button type="button" className="btn btn-small" onClick={exportCsv} disabled={!rows.length || exporting}>{exporting ? "Preparing CSV…" : "Download CSV"}</button>
         </div>
       )}

@@ -32,7 +32,7 @@ export interface StatTileProps {
   className?: string;
 }
 
-const ICON: Record<Severity, string> = { critical: "×", warning: "!" };
+const ICON: Record<Severity, string> = { critical: "✕", warning: "!" };
 
 export function StatTile({ value, of, unit, label, note, trend, severity, severityWord = true, to, onClick, active, title, className }: StatTileProps) {
   const pending = value === undefined;

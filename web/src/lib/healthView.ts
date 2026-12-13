@@ -574,7 +574,7 @@ export const REMEDIES: Record<string, Remedy> = {
   addOnErrors: {
     why: "A Microsoft add-on input that cannot sign in or lacks permission collects nothing; throttling, Event Hub checkpoint and network errors leave gaps. The data looks quiet rather than broken, so detections stay silent.",
     fix: "Authentication: renew the client secret or certificate of the add-on's Entra ID app registration and update the account on the add-on's Configuration page. Permission: grant the API permissions the add-on's documentation lists and admin consent. Throttling: lengthen the input's interval or split it. Event Hub: give each input its own consumer group and check the checkpoint storage account.",
-    page: () => ["/microsoft-coverage?state=issues", "Open Microsoft cloud log coverage"],
+    page: (e) => [`/microsoft-coverage?state=issues&stack=${encodeURIComponent(e.instance)}`, "Open Microsoft cloud log coverage"],
     spl: () => "index=_internal (source=*splunk*ta*microsoft*cloudservices* OR source=*splunk*ta*o365* OR source=*ta*ms*aad* OR source=*splunk*ta*ms*security* OR sourcetype=splunk:ta:o365:log) (level=ERROR OR level=CRITICAL OR log_level=ERROR OR log_level=CRITICAL OR \"ERROR pid=\") | rex \"\\bdatainput=\\\"?(?<input>[^\\\"|,\\s]+)\" | fillnull value=\"-\" input | stats count latest(_time) as last by source, input | convert ctime(last) | sort - count",
   },
   msLogGap: {
@@ -582,7 +582,8 @@ export const REMEDIES: Record<string, Remedy> = {
     fix: "Open Microsoft cloud logs (Security menu) for the tenant: each gap says which add-on input to add, or which diagnostic category to send to an event hub an input reads.",
     page: (e) => {
       const t = tenantIdOf(e) ?? "";
-      return [`/microsoft-coverage${t ? `?tenant=${encodeURIComponent(t)}` : ""}`, "Open its Microsoft cloud log coverage"];
+      // The finding is worked out per stack: the page opens on the same stack, so the numbers agree.
+      return [`/microsoft-coverage?stack=${encodeURIComponent(e.instance)}${t ? `&tenant=${encodeURIComponent(t)}` : ""}`, "Open its Microsoft cloud log coverage"];
     },
   },
   azureEventHub: {

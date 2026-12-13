@@ -20,7 +20,7 @@ describe("StatTile (R-41)", () => {
     expect(t).not.toContain("aria-label=");
     expect(t).toContain("tile-critical");
     expect(t).toContain("/ 19");
-    expect(t).toMatch(/×<\/span><span> Critical/);
+    expect(t).toMatch(/✕<\/span><span> Critical/);
     // In a word by default, on every page alike; an icon alone only when asked for.
     expect(html(<StatTile value="4" label="objects" severity="warning" />)).toMatch(/!<\/span><span> Warning<\/span>/);
     expect(html(<StatTile value="4" label="objects" severity="warning" severityWord={false} />)).toMatch(/<span class="visually-hidden"> Warning<\/span>/);

@@ -158,7 +158,7 @@ export function Home() {
     if (!catalog.ofType("input").some((e) => (e.properties as { microsoft?: unknown } | undefined)?.microsoft)) return undefined;
     const rows = microsoftCoverage(catalog, "", "", { light: true }).rows;
     return {
-      n: rows.length, collected: rows.filter((r) => isCollecting(r.state)).length, score: msScore(rows),
+      n: rows.length, collected: rows.filter((r) => r.state === "collected").length, partly: rows.filter((r) => r.state === "partly").length, score: msScore(rows),
       criticalGaps: rows.filter((r) => r.log.priority === "critical" && !isCollecting(r.state)).length,
     };
   }, [catalog]);
@@ -186,7 +186,9 @@ export function Home() {
       : atRisk ? [{ num: atRisk.toLocaleString(), label: "at risk from upstream problems", to: searchPath({ risk: ["critical", "warning"] }), tone: "warning" as const }] : []),
     ...(!detections ? [{ num: undefined, label: "detections can fire", note: "working it out", to: "/coverage" }]
       : detections.n ? [{ num: detections.firing.toLocaleString(), of: detections.n.toLocaleString(), label: "detections can fire", note: "ATT&CK and CIM coverage", to: "/coverage", tone: detections.firing < detections.n ? "warning" as const : undefined, title: "ATT&CK and CIM coverage" }] : []),
-    ...(ms ? [{ num: `${ms.collected}`, of: `${ms.n}`, label: "Microsoft cloud logs collected, fully or partly", note: `coverage score ${ms.score}%`, to: "/microsoft-coverage", tone: ms.criticalGaps ? "critical" as const : ms.collected < ms.n ? "warning" as const : undefined, title: "Microsoft cloud log coverage" }] : []),
+    ...(ms ? [{ num: `${ms.collected}`, of: `${ms.n}`, label: "Microsoft cloud logs collected", note: `${ms.partly ? `${ms.partly} partly; ` : ""}coverage score ${ms.score}%`,
+      // The same split and tone as the page's own tiles; critical gaps open on them.
+      to: ms.criticalGaps ? "/microsoft-coverage?state=missing" : "/microsoft-coverage", tone: ms.score < 50 ? "critical" as const : ms.score < 80 ? "warning" as const : undefined, title: "Microsoft cloud log coverage" }] : []),
     ...(gov && gov.sensitiveStores > 0 ? [{ num: gov.sensitiveStores.toLocaleString(), label: `sensitive data stores${gov.exposedToEveryone ? `, ${gov.exposedToEveryone.toLocaleString()} readable by every role` : ""}`, to: "/governance", tone: gov.exposedToEveryone ? "warning" as const : undefined }] : []),
     ...(broken ? [{ num: broken.toLocaleString(), label: "objects with broken references", to: searchPath({ issue: "broken reference" }), tone: "warning" as const, title: "Macros, lookups, indexes or saved searches that are missing or not shared" }] : []),
     ...(noIndex ? [{ num: noIndex.toLocaleString(), label: "searches without an index", to: searchPath({ issue: "no index specified" }), title: "Results depend on the user's default indexes" }] : []),

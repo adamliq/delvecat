@@ -5,6 +5,8 @@ export interface NavItem {
   label: string;
   /** One line, about 45 characters: what the page answers. */
   hint: string;
+  /** Other words people look for it by (search box and command palette), lower case. */
+  keywords?: string;
   /** Starts a new group in its menu (a thin divider above it). */
   groupStart?: boolean;
 }
@@ -63,7 +65,8 @@ export const MENUS: NavMenu[] = [
     label: "Security",
     items: [
       { to: "/coverage", label: "Coverage", hint: "Detections against MITRE ATT&CK and CIM" },
-      { to: "/microsoft-coverage", label: "Microsoft cloud logs", hint: "Entra ID, Microsoft 365, Defender, Azure logs" },
+      { to: "/microsoft-coverage", label: "Microsoft cloud logs", hint: "Entra ID, Microsoft 365, Defender, Azure logs",
+        keywords: "microsoft cloud log coverage office 365 o365 m365 exchange sharepoint teams entra azure tenant event hub eventhub subscription add-on mscs sentinel defender" },
       { to: "/governance", label: "Governance", hint: "Sensitive data and who can reach it" },
       { to: "/rest-exposure", label: "REST exposure", hint: "REST routes and the web rules exposing them" },
     ],

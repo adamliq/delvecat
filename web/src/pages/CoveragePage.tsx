@@ -1,5 +1,6 @@
 import { StackTag } from "../components/StackTag";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { jumpTo } from "../lib/motion";
 import { DataTable } from "../components/DataTable";
 import { Link } from "react-router-dom";
 import { useCatalog } from "../lib/CatalogContext";
@@ -100,6 +101,11 @@ export function CoveragePage() {
   useEffect(() => {
     if (highlight) matrix.current?.querySelector(".cell-highlight")?.scrollIntoView?.({ block: "center", inline: "center" });
   }, [highlight, cov]);
+  // ?at=blocked (from Microsoft cloud logs): open on the detections that cannot fire.
+  const at = params.get("at");
+  useEffect(() => {
+    if (at === "blocked" && cov) jumpTo(document.getElementById("cov-blocked"));
+  }, [at, cov]);
 
   if (!hasDetections) {
     return (
@@ -158,7 +164,7 @@ export function CoveragePage() {
       </StatTiles>
 
       {blocked.length > 0 && (
-        <section>
+        <section id="cov-blocked">
           <h2>Detections that cannot fire</h2>
           <DataTable
             rows={blocked}

@@ -319,7 +319,7 @@ export type MsState = "collected" | "partly" | "notRead" | "disabled" | "missing
 export const MS_STATE: Record<MsState, { label: string; icon: string; tone: "good" | "warning" | "critical"; fix: string }> = {
   collected: { label: "Collected", icon: "✓", tone: "good", fix: "" },
   partly: { label: "Partly collected", icon: "!", tone: "warning", fix: "Some of its categories or content types are not read, or some inputs are disabled: see the rows." },
-  notRead: { label: "Not reaching Splunk", icon: "!", tone: "warning", fix: "Diagnostic settings switch it on, but send it to no event hub an enabled Event Hub input reads: send it to one, or add an input for its event hub." },
+  notRead: { label: "Not reaching Splunk", icon: "✕", tone: "critical", fix: "Diagnostic settings switch it on, but send it to no event hub an enabled Event Hub input reads: send it to one, or add an input for its event hub." },
   disabled: { label: "Input disabled", icon: "!", tone: "warning", fix: "The input that would collect it is disabled: enable it." },
   missing: { label: "Not collected", icon: "✕", tone: "critical", fix: "" },
 };

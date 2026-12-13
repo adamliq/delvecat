@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { jumpTo } from "../lib/motion";
 import { Link, useSearchParams } from "react-router-dom";
 import { useCatalogState } from "../lib/CatalogContext";
 import { PartsPicker } from "../components/PartsPicker";
@@ -247,6 +248,11 @@ export function BuildPage() {
     if (t === "build") n.delete("tab"); else n.set("tab", t);
     return n;
   }, { replace: true });
+  // ?section= (links from other pages, e.g. "import the diagnostic settings"): open on that panel.
+  const section = params.get("section");
+  useEffect(() => {
+    if (tab === "imports" && section && /^build-[a-z-]+$/.test(section)) requestAnimationFrame(() => jumpTo(document.getElementById(section)));
+  }, [tab, section]);
   const [summaries, setSummaries] = useState<Record<string, ImportSummary | null>>({});
   const reportFor = useCallback((id: string) => (s: ImportSummary | null) => setSummaries((m) => (m[id] === s ? m : { ...m, [id]: s })), []);
   const onDiag = useMemo(() => reportFor("build-azure"), [reportFor]);

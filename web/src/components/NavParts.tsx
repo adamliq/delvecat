@@ -197,7 +197,7 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
   const suggestions = useMemo(() => {
     const t = typed.toLowerCase();
     if (t.length < 2) return [];
-    const pages = ALL_PAGES.filter((p) => p.label.toLowerCase().startsWith(t)).slice(0, 3)
+    const pages = ALL_PAGES.filter((p) => p.label.toLowerCase().startsWith(t) || p.keywords?.split(" ").some((w) => w.startsWith(t))).slice(0, 3)
       .map((p) => ({ key: `page:${p.to}`, to: p.to, kind: "Page", label: p.label, spl: false, instance: undefined as string | undefined }));
     const objects = search ? search.suggest(typed, 8 - pages.length)
       .map((e) => ({ key: e.id, to: entityPath(e.id), kind: typeLabel(e.type), label: name(e), spl: e.type === "adhocSearch", instance: e.instance as string | undefined })) : [];
@@ -312,7 +312,7 @@ export function CommandPalette({ open, setOpen, search, byId }: {
   }, [open]);
   const [typed, flush] = useSettled(q.trim().toLowerCase(), suggestDelay(search));
   const rowsFor = (t: string) => {
-    const pages: PaletteRow[] = ALL_PAGES.filter((p) => !t || p.label.toLowerCase().includes(t) || p.hint.toLowerCase().includes(t))
+    const pages: PaletteRow[] = ALL_PAGES.filter((p) => !t || p.label.toLowerCase().includes(t) || p.hint.toLowerCase().includes(t) || !!p.keywords?.includes(t))
       .map((p) => ({ key: `page:${p.to}`, to: p.to, label: p.label, kind: "Page" }));
     // Settings as commands: only once something is typed, so pages stay first.
     const commands: PaletteRow[] = t.length >= 2
