@@ -1,6 +1,6 @@
 import type { Catalog } from "./catalog";
 import type { Entity } from "../generated/catalog";
-import { AZURE_CATEGORY, AZURE_STATUS, checkInputs, hubInputs, type HubInput } from "./azureDiagnostics";
+import { AZURE_CATEGORY, AZURE_STATUS, checkInputs, hubInputs, namespaceName, type HubInput } from "./azureDiagnostics";
 import { detectionsOf, isDetection } from "./coverage";
 import { tenantIdOf } from "./azureTenants";
 import { cimCoverage } from "./schema";
@@ -324,9 +324,13 @@ export const MS_STATE: Record<MsState, { label: string; icon: string; tone: "goo
   missing: { label: "Not collected", icon: "✕", tone: "critical", fix: "" },
 };
 const COLLECTING: ReadonlySet<MsState> = new Set(["collected", "partly"]);
+/** A category an input of another stack reads: collected for the deployment, not by this stack. */
+export const OTHER_STACK = "Read on another stack";
+const OTHER_STACK_FIX = "An Event Hub input of another stack reads it: with all stacks it counts as collected. Add an input on this stack only if this stack must collect it too.";
 export const isCollecting = (s: MsState): boolean => COLLECTING.has(s);
 
-export interface MsCategory { entity: Entity; name: string; read: boolean; status: string }
+/** readerIds: the Event Hub inputs on the stacks shown that read it. */
+export interface MsCategory { entity: Entity; name: string; read: boolean; status: string; readerIds: string[] }
 
 /** One expected part of a log (a diagnostic category, or a content type) and whether it arrives. */
 export interface MsPart { name: string; kind: "category" | "content type"; state: "read" | "notRead" | "absent" }
@@ -560,7 +564,17 @@ export function microsoftCoverage(catalog: Catalog, stack = "", tenant = "", opt
   const allCategories = catalog.ofType(AZURE_CATEGORY);
   const categories = allCategories.filter(forTenant);
   const hubs = idx.hubs.filter((h) => !stack || h.instance === stack);
-  const hubNames = new Set(hubs.map((h) => h.name));
+  // Readers by name and the hub they read: an input of the same name reading another hub does not count.
+  const readerKeys = new Map<string, string[]>();
+  for (const h of hubs) {
+    const k = `${h.name}\n${namespaceName(h.namespace)}/${h.hub.toLowerCase()}`;
+    readerKeys.set(k, [...(readerKeys.get(k) ?? []), h.id]);
+  }
+  const readersHere = (c: Entity): string[] => {
+    const [ns, ...rest] = String(props(c).eventHub ?? "").split("/");
+    const at = `${namespaceName(ns)}/${rest.join("/").toLowerCase()}`;
+    return ((props(c).readBy as string[] | undefined) ?? []).flatMap((n) => readerKeys.get(`${n}\n${at}`) ?? []);
+  };
   const readLabel = AZURE_STATUS.read.label;
   const disabledLabel = AZURE_STATUS.disabled.label;
   const stOn = (name: string) => (idx.sourcetypes.get(name) ?? []).filter(on);
@@ -574,10 +588,10 @@ export function microsoftCoverage(catalog: Catalog, stack = "", tenant = "", opt
       return categoryCarries(log, c.name, String(props(c).categoryKind ?? "log"), setting ? String(props(setting).resourceType ?? "") : undefined);
     }).map((c) => {
       let status = String(props(c).azureStatus ?? "");
-      if (stack && (status === readLabel || status === disabledLabel) && !((props(c).readBy as string[] | undefined) ?? []).some((n) => hubNames.has(n))) {
-        status = "Read on another stack";
-      }
-      return { entity: c, name: c.name, read: status === readLabel, status };
+      // Read, but by no input of the stacks shown (a stack chosen here, or with the stack picker).
+      const readerIds = readersHere(c);
+      if (status === readLabel && !readerIds.length) status = OTHER_STACK;
+      return { entity: c, name: c.name, read: status === readLabel, status, readerIds };
     });
     // Expected parts: categories (Event Hubs), or content types (Office 365 audit).
     const parts: MsPart[] = [];
@@ -703,7 +717,9 @@ export function microsoftCoverage(catalog: Catalog, stack = "", tenant = "", opt
       searches: list, detections: list.filter(isDetection).length, needing,
       sharedSourcetype: sts.has(EVENT_HUB_ST),
       issues: issues.map((i) => ({ ...i, tone: i.issue === "addOnErrors" && errorsStop ? "critical" : MS_ISSUE_TONE[i.issue] })),
-      fix: state === "missing" ? missingFix(log) : MS_STATE[state].fix,
+      fix: state === "missing" ? missingFix(log)
+        : state === "notRead" && cats.length && cats.every((c) => c.read || c.status === OTHER_STACK) ? OTHER_STACK_FIX
+        : MS_STATE[state].fix,
     };
   });
   const out: MsCoverage = {

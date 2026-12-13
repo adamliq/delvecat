@@ -2397,7 +2397,30 @@ td.sched-reasons > ul { min-width: 16rem; }
   .ms-logs-table.no-data .ms-c-todo { width: 32%; }
   .ms-logs-table td { overflow-wrap: break-word; }
   .ms-logs-table .status-label { white-space: normal; }
+  .ms-logs-table th { white-space: nowrap; }
+  .ms-logs-table .ms-c-data { width: 10%; }
+  .ms-logs-table .ms-c-lands { width: 13%; }
+  /* The event-hub table on the same kind of fixed grid. */
+  .ms-hubs-table { table-layout: fixed; width: 100%; min-width: 900px; }
+  .ms-hubs-table th, .ms-hubs-table td { min-width: 0; overflow-wrap: break-word; }
+  .ms-hubs-table .ms-hc-name { width: 14%; }
+  .ms-hubs-table .ms-hc-status { width: 13%; }
+  .ms-hubs-table .ms-hc-sent { width: 16%; }
+  .ms-hubs-table .ms-hc-read { width: 14%; }
+  .ms-hubs-table .ms-hc-lands { width: 13%; }
+  .ms-hubs-table .ms-hc-data { width: 8%; }
+  .ms-hubs-table .ms-hc-todo { width: 22%; }
 }
+/* A row an input marks: the row tinted, an accent bar on its first cell. */
+.ms-table tr.row-selected td { background: var(--accent-soft); }
+.ms-table tr.row-selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.ms-marked { margin: 8px 0 0; }
+.ms-table th { vertical-align: bottom; }
+.ms-table .status-label { padding-left: 1.2em; text-indent: -1.2em; }
+.ms-panel .ms-group > h3 { margin: 0; }
+.ms-group > h3:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; width: fit-content; }
+.ms-todo > .ms-issue-text:first-child { margin-top: 0; }
+.ms-shared-fix li { scroll-margin-top: calc(var(--header-h, 60px) + 12px); }
 .ms-todo { display: flex; flex-direction: column; gap: 4px; }
 .ms-issue > summary { cursor: pointer; color: var(--text); }
 .ms-issue > summary::marker { color: var(--muted); }
@@ -2429,7 +2452,7 @@ td.sched-reasons > ul { min-width: 16rem; }
 .ms-group .table-wrap, .ms-group .table-more { grid-column: 1 / -1; margin-top: 8px; }
 .ms-group-index { margin: 12px 0 0; }
 .ms-retired li { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: baseline; }
-.ms-retired-why { display: block; }
+.ms-retired-why { display: block; max-width: 75ch; }
 .ms-page [role=tablist] { margin-top: 16px; }
 /* Phones: each row a card, as on Findings; empty cells left out. */
 @media (max-width: 600px) {
@@ -2437,7 +2460,7 @@ td.sched-reasons > ul { min-width: 16rem; }
   .ms-table { overflow: hidden; }
   .ms-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .ms-table tr { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; background: var(--surface); box-sizing: border-box; }
-  .ms-table td { border: 0; padding: 3px 0; min-width: 0; text-align: start; }
+  .ms-table td, .ms-table td.num { border: 0; padding: 3px 0; min-width: 0; text-align: start; }
   .ms-table td:not(:first-child)::before { content: attr(data-label); display: block; color: var(--muted); font-size: 0.78rem; }
   .ms-table td:has(> .cell-empty:only-child) { display: none; }
   /* The title, then what the page is, then the buttons. */
@@ -2447,6 +2470,7 @@ td.sched-reasons > ul { min-width: 16rem; }
   .ms-title h1 { display: inline; }
   /* All the tabs in sight: they wrap rather than scroll off the side. */
   .ms-page .topo-tabs { flex-wrap: wrap; overflow: visible; mask-image: none; -webkit-mask-image: none; }
+  .ms-page .topo-tabs .tab.active { background: var(--accent-soft); }
   .ms-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .ms-filters select { width: 100%; min-width: 0; }
   .ms-filters .ms-name-tenants { grid-column: 1 / -1; padding: 0; }
@@ -2459,12 +2483,12 @@ td.sched-reasons > ul { min-width: 16rem; }
   .ms-table, .ms-logs-table { min-width: 0; }
   .ms-table th, .ms-table td { min-width: 0 !important; overflow-wrap: break-word; }
   .ms-table .status-label { white-space: normal; }
-  .ms-logs-table .ms-c-log { width: 17%; }
+  .ms-logs-table .ms-c-log { width: 19%; }
   .ms-logs-table .ms-c-status { width: 16%; }
   .ms-logs-table .ms-c-via { width: 16%; }
   .ms-logs-table .ms-c-lands { width: 15%; }
   .ms-logs-table .ms-c-data, .ms-logs-table .ms-c-used { width: 10%; }
-  .ms-logs-table .ms-c-todo { width: 26%; }
+  .ms-logs-table .ms-c-todo { width: 24%; }
   .ms-logs-table.no-data .ms-c-todo { width: 36%; }
   .ms-hubs-table .ms-hc-name { width: 14%; }
   .ms-hubs-table .ms-hc-status { width: 13%; }
@@ -2475,7 +2499,14 @@ td.sched-reasons > ul { min-width: 16rem; }
   .ms-hubs-table .ms-hc-todo { width: 22%; }
   .th-sort { display: none !important; }
   .th-print { display: inline; font-weight: 600; }
+  /* Long single names (o365:management:activity) would overflow their cell; the priority chip stays whole. */
   .ms-page .chip { white-space: normal; overflow-wrap: anywhere; }
+  .ms-page .chip.ms-priority { white-space: nowrap; }
+  .ms-table { font-size: 9pt; }
+  .ms-table tr { break-inside: auto; }
+  .ms-see-ptr { display: none; }
+  .ms-see-full { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; color: var(--text); }
+  .ms-page { page: ms-landscape; }
   .ms-table thead { display: table-header-group; }
   .ms-page h2, .ms-page h3 { break-after: avoid; }
   .ms-how { display: none; }
@@ -2483,6 +2514,8 @@ td.sched-reasons > ul { min-width: 16rem; }
 }
 .ms-filters { align-items: flex-end; }
 .ms-name-tenants { align-self: flex-end; padding-bottom: 8px; }
+
+@page ms-landscape { size: A4 landscape; }
 
 /* Printing from dark mode: paper is white, so the light colours apply whatever the screen uses. */
 @media print {
@@ -2501,7 +2534,8 @@ p .link-btn, .ms-filter-note .link-btn, .ms-group-index .link-btn { text-decorat
 /* Windows high contrast drops box shadows and colours: the chosen tile and tab need a real
  * border, and only the chosen tab has one (after the tab rules, which it overrides). */
 @media (forced-colors: active) {
-  .tile-btn.active { outline: 3px solid Highlight; outline-offset: 2px; }
+  .tile-btn.active { border: 3px solid Highlight; }
+  .tile-btn:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
   .topo-tabs .tab { border-bottom-style: none; }
   .topo-tabs .tab.active { border-bottom: 3px solid Highlight; }
   .link-btn { color: LinkText; }

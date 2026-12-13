@@ -115,12 +115,15 @@ function ready(bundle: CatalogBundle, origin: string, built?: Catalog, parentSea
 }
 
 const SCOPE_KEY = "delvecat.scope";
+const AZURE_SHARED = new Set(["azureDiagnosticSetting", "azureDiagnosticCategory", "azureEventHub", "azureResourceGroup", "azureResourceType"]);
 
 /** The catalog limited to one stack: its instance, objects, the relationships between them,
  * and its history (changes, findings fixed, build reports). The health trend, which builds
  * count for every stack together, is left out (it is not this stack's): see wholeCatalog. */
 export function scopedBundle(b: CatalogBundle, instance: string): CatalogBundle {
-  const entities = b.entities.filter((e) => e.instance === instance);
+  // Imported Azure diagnostic settings (and the categories, hubs, groups and types made from
+  // them) describe Azure, not a stack: every stack's view keeps them.
+  const entities = b.entities.filter((e) => e.instance === instance || AZURE_SHARED.has(e.type));
   const ids = new Set(entities.map((e) => e.id));
   // The relationships between this stack's objects, kept as numbers.
   const all = edgeStoreOf(b);

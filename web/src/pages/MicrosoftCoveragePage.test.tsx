@@ -92,4 +92,12 @@ describe("Microsoft cloud log coverage page", () => {
     const html = page("/microsoft-coverage?view=hubs&input=" + encodeURIComponent("a:input:mscs_azure_event_hub://entra"));
     expect(html).toMatch(/<tr class="row-selected">/);
   });
+
+  it("says which logs a marked input collects, or that it collects none", () => {
+    const id = encodeURIComponent("a:input:mscs_azure_event_hub://entra");
+    expect(text(page(`/microsoft-coverage?input=${id}`))).toMatch(/Marked: the logs mscs_ azure_ event_ hub: \/ \/ entra collects\. Clear/);
+    expect(text(page(`/microsoft-coverage?input=${encodeURIComponent("a:input:mscs_azure_event_hub://x")}`, "", bare))).toMatch(/collects none of the key logs/);
+    // An input not in the catalog marks nothing.
+    expect(text(page("/microsoft-coverage?input=nope"))).not.toContain("Marked");
+  });
 });

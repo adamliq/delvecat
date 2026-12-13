@@ -189,7 +189,7 @@ export function DataTable<T>({
       {csvName && (
         <div className="data-table-bar">
           {count ? <span className="muted small">{rows.length.toLocaleString()} row{rows.length === 1 ? "" : "s"}</span> : <span />}
-          <button type="button" className="btn btn-small" onClick={exportCsv} disabled={!rows.length || exporting} aria-label={label ? `Download ${label} as CSV` : undefined}>{exporting ? "Preparing CSV…" : "Download CSV"}</button>
+          <button type="button" className="btn btn-small" onClick={exportCsv} disabled={!rows.length || exporting} >{exporting ? "Preparing CSV…" : <>Download CSV{label && <span className="visually-hidden"> of {label}</span>}</>}</button>
         </div>
       )}
       <div className="table-wrap">

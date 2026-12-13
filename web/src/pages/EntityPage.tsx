@@ -655,7 +655,7 @@ function SameMachineLine({ entity }: { entity: Entity }) {
 function msPageOf(e: Entity): string | undefined {
   const at = `/microsoft-coverage?stack=${encodeURIComponent(e.instance)}`;
   if (e.type === "azureTenant") return `${at}&tenant=${encodeURIComponent(tenantIdOf(e) ?? "")}`;
-  if (e.type === "input" && (e.properties as { microsoft?: unknown } | undefined)?.microsoft) return `${at}&input=${encodeURIComponent(e.id)}`;
+  if (e.type === "input" && (e.properties as { microsoft?: unknown } | undefined)?.microsoft) return `${at}&input=${encodeURIComponent(e.id)}${/^mscs_azure_event_hub:\/\//.test(e.name) ? "&view=hubs" : ""}`;
   if (e.type === "azureEventHub" || e.type === "azureDiagnosticSetting" || e.type === "azureDiagnosticCategory") return `${at}&view=hubs`;
   if (e.type === "azureSubscription") return `${at}&view=subscriptions`;
   return undefined;

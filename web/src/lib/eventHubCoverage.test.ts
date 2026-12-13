@@ -3,6 +3,7 @@ import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog } from "./catalog";
 import { withAzureSettings, type AzureDiagnostic } from "./azureDiagnostics";
 import { eventHubCoverage, hubCounts } from "./eventHubCoverage";
+import { scopedBundle } from "./CatalogContext";
 
 const hubInput = (name: string, hub: string, p: { ns?: string; cg?: string; index?: string; instance?: string; disabled?: boolean; observed?: Record<string, unknown> } = {}) =>
   ({
@@ -112,5 +113,18 @@ describe("Event hub coverage", () => {
     const rows = eventHubCoverage(cat);
     expect(rows.map((x) => [x.hub, x.state])).toEqual([["insights-logs-auditlogs", "unread"], ["insights-logs-signinlogs", "read"]]);
     expect(rows[1].categories).toEqual(["SignInLogs"]);
+  });
+
+  it("says a hub another stack reads is read there, and keeps the imported settings in a one-stack view", () => {
+    const b = withAzureSettings(bundle([hubInput("entra", "aad", { instance: "b" }), hubInput("x", "other", { instance: "a" })]), [setting("entra", ENTRA, ["SignInLogs"], "aad")]);
+    const rows = eventHubCoverage(new Catalog(b), "a");
+    const aad = rows.find((r) => r.hub === "aad")!;
+    expect(aad.state).toBe("otherStack");
+    expect(aad.readers.map((i) => i.instance)).toEqual(["b"]);
+    expect(hubCounts(rows).read).toBe(2);
+    // The stack picker at the top: the settings are no stack's own, so they stay.
+    const scoped = scopedBundle(b, "a");
+    expect(scoped.entities.some((e) => e.type === "azureDiagnosticSetting")).toBe(true);
+    expect(scoped.entities.some((e) => e.type === "input" && e.instance === "b")).toBe(false);
   });
 });

@@ -19,7 +19,7 @@ import { useHistoryParams } from "../lib/urlState";
 import {
   MS_GROUPS, MS_ISSUE, MS_PRIORITY, MS_STATE, gapOrder, isCollecting, microsoftCoverage, msAddOns, msCounts, msReport,
   msRetired, msScore, msSubscriptions, msTenants, tenantCoverage,
-  type MsCategory, type MsGroup, type MsLogRow, type MsPart, type MsPriority, type MsState, type MsTenantRow,
+  type MsCategory, type MsGroup, type MsLogRow, type MsPart, type MsPriority, type MsState, type MsSubscription, type MsTenantRow,
 } from "../lib/microsoftCoverage";
 import { HUB_ISSUE, HUB_STATE, eventHubCoverage, hubCounts, type HubRow } from "../lib/eventHubCoverage";
 
@@ -148,7 +148,7 @@ function IssueList({ issues, fix, fixKey }: { issues: Issue[]; fix?: string; fix
         ? (
           <p className={`ms-issue-text ms-see${then}`}>
             {/* On a phone, and to a screen reader, the fix itself: the shared line may be cards away. */}
-            <span className="ms-see-ptr">Fix: <button type="button" className="link-btn" onClick={() => jumpTo(document.getElementById(fixKey.id))}>
+            <span className="ms-see-ptr">Fix: <button type="button" className="link-btn" onClick={() => jumpToFix(fixKey.id)}>
               {fixKey.one ? "as above" : <>see <strong>{fixKey.key}</strong> above</>}</button></span>
             <span className="ms-see-full"><FixText text={fix} /></span>
           </p>
@@ -156,6 +156,15 @@ function IssueList({ issues, fix, fixKey }: { issues: Issue[]; fix?: string; fix
         : <p className={`ms-issue-text${then}`}><FixText text={fix} /></p>)}
     </div>
   );
+}
+
+/** The shared fix in view with its group's heading above it (a sticky header would hide it), then focused. */
+function jumpToFix(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  (el.closest<HTMLElement>(".ms-group") ?? el).scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+  if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+  el.focus({ preventScroll: true });
 }
 
 const resourceOf = (c: MsCategory) => String((c.entity.properties as { resource?: string } | undefined)?.resource ?? "");
@@ -189,7 +198,7 @@ function Via({ r }: { r: MsLogRow }) {
         return (
           <li key={status} title={cats.map((c) => `${c.name} (${resourceOf(c)})`).join("\n")}>
             <span aria-hidden="true">{read ? "✓" : "!"}{"\u00a0"}</span>
-            {!one && <span className="muted">{cats.length} {read ? "read" : status.toLowerCase()}: </span>}
+            {!one && <span className="muted">{read ? "Read" : status} ({cats.length}): </span>}
             {shown.map((c, i) => <Fragment key={c.entity.id}>{i > 0 && ", "}<Link to={entityPath(c.entity.id)}><Brk text={c.name} /></Link></Fragment>)}
             {cats.length > shown.length && <span className="muted">, +{cats.length - shown.length} more</span>}
             {one && <span className="muted"> ({resourceOf(cats[0])}{read ? "" : `: ${status.toLowerCase()}`})</span>}
@@ -402,7 +411,7 @@ function EventHubTable({ rows, builtAt, imported, hl }: { rows: HubRow[]; builtA
             if (!r.settings.length) return <span className="muted small">{imported ? "No imported setting" : "Not known"}</span>;
             return (
               <span className="small">
-                {r.settings.length} setting{r.settings.length === 1 ? "" : "s"}{r.resources.length > 0 && <>: {r.resources.slice(0, 3).join(", ")}{r.resources.length > 3 && `, and ${r.resources.length - 3} more`}</>}
+                {r.settings.length} setting{r.settings.length === 1 ? "" : "s"}{r.resources.length > 0 && <>: {r.resources.slice(0, 3).map((x, i) => <Fragment key={x}>{i > 0 && ", "}<Brk text={x} /></Fragment>)}{r.resources.length > 3 && `, and ${r.resources.length - 3} more`}</>}
                 {r.logs.length > 0 && <div className="chips ms-block-chips">{r.logs.map((l) => <span key={l.id} className="chip" title={`${l.group}; priority ${MS_PRIORITY[l.priority].label}; categories ${r.categories.join(", ")}`}>{l.name}</span>)}</div>}
                 {!r.logs.length && r.categories.length > 0 && <div className="muted">{r.categories.join(", ")}</div>}
               </span>
@@ -412,7 +421,7 @@ function EventHubTable({ rows, builtAt, imported, hl }: { rows: HubRow[]; builtA
             <ul className="plain-list small">
               {r.readers.map((i) => (
                 <li key={i.id}>
-                  <Link to={entityPath(i.id)}>{i.name}</Link>
+                  <Link to={entityPath(i.id)}><Brk text={i.name.replace(/^[^:]+:\/\//, "")} /></Link>
                   {r.state === "otherNamespace" ? <span className="muted"> (namespace {i.namespace})</span> : <span className="muted nowrap"> group {i.consumerGroup || "$Default"}</span>}
                   {i.disabled && <span className="muted"> (disabled)</span>}
                   <StackTag instance={i.instance} />
@@ -435,6 +444,29 @@ function EventHubTable({ rows, builtAt, imported, hl }: { rows: HubRow[]; builtA
   );
 }
 
+/** Whether an input collects a log: directly, or as an Event Hub input reading one of its categories. */
+const collects = (r: MsLogRow, id: string) => r.inputs.some((i) => i.id === id) || r.categories.some((c) => c.readerIds.includes(id));
+
+type SubRow = MsSubscription & { stacks: string[] };
+const ACTIVITY_ORDER = { collected: 0, disabled: 1, missing: 2 } as const;
+
+/** One row per subscription id: the stacks that name it as tags, the best activity log state of any. */
+function mergeSubscriptions(subs: MsSubscription[]): SubRow[] {
+  const by = new Map<string, SubRow>();
+  for (const s of subs) {
+    const k = s.entity.name.toLowerCase();
+    const g = by.get(k);
+    if (!g) { by.set(k, { ...s, stacks: [s.entity.instance] }); continue; }
+    g.stacks = [...new Set([...g.stacks, s.entity.instance])];
+    g.tenants = [...new Set([...g.tenants, ...s.tenants])].sort();
+    g.tenantIds = [...new Set([...g.tenantIds, ...s.tenantIds])].sort();
+    g.services = [...new Set([...g.services, ...s.services])].sort();
+    g.inputs = [...g.inputs, ...s.inputs];
+    if (ACTIVITY_ORDER[s.activityLog] < ACTIVITY_ORDER[g.activityLog]) g.activityLog = s.activityLog;
+  }
+  return [...by.values()];
+}
+
 /** One group of key logs, on the grid every group shares; fixes several rows share are said once, above. */
 function LogGroup({ group, rows, builtAt, coverage, hl }: { group: MsGroup; rows: MsLogRow[]; builtAt: string; coverage: string; hl?: string }) {
   const slug = group.toLowerCase().replace(/\W+/g, "-");
@@ -451,7 +483,7 @@ function LogGroup({ group, rows, builtAt, coverage, hl }: { group: MsGroup; rows
         className={`mini-table ms-table ms-logs-table${measured ? "" : " no-data"}`}
         rows={rows}
         rowKey={(r) => r.log.id}
-        rowClassName={(r) => (hl && r.inputs.some((i) => i.id === hl) ? "row-selected" : undefined)}
+        rowClassName={(r) => (hl && collects(r, hl) ? "row-selected" : undefined)}
         count={false}
         initialSort={{ column: 1, dir: "ascending" }}
         columns={[
@@ -477,7 +509,9 @@ export function MicrosoftCoveragePage() {
   const [params, update] = useUrlState();
   const [, setParams] = useHistoryParams();
   /** An input to point at (from a finding about it): its rows are marked and scrolled to. */
-  const hl = params.get("input") ?? undefined;
+  const askedInput = params.get("input");
+  const marked = askedInput ? catalog.byId.get(askedInput) : undefined;
+  const hl = marked?.id;
   const note = useRef<HTMLParagraphElement>(null);
   // Set by a tile: once the note for the new filter is drawn, it is scrolled to and focused.
   const jumpPending = useRef(false);
@@ -501,7 +535,7 @@ export function MicrosoftCoveragePage() {
   const cov = useMemo(() => microsoftCoverage(catalog, stack, tenant?.tenantId ?? ""), [catalog, stack, tenant]);
   const byTenant = useMemo(() => tenantCoverage(catalog, stack), [catalog, stack]);
   const subsAll = useMemo(() => msSubscriptions(catalog, stack), [catalog, stack]);
-  const subs = tenant ? subsAll.filter((s) => s.tenantIds.includes(tenant.tenantId)) : subsAll;
+  const subs = useMemo(() => mergeSubscriptions(tenant ? subsAll.filter((s) => s.tenantIds.includes(tenant.tenantId)) : subsAll), [subsAll, tenant]);
   const addOns = useMemo(() => msAddOns(catalog, stack), [catalog, stack]);
   const retired = useMemo(() => msRetired(catalog, stack), [catalog, stack]);
   const hubs = useMemo(() => eventHubCoverage(catalog, stack, tenant?.tenantId ?? ""), [catalog, stack, tenant]);
@@ -527,9 +561,10 @@ export function MicrosoftCoveragePage() {
     const next = new URLSearchParams(paramText);
     if (next.has("view") && next.get("view") !== (view === "logs" ? null : view)) next.delete("view");
     if (next.has("tenant") && !tenant) next.delete("tenant");
-    if (next.has("state") && next.get("state") !== state) next.delete("state");
+    if (next.has("state") && (view !== "logs" || state === "all" || next.get("state") !== state)) next.delete("state");
+    if (next.has("input") && !marked) next.delete("input");
     if (next.toString() !== paramText) setParams(next, { replace: true });
-  }, [paramText, view, tenant, state, setParams]);
+  }, [paramText, view, tenant, state, marked, setParams]);
 
   // An input asked for: its first row in view, once.
   const shownInput = useRef<string | undefined>(undefined);
@@ -579,7 +614,7 @@ export function MicrosoftCoveragePage() {
         <p className="notice">
           No input of a Microsoft add-on (Cloud Services, Office 365, Microsoft Azure, Microsoft Security) is on the stacks shown, so there is
           nothing to measure here: every key log would read as not collected.
-          {scope ? <> Another stack may collect them. <button type="button" className="link-btn" onClick={() => setScope("")}>Show all stacks</button></> : null}
+          {scope ? <> The stack picker at the top shows <strong>{stackName(scope)}</strong>; another stack may collect them.{!(stackHidden && !shownHere && inCatalog) && <> <button type="button" className="link-btn" onClick={() => setScope("")}>Show all stacks</button></>}</> : null}
         </p>
       </div>
     );
@@ -629,7 +664,7 @@ export function MicrosoftCoveragePage() {
             rowKey={(s) => s.entity.id}
             count={false}
             columns={[
-              { label: "Subscription", value: (s) => s.entity.name, render: (s) => <span><Link to={entityPath(s.entity.id)}>{name(s.entity)}</Link> <StackTag instance={s.entity.instance} /></span> },
+              { label: "Subscription", value: (s) => s.entity.name, render: (s) => <span><Link to={entityPath(s.entity.id)}>{name(s.entity)}</Link> {s.stacks.map((x) => <StackTag key={x} instance={x} />)}</span> },
               { label: "Tenant", value: (s) => s.tenants.join(", ") || "—", render: (s) => s.tenants.length ? <span className="small">{s.tenants.join(", ")}</span> : <span className="muted cell-empty">—</span> },
               { label: "Activity log", value: (s) => s.activityLog, render: (s) => <StateLabel state={s.activityLog === "collected" ? "collected" : s.activityLog === "disabled" ? "disabled" : "missing"} /> },
               { label: "Read by", value: (s) => s.services.join(", "), render: (s) => s.services.length ? <span className="small">{s.services.join(", ")}</span> : <span className="muted cell-empty">—</span> },
@@ -728,7 +763,7 @@ export function MicrosoftCoveragePage() {
           <nav className="small ms-group-index print-hide" aria-label="Groups of key logs">
             {groupsShown.map(([g, n], i) => (
               <Fragment key={g}>{i > 0 && <span aria-hidden="true"> · </span>}
-                <button type="button" className="link-btn" onClick={() => jumpTo(document.getElementById(`ms-group-${g.toLowerCase().replace(/\W+/g, "-")}`))}>{GROUP_TITLE[g]} {n}</button>
+                <button type="button" className="link-btn" onClick={() => jumpTo(document.getElementById(`ms-group-${g.toLowerCase().replace(/\W+/g, "-")}`))}>{GROUP_TITLE[g]} <span className="muted">({n})</span></button>
               </Fragment>
             ))}
             {!measuredAny && <span className="muted"> · events per log not measured in this build</span>}
@@ -798,6 +833,18 @@ export function MicrosoftCoveragePage() {
         </p>
       )}
 
+      {marked && (view === "logs" || view === "hubs") && (
+        <p className="small ms-marked">
+          {view === "hubs"
+            ? (hubs.some((r) => r.readers.some((i) => i.id === marked.id))
+              ? <>Marked: the event hubs <Link to={entityPath(marked.id)}><strong><Brk text={marked.name} /></strong></Link> reads.</>
+              : <>The input <Link to={entityPath(marked.id)}><strong><Brk text={marked.name} /></strong></Link> reads none of these event hubs.</>)
+            : (cov.rows.some((r) => collects(r, marked.id))
+              ? <>Marked: the logs <Link to={entityPath(marked.id)}><strong><Brk text={marked.name} /></strong></Link> collects{rows.some((r) => collects(r, marked.id)) ? "" : " (the filter hides them)"}.</>
+              : <>The input <Link to={entityPath(marked.id)}><strong><Brk text={marked.name} /></strong></Link> collects none of the key logs.</>)}
+          {" "}<button type="button" className="link-btn" onClick={() => update({ input: null })}>Clear</button>
+        </p>
+      )}
       {views.length > 1 && (
         <div className="tabs topo-tabs print-hide" role="tablist" aria-label="Sections" onKeyDown={onTabKeys}>
           {views.map(([id, label, n]) => (

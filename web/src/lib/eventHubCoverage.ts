@@ -1,6 +1,6 @@
 import type { Catalog } from "./catalog";
 import type { Entity } from "../generated/catalog";
-import { AZURE_CATEGORY, AZURE_HUB, AZURE_KIND, hubInputs, namespaceName, type HubInput } from "./azureDiagnostics";
+import { AZURE_CATEGORY, AZURE_HUB, AZURE_KIND, AZURE_STATUS, hubInputs, namespaceName, type HubInput } from "./azureDiagnostics";
 import { MS_LOGS, categoryCarries, tenantsOf, type MsLog } from "./microsoftCoverage";
 
 /**
@@ -10,7 +10,7 @@ import { MS_LOGS, categoryCarries, tenantsOf, type MsLog } from "./microsoftCove
  * arrives, and what is wrong. From the catalog only; nothing is asked of Azure.
  */
 
-export type HubState = "read" | "disabled" | "otherNamespace" | "unread" | "noSender";
+export type HubState = "read" | "disabled" | "otherNamespace" | "unread" | "noSender" | "otherStack";
 
 export const HUB_STATE: Record<HubState, { label: string; icon: string; tone: "good" | "warning" | "critical"; fix: string }> = {
   read: { label: "Sent and read", icon: "✓", tone: "good", fix: "" },
@@ -20,6 +20,7 @@ export const HUB_STATE: Record<HubState, { label: string; icon: string; tone: "g
   },
   disabled: { label: "Input disabled", icon: "!", tone: "warning", fix: "The only inputs that read it are disabled: what is sent piles up in the hub until its retention ends, then is lost. Enable an input, or stop sending." },
   otherNamespace: { label: "Read in another namespace", icon: "!", tone: "warning", fix: "An input reads an event hub of this name in another Event Hubs namespace: check the namespace of the diagnostic setting or of the input." },
+  otherStack: { label: "Read on another stack", icon: "✓", tone: "good", fix: "" },
   unread: { label: "Sent, not read", icon: "✕", tone: "critical", fix: "Diagnostic settings send to it but no Event Hub input reads it: add an input for this namespace and event hub (its own consumer group), or send the settings to a hub an input reads." },
 };
 
@@ -109,7 +110,9 @@ export function eventHubCoverage(catalog: Catalog, stack = "", tenant = ""): Hub
     }
     return r;
   };
-  const settingsOn = catalog.ofType(AZURE_KIND).filter((s) => on(s) && forTenant(s.id));
+  // Diagnostic settings describe Azure, not a stack: wherever they were imported they count for
+  // every stack. Only the readers are the stack's own.
+  const settingsOn = catalog.ofType(AZURE_KIND).filter((s) => forTenant(s.id));
   const noCategory = new Set<string>();
   for (const s of settingsOn) {
     const p = props(s);
@@ -125,7 +128,6 @@ export function eventHubCoverage(catalog: Catalog, stack = "", tenant = ""): Hub
     }
   }
   for (const c of catalog.ofType(AZURE_CATEGORY)) {
-    if (!on(c)) continue;
     const p = props(c);
     const hub = typeof p.eventHub === "string" ? p.eventHub : "";
     if (!hub) continue;
@@ -143,7 +145,6 @@ export function eventHubCoverage(catalog: Catalog, stack = "", tenant = ""): Hub
     for (const log of carried) if (!r.logs.includes(log)) r.logs.push(log);
   }
   for (const h of catalog.ofType(AZURE_HUB)) {
-    if (!on(h)) continue;
     const r = rows.get(keyOf(String(props(h).eventHubNamespace ?? ""), String(props(h).eventHubName ?? "")));
     if (r) r.entities.push(h);
   }
@@ -168,12 +169,16 @@ export function eventHubCoverage(catalog: Catalog, stack = "", tenant = ""): Hub
     else if (r.readers.length) r.state = "disabled";
     else {
       const elsewhere = (byHubName.get(r.hub.toLowerCase()) ?? []).filter((i) => i.namespace !== r.namespace);
-      r.state = elsewhere.length ? "otherNamespace" : "unread";
-      r.readers = elsewhere;
+      // Read, but by an input of another stack (in this catalog, or, with the stack picker on
+      // one stack, as the import found it): fine for the whole deployment.
+      const otherStacks = stack ? allHubInputs(catalog).filter((i) => !on(i) && !i.disabled && keyOf(i.namespace, i.hub) === r.key) : [];
+      const readElsewhere = otherStacks.length > 0 || r.entities.some((h) => props(h).azureStatus === AZURE_STATUS.read.label);
+      r.state = readElsewhere ? "otherStack" : elsewhere.length ? "otherNamespace" : "unread";
+      r.readers = readElsewhere ? otherStacks : elsewhere;
     }
     // With no settings imported, an input's hub is "read": nothing says who sends to it.
     if (!imported && r.state === "noSender") r.state = "read";
-    const readers = r.state === "otherNamespace" ? [] : r.readers;
+    const readers = r.state === "otherNamespace" || r.state === "otherStack" ? [] : r.readers;
     r.consumerGroups = [...new Set(readers.map(cgOf))].sort();
     r.indexes = [...new Set(readers.filter((i) => !i.disabled).map(idxOf))].sort();
     r.sourcetypes = [...new Set(readers.filter((i) => !i.disabled).map((i) => i.sourcetype || "mscs:azure:eventhub"))].sort();
@@ -242,7 +247,7 @@ export function eventHubCoverage(catalog: Catalog, stack = "", tenant = ""): Hub
 export function hubCounts(rows: HubRow[]): { hubs: number; read: number; unread: number; withIssues: number; noSender: number } {
   return {
     hubs: rows.length,
-    read: rows.filter((r) => r.state === "read" || r.state === "noSender").length,
+    read: rows.filter((r) => r.state === "read" || r.state === "noSender" || r.state === "otherStack").length,
     unread: rows.filter((r) => r.state === "unread" || r.state === "disabled" || r.state === "otherNamespace").length,
     withIssues: rows.filter((r) => r.issues.length).length,
     noSender: rows.filter((r) => r.state === "noSender").length,
