@@ -491,3 +491,49 @@ def test_addon_error_files_and_lines_read_as_the_add_ons_write_them():
     assert http.search("requests.exceptions.HTTPError: 401 Client Error")
     assert not http.search("file=base_modinput.py:log_error:401 | x")
     assert not http.search("pos=a.py:run:401 | x")
+
+
+def test_events_per_event_hub_go_on_the_inputs_that_read_them():
+    from pathlib import Path
+
+    from delvecat_ingest.inapp import build_here
+    from delvecat_ingest.transport import FixtureTransport
+
+    b = build_here(FixtureTransport(Path("tests/fixtures/splunk-9.4-dev")), "acme")
+    hub = next(e for e in b["entities"] if e["name"] == "mscs_azure_event_hub://prod_signins")
+    o = hub["properties"]["observed"]
+    # Its hub's events naming no consumer group (it does not ask for one in the source);
+    # those of another group, a hub nobody reads and a malformed source are not its.
+    assert o["eventCount"] == 2000
+    assert o["dailyEvents"]["counts"][-2:] == [1200, 800]
+    assert o["lastSeen"] == "2025-11-25T05:53:20Z"
+    assert "eventHubShared" not in o
+    text = str(b)
+    assert "eventHubData" not in text and "nobody-reads" not in text
+
+
+def test_event_hub_inputs_that_name_their_group_get_its_events():
+    from delvecat_ingest.health import attach_event_hub_data
+
+    def inp(name: str, cg: str | None = None, flags: str | None = None) -> dict:
+        st = {"event_hub_namespace": "ns.servicebus.windows.net", "event_hub_name": "h"}
+        if cg:
+            st["consumer_group"] = cg
+        if flags:
+            st["event_format_flags"] = flags
+        return {"id": name, "type": "input", "name": f"mscs_azure_event_hub://{name}",
+                "instance": "i", "properties": {"microsoft": {"settings": st}}}
+
+    def d(n: int, cg: str | None = None) -> dict:
+        return {"namespace": "ns", "hub": "h", **({"consumerGroup": cg} if cg else {}),
+                "eventCount": n, "dailyEvents": {"start": "2025-01-01", "counts": [n]}}
+
+    a, b, c, g = inp("a"), inp("b"), inp("c", "Splunk", "4"), inp("g", "$Default", "6")
+    inst = {"id": "i", "properties": {"eventHubData": [d(10), d(3, "splunk"), d(7, "$default")]}}
+    assert attach_event_hub_data([a, b, c, g], [inst]) == 4
+    obs = {e["id"]: e["properties"]["observed"] for e in (a, b, c, g)}
+    assert obs["a"]["eventCount"] == obs["b"]["eventCount"] == 10
+    assert obs["a"]["eventHubShared"] and obs["b"]["eventHubShared"]
+    assert obs["c"] == {"eventCount": 3, "dailyEvents": {"start": "2025-01-01", "counts": [3]}}
+    assert obs["g"]["eventCount"] == 7
+    assert "eventHubData" not in inst["properties"]

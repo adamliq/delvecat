@@ -591,6 +591,74 @@ def _ms_input_of(
     return own[0] if len(own) == 1 and not by_type else None
 
 
+def _hub_namespace(v: Any) -> str:
+    """An Event Hubs namespace's name: its first label, lower case (as the web app's)."""
+    v = re.sub(r"^[a-z]+://", "", str(v or "").strip().lower())
+    return v.split("/", 1)[0].split(".", 1)[0]
+
+
+def attach_event_hub_data(entities: list[dict[str, Any]], instances: list[dict[str, Any]]) -> int:
+    """Put each instance's events per event hub (usage.extract_event_hub_data) on the
+    enabled Event Hub inputs of that instance that read the hub (namespace and name):
+    eventCount, dailyEvents and lastSeen in observed. An input whose event_format_flags
+    has bit 4 names its consumer group in its events' source, so it gets the events of its
+    group; the others get the events naming none. Inputs that cannot be told apart each
+    get the hub's counts, with eventHubShared. Taken off the instance either way. Returns
+    how many inputs got some."""
+
+    def settings(e: dict[str, Any]) -> dict[str, Any]:
+        return ((e.get("properties") or {}).get("microsoft") or {}).get("settings") or {}
+
+    def names_group(e: dict[str, Any]) -> bool:
+        try:
+            return bool(int(str(settings(e).get("event_format_flags") or 0)) & 4)
+        except ValueError:
+            return False
+
+    readers: dict[tuple[Any, str, str], list[dict[str, Any]]] = {}
+    for e in entities:
+        if e["type"] != "input" or e.get("disabled"):
+            continue
+        st = settings(e)
+        ns = _hub_namespace(st.get("event_hub_namespace"))
+        hub = str(st.get("event_hub_name") or "").strip().lower()
+        if ns and hub and "event_hub" in str(e.get("name") or "").split("://", 1)[0]:
+            readers.setdefault((e.get("instance"), ns, hub), []).append(e)
+    by_id = {e["id"]: e for es in readers.values() for e in es}
+    touched = 0
+    for inst in instances:
+        props = inst.get("properties") or {}
+        data = props.pop("eventHubData", None) or []
+        got: dict[str, list[dict[str, Any]]] = {}
+        shared: set[str] = set()
+        for d in data:
+            these = readers.get((inst["id"], d.get("namespace"), d.get("hub")), [])
+            if cg := d.get("consumerGroup"):
+                these = [
+                    e for e in these
+                    if names_group(e)
+                    and str(settings(e).get("consumer_group") or "$default").lower() == cg
+                ]
+            else:
+                these = [e for e in these if not names_group(e)]
+            for e in these:
+                got.setdefault(e["id"], []).append(d)
+            if len(these) > 1:
+                shared.update(e["id"] for e in these)
+        for eid, ds in got.items():
+            o = by_id[eid].setdefault("properties", {}).setdefault("observed", {})
+            n = len(ds[0]["dailyEvents"]["counts"])
+            counts = [sum(d["dailyEvents"]["counts"][i] for d in ds) for i in range(n)]
+            o["eventCount"] = sum(counts)
+            o["dailyEvents"] = {"start": ds[0]["dailyEvents"]["start"], "counts": counts}
+            if last := max((d.get("lastSeen") or "" for d in ds), default=""):
+                o["lastSeen"] = last
+            if eid in shared:
+                o["eventHubShared"] = True
+            touched += 1
+    return touched
+
+
 def attach_input_errors(entities: list[dict[str, Any]], instances: list[dict[str, Any]]) -> int:
     """Put each instance's script and file errors (see usage.extract_script_errors and
     extract_file_errors) on the inputs they are of: a script's errors on the scripted

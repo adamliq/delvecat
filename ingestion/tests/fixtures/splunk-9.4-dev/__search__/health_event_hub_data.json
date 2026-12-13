@@ -1,0 +1,10 @@
+{
+ "earliest": "-14d@d",
+ "results": [
+  {"ns": "acme-eh", "hub": "aad-signins", "cg": "", "_time": "2025-11-24T00:00:00.000+00:00", "count": "1200", "last": "1764028800"},
+  {"ns": "acme-eh", "hub": "aad-signins", "cg": "", "_time": "2025-11-25T00:00:00.000+00:00", "count": "800", "last": "1764050000"},
+  {"ns": "acme-eh", "hub": "aad-signins", "cg": "other", "_time": "2025-11-25T00:00:00.000+00:00", "count": "5", "last": "1764050000"},
+  {"ns": "acme-eh", "hub": "nobody-reads", "cg": "", "_time": "2025-11-25T00:00:00.000+00:00", "count": "9", "last": "1764050000"},
+  {"ns": "..", "hub": "x/../y", "cg": "", "_time": "2025-11-25T00:00:00.000+00:00", "count": "1", "last": "1764050000"}
+ ]
+}

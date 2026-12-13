@@ -104,6 +104,9 @@ NAMING_SETTINGS = (
     "event_hub_namespace",
     "event_hub_name",
     "consumer_group",
+    # Bits (1 system properties, 2 partition id, 4 consumer group) of what the Event Hub
+    # input adds to its events' source: a number.
+    "event_format_flags",
     "container_name",
     "table_list",
     "blob_list",

@@ -14,6 +14,7 @@ import {
   msRetired, msScore, msSubscriptions, msTenants, tenantCoverage,
   type MsLogRow, type MsPart, type MsPriority, type MsState, type MsTenantRow,
 } from "../lib/microsoftCoverage";
+import { HUB_ISSUE, HUB_STATE, eventHubCoverage, hubCounts, type HubRow } from "../lib/eventHubCoverage";
 
 const STATES = ["all", "collected", "partly", "notRead", "disabled", "missing", "issues"] as const;
 const TONE_CLASS = { good: "status-good", warning: "status-warning", critical: "status-critical" } as const;
@@ -177,6 +178,87 @@ function TenantTable({ rows, onPick }: { rows: MsTenantRow[]; onPick: (tenantId:
   );
 }
 
+function HubData({ r, builtAt }: { r: HubRow; builtAt: string }) {
+  if (r.events === undefined && !r.latest) return <span className="muted small">Not measured</span>;
+  const ago = r.latest ? Math.max(0, Math.floor((Date.parse(builtAt) - Date.parse(r.latest)) / 3600_000)) : undefined;
+  return (
+    <span className="small">
+      {r.perDay !== undefined ? <>{fmt(r.perDay)} events a day</> : <>{(r.events ?? 0).toLocaleString()} events</>}
+      {ago !== undefined && <div className="muted">latest {ago < 48 ? `${ago} h` : `${Math.floor(ago / 24)} days`} before the build</div>}
+    </span>
+  );
+}
+
+/** Every event hub known: who sends to it, which inputs read it, and what is wrong. */
+function EventHubTable({ rows, builtAt, imported }: { rows: HubRow[]; builtAt: string; imported: boolean }) {
+  const c = hubCounts(rows);
+  return (
+    <section>
+      <h2>Event hubs</h2>
+      <p className="small muted">
+        The Azure event hubs that imported diagnostic settings send to, or that Event Hub inputs of the Splunk Add-on for Microsoft
+        Cloud Services read (matched by namespace and event hub name), with their consumer groups.{" "}
+        {c.hubs} event hub{c.hubs === 1 ? "" : "s"}: {c.read} read, {c.unread} not read, {c.withIssues} with problems.
+        {!imported && <> Which logs each one carries is known once the diagnostic settings are <Link to="/build">imported on the Build page</Link>.</>}
+      </p>
+      <DataTable
+        label="Event hubs"
+        csvName="microsoft-coverage-event-hubs"
+        rows={rows}
+        rowKey={(r) => r.key}
+        columns={[
+          { label: "Event hub", className: "ms-log-col", value: (r) => `${r.namespace}/${r.hub}`, render: (r) => {
+            const s = HUB_STATE[r.state];
+            return (
+              <span>
+                {r.entities[0] ? <Link to={entityPath(r.entities[0].id)}><strong>{r.hub}</strong></Link> : <strong>{r.hub}</strong>}
+                <div className="muted small">namespace {r.namespace}</div>
+                <span className={`status-label ${TONE_CLASS[s.tone]}`}>{s.icon} {s.label}</span>
+              </span>
+            );
+          } },
+          { label: "Sent by", value: (r) => r.settings.length, render: (r) => {
+            if (!r.settings.length) return <span className="muted small">{imported ? "No imported setting" : "Not known"}</span>;
+            return (
+              <span className="small">
+                {r.settings.length} diagnostic setting{r.settings.length === 1 ? "" : "s"}{r.resources.length > 0 && <>: {r.resources.slice(0, 3).join(", ")}{r.resources.length > 3 && `, and ${r.resources.length - 3} more`}</>}
+                {r.categories.length > 0 && <div className="chips">{r.categories.slice(0, 8).map((x) => <span key={x} className="chip">{x}</span>)}{r.categories.length > 8 && <span className="muted"> +{r.categories.length - 8}</span>}</div>}
+              </span>
+            );
+          } },
+          { label: "Key logs", value: (r) => r.logs.map((l) => l.name).join("; "), render: (r) => r.logs.length
+            ? <span className="chips">{r.logs.map((l) => <span key={l.id} className="chip" title={`${l.group}; priority ${MS_PRIORITY[l.priority].label}`}>{l.name}</span>)}</span>
+            : <span className="muted">—</span>, noSort: true },
+          { label: "Read by", value: (r) => r.readers.map((i) => i.name).join("; "), noSort: true, render: (r) => r.readers.length ? (
+            <ul className="plain-list small">
+              {r.readers.map((i) => (
+                <li key={i.id}>
+                  <Link to={entityPath(i.id)}>{i.name}</Link>
+                  {r.state === "otherNamespace" ? <span className="muted"> (namespace {i.namespace})</span> : <span className="muted"> group {i.consumerGroup || "$Default"}</span>}
+                  {i.disabled && <span className="muted"> (disabled)</span>}
+                  <StackTag instance={i.instance} />
+                </li>
+              ))}
+            </ul>
+          ) : <span className="muted">No input</span> },
+          { label: "Lands in", value: (r) => [...r.indexes, ...r.sourcetypes].join(" "), render: (r) => r.indexes.length
+            ? <span className="small">index {r.indexes.join(", ")}<div>{r.sourcetypes.map((x) => <code key={x} className="chip">{x}</code>)}</div></span>
+            : <span className="muted">—</span> },
+          { label: "Data", value: (r) => r.perDay ?? r.events ?? -1, render: (r) => <HubData r={r} builtAt={builtAt} /> },
+          { label: "What to do", value: (r) => [...r.issues.map((i) => i.message), HUB_STATE[r.state].fix].join(" "), render: (r) => (
+            !r.issues.length && !HUB_STATE[r.state].fix ? <span className="muted">—</span> : (
+              <div className="small">
+                {r.issues.map((i) => <p key={i.issue + i.message} className="ms-issue"><span className={`status-label ${TONE_CLASS[i.tone]}`}>{i.tone === "critical" ? "✕" : "!"} {HUB_ISSUE[i.issue]}</span> {i.message}</p>)}
+                {HUB_STATE[r.state].fix && <p className="ms-issue">{HUB_STATE[r.state].fix}</p>}
+              </div>
+            )
+          ) },
+        ]}
+      />
+    </section>
+  );
+}
+
 /** Microsoft cloud log coverage (preview): which key Entra ID, Microsoft 365, Defender and
  * Azure logs Splunk collects, whether they work, and what the gaps cost. */
 export function MicrosoftCoveragePage() {
@@ -195,6 +277,7 @@ export function MicrosoftCoveragePage() {
   const subs = useMemo(() => msSubscriptions(catalog, stack), [catalog, stack]);
   const addOns = useMemo(() => msAddOns(catalog, stack), [catalog, stack]);
   const retired = useMemo(() => msRetired(catalog, stack), [catalog, stack]);
+  const hubs = useMemo(() => eventHubCoverage(catalog, stack, tenant?.tenantId ?? ""), [catalog, stack, tenant]);
   const counts = msCounts(cov.rows);
   const score = msScore(cov.rows);
   const withIssues = cov.rows.filter((r) => r.issues.length);
@@ -296,6 +379,8 @@ export function MicrosoftCoveragePage() {
         );
       })}
       {!rows.length && <p className="muted">No log matches.</p>}
+
+      {hubs.length > 0 && <EventHubTable rows={hubs} builtAt={builtAt} imported={cov.settingsImported} />}
 
       {subs.length > 0 && (
         <section>

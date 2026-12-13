@@ -27,6 +27,7 @@ from .fields import define_fields, fill_lookup_fields, link_fields
 from .health import (
     apply_health_history,
     apply_usage,
+    attach_event_hub_data,
     attach_input_errors,
     attach_lookup_errors,
     evaluate_health,
@@ -531,6 +532,7 @@ def assemble(
     )
     attach_lookup_errors(entities, instances)
     attach_input_errors(entities, instances)
+    attach_event_hub_data(entities, instances)
     link_inputs(entities, edges, instances)
     evaluate_health(entities, result.as_of or generated, since, edges, available)
     unused = mark_unused(entities, edges, available)

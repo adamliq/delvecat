@@ -659,6 +659,23 @@
     }
    ]
   },
+  "healthEventHubData": {
+   "instanceFacts": [
+    "properties"
+   ],
+   "links": [],
+   "measures": [],
+   "objects": [],
+   "steps": [
+    {
+     "earliest": "-14d@d",
+     "kind": "search",
+     "latest": "now",
+     "name": "health_event_hub_data",
+     "spl": "| tstats count max(_time) as last where (index=* OR index=_*) source=\"eventhub://*\" by source, _time span=1d | rex field=source \"^eventhub://(?<ns>[^/;.]+)[^/;]*/(?<hub>[^;]+);(?:.*consumer_group=(?<cg>[^;]+))?\" | fillnull value=\"\" cg | stats sum(count) as count max(last) as last by ns, hub, cg, _time | head 20000"
+    }
+   ]
+  },
   "healthFileErrors": {
    "instanceFacts": [
     "properties"

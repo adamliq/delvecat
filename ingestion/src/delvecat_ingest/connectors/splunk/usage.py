@@ -1422,6 +1422,74 @@ def extract_microsoft_addon_errors(ctx: Ctx, out: ExtractResult) -> int:
     return len(errors)
 
 
+# Event Hub events of the Splunk Add-on for Microsoft Cloud Services carry
+# source=eventhub://<namespace>.servicebus.windows.net/<event hub>; (then partition_id= and
+# consumer_group= when the input's event_format_flags ask for them), whatever sourcetype
+# the input gives them.
+_HUB_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$")
+HUB_DATA_ROWS = 20000
+
+
+def extract_event_hub_data(ctx: Ctx, out: ExtractResult) -> int:
+    """Events per Azure event hub and day (index metadata only: tstats by source), for
+    the Event Hub inputs that read each hub. Only the namespace name (its first label),
+    the hub, the consumer group when the source names one, daily counts and the newest
+    event time are kept, on the instance until health puts them on the inputs."""
+    days = ctx.options.volume_days
+    rows = ctx.transport.search(
+        "health_event_hub_data",
+        f'| tstats count max(_time) as last where {ALL} source="eventhub://*" '
+        "by source, _time span=1d "
+        '| rex field=source "^eventhub://(?<ns>[^/;.]+)[^/;]*/(?<hub>[^;]+);'
+        '(?:.*consumer_group=(?<cg>[^;]+))?" '
+        '| fillnull value="" cg '
+        "| stats sum(count) as count max(last) as last by ns, hub, cg, _time "
+        f"| head {HUB_DATA_ROWS}",
+        earliest=f"-{days}d@d",
+    )
+    hubs: dict[tuple[str, str, str], dict[str, Any]] = {}
+    all_days: set[str] = set()
+    for r in rows:
+        ns, hub, cg = (str(r.get(k) or "").strip() for k in ("ns", "hub", "cg"))
+        if not _HUB_NAME.match(ns) or not _HUB_NAME.match(hub) or (cg and not _HUB_NAME.match(
+            cg.lstrip("$")
+        )):
+            continue
+        t = r.get("_time")
+        day = (
+            str(t)[:10]
+            if t and not str(t).replace(".", "").isdigit()
+            else (epoch_to_iso(t) or "")[:10]
+        )
+        if not day:
+            continue
+        all_days.add(day)
+        h = hubs.setdefault((ns.lower(), hub.lower(), cg.lower()), {"days": {}, "last": None})
+        h["days"][day] = h["days"].get(day, 0) + (to_int(r.get("count")) or 0)
+        last = epoch_to_iso(r.get("last"))
+        if last and (not h["last"] or last > h["last"]):
+            h["last"] = last
+    if not all_days:
+        return 0
+    end = max(datetime.fromisoformat(d) for d in all_days)
+    window = [(end - timedelta(days=i)).date().isoformat() for i in range(days - 1, -1, -1)]
+    data = []
+    for (ns, hub, cg), h in sorted(hubs.items()):
+        counts = [h["days"].get(d, 0) for d in window]
+        data.append(
+            {
+                "namespace": ns,
+                "hub": hub,
+                **({"consumerGroup": cg} if cg else {}),
+                "eventCount": sum(counts),
+                "dailyEvents": {"start": window[0], "counts": counts},
+                **({"lastSeen": h["last"]} if h["last"] else {}),
+            }
+        )
+    out.instance_facts.setdefault("properties", {})["eventHubData"] = data
+    return len(data)
+
+
 USAGE_EXTRACTORS = {
     "usageSavedSearches": extract_saved_search_runs,
     "usageAdhocSearches": extract_adhoc_searches,
@@ -1439,6 +1507,7 @@ USAGE_EXTRACTORS = {
     "healthScriptErrors": extract_script_errors,
     "healthFileErrors": extract_file_errors,
     "healthMicrosoftAddOnErrors": extract_microsoft_addon_errors,
+    "healthEventHubData": extract_event_hub_data,
     "usageHec": extract_hec_usage,
     "usageRestApi": extract_rest_api_calls,
     "usageAlerts": extract_alert_fires,
