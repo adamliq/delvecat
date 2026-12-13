@@ -1,0 +1,4 @@
+mount,owner
+/,platform
+/var,platform
+/opt/app,storefront

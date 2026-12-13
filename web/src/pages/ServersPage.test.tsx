@@ -79,7 +79,7 @@ describe("more of what a server's objects say", () => {
 
   it("a forwarder: type, deployment client, events and blocked queues", () => {
     expect(facts("uf-linux-01", "Identity")).toMatchObject({ "Forwarder type": "Universal forwarder", Architecture: "x86_64", Package: "universal forwarder" });
-    expect(facts("uf-linux-01", "Deployment")["App states"]).toBe("acme_all_outputs: Ok, acme_linux_inputs: Ok");
+    expect(facts("uf-linux-01", "Deployment")["App states"]).toBe("acme_all_outputs: Ok, acme_linux_inputs: Ok, acme_linux_scripts: Ok");
     expect(facts("uf-linux-01", "Deployment")["Last phoned home"]).toBe("2026-11-06 07:34 (every 30 s)");
     expect(facts("uf-linux-01", "Data")).toMatchObject({ "Events seen (24 hours)": "5,278", "Queues blocked (24 hours)": "parsingqueue 83% → tcpout_primary_indexers 21%" });
     expect(eventsSeen(by("uf-linux-01"))).toBe(5278);
@@ -184,7 +184,7 @@ describe("servers page", () => {
     expect(html).toContain("Fold all");
     expect(html).toContain("Used a day, all license peers (30 days before today)");
     expect(html).toContain("27 (18.8 GB");
-    expect(html).toContain("Receives from (2)");
+    expect(html).toContain("Receives from (6)");
     expect(html).toContain("Download JSON");
   });
 
@@ -216,7 +216,7 @@ describe("servers page", () => {
     const all = servers(demo);
     expect(all.find((r) => r.name === "9306d2af8296")!.roles).toContain("Receives HEC");
     expect(all.find((r) => r.name === "uf-linux-01")!.roles).not.toContain("Receives HEC");
-    expect(all.find((r) => r.name === "uf-linux-01")!.inputCount).toBe(2);
+    expect(all.find((r) => r.name === "uf-linux-01")!.inputCount).toBe(4);
     const html = page("/servers");
     const heads = [...html.matchAll(/<th[^>]*>.*?<button[^>]*>([^<]+)</g)].map((m) => m[1]);
     expect(heads).toEqual(expect.arrayContaining(["Inputs", "HEC tokens"]));

@@ -1,0 +1,100 @@
+{
+ "entry": [
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "system"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "repositoryLocation": "$SPLUNK_HOME/etc/deployment-apps",
+    "phoneHomeIntervalInSecs": "60",
+    "serverRepositoryLocationPolicy": "rejectAlways"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-deploymentclient/deployment-client",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/configs/conf-deploymentclient/deployment-client/_reload",
+    "alternate": "/servicesNS/nobody/system/configs/conf-deploymentclient/deployment-client",
+    "disable": "/servicesNS/nobody/system/configs/conf-deploymentclient/deployment-client/disable",
+    "edit": "/servicesNS/nobody/system/configs/conf-deploymentclient/deployment-client",
+    "list": "/servicesNS/nobody/system/configs/conf-deploymentclient/deployment-client",
+    "move": "/servicesNS/nobody/system/configs/conf-deploymentclient/deployment-client/move",
+    "remove": "/servicesNS/nobody/system/configs/conf-deploymentclient/deployment-client"
+   },
+   "name": "deployment-client",
+   "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "system"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "targetUri": "acme-ds.acme.example:8089"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-deploymentclient/target-broker%3AdeploymentServer",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/configs/conf-deploymentclient/target-broker%3AdeploymentServer/_reload",
+    "alternate": "/servicesNS/nobody/system/configs/conf-deploymentclient/target-broker%3AdeploymentServer",
+    "disable": "/servicesNS/nobody/system/configs/conf-deploymentclient/target-broker%3AdeploymentServer/disable",
+    "edit": "/servicesNS/nobody/system/configs/conf-deploymentclient/target-broker%3AdeploymentServer",
+    "list": "/servicesNS/nobody/system/configs/conf-deploymentclient/target-broker%3AdeploymentServer",
+    "move": "/servicesNS/nobody/system/configs/conf-deploymentclient/target-broker%3AdeploymentServer/move",
+    "remove": "/servicesNS/nobody/system/configs/conf-deploymentclient/target-broker%3AdeploymentServer"
+   },
+   "name": "target-broker:deploymentServer",
+   "updated": "2026-11-06T07:33:05+00:00"
+  }
+ ],
+ "generator": {
+  "build": "1b0c587000b8",
+  "version": "9.4.17"
+ },
+ "messages": [],
+ "paging": {
+  "offset": 0,
+  "total": 2
+ },
+ "updated": "2026-11-06T07:34:41+00:00"
+}

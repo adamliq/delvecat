@@ -81,8 +81,9 @@ def test_valid_and_all_product_extractors_ran(bundle):
 
 def test_server_classes_apps_and_clients(bundle, by_id):
     assert by_id["dev:serverClass:linux_hosts"]["properties"]["whitelist"] == ["uf-linux-*"]
-    assert out_edges(bundle, "dev:serverClass:linux_hosts", "deploys") == [
-        ("deploys", "dev:deploymentApp:acme_linux_inputs")
+    assert sorted(out_edges(bundle, "dev:serverClass:linux_hosts", "deploys")) == [
+        ("deploys", "dev:deploymentApp:acme_linux_inputs"),
+        ("deploys", "dev:deploymentApp:acme_linux_scripts"),
     ]
     client = by_id["dev:deploymentClient:CD93342B-03EB-4531-8E8B-E9D3D89DD71F"]  # by GUID
     assert client["displayName"] == client["properties"]["hostname"] == "uf-linux-01"
@@ -91,21 +92,23 @@ def test_server_classes_apps_and_clients(bundle, by_id):
     assert client["properties"]["observed"]["apps"] == {
         "acme_all_outputs": "Ok",
         "acme_linux_inputs": "Ok",
+        "acme_linux_scripts": "Ok",
     }
     # The checksum of each app as the client took it: one is older than the server's.
     assert client["properties"]["observed"]["appChecksums"] == {
         "acme_all_outputs": "16194101533353802738",
         "acme_linux_inputs": "9000000000000000001",
+        "acme_linux_scripts": "6620183746193027541",
     }
     found = {c["check"]: c["message"] for c in client["health"]["checks"]}
     assert "acme_linux_inputs" in found["clientAppOutdated"]
     assert "acme_all_outputs" not in found["clientAppOutdated"]
-    # the web_servers class matches no client, so its app is deployed nowhere
-    assert not any(
-        e["from"] == "dev:deploymentApp:acme_web_inputs"
-        and e["to"].startswith("dev:deploymentClient")
-        for e in bundle["edges"]
-    )
+    # web-01 is in the web_servers class, but its app failed to install there
+    web = by_id["dev:deploymentClient:7D2F9A41-3C8E-4B6A-8E15-0A9C4D2B6E73"]
+    assert ("deploys", web["id"]) in out_edges(bundle, "dev:deploymentApp:acme_web_inputs")
+    failure = web["properties"]["observed"]["appFailures"]["acme_web_inputs"]
+    assert failure["reason"].endswith("reason=Permission denied")
+    assert failure["serverClasses"] == ["web_servers"]
 
 
 def test_app_inputs_merge_default_and_local(bundle, by_id):
@@ -119,7 +122,8 @@ def test_app_inputs_merge_default_and_local(bundle, by_id):
     assert ("feeds", "dev:index:os") in out_edges(bundle, splunkd["id"])
     assert out_edges(bundle, metrics["id"], "feeds") == []  # disabled: feeds nothing
     assert by_id["dev:deploymentApp:acme_all_outputs"]["properties"]["forwardsTo"] == [
-        "splunk:9997"
+        "hf-acme-01.acme.example:9997",
+        "hf-acme-02.acme.example:9997",
     ]
 
 
@@ -326,7 +330,7 @@ def test_deployment_app_versions_and_where_they_come_from(bundle, by_id):
         r for r in bundle["ingestionReport"] if r["connector"] == "deploymentServer.appVersions"
     )
     assert report["status"] == "ok"
-    assert report["counts"] == {"withVersion": 3, "withoutVersion": 0}
+    assert report["counts"] == {"withVersion": 7, "withoutVersion": 0}
     assert by_id["dev:deploymentApp:acme_linux_inputs"]["properties"]["version"] == "2.3.0"
     # Over REST alone (a build from elsewhere): no versions, and the report says how.
     rest = deployment_server.extract(FixtureTransport(RECORDED), "dev")
@@ -348,5 +352,5 @@ def test_deployment_apps_without_a_version_in_app_conf(tmp_path):
     )
     out = deployment_server.extract(FixtureTransport(RECORDED), "dev", tmp_path)
     [r] = [x for x in out.reports if x["connector"] == "deploymentServer.appVersions"]
-    assert r["status"] == "partial" and r["counts"] == {"withVersion": 1, "withoutVersion": 2}
+    assert r["status"] == "partial" and r["counts"] == {"withVersion": 1, "withoutVersion": 6}
     assert "acme_linux_inputs, acme_web_inputs" in r["message"]

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "2.0.0",
+  "info": {
+    "title": "Acme Linux scripted inputs",
+    "id": {"group": null, "name": "acme_linux_scripts", "version": "1.2.1"},
+    "author": [{"name": "Acme Splunk team", "email": "splunk-team@acme.example", "company": "Acme"}],
+    "releaseDate": "2026-09-14",
+    "description": "Disk usage and socket counts from Linux hosts, by script.",
+    "license": {"name": "Proprietary", "text": null, "uri": null}
+  },
+  "dependencies": {
+    "acme_all_outputs": {"version": ">=1.0.0"},
+    "acme_linux_inputs": {"version": ">=2.3.0"}
+  },
+  "platformRequirements": {"splunk": {"Enterprise": ">=9.2"}},
+  "supportedDeployments": ["_distributed"],
+  "targetWorkloads": ["_forwarders"]
+}

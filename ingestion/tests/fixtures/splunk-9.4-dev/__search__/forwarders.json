@@ -3,10 +3,46 @@
  "results": [
   {
    "arch": "x86_64",
+   "fwdType": "full",
+   "hostname": "hf-acme-01",
+   "kb": "17974.300",
+   "lastSeen": "1793950461.502",
+   "os": "Linux",
+   "version": "9.4.17"
+  },
+  {
+   "arch": "x86_64",
+   "fwdType": "full",
+   "hostname": "hf-acme-02",
+   "kb": "17563.100",
+   "lastSeen": "1793950460.877",
+   "os": "Linux",
+   "version": "9.4.17"
+  },
+  {
+   "arch": "x86_64",
+   "fwdType": "uf",
+   "hostname": "web-01",
+   "kb": "4245.300",
+   "lastSeen": "1793950455.031",
+   "os": "Linux",
+   "version": "9.4.17"
+  },
+  {
+   "arch": "x86_64",
    "fwdType": "uf",
    "hostname": "uf-linux-01",
    "kb": "1448.718",
    "lastSeen": "1793950457.258",
+   "os": "Linux",
+   "version": "9.4.17"
+  },
+  {
+   "arch": "x86_64",
+   "fwdType": "uf",
+   "hostname": "uf-eu-01",
+   "kb": "512.000",
+   "lastSeen": "1793950449.640",
    "os": "Linux",
    "version": "9.4.17"
   }

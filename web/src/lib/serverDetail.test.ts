@@ -25,11 +25,13 @@ describe("what a server's stacks say", () => {
 
   it("data flow: who sends here, once each, and where it sends, the default group first", () => {
     const from = sendersTo(demo, sh);
-    expect(from.map((s) => s.entity.displayName ?? s.entity.name)).toEqual(["uf-linux-01", "streamfwd-dmz-01"]);
-    expect(from[0].kbReceived24h).toBe(1448);
+    expect(from.map((s) => s.entity.displayName ?? s.entity.name)).toEqual(["hf-acme-01", "hf-acme-02", "web-01", "uf-linux-01", "uf-eu-01", "streamfwd-dmz-01"]);
+    expect(from[0].kbReceived24h).toBe(17974);
+    expect(from.find((s) => s.entity.name === "uf-linux-01")!.kbReceived24h).toBe(1448);
     const to = outputsOf(demo, sh);
-    expect(to[0].name).toBe("tcpout:primary_indexers");
-    expect(outputText(to[0])).toBe("tcpout → indexer discovery (cm1) (default, SSL, acknowledged)");
+    // Both default groups first: all data to the indexers, and as syslog to the SIEM.
+    expect(to.slice(0, 2).map((e) => e.name)).toEqual(["syslog:siem_syslog", "tcpout:primary_indexers"]);
+    expect(outputText(to[1])).toBe("tcpout → indexer discovery (cm1) (default, SSL, acknowledged)");
     expect(to.some((e) => e.id.startsWith("acme-ds:"))).toBe(false); // the deployment server's copies are its clients'
   });
 
@@ -67,7 +69,7 @@ describe("what a server's stacks say", () => {
     const e = exposure(demo, sh);
     expect([e.restDefinitions.length, e.webRules.length]).toEqual([5, 4]);
     const d = deploymentServing(demo, sh)!;
-    expect(d.clients.map((c) => c.displayName)).toEqual(["uf-linux-01"]);
+    expect(d.clients.map((c) => c.displayName)).toEqual(["acme-ds-eu", "web-01", "hf-acme-01", "hf-acme-02", "uf-eu-01", "uf-linux-01"]);
     expect(d.apps[0].clients).toBeGreaterThanOrEqual(d.apps[d.apps.length - 1].clients);
     expect(deploymentServing(demo, uf)).toBeUndefined();
   });

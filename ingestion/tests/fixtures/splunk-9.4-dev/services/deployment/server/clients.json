@@ -56,6 +56,23 @@
       ],
       "size": "10240",
       "stateOnClient": "enabled"
+     },
+     "acme_linux_scripts": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_linux_scripts-1793950385.bundle",
+      "checksum": "6620183746193027541",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "linux_hosts"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
      }
     },
     "averagePhoneHomeInterval": 30,
@@ -107,6 +124,489 @@
    },
    "name": "CD93342B-03EB-4531-8E8B-E9D3D89DD71F",
    "updated": "1970-01-01T00:00:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "admin",
+      "splunk-system-role"
+     ],
+     "write": [
+      "admin",
+      "splunk-system-role"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "author": "system",
+   "content": {
+    "applications": {
+     "acme_all_outputs": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_all_outputs-1793950385.bundle",
+      "checksum": "16194101533353802738",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "all_forwarders"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     },
+     "acme_web_inputs": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_web_inputs-1793950385.bundle",
+      "checksum": "3727375036806695942",
+      "excludeFromUpdate": "",
+      "failedReason": "'Failed to install app=/opt/splunkforwarder/etc/apps/acme_web_inputs; reason=Permission denied'",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Fail",
+      "serverclasses": [
+       "web_servers"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     }
+    },
+    "averagePhoneHomeInterval": 30,
+    "build": "1b0c587000b8",
+    "clientName": "7D2F9A41-3C8E-4B6A-8E15-0A9C4D2B6E73",
+    "dns": "web-01.acme.example",
+    "eai:acl": null,
+    "guid": "7D2F9A41-3C8E-4B6A-8E15-0A9C4D2B6E73",
+    "hostname": "web-01",
+    "id": "connection_172.18.0.4_8089_web-01.acme.example_web-01_linux-x86%64_7D2F9A41-3C8E-4B6A-8E15-0A9C4D2B6E73_7D2F9A41-3C8E-4B6A-8E15-0A9C4D2B6E73",
+    "instanceId": "7D2F9A41-3C8E-4B6A-8E15-0A9C4D2B6E73",
+    "instanceName": "web-01",
+    "ip": "172.18.0.4",
+    "lastPhoneHomeTime": 1793950467,
+    "mgmt": "8089",
+    "name": "7D2F9A41-3C8E-4B6A-8E15-0A9C4D2B6E73",
+    "package": "universal_forwarder",
+    "packageType": "tgz",
+    "serverClasses": {
+     "all_forwarders": {
+      "excludeFromUpdate": "",
+      "issueReload": false,
+      "loadTime": 1793950385,
+      "repositoryLocation": "/opt/delvecat-deployment-apps",
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": false,
+      "stateOnClient": "enabled"
+     },
+     "web_servers": {
+      "excludeFromUpdate": "",
+      "issueReload": false,
+      "loadTime": 1793950385,
+      "repositoryLocation": "/opt/delvecat-deployment-apps",
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": false,
+      "stateOnClient": "enabled"
+     }
+    },
+    "splunkVersion": "9.4.17",
+    "utsname": "linux-x86_64"
+   },
+   "id": "https://localhost:8089/services/deployment/server/clients/7D2F9A41-3C8E-4B6A-8E15-0A9C4D2B6E73",
+   "links": {
+    "alternate": "/services/deployment/server/clients/7D2F9A41-3C8E-4B6A-8E15-0A9C4D2B6E73",
+    "list": "/services/deployment/server/clients/7D2F9A41-3C8E-4B6A-8E15-0A9C4D2B6E73",
+    "remove": "/services/deployment/server/clients/7D2F9A41-3C8E-4B6A-8E15-0A9C4D2B6E73"
+   },
+   "name": "7D2F9A41-3C8E-4B6A-8E15-0A9C4D2B6E73",
+   "updated": "1970-01-01T00:00:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "admin",
+      "splunk-system-role"
+     ],
+     "write": [
+      "admin",
+      "splunk-system-role"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "author": "system",
+   "content": {
+    "applications": {
+     "acme_hf_outputs": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_hf_outputs-1793950385.bundle",
+      "checksum": "11873904472610493752",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "heavy_forwarders"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     },
+     "TA-acme-cmdb": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/TA-acme-cmdb-1793950385.bundle",
+      "checksum": "2290318475561038817",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "heavy_forwarders"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     }
+    },
+    "averagePhoneHomeInterval": 30,
+    "build": "1b0c587000b8",
+    "clientName": "A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E11",
+    "dns": "hf-acme-01.acme.example",
+    "eai:acl": null,
+    "guid": "A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E11",
+    "hostname": "hf-acme-01",
+    "id": "connection_10.20.1.21_8089_hf-acme-01.acme.example_hf-acme-01_linux-x86%64_A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E11_A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E11",
+    "instanceId": "A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E11",
+    "instanceName": "hf-acme-01",
+    "ip": "10.20.1.21",
+    "lastPhoneHomeTime": 1793950459,
+    "mgmt": "8089",
+    "name": "A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E11",
+    "package": "enterprise",
+    "packageType": "tgz",
+    "serverClasses": {
+     "heavy_forwarders": {
+      "excludeFromUpdate": "",
+      "issueReload": false,
+      "loadTime": 1793950385,
+      "repositoryLocation": "/opt/delvecat-deployment-apps",
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": false,
+      "stateOnClient": "enabled"
+     }
+    },
+    "splunkVersion": "9.4.17",
+    "utsname": "linux-x86_64"
+   },
+   "id": "https://localhost:8089/services/deployment/server/clients/A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E11",
+   "links": {
+    "alternate": "/services/deployment/server/clients/A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E11",
+    "list": "/services/deployment/server/clients/A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E11",
+    "remove": "/services/deployment/server/clients/A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E11"
+   },
+   "name": "A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E11",
+   "updated": "1970-01-01T00:00:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "admin",
+      "splunk-system-role"
+     ],
+     "write": [
+      "admin",
+      "splunk-system-role"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "author": "system",
+   "content": {
+    "applications": {
+     "acme_hf_outputs": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_hf_outputs-1793950385.bundle",
+      "checksum": "11873904472610493752",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "heavy_forwarders"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     },
+     "TA-acme-cmdb": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/TA-acme-cmdb-1793950385.bundle",
+      "checksum": "2290318475561038817",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "heavy_forwarders"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     }
+    },
+    "averagePhoneHomeInterval": 30,
+    "build": "1b0c587000b8",
+    "clientName": "A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E12",
+    "dns": "hf-acme-02.acme.example",
+    "eai:acl": null,
+    "guid": "A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E12",
+    "hostname": "hf-acme-02",
+    "id": "connection_10.20.1.22_8089_hf-acme-02.acme.example_hf-acme-02_linux-x86%64_A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E12_A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E12",
+    "instanceId": "A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E12",
+    "instanceName": "hf-acme-02",
+    "ip": "10.20.1.22",
+    "lastPhoneHomeTime": 1793950454,
+    "mgmt": "8089",
+    "name": "A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E12",
+    "package": "enterprise",
+    "packageType": "tgz",
+    "serverClasses": {
+     "heavy_forwarders": {
+      "excludeFromUpdate": "",
+      "issueReload": false,
+      "loadTime": 1793950385,
+      "repositoryLocation": "/opt/delvecat-deployment-apps",
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": false,
+      "stateOnClient": "enabled"
+     }
+    },
+    "splunkVersion": "9.4.17",
+    "utsname": "linux-x86_64"
+   },
+   "id": "https://localhost:8089/services/deployment/server/clients/A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E12",
+   "links": {
+    "alternate": "/services/deployment/server/clients/A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E12",
+    "list": "/services/deployment/server/clients/A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E12",
+    "remove": "/services/deployment/server/clients/A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E12"
+   },
+   "name": "A3C5E7F9-1B2D-4F6A-8C0E-2D4F6A8C0E12",
+   "updated": "1970-01-01T00:00:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "admin",
+      "splunk-system-role"
+     ],
+     "write": [
+      "admin",
+      "splunk-system-role"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "author": "system",
+   "content": {
+    "applications": {
+     "acme_linux_inputs": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_linux_inputs-1793950385.bundle",
+      "checksum": "5019075835286561291",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "eu_deployment_servers"
+      ],
+      "size": "10240",
+      "stateOnClient": "noop"
+     },
+     "acme_linux_scripts": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_linux_scripts-1793950385.bundle",
+      "checksum": "6620183746193027541",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "eu_deployment_servers"
+      ],
+      "size": "10240",
+      "stateOnClient": "noop"
+     }
+    },
+    "averagePhoneHomeInterval": 30,
+    "build": "1b0c587000b8",
+    "clientName": "4B1E7C2A-6D0F-4E8B-9A31-2C5D8E7F0A14",
+    "dns": "acme-ds-eu.acme.example",
+    "eai:acl": null,
+    "guid": "4B1E7C2A-6D0F-4E8B-9A31-2C5D8E7F0A14",
+    "hostname": "acme-ds-eu",
+    "id": "connection_10.30.0.5_8089_acme-ds-eu.acme.example_acme-ds-eu_linux-x86%64_4B1E7C2A-6D0F-4E8B-9A31-2C5D8E7F0A14_4B1E7C2A-6D0F-4E8B-9A31-2C5D8E7F0A14",
+    "instanceId": "4B1E7C2A-6D0F-4E8B-9A31-2C5D8E7F0A14",
+    "instanceName": "acme-ds-eu",
+    "ip": "10.30.0.5",
+    "lastPhoneHomeTime": 1793950439,
+    "mgmt": "8089",
+    "name": "4B1E7C2A-6D0F-4E8B-9A31-2C5D8E7F0A14",
+    "package": "enterprise",
+    "packageType": "tgz",
+    "serverClasses": {
+     "eu_deployment_servers": {
+      "excludeFromUpdate": "",
+      "issueReload": false,
+      "loadTime": 1793950385,
+      "repositoryLocation": "/opt/delvecat-deployment-apps",
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": false,
+      "stateOnClient": "enabled"
+     }
+    },
+    "splunkVersion": "9.4.17",
+    "utsname": "linux-x86_64"
+   },
+   "id": "https://localhost:8089/services/deployment/server/clients/4B1E7C2A-6D0F-4E8B-9A31-2C5D8E7F0A14",
+   "links": {
+    "alternate": "/services/deployment/server/clients/4B1E7C2A-6D0F-4E8B-9A31-2C5D8E7F0A14",
+    "list": "/services/deployment/server/clients/4B1E7C2A-6D0F-4E8B-9A31-2C5D8E7F0A14",
+    "remove": "/services/deployment/server/clients/4B1E7C2A-6D0F-4E8B-9A31-2C5D8E7F0A14"
+   },
+   "name": "4B1E7C2A-6D0F-4E8B-9A31-2C5D8E7F0A14",
+   "updated": "1970-01-01T00:00:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "admin",
+      "splunk-system-role"
+     ],
+     "write": [
+      "admin",
+      "splunk-system-role"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "author": "system",
+   "content": {
+    "applications": {
+     "acme_eu_deploymentclient": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_eu_deploymentclient-1793950385.bundle",
+      "checksum": "4410298374659102837",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "eu_forwarders"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     }
+    },
+    "averagePhoneHomeInterval": 30,
+    "build": "1b0c587000b8",
+    "clientName": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+    "dns": "uf-eu-01.acme.example",
+    "eai:acl": null,
+    "guid": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+    "hostname": "uf-eu-01",
+    "id": "connection_10.30.1.11_8089_uf-eu-01.acme.example_uf-eu-01_linux-x86%64_C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24_C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+    "instanceId": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+    "instanceName": "uf-eu-01",
+    "ip": "10.30.1.11",
+    "lastPhoneHomeTime": 1793691279,
+    "mgmt": "8089",
+    "name": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+    "package": "universal_forwarder",
+    "packageType": "tgz",
+    "serverClasses": {
+     "eu_forwarders": {
+      "excludeFromUpdate": "",
+      "issueReload": false,
+      "loadTime": 1793950385,
+      "repositoryLocation": "/opt/delvecat-deployment-apps",
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": false,
+      "stateOnClient": "enabled"
+     }
+    },
+    "splunkVersion": "9.4.17",
+    "utsname": "linux-x86_64"
+   },
+   "id": "https://localhost:8089/services/deployment/server/clients/C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+   "links": {
+    "alternate": "/services/deployment/server/clients/C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+    "list": "/services/deployment/server/clients/C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+    "remove": "/services/deployment/server/clients/C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24"
+   },
+   "name": "C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24",
+   "updated": "1970-01-01T00:00:00+00:00"
   }
  ],
  "generator": {
@@ -116,7 +616,7 @@
  "messages": [],
  "paging": {
   "offset": 0,
-  "total": 1
+  "total": 6
  },
  "updated": "2026-11-06T07:34:41+00:00"
 }

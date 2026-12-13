@@ -611,7 +611,13 @@ def test_script_keys_of_inputs():
 def test_every_splunk_server_the_stack_reaches():
     bundle = build_here(FixtureTransport(FIXTURE), "acme")
     servers = {e["name"]: e for e in bundle["entities"] if e["type"] == "splunkServer"}
-    assert sorted(servers) == ["9306d2af8296", "acme-idx01", "acme-idx02"]
+    assert sorted(servers) == [
+        "9306d2af8296",
+        "acme-idx01",
+        "acme-idx02",
+        "hf-acme-01",
+        "hf-acme-02",
+    ]
     idx1 = servers["acme-idx01"]
     p = idx1["properties"]
     assert p["hostname"] == "acme-idx01.acme.example"

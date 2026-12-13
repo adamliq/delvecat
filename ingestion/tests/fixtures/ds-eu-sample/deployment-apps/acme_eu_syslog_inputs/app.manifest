@@ -1,0 +1,5 @@
+{
+  "schemaVersion": "2.0.0",
+  "info": {
+    "title": "Acme EU syslog collection",
+    "id": {"group": null, "name": "acme_eu_syslog_inputs", "version": "0.3.0"},

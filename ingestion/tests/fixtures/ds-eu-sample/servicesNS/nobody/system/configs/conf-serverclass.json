@@ -1,0 +1,324 @@
+{
+ "entry": [
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "author": "nobody",
+   "content": {
+    "continueMatching": "1",
+    "crossServerChecksum": "0",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "endpoint": "$deploymentServerUri$/services/streams/deployment?name=$tenantName$:$serverClassName$:$appName$",
+    "filterType": "whitelist",
+    "issueReload": "0",
+    "repositoryLocation": "$SPLUNK_HOME/etc/deployment-apps",
+    "restartSplunkWeb": "0",
+    "restartSplunkd": "0",
+    "stateOnClient": "enabled",
+    "targetRepositoryLocation": "$SPLUNK_HOME/etc/apps",
+    "tmpFolder": "$SPLUNK_HOME/var/run/tmp"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-serverclass/global",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/configs/conf-serverclass/global/_reload",
+    "alternate": "/servicesNS/nobody/system/configs/conf-serverclass/global",
+    "disable": "/servicesNS/nobody/system/configs/conf-serverclass/global/disable",
+    "edit": "/servicesNS/nobody/system/configs/conf-serverclass/global",
+    "list": "/servicesNS/nobody/system/configs/conf-serverclass/global"
+   },
+   "name": "global",
+   "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "system"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "whitelist.0": "uf-eu-*",
+    "machineTypesFilter": "linux-x86_64"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts/_reload",
+    "alternate": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts",
+    "disable": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts/disable",
+    "edit": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts",
+    "list": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts",
+    "move": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts/move",
+    "remove": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts"
+   },
+   "name": "serverClass:eu_linux_hosts",
+   "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "system"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "restartSplunkd": "1"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_inputs",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_inputs/_reload",
+    "alternate": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_inputs",
+    "disable": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_inputs/disable",
+    "edit": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_inputs",
+    "list": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_inputs",
+    "move": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_inputs/move",
+    "remove": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_inputs"
+   },
+   "name": "serverClass:eu_linux_hosts:app:acme_linux_inputs",
+   "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "system"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "restartSplunkd": "1"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_scripts",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_scripts/_reload",
+    "alternate": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_scripts",
+    "disable": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_scripts/disable",
+    "edit": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_scripts",
+    "list": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_scripts",
+    "move": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_scripts/move",
+    "remove": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_linux_scripts"
+   },
+   "name": "serverClass:eu_linux_hosts:app:acme_linux_scripts",
+   "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "system"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "restartSplunkd": "1"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_eu_outputs",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_eu_outputs/_reload",
+    "alternate": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_eu_outputs",
+    "disable": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_eu_outputs/disable",
+    "edit": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_eu_outputs",
+    "list": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_eu_outputs",
+    "move": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_eu_outputs/move",
+    "remove": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_linux_hosts%3Aapp%3Aacme_eu_outputs"
+   },
+   "name": "serverClass:eu_linux_hosts:app:acme_eu_outputs",
+   "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "system"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "whitelist.0": "uf-eu-syslog*"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors/_reload",
+    "alternate": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors",
+    "disable": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors/disable",
+    "edit": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors",
+    "list": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors",
+    "move": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors/move",
+    "remove": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors"
+   },
+   "name": "serverClass:eu_syslog_collectors",
+   "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "system"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
+    "restartSplunkd": "1"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors%3Aapp%3Aacme_eu_syslog_inputs",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors%3Aapp%3Aacme_eu_syslog_inputs/_reload",
+    "alternate": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors%3Aapp%3Aacme_eu_syslog_inputs",
+    "disable": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors%3Aapp%3Aacme_eu_syslog_inputs/disable",
+    "edit": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors%3Aapp%3Aacme_eu_syslog_inputs",
+    "list": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors%3Aapp%3Aacme_eu_syslog_inputs",
+    "move": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors%3Aapp%3Aacme_eu_syslog_inputs/move",
+    "remove": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_syslog_collectors%3Aapp%3Aacme_eu_syslog_inputs"
+   },
+   "name": "serverClass:eu_syslog_collectors:app:acme_eu_syslog_inputs",
+   "updated": "2026-11-06T07:33:05+00:00"
+  }
+ ],
+ "generator": {
+  "build": "1b0c587000b8",
+  "version": "9.4.17"
+ },
+ "messages": [],
+ "paging": {
+  "offset": 0,
+  "total": 7
+ },
+ "updated": "2026-11-06T07:34:41+00:00"
+}
