@@ -31,9 +31,9 @@ function page(path: string): string {
 
 describe("Dependency analysis page", () => {
   it("lists loops, the most relied on, near-duplicates and what two share", () => {
-    expect(page("/dependencies")).toMatch(/Definitions that call each other 1 .*m1 → m2 → m1/);
+    expect(page("/dependencies")).toMatch(/Definitions that call each other 1 .*m1 → then m2 → then m1/);
     expect(page("/dependencies?view=relied")).toContain("web");
-    expect(page("/dependencies?view=duplicates")).toMatch(/1 group, 1 of them with the very same SPL/);
+    expect(page("/dependencies?view=duplicates")).toMatch(/1 group, with the very same SPL/);
     const common = page("/dependencies?view=common&a=s%3AsavedSearch%3Aa&b=s%3AsavedSearch%3Ab");
     expect(common).toMatch(/Both depend on \(1\).*web/);
   });

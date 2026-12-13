@@ -105,4 +105,50 @@ describe("dependency analysis", () => {
     const inputs = finish(followChains(c, CHAINS.find((t) => t.id === "inputs-indexes")!));
     expect(inputs.map((r) => [r.start.name, r.ends])).toEqual([["monitor", 1]]);
   });
+
+  it("finds large groups of copies, and templated searches told apart by one number", () => {
+    const copies = Array.from({ length: 60 }, (_, i) => ent(`s:savedSearch:copy${i}`, { search: SPL }));
+    const templated = Array.from({ length: 52 }, (_, i) => ent(`s:savedSearch:t${i}`, { search: `index=fw action=blocked | stats count by src, dest | where count > ${i} | sort - count | head 100` }));
+    const big = bundle([...copies, ...templated], []);
+    const groups = finish(nearDuplicates(big));
+    expect(groups.map((g) => [g.members.length, g.identical])).toEqual([[60, true], [52, false]]);
+  });
+
+  it("counts objects in no relationship, lists every island without data, and keeps ties", () => {
+    const c2 = bundle(["s:macro:a1", "s:macro:a2", "s:macro:b1", "s:macro:b2", "s:lookup:x", "s:lookup:y"].map((id) => ent(id)), [
+      { from: "s:macro:a1", to: "s:macro:a2", type: "uses" }, { from: "s:macro:b1", to: "s:macro:b2", type: "uses" },
+    ]);
+    const r = finish(findIslands(c2));
+    expect(r.islands.map((x) => x.members.map((e) => e.name))).toEqual([["a1", "a2"], ["b1", "b2"]]);
+    expect(r.unlinked).toBe(2);
+  });
+
+  it("tells several searches round one store from a feedback loop, and one search's loop through a macro", () => {
+    const c3 = bundle(["s:index:notable", "s:index:summary", "s:macro:sm"].map((id) => ent(id)).concat(
+      ["s:correlationSearch:a", "s:correlationSearch:b", "s:savedSearch:gen"].map((id) => ent(id))), [
+      { from: "s:correlationSearch:a", to: "s:index:notable", type: "reads" }, { from: "s:correlationSearch:a", to: "s:index:notable", type: "writes" },
+      { from: "s:correlationSearch:b", to: "s:index:notable", type: "reads" }, { from: "s:correlationSearch:b", to: "s:index:notable", type: "writes" },
+      { from: "s:savedSearch:gen", to: "s:index:summary", type: "writes" }, { from: "s:macro:sm", to: "s:index:summary", type: "reads" },
+      { from: "s:savedSearch:gen", to: "s:macro:sm", type: "uses" },
+    ]);
+    expect(finish(findLoops(c3)).map((l) => [l.kind, l.size])).toEqual([["sharedStore", 3], ["selfUpdating", 3]]);
+  });
+
+  it("goes through objects of the start's own type, and says more only past the limit", () => {
+    const c4 = bundle(["s:index:raw", "s:index:summary", "s:savedSearch:gen", "s:kvCollection:kv", "s:lookup:kvl", "s:dashboard:d"].map((id) => ent(id))
+      .concat(Array.from({ length: 2 }, (_, i) => ent(`s:correlationSearch:d${i}`))), [
+      { from: "s:savedSearch:gen", to: "s:index:raw", type: "reads" }, { from: "s:savedSearch:gen", to: "s:index:summary", type: "writes" },
+      { from: "s:correlationSearch:d0", to: "s:index:summary", type: "reads" }, { from: "s:correlationSearch:d1", to: "s:index:summary", type: "reads" },
+      { from: "s:lookup:kvl", to: "s:kvCollection:kv", type: "uses" }, { from: "s:dashboard:d", to: "s:lookup:kvl", type: "uses" },
+    ]);
+    const rows = finish(followChains(c4, CHAINS.find((t) => t.id === "data-detections")!, 8, Infinity, 2));
+    expect(rows.find((r) => r.start.name === "raw")).toMatchObject({ ends: 2, capped: false });
+    const kv = finish(followChains(c4, CHAINS.find((t) => t.id === "lookups-dashboards")!));
+    expect(kv.find((r) => r.start.name === "kv")?.ends).toBe(1);
+  });
+
+  it("notes a busy object even at the last step", () => {
+    const busy = commonGround(c, "s:savedSearch:errors", "s:correlationSearch:brute", 1, 3);
+    expect(busy.up.find((x) => x.entity.name === "web")?.busy).toBe(true);
+  });
 });

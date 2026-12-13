@@ -7,7 +7,9 @@ import { useSearchParams } from "react-router-dom";
 /** One step of exploring, replayed in order: expand an object (e), expand only some of its
  * relationships (k: kind, outgoing), open a group (c), fold (f), hide (h), a path (t; with
  * false once cleared: its objects stay, no longer marked). */
-export type Step = ["e", string] | ["k", string, string, boolean] | ["c", string] | ["f", string] | ["h", string] | ["t", string, string] | ["t", string, string, false];
+export type Step = ["e", string] | ["k", string, string, boolean] | ["c", string] | ["f", string] | ["h", string] | ["t", string, string] | ["t", string, string, false] | ["t", string, string, PathChoice];
+/** A route other than the first, or a path through busy objects: kept so a link draws the same. */
+export interface PathChoice { at?: number; busy?: boolean }
 export type Pins = Record<string, [number, number]>;
 
 const parseJson = <T,>(v: string | null, fallback: T, ok: (x: unknown) => boolean): T => {

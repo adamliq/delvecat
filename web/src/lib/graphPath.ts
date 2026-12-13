@@ -75,7 +75,8 @@ export function shortestPaths(model: GraphModel, catalog: Catalog, from: string,
     if (fromA) { frontA = next; dA = d; } else { frontB = next; dB = d; }
     if (meets.length) {
       const total = (m: string) => depA.get(m)! + depB.get(m)!;
-      const best = Math.min(...meets.map(total));
+      let best = Infinity;
+      for (const m of meets) best = Math.min(best, total(m)); // not Math.min(...): meets can be 100,000s
       const routes: Route[] = [];
       for (const m of meets.filter((x) => total(x) === best).sort()) {
         const rights = chains(m, prevB, maxRoutes + 1);

@@ -665,10 +665,12 @@ function msPageOf(e: Entity): string | undefined {
 }
 
 /** Whether the object is in a loop, or a near copy of other searches (Dependency analysis). */
+const SEARCH_TYPES = new Set(["savedSearch", "correlationSearch"]);
+
 function DependencyNotes({ entity }: { entity: Entity }) {
   const { catalog } = useCatalog();
   const loops = useSliced(() => findLoops(catalog), [catalog]);
-  const searchy = entity.type === "savedSearch" || entity.type === "correlationSearch";
+  const searchy = SEARCH_TYPES.has(entity.type);
   const dups = useSliced(function* () { return searchy ? yield* nearDuplicates(catalog) : []; }, [catalog, searchy]);
   const mine = loops ? loopsOf(loops, entity.id) : [];
   const copies = dups?.find((g) => g.members.some((e) => e.id === entity.id));
@@ -680,9 +682,12 @@ function DependencyNotes({ entity }: { entity: Entity }) {
         const others = l.members.filter((e) => e.id !== entity.id);
         return (
           <p key={l.members.map((e) => e.id).join("|")} className={k.tone === "info" ? "small muted" : "notice small"}>
-            <strong>{l.size === 1 ? "Refers to itself" : `In a loop of ${l.size}`}</strong> ({k.label.toLowerCase()})
-            {others.length > 0 && <>{" "}with {others.slice(0, 3).map((e, i) => <Fragment key={e.id}>{i > 0 && ", "}<Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link></Fragment>)}{others.length > 3 && ` and ${l.size - 4} more`}</>}.{" "}
-            <Link to="/dependencies">All loops</Link>
+            {/* A store in a loop of searches reading what they write: say who, not "a loop". */}
+            {l.kind === "sharedStore" || (l.kind === "selfUpdating" && !SEARCH_TYPES.has(entity.type))
+              ? <><strong>Read and written by</strong>{" "}</>
+              : <><strong>{l.size === 1 ? "Refers to itself" : `In a loop of ${l.size}`}</strong> ({k.label.toLowerCase()}){others.length > 0 && " with "}</>}
+            {others.length > 0 && <>{others.slice(0, 3).map((e, i) => <Fragment key={e.id}>{i > 0 && ", "}<Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link></Fragment>)}{others.length > 3 && ` and ${l.size - 4} more`}</>}{l.kind === "sharedStore" || (l.kind === "selfUpdating" && !SEARCH_TYPES.has(entity.type)) ? " (usually a tracker kept up to date on purpose)" : ""}.{" "}
+            <Link to={k.tone === "info" ? "/dependencies?info=1" : "/dependencies"}>All loops</Link>
           </p>
         );
       })}

@@ -18,7 +18,8 @@ export function FindBox<T extends { id: string }>({ value, onChange, matches, on
     return () => document.removeEventListener("pointerdown", onDown);
   }, []);
   const options = () => [...(box.current?.querySelectorAll<HTMLButtonElement>("[role=option]") ?? [])];
-  const pick = (m: T) => { setOpen(false); onPick(m); };
+  // The list goes away: the focus stays in the box rather than falling to the page.
+  const pick = (m: T) => { setOpen(false); onPick(m); input.current?.focus(); };
   const shown = open && value.trim() !== "";
   const onListKey = (e: React.KeyboardEvent) => {
     const os = options(), i = os.indexOf(document.activeElement as HTMLButtonElement);

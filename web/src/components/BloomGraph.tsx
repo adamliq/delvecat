@@ -4,7 +4,7 @@
  * neighbours, open a bundle ("+214 hosts") for its members, drag to arrange (and pin),
  * pan and zoom. Large fan-outs arrive as bundles so the graph stays readable.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationLinkDatum } from "d3-force";
 import type { Entity } from "../generated/catalog";
@@ -28,6 +28,7 @@ import { useGraphUrlState, type Pins, type Step } from "./bloom/useGraphUrlState
 import { runLayout } from "./bloom/runLayout";
 import { forceBand } from "./bloom/forces";
 import { FindBox } from "./bloom/FindBox";
+import { StackTag } from "./StackTag";
 import { reducedMotion } from "../lib/motion";
 import { useNarrow } from "./NavParts";
 
@@ -298,7 +299,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     setPath(null);
     setRoutes(null);
     let i = trail.current.length - 1;
-    while (i >= 0 && !(trail.current[i][0] === "t" && trail.current[i].length === 3)) i--;
+    while (i >= 0 && !(trail.current[i][0] === "t" && trail.current[i][3] !== false)) i--;
     if (i < 0 || replaying.current || seededRef.current) return;
     const t = trail.current[i] as ["t", string, string];
     trail.current = trail.current.map((s, j) => (j === i ? ["t", t[1], t[2], false] : s));
@@ -739,7 +740,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   // it, so Tab goes on to the panel rather than through every object drawn.
   const tabStop = selShown && list.some((n) => n.id === selShown) ? selShown : list[0]?.id;
   const matches = useMemo(() => model.startable(catalog, q), [model, catalog, q]);
-  const pathMatches = useMemo(() => model.startable(catalog, pathQ), [model, catalog, pathQ]);
+  const pathLater = useDeferredValue(pathQ);
+  const pathMatches = useMemo(() => model.startable(catalog, pathLater), [model, catalog, pathLater]);
   /** Draw the shortest path from the selected object to another, and mark it. */
   /** Add the shortest path between two objects to the graph and mark it; a note when not found. */
   const placePath = (from: Entity, to: Entity, opts: { allowBusy?: boolean; at?: number; fallback?: boolean } = {}): string | null => {
@@ -767,11 +769,23 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     return null;
   };
   const findPath = (from: Entity, to: Entity, opts: { allowBusy?: boolean; at?: number } = {}) => {
-    setPathQ(""); setPathNote("Looking for a path…"); setPath(null);
+    // Another route of the same pair: the list stays (and the focus on it) while it is drawn.
+    setPathQ(""); setPathNote("Looking for a path…");
+    if (opts.at === undefined) setPath(null);
     setTimeout(() => {
       const note = placePath(from, to, opts);
       setPathNote(note);
-      if (!note) { record(["t", from.id, to.id]); restart(); }
+      if (!note) {
+        const choice = opts.at || opts.allowBusy ? { ...(opts.at ? { at: opts.at } : {}), ...(opts.allowBusy ? { busy: true } : {}) } : undefined;
+        const step: Step = choice ? ["t", from.id, to.id, choice] : ["t", from.id, to.id];
+        // Another route between the same two replaces the last one rather than adding a step.
+        const last = trail.current[trail.current.length - 1];
+        if (last && last[0] === "t" && last[1] === from.id && last[2] === to.id && last[3] !== false && !replaying.current && !seededRef.current) {
+          trail.current = [...trail.current.slice(0, -1), step];
+          setSteps(trail.current);
+        } else record(step);
+        restart();
+      }
     }, 10);
   };
   /** Take the steps of an address again: the same objects expanded, groups opened, paths drawn,
@@ -787,7 +801,11 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         else if (st[0] === "c") opened.add(st[1]);
         else if (st[0] === "f") fold(st[1]);
         else if (st[0] === "h") hide(st[1]);
-        else if (st[0] === "t") { const a = ent(st[1]), b = ent(st[2]); if (a && b && nodes.current.has(a.id) && !placePath(a, b, { fallback: true }) && st[3] === false) { setPath(null); setRoutes(null); } }
+        else if (st[0] === "t") {
+          const a = ent(st[1]), b = ent(st[2]);
+          const choice = typeof st[3] === "object" ? st[3] : undefined;
+          if (a && b && nodes.current.has(a.id) && !placePath(a, b, { fallback: true, at: choice?.at, allowBusy: choice?.busy }) && st[3] === false) { setPath(null); setRoutes(null); }
+        }
       }
     } finally { replaying.current = false; }
     trail.current = r.steps;
@@ -1390,10 +1408,14 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                   <FindBox value={pathQ} onChange={setPathQ} matches={pathMatches.filter((m) => m.id !== sel.entity!.id)} placeholder="How is it connected to…"
                     label={`Find a path from ${sel.entity.displayName ?? sel.entity.name} to`} listLabel="Objects to find a path to"
                     onPick={(m) => findPath(sel.entity!, m)}
-                    render={(m) => <>{m.displayName ?? m.name} <span className="muted small">{typeName(m)}</span></>} />
-                  {pathNote && <p className="muted" role="status">{pathNote}</p>}
+                    render={(m) => <>{m.displayName ?? m.name} <span className="muted small">{typeName(m)}</span><StackTag instance={m.instance} /></>} />
+                  {/* One status, always there, so what is found is announced. */}
+                  <p className="visually-hidden" role="status">
+                    {pathNote ?? (path ? `Path, ${path.names.length - 1} link${path.names.length === 2 ? "" : "s"}: ${path.names.join(" then ")}` : "")}
+                  </p>
+                  {pathNote && <p className="muted" aria-hidden="true">{pathNote}</p>}
                   {path && (
-                    <p role="status"><strong>Path</strong> ({(path.names.length - 1).toLocaleString()} link{path.names.length === 2 ? "" : "s"}): {path.names.join(" → ")}{" "}
+                    <p><strong>Path</strong> ({(path.names.length - 1).toLocaleString()} link{path.names.length === 2 ? "" : "s"}): <Arrows names={path.names} />{" "}
                       <button type="button" className="link-btn" onClick={clearPath}>Clear</button></p>
                   )}
                   {path && routes && routes.list.length > 1 && (
@@ -1402,10 +1424,11 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                       <ol className="bloom-routes">
                         {routes.list.map((rt, i) => (
                           <li key={i}>
-                            {i === routes.at
-                              ? <strong aria-current="true">{rt.objects.slice(1, -1).map((o) => o.displayName ?? o.name).join(" → ") || "directly"} (drawn)</strong>
-                              : <button type="button" className="link-btn" onClick={() => findPath(routes.from, routes.to, { allowBusy: routes.allowBusy, at: i })}>
-                                via {rt.objects.slice(1, -1).map((o) => o.displayName ?? o.name).join(" → ")}</button>}
+                            {/* Every route a button, the drawn one marked: choosing one keeps the focus where it is. */}
+                            <button type="button" className="link-btn" aria-current={i === routes.at ? "true" : undefined}
+                              onClick={() => { if (i !== routes.at) findPath(routes.from, routes.to, { allowBusy: routes.allowBusy, at: i }); }}>
+                              {rt.objects.length > 2 ? <>via <Arrows names={rt.objects.slice(1, -1).map((o) => o.displayName ?? o.name)} /></> : "directly"}</button>
+                            {i === routes.at && <span className="muted"> · drawn</span>}
                           </li>
                         ))}
                       </ol>
@@ -1493,4 +1516,9 @@ function flowDepth(list: Node[], links: Edge[], start: string | undefined, model
     }
   }
   return depth;
+}
+
+/** Names with arrows between, read as "then". */
+function Arrows({ names }: { names: string[] }) {
+  return <>{names.map((n, i) => <Fragment key={i}>{i > 0 && <><span aria-hidden="true"> → </span><span className="visually-hidden"> then </span></>}{n}</Fragment>)}</>;
 }

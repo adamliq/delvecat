@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Entity, EntityType } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
@@ -12,8 +12,8 @@ import { entityPath } from "../lib/routes";
 import { typeLabel, pluralTypeLabel } from "../lib/labels";
 import { objectModel } from "../lib/objectGraph";
 import {
-  BUSY_LINKS, CHAINS, LOOP_KIND, commonGround, findIslands, findLoops, followChains, nearDuplicates, rankedTypes, reliance, topRelied,
-  type Loop, type LoopKind,
+  BUSY_LINKS, CHAINS, LOOP_KIND, commonGroundSteps, findIslands, findLoops, followChains, nearDuplicates, reliance, topRelied,
+  type Loop, type LoopKind, type Shared,
 } from "../lib/graphAnalysis";
 
 type View = "loops" | "relied" | "islands" | "duplicates" | "common" | "chains";
@@ -25,33 +25,56 @@ const VIEWS: [View, string][] = [
 const graphLink = (id: string) => `/graph?start=${encodeURIComponent(id)}`;
 const tn = (t: string) => typeLabel(t as EntityType);
 
-function Obj({ e, type = true }: { e: Entity; type?: boolean }) {
+const nameOf = (e: Entity) => e.displayName ?? e.name;
+
+function Obj({ e, type = true, stack = true }: { e: Entity; type?: boolean; stack?: boolean }) {
   return (
     <span>
-      <Link to={entityPath(e.id)}>{e.displayName ?? e.name}</Link>
+      <Link to={entityPath(e.id)}>{nameOf(e)}</Link>
       {type && <span className="muted small"> {tn(e.type)}</span>}
-      <StackTag instance={e.instance} />
+      {stack && <StackTag instance={e.instance} />}
     </span>
   );
 }
 
-function Working({ what }: { what: string }) {
-  return <p className="muted" role="status">Working out {what}…</p>;
+/** Each view: its hidden heading, then one live status that stays in place while the work goes
+ * on and when it is done, so a screen reader hears "Working out…" and then the answer. */
+function ViewBody({ title, status, children }: { title: string; status: string; children?: ReactNode }) {
+  return (
+    <section>
+      <h2 className="visually-hidden">{title}</h2>
+      <p className="visually-hidden" role="status">{status}</p>
+      {children}
+    </section>
+  );
 }
 
-const TONE_ICON = { critical: "✕", warning: "!", info: "i" } as const;
+function Working({ what }: { what: string }) {
+  return <p className="muted" aria-hidden="true">Working out {what}…</p>;
+}
+
+/** A link to the object in the graph, named for it (there is one in every row). */
+function GraphLink({ e }: { e: Entity }) {
+  return <Link className="small nowrap" to={graphLink(e.id)}>In the graph<span className="visually-hidden">: {nameOf(e)}</span></Link>;
+}
+
+const TONE_ICON = { critical: "✕", warning: "!", info: "" } as const;
 const TONE_CLASS = { critical: "status-critical", warning: "status-warning", info: "status-unknown" } as const;
 
 function KindLabel({ kind }: { kind: LoopKind }) {
   const k = LOOP_KIND[kind];
-  return <span className={`status-label ${TONE_CLASS[k.tone]}`}><span aria-hidden="true">{TONE_ICON[k.tone]} </span>{k.label}</span>;
+  const icon = TONE_ICON[k.tone];
+  return <span className={`status-label ${TONE_CLASS[k.tone]}${icon ? " has-icon" : ""}`}>{icon && <span aria-hidden="true">{icon} </span>}{k.label}</span>;
 }
+
+/** An arrow seen, "then" heard. */
+const Then = () => <><span className="muted" aria-hidden="true"> → </span><span className="visually-hidden"> then </span></>;
 
 function Chain({ items, ring }: { items: Entity[]; ring?: boolean }) {
   return (
     <span className="dep-chain">
-      {items.map((e, i) => <Fragment key={e.id + i}>{i > 0 && <span className="muted" aria-label="then"> → </span>}<Obj e={e} type={false} /></Fragment>)}
-      {ring && items.length > 1 && <><span className="muted" aria-label="then"> → </span><span className="muted">{items[0].displayName ?? items[0].name}</span></>}
+      {items.map((e, i) => <Fragment key={e.id + i}>{i > 0 && <Then />}<Obj e={e} type={false} stack={false} /></Fragment>)}
+      {ring && items.length > 1 && <><Then /><span className="muted">{nameOf(items[0])}</span></>}
     </span>
   );
 }
@@ -59,15 +82,16 @@ function Chain({ items, ring }: { items: Entity[]; ring?: boolean }) {
 function LoopsView() {
   const { catalog } = useCatalog();
   const loops = useSliced(() => findLoops(catalog), [catalog]);
-  const [showInfo, setShowInfo] = useState(false);
-  if (!loops) return <Working what="loops" />;
+  const [params, update] = useUrlState();
+  const showInfo = params.get("info") === "1";
+  if (!loops) return <ViewBody title="Loops" status="Working out loops…"><Working what="loops" /></ViewBody>;
   const counts = new Map<LoopKind, number>();
   for (const l of loops) counts.set(l.kind, (counts.get(l.kind) ?? 0) + 1);
   const shown = showInfo ? loops : loops.filter((l) => LOOP_KIND[l.kind].tone !== "info");
   const info = loops.length - loops.filter((l) => LOOP_KIND[l.kind].tone !== "info").length;
+  const toFix = loops.length - info;
   return (
-    <section>
-      <h2 className="visually-hidden">Loops</h2>
+    <ViewBody title="Loops" status={`${toFix.toLocaleString()} loop${toFix === 1 ? "" : "s"} to look at${info ? `, ${info.toLocaleString()} more that are usually on purpose` : ""}.`}>
       <p className="small muted">
         Objects that depend on each other in a circle, found over every dependency (what searches read, use and write; what feeds what) and role inheritance.
         Drilldowns between dashboards are left out: they are a way to move, not a dependency.
@@ -79,9 +103,10 @@ function LoopsView() {
               <li key={k}><KindLabel kind={k} /> <strong>{counts.get(k)}</strong> <span className="small muted">{LOOP_KIND[k].about}</span></li>
             ))}
           </ul>
+          {!toFix && <p className="notice">No loops to fix: the only ones are searches that read what they write.</p>}
           {info > 0 && (
             <p className="small">
-              <label><input type="checkbox" checked={showInfo} onChange={(e) => setShowInfo(e.target.checked)} /> Show the {info} search{info === 1 ? "" : "es"} that read what {info === 1 ? "it writes" : "they write"} (usually on purpose)</label>
+              <label><input type="checkbox" checked={showInfo} onChange={(e) => update({ info: e.target.checked ? "1" : null })} /> Show the {info} search{info === 1 ? "" : "es"} that read what {info === 1 ? "it writes" : "they write"} (usually on purpose)</label>
             </p>
           )}
           {shown.length > 0 && (
@@ -93,39 +118,44 @@ function LoopsView() {
               rowKey={(l: Loop) => l.members.map((e) => e.id).join("|")}
               limit={100}
               columns={[
-                { label: "Kind", value: (l) => LOOP_KIND[l.kind].label, render: (l) => <KindLabel kind={l.kind} /> },
-                { label: "Objects", value: (l) => l.size },
+                { label: "Kind", className: "nowrap", value: (l) => LOOP_KIND[l.kind].label, render: (l) => <KindLabel kind={l.kind} /> },
+                { label: "Size", className: "num", value: (l) => l.size },
                 { label: "The loop", noSort: true, value: (l) => l.members.map((e) => e.name).join(" → "),
-                  render: (l) => <>{l.size === 1 ? <><Obj e={l.members[0]} /> <span className="muted small">refers to itself</span></> : <Chain items={l.members.slice(0, 12)} ring={l.members.length <= 12} />}
+                  render: (l) => <>{l.size === 1 ? <><Obj e={l.members[0]} stack={false} /> <span className="muted small">refers to itself</span></> : <Chain items={l.members.slice(0, 12)} ring={l.members.length <= 12} />}
                     {l.members.length > 12 && <span className="muted small"> and {l.size - 12} more</span>}</> },
-                { label: "", noSort: true, value: () => "", render: (l) => <Link className="small" to={graphLink(l.members[0].id)}>In the graph</Link> },
+                { label: "Stack", value: (l) => l.members[0].instance, render: (l) => <StackTag instance={l.members[0].instance} /> },
+                { label: "Graph", noSort: true, value: () => "", render: (l) => <GraphLink e={l.members[0]} /> },
               ]}
             />
           )}
         </>
       )}
-    </section>
+    </ViewBody>
   );
+}
+
+/** A share of the highest listed, as a short bar with its number. */
+function Share({ n }: { n: number }) {
+  return <span className="dep-share"><span className="dep-share-bar" aria-hidden="true"><span style={{ width: `${n}%` }} /></span>{n}%</span>;
 }
 
 function ReliedView() {
   const { catalog } = useCatalog();
   const [params, update] = useUrlState();
   const r = useSliced(() => reliance(catalog), [catalog]);
-  const types = useMemo(() => (r ? rankedTypes(catalog, r.graph) : []), [catalog, r]);
+  const types = r?.types ?? [];
   const type = types.some(([t]) => t === params.get("type")) ? params.get("type")! : "";
   const rows = useMemo(() => (r ? topRelied(catalog, r, type, 100) : []), [catalog, r, type]);
-  if (!r) return <Working what="what the most depends on" />;
+  if (!r) return <ViewBody title="Most relied on" status="Working out what is most relied on…"><Working what="what is most relied on" /></ViewBody>;
   return (
-    <section>
-      <h2 className="visually-hidden">Most relied on</h2>
+    <ViewBody title="Most relied on" status={`The ${rows.length} most relied on${type ? ` ${pluralTypeLabel(type as EntityType).toLowerCase()}` : ""}, highest first.`}>
       <p className="small muted">
         The objects most depended on, directly or through others: change or lose one, and much stops working. <em>Weight</em> is PageRank over the
         dependencies: an object relied on by objects that are themselves relied on weighs more. <em>On the way</em> is how often it lies on the shortest
         chain between two other objects (betweenness, {r.exact ? "from every object" : `estimated from ${r.samples.toLocaleString()} starting objects`}): a high one is a single point every chain passes.
-        Both as a share of the highest listed.
+        Both as a share of the highest listed. The same object on mirrored stacks is listed once per stack: pick a stack at the top of the page to see one.
       </p>
-      <div className="filters sched-pick">
+      <div className="dep-select">
         <label>Type{" "}
           <select value={type} onChange={(e) => update({ type: e.target.value || null })}>
             <option value="">All types</option>
@@ -134,39 +164,39 @@ function ReliedView() {
         </label>
       </div>
       <DataTable
-        label="Most relied on"
+        label="Most relied on: top 100"
         csvName="delvecat-most-relied-on"
-        className="mini-table"
+        className="mini-table dep-relied"
         rows={rows}
         rowKey={(x) => x.entity.id}
         limit={50}
         columns={[
           { label: "Object", value: (x) => x.entity.name, render: (x) => <Obj e={x.entity} /> },
-          { label: "Weight", className: "num", value: (x) => x.rank, render: (x) => <span title="PageRank, as a share of the highest listed">{x.rank}</span> },
-          { label: "On the way", className: "num", value: (x) => x.between, render: (x) => <span title="Betweenness, as a share of the highest listed">{x.between}</span> },
-          { label: "Depend on it directly", className: "num", value: (x) => x.dependents, render: (x) => x.dependents.toLocaleString() },
-          { label: "It depends on", className: "num", value: (x) => x.dependsOn, render: (x) => x.dependsOn.toLocaleString() },
+          { label: "Weight", className: "num", title: "PageRank, as a share of the highest listed", value: (x) => x.rank, render: (x) => <Share n={x.rank} /> },
+          { label: "On the way", className: "num", title: "Betweenness, as a share of the highest listed", value: (x) => x.between, render: (x) => <Share n={x.between} /> },
+          { label: "Direct dependents", className: "num", value: (x) => x.dependents, render: (x) => x.dependents.toLocaleString() },
+          { label: "Depends on", className: "num", value: (x) => x.dependsOn, render: (x) => x.dependsOn.toLocaleString() },
         ]}
       />
-    </section>
+    </ViewBody>
   );
 }
 
 function IslandsView() {
   const { catalog } = useCatalog();
   const r = useSliced(() => findIslands(catalog), [catalog]);
-  if (!r) return <Working what="islands" />;
+  if (!r) return <ViewBody title="Islands" status="Working out islands…"><Working what="islands" /></ViewBody>;
+  const n = r.islands.length;
   return (
-    <section>
-      <h2 className="visually-hidden">Islands</h2>
+    <ViewBody title="Islands" status={`${n.toLocaleString()} island${n === 1 ? "" : "s"} cut off from data.`}>
       <p className="small muted">
         Groups of objects linked to each other by dependencies but to no index, input, sourcetype or host: knowledge objects, searches and dashboards
         that only refer to each other. Some are fine (a lookup a search keeps up to date); others are left over from apps no longer used, or point at
         data under a name the build could not match.
       </p>
-      <p className="small">
-        {r.groups.toLocaleString()} connected group{r.groups === 1 ? "" : "s"}; the largest has {r.largest.toLocaleString()} objects.{" "}
-        {r.islands.length.toLocaleString()} island{r.islands.length === 1 ? "" : "s"} without indexed data, and {r.unlinked.toLocaleString()} object{r.unlinked === 1 ? "" : "s"} with no dependency at all.
+      <p className="small" title={`${r.groups.toLocaleString()} connected groups in all; the largest has ${r.largest.toLocaleString()} objects.`}>
+        <strong>{n.toLocaleString()} island{n === 1 ? "" : "s"}</strong> cut off from any index, input, sourcetype or host.{" "}
+        {r.unlinked.toLocaleString()} more object{r.unlinked === 1 ? " has" : "s have"} no dependency at all.
       </p>
       {r.islands.length > 0 && (
         <DataTable
@@ -178,32 +208,33 @@ function IslandsView() {
           limit={50}
           columns={[
             { label: "Objects", className: "num", value: (x) => x.size },
-            { label: "Of type", value: (x) => x.types.map(([t, n]) => `${n} ${tn(t)}`).join(", "), render: (x) => <span className="small">{x.types.map(([t, n]) => `${n} ${n === 1 ? tn(t) : pluralTypeLabel(t as EntityType)}`).join(", ")}</span> },
+            { label: "Made of", value: (x) => x.types.map(([t, n]) => `${n} ${tn(t)}`).join(", "), render: (x) => <span className="small">{x.types.map(([t, n]) => `${n} ${n === 1 ? tn(t) : pluralTypeLabel(t as EntityType)}`).join(", ")}</span> },
             { label: "Some of them", noSort: true, value: (x) => x.members.map((e) => e.name).join("; "),
-              render: (x) => <span className="small">{x.members.slice(0, 4).map((e, i) => <Fragment key={e.id}>{i > 0 && ", "}<Obj e={e} type={false} /></Fragment>)}{x.size > 4 && <span className="muted"> and {x.size - 4} more</span>}</span> },
-            { label: "", noSort: true, value: () => "", render: (x) => <Link className="small" to={graphLink(x.members[0].id)}>In the graph</Link> },
+              render: (x) => <span className="small">{x.members.slice(0, 4).map((e, i) => <Fragment key={e.id}>{i > 0 && ", "}<Obj e={e} type={false} stack={false} /></Fragment>)}{x.size > 4 && <span className="muted"> and {x.size - 4} more</span>}</span> },
+            { label: "Stack", value: (x) => x.members[0].instance, render: (x) => <StackTag instance={x.members[0].instance} /> },
+            { label: "Graph", noSort: true, value: () => "", render: (x) => <GraphLink e={x.members[0]} /> },
           ]}
         />
       )}
-    </section>
+    </ViewBody>
   );
 }
 
 function DuplicatesView() {
   const { catalog } = useCatalog();
   const groups = useSliced(() => nearDuplicates(catalog), [catalog]);
-  if (!groups) return <Working what="near-duplicate searches" />;
+  if (!groups) return <ViewBody title="Near-duplicate searches" status="Working out near-duplicate searches…"><Working what="near-duplicate searches" /></ViewBody>;
   const identical = groups.filter((g) => g.identical).length;
+  const summary = `${groups.length.toLocaleString()} group${groups.length === 1 ? "" : "s"}, ${identical === groups.length ? (groups.length === 1 ? "with" : "all with") : `${identical.toLocaleString()} of them with`} the very same SPL.`;
   return (
-    <section>
-      <h2 className="visually-hidden">Near-duplicate searches</h2>
+    <ViewBody title="Near-duplicate searches" status={groups.length ? summary : "No near-duplicate searches."}>
       <p className="small muted">
         Saved searches and detections on the same stack whose SPL is at least 80% alike (the same words in the same order, spacing and case aside):
         candidates to merge, or copies where a fix reached one and not the other. The same search on two stacks is on the Stacks page.
       </p>
       {!groups.length ? <p className="notice">No two searches on one stack are that alike.</p> : (
         <>
-          <p className="small">{groups.length.toLocaleString()} group{groups.length === 1 ? "" : "s"}, {identical.toLocaleString()} of them with the very same SPL.</p>
+          <p className="small">{summary}</p>
           <DataTable
             label="Near-duplicate searches"
             csvName="delvecat-near-duplicate-searches"
@@ -212,19 +243,19 @@ function DuplicatesView() {
             rowKey={(g) => g.members.map((e) => e.id).join("|")}
             limit={50}
             columns={[
-              { label: "Alike", className: "num", value: (g) => g.similarity, render: (g) => g.identical ? <strong>Same SPL</strong> : `${Math.floor(g.similarity * 100)}%` },
+              { label: "Alike", className: "num", value: (g) => g.similarity, render: (g) => <>{g.identical ? <strong>Same SPL</strong> : `${Math.floor(g.similarity * 100)}%`}{g.members.length > 2 && <span className="muted small"><br />{g.members.length} searches</span>}</> },
               { label: "Searches", noSort: true, value: (g) => g.members.map((e) => `${e.name} (${e.app ?? ""})`).join("; "),
                 render: (g) => (
                   <ul className="plain-list small">
-                    {g.members.map((e) => <li key={e.id}><Obj e={e} type={false} /> <span className="muted">{e.app}{e.disabled ? ", disabled" : ""}</span></li>)}
+                    {g.members.map((e) => <li key={e.id}><Obj e={e} type={false} stack={false} /> <span className="muted">{e.app}{e.disabled ? ", disabled" : ""}</span></li>)}
                   </ul>
                 ) },
-              { label: "Count", className: "num", value: (g) => g.members.length },
+              { label: "Stack", value: (g) => g.members[0].instance, render: (g) => <StackTag instance={g.members[0].instance} /> },
             ]}
           />
         </>
       )}
-    </section>
+    </ViewBody>
   );
 }
 
@@ -232,17 +263,19 @@ function Picker({ label, value, onPick }: { label: string; value?: Entity; onPic
   const { catalog } = useCatalog();
   const model = useMemo(() => objectModel(catalog), [catalog]);
   const [q, setQ] = useState("");
-  const matches = useMemo(() => model.startable(catalog, q), [model, catalog, q]);
+  // Typing stays quick in a large catalog: the matches follow when there is time.
+  const later = useDeferredValue(q);
+  const matches = useMemo(() => model.startable(catalog, later), [model, catalog, later]);
   return (
     <div className="dep-pick">
       <span className="small"><strong>{label}</strong>{value ? <>: <Obj e={value} /></> : <span className="muted">: none picked</span>}</span>
       <FindBox value={q} onChange={setQ} matches={matches} placeholder="Find an object…" label={`${label}: find an object`} listLabel="Objects"
-        onPick={(m) => { setQ(""); onPick(m); }} render={(m) => <>{m.displayName ?? m.name} <span className="muted small">{tn(m.type)}</span></>} />
+        onPick={(m) => { setQ(""); onPick(m); }} render={(m) => <>{nameOf(m)} <span className="muted small">{tn(m.type)}</span><StackTag instance={m.instance} /></>} />
     </div>
   );
 }
 
-function SharedTable({ label, rows, a, b }: { label: string; rows: ReturnType<typeof commonGround>["up"]; a: Entity; b: Entity }) {
+function SharedTable({ label, rows, a, b }: { label: string; rows: Shared[]; a: Entity; b: Entity }) {
   return (
     <DataTable
       label={label}
@@ -254,8 +287,8 @@ function SharedTable({ label, rows, a, b }: { label: string; rows: ReturnType<ty
       limit={50}
       columns={[
         { label: "Object", value: (x) => x.entity.name, render: (x) => <><Obj e={x.entity} />{x.busy && <span className="muted small" title={`Over ${BUSY_LINKS.toLocaleString()} links: not gone through`}> (busy)</span>}</> },
-        { label: `Links from ${a.displayName ?? a.name}`, className: "num", value: (x) => x.a },
-        { label: `Links from ${b.displayName ?? b.name}`, className: "num", value: (x) => x.b },
+        { label: `Steps from ${nameOf(a)}`, className: "num", value: (x) => x.a },
+        { label: `Steps from ${nameOf(b)}`, className: "num", value: (x) => x.b },
       ]}
     />
   );
@@ -267,10 +300,13 @@ function CommonView() {
   const a = catalog.byId.get(params.get("a") ?? "");
   const b = catalog.byId.get(params.get("b") ?? "");
   const busyToo = params.get("busy") === "1";
-  const r = useMemo(() => (a && b ? commonGround(catalog, a.id, b.id, 6, busyToo ? Infinity : BUSY_LINKS) : undefined), [catalog, a, b, busyToo]);
+  const r = useSliced(function* () { return a && b ? yield* commonGroundSteps(catalog, a.id, b.id, 6, busyToo ? Infinity : BUSY_LINKS) : undefined; }, [catalog, a, b, busyToo]);
+  const working = !!(a && b && a.id !== b.id && !r);
+  const apart = !!(a && b && a.instance !== b.instance);
+  const status = !a || !b ? "" : a.id === b.id ? "Pick two different objects." : !r ? "Working out what they share…"
+    : `They both depend on ${r.up.length}${r.up.length === 200 ? "+" : ""}, and ${r.down.length}${r.down.length === 200 ? "+" : ""} depend on both.`;
   return (
-    <section>
-      <h2 className="visually-hidden">What two share</h2>
+    <ViewBody title="What two share" status={status}>
       <p className="small muted">
         Pick two objects (two detections that stopped firing, two dashboards that show different numbers) to see what both depend on, and what
         depends on both, nearest first, within six links. A shared macro, lookup or index is often the cause of a problem both have.
@@ -280,6 +316,7 @@ function CommonView() {
         <Picker label="Second" value={b} onPick={(e) => update({ b: e.id })} />
       </div>
       {a && b && a.id === b.id && <p className="notice">Pick two different objects.</p>}
+      {working && <Working what="what they share" />}
       {r && a && b && a.id !== b.id && (
         <>
           {r.busy.length > 0 && !busyToo && (
@@ -289,14 +326,18 @@ function CommonView() {
               <button type="button" className="link-btn" onClick={() => update({ busy: "1" })}>Go through them</button>
             </p>
           )}
-          <h3>Both depend on {r.up.length ? <span className="muted">({r.up.length}{r.up.length === 200 ? "+" : ""})</span> : null}</h3>
-          {r.up.length ? <SharedTable label="Both depend on" rows={r.up} a={a} b={b} /> : <p className="muted small">Nothing within six links.</p>}
-          <h3>Depend on both {r.down.length ? <span className="muted">({r.down.length}{r.down.length === 200 ? "+" : ""})</span> : null}</h3>
-          {r.down.length ? <SharedTable label="Depend on both" rows={r.down} a={a} b={b} /> : <p className="muted small">Nothing within six links.</p>}
-          <p className="small"><Link to={`/graph?start=${encodeURIComponent(a.id)}`}>See how they are connected in the object graph</Link> <span className="muted">(select one, then “How is it connected to…”)</span></p>
+          {apart && !r.up.length && !r.down.length ? <p className="muted small">These two are on different stacks, so they share nothing.</p> : (
+            <>
+              <h3>Both depend on {r.up.length ? <span className="muted">({r.up.length}{r.up.length === 200 ? "+" : ""})</span> : null}</h3>
+              {r.up.length ? <SharedTable label="Both depend on" rows={r.up} a={a} b={b} /> : <p className="muted small">Nothing within six links.</p>}
+              <h3>Depend on both {r.down.length ? <span className="muted">({r.down.length}{r.down.length === 200 ? "+" : ""})</span> : null}</h3>
+              {r.down.length ? <SharedTable label="Depend on both" rows={r.down} a={a} b={b} /> : <p className="muted small">Nothing within six links.</p>}
+            </>
+          )}
+          <p className="small"><Link to={`/graph?start=${encodeURIComponent(a.id)}`}>See how they are connected in the object graph</Link> <span className="muted">(select it, then “How is it connected to…”)</span></p>
         </>
       )}
-    </section>
+    </ViewBody>
   );
 }
 
@@ -306,11 +347,14 @@ function ChainsView() {
   const t = CHAINS.find((x) => x.id === params.get("chain")) ?? CHAINS[0];
   const rows = useSliced(() => followChains(catalog, t), [catalog, t]);
   const reached = rows?.filter((r) => r.ends > 0).length ?? 0;
+  const short = (rows?.length ?? 0) - reached;
+  const toWhat = t.to.map((x) => pluralTypeLabel(x as EntityType).toLowerCase()).join(" or ");
+  // Lower case, except initials (KV).
+  const lower = (x: string) => pluralTypeLabel(x as EntityType).split(" ").map((w) => (/^[A-Z]{2}/.test(w) ? w : w.toLowerCase())).join(" ");
   return (
-    <section>
-      <h2 className="visually-hidden">Chains</h2>
+    <ViewBody title="Chains" status={!rows ? "Working out the chains…" : `${short.toLocaleString()} of ${rows.length.toLocaleString()} reach no ${toWhat}.`}>
       <p className="small muted">Chains of a given shape, followed along dependencies through the kinds of object allowed on the way: where each starts, whether it gets to the end, and one way it does.</p>
-      <div className="filters sched-pick">
+      <div className="dep-select">
         <label>Chain{" "}
           <select value={t.id} onChange={(e) => update({ chain: e.target.value === CHAINS[0].id ? null : e.target.value })}>
             {CHAINS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
@@ -319,11 +363,11 @@ function ChainsView() {
       </div>
       <p className="small">
         {t.about}{" "}
-        <span className="muted">From {t.from.map((x) => pluralTypeLabel(x as EntityType)).join(" or ")}, through {t.via.map((x) => pluralTypeLabel(x as EntityType).toLowerCase()).join(", ")}, to {t.to.map((x) => pluralTypeLabel(x as EntityType).toLowerCase()).join(" or ")}.</span>
+        <span className="muted">From {t.from.map(lower).join(" or ")}, through {t.via.filter((x) => !t.from.includes(x)).map(lower).join(", ")}, to {t.to.map(lower).join(" or ")}.</span>
       </p>
       {!rows ? <Working what="the chains" /> : !rows.length ? <p className="muted">There is nothing for this chain to start from.</p> : (
         <>
-          <p className="small"><strong>{reached.toLocaleString()}</strong> of {rows.length.toLocaleString()} get to the end; those that do not are listed first.</p>
+          <p className="small"><strong className={short ? "dep-short" : undefined}>{short.toLocaleString()}</strong> of {rows.length.toLocaleString()} reach no {toWhat}{short ? "; listed first" : ""}.</p>
           <DataTable
             label={t.label}
             csvName={`delvecat-chains-${t.id}`}
@@ -333,13 +377,13 @@ function ChainsView() {
             limit={50}
             columns={[
               { label: "Starts at", value: (r) => r.start.name, render: (r) => <Obj e={r.start} type={false} /> },
-              { label: "Ends reached", className: "num", value: (r) => r.ends, render: (r) => r.ends ? `${r.ends}${r.capped ? "+" : ""}` : <span className="status-label status-warning"><span aria-hidden="true">! </span>None{r.capped ? " found" : ""}</span> },
-              { label: "One way", noSort: true, value: (r) => r.example?.map((e) => e.name).join(" → ") ?? "", render: (r) => r.example ? <span className="small"><Chain items={r.example.slice(1)} /></span> : <span className="muted cell-empty">—</span> },
+              { label: "Ends reached", className: "num", value: (r) => r.ends, render: (r) => r.ends ? `${r.ends}${r.capped ? "+" : ""}` : <span className="status-label status-warning has-icon"><span aria-hidden="true">! </span>None{r.capped ? " found" : ""}</span> },
+              { label: "One way", noSort: true, value: (r) => r.example?.map((e) => e.name).join(" → ") ?? "", render: (r) => r.example ? <span className="small"><Chain items={r.example.slice(1)} /></span> : null },
             ]}
           />
         </>
       )}
-    </section>
+    </ViewBody>
   );
 }
 

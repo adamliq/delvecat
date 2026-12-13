@@ -12,6 +12,7 @@
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import { flowDirection } from "./lineage";
+import { sortSteps } from "./sliced";
 
 /** Work between pauses. */
 const STEP = 200_000;
@@ -19,6 +20,29 @@ const STEP = 200_000;
 /** Objects with more links than this are "busy" (an index every search reads, an app with
  * thousands of objects): walks note them but do not go on through them, unless asked to. */
 export const BUSY_LINKS = 2000;
+
+interface Run<T> { work: Generator<void, T>; done: boolean; value?: T }
+const runs = new WeakMap<Catalog, Map<string, Run<unknown>>>();
+
+/** One run of a piece of work per catalog, shared by every page asking for it: leaving a page
+ * before the work is done does not throw it away, and the next page goes on from there. */
+function* shared<T>(catalog: Catalog, key: string, make: () => Generator<void, T>): Generator<void, T> {
+  let m = runs.get(catalog);
+  if (!m) runs.set(catalog, (m = new Map()));
+  let r = m.get(key) as Run<T> | undefined;
+  if (!r) m.set(key, (r = { work: make(), done: false }));
+  while (!r.done) {
+    let s: IteratorResult<void, T>;
+    try {
+      s = r.work.next();
+    } catch (e) {
+      m.delete(key);
+      throw e;
+    }
+    if (s.done) { r.done = true; r.value = s.value; } else yield;
+  }
+  return r.value as T;
+}
 
 export interface DepGraph {
   /** Object numbers run 0..n-1 (catalog.numberOf). */
@@ -34,12 +58,12 @@ export interface DepGraph {
 /** A drilldown is a way to move between dashboards, not a dependency. */
 const NOT_DEPENDENCY = new Set<string>(["drillsInto"]);
 
-const graphs = new WeakMap<Catalog, DepGraph>();
-
 /** The catalog's dependency graph, both ways, each pair once. */
-export function* dependencyGraph(catalog: Catalog): Generator<void, DepGraph> {
-  const hit = graphs.get(catalog);
-  if (hit) return hit;
+export function dependencyGraph(catalog: Catalog): Generator<void, DepGraph> {
+  return shared(catalog, "graph", () => buildGraph(catalog));
+}
+
+function* buildGraph(catalog: Catalog): Generator<void, DepGraph> {
   const { from, to, typeOf, typeNames, ids, length } = catalog.edges;
   const dir = Int8Array.from(typeNames, (t) => (NOT_DEPENDENCY.has(t) ? 0 : flowDirection(t)));
   const n = ids.length;
@@ -65,9 +89,10 @@ export function* dependencyGraph(catalog: Catalog): Generator<void, DepGraph> {
   // ...then each object's list once per neighbour (a stamp per object, no set of pairs).
   const stamp = new Int32Array(n);
   const downStart = new Int32Array(n + 1), upStart = new Int32Array(n + 1);
-  let kept = 0;
+  let kept = 0, work = 0;
   for (let u = 0; u < n; u++) {
     for (let j = cnt[u]; j < cnt[u + 1]; j++) {
+      if (++work % STEP === 0) yield;
       const w = raw[j];
       if (stamp[w] === u + 1) continue;
       stamp[w] = u + 1;
@@ -75,15 +100,17 @@ export function* dependencyGraph(catalog: Catalog): Generator<void, DepGraph> {
       upStart[w + 1]++;
     }
     downStart[u + 1] = kept;
-    if (u % STEP === STEP - 1) yield;
   }
   const down = raw.slice(0, kept);
   for (let i = 0; i < n; i++) upStart[i + 1] += upStart[i];
   const up = new Int32Array(kept), uk = upStart.slice(0, n);
-  for (let u = 0; u < n; u++) for (let j = downStart[u]; j < downStart[u + 1]; j++) up[uk[down[j]]++] = u;
-  const g = { n, downStart, down, upStart, up };
-  graphs.set(catalog, g);
-  return g;
+  for (let u = 0; u < n; u++) {
+    for (let j = downStart[u]; j < downStart[u + 1]; j++) {
+      up[uk[down[j]]++] = u;
+      if (++work % STEP === 0) yield;
+    }
+  }
+  return { n, downStart, down, upStart, up };
 }
 
 /** Links of an object in the dependency graph, both ways. */
@@ -144,7 +171,7 @@ export function* stronglyConnected(n: number, start: Int32Array, adj: Int32Array
 
 // --- 1. Loops ------------------------------------------------------------------------------
 
-export type LoopKind = "definitions" | "roles" | "feedback" | "selfUpdating" | "other";
+export type LoopKind = "definitions" | "roles" | "feedback" | "sharedStore" | "selfUpdating" | "other";
 
 export const LOOP_KIND: Record<LoopKind, { label: string; tone: "critical" | "warning" | "info"; about: string }> = {
   definitions: {
@@ -159,9 +186,13 @@ export const LOOP_KIND: Record<LoopKind, { label: string; tone: "critical" | "wa
     label: "Searches fed by their own results", tone: "warning",
     about: "Several searches whose results come back to them through lookups, summary indexes or collections: one wrong result keeps feeding itself.",
   },
+  sharedStore: {
+    label: "Searches sharing a store they write", tone: "info",
+    about: "Several searches that read and write one index, lookup or collection (the notable or risk index, a summary index): usual in Enterprise Security, worth a look only if one search's results should not reach the others.",
+  },
   selfUpdating: {
     label: "Searches that read what they write", tone: "info",
-    about: "One search and the lookup, summary index or collection it both reads and writes: usually a tracker kept up to date on purpose.",
+    about: "One search and the lookups, summary indexes or collections it both reads and writes: usually a tracker kept up to date on purpose.",
   },
   other: { label: "Other loops", tone: "warning", about: "Objects that depend on each other in a circle." },
 };
@@ -174,14 +205,21 @@ export interface Loop {
   /** In the order the loop runs, where it could be followed; the first few hundred. */
   members: Entity[];
   size: number;
+  /** Every member's id, when there are more than ``members`` holds. */
+  allIds?: Set<string>;
 }
+
+const STORE = new Set(["index", "lookup", "kvCollection"]);
 
 function loopKind(members: Entity[]): LoopKind {
   if (members.every((e) => DEFINITION.has(e.type))) return "definitions";
   if (members.every((e) => e.type === "role")) return "roles";
   const searches = members.filter((e) => SEARCHING.has(e.type)).length;
-  if (searches === 1 && members.length === 2) return "selfUpdating";
-  if (searches >= 1) return "feedback";
+  if (searches === 1) return "selfUpdating";
+  // Several searches round one store (each reading and writing the notable index): one store, the rest searches.
+  const rest = members.filter((e) => !SEARCHING.has(e.type));
+  if (searches > 1 && rest.length === 1 && STORE.has(rest[0].type)) return "sharedStore";
+  if (searches > 1) return "feedback";
   return "other";
 }
 
@@ -226,22 +264,26 @@ function linksOfType(catalog: Catalog, type: string): { start: Int32Array; adj: 
   return { start, adj, self };
 }
 
-const LOOP_ORDER: LoopKind[] = ["definitions", "roles", "feedback", "other", "selfUpdating"];
+const LOOP_ORDER: LoopKind[] = ["definitions", "roles", "feedback", "other", "sharedStore", "selfUpdating"];
 const MAX_MEMBERS = 300;
 
 /** Every loop in the catalog: in the dependency graph, in role inheritance, and objects that
  * use themselves (a macro calling itself). Most serious first, then largest. */
-const loopsKept = new WeakMap<Catalog, Loop[]>();
+export function findLoops(catalog: Catalog): Generator<void, Loop[]> {
+  return shared(catalog, "loops", () => buildLoops(catalog));
+}
 
-export function* findLoops(catalog: Catalog): Generator<void, Loop[]> {
-  const kept = loopsKept.get(catalog);
-  if (kept) return kept;
+function* buildLoops(catalog: Catalog): Generator<void, Loop[]> {
   const g = yield* dependencyGraph(catalog);
   const loops: Loop[] = [];
   const make = (nums: number[], start: Int32Array, adj: Int32Array, kind?: LoopKind) => {
-    const ordered = nums.length > MAX_MEMBERS ? nums.slice(0, MAX_MEMBERS) : loopOrder(nums, start, adj, catalog);
+    const big = nums.length > MAX_MEMBERS;
+    const ordered = big ? nums.slice(0, MAX_MEMBERS) : loopOrder(nums, start, adj, catalog);
     const members = ordered.flatMap((u) => { const e = catalog.entityOfNumber(u); return e ? [e] : []; });
-    if (members.length) loops.push({ kind: kind ?? loopKind(members), members, size: nums.length });
+    const all = big ? nums.flatMap((u) => { const e = catalog.entityOfNumber(u); return e ? [e] : []; }) : members;
+    if (members.length) {
+      loops.push({ kind: kind ?? loopKind(all), members, size: nums.length, ...(big ? { allIds: new Set(all.map((e) => e.id)) } : {}) });
+    }
   };
   for (const c of yield* stronglyConnected(g.n, g.downStart, g.down)) make(c, g.downStart, g.down);
   const roles = linksOfType(catalog, "inherits");
@@ -259,13 +301,12 @@ export function* findLoops(catalog: Catalog): Generator<void, Loop[]> {
     if (e) loops.push({ kind: type === "inherits" ? "roles" : DEFINITION.has(e.type) ? "definitions" : SEARCHING.has(e.type) ? "selfUpdating" : "other", members: [e], size: 1 });
   }
   loops.sort((a, b) => LOOP_ORDER.indexOf(a.kind) - LOOP_ORDER.indexOf(b.kind) || b.size - a.size || a.members[0].name.localeCompare(b.members[0].name));
-  loopsKept.set(catalog, loops);
   return loops;
 }
 
 /** The loops an object is in (its page's note). */
 export function loopsOf(loops: Loop[], id: string): Loop[] {
-  return loops.filter((l) => l.members.some((e) => e.id === id));
+  return loops.filter((l) => l.allIds?.has(id) ?? l.members.some((e) => e.id === id));
 }
 
 // --- 5. What the most depends on ----------------------------------------------------------
@@ -281,17 +322,23 @@ export interface Reliance {
   /** Every object was a start: exact, not estimated. */
   exact: boolean;
   graph: DepGraph;
+  /** Objects that may be ranked (they feed something), highest rank first. */
+  byRank: Int32Array;
+  /** Their types, with how many of each, most first. */
+  types: [string, number][];
 }
 
-const reliances = new WeakMap<Catalog, Reliance>();
 
 /** Starting objects for betweenness: every one in a small catalog, fewer as it grows (about
  * 40 million steps in all), never fewer than 32. */
 const sampleCount = (starts: number, size: number) => Math.min(starts, Math.max(32, Math.floor(40_000_000 / Math.max(1, size))));
 
-export function* reliance(catalog: Catalog, samples?: number, iterations = 30, damping = 0.85): Generator<void, Reliance> {
-  const hit = reliances.get(catalog);
-  if (hit) return hit;
+export function reliance(catalog: Catalog, samples?: number, iterations = 30, damping = 0.85): Generator<void, Reliance> {
+  const usual = samples === undefined && iterations === 30 && damping === 0.85;
+  return usual ? shared(catalog, "reliance", () => buildReliance(catalog)) : buildReliance(catalog, samples, iterations, damping);
+}
+
+function* buildReliance(catalog: Catalog, samples?: number, iterations = 30, damping = 0.85): Generator<void, Reliance> {
   const g = yield* dependencyGraph(catalog);
   const { n, upStart, up, downStart, down } = g;
   let rank = new Float64Array(n).fill(n ? 1 / n : 0);
@@ -339,14 +386,29 @@ export function* reliance(catalog: Catalog, samples?: number, iterations = 30, d
         const v = up[j];
         if (dist[v] === dist[w] - 1) delta[v] += (sigma[v] / sigma[w]) * (1 + delta[w]);
       }
+      if (++work % STEP === 0) yield;
       between[w] += delta[w];
     }
     for (let i = 0; i < tail; i++) { const u = order[i]; dist[u] = -1; sigma[u] = 0; delta[u] = 0; }
     yield;
   }
-  const r = { rank, between, samples: chosen.length, exact: chosen.length === starts.length, graph: g };
-  reliances.set(catalog, r);
-  return r;
+  // Objects that may be ranked, highest first, and how many of each type: worked out once
+  // here, so choosing a type on the page is quick.
+  const ranked: number[] = [];
+  const types = new Map<string, number>();
+  for (let u = 0; u < n; u++) {
+    if (downStart[u] === downStart[u + 1]) continue;
+    const e = catalog.entityOfNumber(u);
+    if (!e || NOT_RANKED.has(e.type)) continue;
+    ranked.push(u);
+    types.set(e.type, (types.get(e.type) ?? 0) + 1);
+    if (u % STEP === STEP - 1) yield;
+  }
+  const byRank = yield* sortSteps(ranked, (a, b) => rank[b] - rank[a]);
+  return {
+    rank, between, samples: chosen.length, exact: chosen.length === starts.length, graph: g,
+    byRank: Int32Array.from(byRank), types: [...types].sort((a, b) => b[1] - a[1]),
+  };
 }
 
 export interface Relied {
@@ -365,16 +427,12 @@ const NOT_RANKED = new Set(["instance", "splunkCloudTenant", "host", "source", "
 
 /** The objects the most depends on (of one type, or any), by rank. */
 export function topRelied(catalog: Catalog, r: Reliance, type = "", top = 100): Relied[] {
-  const { rank, between, graph: g } = r;
-  const pick: number[] = [];
-  for (let u = 0; u < g.n; u++) {
-    if (g.downStart[u] === g.downStart[u + 1]) continue;
-    const e = catalog.entityOfNumber(u);
-    if (!e || NOT_RANKED.has(e.type) || (type && e.type !== type)) continue;
-    pick.push(u);
+  const { rank, between, graph: g, byRank } = r;
+  const shown: number[] = [];
+  for (let i = 0; i < byRank.length && shown.length < top; i++) {
+    const u = byRank[i];
+    if (!type || catalog.entityOfNumber(u)?.type === type) shown.push(u);
   }
-  pick.sort((a, b) => rank[b] - rank[a]);
-  const shown = pick.slice(0, top);
   const maxR = Math.max(...shown.map((u) => rank[u]), 0) || 1;
   const maxB = Math.max(...shown.map((u) => between[u]), 0) || 1;
   return shown.map((u) => ({
@@ -384,17 +442,6 @@ export function topRelied(catalog: Catalog, r: Reliance, type = "", top = 100): 
     dependents: g.downStart[u + 1] - g.downStart[u],
     dependsOn: g.upStart[u + 1] - g.upStart[u],
   }));
-}
-
-/** The types ranked, with how many objects of each feed something. */
-export function rankedTypes(catalog: Catalog, g: DepGraph): [string, number][] {
-  const by = new Map<string, number>();
-  for (let u = 0; u < g.n; u++) {
-    if (g.downStart[u] === g.downStart[u + 1]) continue;
-    const e = catalog.entityOfNumber(u);
-    if (e && !NOT_RANKED.has(e.type)) by.set(e.type, (by.get(e.type) ?? 0) + 1);
-  }
-  return [...by].sort((a, b) => b[1] - a[1]);
 }
 
 // --- 6. Islands ---------------------------------------------------------------------------
@@ -416,12 +463,16 @@ export interface Islands {
   largest: number;
   /** Objects linked to nothing at all along dependencies. */
   unlinked: number;
-  /** Groups apart from the largest that hold no indexed data: knowledge objects, searches and
-   * dashboards that only refer to each other. Largest first. */
+  /** Groups that hold no indexed data: knowledge objects, searches and dashboards that only
+   * refer to each other. Largest first. */
   islands: Island[];
 }
 
-export function* findIslands(catalog: Catalog): Generator<void, Islands> {
+export function findIslands(catalog: Catalog): Generator<void, Islands> {
+  return shared(catalog, "islands", () => buildIslands(catalog));
+}
+
+function* buildIslands(catalog: Catalog): Generator<void, Islands> {
   const g = yield* dependencyGraph(catalog);
   const { n, downStart, down } = g;
   const parent = new Int32Array(n);
@@ -447,6 +498,8 @@ export function* findIslands(catalog: Catalog): Generator<void, Islands> {
     size[r]++;
     if (DATA.has(e.type)) data[r] = 1;
   }
+  // Objects in no relationship at all have no number.
+  for (const e of catalog.entities) if (catalog.numberOf(e.id) === undefined) unlinked++;
   yield;
   let largest = -1, groups = 0;
   for (let u = 0; u < n; u++) {
@@ -459,7 +512,7 @@ export function* findIslands(catalog: Catalog): Generator<void, Islands> {
     const e = catalog.entityOfNumber(u);
     if (!e || degree(g, u) === 0) continue;
     const r = root(u);
-    if (r === largest || data[r] || size[r] < 2) continue;
+    if (data[r] || size[r] < 2) continue;
     let x = by.get(r);
     if (!x) by.set(r, (x = { types: new Map(), members: [] }));
     x.types.set(e.type, (x.types.get(e.type) ?? 0) + 1);
@@ -505,51 +558,121 @@ export interface DuplicateGroup {
 
 const splOf = (e: Entity) => String((e.properties as { search?: unknown } | undefined)?.search ?? "");
 
-/** Saved searches and detections on the same stack whose SPL is at least ``threshold``
- * alike (Jaccard similarity of word pairs), grouped. Word pairs most searches share
- * (``index=main``) do not make two searches candidates, but still count in the score. */
-const dupsKept = new WeakMap<Catalog, DuplicateGroup[]>();
+/** 32-bit FNV-1a of a string, going on from ``h``. */
+function hashOf(text: string, h = 0x811c9dc5): number {
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return h | 0;
+}
 
-export function* nearDuplicates(catalog: Catalog, threshold = 0.8, common = 50): Generator<void, DuplicateGroup[]> {
-  const usual = threshold === 0.8 && common === 50;
-  const kept = usual ? dupsKept.get(catalog) : undefined;
-  if (kept) return kept;
+/** splShingles as sorted, distinct 32-bit hashes: far less memory than strings at scale. */
+function shingleHashes(spl: string): Int32Array {
+  const words = spl.toLowerCase().match(/[\w.:*=<>!-]+|\|/g) ?? [];
+  const wh = words.map((w) => hashOf(w));
+  const out = new Int32Array(Math.max(words.length - 1, words.length === 1 ? 1 : 0));
+  if (words.length === 1) out[0] = wh[0];
+  for (let i = 0; i + 1 < words.length; i++) out[i] = hashOf(words[i + 1], Math.imul(wh[i] ^ 0x20, 0x01000193));
+  out.sort();
+  let k = 0;
+  for (let i = 0; i < out.length; i++) if (!k || out[i] !== out[k - 1]) out[k++] = out[i];
+  return out.subarray(0, k);
+}
+
+function jaccardSorted(a: Int32Array, b: Int32Array): number {
+  if (!a.length && !b.length) return 1;
+  let i = 0, j = 0, both = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { both++; i++; j++; } else if (a[i] < b[j]) i++; else j++;
+  }
+  return both / (a.length + b.length - both);
+}
+
+const normalSpl = (e: Entity) => splOf(e).toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Saved searches and detections on the same stack whose SPL is at least ``threshold``
+ * alike (Jaccard similarity of word pairs), grouped; exact copies (spacing and case aside)
+ * are found by their text, the rest by prefix filtering on their rarest word pairs. */
+export function nearDuplicates(catalog: Catalog, threshold = 0.8): Generator<void, DuplicateGroup[]> {
+  return threshold === 0.8 ? shared(catalog, "duplicates", () => buildDuplicates(catalog, threshold)) : buildDuplicates(catalog, threshold);
+}
+
+function* buildDuplicates(catalog: Catalog, threshold: number): Generator<void, DuplicateGroup[]> {
   const searches = SEARCH_TYPES.flatMap((t) => catalog.ofType(t)).filter((e) => splOf(e).trim().length >= 20);
-  const sets = searches.map((e) => splShingles(splOf(e)));
-  const norm = searches.map((e) => splOf(e).toLowerCase().replace(/\s+/g, " ").trim());
-  yield;
+  const stackOf = new Map<string, number>();
+  const stack = Int32Array.from(searches, (e) => {
+    let k = stackOf.get(e.instance);
+    if (k === undefined) stackOf.set(e.instance, (k = stackOf.size));
+    return k;
+  });
+  const parent = searches.map((_, i) => i);
+  const root = (x: number): number => {
+    while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+    return x;
+  };
+  const join = (a: number, b: number) => { const ra = root(a), rb = root(b); if (ra !== rb) parent[rb] = ra; };
+  const pairs: { a: number; b: number; sim: number }[] = [];
+  // Exact copies (spacing and case aside) group at once, by a hash of the text checked
+  // against the text: one of each takes part below.
+  const normHash = new Int32Array(searches.length);
+  const firstOf = new Map<number, number[]>();
+  const reps: number[] = [];
+  for (let i = 0; i < searches.length; i++) {
+    const text = normalSpl(searches[i]);
+    const h = (normHash[i] = hashOf(text, Math.imul(stack[i] + 1, 0x9e3779b1)));
+    const same = firstOf.get(h);
+    const f = same?.find((x) => stack[x] === stack[i] && normalSpl(searches[x]) === text);
+    if (f === undefined) {
+      if (same) same.push(i); else firstOf.set(h, [i]);
+      reps.push(i);
+    } else {
+      join(f, i);
+      pairs.push({ a: f, b: i, sim: 1 });
+    }
+    if (i % 2000 === 1999) yield;
+  }
+  firstOf.clear();
+  const sets = new Map<number, Int32Array>();
   // Per stack: word pair -> searches having it.
-  const postings = new Map<string, number[]>();
-  searches.forEach((e, i) => {
-    for (const s of sets[i]) {
-      const k = `${e.instance}\u0000${s}`;
+  const postings = new Map<number, number[]>();
+  let work = 0;
+  for (const i of reps) {
+    const set = shingleHashes(splOf(searches[i]));
+    sets.set(i, set);
+    const salt = Math.imul(stack[i] + 1, 0x9e3779b1);
+    for (const w of set) {
+      const k = w ^ salt;
       const list = postings.get(k);
       if (list) list.push(i); else postings.set(k, [i]);
     }
-  });
-  yield;
-  const parent = searches.map((_, i) => i);
-  const root = (x: number): number => (parent[x] === x ? x : (parent[x] = root(parent[x])));
-  const pairs: { a: number; b: number; sim: number }[] = [];
-  const counts = new Map<number, number>();
-  for (let i = 0; i < searches.length; i++) {
-    counts.clear();
-    for (const s of sets[i]) {
-      const list = postings.get(`${searches[i].instance}\u0000${s}`)!;
-      if (list.length > common) continue;
-      for (const j of list) if (j > i) counts.set(j, (counts.get(j) ?? 0) + 1);
-    }
-    for (const [j] of counts) {
-      const a = sets[i].size, b = sets[j].size;
-      if (Math.min(a, b) / Math.max(a, b) < threshold) continue;
-      const sim = jaccard(sets[i], sets[j]);
-      if (sim < threshold) continue;
-      pairs.push({ a: i, b: j, sim });
-      const ra = root(i), rb = root(j);
-      if (ra !== rb) parent[rb] = ra;
-    }
-    if (i % 500 === 499) yield;
+    if (++work % 2000 === 0) yield;
   }
+  // Prefix filtering: two sets at least ``threshold`` alike share one of each set's rarest
+  // |S| - ceil(t|S|) + 1 word pairs, so only those find candidates; however common a pair is.
+  const counted = new Set<number>();
+  for (const i of reps) {
+    const set = sets.get(i)!;
+    const salt = Math.imul(stack[i] + 1, 0x9e3779b1);
+    // One order for every set (rarest first, then by the pair), as prefix filtering needs.
+    const lists = Array.from(set, (w) => ({ w, list: postings.get(w ^ salt)! }))
+      .sort((a, b) => a.list.length - b.list.length || a.w - b.w).map((x) => x.list);
+    const prefix = set.length - Math.ceil(threshold * set.length) + 1;
+    counted.clear();
+    for (const list of lists.slice(0, Math.max(1, prefix))) {
+      for (const j of list) {
+        if (j <= i || counted.has(j) || stack[j] !== stack[i]) continue;
+        counted.add(j);
+        const other = sets.get(j)!;
+        if (Math.min(set.length, other.length) / Math.max(set.length, other.length) < threshold) continue;
+        const sim = jaccardSorted(set, other);
+        if (++work % 20_000 === 0) yield;
+        if (sim < threshold) continue;
+        pairs.push({ a: i, b: j, sim });
+        join(i, j);
+      }
+    }
+    if (++work % 500 === 0) yield;
+  }
+  sets.clear();
+  postings.clear();
   const groups = new Map<number, { members: Set<number>; sim: number }>();
   for (const p of pairs) {
     const r = root(p.a);
@@ -558,16 +681,15 @@ export function* nearDuplicates(catalog: Catalog, threshold = 0.8, common = 50):
     g.sim = Math.min(g.sim, p.sim);
     groups.set(r, g);
   }
-  const out = [...groups.values()].map((g) => {
+  return [...groups.values()].map((g) => {
     const idx = [...g.members];
     return {
       members: idx.map((i) => searches[i]).sort((a, b) => a.name.localeCompare(b.name)),
       similarity: g.sim,
-      identical: idx.every((i) => norm[i] === norm[idx[0]]),
+      identical: idx.every((i) => normHash[i] === normHash[idx[0]]),
     };
-  }).sort((a, b) => Number(b.identical) - Number(a.identical) || b.similarity - a.similarity || b.members.length - a.members.length);
-  if (usual) dupsKept.set(catalog, out);
-  return out;
+  }).sort((a, b) => Number(b.identical) - Number(a.identical) || b.similarity - a.similarity || b.members.length - a.members.length
+    || a.members[0].instance.localeCompare(b.members[0].instance) || a.members[0].name.localeCompare(b.members[0].name));
 }
 
 // --- 3. What two objects have in common ---------------------------------------------------
@@ -597,12 +719,12 @@ function reachFrom(g: DepGraph, s: number, upward: boolean, maxDepth: number, ma
   for (let d = 1; d <= maxDepth && front.length; d++) {
     const next: number[] = [];
     for (const u of front) {
-      if (u !== s && degree(g, u) > maxLinks) { busy.add(u); continue; }
       for (let j = start[u]; j < start[u + 1]; j++) {
         const w = adj[j];
         if (dist.has(w)) continue;
         dist.set(w, d);
-        next.push(w);
+        // Busy: noted when reached (also at the last step), not gone on through.
+        if (degree(g, w) > maxLinks) busy.add(w); else next.push(w);
       }
     }
     front = next;
@@ -613,12 +735,17 @@ function reachFrom(g: DepGraph, s: number, upward: boolean, maxDepth: number, ma
 /** What two objects both depend on, and what depends on both (HugeGraph's "crosspoints"):
  * within ``maxDepth`` links, not going on through busy objects unless ``maxLinks`` allows. */
 export function commonGround(catalog: Catalog, aId: string, bId: string, maxDepth = 6, maxLinks = BUSY_LINKS, limit = 200): CommonGround {
-  const g = finishGraph(catalog);
+  return finishWork(commonGroundSteps(catalog, aId, bId, maxDepth, maxLinks, limit));
+}
+
+/** commonGround a step at a time (useSliced): with busy objects gone through, a walk can meet
+ * most of a large catalog. */
+export function* commonGroundSteps(catalog: Catalog, aId: string, bId: string, maxDepth = 6, maxLinks = BUSY_LINKS, limit = 200): Generator<void, CommonGround> {
+  const g = yield* dependencyGraph(catalog);
   const a = catalog.numberOf(aId), b = catalog.numberOf(bId);
   if (a === undefined || b === undefined || a === b) return { up: [], down: [], busy: [] };
   const busy = new Set<number>();
-  const side = (upward: boolean): Shared[] => {
-    const da = reachFrom(g, a, upward, maxDepth, maxLinks, busy), db = reachFrom(g, b, upward, maxDepth, maxLinks, busy);
+  const side = (da: Map<number, number>, db: Map<number, number>): Shared[] => {
     const out: Shared[] = [];
     for (const [u, x] of da) {
       const y = db.get(u);
@@ -628,12 +755,20 @@ export function commonGround(catalog: Catalog, aId: string, bId: string, maxDept
     }
     return out.sort((p, q) => Math.max(p.a, p.b) - Math.max(q.a, q.b) || p.a + p.b - (q.a + q.b) || p.entity.name.localeCompare(q.entity.name)).slice(0, limit);
   };
-  const up = side(true), down = side(false);
+  const upA = reachFrom(g, a, true, maxDepth, maxLinks, busy);
+  yield;
+  const upB = reachFrom(g, b, true, maxDepth, maxLinks, busy);
+  yield;
+  const up = side(upA, upB);
+  const downA = reachFrom(g, a, false, maxDepth, maxLinks, busy);
+  yield;
+  const downB = reachFrom(g, b, false, maxDepth, maxLinks, busy);
+  yield;
+  const down = side(downA, downB);
   return { up, down, busy: [...busy].flatMap((u) => { const e = catalog.entityOfNumber(u); return e ? [e] : []; }) };
 }
 
-function finishGraph(catalog: Catalog): DepGraph {
-  const run = dependencyGraph(catalog);
+function finishWork<T>(run: Generator<void, T>): T {
   for (;;) {
     const r = run.next();
     if (r.done) return r.value;
@@ -658,7 +793,7 @@ export interface ChainTemplate {
 export const CHAINS: ChainTemplate[] = [
   {
     id: "data-detections", label: "Indexed data to detections",
-    from: ["index"], via: ["sourcetype", "dataModel", "macro", "eventtype", "tag", "savedSearch", "lookup", "kvCollection"], to: ["correlationSearch"],
+    from: ["index"], via: ["index", "sourcetype", "dataModel", "macro", "eventtype", "tag", "savedSearch", "lookup", "kvCollection"], to: ["correlationSearch"],
     about: "Which indexes some detection reads, directly or through data models, macros, event types and summary searches: indexes that reach none are data no detection looks at.",
   },
   {
@@ -674,7 +809,7 @@ export const CHAINS: ChainTemplate[] = [
   },
   {
     id: "lookups-dashboards", label: "Lookups to dashboards",
-    from: ["lookup", "kvCollection"], via: ["savedSearch", "macro", "automaticLookup", "dataModel", "eventtype", "transform"], to: ["dashboard"],
+    from: ["lookup", "kvCollection"], via: ["lookup", "kvCollection", "savedSearch", "macro", "automaticLookup", "dataModel", "eventtype", "transform"], to: ["dashboard"],
     about: "Which lookups and collections end up on a dashboard: those that reach none may be kept up to date for nothing.",
   },
 ];
@@ -689,54 +824,77 @@ export interface ChainRow {
 }
 
 /** For every object a chain starts from: whether it reaches an end, through allowed types only. */
-export function* followChains(catalog: Catalog, t: ChainTemplate, maxDepth = 8, maxLinks = BUSY_LINKS * 5, maxEnds = 50, budget = 50_000): Generator<void, ChainRow[]> {
+export function followChains(catalog: Catalog, t: ChainTemplate, maxDepth = 8, maxLinks = BUSY_LINKS * 5, maxEnds = 50, budget = 50_000): Generator<void, ChainRow[]> {
+  const usual = maxDepth === 8 && maxLinks === BUSY_LINKS * 5 && maxEnds === 50 && budget === 50_000 && CHAINS.includes(t);
+  const run = () => buildChains(catalog, t, maxDepth, maxLinks, maxEnds, budget);
+  return usual ? shared(catalog, `chain:${t.id}`, run) : run();
+}
+
+function* buildChains(catalog: Catalog, t: ChainTemplate, maxDepth: number, maxLinks: number, maxEnds: number, budget: number): Generator<void, ChainRow[]> {
   const g = yield* dependencyGraph(catalog);
+  // Each object's part in the chain, looked up once: 1 passed through, 2 an end.
+  const role = new Uint8Array(g.n);
   const via = new Set(t.via), to = new Set(t.to), also = new Set(t.also ?? []);
-  const typeOfNum = (u: number) => catalog.entityOfNumber(u)?.type ?? "";
+  for (let u = 0; u < g.n; u++) {
+    const ty = catalog.entityOfNumber(u)?.type ?? "";
+    role[u] = to.has(ty) ? 2 : via.has(ty) ? 1 : 0;
+    if (u % STEP === STEP - 1) yield;
+  }
   const rows: ChainRow[] = [];
   const starts = t.from.flatMap((ty) => catalog.ofType(ty));
-  let work = 0;
+  // Where each object was reached from, for the current start only (a stamp per start).
+  const prev = new Int32Array(g.n), seen = new Int32Array(g.n);
+  let stampNow = 0, work = 0;
   for (const start of starts) {
     const s = catalog.numberOf(start.id);
     if (s === undefined) { rows.push({ start, ends: 0, capped: false }); continue; }
-    const prev = new Map<number, number>([[s, -1]]);
+    stampNow++;
+    seen[s] = stampNow;
+    prev[s] = -1;
     let front = [s], ends = 0, capped = false, first = -1, looked = 0;
+    const visit = (w: number, u: number) => {
+      if (seen[w] === stampNow) return;
+      if (role[w] === 2) {
+        // One more than shown: there are more.
+        if (ends === maxEnds) { capped = true; return; }
+        seen[w] = stampNow;
+        prev[w] = u;
+        if (first < 0) first = w;
+        ends++;
+      } else if (role[w] === 1) {
+        seen[w] = stampNow;
+        prev[w] = u;
+        next.push(w);
+      }
+    };
+    let next: number[] = [];
     for (let d = 1; d <= maxDepth && front.length && !capped; d++) {
-      const next: number[] = [];
+      next = [];
       for (const u of front) {
         if (u !== s && degree(g, u) > maxLinks) continue;
-        const visit = (w: number) => {
-          if (prev.has(w)) return;
-          const ty = typeOfNum(w);
-          if (to.has(ty)) {
-            prev.set(w, u);
-            if (first < 0) first = w;
-            if (++ends >= maxEnds) capped = true;
-          } else if (via.has(ty)) {
-            prev.set(w, u);
-            next.push(w);
-          }
-        };
-        for (let j = g.downStart[u]; j < g.downStart[u + 1] && !capped; j++) visit(g.down[j]);
+        for (let j = g.downStart[u]; j < g.downStart[u + 1] && !capped; j++) visit(g.down[j], u);
+        let links = g.downStart[u + 1] - g.downStart[u];
         if (also.size && !capped) {
           catalog.eachLink(catalog.edges.ids[u], true, (type, _o, otherId) => {
+            links++;
             if (!also.has(type)) return;
             const w = catalog.numberOf(otherId);
-            if (w !== undefined) visit(w);
+            if (w !== undefined) visit(w, u);
           });
         }
-        looked += g.downStart[u + 1] - g.downStart[u];
+        looked += links;
+        if ((work += links) >= 20_000) { work = 0; yield; }
         if (capped || looked > budget) { capped = capped || looked > budget; break; }
       }
       front = next;
-      if (++work % 50 === 0) yield;
     }
     let example: Entity[] | undefined;
     if (first >= 0) {
       example = [];
-      for (let u = first; u >= 0; u = prev.get(u)!) { const e = catalog.entityOfNumber(u); if (e) example.unshift(e); }
+      for (let u = first; u >= 0; u = prev[u]) { const e = catalog.entityOfNumber(u); if (e) example.unshift(e); }
     }
     rows.push({ start, ends, capped, ...(example ? { example } : {}) });
+    if (rows.length % 1000 === 0) yield;
   }
   return rows.sort((a, b) => Number(a.ends > 0) - Number(b.ends > 0) || b.ends - a.ends || a.start.name.localeCompare(b.start.name));
 }
