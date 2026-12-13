@@ -14,7 +14,7 @@ PARTS = ../web/.demo-parts
 FIXTURE = tests/fixtures/splunk-9.4-dev
 INGEST = cd ingestion && uv run delvecat-ingest
 VARIANTS = cd ingestion && uv run python tools/demo_variants.py
-OTHER_PARTS = $(PARTS)/staging.json $(PARTS)/deployment-server.json $(PARTS)/soar.json $(PARTS)/uba.json
+OTHER_PARTS = $(PARTS)/staging.json $(PARTS)/deployment-server.json $(PARTS)/soar.json $(PARTS)/uba.json $(PARTS)/cloud.json
 
 demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA, merged, with history)
 	rm -rf web/.demo-parts && mkdir -p web/.demo-parts
@@ -26,6 +26,8 @@ demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA,
 		--deployment-apps-dir ../deploy/deployment-apps --strict --out $(PARTS)/deployment-server.json
 	$(INGEST) build --instance soar --soar-fixtures tests/fixtures/soar-sample --out $(PARTS)/soar.json
 	$(INGEST) build --instance uba --ueba-fixtures tests/fixtures/ueba-sample --out $(PARTS)/uba.json
+	$(INGEST) build --fixtures $(FIXTURE) --instance acme-cloud --instance-name "Acme Splunk Cloud stack" --kind splunkCloud \
+		--only indexes --no-usage --acs-stack acme-cloud --acs-fixtures tests/fixtures/acs-sample --strict --out $(PARTS)/cloud.json
 	$(INGEST) build --fixtures $(FIXTURE) --instance acme-stg --instance-name "Acme staging search head" \
 		--products dbConnect,stream,enterpriseSecurity,soar,exposureAnalytics,splunkbase --strict --out $(PARTS)/staging.json
 	$(VARIANTS) staging $(PARTS)/staging.json $(PARTS)/staging.json

@@ -325,7 +325,8 @@
     "host": "$decideOnStartup",
     "index": "main",
     "indexes": "main",
-    "sourcetype": "iot:sensor"
+    "sourcetype": "iot:sensor",
+    "outputgroup": "siem_group"
    },
    "id": "https://localhost:8089/servicesNS/nobody/splunk_httpinput/configs/conf-inputs/http%3A%252F%252Flegacy_iot",
    "links": {
@@ -690,7 +691,10 @@
     "disabled": false,
     "index": "wineventlog",
     "renderXml": "true",
-    "sourcetype": "XmlWinEventLog"
+    "sourcetype": "XmlWinEventLog",
+    "whitelist": "4624,4625,4634,4648,4672,4688,4720,4726",
+    "blacklist1": "EventCode=\"4662\" Message=\"Object Type:(?!\\s*groupPolicyContainer)\"",
+    "blacklist2": "EventCode=\"566\" Message=\"Object Type:(?!\\s*groupPolicyContainer)\""
    },
    "id": "https://127.0.0.1:8089/servicesNS/nobody/TA-acme-firewall/configs/conf-inputs/WinEventLog://Security",
    "links": {

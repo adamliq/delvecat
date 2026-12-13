@@ -1,0 +1,30 @@
+{
+ "entry": [
+  {
+   "name": "cloud_region",
+   "content": {}
+  },
+  {
+   "name": "host",
+   "content": {}
+  },
+  {
+   "name": "instance_type",
+   "content": {}
+  },
+  {
+   "name": "os",
+   "content": {}
+  }
+ ],
+ "generator": {
+  "build": "1b0c587000b8",
+  "version": "9.4.17"
+ },
+ "messages": [],
+ "paging": {
+  "offset": 0,
+  "total": 4
+ },
+ "updated": "2026-11-06T07:34:36+00:00"
+}

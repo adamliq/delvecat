@@ -25,7 +25,9 @@
    "content": {
     "disabled": false,
     "federated.dataset": "aws_glue_table:vpc_flow",
-    "federated.provider": "s3_archive"
+    "federated.provider": "s3_archive",
+    "federated.timefield": "start",
+    "federated.timeformat": "%s"
    }
   }
  ],

@@ -2152,7 +2152,7 @@
     "maxBucketSizeCacheEntries": 0,
     "maxConcurrentOptimizes": 6,
     "maxDataSize": "auto",
-    "maxGlobalDataSizeMB": 0,
+    "maxGlobalDataSizeMB": 512000,
     "maxGlobalRawDataSizeMB": 0,
     "maxHotBuckets": "auto",
     "maxHotIdleSecs": 0,
@@ -3885,7 +3885,10 @@
     "tstatsHomePath_expanded": "/opt/splunk/var/lib/splunk/acme_archive/datamodel_summary",
     "waitPeriodInSecsForManifestWrite": 60,
     "warmToColdScript": "",
-    "zstdCompressionStrategy": null
+    "zstdCompressionStrategy": null,
+    "archiver.enableDataArchive": "1",
+    "archiver.coldStorageProvider": "Glacier",
+    "archiver.coldStorageRetentionPeriod": "1095"
    },
    "id": "https://localhost:8089/servicesNS/nobody/acme_web/data/indexes/acme_archive",
    "links": {

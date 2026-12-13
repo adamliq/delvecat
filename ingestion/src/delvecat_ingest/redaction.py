@@ -616,8 +616,9 @@ def redact_bundle(
         if profile.urls == "drop" and e["type"] == "index":
             # Object-store locations (SmartStore remote path, Splunk Cloud Self Storage
             # bucket) name the customer's cloud account.
-            if props.pop("remotePath", None):
-                counts["urls"] += 1
+            for k in ("remotePath", "selfStorageBucketPath"):
+                if props.pop(k, None):
+                    counts["urls"] += 1
             for tier in (props.get("storage") or {}).get("tiers") or []:
                 if "://" in str(tier.get("path") or "") or tier.get("remote") or tier.get("bucket"):
                     for k in ("path", "bucket", "storageAccount"):

@@ -226,7 +226,16 @@
     "dbOutput uses dbConnection",
     "dbOutput writes externalTable"
    ],
-   "measures": [],
+   "measures": [
+    "dbErrors (of dbInput or dbOutput)",
+    "dbFailedRuns (of dbInput or dbOutput)",
+    "dbLastStatus (of dbInput or dbOutput)",
+    "dbRowsRead (of dbInput or dbOutput)",
+    "dbRowsWritten (of dbInput or dbOutput)",
+    "dbRuns (of dbInput or dbOutput)",
+    "dbWindow (of dbInput or dbOutput)",
+    "lastUsed (of dbInput or dbOutput)"
+   ],
    "objects": [
     "dbConnection",
     "dbIdentity",
@@ -946,6 +955,10 @@
    "steps": [
     {
      "kind": "rest",
+     "name": "/services/catalog/metricstore/dimensions"
+    },
+    {
+     "kind": "rest",
      "name": "/services/catalog/metricstore/metrics"
     },
     {
@@ -969,6 +982,7 @@
    "links": [
     "app contains input",
     "input feeds index",
+    "input feeds outputGroup",
     "input feeds sourcetype"
    ],
    "measures": [],
@@ -1185,6 +1199,10 @@
     },
     {
      "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/cisco_meraki_accesspoints"
+    },
+    {
+     "kind": "rest",
      "name": "/services/{owner}/{app}/data/inputs/journald"
     },
     {
@@ -1206,6 +1224,10 @@
     {
      "kind": "rest",
      "name": "/services/{owner}/{app}/data/inputs/splunk_ta_o365_management_activity"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/streamfwd"
     },
     {
      "kind": "rest",

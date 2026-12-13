@@ -9,7 +9,9 @@
    "streams": [
     "http",
     "dns",
-    "smtp"
+    "smtp",
+    "http_slow",
+    "ftp"
    ]
   }
  ]

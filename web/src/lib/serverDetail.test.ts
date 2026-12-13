@@ -45,7 +45,7 @@ describe("what a server's stacks say", () => {
 
   it("apps once each though two stacks are built on the machine, with Splunkbase updates", () => {
     const a = appStats(demo, sh);
-    expect(a.all.length).toBe(45);
+    expect(a.all.length).toBe(46);
     expect(new Set(a.all.map((e) => e.name)).size).toBe(a.all.length);
     expect(a.updates.map((e) => e.name)).toContain("DA-ESS-ContentUpdate");
   });

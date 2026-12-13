@@ -96,6 +96,53 @@
    },
    "name": "orders_mysql",
    "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "splunk_app_db_connect",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "admin",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "admin",
+   "content": {
+    "eai:acl": null,
+    "eai:appName": "splunk_app_db_connect",
+    "eai:userName": "nobody",
+    "connection_type": "teradata",
+    "disabled": false,
+    "identity": "dw_reader",
+    "readonly": "1",
+    "customizedJdbcUrl": "jdbc:teradata://td-dw.internal.example/DATABASE=finance,DBS_PORT=1025,USER=svc_fake_td,PASSWORD=fake-td-password"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/splunk_app_db_connect/configs/conf-db_connections/finance_teradata",
+   "links": {
+    "_reload": "/servicesNS/nobody/splunk_app_db_connect/configs/conf-db_connections/finance_teradata/_reload",
+    "alternate": "/servicesNS/nobody/splunk_app_db_connect/configs/conf-db_connections/finance_teradata",
+    "disable": "/servicesNS/nobody/splunk_app_db_connect/configs/conf-db_connections/finance_teradata/disable",
+    "edit": "/servicesNS/nobody/splunk_app_db_connect/configs/conf-db_connections/finance_teradata",
+    "list": "/servicesNS/nobody/splunk_app_db_connect/configs/conf-db_connections/finance_teradata",
+    "move": "/servicesNS/nobody/splunk_app_db_connect/configs/conf-db_connections/finance_teradata/move",
+    "remove": "/servicesNS/nobody/splunk_app_db_connect/configs/conf-db_connections/finance_teradata"
+   },
+   "name": "finance_teradata",
+   "updated": "2026-11-06T07:33:05+00:00"
   }
  ],
  "generator": {

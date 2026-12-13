@@ -53,6 +53,102 @@
    "index": null,
    "protocolName": "smtp",
    "streamType": "event"
+  },
+  {
+   "_key": "http_slow",
+   "_user": "nobody",
+   "category": "Application Layer",
+   "description": "Slow storefront requests by page, every minute.",
+   "enabled": true,
+   "id": "http_slow",
+   "index": "stream",
+   "protocolName": "http",
+   "streamType": "agg",
+   "aggregated": true,
+   "filters": {
+    "matchAllComparisons": true,
+    "comparisons": [
+     {
+      "term": "time_taken",
+      "comparisonType": ">",
+      "value": "2000000"
+     },
+     {
+      "term": "dest_port",
+      "comparisonType": "=",
+      "value": "443"
+     }
+    ]
+   },
+   "fields": [
+    {
+     "enabled": true,
+     "name": "dest_ip",
+     "aggType": "key"
+    },
+    {
+     "enabled": true,
+     "name": "uri_path",
+     "aggType": "key"
+    },
+    {
+     "enabled": true,
+     "name": "time_taken",
+     "aggType": "avg"
+    },
+    {
+     "enabled": true,
+     "name": "time_taken",
+     "aggType": "max"
+    },
+    {
+     "enabled": true,
+     "name": "bytes_out",
+     "aggType": "sum"
+    },
+    {
+     "enabled": false,
+     "name": "src_ip",
+     "aggType": "key"
+    }
+   ]
+  },
+  {
+   "_key": "dns_incident_capture",
+   "_user": "nobody",
+   "appName": "Enterprise Security",
+   "description": "Packet capture for incident 4711 (expired).",
+   "enabled": true,
+   "id": "dns_incident_capture",
+   "index": "stream",
+   "protocolName": "dns",
+   "streamType": "event",
+   "expirationDate": 1791964800000,
+   "filters": {
+    "matchAllComparisons": false,
+    "comparisons": [
+     {
+      "term": "src_ip",
+      "comparisonType": "=",
+      "value": "10.20.30.40"
+     },
+     {
+      "term": "query",
+      "comparisonType": "contains",
+      "value": "acme-update"
+     }
+    ]
+   },
+   "fields": [
+    {
+     "enabled": true,
+     "name": "query"
+    },
+    {
+     "enabled": true,
+     "name": "src_ip"
+    }
+   ]
   }
  ]
 }
