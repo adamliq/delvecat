@@ -41,7 +41,7 @@ const FIRST_MS = 10;
  * shows at once; longer work goes on a slice at a time and draws when done. */
 export function useSliced<T>(make: () => Generator<void, T>, deps: unknown[]): T | undefined {
   const job = useMemo(() => {
-    const j = { work: undefined as unknown as Generator<void, T>, value: undefined as T | undefined, done: false, failed: undefined as { error: unknown } | undefined };
+    const j = { work: undefined as unknown as Generator<void, T>, value: undefined as T | undefined, done: false, failed: undefined as { error: unknown } | undefined, triedInRender: false };
     // Done is noted the moment the work ends, not later: a second run of the effect (React's
     // strict mode, a page shown again) must not step the finished work and lose its result.
     j.work = (function* () {
@@ -61,7 +61,10 @@ export function useSliced<T>(make: () => Generator<void, T>, deps: unknown[]): T
   const [, redraw] = useState(0);
   // Work that failed in a slice fails here, where the page's error boundary sees it.
   if (job.failed) throw job.failed.error;
-  if (!job.done) {
+  // A slice while drawing once per job only: drawn again (strict mode, a parent redrawn), the
+  // page is not held again; the rest goes on in slices.
+  if (!job.done && !job.triedInRender) {
+    job.triedInRender = true;
     const until = performance.now() + FIRST_MS;
     for (;;) {
       if (job.work.next().done) break;

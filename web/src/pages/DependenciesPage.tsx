@@ -324,9 +324,9 @@ function CommonView() {
     if (!wantFocus.current) return;
     if (r) { wantFocus.current = false; results.current?.focus(); } else workingNote.current?.focus();
   }, [r, working]);
-  const status = !a || !b ? "" : a.id === b.id ? "Pick two different objects." : !r ? "Working out what they share…"
+  const status = !a && !b ? "" : !a || !b ? `${a ? "First" : "Second"}: ${nameOf((a ?? b)!)}. Pick the ${a ? "second" : "first"} object.` : a.id === b.id ? "Pick two different objects." : !r ? "Working out what they share…"
     : !r.up.length && !r.down.length ? (apart ? "They are on different stacks: they share nothing." : "They share nothing within six links.")
-    : `They both depend on ${r.up.length}${r.upMore ? "+" : ""}, and ${r.down.length}${r.downMore ? "+" : ""} depend on both.`;
+    : `They both depend on ${r.up.length}${r.upMore ? "+" : ""}, and ${r.down.length}${r.downMore ? "+" : ""} depend on both${busyToo ? ", going through busy objects" : ""}.`;
   return (
     <ViewBody title="What two share" status={status}>
       <p className="small muted">

@@ -4,7 +4,7 @@
  * neighbours, open a bundle ("+214 hosts") for its members, drag to arrange (and pin),
  * pan and zoom. Large fan-outs arrive as bundles so the graph stays readable.
  */
-import { Fragment, type ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationLinkDatum } from "d3-force";
 import type { Entity } from "../generated/catalog";
@@ -27,7 +27,7 @@ import { clearOf, groupAt, groupRadius, linkLabelRule, MAX_DRAWN, roomLeft, shor
 import { pathCleared, useGraphUrlState, type PathChoice, type Pins, type Step } from "./bloom/useGraphUrlState";
 import { runLayout } from "./bloom/runLayout";
 import { forceBand } from "./bloom/forces";
-import { FindBox } from "./bloom/FindBox";
+import { SearchBox } from "./bloom/FindBox";
 import { StackTag } from "./StackTag";
 import { reducedMotion } from "../lib/motion";
 import { useNarrow } from "./NavParts";
@@ -99,12 +99,12 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   const replaying = useRef(false);
   const pendingReplay = useRef(steps.length || Object.keys(pins).length || selParam ? { steps, pins, sel: selParam } : null);
   // How the selected object is connected to another: the path found, drawn and marked.
-  const [pathQ, setPathQ] = useState("");
   const [path, setPath] = useState<{ ids: Set<string>; keys: Set<string>; names: string[] } | null>(null);
   const [pathNote, setPathNote] = useState<string | null>(null);
   // The other routes of the same length, and the busy objects not gone through.
+  /** Said once, after the path is cleared. */
+  const [justCleared, setJustCleared] = useState(false);
   const [routes, setRoutes] = useState<{ from: Entity; to: Entity; list: Route[]; at: number; more: boolean; busy: Entity[]; allowBusy: boolean } | null>(null);
-  const [q, setQ] = useState("");
   const [note, setNote] = useState<string | null>(null);
   // Arrows in the stored direction, as Cypher matches them; the way data flows on request
   // (a model without the choice always draws its own way).
@@ -296,6 +296,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   };
   /** Unmark the path: its objects stay, and a copied link no longer marks it either. */
   const clearPath = () => {
+    setJustCleared(true);
     setPath(null);
     setRoutes(null);
     let i = trail.current.length - 1;
@@ -740,9 +741,9 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   // One Tab stop in the graph (the selected object, else the first): arrow keys move within
   // it, so Tab goes on to the panel rather than through every object drawn.
   const tabStop = selShown && list.some((n) => n.id === selShown) ? selShown : list[0]?.id;
-  const matches = useMemo(() => model.startable(catalog, q), [model, catalog, q]);
-  const pathLater = useDeferredValue(pathQ);
-  const pathMatches = useMemo(() => model.startable(catalog, pathLater), [model, catalog, pathLater]);
+  const findStart = useCallback((text: string) => model.startable(catalog, text), [model, catalog]);
+  const selEntityId = sel?.entity?.id;
+  const findTarget = useCallback((text: string) => model.startable(catalog, text).filter((m) => m.id !== selEntityId), [model, catalog, selEntityId]);
   /** Draw the shortest path from the selected object to another, and mark it. */
   /** Add the shortest path between two objects to the graph and mark it; a note when not found. */
   const placePath = (from: Entity, to: Entity, opts: { allowBusy?: boolean; at?: number; fallback?: boolean } = {}): string | null => {
@@ -773,7 +774,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   };
   const findPath = (from: Entity, to: Entity, opts: { allowBusy?: boolean; at?: number } = {}) => {
     // Another route of the same pair: the list stays (and the focus on it) while it is drawn.
-    setPathQ(""); setPathNote("Looking for a path…");
+    setPathNote("Looking for a path…"); setJustCleared(false);
     if (opts.at === undefined) setPath(null);
     setTimeout(() => {
       const note = placePath(from, to, opts);
@@ -1145,9 +1146,9 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
   );
   const toolbar = (
     <div className={`topo-toolbar${drawer ? " bloom-float-bar" : ""}`}>
-        <FindBox value={q} onChange={setQ} matches={matches} placeholder={model.searchHint ?? "Start from…"}
+        <SearchBox find={findStart} placeholder={model.searchHint ?? "Start from…"}
           label="Find an object to start from" listLabel="Objects to start from"
-          onPick={(m) => { setQ(""); setStart(m.id); begin(m); }}
+          onPick={(m) => { setStart(m.id); begin(m); }}
           render={(m) => <>{m.displayName ?? m.name} <span className="muted small">{typeName(m)}</span></>} />
         <button type="button" className="btn btn-small" onClick={fit}>Fit</button>
         {!phone && <>
@@ -1408,13 +1409,13 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
               {sel.entity && <p className="small"><Link to={model.pageOf?.(sel.entity) ?? entityPath(sel.entity.id)}>Open its page</Link></p>}
               {sel.entity && (
                 <div className="bloom-path small">
-                  <FindBox value={pathQ} onChange={setPathQ} matches={pathMatches.filter((m) => m.id !== sel.entity!.id)} pending={pathQ !== pathLater} placeholder="How is it connected to…"
+                  <SearchBox find={findTarget} placeholder="How is it connected to…"
                     label={`Find a path from ${sel.entity.displayName ?? sel.entity.name} to`} listLabel="Objects to find a path to"
                     onPick={(m) => findPath(sel.entity!, m)}
                     render={(m) => <>{m.displayName ?? m.name} <span className="muted small">{typeName(m)}</span><StackTag instance={m.instance} /></>} />
                   {/* One status, always there, so what is found is announced. */}
                   <p className="visually-hidden" role="status">
-                    {pathNote ?? (path ? `Path, ${path.names.length - 1} link${path.names.length === 2 ? "" : "s"}: ${path.names.join(" then ")}` : "")}
+                    {pathNote ?? (path ? `Path, ${path.names.length - 1} link${path.names.length === 2 ? "" : "s"}: ${path.names.join(" then ")}` : justCleared ? "Path cleared." : "")}
                   </p>
                   {pathNote && <p className="muted" aria-hidden="true">{pathNote}</p>}
                   {path && (
