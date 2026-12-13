@@ -1,4 +1,4 @@
-import { Fragment, useDeferredValue, useMemo, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Entity, EntityType } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
@@ -37,13 +37,18 @@ function Obj({ e, type = true, stack = true }: { e: Entity; type?: boolean; stac
   );
 }
 
-/** Each view: its hidden heading, then one live status that stays in place while the work goes
- * on and when it is done, so a screen reader hears "Working out…" and then the answer. */
+/** The page's one live status, outside the tab panel so it stays in place when the tab
+ * changes: each view puts its text there, and a screen reader hears "Working out…" and then
+ * the answer, on a first visit or a later one. */
+const StatusContext = createContext<(text: string) => void>(() => undefined);
+
+/** Each view: its hidden heading, and its text in the page's status. */
 function ViewBody({ title, status, children }: { title: string; status: string; children?: ReactNode }) {
+  const say = useContext(StatusContext);
+  useEffect(() => { say(status); }, [say, status]);
   return (
     <section>
       <h2 className="visually-hidden">{title}</h2>
-      <p className="visually-hidden" role="status">{status}</p>
       {children}
     </section>
   );
@@ -51,6 +56,17 @@ function ViewBody({ title, status, children }: { title: string; status: string; 
 
 function Working({ what }: { what: string }) {
   return <p className="muted" aria-hidden="true">Working out {what}…</p>;
+}
+
+/** The button pressed goes away: the focus goes to what replaces it once drawn, not to the page. */
+function focusLater(selector: string) {
+  const tries = { n: 0 };
+  const go = () => {
+    const el = document.querySelector<HTMLElement>(selector);
+    if (el) { if (!el.hasAttribute("tabindex")) el.tabIndex = -1; el.focus(); }
+    else if (++tries.n < 100) setTimeout(go, 50);
+  };
+  setTimeout(go, 0);
 }
 
 /** A link to the object in the graph, named for it (there is one in every row). */
@@ -231,7 +247,7 @@ function DuplicatesView() {
   const groups = useSliced(() => nearDuplicates(catalog), [catalog]);
   if (!groups) return <ViewBody title="Near-duplicate searches" status="Working out near-duplicate searches…"><Working what="near-duplicate searches" /></ViewBody>;
   const identical = groups.filter((g) => g.identical).length;
-  const summary = `${groups.length.toLocaleString()} group${groups.length === 1 ? "" : "s"}, ${identical === groups.length ? (groups.length === 1 ? "with" : "all with") : `${identical.toLocaleString()} of them with`} the very same SPL.`;
+  const summary = `${groups.length.toLocaleString()} group${groups.length === 1 ? "" : "s"}, ${identical === groups.length ? (groups.length === 1 ? "with" : "all with") : identical ? `${identical.toLocaleString()} of them with` : "none with"} the very same SPL.`;
   return (
     <ViewBody title="Near-duplicate searches" status={groups.length ? summary : "No near-duplicate searches."}>
       <p className="small muted">
@@ -276,7 +292,7 @@ function Picker({ label, value, onPick }: { label: string; value?: Entity; onPic
   return (
     <div className="dep-pick">
       <span className="small"><strong>{label}</strong>{value ? <>: <Obj e={value} /></> : <span className="muted">: none picked</span>}</span>
-      <FindBox value={q} onChange={setQ} matches={matches} placeholder="Find an object…" label={`${label}: find an object`} listLabel="Objects"
+      <FindBox value={q} onChange={setQ} matches={matches} pending={q !== later} placeholder="Find an object…" label={`${label}: find an object`} listLabel="Objects"
         onPick={(m) => { setQ(""); onPick(m); }} render={(m) => <>{nameOf(m)} <span className="muted small">{tn(m.type)}</span><StackTag instance={m.instance} /></>} />
     </div>
   );
@@ -330,7 +346,7 @@ function CommonView() {
             <p className="small muted">
               Not gone through {r.busy.length === 1 ? "one busy object" : `${r.busy.length} busy objects`} (over {BUSY_LINKS.toLocaleString()} links each, such as{" "}
               {r.busy.slice(0, 2).map((e) => e.displayName ?? e.name).join(" and ")}): they are listed if both reach them, but what lies beyond them is shared by almost everything.{" "}
-              <button type="button" className="link-btn" onClick={() => update({ busy: "1" })}>Go through them</button>
+              <button type="button" className="link-btn" onClick={() => { update({ busy: "1" }); focusLater("#dep-panel h3"); }}>Go through them</button>
             </p>
           )}
           {!r.up.length && !r.down.length ? <p className="muted small">{apart ? "These two are on different stacks, so they share nothing." : "They share nothing within six links."}</p> : (
@@ -399,6 +415,7 @@ function ChainsView() {
 export function DependenciesPage() {
   const [params, update] = useUrlState();
   const view = (VIEWS.find(([v]) => v === params.get("view"))?.[0] ?? "loops") as View;
+  const [status, setStatus] = useState("");
   const panel: Record<View, () => ReactNode> = {
     loops: () => <LoopsView />, relied: () => <ReliedView />, islands: () => <IslandsView />,
     duplicates: () => <DuplicatesView />, common: () => <CommonView />, chains: () => <ChainsView />,
@@ -415,7 +432,10 @@ export function DependenciesPage() {
             className={view === id ? "tab active" : "tab"} onClick={() => update({ view: id === "loops" ? null : id })}>{label}</button>
         ))}
       </div>
-      <div id="dep-panel" role="tabpanel" aria-labelledby={`dep-tab-${view}`}>{panel[view]()}</div>
+      <p className="visually-hidden" role="status">{status}</p>
+      <div id="dep-panel" role="tabpanel" aria-labelledby={`dep-tab-${view}`}>
+        <StatusContext.Provider value={setStatus}>{panel[view]()}</StatusContext.Provider>
+      </div>
     </div>
   );
 }

@@ -40,26 +40,41 @@ const FIRST_MS = 10;
  * change. Its first few ms run while drawing, so short work (most objects, small catalogs)
  * shows at once; longer work goes on a slice at a time and draws when done. */
 export function useSliced<T>(make: () => Generator<void, T>, deps: unknown[]): T | undefined {
+  const job = useMemo(() => {
+    const j = { work: undefined as unknown as Generator<void, T>, value: undefined as T | undefined, done: false, failed: undefined as { error: unknown } | undefined };
+    // Done is noted the moment the work ends, not later: a second run of the effect (React's
+    // strict mode, a page shown again) must not step the finished work and lose its result.
+    j.work = (function* () {
+      try {
+        j.value = yield* make();
+        j.done = true;
+        return j.value;
+      } catch (error) {
+        j.failed = { error };
+        j.done = true;
+        throw error;
+      }
+    })();
+    return j;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const job = useMemo(() => ({ work: make(), value: undefined as T | undefined, done: false, failed: undefined as { error: unknown } | undefined }), deps);
+  }, deps);
   const [, redraw] = useState(0);
   // Work that failed in a slice fails here, where the page's error boundary sees it.
   if (job.failed) throw job.failed.error;
   if (!job.done) {
     const until = performance.now() + FIRST_MS;
     for (;;) {
-      const r = job.work.next();
-      if (r.done) { job.done = true; job.value = r.value; break; }
+      if (job.work.next().done) break;
       if (performance.now() >= until) break;
     }
+    // (Checked again: the steps just taken may have failed.)
+    const failed = job.failed as { error: unknown } | undefined;
+    if (failed) throw failed.error;
   }
   useEffect(() => {
     if (job.done) return;
     const run = runSliced(job.work);
-    void run.promise.then(
-      (value) => { job.done = true; job.value = value; redraw((n) => n + 1); },
-      (error: unknown) => { job.done = true; job.failed = { error }; redraw((n) => n + 1); },
-    );
+    void run.promise.then(() => redraw((n) => n + 1), () => redraw((n) => n + 1));
     return run.cancel;
   }, [job]);
   return job.value;

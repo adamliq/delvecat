@@ -1408,7 +1408,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
               {sel.entity && <p className="small"><Link to={model.pageOf?.(sel.entity) ?? entityPath(sel.entity.id)}>Open its page</Link></p>}
               {sel.entity && (
                 <div className="bloom-path small">
-                  <FindBox value={pathQ} onChange={setPathQ} matches={pathMatches.filter((m) => m.id !== sel.entity!.id)} placeholder="How is it connected to…"
+                  <FindBox value={pathQ} onChange={setPathQ} matches={pathMatches.filter((m) => m.id !== sel.entity!.id)} pending={pathQ !== pathLater} placeholder="How is it connected to…"
                     label={`Find a path from ${sel.entity.displayName ?? sel.entity.name} to`} listLabel="Objects to find a path to"
                     onPick={(m) => findPath(sel.entity!, m)}
                     render={(m) => <>{m.displayName ?? m.name} <span className="muted small">{typeName(m)}</span><StackTag instance={m.instance} /></>} />
@@ -1419,7 +1419,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                   {pathNote && <p className="muted" aria-hidden="true">{pathNote}</p>}
                   {path && (
                     <p><strong>Path</strong> ({(path.names.length - 1).toLocaleString()} link{path.names.length === 2 ? "" : "s"}): <Arrows names={path.names} />{" "}
-                      <button type="button" className="link-btn" onClick={clearPath}>Clear</button></p>
+                      <button type="button" className="link-btn" onClick={() => { clearPath(); focusPathBox(); }}>Clear</button></p>
                   )}
                   {path && routes && routes.list.length > 1 && (
                     <div>
@@ -1441,7 +1441,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                     <p className="muted">
                       Not gone through {routes.busy.length === 1 ? "a busy object" : `${routes.busy.length.toLocaleString()} busy objects`} (over {BUSY_LINKS.toLocaleString()} links each, such as{" "}
                       {routes.busy.slice(0, 2).map((e) => e.displayName ?? e.name).join(" and ")}): a path through {routes.busy.length === 1 ? "it" : "them"} says little.{" "}
-                      <button type="button" className="link-btn" onClick={() => findPath(routes.from, routes.to, { allowBusy: true })}>Go through busy objects</button>
+                      <button type="button" className="link-btn" onClick={() => { findPath(routes.from, routes.to, { allowBusy: true }); focusPathBox(); }}>Go through busy objects</button>
                     </p>
                   )}
                 </div>
@@ -1519,6 +1519,11 @@ function flowDepth(list: Node[], links: Edge[], start: string | undefined, model
     }
   }
   return depth;
+}
+
+/** The button pressed goes away: the focus goes back to the path box, not to the page. */
+function focusPathBox() {
+  requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".bloom-path input[type=search]")?.focus());
 }
 
 /** Names that stand for more than one object in these routes (an admin role on two stacks):

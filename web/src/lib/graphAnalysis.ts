@@ -501,6 +501,7 @@ function* buildIslands(catalog: Catalog): Generator<void, Islands> {
     const r = root(u);
     size[r]++;
     if (DATA.has(e.type)) data[r] = 1;
+    if (u % STEP === STEP - 1) yield;
   }
   // Objects in no relationship at all have no number.
   for (const e of catalog.entities) if (catalog.numberOf(e.id) === undefined) unlinked++;
@@ -520,14 +521,27 @@ function* buildIslands(catalog: Catalog): Generator<void, Islands> {
     let x = by.get(r);
     if (!x) by.set(r, (x = { types: new Map(), members: [] }));
     x.types.set(e.type, (x.types.get(e.type) ?? 0) + 1);
-    x.members.push(e);
+    // The first 50 by name, kept as they come (a large island is never sorted whole).
+    keepFirst(x.members, e, 50);
+    if (u % STEP === STEP - 1) yield;
   }
   const islands = [...by].map(([r, x]) => ({
     size: size[r],
     types: [...x.types].sort((a, b) => b[1] - a[1]),
-    members: x.members.sort((a, b) => a.name.localeCompare(b.name)).slice(0, 50),
-  })).sort((a, b) => b.size - a.size || a.members[0].name.localeCompare(b.members[0].name));
+    members: x.members,
+  })).sort((a, b) => b.size - a.size || byName(a.members[0].name, b.members[0].name));
   return { groups, largest: largest < 0 ? 0 : size[largest], unlinked, islands };
+}
+
+const byName = new Intl.Collator().compare;
+
+/** Adds ``e`` to ``list`` (sorted by name, at most ``max`` long) if it is among the first. */
+function keepFirst(list: Entity[], e: Entity, max: number) {
+  if (list.length === max && byName(e.name, list[max - 1].name) >= 0) return;
+  let lo = 0, hi = list.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (byName(list[mid].name, e.name) <= 0) lo = mid + 1; else hi = mid; }
+  list.splice(lo, 0, e);
+  if (list.length > max) list.pop();
 }
 
 // --- 4. Near-duplicate searches ------------------------------------------------------------
@@ -600,7 +614,14 @@ export function nearDuplicates(catalog: Catalog, threshold = 0.8): Generator<voi
 }
 
 function* buildDuplicates(catalog: Catalog, threshold: number): Generator<void, DuplicateGroup[]> {
-  const searches = SEARCH_TYPES.flatMap((t) => catalog.ofType(t)).filter((e) => splOf(e).trim().length >= 20);
+  const searches: Entity[] = [];
+  let seen = 0;
+  for (const t of SEARCH_TYPES) {
+    for (const e of catalog.ofType(t)) {
+      if (splOf(e).trim().length >= 20) searches.push(e);
+      if (++seen % 5000 === 0) yield;
+    }
+  }
   const stackOf = new Map<string, number>();
   const stack = Int32Array.from(searches, (e) => {
     let k = stackOf.get(e.instance);
@@ -662,12 +683,12 @@ function* buildDuplicates(catalog: Catalog, threshold: number): Generator<void, 
     counted.clear();
     for (const list of lists.slice(0, Math.max(1, prefix))) {
       for (const j of list) {
+        if (++work % 20_000 === 0) yield;
         if (j <= i || counted.has(j) || stack[j] !== stack[i]) continue;
         counted.add(j);
         const other = sets.get(j)!;
         if (Math.min(set.length, other.length) / Math.max(set.length, other.length) < threshold) continue;
         const sim = jaccardSorted(set, other);
-        if (++work % 20_000 === 0) yield;
         if (sim < threshold) continue;
         pairs.push({ a: i, b: j, sim });
         join(i, j);

@@ -4,9 +4,11 @@
  * the list (Down or a click in the box opens it again), and a search that finds nothing says so. */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-export function FindBox<T extends { id: string }>({ value, onChange, matches, onPick, placeholder, label, listLabel, render }: {
+export function FindBox<T extends { id: string }>({ value, onChange, matches, onPick, placeholder, label, listLabel, render, pending = false }: {
   value: string; onChange: (q: string) => void; matches: T[]; onPick: (m: T) => void;
   placeholder: string; label: string; listLabel: string; render: (m: T) => ReactNode;
+  /** The matches are still those of an earlier search (a deferred search catching up). */
+  pending?: boolean;
 }) {
   const [open, setOpen] = useState(true);
   const box = useRef<HTMLSpanElement>(null);
@@ -39,7 +41,9 @@ export function FindBox<T extends { id: string }>({ value, onChange, matches, on
             e.preventDefault();
             if (shown) options()[0]?.focus(); else { setOpen(true); requestAnimationFrame(() => options()[0]?.focus()); }
           }
-          else if (e.key === "Enter" && value.trim() && matches.length) { e.preventDefault(); pick(matches[0]); }
+          // Enter takes the first match of what is typed, never of an earlier search.
+          else if (e.key === "Enter" && value.trim() && matches.length && !pending) { e.preventDefault(); pick(matches[0]); }
+          else if (e.key === "Enter" && pending) e.preventDefault();
           else if (e.key === "Escape") { e.stopPropagation(); if (shown) { e.preventDefault(); setOpen(false); } }
         }} />
       {shown && matches.length > 0 && (
@@ -51,7 +55,7 @@ export function FindBox<T extends { id: string }>({ value, onChange, matches, on
           ))}
         </ul>
       )}
-      {shown && !matches.length && <span className="bloom-matches bloom-nomatch muted small" role="status">No object matches “{value.trim()}”.</span>}
+      {shown && !matches.length && !pending && <span className="bloom-matches bloom-nomatch muted small" role="status">{value.trim().length < 2 ? "Type two letters or more." : <>No object matches “{value.trim()}”.</>}</span>}
     </span>
   );
 }
