@@ -2547,14 +2547,16 @@ p .link-btn, .ms-filter-note .link-btn, .ms-group-index .link-btn { text-decorat
 #dep-panel > section > p:not(.notice) { max-width: 80ch; }
 .dep-kinds { display: grid; gap: 6px; margin: 8px 0 12px; }
 .dep-kinds li { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; align-items: baseline; }
-.status-label.has-icon::before { display: none; }
-.dep-chain { overflow-wrap: anywhere; }
+.dep-chain { overflow-wrap: break-word; }
 .dep-pickers { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 0 16px; }
 .dep-pick { display: flex; flex-direction: column; gap: 4px; min-width: min(100%, 22rem); }
 .dep-page h3 { margin: 20px 0 8px; }
 .dep-page td.num strong { white-space: nowrap; }
 .dep-page td.nowrap { width: 1%; }
-.dep-page .mini-table td:first-child a { overflow-wrap: anywhere; }
+.dep-page .mini-table td:first-child a { overflow-wrap: break-word; }
+.dep-share-n { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
+.dep-about { margin: 4px 0 8px; max-width: 80ch; }
+.dep-about summary { cursor: pointer; }
 .dep-select { margin: 8px 0; }
 .dep-select label { display: inline-flex; gap: 8px; align-items: center; font-size: 0.9rem; color: var(--muted); flex-wrap: wrap; }
 .dep-select select { width: auto; max-width: 100%; }
@@ -2563,7 +2565,7 @@ p .link-btn, .ms-filter-note .link-btn, .ms-group-index .link-btn { text-decorat
 .dep-share-bar > span { display: block; height: 100%; background: var(--accent); }
 .dep-short { color: var(--warn); }
 .dep-page input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.bloom-routes { margin: 4px 0 8px; padding-left: 1.4rem; }
+.bloom-routes { margin: 4px 0 12px; padding-left: 1.4rem; }
 .bloom-routes li { margin: 2px 0; overflow-wrap: anywhere; }
 .bloom-routes .link-btn { text-align: left; }
 .bloom-routes [aria-current=true] { font-weight: 600; }
@@ -2572,6 +2574,8 @@ p .link-btn, .ms-filter-note .link-btn, .ms-group-index .link-btn { text-decorat
   .dep-kinds li > .small { grid-column: 1 / -1; }
   .dep-relied th:nth-child(n+4), .dep-relied td:nth-child(n+4) { display: none; }
   .dep-share-bar { display: none; }
+  .dep-loops th:last-child, .dep-loops td:last-child { display: none; }
+  .dep-chains th:nth-child(3), .dep-chains td:nth-child(3) { display: none; }
 }
 @media (forced-colors: active) {
   .dep-share-bar { border: 1px solid CanvasText; }

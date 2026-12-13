@@ -41,8 +41,10 @@ const FIRST_MS = 10;
  * shows at once; longer work goes on a slice at a time and draws when done. */
 export function useSliced<T>(make: () => Generator<void, T>, deps: unknown[]): T | undefined {
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const job = useMemo(() => ({ work: make(), value: undefined as T | undefined, done: false }), deps);
+  const job = useMemo(() => ({ work: make(), value: undefined as T | undefined, done: false, failed: undefined as { error: unknown } | undefined }), deps);
   const [, redraw] = useState(0);
+  // Work that failed in a slice fails here, where the page's error boundary sees it.
+  if (job.failed) throw job.failed.error;
   if (!job.done) {
     const until = performance.now() + FIRST_MS;
     for (;;) {
@@ -54,7 +56,10 @@ export function useSliced<T>(make: () => Generator<void, T>, deps: unknown[]): T
   useEffect(() => {
     if (job.done) return;
     const run = runSliced(job.work);
-    void run.promise.then((value) => { job.done = true; job.value = value; redraw((n) => n + 1); }, () => undefined);
+    void run.promise.then(
+      (value) => { job.done = true; job.value = value; redraw((n) => n + 1); },
+      (error: unknown) => { job.done = true; job.failed = { error }; redraw((n) => n + 1); },
+    );
     return run.cancel;
   }, [job]);
   return job.value;

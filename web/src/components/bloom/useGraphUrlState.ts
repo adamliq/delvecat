@@ -9,7 +9,10 @@ import { useSearchParams } from "react-router-dom";
  * false once cleared: its objects stay, no longer marked). */
 export type Step = ["e", string] | ["k", string, string, boolean] | ["c", string] | ["f", string] | ["h", string] | ["t", string, string] | ["t", string, string, false] | ["t", string, string, PathChoice];
 /** A route other than the first, or a path through busy objects: kept so a link draws the same. */
-export interface PathChoice { at?: number; busy?: boolean }
+export interface PathChoice { at?: number; busy?: boolean; cleared?: boolean }
+
+/** A path step whose path was cleared afterwards (its objects stay, unmarked). */
+export const pathCleared = (s: Step) => s[0] === "t" && (s[3] === false || (typeof s[3] === "object" && !!s[3]?.cleared));
 export type Pins = Record<string, [number, number]>;
 
 const parseJson = <T,>(v: string | null, fallback: T, ok: (x: unknown) => boolean): T => {

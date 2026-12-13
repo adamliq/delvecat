@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog } from "./catalog";
 import { finish } from "./sliced";
-import { CHAINS, commonGround, dependencyGraph, findIslands, findLoops, followChains, jaccard, nearDuplicates, reliance, splShingles, topRelied } from "./graphAnalysis";
+import { BUSY_LINKS, CHAINS, commonGround, dependencyGraph, findIslands, findLoops, followChains, jaccard, nearDuplicates, reliance, splShingles, topRelied } from "./graphAnalysis";
 
 const ent = (id: string, props: Record<string, unknown> = {}): Entity => {
   const [instance, type, name] = id.split(":");
@@ -150,5 +150,24 @@ describe("dependency analysis", () => {
   it("notes a busy object even at the last step", () => {
     const busy = commonGround(c, "s:savedSearch:errors", "s:correlationSearch:brute", 1, 3);
     expect(busy.up.find((x) => x.entity.name === "web")?.busy).toBe(true);
+  });
+  it("gives a failed shared run's error to every page waiting on it, then starts afresh", () => {
+    const fresh = bundle([ent("s:index:x"), ent("s:savedSearch:y")], [{ from: "s:savedSearch:y", to: "s:index:x", type: "reads" }]);
+    const waiting = reliance(fresh);
+    waiting.next(); // reliance pauses after each PageRank round: this page now waits on the run
+    const real = fresh.entityOfNumber.bind(fresh);
+    fresh.entityOfNumber = () => { throw new Error("boom"); };
+    expect(() => finish(reliance(fresh))).toThrow("boom");
+    fresh.entityOfNumber = real;
+    expect(() => finish(waiting)).toThrow("boom");
+    expect(finish(reliance(fresh)).samples).toBeGreaterThanOrEqual(0);
+  });
+
+  it("says when there are more in common than listed, not when there are exactly as many", () => {
+    const g = commonGround(c, "s:savedSearch:errors", "s:correlationSearch:brute", 6, BUSY_LINKS, 1);
+    expect([g.up.length, g.upMore]).toEqual([1, true]);
+    const all = commonGround(c, "s:savedSearch:errors", "s:correlationSearch:brute").up.length;
+    const exact = commonGround(c, "s:savedSearch:errors", "s:correlationSearch:brute", 6, BUSY_LINKS, all);
+    expect([exact.up.length, exact.upMore]).toEqual([all, false]);
   });
 });

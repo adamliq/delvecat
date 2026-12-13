@@ -21,7 +21,7 @@ const STEP = 200_000;
  * thousands of objects): walks note them but do not go on through them, unless asked to. */
 export const BUSY_LINKS = 2000;
 
-interface Run<T> { work: Generator<void, T>; done: boolean; value?: T }
+interface Run<T> { work: Generator<void, T>; done: boolean; value?: T; failed?: { error: unknown } }
 const runs = new WeakMap<Catalog, Map<string, Run<unknown>>>();
 
 /** One run of a piece of work per catalog, shared by every page asking for it: leaving a page
@@ -36,11 +36,15 @@ function* shared<T>(catalog: Catalog, key: string, make: () => Generator<void, T
     try {
       s = r.work.next();
     } catch (e) {
-      m.delete(key);
+      // Every page waiting on this run gets the error, and the next asking starts afresh.
+      r.failed = { error: e };
+      r.done = true;
+      if (m.get(key) === r) m.delete(key);
       throw e;
     }
     if (s.done) { r.done = true; r.value = s.value; } else yield;
   }
+  if (r.failed) throw r.failed.error;
   return r.value as T;
 }
 
@@ -710,6 +714,9 @@ export interface CommonGround {
   down: Shared[];
   /** Busy objects met and not gone through. */
   busy: Entity[];
+  /** More than ``limit`` of each: the lists are the nearest. */
+  upMore: boolean;
+  downMore: boolean;
 }
 
 function reachFrom(g: DepGraph, s: number, upward: boolean, maxDepth: number, maxLinks: number, busy: Set<number>): Map<number, number> {
@@ -743,7 +750,7 @@ export function commonGround(catalog: Catalog, aId: string, bId: string, maxDept
 export function* commonGroundSteps(catalog: Catalog, aId: string, bId: string, maxDepth = 6, maxLinks = BUSY_LINKS, limit = 200): Generator<void, CommonGround> {
   const g = yield* dependencyGraph(catalog);
   const a = catalog.numberOf(aId), b = catalog.numberOf(bId);
-  if (a === undefined || b === undefined || a === b) return { up: [], down: [], busy: [] };
+  if (a === undefined || b === undefined || a === b) return { up: [], down: [], busy: [], upMore: false, downMore: false };
   const busy = new Set<number>();
   const side = (da: Map<number, number>, db: Map<number, number>): Shared[] => {
     const out: Shared[] = [];
@@ -753,7 +760,7 @@ export function* commonGroundSteps(catalog: Catalog, aId: string, bId: string, m
       const e = catalog.entityOfNumber(u);
       if (e) out.push({ entity: e, a: x, b: y, busy: busy.has(u) });
     }
-    return out.sort((p, q) => Math.max(p.a, p.b) - Math.max(q.a, q.b) || p.a + p.b - (q.a + q.b) || p.entity.name.localeCompare(q.entity.name)).slice(0, limit);
+    return out.sort((p, q) => Math.max(p.a, p.b) - Math.max(q.a, q.b) || p.a + p.b - (q.a + q.b) || p.entity.name.localeCompare(q.entity.name)).slice(0, limit + 1);
   };
   const upA = reachFrom(g, a, true, maxDepth, maxLinks, busy);
   yield;
@@ -765,7 +772,7 @@ export function* commonGroundSteps(catalog: Catalog, aId: string, bId: string, m
   const downB = reachFrom(g, b, false, maxDepth, maxLinks, busy);
   yield;
   const down = side(downA, downB);
-  return { up, down, busy: [...busy].flatMap((u) => { const e = catalog.entityOfNumber(u); return e ? [e] : []; }) };
+  return { up: up.slice(0, limit), down: down.slice(0, limit), upMore: up.length > limit, downMore: down.length > limit, busy: [...busy].flatMap((u) => { const e = catalog.entityOfNumber(u); return e ? [e] : []; }) };
 }
 
 function finishWork<T>(run: Generator<void, T>): T {

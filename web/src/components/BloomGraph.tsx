@@ -4,7 +4,7 @@
  * neighbours, open a bundle ("+214 hosts") for its members, drag to arrange (and pin),
  * pan and zoom. Large fan-outs arrive as bundles so the graph stays readable.
  */
-import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationLinkDatum } from "d3-force";
 import type { Entity } from "../generated/catalog";
@@ -24,7 +24,7 @@ import { clusterOf, CLUSTER_ABOVE } from "./bloom/clusters";
 import { jitter, Neighbours, NodeProperties, radius, Shape, type Node } from "./bloom/parts";
 import { placeLabels as layoutLabels } from "./bloom/placeLabels";
 import { clearOf, groupAt, groupRadius, linkLabelRule, MAX_DRAWN, roomLeft, shortLabel } from "./bloom/limits";
-import { useGraphUrlState, type Pins, type Step } from "./bloom/useGraphUrlState";
+import { pathCleared, useGraphUrlState, type PathChoice, type Pins, type Step } from "./bloom/useGraphUrlState";
 import { runLayout } from "./bloom/runLayout";
 import { forceBand } from "./bloom/forces";
 import { FindBox } from "./bloom/FindBox";
@@ -299,10 +299,11 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     setPath(null);
     setRoutes(null);
     let i = trail.current.length - 1;
-    while (i >= 0 && !(trail.current[i][0] === "t" && trail.current[i][3] !== false)) i--;
+    while (i >= 0 && !(trail.current[i][0] === "t" && !pathCleared(trail.current[i]))) i--;
     if (i < 0 || replaying.current || seededRef.current) return;
-    const t = trail.current[i] as ["t", string, string];
-    trail.current = trail.current.map((s, j) => (j === i ? ["t", t[1], t[2], false] : s));
+    const t = trail.current[i] as ["t", string, string, PathChoice?];
+    // Cleared, with the route chosen kept: replayed, the same objects stay.
+    trail.current = trail.current.map((s, j) => (j === i ? ["t", t[1], t[2], { ...(t[3] || {}), cleared: true }] : s));
     setSteps(trail.current);
   };
   const seededRef = useRef<string | undefined>(undefined);
@@ -748,7 +749,8 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
     const allowBusy = !!opts.allowBusy;
     let found = shortestPaths(model, catalog, from.id, to.id, { maxDegree: allowBusy ? Infinity : BUSY_LINKS });
     // An address replayed: the path it drew may have gone through busy objects.
-    if (!found.found && opts.fallback && found.busy.length) found = shortestPaths(model, catalog, from.id, to.id);
+    let throughBusy = allowBusy;
+    if (!found.found && opts.fallback && found.busy.length) { found = shortestPaths(model, catalog, from.id, to.id); throughBusy = true; }
     const busy = found.busy;
     if (!found.found) {
       setRoutes(busy.length && !allowBusy ? { from, to, list: [], at: 0, more: false, busy, allowBusy } : null);
@@ -756,12 +758,13 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         ? `Stopped: the search looked at too many objects before the two met. Try objects that are fewer links apart.`
         : `${to.displayName ?? to.name} is not connected to ${from.displayName ?? from.name} within ${found.maxLinks} links${busy.length && !allowBusy ? ", leaving out busy objects" : ""}.`;
     }
-    const at = Math.min(opts.at ?? 0, found.routes.length - 1);
+    const at = Math.max(0, Math.min(Math.floor(Number(opts.at) || 0), found.routes.length - 1));
     const r = found.routes[at];
-    setRoutes({ from, to, list: found.routes, at, more: found.more, busy, allowBusy });
     const missing = r.objects.filter((o) => !nodes.current.has(o.id)).length;
     const pathCap = roomLeft(nodes.current.size, drawnRef.current);
+    // No room: the route drawn (and marked in the list) stays the one it was.
     if (missing > pathCap.room) return pathCap.why ?? `No room for ${missing.toLocaleString()} more objects: hide or fold some first.`;
+    setRoutes({ from, to, list: found.routes, at, more: found.more, busy, allowBusy: throughBusy });
     let prev = nodes.current.get(from.id);
     for (const o of r.objects) prev = node(o, prev, from.id);
     for (const l of r.links) link(l.source, l.target, l.kind, l.inferred, l.kinds);
@@ -780,7 +783,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         const step: Step = choice ? ["t", from.id, to.id, choice] : ["t", from.id, to.id];
         // Another route between the same two replaces the last one rather than adding a step.
         const last = trail.current[trail.current.length - 1];
-        if (last && last[0] === "t" && last[1] === from.id && last[2] === to.id && last[3] !== false && !replaying.current && !seededRef.current) {
+        if (last && last[0] === "t" && last[1] === from.id && last[2] === to.id && !pathCleared(last) && !replaying.current && !seededRef.current) {
           trail.current = [...trail.current.slice(0, -1), step];
           setSteps(trail.current);
         } else record(step);
@@ -804,7 +807,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         else if (st[0] === "t") {
           const a = ent(st[1]), b = ent(st[2]);
           const choice = typeof st[3] === "object" ? st[3] : undefined;
-          if (a && b && nodes.current.has(a.id) && !placePath(a, b, { fallback: true, at: choice?.at, allowBusy: choice?.busy }) && st[3] === false) { setPath(null); setRoutes(null); }
+          if (a && b && nodes.current.has(a.id) && !placePath(a, b, { fallback: true, at: choice?.at, allowBusy: choice?.busy }) && pathCleared(st)) { setPath(null); setRoutes(null); }
         }
       }
     } finally { replaying.current = false; }
@@ -1427,7 +1430,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
                             {/* Every route a button, the drawn one marked: choosing one keeps the focus where it is. */}
                             <button type="button" className="link-btn" aria-current={i === routes.at ? "true" : undefined}
                               onClick={() => { if (i !== routes.at) findPath(routes.from, routes.to, { allowBusy: routes.allowBusy, at: i }); }}>
-                              {rt.objects.length > 2 ? <>via <Arrows names={rt.objects.slice(1, -1).map((o) => o.displayName ?? o.name)} /></> : "directly"}</button>
+                              {rt.objects.length > 2 ? <>via <Arrows names={rt.objects.slice(1, -1).map((o) => <>{o.displayName ?? o.name}{repeatedNames(routes.list).has(o.displayName ?? o.name) && <StackTag instance={o.instance} />}</>)} /></> : "directly"}</button>
                             {i === routes.at && <span className="muted"> · drawn</span>}
                           </li>
                         ))}
@@ -1518,7 +1521,19 @@ function flowDepth(list: Node[], links: Edge[], start: string | undefined, model
   return depth;
 }
 
+/** Names that stand for more than one object in these routes (an admin role on two stacks):
+ * those get their stack, so two routes do not read the same. */
+function repeatedNames(list: Route[]): Set<string> {
+  const ids = new Map<string, Set<string>>();
+  for (const r of list) for (const o of r.objects) {
+    const n = o.displayName ?? o.name;
+    if (!ids.has(n)) ids.set(n, new Set());
+    ids.get(n)!.add(o.id);
+  }
+  return new Set([...ids].filter(([, v]) => v.size > 1).map(([n]) => n));
+}
+
 /** Names with arrows between, read as "then". */
-function Arrows({ names }: { names: string[] }) {
+function Arrows({ names }: { names: ReactNode[] }) {
   return <>{names.map((n, i) => <Fragment key={i}>{i > 0 && <><span aria-hidden="true"> → </span><span className="visually-hidden"> then </span></>}{n}</Fragment>)}</>;
 }
