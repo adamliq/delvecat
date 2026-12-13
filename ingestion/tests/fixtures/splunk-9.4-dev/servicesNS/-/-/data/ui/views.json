@@ -1541,7 +1541,7 @@
     "disabled": false,
     "eai:acl": null,
     "eai:appName": "acme_web",
-    "eai:data": "<dashboard version=\"1.1\"><label>Storefront Health</label><description>Error rates and top failing pages for the storefront.</description><row><panel><table><search ref=\"Web - Top Error Pages\"/></table></panel></row></dashboard>",
+    "eai:data": "<dashboard version=\"1.1\"><label>Storefront Health</label><description>Error rates and top failing pages for the storefront.</description><row><panel><table><search ref=\"Web - Top Error Pages\"/></table></panel></row><row><panel ref=\"web_errors_by_status\" app=\"acme_web\"/></row></dashboard>",
     "eai:digest": "5a65d1ffd69be70ace8f3efa860f93e4",
     "eai:type": "views",
     "eai:userName": "nobody",

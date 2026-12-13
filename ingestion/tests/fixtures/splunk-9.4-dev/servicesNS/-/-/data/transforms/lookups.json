@@ -2,6 +2,48 @@
  "entry": [
   {
    "acl": {
+    "app": "search",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "global"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "search",
+    "eai:userName": "nobody",
+    "external_cmd": "external_lookup.py clienthost clientip",
+    "external_type": "python",
+    "fields_list": "clienthost,clientip",
+    "type": "external",
+    "python.version": "python3"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/search/data/transforms/lookups/dnslookup",
+   "links": {
+    "alternate": "/servicesNS/nobody/search/data/transforms/lookups/dnslookup",
+    "list": "/servicesNS/nobody/search/data/transforms/lookups/dnslookup"
+   },
+   "name": "dnslookup",
+   "updated": "2026-10-02T09:14:00+00:00"
+  },
+  {
+   "acl": {
     "app": "TA-acme-firewall",
     "can_change_perms": true,
     "can_list": true,
@@ -48,7 +90,9 @@
     ],
     "fields_list": "ip,owner",
     "filename": "asset_owners.csv",
-    "type": "file"
+    "type": "file",
+    "match_type": "CIDR(ip)",
+    "max_matches": "1"
    },
    "id": "https://localhost:8089/servicesNS/nobody/TA-acme-firewall/data/transforms/lookups/asset_owners",
    "links": {

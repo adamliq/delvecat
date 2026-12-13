@@ -134,7 +134,9 @@ def extract_field_definitions(ctx: Ctx, out: ExtractResult) -> int:
             properties={
                 "indexed": _bool(c.get("INDEXED")),
                 "indexedValue": c.get("INDEXED_VALUE") or None,
-                "tokenizer": c.get("TOKENIZER") or None,
+                # TOKENIZER: the regex that splits a value into several. Not named
+                # "tokenizer": redact() drops any key with "token" in it.
+                "valueSplitter": c.get("TOKENIZER") or None,
                 "builtin": _builtin(e),
             },
         )

@@ -33,6 +33,40 @@
     "disabled": false,
     "eai:acl": null
    }
+  },
+  {
+   "name": "fw_user_mask",
+   "id": "https://localhost:8089/services/authorization/fieldfilters/fw_user_mask",
+   "updated": "2026-11-06T07:33:04+00:00",
+   "links": {
+    "alternate": "/services/authorization/fieldfilters/fw_user_mask"
+   },
+   "author": "admin",
+   "acl": {
+    "app": "system",
+    "owner": "nobody",
+    "sharing": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "can_write": true,
+    "modifiable": true,
+    "removable": true
+   },
+   "content": {
+    "action": "\"user\"=\"REDACTED\"",
+    "index": "firewall",
+    "limit": "sourcetype::acme:fw",
+    "description": "Mask firewall user names for everyone but the SOC",
+    "roleExemptions": "acme_soc;admin",
+    "disabled": false,
+    "eai:acl": null
+   }
   }
  ],
  "paging": {

@@ -65,6 +65,8 @@ def test_identity_groups_grant_roles_and_keep_no_members(bundle):
         "acme:authGroup:saml:acme-soc-analysts",
         "acme:authGroup:saml:acme-splunk-admins",
         "acme:authGroup:ldap:acme_ad:legacy-ops",
+        # Its LDAP strategy known only from Splunk's group list.
+        "acme:authGroup:ldap:acme_partner_ldap:partner-support",
     }
     soc = groups["acme:authGroup:saml:acme-soc-analysts"]
     assert soc["displayName"] == "acme-soc-analysts" and soc["properties"]["provider"] == "SAML"
@@ -73,7 +75,20 @@ def test_identity_groups_grant_roles_and_keep_no_members(bundle):
     assert ldap["properties"]["strategy"] == "acme_ad" and ldap["properties"]["memberCount"] == 2
     assert _edges(bundle, ldap["id"], "memberOf") == {"acme:role:power"}
     text = json.dumps(bundle)
-    for secret in ("Jane Doe", "CN=Sam Lee", "svc-splunk", "ad.acme.example", "********"):
+    for secret in (
+        "Jane Doe",
+        "CN=Sam Lee",
+        "Partner One",
+        "svc-splunk",
+        "ad.acme.example",
+        "********",
+        "FAKE-ldap-bind",
+        "OU=People",
+        "FAKE-soap-pass",
+        "FAKECERT",
+        "okta.com",
+        "SAML_script_okta",
+    ):
         assert secret not in text
     assert all(r in by_id for g in groups.values() for r in _edges(bundle, g["id"], "memberOf"))
 

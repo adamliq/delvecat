@@ -45,7 +45,8 @@
     "streaming": "1",
     "supports_getinfo": "0",
     "supports_rawargs": "1",
-    "type": "python"
+    "type": "python",
+    "requires_srinfo": "1"
    },
    "updated": "1970-01-01T00:00:00+00:00",
    "id": "https://127.0.0.1:8089/servicesNS/nobody/search/configs/conf-commands/iconify"
@@ -143,7 +144,8 @@
     "supports_getinfo": "0",
     "type": "python",
     "chunked": "1",
-    "python.required": "3.13"
+    "python.required": "3.13",
+    "requires_srinfo": "0"
    },
    "updated": "1970-01-01T00:00:00+00:00",
    "id": "https://127.0.0.1:8089/servicesNS/nobody/acme_secops/configs/conf-commands/threatscore"

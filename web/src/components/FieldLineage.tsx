@@ -132,8 +132,8 @@ export function FieldPanel({ catalog, entity }: { catalog: Catalog; entity: Enti
           )}
           {definition && (
             <><dt>fields.conf</dt><dd><Link to={entityPath(definition.id)}>{(() => {
-              const p = (definition.properties ?? {}) as { indexed?: boolean; tokenizer?: string };
-              return [p.indexed ? "indexed field" : p.indexed === false ? "search-time field" : "settings", p.tokenizer && `tokenizer ${p.tokenizer}`].filter(Boolean).join(", ");
+              const p = (definition.properties ?? {}) as { indexed?: boolean; valueSplitter?: string };
+              return [p.indexed ? "indexed field" : p.indexed === false ? "search-time field" : "settings", p.valueSplitter && `tokenizer ${p.valueSplitter}`].filter(Boolean).join(", ");
             })()}</Link></dd></>
           )}
           {models.length > 0 && (

@@ -1,5 +1,34 @@
 {
  "earliest": "-30d",
- "results": [],
+ "results": [
+  {
+   "app": "acme_web",
+   "view": "storefront_health",
+   "views": "184",
+   "users": "9",
+   "last": "1793938200"
+  },
+  {
+   "app": "acme_web",
+   "view": "web_explorer",
+   "views": "37",
+   "users": "4",
+   "last": "1793901600"
+  },
+  {
+   "app": "acme_secops",
+   "view": "soc_overview",
+   "views": "412",
+   "users": "6",
+   "last": "1793941800"
+  },
+  {
+   "app": "search",
+   "view": "search",
+   "views": "2950",
+   "users": "21",
+   "last": "1793943300"
+  }
+ ],
  "spl": "index=_internal sourcetype=splunk_web_access uri_path=\"*/app/*/*\" status<400 | rex field=uri_path \"/app/(?<app>[^/]+)/(?<view>[^/?]+)\" | stats count as views dc(user) as users max(_time) as last by app, view"
 }
