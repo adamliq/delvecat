@@ -253,3 +253,36 @@ def test_the_repository_location_is_kept(tmp_path):
     assert "deploymentServer" not in (
         ds.extract(NoRest(), "sh").instance_facts.get("properties") or {}
     )
+
+
+def test_a_stream_forwarder_keeps_the_stream_app_it_takes_its_configuration_from(tmp_path):
+    _write(
+        tmp_path,
+        "Splunk_TA_stream",
+        "local",
+        "inputs",
+        """
+[streamfwd://streamfwd]
+splunk_stream_app_location = https://admin:Secret-1@stream-sh.acme.example:8000/en-us/custom/splunk_app_stream/?key=Key-1
+stream_forwarder_id =
+disabled = 0
+""",
+    )
+    out = ds.extract(NoRest(), "ds", tmp_path)
+    (fwd,) = [e for e in out.entities if e["type"] == "input"]
+    p = fwd["properties"]
+    assert p["kind"] == "streamfwd"
+    assert p["streamAppLocation"] == (
+        "https://stream-sh.acme.example:8000/en-us/custom/splunk_app_stream/"
+    )
+    assert p["streamServer"] == "stream-sh.acme.example"
+    assert not fwd.get("disabled")
+    text = json.dumps(out.entities)
+    assert "Secret-1" not in text and "Key-1" not in text and "admin" not in text
+
+
+def test_a_stream_forwarder_without_a_location_keeps_none(tmp_path):
+    _write(tmp_path, "Splunk_TA_stream", "default", "inputs", "[streamfwd://streamfwd]\n")
+    (fwd,) = [e for e in ds.extract(NoRest(), "ds", tmp_path).entities if e["type"] == "input"]
+    assert "streamAppLocation" not in fwd["properties"]
+    assert "streamServer" not in fwd["properties"]

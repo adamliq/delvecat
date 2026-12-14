@@ -22,6 +22,7 @@ import os
 import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from ..confparse import read_app_conf
 from ..fingerprint import fingerprint
@@ -30,7 +31,7 @@ from ..splunk_rest import as_bool, iter_entries
 from ..transport import EndpointForbidden, EndpointNotFound
 from .splunk import run_extractors
 from .splunk.common import Ctx, add_global, content, epoch_to_iso, ref, split_list, to_int
-from .splunk.data import STANDARD_INPUT_KEYS, input_accounts
+from .splunk.data import STANDARD_INPUT_KEYS, input_accounts, stream_app_location
 from .splunk.outputs import _SECRET as OUTPUT_SECRET
 from .splunk.outputs import index_and_forward
 
@@ -578,6 +579,8 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
             kept = {"index", "sourcetype", "source", "interval"} | {
                 k for k in merged if k in ("account", "global_account") or k.endswith("_account")
             }
+            if kind == "streamfwd":
+                kept.add("splunk_stream_app_location")
             fp = fingerprint("input", merged, values=kept)
         ent = add_global(
             ctx,
@@ -612,6 +615,10 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
                 "account": named[0] if len(named) == 1 else None,
                 "accounts": named if len(named) > 1 else None,
                 "scriptMissing": _script_missing(app_dir, stanza) if kind == "script" else None,
+                # Splunk Stream's forwarder: the Stream app it takes its configuration from
+                # (scheme, host and path; no credentials or query), and that server's name.
+                "streamAppLocation": (sal := stream_app_location(kind, merged)),
+                "streamServer": urlsplit(sal).hostname if sal else None,
             },
         )
         out.edges.append(edge(app_id, ent["id"], "deploys"))
