@@ -42,7 +42,7 @@ export const SECTIONS: Section[] = [
   { id: "es", title: "Enterprise Security", checks: ["notableTitleOther", "descriptionCopied", "suppressionExpired", "suppressesWholeDetection", "linksToMissingPage", "drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime", "artifactFieldNotOutput"], empty: "No suppression or drilldown problems." },
   { id: "soar", title: "SOAR automation", checks: ["soarLabelNoPlaybook", "soarMissingRef", "soarAssetDisabled", "soarAppMissing", "soarPlaybookFailing", "soarPlaybookIdle", "soarLabelIdle", "soarAssetUnused", "soarPython2", "soarPlaybookContradiction"], empty: "Every label detections send to has an active playbook, every playbook finds the assets, apps, sub-playbooks and custom functions it names, and playbooks run without failing." },
   { id: "apps", title: "Apps and Splunkbase", checks: ["appUpdate", "appArchived", "splunkbaseStale"], empty: "Every app found on Splunkbase is current and maintained." },
-  { id: "rsyslog", title: "Syslog (rsyslog)", checks: ["rsyslogNotRead", "rsyslogHostSegment", "rsyslogRuleShadowed", "rsyslogNoStop", "rsyslogRegex", "rsyslogTemplateMissing", "rsyslogPathFromMessage", "rsyslogFileMode"], empty: "Every rsyslog file is read by an input with the right host, and no rule, regex, template or file mode looks wrong (only when the optional rsyslog part read a configuration)." },
+  { id: "rsyslog", title: "Syslog (rsyslog)", checks: ["rsyslogNotRead", "rsyslogHostSegment", "rsyslogRuleShadowed", "rsyslogNoStop", "rsyslogRegex", "rsyslogTemplateMissing", "rsyslogFilterInvalid", "rsyslogPathFromMessage", "rsyslogFileMode"], empty: "Every rsyslog file is read by an input with the right host, and no rule, regex, template or file mode looks wrong (only when the optional rsyslog part read a configuration)." },
   { id: "other", title: "Other", checks: [], empty: "Nothing else." },
 ];
 
@@ -801,6 +801,10 @@ export const REMEDIES: Record<string, Remedy> = {
   rsyslogTemplateMissing: {
     why: "rsyslog turns off an action whose template is not defined above it, so the rule writes nothing.",
     fix: "Define the template before the first rule that uses it (or in a file read earlier), or correct the template's name.",
+  },
+  rsyslogFilterInvalid: {
+    why: "rsyslog does not know the filter's compare operation (it reads them in lower case only), so it turns the rule off: the messages it was written for are filed by later rules, or not at all.",
+    fix: "Write the operation in lower case (contains, isequal, startswith, endswith, regex, ereregex or isempty), then restart rsyslog and check its start-up messages.",
   },
   rsyslogPathFromMessage: {
     why: "The file name comes from the message text, which anyone who can send to the syslog server controls: a crafted message can write outside the folder or create a very large number of files and folders.",

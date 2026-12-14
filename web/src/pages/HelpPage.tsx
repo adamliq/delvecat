@@ -289,9 +289,10 @@ const SECTIONS: Section[] = [
           <li><strong>Where it runs</strong>: a build in Splunk reads the search head&apos;s own files, <code>/etc/rsyslog.d/remote.conf</code> unless
             the Build page names others, and only <code>/etc/rsyslog.conf</code> and <code>/etc/rsyslog.d/&lt;name&gt;.conf</code> (a <code>*</code> in the
             name reads every match; at most 50 files of 2 MB each, readable by the account Splunk runs as). For a syslog server elsewhere, run{" "}
-            <code>delvecat-ingest build --rsyslog-config /etc/rsyslog.d/remote.conf</code> there (or on a copy of its files:{" "}
-            <code>--rsyslog-config remote.conf=/etc/rsyslog.d/remote.conf</code>) and import that catalog here with Combine. Files a
-            configuration includes are not followed: name them too.</li>
+            <code>delvecat-ingest build --instance syslog01 --rsyslog-config /etc/rsyslog.d/remote.conf --out syslog01.json</code> there
+            (it reads only those files, and records the machine&apos;s host name; on a copy of its files elsewhere, add{" "}
+            <code>--server-name</code> and write <code>--rsyslog-config remote.conf=/etc/rsyslog.d/remote.conf</code>) and import that
+            catalog here with Combine. Files a configuration includes are not followed: name them too.</li>
           <li><strong>The pages</strong>: a configuration&apos;s page lists its listeners, its rules in order (filter, the file each writes
             to, stop, and whether it is shadowed, partly shadowed or commented out), templates, settings, and what the build found.
             A destination&apos;s page shows its path with the folder named after the sender marked, the rules that write there, and

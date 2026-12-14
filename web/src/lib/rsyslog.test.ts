@@ -3,9 +3,10 @@ import type { Entity } from "../generated/catalog";
 import { Catalog } from "./catalog";
 import { demoBundle } from "./demoCatalog.testutil";
 import {
-  configOf, destinationOf, evaluate, filterRedacted, filterText, hostVerdict, messageProperties, pathSegments, renderTemplate,
-  rulesetsOf, samplePath, selectorMatches, type RsyslogConfig, type RsyslogRule,
+  configOf, destinationOf, evaluate, filterRedacted, filterText, hostSamples, hostVerdict, messageProperties, pathSegments, renderTemplate,
+  rulesetsOf, samplePath, selectorMatches, usesPriority, type RsyslogConfig, type RsyslogDestination, type RsyslogRule,
 } from "./rsyslog";
+import { searchableProperties } from "./search";
 
 const demo = new Catalog(demoBundle());
 const entity = (id: string) => {
@@ -14,8 +15,8 @@ const entity = (id: string) => {
   return e;
 };
 // template2.conf and template1.conf, as the demo build records them.
-const remote = configOf(entity("acme:rsyslogConfig:/etc/rsyslog.d/remote.conf"));
-const legacy = configOf(entity("acme:rsyslogConfig:/etc/rsyslog.d/legacy.conf"));
+const remote = configOf(entity("hf-acme-01:rsyslogConfig:/etc/rsyslog.d/remote.conf"));
+const legacy = configOf(entity("hf-acme-01:rsyslogConfig:/etc/rsyslog.d/legacy.conf"));
 const NOW = new Date(2026, 11, 14, 9, 5); // 14 December 2026, 09:05 local time
 const run = (config: RsyslogConfig, m: Parameters<typeof evaluate>[1]) => evaluate(config, m, { now: NOW });
 const templates = (ev: ReturnType<typeof evaluate>) => ev.matched.flatMap((s) => s.writes.map((w) => w.template));
@@ -212,7 +213,7 @@ describe("paths a template writes", () => {
 });
 
 describe("destinations and the inputs that read them", () => {
-  const device78 = destinationOf(entity("acme:rsyslogDestination:/etc/rsyslog.d/remote.conf#device78"));
+  const device78 = destinationOf(entity("hf-acme-01:rsyslogDestination:/etc/rsyslog.d/remote.conf#device78"));
   const input = (props: Record<string, unknown>): Entity => ({ id: "x:input:m", type: "input", name: "m", product: "splunk", instance: "x", properties: props }) as unknown as Entity;
 
   it("marks the folder named after the sender", () => {
@@ -237,5 +238,216 @@ describe("destinations and the inputs that read them", () => {
 });
 
 function entityId(template: string) {
-  return `acme:rsyslogDestination:/etc/rsyslog.d/remote.conf#${template}`;
+  return `hf-acme-01:rsyslogDestination:/etc/rsyslog.d/remote.conf#${template}`;
 }
+
+describe("the tester as rsyslog runs a configuration", () => {
+  const base: RsyslogConfig = {
+    path: "/etc/rsyslog.d/t.conf", listeners: [], globals: {}, globalLines: {}, modules: [], rulesets: [], templates: [],
+    rules: [], includes: [], unparsed: 0, unparsedLines: [], lint: [], notes: [],
+  };
+  const rule = (order: number, ruleset: string, filter: RsyslogRule["filter"], actions: RsyslogRule["actions"], extra: Partial<RsyslogRule> = {}): RsyslogRule =>
+    ({ order, ruleset, line: order * 10, filter, actions, stop: (actions ?? []).some((a) => a.type === "stop"), ...extra });
+  const file = (path: string) => ({ type: "file", path });
+  const paths = (ev: ReturnType<typeof evaluate>) => ev.matched.flatMap((s) => s.writes.map((w) => w.off ? `off:${w.off}` : w.path));
+
+  it("never runs a configuration's regex in a backtracking engine", () => {
+    const config: RsyslogConfig = {
+      ...base,
+      rules: [rule(1, "a", { kind: "property", property: "msg", operator: "ereregex", value: "^([a-zA-Z0-9]+ ?)*$", pattern: "^([a-zA-Z0-9]+ ?)*$" }, [file("/var/log/w")])],
+      templates: [{ name: "T", line: 1, parts: [{ text: "/x/" }, { property: "msg", regex: { pattern: "^(a+)+$", nomatch: "DFLT" } }] }],
+    };
+    const t0 = performance.now();
+    expect(run(config, { msg: `${"a".repeat(3000)}!` }).matched).toEqual([]);
+    expect(renderTemplate(config.templates[0].parts!, messageProperties({ msg: `${"a".repeat(3000)}!` }), NOW).text).toBe("/x/**NO MATCH**");
+    const dest = { pathParts: [{ text: "/d/" }, { property: "hostname", host: true }, { text: "/x.log" }], hostSegment: 2, hostProperty: "hostname", dynamic: [], rules: [], lint: [], notes: [] };
+    const input = { id: "x:input:m", type: "input", name: "m", instance: "x", properties: { hostRegex: "^(/|d|(/d)+)+$x" } } as unknown as Entity;
+    expect(hostVerdict(input, dest, new Set()).verdict).toBe("wrong");
+    expect(performance.now() - t0).toBeLessThan(3000);
+  });
+
+  it("starts at the default ruleset when a listener names none", () => {
+    const config: RsyslogConfig = {
+      ...base,
+      listeners: [{ protocol: "udp", port: "514" }],
+      rulesets: [{ name: "archive" }],
+      rules: [rule(1, "archive", null, [file("/var/log/archive.log")]), rule(2, "RSYSLOG_DefaultRuleset", { kind: "selector", text: "*.*", all: true }, [file("/var/log/remote.log")])],
+    };
+    expect(rulesetsOf(config)[0]).toBe("RSYSLOG_DefaultRuleset");
+    expect(paths(run(config, { msg: "x" }))).toEqual(["/var/log/remote.log"]);
+  });
+
+  it("compares ruleset names without regard to case, for listeners and calls", () => {
+    const config: RsyslogConfig = {
+      ...base,
+      listeners: [{ protocol: "udp", port: "514", ruleset: "remotelogging" }],
+      rulesets: [{ name: "RemoteLogging" }, { name: "archive" }],
+      rules: [rule(1, "RemoteLogging", null, [{ type: "call", ruleset: "Archive" }]), rule(2, "archive", null, [file("/var/log/a.log"), { type: "stop" }]), rule(3, "RemoteLogging", null, [file("/var/log/after.log")])],
+    };
+    expect(rulesetsOf(config)).toEqual(["remotelogging", "archive"]);
+    const ev = run(config, { msg: "x" });
+    expect(paths(ev)).toEqual(["/var/log/a.log"]);
+    expect(ev.stoppedBy?.rule.line).toBe(20);
+  });
+
+  it("finds templates as rsyslog does: by exact name, defined before the rule, or in another file read", () => {
+    const tpl = (name: string, line: number, text: string) => ({ name, line, text, parts: [{ text }] });
+    const config: RsyslogConfig = {
+      ...base,
+      templates: [tpl("Network1", 1, "/net1.log"), tpl("Later", 90, "/later.log"), tpl("Spaced ", 2, "/spaced.log")],
+      rules: [
+        rule(1, "a", null, [{ type: "dynafile", template: "network1" }]),
+        rule(2, "a", null, [{ type: "dynafile", template: "Later" }]),
+        rule(3, "a", null, [{ type: "dynafile", template: "Elsewhere" }]),
+        rule(4, "a", null, [{ type: "dynafile", template: "Spaced" }]),
+        rule(5, "a", null, [{ type: "file", path: "/var/log/f.log", format: "NoFormat" }]),
+        rule(6, "a", null, [{ type: "dynafile", template: "Network1" }]),
+      ],
+    };
+    expect(paths(run(config, {}))).toEqual([
+      "off:rsyslog turns this action off: no file read defines template network1",
+      "off:rsyslog turns this action off: template Later is defined only further down (line 90)",
+      "off:rsyslog turns this action off: no file read defines template Elsewhere",
+      'off:rsyslog turns this action off: the template on line 2 is named "Spaced ", with a blank',
+      "off:rsyslog turns this action off: no file read defines template NoFormat",
+      "/net1.log",
+    ]);
+    const withOthers = evaluate(config, {}, { now: NOW, templates: [tpl("Elsewhere", 3, "/other-file.log")] });
+    expect(paths(withOthers)[2]).toBe("/other-file.log");
+  });
+
+  it("asks for facility and severity whenever a rule looks at them", () => {
+    const fac: RsyslogConfig = { ...base, rules: [rule(1, "a", { kind: "property", property: "syslogfacility-text", operator: "isequal", value: "local7" }, [file("/var/log/l7.log")])] };
+    const sev: RsyslogConfig = { ...base, rules: [rule(1, "a", { kind: "expression", match: "all", evaluable: true, conditions: [{ property: "syslogseverity-text", operator: "isequal", value: "err" }] }, [file("/var/log/err.log")])] };
+    const all: RsyslogConfig = { ...base, rules: [rule(1, "a", { kind: "selector", text: "*.*", all: true }, [file("/var/log/all.log")])] };
+    expect([usesPriority(fac), usesPriority(sev), usesPriority(all)]).toEqual([true, true, false]);
+    expect(paths(run(fac, { facility: "local7" }))).toEqual(["/var/log/l7.log"]);
+    expect(paths(run(sev, { severity: "err" }))).toEqual(["/var/log/err.log"]);
+    expect(paths(run(sev, { severity: "info" }))).toEqual([]);
+  });
+
+  it("formats rfc3339 dates in local time with the offset, as rsyslog does", () => {
+    const tz = process.env.TZ;
+    try {
+      process.env.TZ = "Australia/Sydney";
+      const now = new Date(2026, 11, 14, 9, 5);
+      const p = messageProperties({ hostname: "web1" });
+      const part = (options: string) => [{ property: "timegenerated", from: "1", to: "10", options }];
+      expect(renderTemplate([{ text: "/r/" }, ...part("date-rfc3339"), { text: ".log" }], p, now).text).toBe("/r/2026-12-14.log");
+      expect(renderTemplate([{ property: "timegenerated", options: "date-rfc3339" }], p, now).text).toBe("2026-12-14T09:05:00.000000+11:00");
+      expect(renderTemplate([{ property: "timegenerated", options: "date-rfc3339,date-utc" }], p, now).text).toBe("2026-12-13T22:05:00.000000Z");
+      expect(renderTemplate([{ property: "timereported" }], p, now).text).toBe("Dec 14 09:05:00");
+      // Not an rsyslog option: listed, not made up.
+      expect(renderTemplate([{ property: "timegenerated", options: "date-iso" }], p, now).missing).toHaveLength(1);
+    } finally {
+      if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+    }
+  });
+
+  it("matches a newline with . and takes the longest match, as glibc does", () => {
+    const config: RsyslogConfig = { ...base, rules: [rule(1, "a", { kind: "property", property: "msg", operator: "regex", value: "error.*timeout", pattern: "error.*timeout" }, [file("/var/log/t.log")])] };
+    expect(paths(run(config, { msg: "error in session\nread timeout" }))).toEqual(["/var/log/t.log"]);
+    const part = { property: "msg", regex: { pattern: "id=([0-9]+|[0-9]+-[0-9]+)", submatch: 1, nomatch: "DFLT" } };
+    expect(renderTemplate([part], messageProperties({ msg: "device id=12-34 up" }), NOW).text).toBe("12-34");
+    // Match number 1: the next one, searched for behind the end of the first.
+    expect(renderTemplate([{ property: "msg", regex: { pattern: "[0-9]+", match: 1, nomatch: "DFLT" } }], messageProperties({ msg: "a1 b22 c333" }), NOW).text).toBe("22");
+  });
+
+  it("cuts fields and positions as rsyslog does", () => {
+    const p = messageProperties({ msg: "a;bb;ccc", hostname: "./" });
+    expect(renderTemplate([{ property: "msg", from: "F,59", to: "2" }], p, NOW).text).toBe("bb");
+    expect(renderTemplate([{ property: "msg", from: "F,59", to: "9" }], p, NOW).text).toBe("**FIELD NOT FOUND**");
+    expect(renderTemplate([{ property: "msg", from: "3", to: "$" }], p, NOW).text).toBe("bb;ccc");
+    expect(renderTemplate([{ property: "msg", from: "3", to: "1", options: "pos-end-relative" }], p, NOW).text).toBe("ccc");
+    expect(renderTemplate([{ property: "msg", from: "1", to: "10", options: "fixed-width" }], p, NOW).text).toBe("a;bb;ccc  ");
+    expect(renderTemplate([{ property: "hostname", options: "secpath-drop" }], p, NOW).text).toBe("_");
+  });
+
+  it("skips rules rsyslog turns off, and counts them apart from commented-out ones", () => {
+    const config: RsyslogConfig = {
+      ...base,
+      rules: [
+        rule(1, "a", { kind: "property", property: "msg", operator: "Contains", value: "x" }, [file("/var/log/off.log")], { disabled: true, refused: { line: 10, operator: "Contains" }, status: "refused" }),
+        rule(2, "a", null, [file("/var/log/on.log")], { disabled: true }),
+        rule(3, "a", null, [file("/var/log/rest.log")]),
+      ],
+    };
+    const ev = run(config, { msg: "x" });
+    expect(paths(ev)).toEqual(["/var/log/rest.log"]);
+    expect([ev.refused, ev.disabled]).toEqual([1, 1]);
+  });
+
+  it("keeps going on odd shapes from a shared catalog", () => {
+    const odd = {
+      id: "x:rsyslogConfig:/odd.conf", type: "rsyslogConfig", name: "/odd.conf", instance: "x",
+      properties: {
+        listeners: [{ port: 5 }, null, "x"], globals: { preserveCase: 1, bad: { a: 1 } },
+        templates: [{ name: "T", parts: [null, { text: 5 }, { property: 7 }] }, { name: 3 }],
+        rules: [
+          { order: 1, line: 1, filter: { kind: "property", property: 5, operator: "isequal", value: 3 }, actions: { type: "file" } },
+          { order: 2, line: 2, filter: { kind: "expression", conditions: { a: 1 } }, actions: [{ type: "dynafile", template: "T" }] },
+          { order: 3, line: 3, filter: { kind: "selector", text: 5 }, actions: [null] },
+          { order: 4, line: 4, filter: { kind: "expression", match: "all", evaluable: true, conditions: [null, { property: "msg", operator: "contains", value: "x" }] }, actions: [] },
+        ],
+        lint: [{ message: 5 }, { message: "ok" }],
+      },
+    } as unknown as Entity;
+    const config = configOf(odd);
+    expect(config.listeners[0].protocol).toBe("?");
+    expect(config.globals).toEqual({ preserveCase: "1" });
+    expect(config.lint).toHaveLength(1);
+    expect(() => run(config, { msg: "x", hostname: "h" })).not.toThrow();
+    expect(config.rules.map((r) => filterText(r.filter))).toHaveLength(4);
+    const dest = destinationOf({ ...odd, type: "rsyslogDestination", properties: { pathParts: [5, { property: "hostname", host: "yes" }], rules: "x" } } as unknown as Entity);
+    expect(dest.pathParts).toEqual([{ text: undefined, property: "hostname", options: undefined, secpath: undefined, regex: undefined, from: undefined, to: undefined, host: false }]);
+    expect(searchableProperties({ ...odd, type: "rsyslogDestination", properties: { rules: [{ filter: { value: "a", conditions: { b: 1 } } }] } } as unknown as Entity).filterValues).toEqual(["a"]);
+  });
+});
+
+describe("the host an input gives, as the build's check decides", () => {
+  // The build's test_host_regex_is_tried_on_real_looking_names, on the same path.
+  const byIp: RsyslogDestination = {
+    kind: "dynafile", hostProperty: "fromhost-ip", hostSegment: 4, dynamic: ["fromhost-ip", "$year"], rules: [], lint: [], notes: [],
+    pathParts: [{ text: "/data/syslog/ip/" }, { property: "fromhost-ip", host: true }, { text: "/" }, { property: "$year" }, { text: ".log" }],
+  };
+  const inName: RsyslogDestination = {
+    kind: "dynafile", hostProperty: "hostname", dynamic: ["hostname"], rules: [], lint: [], notes: [],
+    pathParts: [{ text: "/data/syslog/nm/" }, { property: "hostname", host: true }, { text: ".log" }],
+  };
+  const input = (props: Record<string, unknown>) => ({ id: "x:input:m", type: "input", name: "m", instance: "x", properties: props }) as unknown as Entity;
+  const none = new Set<string>();
+
+  it.each([
+    ["^/data/syslog/ip/(\\d+\\.\\d+\\.\\d+\\.\\d+)/", "right"],
+    ["/ip/(?<host>[^/]+)/", "right"],
+    ["/ip/(?P<host>[^/]+)/", "right"],
+    ["(?i)/IP/([^/]+)/", "right"],
+    ["^/data/syslog/(ip)/", "wrong"],
+    ["^/data/syslog/ip/(\\d+)\\.", "wrong"],
+    ["^/data/syslog/ip/[^/]+/(\\d+)", "wrong"],
+    ["(?<=ip/)([^/]+)(?=/)", "right"],
+    ["^/data/syslog/ip/(?:[^/]+)/", "wrong"],
+    ["^/data/syslog/ip/([[:digit:].]+)/", "unknown"],
+    ["^/data/syslog/(ip)/[[:digit:]]", "unknown"],
+    ["^/data/syslog/(ip)/\\1", "unknown"],
+    ["^/data/syslog/(ip)/\\K", "unknown"],
+    ["^/data/syslog/(?|(ip)|(x))/", "unknown"],
+    ["^/data/syslog/(ip)/[0-9]++", "unknown"],
+    ["(", "unknown"],
+  ])("host_regex %s is %s", (regex, verdict) => {
+    expect(hostVerdict(input({ hostRegex: regex }), byIp, none).verdict).toBe(verdict);
+  });
+
+  it("needs a host_regex when the name is part of a file name", () => {
+    expect(hostVerdict(input({ hostSegment: "4" }), inName, none).verdict).toBe("wrong");
+    expect(hostVerdict(input({}), inName, none).verdict).toBe("unset");
+    expect(hostVerdict(input({ hostRegex: "^/data/syslog/nm/(.+)\\.log$" }), inName, none).verdict).toBe("right");
+    expect(hostVerdict(input({ hostRegex: "/nm/([^/.]+)" }), inName, none).verdict).toBe("right");
+    expect(hostVerdict(input({ hostRegex: "/(nm)/" }), inName, none).verdict).toBe("wrong");
+  });
+
+  it("puts the build's sample words in the path", () => {
+    expect(samplePath([{ text: "/l/" }, { property: "programname" }, { text: "/" }, { property: "$year-utc" }, { text: "/" }, { property: "msg" }])).toBe("/l/app/2026/x");
+    expect(hostSamples(inName).map((s) => s.path)).toEqual(["/data/syslog/nm/fw01.log", "/data/syslog/nm/fw01.example.com.log", "/data/syslog/nm/10.1.2.3.log"]);
+  });
+});

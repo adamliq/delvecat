@@ -1,14 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
+import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog } from "../lib/catalog";
 import { demoBundle } from "../lib/demoCatalog.testutil";
-import { configOf, evaluate } from "../lib/rsyslog";
+import { configOf, evaluate, type RsyslogConfig } from "../lib/rsyslog";
 import { RsyslogConfigPanel, RsyslogDestinationPanel, rsyslogOwnKeys, TestResult } from "./RsyslogPanel";
 
 const demo = new Catalog(demoBundle());
-const REMOTE = "acme:rsyslogConfig:/etc/rsyslog.d/remote.conf";
-const dest = (name: string) => `acme:rsyslogDestination:/etc/rsyslog.d/${name}`;
+const REMOTE = "hf-acme-01:rsyslogConfig:/etc/rsyslog.d/remote.conf";
+const dest = (name: string) => `hf-acme-01:rsyslogDestination:/etc/rsyslog.d/${name}`;
 
 function render(id: string, Panel: typeof RsyslogConfigPanel) {
   const entity = demo.byId.get(id);
@@ -84,7 +85,7 @@ describe("TestResult", () => {
   const config = configOf(demo.byId.get(REMOTE)!);
   const now = new Date(2026, 11, 14, 9, 5);
   const show = (m: Parameters<typeof evaluate>[1]) => renderToStaticMarkup(
-    <MemoryRouter><TestResult catalog={demo} instance="acme" result={evaluate(config, m, { now })} /></MemoryRouter>,
+    <MemoryRouter><TestResult catalog={demo} instance="hf-acme-01" result={evaluate(config, m, { now })} /></MemoryRouter>,
   );
   it("names the rule that stopped the message and the file it is written to, linked", () => {
     const h = show({ fromhostIp: "10.1.1.12" });
@@ -99,5 +100,67 @@ describe("TestResult", () => {
     const t = show({ fromhostIp: "192.0.2.77" }).replace(/<[^>]+>/g, "");
     expect(t).toContain("The rule on line 127 stops it");
     expect(t).toContain("/data/syslog/catchall/192.0.2.77/");
+  });
+});
+
+describe("TestResult when the tester cannot check every rule", () => {
+  const base: RsyslogConfig = {
+    path: "/etc/rsyslog.d/t.conf", listeners: [], globals: {}, globalLines: {}, modules: [], rulesets: [], templates: [],
+    rules: [], includes: [], unparsed: 0, unparsedLines: [], lint: [], notes: [],
+  };
+  const config: RsyslogConfig = {
+    ...base,
+    rules: [
+      { order: 1, ruleset: "a", line: 5, filter: { kind: "expression", evaluable: false, text: "re_match($msg, 'x')" }, actions: [{ type: "file", path: "/var/log/x.log" }], stop: true },
+      { order: 2, ruleset: "a", line: 6, filter: { kind: "property", property: "msg", operator: "Contains", value: "x" }, actions: [{ type: "file", path: "/var/log/off.log" }], stop: false, disabled: true, refused: { line: 6, operator: "Contains" }, status: "refused" },
+      { order: 3, ruleset: "a", line: 7, filter: null, actions: [{ type: "dynafile", template: "Nowhere" }], stop: false },
+      { order: 4, ruleset: "a", line: 8, filter: null, actions: [{ type: "file", path: "/var/log/all.log" }], stop: false },
+    ],
+  };
+  const t = renderToStaticMarkup(
+    <MemoryRouter><TestResult catalog={demo} instance="acme" result={evaluate(config, { msg: "x" }, { now: new Date(2026, 11, 14) })} /></MemoryRouter>,
+  ).replace(/<[^>]+>/g, "");
+  it("does not claim more than it checked", () => {
+    expect(t).toContain("Of the rules the tester can check, 2 take this message.");
+    expect(t).toContain("1 rule could not be checked and may take or stop it.");
+    expect(t).not.toContain("No rule stops it");
+  });
+  it("shows the writes rsyslog turns off, and the rules it turns off", () => {
+    expect(t).toContain("writes nothing: rsyslog turns this action off: no file read defines template Nowhere");
+    expect(t).toContain("writes /var/log/all.log");
+    expect(t).toContain("1 rule rsyslog turns off was skipped.");
+  });
+});
+
+describe("RsyslogDestinationPanel on files rsyslog never writes, or its own logs", () => {
+  const ent = (type: string, name: string, properties: Record<string, unknown>): Entity =>
+    ({ id: `s:${type}:${name}`, instance: "s", type, name, product: "rsyslog", properties }) as unknown as Entity;
+  const parts = (name: string) => [{ text: `/data/${name}/` }, { property: "hostname", host: true }, { text: ".log" }];
+  const catalog = new Catalog({
+    schemaVersion: "0.2.0", generatedAt: "2026-12-01T00:00:00Z", generator: { name: "t", version: "0" },
+    instances: [{ id: "s", name: "s", kind: "splunkEnterprise" }],
+    entities: [
+      ent("rsyslogDestination", "/etc/rsyslog.d/t.conf#Gone", { kind: "dynafile", template: "Gone", templateMissing: true, remote: true, pathParts: [], rules: [], dynamic: [] }),
+      ent("rsyslogDestination", "/etc/rsyslog.d/t.conf#own", { kind: "file", path: "/var/log/messages", remote: false, pathParts: [{ text: "/var/log/messages" }], rules: [], dynamic: [] }),
+      ent("rsyslogDestination", "/etc/rsyslog.d/t.conf#Names", { kind: "dynafile", template: "Names", remote: true, pathParts: parts("nm"), hostProperty: "hostname", rules: [], dynamic: ["hostname"] }),
+      ent("input", "monitor:///data/nm", { hostSegment: "3" }),
+    ],
+    edges: [{ from: "s:rsyslogDestination:/etc/rsyslog.d/t.conf#Names", to: "s:input:monitor:///data/nm", type: "feeds" }],
+  } as unknown as CatalogBundle);
+  const show = (name: string) => renderToStaticMarkup(
+    <MemoryRouter><RsyslogDestinationPanel catalog={catalog} entity={catalog.byId.get(`s:rsyslogDestination:${name}`)!} /></MemoryRouter>,
+  ).replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'");
+  it("says rsyslog writes nothing when it cannot find the template", () => {
+    const t = show("/etc/rsyslog.d/t.conf#Gone");
+    expect(t).toContain("rsyslog writes nothing here");
+    expect(t).toContain("No input reads these files, and rsyslog writes none of them.");
+  });
+  it("does not call the server's own log a gap in what devices send", () => {
+    expect(show("/etc/rsyslog.d/t.conf#own")).toContain("They hold the syslog server's own messages");
+  });
+  it("asks for a host_regex when the name is part of a file name", () => {
+    const t = show("/etc/rsyslog.d/t.conf#Names");
+    expect(t).toContain("a host_regex taking the name");
+    expect(t).toContain("Does not take the name");
   });
 });

@@ -166,6 +166,7 @@ export const CHECK_TITLES: Record<string, string> = {
   rsyslogPathFromMessage: "rsyslog file name taken from the message",
   rsyslogFileMode: "rsyslog log files open to every local user",
   rsyslogTemplateMissing: "rsyslog rule using a template not defined before it",
+  rsyslogFilterInvalid: "rsyslog filter with an unknown compare operation",
   rsyslogNoStop: "rsyslog messages kept twice",
   rsyslogNotRead: "rsyslog files no input reads",
   rsyslogHostSegment: "rsyslog files indexed with the wrong host",

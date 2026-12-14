@@ -598,6 +598,10 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
                 # How a file input's host comes from the file's path (rsyslog folders).
                 "hostSegment": merged.get("host_segment") or None,
                 "hostRegex": merged.get("host_regex") or None,
+                # recursive = false: a monitored folder's own files only
+                "recursive": False
+                if str(merged.get("recursive") or "").strip() and not as_bool(merged["recursive"])
+                else None,
                 "source": merged.get("source") or None,
                 "interval": merged.get("interval") or None,
                 "whitelist": merged.get("whitelist") or None,

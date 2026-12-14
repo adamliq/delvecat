@@ -230,10 +230,11 @@ _RSYSLOG_REGEX_PROPERTY = re.compile(r"%([A-Za-z0-9$!._-]+):R.*?--end(?::[^%]*)?
 def _rsyslog_text(text: Any, parts: Any) -> Any:
     """A template's text with each regex property as just %property% (the regex can name
     the customer's devices); rebuilt from its parts when that is not enough."""
-    if not isinstance(text, str) or "--end" not in text:
+    broken = any(isinstance(p, dict) and p.get("invalid") for p in parts or [])
+    if not isinstance(text, str) or ("--end" not in text and not broken):
         return text
     plain = _RSYSLOG_REGEX_PROPERTY.sub(lambda m: f"%{m.group(1)}%", text)
-    if "--end" not in plain:
+    if "--end" not in plain and not broken:
         return plain
     return "".join(
         p["text"] if "text" in p else f"%{p.get('property', '')}%"
@@ -255,19 +256,68 @@ def _rsyslog_filter(f: Any) -> int:
     return n
 
 
+# An address anywhere in an rsyslog value, also run into a word (fw_10.1.2.3): a name made
+# from one (a file, a template) is a key other values point to.
+_RSYSLOG_IPV4 = re.compile(
+    r"(?<![0-9.])(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}(?![0-9]|\.[0-9])"
+)
+_RSYSLOG_IPV6 = re.compile(
+    r"(?<![0-9A-Fa-f:])(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}(?![0-9A-Fa-f:])"
+)
+
+
+def _rsyslog_addresses(value: Any, rename: Callable[[str, str], str]) -> Any:
+    """``value`` with each address as its pseudonym (``ip-…``): the same in an object's
+    id, its key and the values that name it (a rule's destination, a template's name),
+    so they still match; two addresses never become one."""
+    if isinstance(value, str):
+        if "." in value:
+            value = _RSYSLOG_IPV4.sub(lambda m: rename("ip", m.group(0)), value)
+        if ":" in value:
+            value = _RSYSLOG_IPV6.sub(lambda m: rename("ip", m.group(0)), value)
+        return value
+    if isinstance(value, list):
+        return [_rsyslog_addresses(v, rename) for v in value]
+    if isinstance(value, dict):
+        return {k: _rsyslog_addresses(v, rename) for k, v in value.items()}
+    return value
+
+
+def _rsyslog_targets(props: dict[str, Any], change: Callable[[str], str | None]) -> int:
+    """The servers an rsyslog configuration or destination forwards to, each changed by
+    ``change`` (None: left out). Returns how many there were."""
+    holders = [props]
+    for rule in props.get("rules") or []:
+        if isinstance(rule, dict):
+            holders += [a for a in rule.get("actions") or [] if isinstance(a, dict)]
+    n = 0
+    for h in holders:
+        if (h is props or h.get("type") == "forward") and isinstance(h.get("target"), str):
+            n += 1
+            new = change(h["target"])
+            if new is None:
+                h.pop("target")
+            else:
+                h["target"] = new
+    return n
+
+
 def _rsyslog_public(e: dict[str, Any], props: dict[str, Any], drop_targets: bool) -> int:
     """An rsyslog configuration or destination without the values its rules compare with,
     the example strings its checks found, regexes taken from message text, listening
     addresses and (``drop_targets``) the servers it forwards to. Paths, rule order,
     properties and operators, statuses and findings stay. Returns how many values went."""
     n = 0
+    paths: set[str] = set()
     for rule in props.get("rules") or []:
         if not isinstance(rule, dict):
             continue
         n += _rsyslog_filter(rule.get("filter"))
         for a in rule.get("actions") or []:
-            if drop_targets and isinstance(a, dict) and a.get("type") == "forward":
-                n += a.pop("target", None) is not None
+            if isinstance(a, dict) and a.get("type") == "dynafile":
+                paths.add(str(a.get("template")))
+    if drop_targets:
+        n += _rsyslog_targets(props, lambda _: None)
     for key in ("lint", "notes"):
         for item in props.get(key) or []:
             if isinstance(item, dict):
@@ -277,6 +327,11 @@ def _rsyslog_public(e: dict[str, Any], props: dict[str, Any], drop_targets: bool
             n += listener.pop("address", None) is not None
     for t in props.get("templates") or []:
         if not isinstance(t, dict):
+            continue
+        if e["type"] == "rsyslogConfig" and t.get("name") not in paths:
+            # a message format, not a path: what it writes around the message (a vendor's
+            # key, an account id) is no one else's business
+            n += sum(1 for k in ("text", "parts") if t.pop(k, None) is not None)
             continue
         plain = _rsyslog_text(t.get("text"), t.get("parts"))
         n += plain != t.get("text")
@@ -294,8 +349,6 @@ def _rsyslog_public(e: dict[str, Any], props: dict[str, Any], drop_targets: bool
                 plain = _rsyslog_text(holder[k], parts)
                 n += plain != holder[k]
                 holder[k] = plain
-        if drop_targets:
-            n += props.pop("target", None) is not None
     return n
 
 
@@ -330,6 +383,12 @@ def _new_id(id_: str, profile: Profile, rename: Callable[[str, str], str]) -> st
         rest = rename("tenant", rest)
     elif type_ == "azureSubscription" and profile.urls == "drop":
         rest = rename("subscription", rest)
+    elif (
+        type_ in RSYSLOG_TYPES
+        and profile.ips == "mask"
+        and rest != (new := _rsyslog_addresses(rest, rename))
+    ):
+        rest = new  # a file named after an address: its key names it
     elif profile.users == "pseudonymize" and "/@" in rest:  # private knowledge object
         app, _, tail = rest.partition("/@")
         owner, _, name = tail.partition("/")
@@ -726,10 +785,18 @@ def redact_bundle(
             e["displayName"] = f"Ad-hoc search in {e.get('app') or 'search'}"
             (e.get("lineage") or {}).pop("fields", None)
             counts["adhocSearches"] += 1
-        if e["type"] in RSYSLOG_TYPES and (
-            profile.ips == "mask" or profile.hosts == "pseudonymize"
-        ):
-            counts["rsyslogValues"] += _rsyslog_public(e, props, profile.urls == "drop")
+        if e["type"] in RSYSLOG_TYPES:
+            if profile.ips == "mask" or profile.hosts == "pseudonymize":
+                counts["rsyslogValues"] += _rsyslog_public(e, props, profile.urls == "drop")
+            elif profile.urls == "drop":
+                counts["rsyslogValues"] += _rsyslog_targets(props, lambda _: None)
+            if profile.hosts == "pseudonymize":
+                _rsyslog_targets(props, lambda t: rename("host", t))
+            if profile.ips == "mask":
+                for k in ("name", "displayName"):
+                    if isinstance(e.get(k), str):
+                        e[k] = _rsyslog_addresses(e[k], rename)
+                e["properties"] = props = _rsyslog_addresses(props, rename)
         if profile.ips == "mask":
             props.pop("ip", None)
             # Who sent HEC requests it rejected: addresses only, nothing left to show.

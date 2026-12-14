@@ -12,19 +12,18 @@ ANNOTATION_BRANCH ?= main
 REDACT ?=                # e.g. REDACT="--redact-profile public" for public hosting
 PARTS = ../web/.demo-parts
 FIXTURE = tests/fixtures/splunk-9.4-dev
-# Sample rsyslog configurations, read as the search head's own (it is the syslog server too).
+# Sample rsyslog configurations, read as a heavy forwarder's (a syslog server that the
+# deployment server's acme_syslog_inputs app reaches), in a build of its rsyslog files alone.
 RSYSLOG = tests/fixtures/rsyslog-samples
 INGEST = cd ingestion && uv run delvecat-ingest
 VARIANTS = cd ingestion && uv run python tools/demo_variants.py
 OTHER_PARTS = $(PARTS)/staging.json $(PARTS)/deployment-server.json $(PARTS)/deployment-server-eu.json \
-	$(PARTS)/soar.json $(PARTS)/uba.json $(PARTS)/cloud.json
+	$(PARTS)/syslog.json $(PARTS)/soar.json $(PARTS)/uba.json $(PARTS)/cloud.json
 
 demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA, merged, with history)
 	rm -rf web/.demo-parts && mkdir -p web/.demo-parts
 	$(INGEST) build --fixtures $(FIXTURE) --instance acme --instance-name "Acme search head" \
 		--fields --max-field-sourcetypes 10 --products dbConnect,stream,enterpriseSecurity,soar,exposureAnalytics,splunkbase \
-		--rsyslog-config $(RSYSLOG)/template2.conf=/etc/rsyslog.d/remote.conf \
-		--rsyslog-config $(RSYSLOG)/template1.conf=/etc/rsyslog.d/legacy.conf \
 		--strict --out $(PARTS)/search-head.json
 	$(INGEST) build --fixtures $(FIXTURE) --instance acme-ds --instance-name "Acme deployment server" \
 		--only serverInfo,apps --no-usage --products deploymentServer \
@@ -33,6 +32,10 @@ demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA,
 	$(INGEST) build --fixtures tests/fixtures/ds-eu-sample --instance acme-ds-eu \
 		--instance-name "Acme EU deployment server" --only serverInfo --no-usage --products deploymentServer \
 		--deployment-apps-dir tests/fixtures/ds-eu-sample/deployment-apps --strict --out $(PARTS)/deployment-server-eu.json
+	$(INGEST) build --instance hf-acme-01 --instance-name "Acme heavy forwarder 01" --server-name hf-acme-01 \
+		--rsyslog-config $(RSYSLOG)/template2.conf=/etc/rsyslog.d/remote.conf \
+		--rsyslog-config $(RSYSLOG)/template1.conf=/etc/rsyslog.d/legacy.conf \
+		--strict --out $(PARTS)/syslog.json
 	$(INGEST) build --instance soar --soar-fixtures tests/fixtures/soar-sample --out $(PARTS)/soar.json
 	$(INGEST) build --instance uba --ueba-fixtures tests/fixtures/ueba-sample --out $(PARTS)/uba.json
 	$(INGEST) build --fixtures $(FIXTURE) --instance acme-cloud --instance-name "Acme Splunk Cloud stack" --kind splunkCloud \

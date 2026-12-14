@@ -246,8 +246,11 @@ def test_template2_templates(t2: dict) -> None:
     ]
     raw_debug = t2["templates"][0]
     assert raw_debug["used"] is False
+    # a commented-out template keeps only what it is: its text is a comment
+    assert raw_debug["text"] == "" and raw_debug["parts"] == []
     # a legacy template string turns \n into a newline
-    assert raw_debug["text"].endswith("MSG=[%msg%]\n")
+    active = parse('$template RawDebug,"MSG=[%msg%]\\n"\n', PATH)["templates"][0]
+    assert active["text"].endswith("MSG=[%msg%]\n")
     fortigate = next(t for t in t2["templates"] if t["name"] == "FortigateDevname")
     regex_parts = [p for p in fortigate["parts"] if "regex" in p]
     assert len(regex_parts) == 2
@@ -739,6 +742,7 @@ def test_rainerscript_if_else_chain() -> None:
     assert kernel["actions"][0] == {
         "type": "file",
         "path": "/var/log/edge-other.log",
+        "syntax": "rainerscript",
         "destination": f"{PATH}#/var/log/edge-other.log",
     }
 
@@ -1077,6 +1081,16 @@ CONVERSIONS = [
     ("abc[1-2]-ns*", False, ["abc1-n", "abc2-nss"], ["abc3-ns"]),
     ("nfw[0-9][0-9]l.domain.com", False, ["nfw01l.domain.com"], ["nfw1l.domain.com"]),
     ("café[éĀ]", False, ["caféĀ"], ["cafe"]),
+    # glibc: in a BRE only the first ^ is an anchor; the next one is a plain character
+    ("^^a", False, ["^a"], ["a"]),
+    ("\\(^a\\)", False, ["a"], ["^a"]),
+    ("xa*\\+y", False, ["xy", "xaay"], ["x+y"]),
+    ("[a-c-]", True, ["-", "b"], ["d"]),
+    ("[[:alnum:]-]", True, ["-", "a"], ["_"]),
+    ("[%--]", True, ["%", "-"], ["a"]),
+    ("[[.a.]-c]", True, ["b"], ["d"]),
+    ("[a-[.c.]]", True, ["b"], ["d"]),
+    ("[!-[.-.]]", True, ["-", "!"], ["a"]),
 ]
 
 INVALID = [
@@ -1091,6 +1105,19 @@ INVALID = [
     ("\\1", False),
     ("+a", True),
     ("\\{1\\}a", False),
+    # glibc rejects these (REG_ERANGE): a - after a range or class must be last
+    ("[0-9-_]", True),
+    ("[a-c-e]", False),
+    ("[[:alnum:]-_]", True),
+    ("[[=a=]-c]", True),
+    ("[A-[:digit:]]", True),
+    ("[a-[=c=]]", True),
+    # glibc rejects these (REG_BADRPT): * or \{ after another BRE quantifier
+    ("a**", False),
+    ("a\\+*", False),
+    ("a\\{1\\}*", False),
+    ("a*\\{2\\}", False),
+    ("x\\(a\\)*\\{2\\}", False),
 ]
 
 
@@ -1638,3 +1665,247 @@ def test_string_end_and_lost_backslash_match_reference() -> None:
         i = rng.randint(0, len(s))
         assert rsyslog._closing(s, '"', i, len(s)) == closing(s, i), (s, i)
         assert rsyslog._lost_backslash(s) == lost(s), s
+
+
+# --------------------------------------------------------------------------------------
+# Review fixes
+
+
+def test_wider_rule_after_exact_one_is_only_partly_shadowed() -> None:
+    text = (
+        '$template exact,"/data/exact/%FROMHOST%/x.log"\n'
+        '$template broad,"/data/broad/%FROMHOST%/x.log"\n'
+        ':hostname, isequal, "router" ?exact\n'
+        "& stop\n"
+        ':hostname, startswith, "router" ?broad\n'
+        "& stop\n"
+        ':hostname, regex, "^fw01$" ?exact\n'
+        "& stop\n"
+        ':hostname, regex, "fw01" ?broad\n'
+        "& stop\n"
+        ':fromhost-ip, isequal, "10.1.1.1" ?exact\n'
+        "& stop\n"
+        ':fromhost-ip, contains, "10.1.1.1" ?broad\n'
+        "& stop\n"
+        ':programname, endswith, "d" ?exact\n'
+        "& stop\n"
+        ':programname, endswith, "sshd" ?broad\n'
+        "& stop\n"
+    )
+    parsed = parse(text, PATH)
+    items, _ = lint(parsed)
+    shadowed = {i["line"]: i for i in items if i["check"] == "rsyslogRuleShadowed"}
+    assert sorted(shadowed) == [5, 9, 13, 17]
+    for line in (5, 9, 13):
+        assert shadowed[line].get("partly") is True
+        assert "partly shadowed" in shadowed[line]["message"]
+    # every message ending in "sshd" ends in "d": that one really never runs
+    assert "partly" not in shadowed[17]
+    # the examples are the values as written, not the padded ones
+    assert shadowed[5]["examples"] == ["router"]
+    assert shadowed[13]["examples"] == ["10.1.1.1"]
+    status = {d["template"]: [r["status"] for r in d["rules"]] for d in destinations(parsed)}
+    assert status["broad"] == ["partlyShadowed", "partlyShadowed", "partlyShadowed", "shadowed"]
+
+
+def test_host_folder_wins_over_a_value_cut_from_the_message() -> None:
+    text = (
+        '$template ByType,"/data/fortigate/%msg:R,ERE,1,DFLT:type=\\"([a-z]+)--end'
+        ':secpath-replace%/%FROMHOST%/%$YEAR%%$MONTH%%$DAY%.log"\n'
+        ':fromhost-ip, startswith, "10.5." ?ByType\n'
+        "& stop\n"
+    )
+    dest = destinations(parse(text, PATH))[0]
+    assert (dest["hostProperty"], dest["hostSegment"]) == ("fromhost", 4)
+    assert sample_path(dest).split("/")[4] == rsyslog.HOST_TOKEN
+
+
+def test_call_of_a_ruleset_that_stops_ends_the_run() -> None:
+    text = (
+        'ruleset(name="FwRs") {\n'
+        '  action(type="omfile" file="/data/fw.log")\n'
+        "  stop\n"
+        "}\n"
+        'ruleset(name="qrs" queue.type="LinkedList") {\n'
+        '  action(type="omfile" file="/data/q.log")\n'
+        "  stop\n"
+        "}\n"
+        'ruleset(name="main") {\n'
+        '  if $fromhost-ip == "10.0.0.1" then {\n'
+        '    action(type="omfile" file="/data/raw.log")\n'
+        "    call fwrs\n"
+        "  }\n"
+        '  action(type="omfile" file="/data/all.log")\n'
+        '  if $fromhost-ip == "10.0.0.2" then {\n'
+        '    action(type="omfile" file="/data/raw2.log")\n'
+        "    call qrs\n"
+        "  }\n"
+        "  call FWRS\n"
+        '  action(type="omfile" file="/data/never.log")\n'
+        "}\n"
+        'input(type="imtcp" port="514" ruleset="MAIN")\n'
+    )
+    parsed = parse(text, PATH)
+    items, notes = lint(parsed)
+    # the rule on line 10 stops through its call, so all.log (line 14) never gets its
+    # messages; line 14 has no stop and raw2.log (line 15) gets them too; the call on
+    # line 19 stops before never.log is written
+    no_stop = [i for i in items if i["check"] == "rsyslogNoStop"]
+    assert [i["line"] for i in no_stop] == [14]
+    assert "line 15" in no_stop[0]["message"]
+    assert "line 19" not in no_stop[0]["message"]
+    # rulesets differ only in case: one ruleset, and the listener's is defined
+    assert len(parsed["rulesets"]) == 3
+    assert "rulesetUndefined" not in {n["check"] for n in notes}
+    text += 'ruleset(name="main") {\n  action(type="omfile" file="/data/late.log")\n}\n'
+    items, _ = lint(parse(text, PATH))
+    shadowed = [i for i in items if i["check"] == "rsyslogRuleShadowed"]
+    assert len(shadowed) == 1
+    assert "calls ruleset FWRS, which stops" in shadowed[0]["message"]
+
+
+def test_if_and_else_that_both_stop_shadow_what_follows() -> None:
+    text = (
+        'template(name="In" type="string" string="/data/in/%FROMHOST%/x.log")\n'
+        'template(name="Out" type="string" string="/data/out/%FROMHOST%/x.log")\n'
+        'if $fromhost-ip startswith "10." then {\n'
+        '  action(type="omfile" dynaFile="In")\n'
+        "  stop\n"
+        "} else {\n"
+        '  action(type="omfile" dynaFile="Out")\n'
+        "  stop\n"
+        "}\n"
+        ':hostname, isequal, "fw01" /data/fw01.log\n'
+        "& stop\n"
+    )
+    parsed = parse(text, PATH)
+    items, _ = lint(parsed)
+    assert checks(items) == [("rsyslogRuleShadowed", 10)]
+    assert "lines 3 and 6 between them match every message" in items[0]["message"]
+    status = {d["name"]: d["rules"][0]["status"] for d in destinations(parsed)}
+    assert status["/data/fw01.log"] == "shadowed"
+    # an else for another test leaves room: nothing is shadowed
+    other = text.replace("} else {", '}\nif not ($fromhost-ip startswith "11.") then {', 1)
+    assert not lint(parse(other, PATH))[0]
+
+
+def test_list_property_keeps_position_and_field_cuts() -> None:
+    text = (
+        'template(name="Pos" type="list") {\n'
+        '  constant(value="/data/pos/")\n'
+        '  property(name="hostname" position.from="1" position.to="3")\n'
+        '  constant(value="/")\n'
+        '  property(name="msg" field.number="2" field.delimiter="44")\n'
+        '  constant(value="/")\n'
+        '  property(name="fromhost" position.from="2" securepath="replace")\n'
+        '  constant(value=".log")\n'
+        "}\n"
+        ':hostname, isequal, "c" ?Pos\n'
+        "& stop\n"
+    )
+    parsed = parse(text, PATH)
+    tpl = parsed["templates"][0]
+    assert tpl["text"] == (
+        "/data/pos/%hostname:1:3%/%msg:F,44:2%/%fromhost:2:$:secpath-replace%.log"
+    )
+    props = [p for p in tpl["parts"] if "property" in p]
+    assert [(p.get("from"), p.get("to")) for p in props] == [("1", "3"), ("F,44", "2"), ("2", "$")]
+    # a folder cut from the host name is not the host name: no host folder
+    dest = destinations(parsed)[0]
+    assert dest["hostSegment"] is None
+
+
+def test_legacy_template_name_keeps_the_blank_before_the_comma() -> None:
+    text = '$template Spaced ,"/data/spaced/%HOSTNAME%.log"\n:hostname, isequal, "b" ?Spaced\n'
+    parsed = parse(text, PATH)
+    assert parsed["templates"][0]["name"] == "Spaced "
+    items, notes = lint(parsed)
+    assert checks(items) == [("rsyslogTemplateMissing", 2)]
+    assert '"Spaced "' in items[0]["message"]
+    assert "unusedTemplate" in {n["check"] for n in notes}
+
+
+def test_unknown_compare_operation_turns_the_filter_off() -> None:
+    text = (
+        ':hostname, contains_i, "FW" /data/fw.log\n'
+        "& stop\n"
+        ':hostname, endswith, "x" /data/x.log\n'
+        ':hostname, ISEQUAL, "y" /data/y.log\n'
+        "*.* /data/all.log\n"
+    )
+    parsed = parse(text, PATH)
+    rule = by_line(parsed)
+    assert rule[1]["disabled"] and rule[1]["refused"] == {"line": 1, "operator": "contains_i"}
+    assert rule[4]["refused"]["operator"] == "ISEQUAL"
+    assert not rule[3]["disabled"]
+    items, notes = lint(parsed)
+    assert checks(items) == [
+        ("rsyslogFilterInvalid", 1),
+        ("rsyslogNoStop", 3),
+        ("rsyslogFilterInvalid", 4),
+    ]
+    assert "rsyslog does not know" in items[0]["message"]
+    # the stop on line 2 belongs to a filter that is off: line 3 is not shadowed and
+    # all.log is the only other file its messages reach
+    assert "line 5" in items[1]["message"]
+    assert "commentedOut" not in {n["check"] for n in notes}
+    assert "/data/fw.log" not in {d["name"] for d in destinations(parsed)}
+
+
+def test_file_mode_follows_what_each_action_takes() -> None:
+    # $FileCreateMode is for legacy actions only: action() takes its own or the module's
+    rs_own = (
+        "$umask 0000\n$FileCreateMode 0755\n"
+        'template(name="t" type="string" string="/data/%FROMHOST%/x.log")\n'
+        'if $fromhost-ip startswith "10." then {\n'
+        '  action(type="omfile" dynaFile="t" fileCreateMode="0640" dirCreateMode="0750")\n'
+        "  stop\n}\n"
+    )
+    items, notes = lint(parse(rs_own, PATH))
+    assert "rsyslogFileMode" not in {i["check"] for i in items}
+    rs_default = rs_own.replace("0755", "0640").replace(' fileCreateMode="0640"', "")
+    items, _ = lint(parse(rs_default, PATH))
+    assert checks(items) == [("rsyslogFileMode", 1)]
+    assert "0644 (the default)" in items[0]["message"]
+    module = 'module(load="builtin:omfile" fileCreateMode="0600")\n' + rs_default
+    items, _ = lint(parse(module, PATH))
+    assert "rsyslogFileMode" not in {i["check"] for i in items}
+    # each legacy action takes the $FileCreateMode in effect where it stands
+    legacy = (
+        '$umask 0000\n$FileCreateMode 0600\n:hostname, isequal, "a" /var/log/a.log\n'
+        "& stop\n$FileCreateMode 0664\n*.* /var/log/b.log\n"
+    )
+    items, _ = lint(parse(legacy, PATH))
+    assert checks(items) == [("rsyslogFileMode", 5)]
+    assert "0664 (line 5)" in items[0]["message"]
+    items, _ = lint(parse(legacy.replace("0664", "0640"), PATH))
+    assert "rsyslogFileMode" not in {i["check"] for i in items}
+
+
+def test_comments_and_names_keep_no_secrets_or_addresses() -> None:
+    text = (
+        '#$template Old,"0f1e2d3c4b5a69788796a5b4c3d2e1f0 %msg%"\n'
+        "#*.* /var/log/x.log;RSYSLOG_FileFormat ask jane before turning this on\n"
+        "$InputTCPServerBindRuleset ops.jane@example.com\n"
+        "$InputTCPServerRun 514\n"
+        'ruleset(name="jane.doe@example.com") {\n'
+        '  action(type="omfile" file="/data/a.log")\n'
+        "}\n"
+        'if $msg contains "x" then {\n'
+        "  call john.doe@example.com\n"
+        "}\n"
+    )
+    parsed = parse(text, PATH)
+    out = json.dumps(parsed)
+    for secret in ("0f1e2d3c4b5a", "jane", "john", "example.com"):
+        assert secret not in out, secret
+    old = parsed["templates"][0]
+    assert old == {
+        "name": "Old", "kind": "string", "text": "", "parts": [], "line": 1, "disabled": True,
+        "used": False,
+    }  # fmt: skip
+    # words after the template name make a comment prose, not a commented-out rule
+    assert all(r["line"] != 2 for r in parsed["rules"])
+    # "call a@b" is an error to rsyslog, not a call of "a" and a forward to "b"
+    assert not any(a["type"] in ("call", "forward") for r in parsed["rules"] for a in r["actions"])
+    assert 9 in parsed["unparsedLines"]

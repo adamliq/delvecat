@@ -181,6 +181,29 @@ def test_cli_reads_the_recorded_machine_and_named_files(tmp_path):
     assert report["status"] == "ok"
 
 
+def test_cli_builds_from_rsyslog_files_alone(tmp_path, capsys, monkeypatch):
+    """On a syslog server with no Splunk to ask: only the files, and the machine's name."""
+    out = tmp_path / "s.json"
+    t2 = SAMPLES / "template2.conf"
+    base = ["build", "--instance", "syslog01", "--rsyslog-config", f"{t2}={REMOTE}"]
+    monkeypatch.setattr("socket.gethostname", lambda: "syslog01.acme.example")
+    assert main([*base, "--out", str(out)]) == 0
+    b = load_bundle(out)
+    assert validate(b) == []
+    assert b["instances"][0]["properties"]["serverName"] == "syslog01.acme.example"
+    assert {e["type"] for e in b["entities"]} == {"rsyslogConfig", "rsyslogDestination"}
+    parts = [r["connector"] for r in b["ingestionReport"] if r["connector"].startswith("splunk")]
+    assert parts == ["splunk.rsyslog"]
+    assert main([*base, "--server-name", "syslog01", "--out", str(out)]) == 0
+    assert load_bundle(out)["instances"][0]["properties"]["serverName"] == "syslog01"
+    # Nothing else to read, and no name to give a Splunk instance.
+    assert main([*base, "--only", "inputs", "--out", str(out)]) == 2
+    assert main(["build", "--fixtures", str(FIXTURE), "--instance", "x", "--server-name", "s",
+                 "--out", str(out)]) == 2  # fmt: skip
+    err = capsys.readouterr().err
+    assert "runs only part rsyslog" in err and "--server-name is for a build" in err
+
+
 def test_cli_rsyslog_config_errors(tmp_path, capsys):
     base = ["build", "--fixtures", str(FIXTURE), "--instance", "acme", "--only", "rsyslog",
             "--out", str(tmp_path / "x")]  # fmt: skip
@@ -305,7 +328,9 @@ def test_local_files_named_on_the_command_line(tmp_path):
     assert [e["name"] for e in out.entities if e["type"] == "rsyslogConfig"] == [
         "/etc/rsyslog.d/x.conf"
     ]
-    with pytest.raises(EndpointNotFound, match="was not found"):
+    # A missing copy is named as the file that is missing, with the name it stands for.
+    gone = re.escape(f"{tmp_path / 'gone.conf'} (for /x.conf) was not found")
+    with pytest.raises(EndpointNotFound, match=gone):
         _extract(FixtureTransport(tmp_path), rsyslog_paths=("/x.conf",),
                  rsyslog_files={"/x.conf": str(tmp_path / "gone.conf")})  # fmt: skip
 
@@ -371,6 +396,138 @@ def test_links_and_host_checks(tmp_path):
     assert by_id["sys:input:monitor:///data/syslog/rt/*/*.log"]["type"] == "input"
 
 
+HOSTS = """\
+template(name="ip" type="string" string="/data/syslog/ip/%fromhost-ip%/%$YEAR%.log")
+template(name="nm" type="string" string="/data/syslog/nm/%HOSTNAME%.log")
+if $fromhost-ip == '10.1.1.1' then { action(type="omfile" dynaFile="ip") stop }
+if $fromhost-ip == '10.1.1.2' then { action(type="omfile" dynaFile="nm") stop }
+"""
+
+
+def _host_checks(tmp_path, inputs: list[dict]) -> dict[str, str]:
+    """The host check of each destination of HOSTS, by its name."""
+    out, _ = _extract(FixtureTransport(_machine(tmp_path, HOSTS)))
+    out.entities.extend(inputs)
+    b = assemble([{"id": "sys", "name": "sys", "kind": "splunkEnterprise"}], out, NOW)
+    return {
+        e["displayName"]: _checks(e).get("rsyslogHostSegment", "")
+        for e in b["entities"]
+        if e["type"] == "rsyslogDestination"
+    }
+
+
+@pytest.mark.parametrize(
+    ("regex", "fine"),
+    [
+        (r"^/data/syslog/ip/(\d+\.\d+\.\d+\.\d+)/", True),  # only an address fits: fine
+        (r"/ip/(?<host>[^/]+)/", True),  # a PCRE named group
+        (r"^/data/syslog/(ip)/", False),  # the wrong folder
+        (r"^/data/syslog/ip/(\d+)\.", False),  # stops inside the address
+        (r"^/data/syslog/ip/[^/]+/(\d+)", False),  # the year
+        (r"(?<=ip/)([^/]+)(?=/)", True),  # look-arounds are fine
+        (r"^/data/syslog/ip/(?:[^/]+)/", False),  # no group at all
+        # Read otherwise by PCRE than by Python: no verdict rather than a wrong one.
+        (r"^/data/syslog/(ip)/[[:digit:]]", True),
+        (r"^/data/syslog/(ip)/\1", True),
+        (r"^/data/syslog/(ip)/\K", True),
+        (r"^/data/syslog/(?|(ip)|(x))/", True),
+        (r"^/data/syslog/(ip)/[0-9]++", True),
+    ],
+)
+def test_host_regex_is_tried_on_real_looking_names(tmp_path, regex, fine):
+    checks = _host_checks(tmp_path, [_input("sys", "/data/syslog/ip", "fw", hostRegex=regex)])
+    assert (checks["ip"] == "") is fine, checks["ip"]
+    if not fine:
+        assert "host_regex does not capture segment 4 of the path" in checks["ip"]
+
+
+def test_host_inside_a_file_name_needs_a_host_regex(tmp_path):
+    def check(**props) -> str:
+        return _host_checks(tmp_path, [_input("sys", "/data/syslog/nm", "fw", **props)])["nm"]
+
+    assert "neither host_segment nor host_regex" in check()
+    assert "Set a host_regex whose first group is the sender's name in %HOSTNAME%.log." in check()
+    seg = check(hostSegment="4")
+    assert "host_segment = 4, but the sender's name is only part of a name" in seg
+    assert check(hostRegex=r"^/data/syslog/nm/(.+)\.log$") == ""
+    assert check(hostRegex=r"/nm/([^/.]+)") == ""  # the short name, up to the first dot
+    assert "does not capture the sender's name" in check(hostRegex=r"/(nm)/")
+
+
+def _dest_checks(tmp_path, text: str, inputs: list[dict]) -> tuple[dict, dict, set]:
+    """Each destination's checks and the configuration's, by name, and the feeds links."""
+    out, _ = _extract(FixtureTransport(_machine(tmp_path, text)))
+    out.entities.extend(inputs)
+    b = assemble([{"id": "sys", "name": "sys", "kind": "splunkEnterprise"}], out, NOW)
+    dests = {e["displayName"]: e for e in b["entities"] if e["type"] == "rsyslogDestination"}
+    config = next(e for e in b["entities"] if e["type"] == "rsyslogConfig")
+    names = {e["id"]: n for n, e in dests.items()}
+    feeds = {(names[x["from"]], x["to"]) for x in b["edges"] if x["type"] == "feeds"}
+    return {n: _checks(e) for n, e in dests.items()}, _checks(config), feeds
+
+
+def test_a_file_whose_template_rsyslog_cannot_find_is_never_written(tmp_path):
+    text = (
+        'input(type="imudp" port="514")\n'
+        'if $fromhost-ip startswith \'10.\' then { action(type="omfile" dynaFile="nosuch") '
+        "stop }\n"
+        'if $fromhost-ip startswith \'11.\' then { action(type="omfile" dynaFile="Later") '
+        "stop }\n"
+        'template(name="Later" type="string" string="/data/later/%HOSTNAME%/a.log")\n'
+    )
+    inputs = [_input("sys", "/data/later", "fw", hostSegment="2"), _input("sys", "/x", "y")]
+    dests, config, feeds = _dest_checks(tmp_path, text, inputs)
+    assert "rsyslogTemplateMissing" in config
+    assert dests["nosuch"] == {} and dests["Later"] == {}  # neither NotRead nor HostSegment
+    assert feeds == set()
+    # defined before the rule: written, linked and checked
+    moved = text.splitlines()
+    moved.insert(1, moved.pop())
+    dests, config, feeds = _dest_checks(tmp_path, "\n".join(moved) + "\n", inputs)
+    assert {n for n, _ in feeds} == {"Later"}
+    assert "host_segment = 2" in dests["Later"]["rsyslogHostSegment"]
+
+
+def test_template_from_another_file_read_is_found(tmp_path):
+    template = 'template(name="T" type="string" string="/data/t/%HOSTNAME%/a.log")\n'
+    rule = 'if $fromhost-ip == \'10.1.1.1\' then { action(type="omfile" dynaFile="T") }\n'
+    root = _machine(tmp_path, template, "/etc/rsyslog.conf")
+    _machine(root, rule)
+    out, _ = _extract(FixtureTransport(root), rsyslog_paths=("/etc/rsyslog.conf", REMOTE))
+    dest = next(e for e in out.entities if e["type"] == "rsyslogDestination")
+    assert "templateMissing" not in dest["properties"] and dest["properties"]["hostSegment"] == 3
+
+
+# The stock rules of a server's own logs, and no listener.
+OWN_LOGS = """\
+*.info;mail.none;authpriv.none;cron.none /var/log/messages
+authpriv.* /var/log/secure
+mail.* -/var/log/maillog
+cron.* /var/log/cron
+local7.* /var/log/boot.log
+"""
+
+
+def test_the_servers_own_logs_are_not_reported_unread(tmp_path):
+    splunkd = [_input("sys", "/opt/splunk/var/log/splunk", "splunkd")]
+    dests, _, _ = _dest_checks(tmp_path, OWN_LOGS, splunkd)
+    assert len(dests) == 5 and not any("rsyslogNotRead" in c for c in dests.values())
+    # a listener feeds them: other machines' messages go there too
+    dests, _, _ = _dest_checks(tmp_path, 'input(type="imudp" port="514")\n' + OWN_LOGS, splunkd)
+    assert all("rsyslogNotRead" in c for c in dests.values())
+    # a listener with a ruleset of its own (called from there too), or a rule on the sender
+    text = (
+        'input(type="imtcp" port="514" ruleset="Remote")\n'
+        'ruleset(name="remote") {\n  local7.* /data/net.log\n  call Archive\n}\n'
+        'ruleset(name="archive") {\n  *.* /data/archive.log\n}\n'
+        'if $fromhost-ip startswith \'10.\' then { action(type="omfile" file="/data/ten.log") }\n'
+        + OWN_LOGS
+    )
+    dests, _, _ = _dest_checks(tmp_path, text, splunkd)
+    unread = {n for n, c in dests.items() if "rsyslogNotRead" in c}
+    assert unread == {"net.log", "ten.log"}  # archive.log is a catch-all
+
+
 def test_no_file_inputs_no_not_read(tmp_path):
     b = _small_catalog(tmp_path, [])
     assert not [e for e in b["entities"] if "rsyslogNotRead" in _checks(e)]
@@ -415,9 +572,12 @@ def test_merge_links_across_stacks_and_refreshes_the_checks(tmp_path):
     sys_b = _small_catalog(tmp_path, [_input("sys", "/var/log/secure", "linux_secure")])
     fw = next(e for e in sys_b["entities"] if e.get("displayName") == "fw")
     assert "rsyslogNotRead" in _checks(fw)
+    # a heavy forwarder on the syslog server itself: the same machine, another stack
     hf = ExtractResult(entities=[_input("hf", "/data/syslog/fw", "fortigate", hostSegment="3")])
-    hf_b = assemble([{"id": "hf", "name": "hf", "kind": "splunkEnterprise"}], hf, NOW)
+    hf_b = assemble([{"id": "hf", "name": "hf", "kind": "splunkEnterprise",
+                      "properties": {"serverName": "syslog01"}}], hf, NOW)  # fmt: skip
     sys_b["instances"] = [i for i in sys_b["instances"] if i["id"] == "sys"]
+    sys_b["instances"][0].setdefault("properties", {})["serverName"] = "syslog01.acme.example"
     m = merge_bundles([("sys", sys_b), ("hf", hf_b)], generated_at=NOW)
     assert validate(m) == []
     fw = next(e for e in m["entities"] if e.get("displayName") == "fw")
@@ -430,6 +590,28 @@ def test_merge_links_across_stacks_and_refreshes_the_checks(tmp_path):
     )
 
 
+def test_another_machines_inputs_never_read_the_files(tmp_path):
+    from delvecat_ingest.rsyslog_links import link_rsyslog
+
+    sys_b = _small_catalog(tmp_path, [])
+    dest = next(e for e in sys_b["entities"] if e.get("displayName") == "fw")
+    own = _input("idx", "/data/syslog/fw", "fortigate", hostSegment="4")
+    app_elsewhere = _input("ds", "/data/syslog/fw", "fortigate", app="acme_web")
+    app_unknown = _input("ds", "/data/syslog/...", "fortigate", app="acme_syslog")
+    apps = [entity(id=f"ds:deploymentApp:{a}", type="deploymentApp", name=a, instance="ds")
+            for a in ("acme_web", "acme_syslog")]  # fmt: skip
+    web = entity(id="ds:deploymentClient:w", type="deploymentClient", name="w", instance="ds",
+                 properties={"hostname": "web01"})  # fmt: skip
+    edges = [{"from": "ds:deploymentApp:acme_web", "to": web["id"], "type": "deploys"}]
+    insts = [{"id": "sys", "properties": {"serverName": "syslog01"}},
+             {"id": "idx", "properties": {"serverName": "idx01"}}]  # fmt: skip
+    # an indexer's own input on the same path is on another machine: no link
+    assert link_rsyslog([dest, own, app_elsewhere, *apps, web], edges, insts) == []
+    # an app whose clients are not known may well reach the syslog server
+    got = link_rsyslog([dest, own, app_elsewhere, app_unknown, *apps, web], edges, insts)
+    assert [(x["from"], x["to"]) for x in got] == [(dest["id"], app_unknown["id"])]
+
+
 def test_deployment_app_inputs_keep_host_segment_and_regex(tmp_path):
     from delvecat_ingest.connectors import deployment_server as ds
 
@@ -438,6 +620,7 @@ def test_deployment_app_inputs_keep_host_segment_and_regex(tmp_path):
     (d / "inputs.conf").write_text(
         "[monitor:///data/syslog/fw]\nhost_segment = 4\nsourcetype = fortigate\n\n"
         "[monitor:///data/syslog/rt]\nhost_regex = ^/data/syslog/rt/([^/]+)/\n"
+        "recursive = false\n"
     )
 
     class NoRest:
@@ -450,6 +633,28 @@ def test_deployment_app_inputs_keep_host_segment_and_regex(tmp_path):
     assert (
         props["acme_syslog:monitor:///data/syslog/rt"]["hostRegex"] == "^/data/syslog/rt/([^/]+)/"
     )
+    assert props["acme_syslog:monitor:///data/syslog/rt"]["recursive"] is False
+    assert "recursive" not in props["acme_syslog:monitor:///data/syslog/fw"]
+
+
+def test_a_folder_read_without_recursion_misses_files_below_it():
+    from delvecat_ingest.rsyslog_links import link_rsyslog
+
+    def dest(name: str, parts: list) -> dict:
+        return entity(id=f"sys:rsyslogDestination:x#{name}", type="rsyslogDestination",
+                      name=name, instance="sys", properties={"kind": "dynafile",
+                      "pathParts": parts})  # fmt: skip
+
+    per_host = dest("fw", [{"text": "/data/syslog/fw/"}, {"property": "hostname"},
+                           {"text": "/a.log"}])  # fmt: skip
+    flat = dest("flat", [{"text": "/data/syslog/fw/"}, {"property": "hostname"},
+                         {"text": ".log"}])  # fmt: skip
+    shallow = _input("sys", "/data/syslog/fw", "fortigate", recursive=False)
+    got = link_rsyslog([per_host, flat, shallow], [], [{"id": "sys"}])
+    assert [(x["from"], x["to"]) for x in got] == [(flat["id"], shallow["id"])]
+    deep = _input("sys", "/data/syslog/fw", "fortigate")
+    got = link_rsyslog([per_host, deep], [], [{"id": "sys"}])
+    assert [(x["from"], x["to"]) for x in got] == [(per_host["id"], deep["id"])]
 
 
 # --- privacy -------------------------------------------------------------------------
@@ -528,3 +733,102 @@ def test_the_build_page_checks_the_paths_as_the_part_does():
     assert m.group(1).replace("\\/", "/") == rsyslog.RSYSLOG_PATH.pattern
     assert f'DEFAULT_RSYSLOG_PATH = "{rsyslog.DEFAULT_RSYSLOG_PATH}"' in text
     assert f"MAX_RSYSLOG_FILES = {rsyslog.MAX_FILES};" in text
+
+
+# --- review fixes: what a catalog keeps -----------------------------------------------
+
+VENDOR = r"""
+$template DatadogFormat,"0f1e2d3c4b5a69788796a5b4c3d2e1f0 <%pri%>%HOSTNAME% %msg%\n"
+template(name="LogglyFormat" type="string"
+         string="<%pri%> [a1b2c3d4-e5f6-7a8b-9c0d-e1f2a3b4c5d6@41058 tag=\"x\"] %msg%\n")
+$template logzFormat,"[AbCdEfGhIjKlMnOpQrStUvWxYz123456] %HOSTNAME% %msg%\n"
+template(name="hec" type="list") {
+  constant(value="{\"token\":\"7c3e9a1b-2222-4444-8888-abcdefabcdef\",\"event\":\"")
+  property(name="msg" format="json") constant(value="\"}")
+}
+template(name="byip" type="string" string="/data/syslog/%FROMHOST-IP%/x.log")
+template(name="fw_172.31.9.9" type="string" string="/data/fw/%HOSTNAME%.log")
+*.* @@intake.logs.datadoghq.com:10516;DatadogFormat
+*.* action(type="omfwd" target="logs-01.loggly.com" port="6514" protocol="tcp"
+           template="LogglyFormat")
+*.* @@listener.logz.io:5000;logzFormat
+*.* action(type="omhttp" server="hec.example" template="hec")
+:fromhost-ip, isequal, "10.9.8.7" /data/static/10.9.8.7.log
+& stop
+:fromhost-ip, isequal, "10.9.8.6" /data/static/10.9.8.6.log
+& stop
+:fromhost-ip, isequal, "10.9.8.5" ?fw_172.31.9.9
+& stop
+*.* ?byip
+"""
+VENDOR_SECRETS = ("0f1e2d3c4b5a69788796a5b4c3d2e1f0", "a1b2c3d4-e5f6", "AbCdEfGhIjKlMnOp",
+                  "7c3e9a1b-2222")  # fmt: skip
+
+
+def _vendor_bundle(tmp_path, text: str = VENDOR) -> dict:
+    out, _ = _extract(FixtureTransport(_machine(tmp_path, text)))
+    return {"entities": out.entities, "edges": out.edges, "instances": []}
+
+
+def test_message_formats_never_keep_a_vendor_key(tmp_path):
+    b = _vendor_bundle(tmp_path)
+    text = json.dumps(b)
+    assert not [v for v in VENDOR_SECRETS if v in text]
+    cfg = next(e for e in b["entities"] if e["type"] == "rsyslogConfig")
+    tpl = {t["name"]: t for t in cfg["properties"]["templates"]}
+    assert tpl["DatadogFormat"]["text"].startswith("<secret> <%pri%>")
+    assert '"token":"<secret>"' in tpl["hec"]["text"]
+    assert "[<id>@41058" in tpl["LogglyFormat"]["text"]
+    # a path template is kept as written
+    assert tpl["byip"]["text"] == "/data/syslog/%FROMHOST-IP%/x.log"
+    # a public catalog keeps no message format at all, only the paths
+    redact_bundle(b, load_profile("public"), salt="s")
+    cfg = next(e for e in b["entities"] if e["type"] == "rsyslogConfig")
+    tpl = {t["name"]: t for t in cfg["properties"]["templates"]}
+    assert "text" not in tpl["DatadogFormat"] and "parts" not in tpl["hec"]
+    assert tpl["byip"]["text"] == "/data/syslog/%FROMHOST-IP%/x.log"
+
+
+def test_public_ids_hold_no_address_and_still_match(tmp_path):
+    b = _vendor_bundle(tmp_path)
+    before = {e["id"] for e in b["entities"]}
+    assert any("10.9.8.7" in i for i in before) and any("172.31.9.9" in i for i in before)
+    redact_bundle(b, load_profile("public"), salt="s")
+    text = json.dumps(b)
+    for address in ("10.9.8.7", "10.9.8.6", "172.31.9.9"):
+        assert address not in text, address
+    ids = {e["id"] for e in b["entities"]}
+    assert len(ids) == len(before)  # two files named after two addresses stay two
+    dests = {e["id"]: e for e in b["entities"] if e["type"] == "rsyslogDestination"}
+    cfg = next(e for e in b["entities"] if e["type"] == "rsyslogConfig")
+    for rule in cfg["properties"]["rules"]:
+        for a in rule["actions"]:
+            if a.get("destination"):
+                # the web builds the id from the key: it names an object that exists
+                assert f"sys:rsyslogDestination:{a['destination']}" in dests, a
+    for d in dests.values():
+        assert d["id"] == f"sys:rsyslogDestination:{d['properties']['key']}"
+    for e in b["edges"]:
+        assert e["from"] in ids or not e["from"].startswith("sys:rsyslog")
+
+
+def test_forward_targets_follow_the_url_and_host_settings(tmp_path):
+    from delvecat_ingest.redaction import Profile
+
+    b = _vendor_bundle(tmp_path)
+    redact_bundle(b, Profile("urls-only", urls="drop"), salt="s")
+    text = json.dumps(b)
+    assert "datadoghq" not in text and "loggly.com" not in text and "logz.io" not in text
+    b = _vendor_bundle(tmp_path)
+    redact_bundle(b, Profile("hosts-only", hosts="pseudonymize"), salt="s")
+    fwd = [e for e in b["entities"] if e["properties"].get("kind") == "forward"]
+    assert fwd and all(e["properties"]["target"].startswith("host-") for e in fwd)
+    assert "datadoghq" not in json.dumps(b)
+
+
+def test_regex_without_end_is_not_kept(tmp_path):
+    text = '$template t,"/data/syslog/%msg:R,ERE,1,DFLT:tenant=(secretcust[a-z]+)%/x.log"\n*.* ?t\n'
+    b = _vendor_bundle(tmp_path, text)
+    assert "secretcust" not in json.dumps(b)
+    cfg = next(e for e in b["entities"] if e["type"] == "rsyslogConfig")
+    assert any("has no --end" in i["message"] for i in cfg["properties"]["lint"])

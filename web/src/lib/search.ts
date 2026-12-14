@@ -207,8 +207,10 @@ export function searchableProperties(e: Entity): Record<string, unknown> {
   const out = Object.fromEntries(Object.entries(p).filter(([k]) => !skip.has(k)));
   if (e.type === "rsyslogDestination" && Array.isArray(p.rules)) {
     const values: string[] = [];
-    for (const r of p.rules as { filter?: { value?: unknown; conditions?: { value?: unknown }[] } | null }[]) {
-      for (const f of [r?.filter, ...(r?.filter?.conditions ?? [])]) {
+    for (const r of p.rules as { filter?: { value?: unknown; conditions?: unknown } | null }[]) {
+      const conds = r?.filter?.conditions;
+      const conditions = Array.isArray(conds) ? (conds as ({ value?: unknown } | null)[]) : [];
+      for (const f of [r?.filter, ...conditions]) {
         if (typeof f?.value === "string") values.push(f.value);
         else if (Array.isArray(f?.value)) values.push(...f.value.filter((v): v is string => typeof v === "string"));
       }

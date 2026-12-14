@@ -6,6 +6,7 @@
  * share them).
  */
 import type { Entity } from "../generated/catalog";
+import { compileRegex, regexExec, regexTest } from "./linearRegex";
 
 /** One comparison: a property filter, or one condition of an expression filter. */
 export interface RsyslogCondition {
@@ -57,10 +58,12 @@ export interface RsyslogRule {
   filter: RsyslogFilter | null;
   actions?: RsyslogAction[];
   stop: boolean;
-  /** A commented-out rule: shown, never run. */
+  /** A commented-out rule, or one rsyslog turns off (``refused``): shown, never run. */
   disabled?: boolean;
+  /** rsyslog turns the rule off: its filter's compare operation is one rsyslog does not know. */
+  refused?: { line?: number; operator?: string };
   destination?: string;
-  /** ok, shadowed, partlyShadowed or disabled. */
+  /** ok, shadowed, partlyShadowed, disabled or refused. */
   status?: string;
   extraStopLines?: number[];
 }
@@ -151,6 +154,10 @@ export interface RsyslogDestination {
   dynamic: string[];
   rules: RsyslogRule[];
   catchAll?: boolean;
+  /** It gets messages from other machines (false: only the syslog server's own). */
+  remote?: boolean;
+  /** No rule writing here finds its template: rsyslog turns those actions off. */
+  templateMissing?: boolean;
   lint: RsyslogNote[];
   notes: RsyslogNote[];
   protocol?: string;
@@ -163,26 +170,124 @@ export const DEFAULT_RULESET = "RSYSLOG_DefaultRuleset";
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]).filter((x) => x !== null && x !== undefined) : []);
 const record = <T>(v: unknown): Record<string, T> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, T>) : {});
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const objects = (v: unknown): Record<string, unknown>[] => list<unknown>(v).filter((x): x is Record<string, unknown> => typeof x === "object" && !Array.isArray(x));
+const strings = (v: unknown): string[] => list<unknown>(v).filter((x): x is string => typeof x === "string");
+
+// A shared or imported catalog may hold any shape: each value is kept only with the type the
+// pages expect, so none of them throws on it.
+
+function conditionOf(c: Record<string, unknown>): RsyslogCondition {
+  return {
+    property: str(c.property),
+    operator: str(c.operator),
+    negate: c.negate === true,
+    value: str(c.value),
+    pattern: typeof c.pattern === "string" ? c.pattern : c.pattern === null ? null : undefined,
+    ignoreCase: c.ignoreCase === true,
+    evaluable: typeof c.evaluable === "boolean" ? c.evaluable : undefined,
+    tooComplex: c.tooComplex === true,
+  };
+}
+
+function filterOf(v: unknown): RsyslogFilter | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const f = v as Record<string, unknown>;
+  const kind = f.kind === "selector" || f.kind === "property" || f.kind === "expression" ? f.kind : undefined;
+  if (!kind) return { kind: "expression", text: str(f.text), conditions: null, evaluable: false };
+  return {
+    ...conditionOf(f),
+    kind,
+    text: str(f.text),
+    all: f.all === true,
+    conditions: Array.isArray(f.conditions) ? objects(f.conditions).map(conditionOf) : f.conditions === null ? null : undefined,
+    match: f.match === "any" ? "any" : f.match === "all" ? "all" : undefined,
+  };
+}
+
+function actionOf(a: Record<string, unknown>): RsyslogAction {
+  return {
+    type: str(a.type) ?? "?",
+    template: str(a.template), path: str(a.path), format: str(a.format), destination: str(a.destination),
+    protocol: str(a.protocol), target: str(a.target), port: str(a.port), ruleset: str(a.ruleset), module: str(a.module),
+    dead: a.dead === true,
+  };
+}
+
+function ruleOf(r: Record<string, unknown>, i: number): RsyslogRule {
+  const refused = r.refused && typeof r.refused === "object" ? (r.refused as Record<string, unknown>) : undefined;
+  return {
+    order: num(r.order) ?? i,
+    ruleset: str(r.ruleset) || DEFAULT_RULESET,
+    line: num(r.line) ?? 0,
+    filter: filterOf(r.filter),
+    actions: objects(r.actions).map(actionOf),
+    stop: r.stop === true,
+    disabled: r.disabled === true,
+    refused: refused ? { line: num(refused.line), operator: str(refused.operator) } : undefined,
+    destination: str(r.destination),
+    status: str(r.status),
+    extraStopLines: list<unknown>(r.extraStopLines).filter((x): x is number => typeof x === "number"),
+  };
+}
+
+function partOf(p: Record<string, unknown>): TemplatePart {
+  const rx = p.regex && typeof p.regex === "object" && !Array.isArray(p.regex) ? (p.regex as Record<string, unknown>) : undefined;
+  return {
+    text: str(p.text),
+    property: str(p.property),
+    options: str(p.options),
+    secpath: p.secpath === "replace" || p.secpath === "drop" ? p.secpath : undefined,
+    regex: rx && {
+      expression: str(rx.expression),
+      pattern: typeof rx.pattern === "string" ? rx.pattern : rx.pattern === null ? null : undefined,
+      ere: rx.ere === true,
+      submatch: num(rx.submatch),
+      nomatch: str(rx.nomatch),
+      match: num(rx.match),
+      tooComplex: rx.tooComplex === true,
+    },
+    from: str(p.from),
+    to: str(p.to),
+    host: p.host === true,
+  };
+}
+
+function noteOf(n: Record<string, unknown>): RsyslogNote | undefined {
+  const message = str(n.message);
+  if (message === undefined) return undefined;
+  return { check: str(n.check) ?? "?", line: num(n.line), message, examples: strings(n.examples), destination: str(n.destination) };
+}
+const notesOf = (v: unknown) => objects(v).map(noteOf).filter((x): x is RsyslogNote => !!x);
 
 /** An rsyslogConfig object's properties, with every list there (a shared catalog may lack some). */
 export function configOf(e: Entity): RsyslogConfig {
   const p = record<unknown>(e.properties);
+  const scalar = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : undefined);
   return {
     path: str(p.path) ?? e.name,
-    lines: typeof p.lines === "number" ? p.lines : undefined,
-    listeners: list<RsyslogListener>(p.listeners),
-    globals: record<string>(p.globals),
-    globalLines: record<number>(p.globalLines),
-    modules: list<string>(p.modules).filter((m) => typeof m === "string"),
-    rulesets: list<{ name: string; queue?: boolean; line?: number }>(p.rulesets).filter((r) => typeof r.name === "string"),
-    templates: list<RsyslogTemplate>(p.templates).filter((t) => typeof t.name === "string"),
-    rules: list<RsyslogRule>(p.rules).filter((r) => typeof r === "object"),
-    includes: list<string>(p.includes).filter((x) => typeof x === "string"),
-    unparsed: typeof p.unparsed === "number" ? p.unparsed : 0,
-    unparsedLines: list<number>(p.unparsedLines).filter((x) => typeof x === "number"),
+    lines: num(p.lines),
+    listeners: objects(p.listeners).map((l) => ({
+      protocol: str(l.protocol) ?? "?",
+      port: str(l.port), address: str(l.address), ruleset: str(l.ruleset),
+      rateLimitInterval: str(l.rateLimitInterval), rateLimitBurst: str(l.rateLimitBurst),
+      line: num(l.line), syntax: str(l.syntax),
+    })),
+    globals: Object.fromEntries(Object.entries(record<unknown>(p.globals)).flatMap(([k, v]) => { const x = scalar(v); return x === undefined ? [] : [[k, x]]; })),
+    globalLines: Object.fromEntries(Object.entries(record<unknown>(p.globalLines)).filter(([, v]) => typeof v === "number")) as Record<string, number>,
+    modules: strings(p.modules),
+    rulesets: objects(p.rulesets).filter((r) => typeof r.name === "string").map((r) => ({ name: r.name as string, queue: r.queue === true, line: num(r.line) })),
+    templates: objects(p.templates).filter((t) => typeof t.name === "string").map((t) => ({
+      name: t.name as string, line: num(t.line), kind: str(t.kind), text: str(t.text),
+      parts: objects(t.parts).map(partOf), used: typeof t.used === "boolean" ? t.used : undefined, disabled: t.disabled === true,
+    })),
+    rules: objects(p.rules).map(ruleOf),
+    includes: strings(p.includes),
+    unparsed: num(p.unparsed) ?? 0,
+    unparsedLines: list<unknown>(p.unparsedLines).filter((x): x is number => typeof x === "number"),
     rulesetAtEnd: str(p.rulesetAtEnd),
-    lint: list<RsyslogNote>(p.lint).filter((x) => typeof x.message === "string"),
-    notes: list<RsyslogNote>(p.notes).filter((x) => typeof x.message === "string"),
+    lint: notesOf(p.lint),
+    notes: notesOf(p.notes),
   };
 }
 
@@ -195,16 +300,18 @@ export function destinationOf(e: Entity): RsyslogDestination {
     kind: str(p.kind),
     template: str(p.template),
     pathTemplate: str(p.pathTemplate),
-    pathParts: list<TemplatePart>(p.pathParts).filter((x) => typeof x === "object"),
+    pathParts: objects(p.pathParts).map(partOf),
     globPath: str(p.globPath),
     directory: str(p.directory),
     hostProperty: str(p.hostProperty),
-    hostSegment: typeof p.hostSegment === "number" ? p.hostSegment : undefined,
-    dynamic: list<string>(p.dynamic).filter((x) => typeof x === "string"),
-    rules: list<RsyslogRule>(p.rules).filter((r) => typeof r === "object"),
+    hostSegment: num(p.hostSegment),
+    dynamic: strings(p.dynamic),
+    rules: objects(p.rules).map(ruleOf),
     catchAll: p.catchAll === true,
-    lint: list<RsyslogNote>(p.lint).filter((x) => typeof x.message === "string"),
-    notes: list<RsyslogNote>(p.notes).filter((x) => typeof x.message === "string"),
+    remote: typeof p.remote === "boolean" ? p.remote : undefined,
+    templateMissing: p.templateMissing === true,
+    lint: notesOf(p.lint),
+    notes: notesOf(p.notes),
     protocol: str(p.protocol),
     target: str(p.target),
     port: str(p.port),
@@ -255,35 +362,15 @@ export interface TestMessage {
   fromhost?: string;
   programname?: string;
   msg?: string;
-  /** For selector rules: a facility name (user when not given, as rsyslog takes a message
-   * with no priority). */
+  /** A facility name (user when not given, as rsyslog takes a message with no priority). */
   facility?: string;
-  /** For selector rules: a severity name (notice when not given). */
+  /** A severity name (notice when not given). */
   severity?: string;
 }
 
-const ALIASES: Record<string, string> = { source: "hostname", "app-name": "programname" };
-
-/** The properties a test message has, as rsyslog fills them: FROMHOST is the address when no
- * name is given (no reverse lookup), lower case when preserveCase is off; HOSTNAME is FROMHOST
- * when the message names no host. */
-export function messageProperties(m: TestMessage, preserveCase = true): Record<string, string> {
-  const ip = (m.fromhostIp ?? "").trim();
-  let fromhost = (m.fromhost ?? "").trim() || ip;
-  if (!preserveCase) fromhost = fromhost.toLowerCase();
-  const hostname = (m.hostname ?? "").trim() || fromhost;
-  const programname = (m.programname ?? "").trim();
-  return {
-    hostname,
-    "fromhost-ip": ip,
-    fromhost,
-    programname,
-    syslogtag: programname ? `${programname}:` : "",
-    msg: m.msg ?? "",
-    "syslogfacility-text": facilityName(m.facility),
-    "syslogseverity-text": severityName(m.severity),
-  };
-}
+const ALIASES: Record<string, string> = {
+  source: "hostname", "app-name": "programname", syslogpriority: "syslogseverity", "syslogpriority-text": "syslogseverity-text",
+};
 
 const FACILITIES: Record<string, number> = {
   kern: 0, user: 1, mail: 2, daemon: 3, auth: 4, security: 4, syslog: 5, lpr: 6, news: 7, uucp: 8, cron: 9,
@@ -300,6 +387,47 @@ export const SEVERITY_NAMES = ["emerg", "alert", "crit", "err", "warning", "noti
 
 const facilityName = (f?: string) => (f && f.toLowerCase() in FACILITIES ? f.toLowerCase() : "user");
 const severityName = (s?: string) => (s && s.toLowerCase() in SEVERITIES ? s.toLowerCase() : "notice");
+
+/** The properties a test message has, as rsyslog fills them: FROMHOST is the address when no
+ * name is given (no reverse lookup), lower case when preserveCase is off; HOSTNAME is FROMHOST
+ * when the message names no host. */
+export function messageProperties(m: TestMessage, preserveCase = true): Record<string, string> {
+  const ip = (m.fromhostIp ?? "").trim();
+  let fromhost = (m.fromhost ?? "").trim() || ip;
+  if (!preserveCase) fromhost = fromhost.toLowerCase();
+  const hostname = (m.hostname ?? "").trim() || fromhost;
+  const programname = (m.programname ?? "").trim();
+  const fac = FACILITIES[facilityName(m.facility)];
+  const sev = SEVERITIES[severityName(m.severity)];
+  return {
+    hostname,
+    "fromhost-ip": ip,
+    fromhost,
+    programname,
+    syslogtag: programname ? `${programname}:` : "",
+    msg: m.msg ?? "",
+    "syslogfacility-text": facilityName(m.facility),
+    "syslogseverity-text": SEVERITY_NAMES[sev],
+    syslogfacility: String(fac),
+    syslogseverity: String(sev),
+    pri: String(fac * 8 + sev),
+  };
+}
+
+const PRIORITY_PROPS = new Set(["syslogfacility", "syslogfacility-text", "syslogseverity", "syslogseverity-text", "syslogpriority", "syslogpriority-text", "pri"]);
+
+/** Whether a rule of the file looks at a message's facility or severity (a selector other
+ * than *.*, or a comparison on one of them): the tester then asks for them. */
+export function usesPriority(config: RsyslogConfig): boolean {
+  return config.rules.some((r) => {
+    const f = r.filter;
+    if (r.disabled || !f) return false;
+    if (f.kind === "selector") return !f.all;
+    const conds = f.kind === "property" ? [f] : f.conditions ?? [];
+    if (conds.some((c) => PRIORITY_PROPS.has((c.property ?? "").toLowerCase().replace(/^\$/, "")))) return true;
+    return f.kind === "expression" && !Array.isArray(f.conditions) && /\$(syslog(facility|severity|priority)|pri\b)/i.test(f.text ?? "");
+  });
+}
 
 /** Whether a selector (*.*, mail.err, *.info;mail.none, kern.=crit, *.!debug) takes a
  * message of this facility and severity; undefined when it names one rsyslog does not know. */
@@ -335,24 +463,6 @@ export function selectorMatches(text: string, facility: string, severity: string
 /** A filter's result for one message: true, false, or undefined (the tester cannot tell) with why. */
 interface Verdict { result: boolean | undefined; why?: string }
 
-const regexCache = new Map<string, RegExp | null>();
-/** A converted pattern as a RegExp, or null when JavaScript refuses it. */
-function compiled(pattern: string, flags: string): RegExp | null {
-  const key = `${flags}/${pattern}`;
-  let r = regexCache.get(key);
-  if (r === undefined) {
-    try {
-      r = new RegExp(pattern, flags);
-    } catch {
-      r = null;
-    }
-    if (regexCache.size > 2000) regexCache.clear();
-    regexCache.set(key, r);
-  }
-  if (r) r.lastIndex = 0;
-  return r;
-}
-
 function conditionMatches(c: RsyslogCondition, props: Record<string, string>): Verdict {
   const name = (c.property ?? "").toLowerCase();
   const prop = ALIASES[name] ?? name;
@@ -376,9 +486,12 @@ function conditionMatches(c: RsyslogCondition, props: Record<string, string>): V
     if (typeof c.pattern !== "string") {
       return { result: undefined, why: c.tooComplex ? "its regex is too complex to check here" : "its regex could not be converted for checking" };
     }
-    const re = compiled(c.pattern, c.ignoreCase ? "i" : "");
+    // Never JavaScript's RegExp: it backtracks, and a pattern like ^(a+)+$ would freeze the page.
+    const re = compileRegex(c.pattern, "posix", !!c.ignoreCase);
     if (!re) return { result: undefined, why: "its regex could not be checked here" };
-    r = re.test(props[prop]);
+    const hit = regexTest(re, props[prop]);
+    if (hit === undefined) return { result: undefined, why: "checking its regex on a message this long would take too long here" };
+    r = hit;
   } else return { result: undefined, why: `the tester does not know the comparison ${op || "used"}` };
   return { result: r !== !!c.negate };
 }
@@ -409,17 +522,29 @@ function filterMatches(f: RsyslogFilter | null | undefined, props: Record<string
 // --- template paths ------------------------------------------------------------------------
 
 const pad = (n: number, w = 2) => String(n).padStart(w, "0");
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** A time's fields, in local time or UTC. */
+function timeFields(now: Date, utc: boolean) {
+  return {
+    y: utc ? now.getUTCFullYear() : now.getFullYear(),
+    mo: (utc ? now.getUTCMonth() : now.getMonth()) + 1,
+    d: utc ? now.getUTCDate() : now.getDate(),
+    h: utc ? now.getUTCHours() : now.getHours(),
+    mi: utc ? now.getUTCMinutes() : now.getMinutes(),
+    s: utc ? now.getUTCSeconds() : now.getSeconds(),
+    wday: utc ? now.getUTCDay() : now.getDay(),
+    // Minutes east of UTC.
+    off: utc ? 0 : -now.getTimezoneOffset(),
+  };
+}
 
 /** rsyslog's time properties ($year, $hour, $now...) at a given time, local or -utc. */
 function timeProperty(name: string, now: Date): string | undefined {
   const utc = name.endsWith("-utc");
-  const n = utc ? name.slice(0, -4) : name;
-  const y = utc ? now.getUTCFullYear() : now.getFullYear();
-  const mo = (utc ? now.getUTCMonth() : now.getMonth()) + 1;
-  const d = utc ? now.getUTCDate() : now.getDate();
-  const h = utc ? now.getUTCHours() : now.getHours();
-  const mi = utc ? now.getUTCMinutes() : now.getMinutes();
-  switch (n) {
+  const { y, mo, d, h, mi, wday } = timeFields(now, utc);
+  switch (utc ? name.slice(0, -4) : name) {
     case "$year": return String(y);
     case "$month": return pad(mo);
     case "$day": return pad(d);
@@ -428,32 +553,76 @@ function timeProperty(name: string, now: Date): string | undefined {
     case "$hhour": return pad(Math.floor(mi / 30));
     case "$qhour": return pad(Math.floor(mi / 15));
     case "$now": return `${y}-${pad(mo)}-${pad(d)}`;
-    case "$wday": return String(utc ? now.getUTCDay() : now.getDay());
+    case "$wday": return String(wday);
     default: return undefined;
   }
 }
 
-/** timereported and timegenerated with a date-... option (the reception time here). */
+/** timereported and timegenerated (the reception time here) as a date option formats them, in
+ * local time unless date-utc; with no date option, rsyslog's default (Dec 14 09:05:00).
+ * Undefined for an option the tester does not know. */
 function dateOption(options: string[], now: Date): string | undefined {
-  for (const o of options) {
-    switch (o) {
-      case "date-year": return String(now.getFullYear());
-      case "date-month": return pad(now.getMonth() + 1);
-      case "date-day": return pad(now.getDate());
-      case "date-hour": return pad(now.getHours());
-      case "date-minute": return pad(now.getMinutes());
-      case "date-second": return pad(now.getSeconds());
-      case "date-mysql": return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-      case "date-rfc3339": case "date-iso": return now.toISOString();
-      case "date-unixtimestamp": return String(Math.floor(now.getTime() / 1000));
-    }
+  const utc = options.includes("date-utc");
+  const t = timeFields(now, utc);
+  const micro = pad(now.getMilliseconds() * 1000, 6);
+  const sign = t.off < 0 ? "-" : "+";
+  const offH = pad(Math.floor(Math.abs(t.off) / 60)), offM = pad(Math.abs(t.off) % 60);
+  const start = Date.UTC(t.y, 0, 1);
+  const ordinal = Math.round((Date.UTC(t.y, t.mo - 1, t.d) - start) / 86_400_000) + 1;
+  const option = options.find((o) => o.startsWith("date-") && o !== "date-utc");
+  switch (option) {
+    case undefined: case "date-rfc3164": return `${MONTH_NAMES[t.mo - 1]} ${String(t.d).padStart(2, " ")} ${pad(t.h)}:${pad(t.mi)}:${pad(t.s)}`;
+    case "date-rfc3164-buggyday": return `${MONTH_NAMES[t.mo - 1]} ${pad(t.d)} ${pad(t.h)}:${pad(t.mi)}:${pad(t.s)}`;
+    case "date-rfc3339": return `${t.y}-${pad(t.mo)}-${pad(t.d)}T${pad(t.h)}:${pad(t.mi)}:${pad(t.s)}.${micro}${utc ? "Z" : `${sign}${offH}:${offM}`}`;
+    case "date-mysql": return `${t.y}${pad(t.mo)}${pad(t.d)}${pad(t.h)}${pad(t.mi)}${pad(t.s)}`;
+    case "date-pgsql": return `${t.y}-${pad(t.mo)}-${pad(t.d)} ${pad(t.h)}:${pad(t.mi)}:${pad(t.s)}`;
+    case "date-unixtimestamp": return String(Math.floor(now.getTime() / 1000));
+    case "date-subseconds": return micro;
+    case "date-year": return String(t.y);
+    case "date-month": return pad(t.mo);
+    case "date-day": return pad(t.d);
+    case "date-hour": return pad(t.h);
+    case "date-minute": return pad(t.mi);
+    case "date-second": return pad(t.s);
+    case "date-wday": return String(t.wday);
+    case "date-wdayname": return DAY_NAMES[t.wday];
+    case "date-ordinal": return pad(ordinal, 3);
+    case "date-tzoffshour": return offH;
+    case "date-tzoffsmin": return offM;
+    case "date-tzoffsdirection": return sign;
+    default: return undefined;
   }
-  return undefined;
 }
 
 const NOMATCH: Record<string, (whole: string) => string> = {
   DFLT: () => "**NO MATCH**", BLANK: () => "", ZERO: () => "0", FIELD: (whole) => whole,
 };
+
+/** Field ``n`` (1-based) of a value cut at a delimiter, as rsyslog's F,<delimiter code>. */
+function field(value: string, delim: string, n: number): string | undefined {
+  const fields = value.split(delim);
+  return n >= 1 && n <= fields.length ? fields[n - 1] : undefined;
+}
+
+/** A value cut to characters ``from`` to ``to`` as rsyslog does (1-based; $ the end; with
+ * pos-end-relative counted from the end; fixed-width pads with blanks). */
+function cut(v: string, from: number, to: number, endRelative: boolean, fixed: boolean): string {
+  const len = v.length;
+  let a = from, b = to;
+  if (endRelative) {
+    a = len < a ? 0 : len - a;
+    b = len < b ? 0 : len - b;
+  } else {
+    if (a > 0) a--;
+    if (b > 0) b--;
+    else if (b < 0) b = b < 1 - len ? 0 : len - 1 + b;
+  }
+  if (a >= len && !fixed) return "";
+  if (a === 0 && b >= len && !fixed) return v;
+  if (b >= len && !fixed) b = len - 1;
+  const count = b >= a ? b - a + 1 : 0;
+  return v.slice(a, a + count).padEnd(fixed ? count : 0, " ");
+}
 
 /** A path (or any template text) filled in for a message: each property's value, the time
  * properties at ``now``. What it cannot fill in shows as %name% and is listed in ``missing``. */
@@ -463,47 +632,69 @@ export function renderTemplate(parts: TemplatePart[], props: Record<string, stri
   for (const p of parts) {
     if (typeof p.text === "string") { text += p.text; continue; }
     const name = (p.property ?? "").toLowerCase();
-    const options = (p.options ?? "").split(",").map((o) => o.trim()).filter(Boolean);
+    const options = (p.options ?? "").split(",").map((o) => o.trim().toLowerCase()).filter(Boolean);
     let v: string | undefined = timeProperty(name, now);
-    if (v === undefined && (name === "timereported" || name === "timegenerated" || name === "timestamp")) v = dateOption(options, now);
-    if (v === undefined) {
-      const prop = ALIASES[name] ?? name;
-      v = props[prop];
+    if (v === undefined && (name === "timereported" || name === "timegenerated" || name === "timestamp")) {
+      v = dateOption(options, now);
+      if (v === undefined) {
+        missing.push(`%${p.property}:${options.join(",")}% (the tester does not know that date format)`);
+        text += `%${p.property ?? ""}%`;
+        continue;
+      }
     }
+    if (v === undefined) v = props[ALIASES[name] ?? name];
     if (v === undefined) {
       missing.push(`%${p.property}% (the tester does not fill it in)`);
       text += `%${p.property ?? ""}%`;
       continue;
     }
-    if (p.regex) {
+    const fieldCut = /^F(?:,(\d+))?$/.exec(p.from ?? "");
+    if (fieldCut && /^\d+$/.test(p.to ?? "")) {
+      v = field(v, String.fromCharCode(Number(fieldCut[1] ?? 9)), Number(p.to)) ?? "**FIELD NOT FOUND**";
+    } else if (p.regex) {
       const rx = p.regex;
       if (typeof rx.pattern !== "string") {
         missing.push(`the regex on %${p.property}% (${rx.tooComplex ? "too complex to run here" : "left out of this catalog"})`);
         text += `%${p.property}:R%`;
         continue;
       }
-      const re = compiled(rx.pattern, "g");
+      const re = compileRegex(rx.pattern, "posix");
       if (!re) {
         missing.push(`the regex on %${p.property}% (it could not be run here)`);
         text += `%${p.property}:R%`;
         continue;
       }
+      // As rsyslog: match number N is searched for behind the end of the one before.
       const want = rx.match ?? 0;
-      let m: RegExpExecArray | null = null;
-      for (let i = 0; i <= want; i++) {
-        m = re.exec(v);
-        if (!m) break;
-        if (m[0] === "") re.lastIndex++;
+      let at = 0;
+      let m = regexExec(re, v);
+      for (let nr = 0; m && nr < want && m.end > 0; nr++) {
+        at += m.end;
+        m = regexExec(re, v.slice(at));
       }
-      const sub = m ? m[rx.submatch ?? 0] : undefined;
+      if (m === undefined) {
+        missing.push(`the regex on %${p.property}% (this value is too long to run it on here)`);
+        text += `%${p.property}:R%`;
+        continue;
+      }
+      const sub = m ? m.groups[rx.submatch ?? 0] : undefined;
       v = sub ?? (NOMATCH[rx.nomatch ?? "DFLT"] ?? NOMATCH.DFLT)(v);
-    } else if (p.from !== undefined && p.to !== undefined && /^\d+$/.test(p.from) && /^\d+$/.test(p.to)) {
-      v = v.slice(Math.max(0, Number(p.from) - 1), Number(p.to));
+    } else if (p.from !== undefined || p.to !== undefined) {
+      const from = /^\d+$/.test(p.from ?? "") ? Number(p.from) : p.from === undefined ? 0 : NaN;
+      const to = p.to === "$" ? Number.MAX_SAFE_INTEGER : /^-?\d+$/.test(p.to ?? "") ? Number(p.to) : p.to === undefined ? 0 : NaN;
+      if (Number.isNaN(from) || Number.isNaN(to)) missing.push(`the cut ${p.from ?? ""}:${p.to ?? ""} on %${p.property}% (the tester does not apply it)`);
+      else if (from !== 0 || to !== 0) v = cut(v, from, to, options.includes("pos-end-relative"), options.includes("fixed-width"));
     }
+    if (options.includes("sp-if-no-1st-sp") && v) v = v.startsWith(" ") ? "" : " ";
     if (options.includes("lowercase")) v = v.toLowerCase();
     if (options.includes("uppercase")) v = v.toUpperCase();
-    if (p.secpath === "replace" || options.includes("secpath-replace")) v = v === "." || v === ".." ? "_" : v.replace(/\//g, "_");
-    else if (p.secpath === "drop" || options.includes("secpath-drop")) v = v === "." || v === ".." ? "" : v.replace(/\//g, "");
+    const drop = p.secpath === "drop" || options.includes("secpath-drop");
+    if (drop || p.secpath === "replace" || options.includes("secpath-replace")) {
+      v = v.replace(/\//g, drop ? "" : "_");
+      if (v === "" || v === ".") v = "_";
+      else if (v === "..") v = "_.";
+    }
+    if (options.includes("drop-last-lf") && v.endsWith("\n")) v = v.slice(0, -1);
     text += v;
   }
   return { text, missing };
@@ -522,6 +713,8 @@ export interface Write {
   text?: string;
   /** What could not be filled in. */
   missing: string[];
+  /** Why rsyslog turns this action off (it writes nothing). */
+  off?: string;
 }
 
 export interface RuleStep {
@@ -547,43 +740,62 @@ export interface Evaluation {
   stoppedBy?: RuleStep;
   /** Rules the tester could not tell about, taken as not matching. */
   unknown: RuleStep[];
+  /** Of those, the ones reached before the stop (or all, when nothing stopped it): any of them
+   * may take the message, or stop it, first. */
+  unknownBefore: RuleStep[];
   /** Commented-out rules, never run. */
   disabled: number;
+  /** Rules rsyslog turns off (a compare operation it does not know), never run. */
+  refused: number;
 }
 
 const MAX_CALL_DEPTH = 8;
 /** Rules looked at for one message at most (calls can repeat a ruleset). */
 const MAX_STEPS = 20_000;
+/** rsyslog compares ruleset names without regard to case. */
+const rulesetKey = (name: string) => name.toLowerCase();
 
-/** The rulesets messages can arrive at: those listeners name, then those with rules, the
- * default one when nothing names any. */
+/** The rulesets messages can arrive at: those listeners pass messages to (the default one for
+ * a listener that names none), then those with rules; the default one when there is neither.
+ * Names that differ only in case are one ruleset (the first spelling is shown). */
 export function rulesetsOf(config: RsyslogConfig): string[] {
   const out: string[] = [];
-  const add = (n?: string) => { if (n && !out.includes(n)) out.push(n); };
-  for (const l of config.listeners) add(l.ruleset);
+  const add = (n: string) => { if (!out.some((x) => rulesetKey(x) === rulesetKey(n))) out.push(n); };
+  for (const l of config.listeners) add(l.ruleset || DEFAULT_RULESET);
   const withRules = [...config.rules].filter((r) => !r.disabled).sort((a, b) => a.order - b.order);
   for (const r of withRules) add(r.ruleset || DEFAULT_RULESET);
   if (!out.length) out.push(DEFAULT_RULESET);
   return out;
 }
 
-function template(config: RsyslogConfig, name?: string): RsyslogTemplate | undefined {
-  if (!name) return undefined;
-  const live = config.templates.filter((t) => !t.disabled);
-  return live.find((t) => t.name === name) ?? live.find((t) => t.name.toLowerCase() === name.toLowerCase());
+/** The template a rule on ``line`` finds by ``name``, as rsyslog does: by its exact name, and
+ * only one defined before the rule (in this file, or in another file read). */
+function templateFor(config: RsyslogConfig, name: string, line: number, others: readonly RsyslogTemplate[]): { t?: RsyslogTemplate; off?: string } {
+  const own = config.templates.find((t) => !t.disabled && t.name === name);
+  if (own) {
+    if (own.line !== undefined && own.line > line) return { off: `rsyslog turns this action off: template ${name} is defined only further down (line ${own.line})` };
+    return { t: own };
+  }
+  const other = others.find((t) => !t.disabled && t.name === name);
+  if (other) return { t: other };
+  const spaced = config.templates.find((t) => !t.disabled && t.name.trimEnd() === name);
+  if (spaced) return { off: `rsyslog turns this action off: the template on line ${spaced.line ?? "?"} is named "${spaced.name}", with a blank` };
+  return { off: `rsyslog turns this action off: no file read defines template ${name}` };
 }
 
-function writeOf(a: RsyslogAction, config: RsyslogConfig, props: Record<string, string>, now: Date): Write {
+function writeOf(a: RsyslogAction, rule: RsyslogRule, config: RsyslogConfig, others: readonly RsyslogTemplate[], props: Record<string, string>, now: Date): Write {
+  const format = a.format && !a.format.startsWith("RSYSLOG_") ? templateFor(config, a.format, rule.line, others).off : undefined;
   if (a.type === "dynafile") {
-    const t = template(config, a.template);
-    if (!t) return { kind: "dynafile", destination: a.destination, template: a.template, path: `?${a.template ?? ""}`, missing: [`the template ${a.template ?? ""} (no file read defines it)`] };
-    const r = renderTemplate(t.parts ?? [], props, now);
+    const found = templateFor(config, a.template ?? "", rule.line, others);
+    const off = found.off ?? format;
+    if (!found.t || off) return { kind: "dynafile", destination: a.destination, template: a.template, path: `?${a.template ?? ""}`, missing: [], off };
+    const r = renderTemplate(found.t.parts ?? [], props, now);
     return { kind: "dynafile", destination: a.destination, template: a.template, path: r.text, missing: r.missing };
   }
-  if (a.type === "file") return { kind: "file", destination: a.destination, path: a.path, missing: [] };
+  if (a.type === "file") return { kind: "file", destination: a.destination, path: a.path, missing: [], off: format };
   if (a.type === "forward") {
     const to = a.target ? `${a.target}${a.port ? `:${a.port}` : ""}` : "a server left out of this catalog";
-    return { kind: "forward", destination: a.destination, text: `forwards over ${(a.protocol ?? "udp").toUpperCase()} to ${to}`, missing: [] };
+    return { kind: "forward", destination: a.destination, text: `forwards over ${(a.protocol ?? "udp").toUpperCase()} to ${to}`, missing: [], off: format };
   }
   return { kind: "other", text: a.module ? `hands it to ${a.module}` : a.type, missing: [] };
 }
@@ -592,30 +804,39 @@ function writeOf(a: RsyslogAction, config: RsyslogConfig, props: Record<string, 
  * Run a message through a configuration's rules as rsyslog does: the rules of the ruleset it
  * arrives at, in order; each whose filter matches runs its actions; a stop (or discard) ends
  * it. A call runs the other ruleset's rules there and then (a stop in it ends the message too,
- * unless that ruleset has a queue of its own). Commented-out rules never run. A rule the
- * tester cannot tell about (a value left out, a property it does not fill in, an expression
- * it does not evaluate) is taken as not matching, and listed.
+ * unless that ruleset has a queue of its own). Ruleset names are compared without regard to
+ * case. Commented-out rules, and rules rsyslog turns off, never run. A rule the tester cannot
+ * tell about (a value left out, a property it does not fill in, an expression it does not
+ * evaluate) is taken as not matching, and listed. ``templates``: those of the other files the
+ * build read, which rsyslog also finds.
  */
-export function evaluate(config: RsyslogConfig, message: TestMessage, options: { ruleset?: string; now?: Date } = {}): Evaluation {
+export function evaluate(
+  config: RsyslogConfig,
+  message: TestMessage,
+  options: { ruleset?: string; now?: Date; templates?: readonly RsyslogTemplate[] } = {},
+): Evaluation {
   const props = messageProperties(message, (config.globals.preserveCase ?? "").toLowerCase() !== "off");
   const facility = facilityName(message.facility);
   const severity = severityName(message.severity);
   const now = options.now ?? new Date();
+  const others = options.templates ?? [];
   const byRuleset = new Map<string, RsyslogRule[]>();
   let disabled = 0;
+  let refused = 0;
   for (const r of config.rules) {
+    if (r.refused) { refused++; continue; }
     if (r.disabled) { disabled++; continue; }
-    const name = r.ruleset || DEFAULT_RULESET;
-    const l = byRuleset.get(name);
-    if (l) l.push(r); else byRuleset.set(name, [r]);
+    const key = rulesetKey(r.ruleset || DEFAULT_RULESET);
+    const l = byRuleset.get(key);
+    if (l) l.push(r); else byRuleset.set(key, [r]);
   }
   for (const l of byRuleset.values()) l.sort((a, b) => a.order - b.order);
-  const queued = new Set(config.rulesets.filter((r) => r.queue).map((r) => r.name));
+  const queued = new Set(config.rulesets.filter((r) => r.queue).map((r) => rulesetKey(r.name)));
   const start = options.ruleset ?? rulesetsOf(config)[0];
   const steps: RuleStep[] = [];
 
   const run = (name: string, depth: number, calledFrom?: number): RuleStep | undefined => {
-    for (const rule of byRuleset.get(name) ?? []) {
+    for (const rule of byRuleset.get(rulesetKey(name)) ?? []) {
       if (steps.length >= MAX_STEPS) return undefined;
       const v = filterMatches(rule.filter, props, facility, severity);
       if (v.result !== true) {
@@ -630,30 +851,34 @@ export function evaluate(config: RsyslogConfig, message: TestMessage, options: {
         if (a.type === "call") {
           if (!a.ruleset || depth >= MAX_CALL_DEPTH) continue;
           const stopped = run(a.ruleset, depth + 1, rule.line);
-          if (stopped && !queued.has(a.ruleset)) return stopped;
+          if (stopped && !queued.has(rulesetKey(a.ruleset))) return stopped;
           continue;
         }
-        step.writes.push(writeOf(a, config, props, now));
+        step.writes.push(writeOf(a, rule, config, others, props, now));
       }
       if (step.stops) return step;
     }
     return undefined;
   };
   const stoppedBy = run(start, 0);
+  const unknown = steps.filter((s) => s.result === "unknown");
+  const stopAt = stoppedBy ? steps.indexOf(stoppedBy) : steps.length;
   return {
     ruleset: start,
     steps,
     matched: steps.filter((s) => s.result === "match"),
     stoppedBy,
-    unknown: steps.filter((s) => s.result === "unknown"),
+    unknown,
+    unknownBefore: steps.slice(0, stopAt).filter((s) => s.result === "unknown"),
     disabled,
+    refused,
   };
 }
 
 // --- destinations and the inputs that read them ----------------------------------------------
 
 /** A destination's path, folder by folder (after the leading /): each property as %NAME%, and
- * whether the folder is the one named after the sender. */
+ * whether the folder holds the sender's name. */
 export function pathSegments(parts: TemplatePart[]): { text: string; host: boolean }[] {
   const segs: { text: string; host: boolean }[] = [{ text: "", host: false }];
   for (const p of parts) {
@@ -673,41 +898,88 @@ export function pathSegments(parts: TemplatePart[]): { text: string; host: boole
   return segs[0].text === "" ? segs.slice(1) : segs;
 }
 
-/** A path a destination could write: the sender's folder as "h0st", times and other
- * properties as fixed words (as the build's sample_path, for checking a host_regex). */
+/** What the build's sample paths put for each property (rsyslog.SAMPLE_TOKENS). */
+const SAMPLE_TOKENS: Record<string, string> = {
+  hostname: "h0st", source: "h0st", fromhost: "h0st", "fromhost-ip": "h0st",
+  $year: "2026", $month: "01", $day: "02", $hour: "03", $hhour: "00", $qhour: "00", $minute: "04", $wday: "5",
+  $now: "2026-01-02", programname: "app", syslogtag: "app", "app-name": "app",
+};
+/** Real-looking sender names for the folder named after the sender (rsyslog._HOST_VALUES). */
+const HOST_VALUES: Record<string, string[]> = {
+  "fromhost-ip": ["10.1.2.3"],
+  hostname: ["fw01", "fw01.example.com", "10.1.2.3"],
+  fromhost: ["fw01", "fw01.example.com", "10.1.2.3"],
+};
+
+const token = (property: string | undefined) => {
+  const name = (property ?? "").toLowerCase();
+  return (SAMPLE_TOKENS[name] ?? SAMPLE_TOKENS[name.replace(/-utc$/, "")] ?? "x").replace(/\//g, "_");
+};
+
+/** A path a destination could write, as the build's sample_path makes it: the sender's name
+ * as "h0st", times and other properties as fixed words. */
 export function samplePath(parts: TemplatePart[]): string {
-  const now = new Date(2026, 0, 2, 3, 4, 5);
-  return parts.map((p) => {
-    if (typeof p.text === "string") return p.text;
-    if (p.host) return "h0st";
-    const name = (p.property ?? "").toLowerCase();
-    return timeProperty(name, now) ?? (["hostname", "fromhost", "fromhost-ip", "source"].includes(name) ? "h0st" : "x");
-  }).join("");
+  return parts.map((p) => (typeof p.text === "string" ? p.text : p.host ? "h0st" : token(p.property))).join("");
+}
+
+/** Paths a destination could write with a real-looking sender name where the path holds it:
+ * the path, and where the name starts and ends in it (the build's host_samples). */
+export function hostSamples(dest: RsyslogDestination): { path: string; start: number; end: number }[] {
+  if (dest.kind === "forward" || !dest.pathParts.some((p) => p.host)) return [];
+  return (HOST_VALUES[dest.hostProperty ?? ""] ?? ["fw01"]).map((value) => {
+    let path = "", start = 0, end = 0;
+    for (const p of dest.pathParts) {
+      if (typeof p.text === "string") path += p.text;
+      else if (p.host) { start = path.length; path += value; end = path.length; }
+      else path += token(p.property);
+    }
+    return { path, start, end };
+  });
+}
+
+const ADDRESS = /^(?:[0-9.]+|[0-9A-Fa-f:]+)$/;
+
+/** Whether a host_regex's first group is the sender's name in a path the destination writes:
+ * all of it, or a full name up to a dot (its short name), as the build's check decides.
+ * Undefined when it cannot tell (a pattern it does not run). Never JavaScript's RegExp: it
+ * backtracks, and a catalog's pattern could freeze the page. */
+export function regexTakesHost(pattern: string, dest: RsyslogDestination): boolean | undefined {
+  const re = compileRegex(pattern, "perl");
+  if (!re) return undefined;
+  if (re.groups < 1) return false;
+  for (const { path, start, end } of hostSamples(dest)) {
+    const m = regexExec(re, path);
+    if (m === undefined) return undefined;
+    if (!m) continue;
+    const [a, b] = m.spans[1];
+    if (a !== start || !(start < b && b <= end)) continue;
+    if (b === end || (path[b] === "." && !ADDRESS.test(path.slice(start, end)))) return true;
+  }
+  return false;
 }
 
 export type HostVerdict = "right" | "wrong" | "unset" | "fromEvent" | "unknown";
 
 /** Whether a Splunk input that reads a destination's files gives the events the sender's name
  * as host (as the build's rsyslogHostSegment check): its host_segment is the sender's folder,
- * or its host_regex captures it; fine either way when its sourcetype takes the host from the
- * event (``fromEvent``: syslog, or an index-time rule that sets the host). */
+ * or its host_regex captures the name (the only way when the name is part of a folder or file
+ * name); fine either way when its sourcetype takes the host from the event (``fromEvent``:
+ * syslog, or an index-time rule that sets the host). */
 export function hostVerdict(input: Entity, dest: RsyslogDestination, fromEvent: ReadonlySet<string>): { verdict: HostVerdict; setting: string } {
   const p = (input.properties ?? {}) as Record<string, unknown>;
   const seg = p.hostSegment;
   const rx = p.hostRegex;
-  const setting = seg !== undefined && seg !== null && seg !== "" ? `host_segment = ${String(seg)}`
-    : typeof rx === "string" && rx ? `host_regex = ${rx}` : "neither";
+  const hasSeg = (typeof seg === "string" || typeof seg === "number") && String(seg) !== "";
+  const hasRx = typeof rx === "string" && rx !== "";
+  const setting = hasSeg ? `host_segment = ${String(seg)}` : hasRx ? `host_regex = ${rx}` : "neither";
   if (typeof p.sourcetype === "string" && fromEvent.has(p.sourcetype)) return { verdict: "fromEvent", setting };
   const want = dest.hostSegment;
-  if (!want) return { verdict: "unknown", setting };
-  if (seg !== undefined && seg !== null && seg !== "") return { verdict: Number(String(seg).trim()) === want ? "right" : "wrong", setting };
-  if (typeof rx === "string" && rx) {
-    try {
-      const m = new RegExp(rx).exec(samplePath(dest.pathParts));
-      return { verdict: m && m[1] === "h0st" ? "right" : "wrong", setting };
-    } catch {
-      return { verdict: "unknown", setting };
-    }
+  const inName = !want && dest.pathParts.some((x) => x.host);
+  if (!want && !inName) return { verdict: "unknown", setting };
+  if (hasSeg) return { verdict: !inName && Number(String(seg).trim()) === want ? "right" : "wrong", setting };
+  if (hasRx) {
+    const takes = regexTakesHost(rx, dest);
+    return { verdict: takes === undefined ? "unknown" : takes ? "right" : "wrong", setting };
   }
   return { verdict: "unset", setting };
 }

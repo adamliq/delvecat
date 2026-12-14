@@ -18,11 +18,13 @@ import {
   pathSegments,
   rulesetsOf,
   SEVERITY_NAMES,
+  usesPriority,
   type HostVerdict,
   type RsyslogConfig,
   type RsyslogDestination,
   type RsyslogNote,
   type RsyslogRule,
+  type RsyslogTemplate,
   type Evaluation,
   type TestMessage,
 } from "../lib/rsyslog";
@@ -31,8 +33,8 @@ import { DataTable, type Column } from "./DataTable";
 /** Settings the panels show, left out of the page's list of other settings (by type: other
  * types use some of the same names). */
 const OWN_KEYS: Record<string, ReadonlySet<string>> = {
-  rsyslogConfig: new Set(["listeners", "globals", "globalLines", "rulesets", "templates", "rules", "lint", "notes", "includes", "unparsedLines"]),
-  rsyslogDestination: new Set(["key", "config", "kind", "template", "pathTemplate", "pathParts", "globPath", "directory", "hostProperty", "hostSegment", "rules", "catchAll", "lint", "notes", "protocol", "target", "port"]),
+  rsyslogConfig: new Set(["listeners", "globals", "globalLines", "rulesets", "templates", "rules", "lint", "notes", "includes", "unparsedLines", "legacyModes"]),
+  rsyslogDestination: new Set(["key", "config", "kind", "template", "pathTemplate", "pathParts", "globPath", "directory", "hostProperty", "hostSegment", "rules", "catchAll", "remote", "templateMissing", "lint", "notes", "protocol", "target", "port"]),
 };
 export const rsyslogOwnKeys = (type: string): ReadonlySet<string> | undefined => OWN_KEYS[type];
 
@@ -70,14 +72,17 @@ const STATUS: Record<string, { text: string; cls: string; title: string }> = {
   shadowed: { text: "Shadowed", cls: "status-warning", title: "An earlier rule catches the messages it was written for and stops: it never gets them." },
   partlyShadowed: { text: "Partly shadowed", cls: "status-warning", title: "An earlier rule catches some of the messages it was written for and stops." },
   disabled: { text: "Commented out", cls: "status-unknown", title: "Shown for reference: it does not run." },
+  refused: { text: "Turned off by rsyslog", cls: "status-warning", title: "rsyslog does not know its compare operation, so it turns the rule and its actions off: it never runs." },
 };
 
+const ruleState = (r: RsyslogRule) => STATUS[r.status ?? ""] ?? (r.refused ? STATUS.refused : r.disabled ? STATUS.disabled : undefined);
+
 function RuleStatus({ rule, why }: { rule: RsyslogRule; why?: string }) {
-  const s = STATUS[rule.status ?? ""] ?? (rule.disabled ? STATUS.disabled : undefined);
+  const s = ruleState(rule);
   if (!s) return <span className="muted">Runs</span>;
   return <span className={`status-label ${s.cls}`} title={why ?? s.title}>{s.text}</span>;
 }
-const statusText = (r: RsyslogRule) => (STATUS[r.status ?? ""] ?? (r.disabled ? STATUS.disabled : undefined))?.text ?? "Runs";
+const statusText = (r: RsyslogRule) => ruleState(r)?.text ?? "Runs";
 
 function Filter({ rule }: { rule: RsyslogRule }) {
   return (
@@ -246,7 +251,7 @@ export function RsyslogConfigPanel({ catalog, entity }: { catalog: Catalog; enti
         <p className="muted small">
           rsyslog takes each message through the rules of the ruleset it arrives at, from the top: every rule whose filter
           matches writes it, and a rule with stop ends it there. Shadowed rules never get the messages they were written
-          for; commented-out rules are shown for reference and never run.
+          for; commented-out rules, and rules rsyslog turns off, are shown for reference and never run.
         </p>
         {config.includes.length > 0 && (
           <p className="notice small">
@@ -263,7 +268,7 @@ export function RsyslogConfigPanel({ catalog, entity }: { catalog: Catalog; enti
         )}
       </section>
 
-      <MessageTester key={entity.id} catalog={catalog} instance={entity.instance} config={config} />
+      <MessageTester key={entity.id} catalog={catalog} instance={entity.instance} config={config} others={otherTemplates(catalog, entity)} />
 
       <section aria-labelledby="rsy-tpl-h">
         <h2 id="rsy-tpl-h">Templates <span className="muted small">({config.templates.length})</span></h2>
@@ -297,6 +302,13 @@ export function RsyslogConfigPanel({ catalog, entity }: { catalog: Catalog; enti
 
 // --- the tester ------------------------------------------------------------------------------
 
+/** The templates of the other rsyslog files the build read on that machine: rsyslog finds
+ * them too. */
+function otherTemplates(catalog: Catalog, entity: Entity): RsyslogTemplate[] {
+  return catalog.ofType("rsyslogConfig").filter((e) => e.instance === entity.instance && e.id !== entity.id)
+    .flatMap((e) => configOf(e).templates.filter((t) => !t.disabled));
+}
+
 const FIELDS: { key: keyof TestMessage; label: string; prop: string; placeholder: string; hint?: string }[] = [
   { key: "hostname", label: "Host name in the message", prop: "hostname", placeholder: "web01.example.com", hint: "Empty: the sender's name, as rsyslog does when the message names no host." },
   { key: "fromhostIp", label: "Sender's address", prop: "fromhost-ip", placeholder: "192.0.2.10" },
@@ -305,18 +317,20 @@ const FIELDS: { key: keyof TestMessage; label: string; prop: string; placeholder
 ];
 
 /** "Try a message": runs one through the file's rules and shows where it goes. */
-function MessageTester({ catalog, instance, config }: { catalog: Catalog; instance: string; config: RsyslogConfig }) {
+function MessageTester({ catalog, instance, config, others }: { catalog: Catalog; instance: string; config: RsyslogConfig; others: RsyslogTemplate[] }) {
   const id = useId();
   const rulesets = useMemo(() => rulesetsOf(config), [config]);
   const [msg, setMsg] = useState<TestMessage>({});
   const [ruleset, setRuleset] = useState(rulesets[0] ?? DEFAULT_RULESET);
-  // Facility and severity matter only to selector filters (*.* takes every message).
-  const pri = config.rules.some((r) => !r.disabled && r.filter?.kind === "selector" && !r.filter.all);
+  // Facility and severity matter only to rules that look at them (*.* takes every message).
+  const pri = useMemo(() => usesPriority(config), [config]);
   const filled = (["hostname", "fromhostIp", "fromhost", "programname", "msg"] as const).some((k) => (msg[k] ?? "").trim());
-  const result = useMemo(() => (filled ? evaluate(config, msg, { ruleset }) : undefined), [config, msg, ruleset, filled]);
+  const result = useMemo(() => (filled ? evaluate(config, msg, { ruleset, templates: others }) : undefined), [config, msg, ruleset, filled, others]);
   const lowerCase = (config.globals.preserveCase ?? "").toLowerCase() === "off";
   const edit = (k: keyof TestMessage, v: string) => setMsg((m) => ({ ...m, [k]: v }));
-  const via = (name: string) => config.listeners.filter((l) => l.ruleset === name).map((l) => `${l.protocol.toUpperCase()} ${l.port ?? "514"}`).join(", ");
+  // Ruleset names are the same whatever their case; a listener that names none feeds the default one.
+  const via = (name: string) => config.listeners.filter((l) => (l.ruleset || DEFAULT_RULESET).toLowerCase() === name.toLowerCase())
+    .map((l) => `${l.protocol.toUpperCase()} ${l.port ?? "514"}`).join(", ");
   return (
     <section aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>Try a message</h2>
@@ -373,14 +387,21 @@ function MessageTester({ catalog, instance, config }: { catalog: Catalog; instan
 /** What the tester found for one message (exported for tests). */
 export function TestResult({ catalog, instance, result }: { catalog: Catalog; instance: string; result: Evaluation }) {
   const stop = result.stoppedBy;
+  const n = result.matched.length;
+  // Rules it could not check, reached before the stop: any of them may take the message first.
+  const open = result.unknownBefore.length;
+  const openText = `${open.toLocaleString()} ${open === 1 ? "rule" : "rules"} before ${stop ? "it" : "them"} could not be checked and may take it`;
   return (
     <>
       <p>
         <strong>
-          {result.matched.length === 0 ? "No rule takes this message: nothing here writes it."
-            : `${result.matched.length === 1 ? "1 rule takes" : `${result.matched.length} rules take`} this message.`}
+          {open > 0
+            ? (n === 0 ? "None of the rules the tester can check takes this message." : `Of the rules the tester can check, ${n === 1 ? "1 takes" : `${n} take`} this message.`)
+            : n === 0 ? "No rule takes this message: nothing here writes it."
+            : `${n === 1 ? "1 rule takes" : `${n} rules take`} this message.`}
         </strong>{" "}
-        {stop ? <>The rule on line {stop.rule.line} stops it: later rules never see it.</>
+        {stop ? <>The rule on line {stop.rule.line} stops it: later rules never see it{open > 0 ? <>, but {openText} or stop it first</> : null}.</>
+          : open > 0 ? <>{`${open.toLocaleString()} ${open === 1 ? "rule" : "rules"} could not be checked and may take or stop it.`}</>
           : <>No rule stops it, so rules of the same ruleset in files read after this one get it too.</>}
       </p>
       {result.matched.length > 0 && (
@@ -394,7 +415,8 @@ export function TestResult({ catalog, instance, result }: { catalog: Catalog; in
                     const dest = w.destination ? catalog.byId.get(destinationId(instance, w.destination)) : undefined;
                     return (
                       <li key={i}>
-                        {w.kind === "forward" || w.kind === "other" ? w.text : <>writes <code className="rsyslog-code">{w.path}</code></>}
+                        {w.off ? <span className="muted">writes nothing: {w.off}</span>
+                          : w.kind === "forward" || w.kind === "other" ? w.text : <>writes <code className="rsyslog-code">{w.path}</code></>}
                         {dest && <> (<Link to={entityPath(dest.id)}>{dest.displayName ?? dest.name}</Link>)</>}
                         {w.missing.length > 0 && <span className="muted small"> Not filled in: {w.missing.join("; ")}.</span>}
                       </li>
@@ -416,6 +438,7 @@ export function TestResult({ catalog, instance, result }: { catalog: Catalog; in
         </details>
       )}
       {result.disabled > 0 && <p className="muted small">{result.disabled.toLocaleString()} commented-out {result.disabled === 1 ? "rule was" : "rules were"} skipped.</p>}
+      {result.refused > 0 && <p className="muted small">{result.refused.toLocaleString()} {result.refused === 1 ? "rule rsyslog turns off was" : "rules rsyslog turns off were"} skipped.</p>}
     </>
   );
 }
@@ -456,6 +479,9 @@ export function RsyslogDestinationPanel({ catalog, entity }: { catalog: Catalog;
   const notes = [...noteRows(d.lint, d.notes)].sort(byLine);
   const forward = d.kind === "forward";
   const hostDyn = d.dynamic.some((p) => ["hostname", "source", "fromhost", "fromhost-ip"].includes(p.toLowerCase()));
+  const inName = !d.hostSegment && d.pathParts.some((p) => p.host);
+  // With the name inside a file or folder name, no folder is the right one.
+  const verdictText = (v: HostVerdict) => (v === "wrong" && inName ? "Does not take the name" : VERDICT[v].text);
   const several = catalog.bundle.instances.length > 1;
   type InputRow = { e: Entity; verdict: HostVerdict; setting: string };
   const rows: InputRow[] = inputs.map((e) => ({ e, ...hostVerdict(e, d, fromEvent) }));
@@ -465,9 +491,10 @@ export function RsyslogDestinationPanel({ catalog, entity }: { catalog: Catalog;
     ) },
     { label: "Sourcetype", value: (r) => String((r.e.properties as { sourcetype?: unknown } | undefined)?.sourcetype ?? "") },
     { label: "Host setting", value: (r) => r.setting, render: (r) => (r.setting === "neither" ? <span className="muted">neither</span> : <code>{r.setting}</code>) },
-    ...(d.hostSegment ? [{ label: "Should be", value: () => `host_segment = ${d.hostSegment}`, render: () => <code>host_segment = {d.hostSegment}</code> }] : []),
-    { label: "Host in Splunk", value: (r) => VERDICT[r.verdict].text, render: (r) => (
-      <span className={`status-label ${VERDICT[r.verdict].cls}`} title={r.verdict === "fromEvent" ? "Its sourcetype takes the host from each event, whatever the input sets." : undefined}>{VERDICT[r.verdict].text}</span>
+    ...(d.hostSegment ? [{ label: "Should be", value: () => `host_segment = ${d.hostSegment}`, render: () => <code>host_segment = {d.hostSegment}</code> }]
+      : inName ? [{ label: "Should be", value: () => "a host_regex taking the name", render: () => <>a <code>host_regex</code> taking the name</> }] : []),
+    { label: "Host in Splunk", value: (r) => verdictText(r.verdict), render: (r) => (
+      <span className={`status-label ${VERDICT[r.verdict].cls}`} title={r.verdict === "fromEvent" ? "Its sourcetype takes the host from each event, whatever the input sets." : undefined}>{verdictText(r.verdict)}</span>
     ) },
   ];
   return (
@@ -487,8 +514,9 @@ export function RsyslogDestinationPanel({ catalog, entity }: { catalog: Catalog;
                 <dd>
                   <MarkedPath d={d} />
                   <div className="muted small">
-                    {d.hostSegment ? <>Folder {d.hostSegment}, marked, is named after the sender ({d.hostProperty ?? "its host name"}): an input reading these files needs <code>host_segment = {d.hostSegment}</code>.</>
-                      : hostDyn ? <>The sender&apos;s name is part of a file or folder name, not a folder of its own: an input needs a <code>host_regex</code> to take it.</>
+                    {d.templateMissing ? <>rsyslog writes nothing here: the rules that would write these files use a template it does not find (defined nowhere, or only further down), so it turns those actions off.</>
+                      : d.hostSegment ? <>Folder {d.hostSegment}, marked, is named after the sender ({d.hostProperty ?? "its host name"}): an input reading these files needs <code>host_segment = {d.hostSegment}</code>.</>
+                      : hostDyn ? <>The sender&apos;s name is part of a file or folder name, not a folder of its own: an input needs a <code>host_regex</code> whose first group is that name.</>
                       : d.kind === "dynafile" || d.kind === "file" ? <>No folder is named after the sender: Splunk&apos;s host is the syslog server&apos;s name unless the sourcetype takes it from the events.</> : null}
                   </div>
                 </dd>
@@ -524,7 +552,9 @@ export function RsyslogDestinationPanel({ catalog, entity }: { catalog: Catalog;
             </>
           ) : (
             <p className="muted">
-              {d.catchAll ? "No input reads these files: they are kept on the syslog server and not sent to Splunk, which is normal for a catch-all."
+              {d.templateMissing ? "No input reads these files, and rsyslog writes none of them."
+                : d.catchAll ? "No input reads these files: they are kept on the syslog server and not sent to Splunk, which is normal for a catch-all."
+                : d.remote === false ? "No monitor input in the catalog reads these files. They hold the syslog server's own messages (no listener feeds the rules that write them), so this is not a gap in what devices send."
                 : "No monitor input in the catalog reads these files, so they are not indexed."}
             </p>
           )}

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import socket
 import sys
 from collections.abc import Collection
 from pathlib import Path
@@ -34,7 +35,13 @@ from .model import ExtractResult, merge_facts, set_identity
 from .parser_assist import parser_assist
 from .redact import clean_token
 from .redaction import Profile, load_profile, match_previous, redact_bundle
-from .transport import FixtureTransport, HttpTransport, RecordingTransport, Transport
+from .transport import (
+    EndpointNotFound,
+    FixtureTransport,
+    HttpTransport,
+    RecordingTransport,
+    Transport,
+)
 
 
 def _token(env: str) -> str | None:
@@ -111,16 +118,39 @@ def _rsyslog_files(given: list[str]) -> dict[str, str]:
     return out
 
 
+class _NoSplunk:
+    """The transport of a build with only this machine's rsyslog files: no Splunk to ask,
+    and no recorded files (the part reads them from this machine's disk)."""
+
+    def get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        raise EndpointNotFound(path)
+
+    def search(
+        self, name: str, spl: str, earliest: str = "-24h", latest: str = "now"
+    ) -> list[dict[str, Any]]:
+        raise EndpointNotFound(name)
+
+
 def _build(args: argparse.Namespace) -> int:
-    # A bundle can come from a Splunk instance, or only from SOAR / UBA servers.
+    # A bundle can come from a Splunk instance, only from SOAR / UBA servers, or only from
+    # the rsyslog files of the machine the build runs on (a syslog server).
     splunk_source = bool(args.fixtures or args.url)
-    if not splunk_source and not any(
+    rsyslog_only = not splunk_source and bool(args.rsyslog or args.rsyslog_config)
+    if not (splunk_source or rsyslog_only) and not any(
         getattr(args, k) for k in ("soar_url", "soar_fixtures", "ueba_url", "ueba_fixtures")
     ):
-        print("error: give --url or --fixtures (or a SOAR / UBA source)", file=sys.stderr)
+        print(
+            "error: give --url or --fixtures (or a SOAR / UBA source, or --rsyslog-config)",
+            file=sys.stderr,
+        )
+        return 2
+    if args.server_name and not rsyslog_only:
+        print("error: --server-name is for a build with only rsyslog files", file=sys.stderr)
         return 2
     transport: Transport
-    if args.fixtures:
+    if rsyslog_only:
+        transport = _NoSplunk()
+    elif args.fixtures:
         transport = FixtureTransport(Path(args.fixtures))
     elif args.url:
         if not (token := _token(args.token_env)):
@@ -168,9 +198,14 @@ def _build(args: argparse.Namespace) -> int:
     if only and (unknown := only - set(splunk.EXTRACTORS)):
         print(f"error: unknown extractor(s): {', '.join(sorted(unknown))}", file=sys.stderr)
         return 2
+    if rsyslog_only:
+        if only and only != {"rsyslog"}:
+            print("error: a build with only rsyslog files runs only part rsyslog", file=sys.stderr)
+            return 2
+        only = {"rsyslog"}
     result = (
         splunk.extract(transport, args.instance, options, only)
-        if splunk_source
+        if splunk_source or rsyslog_only
         else ExtractResult()
     )
     if splunk_source and args.parser_assist:
@@ -272,10 +307,15 @@ def _build(args: argparse.Namespace) -> int:
     if args.web_url:
         instance["webUrl"] = args.web_url
     set_identity(instance, args.delvecat_role, args.host_name)
+    if rsyslog_only:
+        # the syslog server's name links its files to inputs of the same machine
+        name = args.server_name or socket.gethostname()
+        if name:
+            instance.setdefault("properties", {})["serverName"] = name
     if isinstance(instance.get("properties"), dict):
         instance["properties"] = {k: v for k, v in instance["properties"].items() if v is not None}
 
-    instances = [instance, *extra_instances] if splunk_source else extra_instances
+    instances = [instance, *extra_instances] if splunk_source or rsyslog_only else extra_instances
 
     previous = None
     if args.previous:
@@ -665,7 +705,13 @@ def main(argv: list[str] | None = None) -> int:
         help="an rsyslog configuration file to read instead, from this machine's disk "
         "(repeatable; implies --rsyslog; a * in the file name reads every match, in "
         "rsyslog's order). PATH=AS records a copied file as the path it has on the syslog "
-        "server, e.g. remote.conf=/etc/rsyslog.d/remote.conf",
+        "server, e.g. remote.conf=/etc/rsyslog.d/remote.conf. Without --url or --fixtures, "
+        "the build reads only these files (from this machine's disk)",
+    )
+    rs.add_argument(
+        "--server-name",
+        help="in a build with only rsyslog files: the syslog server's name, as Splunk and "
+        "deployment clients know it (default: this machine's host name)",
     )
     use = b.add_argument_group("usage and health")
     use.add_argument(

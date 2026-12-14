@@ -545,6 +545,13 @@ def _hec_global(ctx: Ctx, out: ExtractResult) -> bool:
     return enabled
 
 
+def _not_recursive(c: dict[str, Any]) -> bool | None:
+    """False when a file input says ``recursive = false``; None (Splunk's default, true)
+    otherwise."""
+    value = c.get("recursive")
+    return False if str(value or "").strip() and not as_bool(value) else None
+
+
 def _not_read(failed: list[tuple[str, Exception]], of: int, what: str) -> str:
     """'2 of 6 input lists not readable: monitor (permission denied), ...'."""
     reasons = ", ".join(
@@ -590,6 +597,8 @@ def extract_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
                     "connectionHost": c.get("connection_host") or None,
                     "hostSegment": c.get("host_segment") or None,
                     "hostRegex": c.get("host_regex") or None,
+                    # recursive = false: a monitored folder's own files only
+                    "recursive": _not_recursive(c),
                     "source": c.get("source") or None,
                     "interval": c.get("interval") or None,
                     # A monitor input's file filters (which files under its path it reads).
@@ -704,6 +713,7 @@ def extract_conf_inputs(ctx: Ctx, out: ExtractResult) -> int:
                 "host": c.get("host") or None,
                 "hostSegment": c.get("host_segment") or None,
                 "hostRegex": c.get("host_regex") or None,
+                "recursive": _not_recursive(c),
                 "source": c.get("source") or None,
                 "interval": c.get("interval") or None,
                 # batch inputs delete each file once read ("sinkhole")

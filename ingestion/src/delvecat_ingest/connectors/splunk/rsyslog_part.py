@@ -21,6 +21,7 @@ import glob
 import os
 import stat
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from ... import rsyslog
@@ -117,8 +118,9 @@ def _not_found(names: list[str]) -> str:
     return f"{_listed(names)} {were} not found on this machine"
 
 
-def _files(ctx: Ctx, problems: _Problems) -> list[tuple[str, Callable[[], bytes]]]:
-    """The files to read, in order and without repeats: (name recorded, how to read it)."""
+def _files(ctx: Ctx, problems: _Problems) -> list[tuple[str, Callable[[], bytes], str]]:
+    """The files to read, in order and without repeats: (name recorded, how to read it,
+    what to call it when it is missing: the local copy read for a name, if any)."""
     opts = ctx.options
     restricted = opts.rsyslog_restricted
     if restricted:
@@ -128,7 +130,7 @@ def _files(ctx: Ctx, problems: _Problems) -> list[tuple[str, Callable[[], bytes]
         names = tuple(dict.fromkeys(given)) or (rsyslog.DEFAULT_RSYSLOG_PATH,)
     read_file = getattr(ctx.transport, "read_file", None)
     list_files = getattr(ctx.transport, "list_files", None)
-    out: list[tuple[str, Callable[[], bytes]]] = []
+    out: list[tuple[str, Callable[[], bytes], str]] = []
     seen: set[str] = set()
     for name in names:
         local = opts.rsyslog_files.get(name)
@@ -137,21 +139,22 @@ def _files(ctx: Ctx, problems: _Problems) -> list[tuple[str, Callable[[], bytes]
             found = _expand_local(source, restricted and local is None)
             pairs = [(name if local is not None and "*" not in source else f, f) for f in found]
             for shown, f in pairs:
-                out.append((shown, lambda f=f, r=restricted and local is None: _read_local(f, r)))
+                label = f"{f} (for {name})" if local not in (None, name) else f
+                out.append((shown, partial(_read_local, f, restricted and local is None), label))
         else:
             found = list_files(name) if "*" in name and list_files is not None else [name]
             if "*" in name and list_files is None:
                 found = []
             for f in found:
-                out.append((f, lambda f=f: read_file(f)))
+                out.append((f, lambda f=f: read_file(f), f))
         if not found:
-            problems.missing.append(name)
-    kept: list[tuple[str, Callable[[], bytes]]] = []
-    for name, read in out:
+            problems.missing.append(f"{local} (for {name})" if local not in (None, name) else name)
+    kept: list[tuple[str, Callable[[], bytes], str]] = []
+    for name, read, label in out:
         if name in seen:
             continue
         seen.add(name)
-        kept.append((name, read))
+        kept.append((name, read, label))
     if len(kept) > rsyslog.MAX_FILES:
         problems.other.append(f"only the first {rsyslog.MAX_FILES} of {len(kept)} files were read")
         kept = kept[: rsyslog.MAX_FILES]
@@ -167,7 +170,12 @@ def _properties(parsed: dict[str, Any], items: list[dict], notes: list[dict]) ->
             status[i["order"]] = "partlyShadowed" if i.get("partly") else "shadowed"
     rules = []
     for r in parsed.get("rules") or []:
-        state = "disabled" if r.get("disabled") else status.get(r.get("order"), "ok")
+        if r.get("refused"):
+            state = "refused"
+        elif r.get("disabled"):
+            state = "disabled"
+        else:
+            state = status.get(r.get("order"), "ok")
         rules.append({**r, "status": state})
     return {
         **{k: v for k, v in parsed.items() if k != "rules"},
@@ -182,11 +190,11 @@ def extract_rsyslog(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     problems = _Problems()
     files = _files(ctx, problems)
     parsed: list[dict[str, Any]] = []
-    for name, read in files:
+    for name, read, label in files:
         try:
             data = read()
         except (FileNotFoundError, EndpointNotFound):
-            problems.missing.append(name)
+            problems.missing.append(label)
             continue
         except (PermissionError, EndpointForbidden):
             problems.denied.append(name)
@@ -208,10 +216,16 @@ def extract_rsyslog(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
         others = [t for p, ts in templates.items() if p != path for t in ts]
         other_names = tuple(sorted({t["name"] for t in others}))
         items, notes = rsyslog.lint(config, other_names)
-        # A dynamic file's template may be defined in another file read.
+        # A dynamic file's template may be defined in another file read, and a listener
+        # there may feed this file's rules.
         own = {t["name"] for t in templates[path]}
-        extra = [t for t in others if t["name"] not in own]
-        view = {**config, "templates": [*(config.get("templates") or []), *extra]}
+        extra = [{**t, "elsewhere": True} for t in others if t["name"] not in own]
+        listeners = [x for p in parsed if p["path"] != path for x in p.get("listeners") or []]
+        view = {
+            **config,
+            "templates": [*(config.get("templates") or []), *extra],
+            "listeners": [*(config.get("listeners") or []), *listeners],
+        }
         dests = rsyslog.destinations(view, (items, notes))
         cfg_id = fqn(ctx.instance, "rsyslogConfig", path)
         props = _properties(config, items, notes)

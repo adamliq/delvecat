@@ -35,7 +35,8 @@ Useful options:
 | `--products` | `deploymentServer,dbConnect,stream,enterpriseSecurity,splunkbase`, `all` (default) or `none`; each is skipped when not installed. `splunkbase` reads the Splunkbase Version Catalog app's `splunkbase_catalog` collection and matches it to installed apps by folder name |
 | `--deployment-apps-dir` | the Deployment Server's deployment-apps folder, to catalogue the inputs and output groups each app pushes (every input kind, add-on inputs by setting name only with the account they name, never a HEC token; inputs feed the groups their `_TCP_ROUTING` names, else their app's default group). Built in Splunk on a Deployment Server, its own folder is read without this (`repositoryLocation` in serverclass.conf, else `$SPLUNK_HOME/etc/deployment-apps`). The instance records the repository location and the folder read (`deploymentServer`). From each app it also keeps what app.conf says (version, label, description, author with no email, Splunkbase package id, build, whether clients install it enabled, reload triggers), its app.manifest (id, version, license, the Splunk versions, deployments and workloads it is for, the apps it needs), which .conf files it has and which are changed in local/, its scripts and lookup files by name, and from its own configuration a deployment server it sends clients to (deploymentclient.conf), a throughput limit (limits.conf), the sourcetypes it parses on the forwarder (props.conf, event breakers) and its transforms; never the values of other settings. Findings: a scripted input whose script the app lacks, and an app whose manifest is not for forwarders deployed to clients. It is also the only source of the apps' versions (`[launcher]` or `[id]` version in their app.conf): Splunk's REST API gives a checksum and a size, no version. Without the folder the build report says so (`deploymentServer.appVersions`) |
 | `--rsyslog` | read this machine's rsyslog configuration, `/etc/rsyslog.d/remote.conf` (off by default; see [rsyslog configuration](#rsyslog-configuration)). With `--fixtures`, the recorded machine's copy (`__files__/etc/rsyslog.d/remote.conf`) |
-| `--rsyslog-config PATH[=AS]` | an rsyslog file to read instead, from this machine's disk (repeatable; implies `--rsyslog`). A `*` in the file name reads every match in rsyslog's order. `=AS` records a copied file under the path it has on the syslog server: `remote.conf=/etc/rsyslog.d/remote.conf` |
+| `--rsyslog-config PATH[=AS]` | an rsyslog file to read instead, from this machine's disk (repeatable; implies `--rsyslog`). A `*` in the file name reads every match in rsyslog's order. `=AS` records a copied file under the path it has on the syslog server: `remote.conf=/etc/rsyslog.d/remote.conf`. Without `--url` or `--fixtures` the build reads only these files |
+| `--server-name NAME` | in a build with only rsyslog files: the syslog server's name as Splunk and deployment clients know it (default: this machine's host name) |
 | `--record DIR` | save every response as replayable fixtures (secrets and emails removed) |
 | `--no-usage` | skip the usage and health searches over `_audit` and `_internal` |
 | `--usage-window` / `--health-window` | time ranges for usage (default `-30d`) and scheduler/parsing checks (`-7d`) |
@@ -638,10 +639,22 @@ is off unless asked for: `--rsyslog` reads `/etc/rsyslog.d/remote.conf`, and
 `--rsyslog-config PATH` reads any file you name (several times for several
 files, `*` for every match). Each file becomes an `rsyslogConfig` object: its
 listeners, modules, global settings, templates and rules in the order rsyslog
-evaluates them, each rule with its status (`ok`, `shadowed`, `partlyShadowed`
-or `disabled`). Each file, dynamic file template and forward target the rules
+evaluates them, each rule with its status (`ok`, `shadowed`, `partlyShadowed`,
+`disabled`, or `refused` when rsyslog turns it off). Each file, dynamic file template and forward target the rules
 write to becomes an `rsyslogDestination` that the configuration `contains`.
 `include()` and `$IncludeConfig` are not followed: name those files too.
+
+On a syslog server with no Splunk to ask, build from the files alone and
+combine that catalog with the others:
+
+```sh
+delvecat-ingest build --instance syslog01 \
+  --rsyslog-config /etc/rsyslog.conf --rsyslog-config '/etc/rsyslog.d/*.conf' \
+  --out syslog01.json
+```
+
+The instance gets this machine's host name as its server name (`--server-name`
+gives another), so its files link to inputs of the same machine once merged.
 
 Once the catalog is complete, each destination is matched to the monitor and
 batch inputs that read the files it writes (`rsyslogDestination feeds input`,
@@ -657,11 +670,14 @@ folder or file names taken from message text (`rsyslogPathFromMessage`), log
 files every local user can read or change (`rsyslogFileMode`), templates no file
 read defines, or defines only after they are used (`rsyslogTemplateMissing`),
 rules that write to a file with no stop, so a later rule stores the same
-messages again (`rsyslogNoStop`), files no input reads (`rsyslogNotRead`; not
-the catch-all), and inputs that give the events the wrong host
-(`rsyslogHostSegment`): `host_segment` names another folder, neither
-`host_segment` nor `host_regex` is set, or `host_regex` does not capture the
-sender's folder. Sourcetypes that take the host from the event (`syslog`, or an
+messages again (`rsyslogNoStop`), files of other machines' messages no input
+reads (`rsyslogNotRead`; not the catch-all, nor the server's own logs such as
+`/var/log/messages` when no listener feeds them), rules rsyslog turns off for a
+compare operation it does not know (`rsyslogFilterInvalid`), and inputs that
+give the events the wrong host (`rsyslogHostSegment`): `host_segment` names
+another folder, neither `host_segment` nor `host_regex` is set, or `host_regex`
+does not capture the sender's name (only `host_regex` can take a name that is
+part of a folder or file name, such as `%HOSTNAME%.log`). Sourcetypes that take the host from the event (`syslog`, or an
 index-time rule that sets it) are fine either way.
 
 Comments are never kept (they name people), nor any setting that carries a

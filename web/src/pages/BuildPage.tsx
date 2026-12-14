@@ -530,7 +530,8 @@ export function BuildPage() {
               <span className="muted small" id="build-rsyslog-paths-hint">
                 Comma-separated; empty for {DEFAULT_RSYSLOG_PATH}. The build reads this search head&apos;s own files, and only
                 /etc/rsyslog.conf and /etc/rsyslog.d/&lt;name&gt;.conf (* in the name reads every match). For a separate syslog
-                server, run <code>delvecat-ingest build --rsyslog-config</code> there.
+                server, run <code>delvecat-ingest build --instance NAME --rsyslog-config FILE --out FILE</code> there and Combine the
+                result.
               </span>
               {badRsyslogPaths && <span className="error">{badRsyslogPaths}</span>}
             </div>
