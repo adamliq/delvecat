@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useDeferredValue, useMemo, useState } from "react";
 import { DataTable, type Column } from "../components/DataTable";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { useCatalog } from "../lib/CatalogContext";
@@ -50,27 +50,35 @@ export function ServersPage() {
   const stack = params.get("stack") ?? "";
   const health = params.get("health") ?? "";
   const seen = params.get("seen") ?? "";
-  const rows = useMemo(
-    () =>
-      all.filter(
-        (r) =>
-          (!q || [r.name, r.ip, r.os, ...r.roles, ...r.serverClasses].some((v) => v?.toLowerCase().includes(q))) &&
-          (!role || r.roles.includes(role)) &&
-          (!version || r.version === version) &&
-          (!stack || r.stacks.includes(stack)) &&
-          (!health || (health === "problems" ? r.health === "critical" || r.health === "warning" : r.health === health)) &&
-          (seen !== "stale" || isStale(r, builtAt)),
-      ),
-    [all, q, role, version, stack, health, seen, builtAt],
-  );
-  const selected = all.find((r) => r.key === params.get("sel"));
-  const problems = all.filter((r) => r.health === "critical" || r.health === "warning").length;
-  const stale = all.filter((r) => isStale(r, builtAt)).length;
+  // With tens of thousands of servers the list follows the filters a moment later, so typing and
+  // clicking stay quick: the controls show the new value at once, the table when it is ready.
+  const filters = useDeferredValue(useMemo(() => ({ q, role, version, stack, health, seen }), [q, role, version, stack, health, seen]));
+  // Each server's text for Find, lower-cased once, and which servers are stale (dates parsed once).
+  const findText = useMemo(() => all.map((r) => [r.name, r.ip, r.os, ...r.roles, ...r.serverClasses].filter(Boolean).join("\n").toLowerCase()), [all]);
+  const staleKeys = useMemo(() => new Set(all.filter((r) => isStale(r, builtAt)).map((r) => r.key)), [all, builtAt]);
+  const rows = useMemo(() => {
+    const f = filters;
+    return all.filter(
+      (r, i) =>
+        (!f.q || findText[i].includes(f.q)) &&
+        (!f.role || r.roles.includes(f.role)) &&
+        (!f.version || r.version === f.version) &&
+        (!f.stack || r.stacks.includes(f.stack)) &&
+        (!f.health || (f.health === "problems" ? r.health === "critical" || r.health === "warning" : r.health === f.health)) &&
+        (f.seen !== "stale" || staleKeys.has(r.key)),
+    );
+  }, [all, filters, findText, staleKeys]);
+  const updating = filters.q !== q || filters.role !== role || filters.version !== version || filters.stack !== stack || filters.health !== health || filters.seen !== seen;
+  const selKey = params.get("sel");
+  const selected = useMemo(() => all.find((r) => r.key === selKey), [all, selKey]);
+  const problems = useMemo(() => all.filter((r) => r.health === "critical" || r.health === "warning").length, [all]);
+  const stale = staleKeys.size;
   const filterCount = [q, role, version, stack, health, seen].filter(Boolean).length;
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   // Which columns show: those with a value in a row shown, unless the reader chose otherwise.
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
+  const pickVersion = useCallback((v: string) => setParam({ version: v === version ? null : v }), [setParam, version]);
   const select = (r: ServerRow) => setParam({ sel: r.key, grp: null, sec: null });
   const columns: ServerColumn[] = [
     {
@@ -116,7 +124,13 @@ export function ServersPage() {
     { id: "apps", label: "Deployed apps", title: "Apps a deployment server sends it (installed apps are in its panel)", value: (r) => r.apps.length || undefined, render: (r) => orEmpty(r.apps.length || undefined), className: "num" },
     { id: "ip", label: "IP", value: (r) => r.ip ?? "", render: (r) => orEmpty(r.ip) },
   ];
-  const hasValue = (c: ServerColumn) => rows.some((r) => { const v = c.value(r); return v !== undefined && v !== null && v !== ""; });
+  // Columns with a value in a row shown: worked out once per list, not on every render (a column
+  // empty everywhere is a pass over every row).
+  const filled = useMemo(() => new Set(columns.filter((c) => rows.some((r) => { const v = c.value(r); return v !== undefined && v !== null && v !== ""; })).map((c) => c.id)),
+    // The columns' values depend only on the row, the stack names and the build time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, stackName, builtAt]);
+  const hasValue = (c: ServerColumn) => filled.has(c.id);
   const visible = (c: ServerColumn) => c.fixed || (chosen[c.id] ?? (c.id !== "ip" && hasValue(c)));
   // Hidden columns still go to the CSV.
   const tableColumns = columns.map((c) => (visible(c) ? c : { ...c, csvOnly: true }));
@@ -218,7 +232,7 @@ export function ServersPage() {
       <section className="servers-list">
         <div className="servers-list-head">
           <span className="visually-hidden" role="status">{rows.length === all.length ? `All ${all.length} servers shown` : `${rows.length} of ${all.length} servers shown`}</span>
-          <h2>{rows.length === all.length ? "All servers" : "Servers shown"} <span className="muted">({rows.length.toLocaleString()}{rows.length === all.length ? "" : ` of ${all.length.toLocaleString()}`})</span></h2>
+          <h2 aria-busy={updating || undefined} className={updating ? "is-updating" : undefined}>{rows.length === all.length ? "All servers" : "Servers shown"} <span className="muted">({rows.length.toLocaleString()}{rows.length === all.length ? "" : ` of ${all.length.toLocaleString()}`})</span></h2>
           <span className="servers-list-tools">
           <details className="columns-menu" onKeyDown={(e) => {
             // Escape closes the popover and puts focus back on its button, as the graph's Download does.
@@ -253,7 +267,7 @@ export function ServersPage() {
       </section>
 
       <VersionChart versions={versions} all={all} active={version} mismatches={mismatches} stackName={stackName}
-        onPick={(v) => setParam({ version: v === version ? null : v })} />
+        onPick={pickVersion} />
 
       {selected && (
         <ServerPanel row={selected} all={all} compareWith={all.find((r) => r.key === params.get("cmp") && r.key !== selected.key)}
@@ -266,10 +280,16 @@ export function ServersPage() {
   );
 }
 
-function VersionChart({ versions, all, active, mismatches, stackName, onPick }: {
+const VersionChart = memo(function VersionChart({ versions, all, active, mismatches, stackName, onPick }: {
   versions: [string, number][]; all: ServerRow[]; active: string;
   mismatches: ReturnType<typeof versionMismatches>; stackName: (id: string) => string; onPick: (v: string) => void;
 }) {
+  // The roles on each version, in one pass over the servers.
+  const rolesOf = useMemo(() => {
+    const m = new Map<string, Set<string>>();
+    for (const r of all) if (r.version) { let s = m.get(r.version); if (!s) m.set(r.version, (s = new Set())); for (const x of r.roles) s.add(x); }
+    return m;
+  }, [all]);
   if (!versions.length) return null;
   const max = Math.max(...versions.map(([, n]) => n));
   return (
@@ -277,7 +297,7 @@ function VersionChart({ versions, all, active, mismatches, stackName, onPick }: 
       <h2>Versions</h2>
       <ul className="version-bars" aria-label="Servers per version">
         {versions.map(([v, n]) => {
-          const vRoles = [...new Set(all.filter((r) => r.version === v).flatMap((r) => r.roles))].join(", ");
+          const vRoles = [...(rolesOf.get(v) ?? [])].join(", ");
           return (
             <li key={v}>
               <button type="button" className={`version-bar${v === active ? " active" : ""}`} aria-pressed={v === active} title={vRoles} onClick={() => onPick(v)}>
@@ -302,4 +322,4 @@ function VersionChart({ versions, all, active, mismatches, stackName, onPick }: 
       )}
     </section>
   );
-}
+});

@@ -2589,3 +2589,7 @@ p .link-btn, .ms-filter-note .link-btn, .ms-group-index .link-btn { text-decorat
   .dep-share-bar { border: 1px solid CanvasText; }
   .dep-share-bar > span { background: CanvasText; forced-color-adjust: none; }
 }
+
+/* Servers: the list catching up with a filter (tens of thousands of servers). */
+.servers-list-head h2.is-updating { opacity: 0.6; }
+.servers-list-head h2.is-updating::after { content: " · updating…"; font-size: 0.8em; font-weight: normal; }

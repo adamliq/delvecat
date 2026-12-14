@@ -452,8 +452,10 @@ export function versionCounts(rows: ServerRow[]): [string, number][] {
 const HEALTH_RANK: Record<string, number> = { critical: 0, warning: 1, ok: 2 };
 
 /** Worst health first (critical, warning, OK, unknown), then by name. */
+const nameOrder = new Intl.Collator(undefined).compare;
 export function byHealth(rows: ServerRow[]): ServerRow[] {
-  return [...rows].sort((a, b) => (HEALTH_RANK[a.health ?? ""] ?? 3) - (HEALTH_RANK[b.health ?? ""] ?? 3) || a.name.localeCompare(b.name));
+  // A collator, not localeCompare: much quicker over tens of thousands of servers, same order.
+  return [...rows].sort((a, b) => (HEALTH_RANK[a.health ?? ""] ?? 3) - (HEALTH_RANK[b.health ?? ""] ?? 3) || nameOrder(a.name, b.name));
 }
 
 const DAY_MS = 86_400_000;
