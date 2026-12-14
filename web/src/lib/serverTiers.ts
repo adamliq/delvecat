@@ -115,18 +115,47 @@ export function forwardingPlace(catalog: Catalog, row: ServerRow): ForwardingPla
   const from = live.filter((h) => h.to === node.key).map((h) => f.nodes.get(h.from)).filter((n): n is FwdNode => !!n);
   const to = live.filter((h) => h.from === node.key).map((h) => f.nodes.get(h.to)).filter((n): n is FwdNode => !!n);
   if (!from.length && !to.length) return undefined;
-  // Hops below it: the longest way on to where data stops (a loop is cut).
-  const out = new Map<string, string[]>();
-  for (const h of live) out.set(h.from, [...(out.get(h.from) ?? []), h.to]);
-  const below = (k: string, path: Set<string>): number => {
-    if (path.has(k)) return 0;
-    path.add(k);
-    const d = Math.max(0, ...(out.get(k) ?? []).map((t) => 1 + below(t, path)));
-    path.delete(k);
-    return d;
-  };
   const tier = (f.tierOf.get(node.key) ?? 0) + 1;
-  return { node, tier, of: tier + below(node.key, new Set()), from, to };
+  return { node, tier, of: tier + depthBelow(f).get(node.key)!, from, to };
+}
+
+/** For each node, the hops on the longest way on to where data stops, worked out once per
+ * graph: each node once (memoised), so many parallel routes cost no more than one; a loop
+ * is cut where it closes. */
+const DEPTHS = new WeakMap<Forwarding, Map<string, number>>();
+function depthBelow(f: Forwarding): Map<string, number> {
+  let depth = DEPTHS.get(f);
+  if (depth) return depth;
+  const out = new Map<string, string[]>();
+  for (const h of f.hops) if (!h.routedOnly) (out.get(h.from) ?? out.set(h.from, []).get(h.from)!).push(h.to);
+  depth = new Map();
+  const onPath = new Set<string>();
+  // Iterative depth-first walk: a chain thousands of hops long must not overflow the stack.
+  for (const start of f.nodes.keys()) {
+    if (depth.has(start)) continue;
+    const stack: { k: string; i: number; best: number }[] = [{ k: start, i: 0, best: 0 }];
+    onPath.add(start);
+    while (stack.length) {
+      const top = stack[stack.length - 1];
+      const next = out.get(top.k) ?? [];
+      if (top.i < next.length) {
+        const t = next[top.i++];
+        if (onPath.has(t)) continue;
+        const known = depth.get(t);
+        if (known !== undefined) { top.best = Math.max(top.best, 1 + known); continue; }
+        onPath.add(t);
+        stack.push({ k: t, i: 0, best: 0 });
+      } else {
+        stack.pop();
+        onPath.delete(top.k);
+        depth.set(top.k, top.best);
+        const parent = stack[stack.length - 1];
+        if (parent) parent.best = Math.max(parent.best, 1 + top.best);
+      }
+    }
+  }
+  DEPTHS.set(f, depth);
+  return depth;
 }
 
 const names = (ns: FwdNode[], max = 3) => {

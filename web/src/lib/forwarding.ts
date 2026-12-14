@@ -201,10 +201,11 @@ export function forwarding(catalog: Catalog): Forwarding {
   }
   const all = [...new Map([...hops.values()].map((h) => [`${h.from}>${h.to}`, h])).values()];
   const out = new Map<string, string[]>(), inn = new Map<string, string[]>();
+  // Pushed, not copied: one indexer can receive from tens of thousands of forwarders.
   for (const h of all) {
     if (h.routedOnly) continue;
-    out.set(h.from, [...(out.get(h.from) ?? []), h.to]);
-    inn.set(h.to, [...(inn.get(h.to) ?? []), h.from]);
+    (out.get(h.from) ?? out.set(h.from, []).get(h.from)!).push(h.to);
+    (inn.get(h.to) ?? inn.set(h.to, []).get(h.to)!).push(h.from);
   }
   // A receiver that sends on is an intermediate; one that does not is where data is indexed.
   for (const n of nodes.values()) {
@@ -215,15 +216,26 @@ export function forwarding(catalog: Catalog): Forwarding {
   const tierOf = new Map<string, number>();
   const loops: string[] = [];
   const sources = [...nodes.values()].filter((n) => out.has(n.key) && !inn.has(n.key));
-  const visit = (k: string, depth: number, path: Set<string>) => {
-    if (path.has(k)) { loops.push([...path, k].join(" → ")); return; }
-    if ((tierOf.get(k) ?? -1) >= depth) return;
-    tierOf.set(k, depth);
-    path.add(k);
-    for (const t of out.get(k) ?? []) visit(t, depth + 1, path);
-    path.delete(k);
-  };
-  for (const s of sources) visit(s.key, 0, new Set());
+  // Depth first, with a stack of its own: a chain thousands of hops long must not overflow
+  // the call stack.
+  for (const s of sources) {
+    const path = new Set<string>();
+    const stack: { k: string; depth: number; i: number }[] = [];
+    const enter = (k: string, depth: number) => {
+      if (path.has(k)) { loops.push([...path, k].join(" → ")); return; }
+      if ((tierOf.get(k) ?? -1) >= depth) return;
+      tierOf.set(k, depth);
+      path.add(k);
+      stack.push({ k, depth, i: 0 });
+    };
+    enter(s.key, 0);
+    while (stack.length) {
+      const top = stack[stack.length - 1];
+      const next = out.get(top.k) ?? [];
+      if (top.i < next.length) enter(next[top.i++], top.depth + 1);
+      else { stack.pop(); path.delete(top.k); }
+    }
+  }
   const intermediates = [...nodes.values()].filter((n) => inn.has(n.key) && out.has(n.key));
   const tiers = intermediates.reduce((m, n) => Math.max(m, tierOf.get(n.key) ?? 0), 0);
 

@@ -86,3 +86,36 @@ describe("server tiers in the demo catalogue", () => {
     }
   });
 });
+
+describe("forwarding tiers at scale", () => {
+  const fwdEnt = (name: string, to: string[]): Entity =>
+    ({ id: `big:forwarder:${name}`, instance: "big", type: "forwarder", name, product: "splunk", properties: { fwdType: "full", receivers: to.map((host) => ({ host })) } }) as unknown as Entity;
+  const cat = (entities: Entity[]) => new Catalog({
+    schemaVersion: "0.2.0", generatedAt: "2026-12-14T00:00:00Z", generator: { name: "t", version: "0" },
+    instances: [{ id: "big", name: "big", kind: "splunkEnterprise" }], entities, edges: [],
+  } as unknown as CatalogBundle);
+
+  it("walks a chain thousands of hops long without running out of stack", () => {
+    const n = 5000;
+    const c = cat(Array.from({ length: n }, (_, i) => fwdEnt(`f${i}`, [`f${i + 1}`])));
+    const first = forwardingPlace(c, servers(c).find((r) => r.name === "f0")!)!;
+    expect([first.tier, first.of]).toEqual([1, n + 1]);
+    const mid = forwardingPlace(c, servers(c).find((r) => r.name === "f2500")!)!;
+    expect([mid.tier, mid.of]).toEqual([2501, n + 1]);
+  });
+
+  it("cuts a loop where it closes", () => {
+    const c = cat([fwdEnt("a", ["b"]), fwdEnt("b", ["a", "idx"])]);
+    const a = forwardingPlace(c, servers(c).find((r) => r.name === "a")!)!;
+    expect(a.of).toBeGreaterThanOrEqual(2);
+  });
+
+  it("tens of thousands of forwarders sending to the same indexers", () => {
+    const c = cat(Array.from({ length: 40_000 }, (_, i) => fwdEnt(`uf${i}`, ["idx1", "idx2", "idx3", "idx4"])));
+    const t = performance.now();
+    const p = forwardingPlace(c, servers(c).find((r) => r.name === "uf7")!)!;
+    expect(forwardingTierText(p)).toBe("1st of 2 tiers (where data starts): sends to idx1, idx2, idx3 and 1 more");
+    // Was quadratic (each indexer's list of senders copied for every sender): minutes, or a crash.
+    expect(performance.now() - t).toBeLessThan(5000);
+  });
+});

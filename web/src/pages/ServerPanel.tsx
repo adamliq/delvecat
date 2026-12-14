@@ -842,6 +842,9 @@ function goTo(id: string) {
   });
 }
 
+/** The most servers each part of the "Compare with" list names. */
+const COMPARE_MAX = 500;
+
 export function ServerPanel({ row, all, compareWith, ctx, maximised, group, section, onMaximise, onCompare, onClose }: {
   row: ServerRow;
   /** Every server, to pick one to compare with. */
@@ -910,9 +913,25 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
     const x = serverExport(row, groups, ctx);
     downloadText(fileName(row, kind), kind === "json" ? x.json : x.csv, kind === "json" ? "application/json" : "text/csv");
   };
-  const others = all.filter((r) => r.key !== row.key);
-  const sameRole = others.filter((r) => r.roles.some((x) => row.roles.includes(x)));
-  const otherRole = others.filter((r) => !sameRole.includes(r));
+  // Servers to compare with: those sharing a role first. Worked out once per server (not on
+  // every render), and at most COMPARE_MAX of each listed: tens of thousands of forwarders
+  // would make the list itself the slowest thing on the page.
+  const compareKey = compareWith?.key;
+  const choices = useMemo(() => {
+    const roles = new Set(row.roles);
+    const same: ServerRow[] = [], other: ServerRow[] = [];
+    for (const r of all) {
+      if (r.key === row.key) continue;
+      (r.roles.some((x) => roles.has(x)) ? same : other).push(r);
+    }
+    const cap = (list: ServerRow[]) => {
+      const shown = list.slice(0, COMPARE_MAX);
+      const chosen = compareKey ? list.find((r) => r.key === compareKey) : undefined;
+      if (chosen && !shown.includes(chosen)) shown.push(chosen);
+      return { shown, more: Math.max(0, list.length - shown.length) };
+    };
+    return { same: cap(same), other: cap(other) };
+  }, [all, row, compareKey]);
   const sections = SECTIONS.map(([name, titles]) => ({
     name, groups: groups.filter(([t]) => titles.includes(t)), missing: titles.filter((t) => !groups.some(([x]) => x === t)),
   }));
@@ -1019,8 +1038,18 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
             Compare with{" "}
             <select value={compareWith?.key ?? ""} onChange={(e) => onCompare(e.target.value || null)}>
               <option value="">—</option>
-              {sameRole.length > 0 && <optgroup label="Sharing a role">{sameRole.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}</optgroup>}
-              {otherRole.length > 0 && <optgroup label="Other servers">{otherRole.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}</optgroup>}
+              {choices.same.shown.length > 0 && (
+                <optgroup label="Sharing a role">
+                  {choices.same.shown.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
+                  {choices.same.more > 0 && <option disabled value="">…and {choices.same.more.toLocaleString()} more (not listed)</option>}
+                </optgroup>
+              )}
+              {choices.other.shown.length > 0 && (
+                <optgroup label="Other servers">
+                  {choices.other.shown.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
+                  {choices.other.more > 0 && <option disabled value="">…and {choices.other.more.toLocaleString()} more (not listed)</option>}
+                </optgroup>
+              )}
             </select>
           </label>
         </p>
