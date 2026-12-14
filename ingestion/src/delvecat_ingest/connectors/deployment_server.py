@@ -31,9 +31,9 @@ from ..splunk_rest import as_bool, iter_entries
 from ..transport import EndpointForbidden, EndpointNotFound
 from .splunk import run_extractors
 from .splunk.common import Ctx, add_global, content, epoch_to_iso, ref, split_list, to_int
-from .splunk.data import STANDARD_INPUT_KEYS, input_accounts, stream_app_location
+from .splunk.data import STANDARD_INPUT_KEYS, input_accounts, input_ssl, stream_app_location
 from .splunk.outputs import _SECRET as OUTPUT_SECRET
-from .splunk.outputs import index_and_forward
+from .splunk.outputs import _uses_ssl, index_and_forward
 
 PRODUCT = "deploymentServer"
 NS_SYSTEM = "/servicesNS/nobody/system"
@@ -334,9 +334,8 @@ def _app_outputs(
             "indexerDiscovery": c.get("indexerDiscovery") or None if kind == "tcpout" else None,
             "useAck": as_bool(c["useACK"]) if "useACK" in c else None,
             "compressed": as_bool(c["compressed"]) if "compressed" in c else None,
-            "ssl": (as_bool(c["useSSL"]) if "useSSL" in c else bool(c.get("clientCert")) or None)
-            if kind == "tcpout"
-            else None,
+            # useSSL, else legacy: SSL when a client certificate is set ([tcpout] too).
+            "ssl": _uses_ssl(c, tcpout) if kind == "tcpout" else None,
             "protocol": c.get("type") or None if kind == "syslog" else None,
             "default": group in defaults if kind == "tcpout" else None,
         }
@@ -559,6 +558,8 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
         groups.setdefault(g, []).append(gid)
     inputs = read_app_conf(app_dir, "inputs")
     defaults_stanza = inputs.get("default", {})
+    # HEC tokens take data over SSL unless the app's [http] stanza turns it off.
+    hec_ssl = as_bool((inputs.get("http") or {}).get("enableSSL", True))
     n = 0
     for stanza, keys in inputs.items():
         found = _stanza_kind(stanza)
@@ -615,6 +616,8 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
                 "account": named[0] if len(named) == 1 else None,
                 "accounts": named if len(named) > 1 else None,
                 "scriptMissing": _script_missing(app_dir, stanza) if kind == "script" else None,
+                # Takes data over SSL: [splunktcp-ssl:], [tcp-ssl:], HEC with enableSSL.
+                "ssl": input_ssl(kind, hec_ssl),
                 # Splunk Stream's forwarder: the Stream app it takes its configuration from
                 # (scheme, host and path; no credentials or query), and that server's name.
                 "streamAppLocation": (sal := stream_app_location(kind, merged)),

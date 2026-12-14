@@ -1,0 +1,115 @@
+"""Whether inputs and outputs that can use SSL do: an explicit true or false on each."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from delvecat_ingest.connectors import deployment_server as ds
+from delvecat_ingest.connectors.splunk import data, outputs
+from delvecat_ingest.connectors.splunk.common import Ctx
+from delvecat_ingest.model import ExtractResult
+from delvecat_ingest.transport import EndpointNotFound
+
+
+def _rest(answers: dict[str, list[tuple[str, dict[str, Any]]]]):
+    class T:
+        def get(self, path, params=None):
+            if path not in answers:
+                raise EndpointNotFound(path)
+            return {"entry": [{"name": n, "content": c, "acl": {"app": "search"}}
+                              for n, c in answers[path]]}  # fmt: skip
+
+    return T()
+
+
+def _ssl(out: ExtractResult) -> dict[str, Any]:
+    return {e["name"]: (e.get("properties") or {}).get("ssl") for e in out.entities}
+
+
+def test_rest_inputs_say_whether_they_take_data_over_ssl():
+    t = _rest(
+        {
+            "/servicesNS/-/-/data/inputs/tcp/cooked": [("9997", {}), ("9998", {})],
+            "/servicesNS/-/-/data/inputs/tcp/raw": [("514", {})],
+            "/servicesNS/-/-/data/inputs/udp": [("514", {})],
+            "/servicesNS/-/-/data/inputs/http": [("http://shop", {"index": "web"})],
+            "/services/data/inputs/http/http": [("http", {"enableSSL": "0"})],
+            "/servicesNS/-/-/configs/conf-inputs": [
+                ("splunktcp-ssl:9997", {}),
+                ("splunktcp://9998", {}),
+                ("tcp://514", {}),
+                ("tcp-ssl:6514", {"index": "net"}),
+            ],
+        }
+    )
+    out = ExtractResult()
+    ctx = Ctx(t, "acme")
+    data.extract_inputs(ctx, out)
+    data.extract_conf_inputs(ctx, out)
+    ssl = _ssl(out)
+    assert ssl["splunktcp://9997"] is True  # [splunktcp-ssl:9997]
+    assert ssl["splunktcp://9998"] is False
+    assert ssl["tcp://514"] is False
+    assert ssl["tcp-ssl://6514"] is True
+    assert ssl["http://shop"] is False  # [http] enableSSL = 0
+    assert ssl["udp://514"] is None  # UDP has no SSL
+
+
+def test_tcp_inputs_ssl_is_unknown_when_inputs_conf_cannot_be_read():
+    t = _rest({"/servicesNS/-/-/data/inputs/tcp/cooked": [("9997", {})]})
+    out = ExtractResult()
+    data.extract_inputs(Ctx(t, "acme"), out)
+    assert _ssl(out)["splunktcp://9997"] is None
+
+
+def test_http_outputs_use_ssl_when_the_uri_is_https():
+    t = _rest(
+        {
+            "/servicesNS/-/-/configs/conf-outputs": [
+                ("httpout", {"uri": "https://hec.acme.example:8088"}),
+                ("syslog:siem", {"server": "siem:514"}),
+            ]
+        }
+    )
+    out = ExtractResult()
+    outputs.extract_outputs(Ctx(t, "acme"), out)
+    ssl = _ssl(out)
+    assert ssl["httpout"] is True
+    assert ssl["syslog:siem"] is None  # syslog output has no SSL
+
+
+def _write(root, app, name, text):
+    d = root / app / "local"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}.conf").write_text(text)
+
+
+def test_deployment_app_inputs_and_outputs_say_whether_they_use_ssl(tmp_path):
+    _write(
+        tmp_path,
+        "org_receive",
+        "inputs",
+        "[splunktcp-ssl:9997]\n\n[splunktcp://9996]\n\n[tcp://514]\n\n[tcp-ssl:6514]\n\n"
+        "[udp://514]\n\n[monitor:///var/log]\n\n[http]\nenableSSL = 0\n\n[http://shop]\n",
+    )
+    _write(tmp_path, "org_hec", "inputs", "[http://store]\n")
+    _write(
+        tmp_path,
+        "org_out",
+        "outputs",
+        "[tcpout]\ndefaultGroup = a\nclientCert = /opt/c.pem\n\n[tcpout:a]\nserver = i:9997\n\n"
+        "[tcpout:b]\nserver = j:9997\nuseSSL = false\n\n[syslog:s]\nserver = s:514\n",
+    )
+    out = ds.extract(_rest({}), "ds", tmp_path)
+    ssl = _ssl(out)
+    assert ssl["org_receive:splunktcp-ssl:9997"] is True
+    assert ssl["org_receive:splunktcp://9996"] is False
+    assert ssl["org_receive:tcp://514"] is False
+    assert ssl["org_receive:tcp-ssl:6514"] is True
+    assert ssl["org_receive:udp://514"] is None
+    assert ssl["org_receive:monitor:///var/log"] is None
+    assert ssl["org_receive:http://shop"] is False  # this app's [http] enableSSL = 0
+    assert ssl["org_hec:http://store"] is True  # Splunk's default
+    assert ssl["org_out:tcpout:a"] is True  # legacy: the [tcpout] client certificate
+    assert ssl["org_out:tcpout:b"] is False
+    assert ssl["org_out:syslog:s"] is None

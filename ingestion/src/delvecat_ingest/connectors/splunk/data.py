@@ -552,6 +552,43 @@ def _not_recursive(c: dict[str, Any]) -> bool | None:
     return False if str(value or "").strip() and not as_bool(value) else None
 
 
+# Input kinds that can take data over SSL (TLS): True when the stanza kind is the SSL one,
+# False for its plain form. HEC tokens follow the [http] stanza's enableSSL (default on).
+SSL_INPUT_KINDS = {"splunktcp-ssl": True, "tcp-ssl": True, "splunktcp": False, "tcp": False}
+
+
+def input_ssl(kind: str, hec_ssl: bool | None = True) -> bool | None:
+    """Whether an input of this kind takes data over SSL; None for kinds without SSL."""
+    if kind == "http":
+        return hec_ssl
+    return SSL_INPUT_KINDS.get(kind)
+
+
+def _ssl_by_port(ctx: Ctx) -> dict[str, bool] | None:
+    """{"splunktcp://9997": True, "tcp://514": False}: whether each TCP port in inputs.conf
+    is an SSL one ([splunktcp-ssl:9997], [tcp-ssl:514]) or a plain one. None when
+    inputs.conf cannot be read: then a REST-listed TCP input's SSL is unknown."""
+    if "ssl-ports" in ctx.cache:
+        return ctx.cache["ssl-ports"]
+    try:  # read here, not from the inputs.conf part's copy: either part may run alone
+        entries = list(iter_entries(ctx.transport, f"{NS}/configs/conf-inputs"))
+    except (EndpointNotFound, EndpointForbidden):
+        ctx.cache["ssl-ports"] = None
+        return None
+    found: dict[str, bool] = {}
+    ctx.cache["ssl-ports"] = found
+    for e in entries:
+        stanza = e["name"]
+        kind, sep, port = stanza.partition("://")
+        if not sep:
+            kind, _, port = stanza.partition(":")
+        if port and kind in SSL_INPUT_KINDS:
+            plain = kind[: -len("-ssl")] if kind.endswith("-ssl") else kind
+            key = f"{plain}://{port}"
+            found[key] = found.get(key, False) or SSL_INPUT_KINDS[kind]
+    return found
+
+
 def _not_read(failed: list[tuple[str, Exception]], of: int, what: str) -> str:
     """'2 of 6 input lists not readable: monitor (permission denied), ...'."""
     reasons = ", ".join(
@@ -566,6 +603,8 @@ def extract_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     reported: all of them, the part is skipped; some, it is partial."""
     n = 0
     hec_on = _hec_global(ctx, out)
+    hec = (out.instance_facts.get("properties") or {}).get("httpEventCollector") or {}
+    hec_ssl = hec.get("ssl", True)
     failed: list[tuple[str, Exception]] = []
     for kind, path in INPUT_ENDPOINTS.items():
         try:
@@ -580,6 +619,11 @@ def extract_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
                 continue  # the global [http] stanza, read above
             if kind == "http" and name.startswith("http://"):
                 name = name[len("http://") :]
+            if kind in ("tcp", "splunktcp"):
+                ports = _ssl_by_port(ctx)
+                ssl = None if ports is None else ports.get(f"{kind}://{name}", False)
+            else:
+                ssl = input_ssl(kind, hec_ssl)
             ent = add_ko(
                 ctx,
                 out,
@@ -601,6 +645,8 @@ def extract_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
                     "recursive": _not_recursive(c),
                     "source": c.get("source") or None,
                     "interval": c.get("interval") or None,
+                    # Takes data over SSL (TCP inputs; HEC tokens follow HEC's enableSSL).
+                    "ssl": ssl,
                     # A monitor input's file filters (which files under its path it reads).
                     "whitelist": c.get("whitelist") or None,
                     "blacklist": c.get("blacklist") or None,
@@ -727,6 +773,8 @@ def extract_conf_inputs(ctx: Ctx, out: ExtractResult) -> int:
                 # Which events a Windows event log input keeps or drops.
                 "eventFilters": event_filters(c) if kind == "WinEventLog" else None,
                 "counters": (c.get("counters") or None) if kind == "perfmon" else None,
+                # [splunktcp-ssl:<port>] and [tcp-ssl:<port>] take data over SSL.
+                "ssl": input_ssl(kind),
             },
         )
         if not ent.get("disabled"):

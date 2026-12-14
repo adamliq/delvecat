@@ -77,10 +77,10 @@ def test_output_ssl_follows_use_ssl():
         ]
     ) == {
         "tcpout:on": True,
-        "tcpout:off": None,
+        "tcpout:off": False,
         "tcpout:legacy_cert": True,
         "tcpout:old_cert_name": True,
-        "tcpout:plain": None,
+        "tcpout:plain": False,
     }
     assert _ssl(
         [
@@ -88,7 +88,7 @@ def test_output_ssl_follows_use_ssl():
             ("tcpout:inherits", {"server": "idx1:9997"}),
             ("tcpout:off", {"useSSL": "0"}),
         ]
-    ) == {"tcpout:inherits": True, "tcpout:off": None}
+    ) == {"tcpout:inherits": True, "tcpout:off": False}
     global_cert = ("tcpout", {"clientCert": "/opt/certs/client.pem"})
     assert _ssl([global_cert, ("tcpout:legacy", {})]) == {"tcpout:legacy": True}
 

@@ -129,11 +129,12 @@ def extract_outputs(ctx: Ctx, out: ExtractResult) -> int:
                     "clusterManager": dc.get("manager_uri") or dc.get("master_uri") or None,
                     # A group without a setting of its own takes the [tcpout] one.
                     "useAck": as_bool(
-                        c.get("useACK") if c.get("useACK") not in (None, "")
+                        c.get("useACK")
+                        if c.get("useACK") not in (None, "")
                         else tcpout.get("useACK", False)
                     ),
                     "compressed": as_bool(c.get("compressed", False)),
-                    "ssl": _uses_ssl(c, tcpout) or None,
+                    "ssl": _uses_ssl(c, tcpout),
                     "default": group in (defaults.get("tcpout") or []),
                 }
             )
@@ -146,7 +147,15 @@ def extract_outputs(ctx: Ctx, out: ExtractResult) -> int:
                 }
             )
         elif kind == "httpout":
-            props.update({"uri": c.get("uri") or None, "batchSize": to_int(c.get("batchSize"))})
+            uri = c.get("uri") or None
+            props.update(
+                {
+                    "uri": uri,
+                    "batchSize": to_int(c.get("batchSize")),
+                    # HTTP output over SSL: an https:// URI.
+                    "ssl": str(uri).strip().lower().startswith("https://") if uri else None,
+                }
+            )
         else:  # rfs: Ingest Actions destination (S3 and the like)
             path = c.get("path") or None
             props.update({"path": path, **object_store(path)})

@@ -996,6 +996,10 @@
     },
     {
      "kind": "rest",
+     "name": "/services/{owner}/{app}/configs/conf-inputs"
+    },
+    {
+     "kind": "rest",
      "name": "/services/{owner}/{app}/data/inputs/http"
     },
     {
