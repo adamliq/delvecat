@@ -6,7 +6,7 @@
  * share them).
  */
 import type { Entity } from "../generated/catalog";
-import { compileRegex, regexExec, regexTest } from "./linearRegex";
+import { compileRegex, DEFAULT_BUDGET, type RegexBudget, regexBudget, regexExec, regexExecNth, regexTest } from "./linearRegex";
 
 /** One comparison: a property filter, or one condition of an expression filter. */
 export interface RsyslogCondition {
@@ -60,8 +60,9 @@ export interface RsyslogRule {
   stop: boolean;
   /** A commented-out rule, or one rsyslog turns off (``refused``): shown, never run. */
   disabled?: boolean;
-  /** rsyslog turns the rule off: its filter's compare operation is one rsyslog does not know. */
-  refused?: { line?: number; operator?: string };
+  /** rsyslog turns the rule off: its filter tests a property, or uses a compare operation, that
+   * rsyslog does not know. */
+  refused?: { line?: number; operator?: string; property?: string };
   destination?: string;
   /** ok, shadowed, partlyShadowed, disabled or refused. */
   status?: string;
@@ -89,6 +90,8 @@ export interface TemplatePart {
   to?: string;
   /** In a destination's path: the folder named after the sender. */
   host?: boolean;
+  /** In a destination's path: the sender's name again (the same property as the host folder's). */
+  sameHost?: boolean;
 }
 
 export interface RsyslogTemplate {
@@ -224,7 +227,7 @@ function ruleOf(r: Record<string, unknown>, i: number): RsyslogRule {
     actions: objects(r.actions).map(actionOf),
     stop: r.stop === true,
     disabled: r.disabled === true,
-    refused: refused ? { line: num(refused.line), operator: str(refused.operator) } : undefined,
+    refused: refused ? { line: num(refused.line), operator: str(refused.operator), property: str(refused.property) } : undefined,
     destination: str(r.destination),
     status: str(r.status),
     extraStopLines: list<unknown>(r.extraStopLines).filter((x): x is number => typeof x === "number"),
@@ -250,6 +253,7 @@ function partOf(p: Record<string, unknown>): TemplatePart {
     from: str(p.from),
     to: str(p.to),
     host: p.host === true,
+    sameHost: p.sameHost === true ? true : undefined,
   };
 }
 
@@ -388,13 +392,50 @@ export const SEVERITY_NAMES = ["emerg", "alert", "crit", "err", "warning", "noti
 const facilityName = (f?: string) => (f && f.toLowerCase() in FACILITIES ? f.toLowerCase() : "user");
 const severityName = (s?: string) => (s && s.toLowerCase() in SEVERITIES ? s.toLowerCase() : "notice");
 
+const utf8 = new TextEncoder();
+const fromUtf8 = new TextDecoder();
+
+/** Lower case as rsyslog writes it (the C locale): ASCII letters only. */
+const asciiLower = (s: string) => s.replace(/[A-Z]+/g, (x) => x.toLowerCase());
+const asciiUpper = (s: string) => s.replace(/[a-z]+/g, (x) => x.toUpperCase());
+
+/** Whether a global setting of the file is off (rsyslog's default: on). */
+const off = (globals: Record<string, string>, key: string) => (globals[key] ?? "").trim().toLowerCase() === "off";
+
+/** Whether rsyslog writes control characters of a message it receives as #ooo, as it does
+ * unless escapeControlCharactersOnReceive is off. */
+export const escapesControlCharacters = (globals: Record<string, string>) => !off(globals, "escapeControlCharactersOnReceive");
+
+/** A message's text as rsyslog takes it in (parser.c SanitizeMsg): one line break at the end
+ * dropped, and each control character (a tab too) written as # and three octal digits, unless
+ * the file turns that off; with escape8BitCharactersOnReceive on, each byte above ASCII too. */
+export function receivedText(text: string, globals: Record<string, string> = {}): string {
+  let t = text;
+  if (!off(globals, "dropTrailingLfOnReception") && t.endsWith("\n")) t = t.slice(0, -1);
+  const control = escapesControlCharacters(globals);
+  const high = (globals.escape8BitCharactersOnReceive ?? "").trim().toLowerCase() === "on";
+  if (!control && !high) return t;
+  const tab = !off(globals, "escapeControlCharacterTab");
+  const prefix = (globals.controlCharacterEscapePrefix ?? "").slice(0, 1) || "#";
+  const escaped = (b: number) => `${prefix}${b.toString(8).padStart(3, "0")}`;
+  let out = "";
+  for (const ch of t) {
+    const c = ch.codePointAt(0)!;
+    // with control characters not escaped but 8-bit ones escaped, rsyslog drops them
+    if (c < 32 && (c !== 9 || tab)) out += control ? escaped(c) : "";
+    else if (c > 127 && high) for (const b of utf8.encode(ch)) out += escaped(b);
+    else out += ch;
+  }
+  return out;
+}
+
 /** The properties a test message has, as rsyslog fills them: FROMHOST is the address when no
  * name is given (no reverse lookup), lower case when preserveCase is off; HOSTNAME is FROMHOST
- * when the message names no host. */
-export function messageProperties(m: TestMessage, preserveCase = true): Record<string, string> {
+ * when the message names no host; the text as rsyslog takes it in (``receivedText``). */
+export function messageProperties(m: TestMessage, preserveCase = true, globals: Record<string, string> = {}): Record<string, string> {
   const ip = (m.fromhostIp ?? "").trim();
   let fromhost = (m.fromhost ?? "").trim() || ip;
-  if (!preserveCase) fromhost = fromhost.toLowerCase();
+  if (!preserveCase) fromhost = asciiLower(fromhost);
   const hostname = (m.hostname ?? "").trim() || fromhost;
   const programname = (m.programname ?? "").trim();
   const fac = FACILITIES[facilityName(m.facility)];
@@ -405,7 +446,7 @@ export function messageProperties(m: TestMessage, preserveCase = true): Record<s
     fromhost,
     programname,
     syslogtag: programname ? `${programname}:` : "",
-    msg: m.msg ?? "",
+    msg: receivedText(m.msg ?? "", globals),
     "syslogfacility-text": facilityName(m.facility),
     "syslogseverity-text": SEVERITY_NAMES[sev],
     syslogfacility: String(fac),
@@ -463,7 +504,7 @@ export function selectorMatches(text: string, facility: string, severity: string
 /** A filter's result for one message: true, false, or undefined (the tester cannot tell) with why. */
 interface Verdict { result: boolean | undefined; why?: string }
 
-function conditionMatches(c: RsyslogCondition, props: Record<string, string>): Verdict {
+function conditionMatches(c: RsyslogCondition, props: Record<string, string>, budget: RegexBudget): Verdict {
   const name = (c.property ?? "").toLowerCase();
   const prop = ALIASES[name] ?? name;
   if (!(prop in props)) return { result: undefined, why: `it tests ${c.property ?? "a property"}, which the tester does not fill in` };
@@ -473,8 +514,8 @@ function conditionMatches(c: RsyslogCondition, props: Record<string, string>): V
   let value = props[prop];
   let want = c.value ?? "";
   if (c.ignoreCase) {
-    value = value.toLowerCase();
-    want = want.toLowerCase();
+    value = asciiLower(value);
+    want = asciiLower(want);
   }
   let r: boolean;
   if (op === "isequal") r = value === want;
@@ -489,28 +530,28 @@ function conditionMatches(c: RsyslogCondition, props: Record<string, string>): V
     // Never JavaScript's RegExp: it backtracks, and a pattern like ^(a+)+$ would freeze the page.
     const re = compileRegex(c.pattern, "posix", !!c.ignoreCase);
     if (!re) return { result: undefined, why: "its regex could not be checked here" };
-    const hit = regexTest(re, props[prop]);
-    if (hit === undefined) return { result: undefined, why: "checking its regex on a message this long would take too long here" };
+    const hit = regexTest(re, props[prop], budget);
+    if (hit === undefined) return { result: undefined, why: "checking its regex on this message would take too long here" };
     r = hit;
   } else return { result: undefined, why: `the tester does not know the comparison ${op || "used"}` };
   return { result: r !== !!c.negate };
 }
 
-function filterMatches(f: RsyslogFilter | null | undefined, props: Record<string, string>, facility: string, severity: string): Verdict {
+function filterMatches(f: RsyslogFilter | null | undefined, props: Record<string, string>, facility: string, severity: string, budget: RegexBudget): Verdict {
   if (!f) return { result: true };
   if (f.kind === "selector") {
     if (f.all) return { result: true };
     const r = selectorMatches(f.text ?? "", facility, severity);
     return r === undefined ? { result: undefined, why: "its selector names a facility or severity rsyslog does not know" } : { result: r };
   }
-  if (f.kind === "property") return conditionMatches(f, props);
+  if (f.kind === "property") return conditionMatches(f, props, budget);
   if (f.kind === "expression") {
     if (f.evaluable === false || !Array.isArray(f.conditions)) return { result: undefined, why: "its expression is more than the tester evaluates" };
     const any = f.match === "any";
     let unknown: string | undefined;
     for (const c of f.conditions) {
       if ((c.property ?? "").startsWith("$")) { unknown ??= `it tests the variable ${c.property}`; continue; }
-      const v = conditionMatches(c, props);
+      const v = conditionMatches(c, props, budget);
       if (v.result === undefined) unknown ??= v.why;
       else if (v.result === any) return { result: any };
     }
@@ -598,17 +639,39 @@ const NOMATCH: Record<string, (whole: string) => string> = {
   DFLT: () => "**NO MATCH**", BLANK: () => "", ZERO: () => "0", FIELD: (whole) => whole,
 };
 
-/** Field ``n`` (1-based) of a value cut at a delimiter, as rsyslog's F,<delimiter code>. */
-function field(value: string, delim: string, n: number): string | undefined {
-  const fields = value.split(delim);
-  return n >= 1 && n <= fields.length ? fields[n - 1] : undefined;
+/** Field ``n`` (1-based) of a value cut at a delimiter, as rsyslog's F,<delimiter code>: at
+ * that byte of the value's UTF-8 bytes. */
+function field(value: string, delim: number, n: number): string | undefined {
+  if (delim < 0x80) {
+    const fields = value.split(String.fromCharCode(delim));
+    return n >= 1 && n <= fields.length ? fields[n - 1] : undefined;
+  }
+  const bytes = utf8.encode(value);
+  let start = 0, nr = 1;
+  for (let i = 0; i <= bytes.length; i++) {
+    if (i < bytes.length && bytes[i] !== (delim & 0xff)) continue;
+    if (nr === n) return fromUtf8.decode(bytes.subarray(start, i));
+    nr++;
+    start = i + 1;
+  }
+  return undefined;
 }
 
-/** A value cut to characters ``from`` to ``to`` as rsyslog does (1-based; $ the end; with
- * pos-end-relative counted from the end; fixed-width pads with blanks). */
+/** The most blanks fixed-width pads a value with here (rsyslog pads to the to-position, which
+ * for $ is ten million). */
+const MAX_FIXED_WIDTH = 1024;
+
+/** A value cut to bytes ``from`` to ``to`` of its UTF-8 bytes as rsyslog does (msg.c: 1-based;
+ * $ the end; with pos-end-relative counted from the end; nothing from past the end; fixed-width
+ * pads with blanks, here to ``MAX_FIXED_WIDTH`` at most). A cut inside a character leaves part
+ * of it, as rsyslog writes it. */
 function cut(v: string, from: number, to: number, endRelative: boolean, fixed: boolean): string {
-  const len = v.length;
+  const bytes = utf8.encode(v);
+  const len = bytes.length;
+  // rsyslog swaps a to-position before the from-position when it reads the template (one
+  // counted from the end, negative, is left as it is)
   let a = from, b = to;
+  if (endRelative ? b > a : b >= 0 && b < a) [a, b] = [b, a];
   if (endRelative) {
     a = len < a ? 0 : len - a;
     b = len < b ? 0 : len - b;
@@ -617,18 +680,25 @@ function cut(v: string, from: number, to: number, endRelative: boolean, fixed: b
     if (b > 0) b--;
     else if (b < 0) b = b < 1 - len ? 0 : len - 1 + b;
   }
-  if (a >= len && !fixed) return "";
+  if (a >= len) return "";
   if (a === 0 && b >= len && !fixed) return v;
   if (b >= len && !fixed) b = len - 1;
-  const count = b >= a ? b - a + 1 : 0;
-  return v.slice(a, a + count).padEnd(fixed ? count : 0, " ");
+  const count = Math.min(b >= a ? b - a + 1 : 0, MAX_FIXED_WIDTH);
+  const end = Math.min(len, a + count);
+  const text = fromUtf8.decode(bytes.subarray(a, end));
+  return fixed ? text + " ".repeat(count - (end - a)) : text;
 }
 
 /** A path (or any template text) filled in for a message: each property's value, the time
- * properties at ``now``. What it cannot fill in shows as %name% and is listed in ``missing``. */
-export function renderTemplate(parts: TemplatePart[], props: Record<string, string>, now: Date): { text: string; missing: string[] } {
+ * properties at ``now``. What it cannot fill in shows as %name% and is listed in ``missing``;
+ * what it may fill in otherwise than rsyslog is listed in ``approximate``. Its regexes share
+ * ``budget`` (with the other searches of one message, say). */
+export function renderTemplate(
+  parts: TemplatePart[], props: Record<string, string>, now: Date, budget: RegexBudget = regexBudget(),
+): { text: string; missing: string[]; approximate: string[] } {
   let text = "";
   const missing: string[] = [];
+  const approximate: string[] = [];
   for (const p of parts) {
     if (typeof p.text === "string") { text += p.text; continue; }
     const name = (p.property ?? "").toLowerCase();
@@ -650,7 +720,7 @@ export function renderTemplate(parts: TemplatePart[], props: Record<string, stri
     }
     const fieldCut = /^F(?:,(\d+))?$/.exec(p.from ?? "");
     if (fieldCut && /^\d+$/.test(p.to ?? "")) {
-      v = field(v, String.fromCharCode(Number(fieldCut[1] ?? 9)), Number(p.to)) ?? "**FIELD NOT FOUND**";
+      v = field(v, Number(fieldCut[1] ?? 9), Number(p.to)) ?? "**FIELD NOT FOUND**";
     } else if (p.regex) {
       const rx = p.regex;
       if (typeof rx.pattern !== "string") {
@@ -665,29 +735,34 @@ export function renderTemplate(parts: TemplatePart[], props: Record<string, stri
         continue;
       }
       // As rsyslog: match number N is searched for behind the end of the one before.
-      const want = rx.match ?? 0;
-      let at = 0;
-      let m = regexExec(re, v);
-      for (let nr = 0; m && nr < want && m.end > 0; nr++) {
-        at += m.end;
-        m = regexExec(re, v.slice(at));
-      }
+      const m = regexExecNth(re, v, rx.match ?? 0, budget);
       if (m === undefined) {
-        missing.push(`the regex on %${p.property}% (this value is too long to run it on here)`);
+        missing.push(`the regex on %${p.property}% (running it on this value would take too long here)`);
         text += `%${p.property}:R%`;
         continue;
       }
-      const sub = m ? m.groups[rx.submatch ?? 0] : undefined;
-      v = sub ?? (NOMATCH[rx.nomatch ?? "DFLT"] ?? NOMATCH.DFLT)(v);
+      const submatch = rx.submatch ?? 0;
+      if (m && submatch > 0 && re.repeatedGroups.has(submatch)) {
+        approximate.push(`%${p.property}:R% (its group is in a repeat, and rsyslog may take another round of it)`);
+      }
+      // A match whose group took no part gives an empty value in rsyslog (msg.c), whatever the
+      // no-match setting says.
+      v = m ? m.groups[submatch] ?? "" : (NOMATCH[rx.nomatch ?? "DFLT"] ?? NOMATCH.DFLT)(v);
     } else if (p.from !== undefined || p.to !== undefined) {
       const from = /^\d+$/.test(p.from ?? "") ? Number(p.from) : p.from === undefined ? 0 : NaN;
       const to = p.to === "$" ? Number.MAX_SAFE_INTEGER : /^-?\d+$/.test(p.to ?? "") ? Number(p.to) : p.to === undefined ? 0 : NaN;
+      const fixed = options.includes("fixed-width");
       if (Number.isNaN(from) || Number.isNaN(to)) missing.push(`the cut ${p.from ?? ""}:${p.to ?? ""} on %${p.property}% (the tester does not apply it)`);
-      else if (from !== 0 || to !== 0) v = cut(v, from, to, options.includes("pos-end-relative"), options.includes("fixed-width"));
+      else if (from !== 0 || to !== 0) {
+        if (fixed && Math.abs(to - from) >= MAX_FIXED_WIDTH) {
+          missing.push(`the blanks fixed-width adds to %${p.property}% past ${MAX_FIXED_WIDTH.toLocaleString()} characters`);
+        }
+        v = cut(v, from, to, options.includes("pos-end-relative"), fixed);
+      }
     }
     if (options.includes("sp-if-no-1st-sp") && v) v = v.startsWith(" ") ? "" : " ";
-    if (options.includes("lowercase")) v = v.toLowerCase();
-    if (options.includes("uppercase")) v = v.toUpperCase();
+    if (options.includes("lowercase")) v = asciiLower(v);
+    if (options.includes("uppercase")) v = asciiUpper(v);
     const drop = p.secpath === "drop" || options.includes("secpath-drop");
     if (drop || p.secpath === "replace" || options.includes("secpath-replace")) {
       v = v.replace(/\//g, drop ? "" : "_");
@@ -697,7 +772,7 @@ export function renderTemplate(parts: TemplatePart[], props: Record<string, stri
     if (options.includes("drop-last-lf") && v.endsWith("\n")) v = v.slice(0, -1);
     text += v;
   }
-  return { text, missing };
+  return { text, missing, approximate };
 }
 
 // --- running a message through the rules ---------------------------------------------------
@@ -713,6 +788,8 @@ export interface Write {
   text?: string;
   /** What could not be filled in. */
   missing: string[];
+  /** What may be filled in otherwise than rsyslog does. */
+  approximate?: string[];
   /** Why rsyslog turns this action off (it writes nothing). */
   off?: string;
 }
@@ -752,6 +829,8 @@ export interface Evaluation {
 const MAX_CALL_DEPTH = 8;
 /** Rules looked at for one message at most (calls can repeat a ruleset). */
 const MAX_STEPS = 20_000;
+/** Regex work for one message, shared by every rule and path it is run through. */
+const MESSAGE_BUDGET = 4 * DEFAULT_BUDGET;
 /** rsyslog compares ruleset names without regard to case. */
 const rulesetKey = (name: string) => name.toLowerCase();
 
@@ -783,14 +862,14 @@ function templateFor(config: RsyslogConfig, name: string, line: number, others: 
   return { off: `rsyslog turns this action off: no file read defines template ${name}` };
 }
 
-function writeOf(a: RsyslogAction, rule: RsyslogRule, config: RsyslogConfig, others: readonly RsyslogTemplate[], props: Record<string, string>, now: Date): Write {
+function writeOf(a: RsyslogAction, rule: RsyslogRule, config: RsyslogConfig, others: readonly RsyslogTemplate[], props: Record<string, string>, now: Date, budget: RegexBudget): Write {
   const format = a.format && !a.format.startsWith("RSYSLOG_") ? templateFor(config, a.format, rule.line, others).off : undefined;
   if (a.type === "dynafile") {
     const found = templateFor(config, a.template ?? "", rule.line, others);
     const off = found.off ?? format;
     if (!found.t || off) return { kind: "dynafile", destination: a.destination, template: a.template, path: `?${a.template ?? ""}`, missing: [], off };
-    const r = renderTemplate(found.t.parts ?? [], props, now);
-    return { kind: "dynafile", destination: a.destination, template: a.template, path: r.text, missing: r.missing };
+    const r = renderTemplate(found.t.parts ?? [], props, now, budget);
+    return { kind: "dynafile", destination: a.destination, template: a.template, path: r.text, missing: r.missing, approximate: r.approximate };
   }
   if (a.type === "file") return { kind: "file", destination: a.destination, path: a.path, missing: [], off: format };
   if (a.type === "forward") {
@@ -815,7 +894,8 @@ export function evaluate(
   message: TestMessage,
   options: { ruleset?: string; now?: Date; templates?: readonly RsyslogTemplate[] } = {},
 ): Evaluation {
-  const props = messageProperties(message, (config.globals.preserveCase ?? "").toLowerCase() !== "off");
+  const props = messageProperties(message, !off(config.globals, "preserveCase"), config.globals);
+  const budget = regexBudget(MESSAGE_BUDGET);
   const facility = facilityName(message.facility);
   const severity = severityName(message.severity);
   const now = options.now ?? new Date();
@@ -838,7 +918,7 @@ export function evaluate(
   const run = (name: string, depth: number, calledFrom?: number): RuleStep | undefined => {
     for (const rule of byRuleset.get(rulesetKey(name)) ?? []) {
       if (steps.length >= MAX_STEPS) return undefined;
-      const v = filterMatches(rule.filter, props, facility, severity);
+      const v = filterMatches(rule.filter, props, facility, severity, budget);
       if (v.result !== true) {
         steps.push({ rule, result: v.result === false ? "no" : "unknown", why: v.why, writes: [], stops: false, calledFrom });
         continue;
@@ -854,7 +934,7 @@ export function evaluate(
           if (stopped && !queued.has(rulesetKey(a.ruleset))) return stopped;
           continue;
         }
-        step.writes.push(writeOf(a, rule, config, others, props, now));
+        step.writes.push(writeOf(a, rule, config, others, props, now, budget));
       }
       if (step.stops) return step;
     }
@@ -923,37 +1003,95 @@ export function samplePath(parts: TemplatePart[]): string {
 }
 
 /** Paths a destination could write with a real-looking sender name where the path holds it:
- * the path, and where the name starts and ends in it (the build's host_samples). */
-export function hostSamples(dest: RsyslogDestination): { path: string; start: number; end: number }[] {
+ * the path, and where the name starts and ends in it: in the host folder first, then each
+ * place it is written again (the build's host_samples). */
+export function hostSamples(dest: RsyslogDestination): { path: string; spans: [number, number][] }[] {
   if (dest.kind === "forward" || !dest.pathParts.some((p) => p.host)) return [];
   return (HOST_VALUES[dest.hostProperty ?? ""] ?? ["fw01"]).map((value) => {
-    let path = "", start = 0, end = 0;
+    let path = "";
+    const spans: [number, number][] = [];
     for (const p of dest.pathParts) {
       if (typeof p.text === "string") path += p.text;
-      else if (p.host) { start = path.length; path += value; end = path.length; }
-      else path += token(p.property);
+      else if (p.host || p.sameHost) {
+        const span: [number, number] = [path.length, path.length + value.length];
+        if (p.host) spans.unshift(span); else spans.push(span);
+        path += value;
+      } else path += token(p.property);
     }
-    return { path, start, end };
+    return { path, spans };
   });
 }
 
 const ADDRESS = /^(?:[0-9.]+|[0-9A-Fa-f:]+)$/;
+const GROUP_KINDS = /^(?:[:=!]|<[=!]|P?<[A-Za-z_]|'[A-Za-z_])/;
+const COUNT = /^\{(\d*)(,(\d*))?\}/;
+
+/** Whether a host_regex keeps to what PCRE (Splunk), Python's re (the build's check) and this
+ * page's matcher all read the same way, as the build's _shared_pcre decides: no back
+ * reference, inline flag other than a leading (?i), POSIX class in brackets, {,n} and the like. */
+export function sharedPcre(pattern: string): boolean {
+  let i = 0;
+  const n = pattern.length;
+  while (pattern.startsWith("(?i)", i)) i += 4;
+  let inClass = false, classStart = 0;
+  while (i < n) {
+    const c = pattern[i];
+    if (c === "\\") {
+      const cp = pattern.codePointAt(i + 1);
+      const nxt = cp === undefined ? "" : String.fromCodePoint(cp);
+      if (/^[\p{L}\p{N}]$/u.test(nxt)) {
+        if (!"dDwWsSbntrfvxu0".includes(nxt) && (inClass || !"BAZz".includes(nxt))) return false;
+        if (nxt === "0" && /^\p{Nd}$/u.test(pattern[i + 2] ?? "")) return false;
+      }
+      i += 1 + Math.max(1, nxt.length);
+      continue;
+    }
+    if (inClass) {
+      if (c === "]" && i > classStart) inClass = false;
+      else if (c === "[" && /[:=.]/.test(pattern[i + 1] ?? "")) return false;
+      i++;
+      continue;
+    }
+    if (c === "[") {
+      inClass = true;
+      i += pattern[i + 1] === "^" ? 2 : 1;
+      classStart = i; // a "]" here is one of the characters
+      continue;
+    }
+    if (c === "(" && pattern[i + 1] === "?" && !GROUP_KINDS.test(pattern.slice(i + 2, i + 5))) return false;
+    if ("*+?}".includes(c) && pattern[i + 1] === "+") return false; // possessive
+    if (c === "{") {
+      const m = COUNT.exec(pattern.slice(i));
+      if (m) {
+        const [, low, comma, high] = m;
+        // {,n} and {,}: a count to Python, the text itself to PCRE before 10.43
+        if ((!low && comma) || [low, high].some((x) => x && Number(x) > 1000)) return false;
+      }
+    }
+    i++;
+  }
+  return true;
+}
 
 /** Whether a host_regex's first group is the sender's name in a path the destination writes:
- * all of it, or a full name up to a dot (its short name), as the build's check decides.
- * Undefined when it cannot tell (a pattern it does not run). Never JavaScript's RegExp: it
- * backtracks, and a catalog's pattern could freeze the page. */
+ * all of it, or a full name up to a dot (its short name), where the path holds the name, as the
+ * build's check decides. Undefined when it cannot tell: a pattern it does not run, one PCRE
+ * and Python read differently, a first group inside a look-around, or one that would take too
+ * long. Never JavaScript's RegExp: it backtracks, and a catalog's pattern could freeze the page. */
 export function regexTakesHost(pattern: string, dest: RsyslogDestination): boolean | undefined {
+  if (!sharedPcre(pattern)) return undefined;
   const re = compileRegex(pattern, "perl");
-  if (!re) return undefined;
+  if (!re || re.lookGroups.has(1)) return undefined;
   if (re.groups < 1) return false;
-  for (const { path, start, end } of hostSamples(dest)) {
+  for (const { path, spans } of hostSamples(dest)) {
     const m = regexExec(re, path);
     if (m === undefined) return undefined;
     if (!m) continue;
     const [a, b] = m.spans[1];
-    if (a !== start || !(start < b && b <= end)) continue;
-    if (b === end || (path[b] === "." && !ADDRESS.test(path.slice(start, end)))) return true;
+    for (const [start, end] of spans) {
+      if (a !== start || !(start < b && b <= end)) continue;
+      if (b === end || (path[b] === "." && !ADDRESS.test(path.slice(start, end)))) return true;
+    }
   }
   return false;
 }

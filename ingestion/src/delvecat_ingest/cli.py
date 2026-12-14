@@ -170,6 +170,10 @@ def _build(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    for name, path in rsyslog_files.items():
+        # the report names only the recorded path; the local copy is named here alone
+        if path != name and not os.path.exists(path):
+            print(f"warning: --rsyslog-config: {path} (for {name}) was not found", file=sys.stderr)
     options = Options(
         inventory_window=args.inventory_window,
         max_hosts=args.max_hosts,
@@ -706,7 +710,9 @@ def main(argv: list[str] | None = None) -> int:
         "(repeatable; implies --rsyslog; a * in the file name reads every match, in "
         "rsyslog's order). PATH=AS records a copied file as the path it has on the syslog "
         "server, e.g. remote.conf=/etc/rsyslog.d/remote.conf. Without --url or --fixtures, "
-        "the build reads only these files (from this machine's disk)",
+        "the build reads only these files (from this machine's disk). With them, the files "
+        "count as that Splunk instance's machine's own: for copies from another syslog "
+        "server, build from the files alone and combine the two catalogs",
     )
     rs.add_argument(
         "--server-name",

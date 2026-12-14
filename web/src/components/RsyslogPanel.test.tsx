@@ -48,6 +48,8 @@ describe("RsyslogConfigPanel", () => {
     expect(text).toContain("Try a message");
     expect(html).toContain('aria-live="polite"');
     expect(text).toContain("lower-cased because preserveCase is off");
+    // rsyslog escapes control characters as it takes a message in (template2 keeps the default)
+    expect(text).toContain("As rsyslog takes it in, a line break counts as #012 and a tab as #011; one at the end is dropped.");
   });
 });
 
@@ -112,7 +114,7 @@ describe("TestResult when the tester cannot check every rule", () => {
     ...base,
     rules: [
       { order: 1, ruleset: "a", line: 5, filter: { kind: "expression", evaluable: false, text: "re_match($msg, 'x')" }, actions: [{ type: "file", path: "/var/log/x.log" }], stop: true },
-      { order: 2, ruleset: "a", line: 6, filter: { kind: "property", property: "msg", operator: "Contains", value: "x" }, actions: [{ type: "file", path: "/var/log/off.log" }], stop: false, disabled: true, refused: { line: 6, operator: "Contains" }, status: "refused" },
+      { order: 2, ruleset: "a", line: 6, filter: { kind: "property", property: "msg", operator: "contains_i", value: "x" }, actions: [{ type: "file", path: "/var/log/off.log" }], stop: false, disabled: true, refused: { line: 6, operator: "contains_i" }, status: "refused" },
       { order: 3, ruleset: "a", line: 7, filter: null, actions: [{ type: "dynafile", template: "Nowhere" }], stop: false },
       { order: 4, ruleset: "a", line: 8, filter: null, actions: [{ type: "file", path: "/var/log/all.log" }], stop: false },
     ],
@@ -129,6 +131,18 @@ describe("TestResult when the tester cannot check every rule", () => {
     expect(t).toContain("writes nothing: rsyslog turns this action off: no file read defines template Nowhere");
     expect(t).toContain("writes /var/log/all.log");
     expect(t).toContain("1 rule rsyslog turns off was skipped.");
+  });
+  it("says when a path part may differ from what rsyslog writes", () => {
+    const dev: RsyslogConfig = {
+      ...base,
+      templates: [{ name: "Dev", line: 1, parts: [{ text: "/var/log/dev/" }, { property: "msg", regex: { pattern: "([a-z]*[0-9]*)+", submatch: 1, nomatch: "DFLT" } }] }],
+      rules: [{ order: 1, ruleset: "a", line: 9, filter: null, actions: [{ type: "dynafile", template: "Dev" }], stop: false }],
+    };
+    const shown = renderToStaticMarkup(
+      <MemoryRouter><TestResult catalog={demo} instance="acme" result={evaluate(dev, { msg: "fw01" }, { now: new Date(2026, 11, 14) })} /></MemoryRouter>,
+    ).replace(/<[^>]+>/g, "");
+    expect(shown).toContain("writes /var/log/dev/");
+    expect(shown).toContain("Approximate: %msg:R% (its group is in a repeat, and rsyslog may take another round of it).");
   });
 });
 

@@ -15,4 +15,7 @@ sending device, as the demo's sample rsyslog configurations
 (ingestion/tests/fixtures/rsyslog-samples) lay them out: the firewall folder with the right
 host_segment, the router folder with one that names the wrong folder, and the legacy
 Network1 folder. The other folders those configurations write are left unmonitored, so the
-demo shows each rsyslog check.
+demo shows files no input reads and an input that gives the wrong host, beside what the
+samples themselves give: a shadowed rule, loose regexes, a file named from the message and
+open file modes. The samples have no missing template, unknown filter or rule without a stop,
+so those three checks do not show in the demo.

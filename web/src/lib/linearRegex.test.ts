@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compileRegex, regexExec, regexTest } from "./linearRegex";
+import { compileRegex, regexBudget, regexExec, regexExecNth, regexTest } from "./linearRegex";
 
 const posix = (p: string, i = false) => compileRegex(p, "posix", i)!;
 const perl = (p: string) => compileRegex(p, "perl")!;
@@ -69,6 +69,63 @@ describe("linearRegex", () => {
       expect(compileRegex(p, "perl"), p).toBeNull();
     }
     expect(regexTest(perl("a{,2}"), "a{,2}")).toBe(true); // not a quantifier: the text itself
+  });
+
+  it("charges a search for the captures it copies, and refuses more than 200 groups", () => {
+    expect(compileRegex(`${"()".repeat(2000)}x`, "posix")).toBeNull();
+    const t0 = performance.now();
+    // 150 groups: each step copies 302 slots; past the budget it cannot tell, and soon
+    expect(regexExec(posix(`${"(a?)".repeat(150)}x`), "b".repeat(600))).toBeUndefined();
+    expect(regexExec(posix(`${"()".repeat(200)}x`), "a".repeat(2000))).toBeUndefined();
+    expect(performance.now() - t0).toBeLessThan(2000);
+  });
+
+  it("bounds the work of building a pattern, empty repeats too", () => {
+    const t0 = performance.now();
+    expect(compileRegex("^/x/([^/]+)/(?:(?:(?:){1000}){1000}){1000}", "perl")).toBeNull();
+    expect(compileRegex("(?:(?:(?:){1000}){1000}){100}", "perl")).toBeNull();
+    expect(compileRegex("(?i)(?:\\S{1000}){18}", "perl")).not.toBeNull();
+    expect(compileRegex("(?i)(?:\\S{1000}){25}", "perl")).toBeNull();
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(regexTest(perl("(?i)(?:\\S{3}){2}"), "AbCdEf")).toBe(true);
+  });
+
+  it("matches POSIX patterns on UTF-8 bytes, with ASCII case folding, as glibc in rsyslog's C locale", () => {
+    // template2's FortigateDevname rule: [^-]{4} takes 4 bytes, and ü is two
+    const devname = posix('^.{10,20}devname="[^\\x2d]{4}-[Ff][Ww][0-9][0-9]');
+    expect(regexTest(devname, 'date=2026-12-14 devname="Bxr1-FW01" devid=FG100')).toBe(true);
+    expect(regexTest(devname, 'date=2026-12-14 devname="Bür1-FW01" devid=FG100')).toBe(false);
+    expect(regexTest(posix("^.{2}x"), "ééx")).toBe(false);
+    expect(regexTest(posix("^.{4}x"), "ééx")).toBe(true);
+    expect(regexTest(posix("^[^a-z]x$"), "éx")).toBe(false);
+    expect(regexTest(posix("^.$"), "😀")).toBe(false);
+    expect(regexTest(posix("fehler: übertragung", true), "FEHLER: ÜBERTRAGUNG")).toBe(false);
+    expect(regexTest(posix("fehler: übertragung", true), "FEHLER: übertragung")).toBe(true);
+    // a quantifier after a character of two bytes repeats its last byte
+    expect(regexExec(posix("ü+"), "üü")!.groups[0]).toBe("ü");
+    // [ü] is its two bytes, each one a member; offsets are given in the string
+    expect(regexExec(posix("b[ü]"), "ébü")).toMatchObject({ index: 1, groups: ["b\ufffd"] });
+    expect(regexExec(posix("[0-9]+"), "ü12")).toMatchObject({ index: 1, end: 3, groups: ["12"] });
+  });
+
+  it("finds match N behind the one before, as a text of its own, within one budget", () => {
+    expect(regexExecNth(posix("[0-9]+"), "a1b22c333", 2)!.groups[0]).toBe("333");
+    expect(regexExecNth(posix("[0-9]+"), "a1b22c333", 3)).toBeNull();
+    // ^ holds where each next search starts (rsyslog runs regexec on what is left)
+    expect(regexExecNth(posix("^a"), "aab", 1)).toMatchObject({ index: 1, groups: ["a"] });
+    expect(regexExecNth(posix("x*"), "abc", 5)).toMatchObject({ index: 0, end: 0 });
+    const budget = regexBudget(50_000);
+    const t0 = performance.now();
+    expect(regexExecNth(posix("a|a.*b"), "a".repeat(10_000), 999_999_999, budget)).toBeUndefined();
+    expect(budget.left).toBeLessThan(0);
+    expect(regexTest(posix("a"), "a", budget)).toBeUndefined(); // the budget is spent
+    expect(performance.now() - t0).toBeLessThan(2000);
+  });
+
+  it("knows the groups inside a look-around and inside a repeat", () => {
+    expect([...perl("^(?=/x/([^/]+)/)(y)").lookGroups]).toEqual([1]);
+    expect([...posix("([a-z]*[0-9]*)+").repeatedGroups]).toEqual([1]);
+    expect([...posix("^([^ ]+ ?){1,3}(x)?").repeatedGroups]).toEqual([1]);
   });
 
   it("counts positions in characters, and gives offsets in the string", () => {

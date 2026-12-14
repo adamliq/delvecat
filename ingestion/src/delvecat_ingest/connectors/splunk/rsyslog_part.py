@@ -139,7 +139,8 @@ def _files(ctx: Ctx, problems: _Problems) -> list[tuple[str, Callable[[], bytes]
             found = _expand_local(source, restricted and local is None)
             pairs = [(name if local is not None and "*" not in source else f, f) for f in found]
             for shown, f in pairs:
-                label = f"{f} (for {name})" if local not in (None, name) else f
+                # the report names only the path recorded, never the local copy's
+                label = f"the local copy of {name}" if local not in (None, name) else f
                 out.append((shown, partial(_read_local, f, restricted and local is None), label))
         else:
             found = list_files(name) if "*" in name and list_files is not None else [name]
@@ -148,7 +149,9 @@ def _files(ctx: Ctx, problems: _Problems) -> list[tuple[str, Callable[[], bytes]
             for f in found:
                 out.append((f, lambda f=f: read_file(f), f))
         if not found:
-            problems.missing.append(f"{local} (for {name})" if local not in (None, name) else name)
+            problems.missing.append(
+                f"the local copy of {name}" if local not in (None, name) else name
+            )
     kept: list[tuple[str, Callable[[], bytes], str]] = []
     for name, read, label in out:
         if name in seen:
@@ -206,8 +209,13 @@ def extract_rsyslog(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
             why = getattr(exc, "strerror", None) or type(exc).__name__
             problems.other.append(f"{name} could not be read ({why})")
             continue
-        parsed.append(rsyslog.parse(data, name))
+        parsed.append(rsyslog.parse(data, name, mask=False))
 
+    # A template one file defines may be a path another file writes files with: only the
+    # others are message formats, masked once every file is known.
+    paths = set().union(*(rsyslog.path_templates(p) for p in parsed))
+    for p in parsed:
+        rsyslog.mask_formats(p, paths)
     n = 0
     templates = {p["path"]: [t for t in p.get("templates") or [] if not t.get("disabled")]
                  for p in parsed}  # fmt: skip
@@ -217,7 +225,7 @@ def extract_rsyslog(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
         other_names = tuple(sorted({t["name"] for t in others}))
         items, notes = rsyslog.lint(config, other_names)
         # A dynamic file's template may be defined in another file read, and a listener
-        # there may feed this file's rules.
+        # there (or a ruleset it calls there) may feed this file's rules.
         own = {t["name"] for t in templates[path]}
         extra = [{**t, "elsewhere": True} for t in others if t["name"] not in own]
         listeners = [x for p in parsed if p["path"] != path for x in p.get("listeners") or []]
@@ -225,6 +233,7 @@ def extract_rsyslog(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
             **config,
             "templates": [*(config.get("templates") or []), *extra],
             "listeners": [*(config.get("listeners") or []), *listeners],
+            "callsElsewhere": rsyslog.calls([p for p in parsed if p["path"] != path]),
         }
         dests = rsyslog.destinations(view, (items, notes))
         cfg_id = fqn(ctx.instance, "rsyslogConfig", path)

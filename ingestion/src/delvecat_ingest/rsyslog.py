@@ -50,11 +50,15 @@ from __future__ import annotations
 
 import bisect
 import functools
+import hashlib
 import heapq
+import hmac
 import json
+import os
 import re
+import secrets
 from array import array
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from collections.abc import Set as AbstractSet
 from typing import Any, Callable
 
@@ -252,7 +256,13 @@ _clean_short = functools.lru_cache(maxsize=4_096)(_scrubbed)
 # What a vendor's message format can hold: an API key or token written into the text
 # (Datadog, Logz.io), an account id (a Loggly SD-ID), a JSON "token" field (HEC).
 _UUID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
-_LONG_RUN = re.compile(r"[A-Za-z0-9]{20,}")
+# runs of base64 (and base64url) characters: a key may hold "/" or "+"
+_LONG_RUN = re.compile(r"[A-Za-z0-9+/=_-]{20,}")
+# "key=...", "apikey: ...", "password=..." written into the text
+_SECRET_ASSIGN = re.compile(
+    r"(?i)((?<![A-Za-z0-9])(?:api[_-]?key|key|token|secret|passw(?:or)?d|pwd|auth)\s*[=:]\s*)"
+    r"([^\s\"',;\]}\\%<]+)"
+)
 _SECRET_FIELD = re.compile(
     r'(\\?"[A-Za-z0-9_.-]{0,40}?(?:token|key|secret|passw(?:or)?d|auth[a-z]*)\\?"\s*:\s*\\?")'
     r'([^"\\]+)',
@@ -261,8 +271,12 @@ _SECRET_FIELD = re.compile(
 
 
 def _secret_run(m: re.Match[str]) -> str:
+    """A long run that mixes digits, lower and upper case (or a very long one): a key or a
+    token, letters only included (a Logz.io token)."""
     run = m.group(0)
-    if any(c.isdigit() for c in run) and any(c.isalpha() for c in run):
+    core = run.strip("+/=_-")
+    kinds = sum(any(test(c) for c in core) for test in (str.isdigit, str.islower, str.isupper))
+    if len(core) >= 20 and (kinds >= 2 or len(core) >= 40):
         return "<secret>"
     return run
 
@@ -271,6 +285,7 @@ def _masked(text: str) -> str:
     """``text`` (a template that is not a file path) with what looks like a key, a token
     or an account id replaced. Linear in the length of the text."""
     out = _SECRET_FIELD.sub(lambda m: m.group(1) + "<secret>", text)
+    out = _SECRET_ASSIGN.sub(lambda m: m.group(1) + "<secret>", out)
     out = _UUID.sub("<id>", out)
     return _LONG_RUN.sub(_secret_run, out)
 
@@ -279,10 +294,25 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+_USER_KEY = secrets.token_bytes(16)
+
+
+def _user(address: str) -> str:
+    """An email address in a name as a pseudonym: names are keys, so two addresses stay
+    two names. Keyed with DELVECAT_REDACT_SALT (as the redaction is), else with a key of
+    this run."""
+    salt = os.environ.get("DELVECAT_REDACT_SALT")
+    key = salt.encode() if salt else _USER_KEY
+    return "<user-" + hmac.new(key, address.lower().encode(), hashlib.sha256).hexdigest()[:8] + ">"
+
+
 def _name(text: str) -> str:
     """A name (ruleset, template, module) as kept: at most ``_MAX_NAME`` characters, an
-    email address in it as ``<user>`` (the same in each place the name is written)."""
-    return _cut(_clean(text[: _MAX_NAME * 4]) or "", _MAX_NAME)
+    email address in it as ``<user-…>`` (the same in each place the name is written)."""
+    raw = text[: _MAX_NAME * 4]
+    if "@" in raw:
+        raw = _scrubbers()[0](raw, _user)
+    return _cut(_clean(raw) or "", _MAX_NAME)
 
 
 # --------------------------------------------------------------------------------------
@@ -357,10 +387,15 @@ class _ReParser:
         return self.s.startswith("\\)", self.i)
 
     def _alt(self, depth: int) -> tuple:
+        # as glibc's parse_reg_exp: a back reference sees only the groups closed before
+        # it in its own branch (or before the alternation)
+        initial = set(self.closed)
         branches = [self._seq(depth)]
         while self._at_alt():
             self.i += 1 if self.ere else 2
+            before, self.closed = self.closed, set(initial)
             branches.append(self._seq(depth))
+            self.closed |= before
         return branches[0] if len(branches) == 1 else ("alt", branches)
 
     def _seq(self, depth: int) -> tuple:
@@ -1654,7 +1689,33 @@ _PROPERTIES = {
     "inputname",
     "uuid",
     "jsonmesg",
+    "parsesuccess",
+    "timereceived",
+    # system properties (msg.c propNames)
+    "$now",
+    "$year",
+    "$month",
+    "$day",
+    "$hour",
+    "$hhour",
+    "$qhour",
+    "$minute",
+    "$wday",
+    "$now-utc",
+    "$year-utc",
+    "$month-utc",
+    "$day-utc",
+    "$hour-utc",
+    "$hhour-utc",
+    "$qhour-utc",
+    "$minute-utc",
+    "$wday-utc",
+    "$now-unixtimestamp",
+    "$myhostname",
+    "$bom",
+    "$uptime",
 }
+# rsyslog reads the property and the operation in lower case (DecodePropFilter)
 _FILTER_OPERATORS = {
     "contains",
     "isequal",
@@ -2183,6 +2244,10 @@ _LEGACY_GLOBALS = {
     "actionforwarddefaulttemplate": "defaultForwardTemplate",
     "workdirectory": "workDirectory",
     "escapecontrolcharactersonreceive": "escapeControlCharactersOnReceive",
+    "escapecontrolcharactertab": "escapeControlCharacterTab",
+    "escape8bitcharactersonreceive": "escape8BitCharactersOnReceive",
+    "controlcharacterescapeprefix": "controlCharacterEscapePrefix",
+    "droptrailinglfonreception": "dropTrailingLfOnReception",
     "defaultnetstreamdriver": "defaultNetstreamDriver",
 }
 _RS_GLOBALS = {
@@ -2197,6 +2262,10 @@ _RS_GLOBALS = {
     "security.abortonidresolutionfail": "abortOnIdResolutionFail",
     "compatibility.defaults.secure": "compatibilityDefaultsSecure",
     "parser.escapecontrolcharactersonreceive": "escapeControlCharactersOnReceive",
+    "parser.escapecontrolcharactertab": "escapeControlCharacterTab",
+    "parser.escape8bitcharactersonreceive": "escape8BitCharactersOnReceive",
+    "parser.controlcharacterescapeprefix": "controlCharacterEscapePrefix",
+    "parser.droptrailinglfonreception": "dropTrailingLfOnReception",
     "abortonuncleanconfig": "abortOnUncleanConfig",
     "dynafile.dangerouspermitpathescape": "dangerousPermitPathEscape",
 }
@@ -2764,9 +2833,12 @@ class _Parser:
         if op in ("regex", "ereregex") and _lost_backslash(raw):
             f["backslashLost"] = True
         piece = {"logic": ("cond", cond), "text": text, "norm": ([cond], "all"), "filter": f}
-        if m.group("op") not in _FILTER_OPERATORS:
-            # compared as written: "contains_i" or "ISEQUAL" is an error to rsyslog
+        if op not in _FILTER_OPERATORS:
+            # "contains_i" (or a typo) is an error to rsyslog; "IsEqual" is not
             piece["refused"] = {"line": line, "operator": _name(m.group("op"))}
+        elif prop not in _PROPERTIES:
+            # "fromhostip": msgPropDescrFill refuses it the same way
+            piece["refused"] = {"line": line, "property": _name(m.group("prop"))}
         self.i = close + 1
         self.last_rule = None
         self._block(self._ctx(ctx, piece, line), ruleset, line)
@@ -3176,6 +3248,12 @@ class _Parser:
                 self.bind[_LEGACY_BIND[name]] = _name(value)
         elif name == "udpserveraddress":
             self.udp_address = None if value in ("", "*") else value
+        elif name == "resetconfigvariables":
+            # omfile's legacy settings go back to rsyslog's defaults (the umask stays)
+            if len(self.legacy_modes) < _MAX_LEGACY_MODES:
+                self.legacy_modes.append(
+                    {"fileCreateMode": "0644", "dirCreateMode": "0700", "line": line, "reset": True}
+                )
         elif name == "inputtcpserverstreamdrivermode":
             self.tcp_tls = value == "1"
         elif name in _LEGACY_RUN:
@@ -3313,7 +3391,7 @@ class _Parser:
 
     # -- the result
 
-    def result(self, path: str) -> dict:
+    def result(self, path: str, mask: bool = True) -> dict:
         defined: dict[str, dict] = {}
         for t in self.templates:
             if not t.get("disabled"):
@@ -3327,21 +3405,8 @@ class _Parser:
                     used.add(a["template"])
                 if a.get("format"):
                     used.add(a["format"])
-        paths = {
-            a["template"]
-            for r in self.rules
-            if not r["disabled"]
-            for a in r["actions"]
-            if a["type"] == "dynafile"
-        }
         for t in self.templates:
             t["used"] = not t.get("disabled") and t["name"] in used
-            if t["name"] not in paths and t.get("text"):
-                # a message format, not a path: it can carry the key a vendor wants
-                t["text"] = _masked(t["text"])
-                for part in t.get("parts") or []:
-                    if part.get("text"):
-                        part["text"] = _masked(part["text"])
         _assign_destinations(path, self.rules)
         out: dict[str, Any] = {
             "path": path,
@@ -3364,7 +3429,34 @@ class _Parser:
             out["rulesetAtEnd"] = self.ruleset
         if self.limits:
             out["limits"] = sorted(self.limits.values(), key=lambda x: (x["line"], x["kind"]))
+        if mask:
+            mask_formats(out, path_templates(out))
         return out
+
+
+def path_templates(parsed: dict) -> set[str]:
+    """The names of the templates the file's enabled rules write files with (dynaFile)."""
+    return {
+        a["template"]
+        for r in parsed.get("rules") or ()
+        if not r.get("disabled")
+        for a in r.get("actions") or ()
+        if a.get("type") == "dynafile" and a.get("template")
+    }
+
+
+def mask_formats(parsed: dict, paths: AbstractSet[str]) -> None:
+    """Mask, in place, the text of every template not named in ``paths`` (the templates
+    any file read writes files with): a message format, not a path, can carry the key or
+    token a vendor wants."""
+    for t in parsed.get("templates") or ():
+        if t.get("name") in paths:
+            continue
+        if t.get("text"):
+            t["text"] = _masked(t["text"])
+        for part in t.get("parts") or []:
+            if part.get("text"):
+                part["text"] = _masked(part["text"])
 
 
 def _weight(f: dict | None) -> int:
@@ -3451,12 +3543,14 @@ def _destination_key(path: str, action: dict, forwards: dict[tuple, str]) -> str
     return None
 
 
-def parse(text: str | bytes, path: str) -> dict:
+def parse(text: str | bytes, path: str, mask: bool = True) -> dict:
     """The configuration in ``text`` (one file, read from ``path``) as plain dicts: listeners,
     globals (allow-listed), modules, rulesets, templates with their parts, rules in
     evaluation order, includes (not followed) and how many statements were not recognised.
     Never raises: what could not be read is counted as not recognised and listed in
-    ``limits``."""
+    ``limits``. Templates this file does not write files with are masked (``mask_formats``);
+    with ``mask=False`` the caller masks them once it knows the templates other files
+    write files with."""
     try:
         if isinstance(text, (bytes, bytearray)):
             text = bytes(text).decode("utf-8", "replace")
@@ -3477,7 +3571,7 @@ def parse(text: str | bytes, path: str) -> dict:
         except Exception:  # noqa: BLE001
             p._limit("error", p.physical)
     try:
-        return json.loads(json.dumps(p.result(path)))
+        return json.loads(json.dumps(p.result(path, mask)))
     except Exception:  # noqa: BLE001
         return _unreadable(path, text)
 
@@ -3631,11 +3725,14 @@ def _lines(lines: Iterable[int], total: int | None = None) -> str:
     return "lines " + ", ".join(shown[:-1]) + " and " + shown[-1]
 
 
-def _writes_file(rule: dict, stopping: AbstractSet[str] = frozenset()) -> bool:
+def _writes_file(
+    rule: dict, stopping: AbstractSet[str] = frozenset(), off: AbstractSet[int] = frozenset()
+) -> bool:
     """The rule writes a file before it ends (``stopping``: rulesets a call of which
-    ends the run, see ``_always_stopping``)."""
+    ends the run, see ``_always_stopping``; ``off``: ids of the actions rsyslog turns off,
+    see ``_actions_off``)."""
     for a in rule["actions"]:
-        if a.get("dead"):
+        if a.get("dead") or id(a) in off:
             continue
         if a["type"] in ("file", "dynafile"):
             return True
@@ -3657,19 +3754,26 @@ def _always_stopping(parsed: dict) -> set[str]:
     (so a call runs it in place) with a rule that matches everything and stops, or calls
     such a ruleset. A stop there ends the caller's run too."""
     queued = {r["name"].lower() for r in parsed["rulesets"] if r.get("queue")}
-    catch_alls: dict[str, list[dict]] = {}
+    out: set[str] = set()
+    callers: dict[str, set[str]] = {}  # ruleset called by a catch-all -> rulesets calling it
     for rules in _by_ruleset(parsed["rules"]):
         name = rules[0]["ruleset"].lower()
-        if name not in queued:
-            catch_alls[name] = [r for r in rules if _filter_logic(r["filter"])[0] == "true"]
-    out: set[str] = set()
-    changed = True
-    while changed:
-        changed = False
-        for name, rules in catch_alls.items():
-            if name not in out and any(_ends(r, out) for r in rules):
+        if name in queued:
+            continue
+        for r in rules:
+            if _filter_logic(r["filter"])[0] != "true":
+                continue
+            if r["stop"]:
                 out.add(name)
-                changed = True
+            for a in r["actions"]:
+                if a["type"] == "call" and not a.get("dead") and a.get("ruleset"):
+                    callers.setdefault(a["ruleset"].lower(), set()).add(name)
+    todo = list(out)
+    while todo:
+        for name in callers.get(todo.pop(), ()):
+            if name not in out:
+                out.add(name)
+                todo.append(name)
     return out
 
 
@@ -3766,6 +3870,7 @@ class _Checker:
         self.stopped: dict[str, int | None] = {}
         self.padded: set[str] = set()
         self.stopping = _always_stopping(parsed)
+        self.off: AbstractSet[int] = frozenset()
 
     def start(self, check: str) -> None:
         self.left = _WORK[check]
@@ -3982,6 +4087,7 @@ class _Checker:
         index = _StopIndex()
         catch: str | None = None
         stops: list[tuple[dict, tuple, frozenset]] = []
+        by_key: dict[tuple, list[int]] = {}
         for later in rules:
             self.at = later["line"]
             self.spend(1)
@@ -4006,7 +4112,7 @@ class _Checker:
                     )
                 else:
                     index.add(later, logic)
-                    covering = self._covering(later, logic, stops)
+                    covering = self._covering(later, logic, stops, by_key)
                     if covering:
                         catch = (
                             f"the rules on {_lines(r['line'] for r in covering)} between them "
@@ -4014,17 +4120,29 @@ class _Checker:
                         )
 
     def _covering(
-        self, rule: dict, logic: tuple, stops: list[tuple[dict, tuple, frozenset]]
+        self,
+        rule: dict,
+        logic: tuple,
+        stops: list[tuple[dict, tuple, frozenset]],
+        by_key: dict[tuple, list[int]],
     ) -> list[dict] | None:
         """Earlier rules that stop and, with ``rule``, match every message whatever it holds
         (an if and its else that both stop); None when there are none. Each condition is
         taken as free to be true or false, so conditions that cannot both hold only make
-        this find fewer."""
+        this find fewer. ``by_key``: the last ``_MAX_COVER_RULES`` of ``stops`` (by index)
+        with each condition."""
         names = _cond_vars(logic)
         if names is None or len(names) > _MAX_COVER_VARS:
             return None
         mine = (rule, logic, names)
-        group = [e for e in stops if e[2] & names][-_MAX_COVER_RULES:]
+        near = sorted({i for k in names for i in by_key.get(k, ())})[-_MAX_COVER_RULES:]
+        self.spend(1 + len(near))
+        group = [stops[i] for i in near]
+        for k in names:
+            recent = by_key.setdefault(k, [])
+            recent.append(len(stops))
+            if len(recent) > _MAX_COVER_RULES:
+                del recent[0]
         stops.append(mine)
         if not group:
             return None
@@ -4071,6 +4189,8 @@ class _Checker:
         caught: list[dict[str, str]] = []
         for known, _ in samples:
             e = index.first(known, self)
+            if e is not None and self._gets_past(later, known, e, index):
+                e = None
             if e is not None:
                 if e["order"] not in orders:
                     orders.add(e["order"])
@@ -4107,6 +4227,34 @@ class _Checker:
         _attach(item, later)
         items.append(item)
 
+    def _gets_past(self, later: dict, known: dict[str, str], stop: dict, index: _StopIndex) -> bool:
+        """Whether ``known``, given what a negated condition of ``stop`` asks for (a guard
+        such as ``if not ($msg contains "CEF:") then stop``), still matches ``later`` and
+        gets past every earlier stop: the sample was caught only for lacking it."""
+        logic = _filter_logic(stop["filter"])
+        if logic[0] == "cond":
+            conds = [logic[1]]
+        elif logic[0] in ("and", "or"):
+            conds = [x[1] for x in logic[1]]
+        else:
+            return False
+        t = _filter_logic(later["filter"])
+        for c in conds:
+            prop = _prop(c["property"])
+            if not c.get("negate") or prop not in known:
+                continue
+            wanted = self.cond_samples(c)
+            for s in (wanted or [])[:3]:
+                v = known[prop]
+                for x in dict.fromkeys((s + v, v + s, s)):
+                    if len(x) > _MAX_SAMPLE:
+                        continue
+                    self.spend(1)
+                    msg = dict(known, **{prop: x})
+                    if self.match(t, msg) is True and index.first(msg, self) is None:
+                        return True
+        return False
+
     # -- rules that write a file and let messages go on to another that does too
 
     def no_stop(self, status: dict[int, str]) -> list[dict]:
@@ -4122,11 +4270,12 @@ class _Checker:
     def _no_stop_ruleset(self, rules: list[dict], status: dict[int, str], items: list) -> None:
         logic = [_filter_logic(r["filter"]) for r in rules]
         live = [status.get(r["order"]) != "shadowed" for r in rules]
-        writers = [i for i, r in enumerate(rules) if live[i] and _writes_file(r, self.stopping)]
+        writes = [_writes_file(r, self.stopping, self.off) for r in rules]
+        writers = [i for i in range(len(rules)) if live[i] and writes[i]]
         ends = [_ends(r, self.stopping) for r in rules]
         catch_stops = [i for i in range(len(rules)) if ends[i] and logic[i][0] == "true"]
         for idx, rule in enumerate(rules):
-            if ends[idx] or not live[idx] or not _writes_file(rule, self.stopping):
+            if ends[idx] or not live[idx] or not writes[idx]:
                 continue
             self.at = rule["line"]
             self.spend(1)
@@ -4186,7 +4335,7 @@ class _Checker:
                 else:
                     hit = self.match(ol, known)
                 if hit is True:
-                    if _writes_file(other, self.stopping) and other["order"] not in seen:
+                    if _writes_file(other, self.stopping, self.off) and other["order"] not in seen:
                         seen.add(other["order"])
                         dup.append(other)
                         if known is not None:
@@ -4484,7 +4633,12 @@ def _file_modes(parsed: dict, key: str, default: str) -> list[tuple[str, int | N
     $DirCreateMode) in effect where it stands; else rsyslog's default."""
     g, gl = parsed["globals"], parsed.get("globalLines", {})
     module = (g.get("omfile." + key), gl.get("omfile." + key))
-    history = [(m["line"], m[key]) for m in parsed.get("legacyModes") or () if m.get(key)]
+    # a $ResetConfigVariables entry stands for rsyslog's default (no line to blame)
+    history = [
+        (m["line"], m[key], bool(m.get("reset")))
+        for m in parsed.get("legacyModes") or ()
+        if m.get(key)
+    ]
     lines = [h[0] for h in history]
     found: dict[tuple[str, int | None], None] = {}
     for rule in parsed["rules"]:
@@ -4502,7 +4656,10 @@ def _file_modes(parsed: dict, key: str, default: str) -> list[tuple[str, int | N
                     found.setdefault((default, None))
                 continue
             at = bisect.bisect_left(lines, rule["line"])
-            found.setdefault((history[at - 1][1], history[at - 1][0]) if at else (default, None))
+            if at and not history[at - 1][2]:
+                found.setdefault((history[at - 1][1], history[at - 1][0]))
+            else:
+                found.setdefault((default, None))
     return sorted(found, key=lambda m: (m[1] is None, m[1] or 0))
 
 
@@ -4557,10 +4714,17 @@ def _file_mode_lint(parsed: dict) -> tuple[list[dict], list[dict]]:
 _BUILTIN_TEMPLATE = re.compile(r"^RSYSLOG_")
 
 
-def _template_lint(parsed: dict, other_templates: tuple[str, ...]) -> list[dict]:
+def _template_problems(
+    parsed: dict, other_templates: AbstractSet[str]
+) -> Iterator[tuple[dict, dict, str, dict | None, dict | None]]:
+    """(rule, action, template name, the template if defined only after the rule, one
+    whose name is that name and a blank) for each template an enabled rule's action uses
+    that rsyslog does not find: rsyslog turns those actions off."""
     templates = _templates(parsed)
-    items = []
-    seen: set[tuple[str, int]] = set()
+    spaced_names: dict[str, dict] = {}
+    for n, t in templates.items():
+        if n != n.rstrip():
+            spaced_names.setdefault(n.rstrip(), t)
     for rule in parsed["rules"]:
         if rule.get("disabled"):
             continue
@@ -4568,38 +4732,47 @@ def _template_lint(parsed: dict, other_templates: tuple[str, ...]) -> list[dict]
             names = [a.get("template")] if a["type"] == "dynafile" else []
             names.append(a.get("format"))
             for name in names:
-                if not name or _BUILTIN_TEMPLATE.match(name) or (name, rule["line"]) in seen:
+                if not name or _BUILTIN_TEMPLATE.match(name):
                     continue
-                seen.add((name, rule["line"]))
                 tpl = templates.get(name)
                 if tpl is None and name in other_templates:
                     continue
-                spaced = next(
-                    (t for n, t in templates.items() if n != name and n.rstrip() == name), None
-                )
-                if tpl is None and spaced is not None:
-                    message = (
-                        f"The rule on line {rule['line']} uses template {name}, but the "
-                        f'template on line {spaced["line"]} is named "{spaced["name"]}" (with '
-                        "the blank before its comma): rsyslog does not find it and turns that "
-                        "action off."
-                    )
-                elif tpl is None:
-                    message = (
-                        f"The rule on line {rule['line']} uses template {name}, which no file "
-                        "read defines: rsyslog turns that action off."
-                    )
-                elif tpl["line"] > rule["line"]:
-                    message = (
-                        f"The rule on line {rule['line']} uses template {name} before it is "
-                        f"defined (line {tpl['line']}): rsyslog only finds templates defined "
-                        "earlier, so it turns that action off."
-                    )
-                else:
+                if tpl is not None and tpl["line"] <= rule["line"]:
                     continue
-                items.append(
-                    {"check": "rsyslogTemplateMissing", "line": rule["line"], "message": message}
-                )
+                yield rule, a, name, tpl, None if tpl is not None else spaced_names.get(name)
+
+
+def _actions_off(parsed: dict, other_templates: AbstractSet[str]) -> set[int]:
+    """The ids of the actions rsyslog turns off for want of a template."""
+    return {id(a) for _, a, *_ in _template_problems(parsed, other_templates)}
+
+
+def _template_lint(parsed: dict, other_templates: AbstractSet[str]) -> list[dict]:
+    items = []
+    seen: set[tuple[str, int]] = set()
+    for rule, _, name, tpl, spaced in _template_problems(parsed, other_templates):
+        if (name, rule["line"]) in seen:
+            continue
+        seen.add((name, rule["line"]))
+        if tpl is None and spaced is not None:
+            message = (
+                f"The rule on line {rule['line']} uses template {name}, but the "
+                f'template on line {spaced["line"]} is named "{spaced["name"]}" (with '
+                "the blank before its comma): rsyslog does not find it and turns that "
+                "action off."
+            )
+        elif tpl is None:
+            message = (
+                f"The rule on line {rule['line']} uses template {name}, which no file "
+                "read defines: rsyslog turns that action off."
+            )
+        else:
+            message = (
+                f"The rule on line {rule['line']} uses template {name} before it is "
+                f"defined (line {tpl['line']}): rsyslog only finds templates defined "
+                "earlier, so it turns that action off."
+            )
+        items.append({"check": "rsyslogTemplateMissing", "line": rule["line"], "message": message})
     return items
 
 
@@ -4612,13 +4785,18 @@ def _refused_lint(parsed: dict) -> list[dict]:
         if not refused or refused["line"] in seen:
             continue
         seen.add(refused["line"])
+        if refused.get("property"):
+            what = f"property {refused['property']}, which rsyslog does not know"
+        else:
+            what = (
+                f"compare operation {refused.get('operator')}, which rsyslog does not know (it "
+                "takes contains, isequal, startswith, endswith, regex, ereregex and isempty)"
+            )
         item = {
             "check": "rsyslogFilterInvalid",
             "line": refused["line"],
-            "message": f"The filter on line {refused['line']} uses compare operation "
-            f"{refused['operator']}, which rsyslog does not know (it takes contains, isequal, "
-            "startswith, endswith, regex, ereregex and isempty, in lower case): rsyslog "
-            "turns the filter and its actions off.",
+            "message": f"The filter on line {refused['line']} uses {what}: rsyslog turns the "
+            "filter and its actions off.",
         }
         _attach(item, rule)
         items.append(item)
@@ -4632,7 +4810,14 @@ def _unparsed_lines(lines: list[int]) -> str:
     return "first on " + _lines(lines[:_MAX_LISTED])
 
 
-def _general_notes(parsed: dict) -> _Capped:
+def _general_notes(
+    parsed: dict,
+    stopping: AbstractSet[str] | None = None,
+    status: dict[int, str] | None = None,
+    off: AbstractSet[int] = frozenset(),
+) -> _Capped:
+    """``stopping``: ``_always_stopping(parsed)`` when known; ``status``: the shadow
+    check's rule status; ``off``: ``_actions_off``."""
     notes = _Capped()
     for rule in parsed["rules"]:
         for line in rule.get("extraStopLines", []):
@@ -4772,14 +4957,17 @@ def _general_notes(parsed: dict) -> _Capped:
         )
     # only the default ruleset and one left current at the end take rules from later files
     open_rulesets = {DEFAULT_RULESET.lower(), (parsed.get("rulesetAtEnd") or "").lower()}
-    stopping = _always_stopping(parsed)
+    if stopping is None:
+        stopping = _always_stopping(parsed)
     for rules in _by_ruleset(parsed["rules"]):
         last = rules[-1]
         if (
             last["ruleset"].lower() in open_rulesets
             and _filter_logic(last["filter"])[0] == "true"
+            # a rule no message reaches passes none on either
+            and (status or {}).get(last["order"]) != "shadowed"
             and not _ends(last, stopping)
-            and _writes_file(last, stopping)
+            and _writes_file(last, stopping, off)
         ):
             note = {
                 "check": "catchAllNoStop",
@@ -4975,6 +5163,7 @@ def lint(parsed: dict, other_templates: tuple[str, ...] = ()) -> tuple[list[dict
 def _lint(parsed: dict, other_templates: tuple[str, ...]) -> tuple[list[dict], list[dict]]:
     checker = _Checker(parsed)
     failed: list[str] = []
+    others = frozenset(other_templates)
 
     def step(name: str, fn: Callable[..., Any], *args: Any) -> Any:
         try:
@@ -4985,6 +5174,7 @@ def _lint(parsed: dict, other_templates: tuple[str, ...]) -> tuple[list[dict], l
 
     items: list[dict] = []
     notes = _Capped()
+    checker.off = step("templates", _actions_off, parsed, others) or frozenset()
     status, shadowed = step("shadowed rules", checker.shadowing) or ({}, [])
     items += shadowed
     items += step("rules without stop", checker.no_stop, status) or []
@@ -4997,9 +5187,9 @@ def _lint(parsed: dict, other_templates: tuple[str, ...]) -> tuple[list[dict], l
         items += found
         for n in noted:
             notes.append(n)
-    items += step("templates", _template_lint, parsed, other_templates) or []
+    items += step("templates", _template_lint, parsed, others) or []
     items += step("filters", _refused_lint, parsed) or []
-    general = step("notes", _general_notes, parsed)
+    general = step("notes", _general_notes, parsed, checker.stopping, status, checker.off)
     for n in general or []:
         notes.append(n)
     for name, c in (general.counts if general is not None else {}).items():
@@ -5148,20 +5338,31 @@ def _tests_sender(f: dict | None) -> bool:
     return any("$" + p in text for p in _ORIGIN_PROPS)
 
 
+def calls(configs: Iterable[dict]) -> list[list[str]]:
+    """The calls the enabled rules of the parsed files make: [ruleset, ruleset called], in
+    lower case (rsyslog's rulesets are shared by every file it reads)."""
+    out: dict[tuple[str, str], None] = {}
+    for parsed in configs:
+        for r in parsed.get("rules") or ():
+            if r.get("disabled"):
+                continue
+            for a in r["actions"]:
+                if a["type"] == "call" and a.get("ruleset") and not a.get("dead"):
+                    out.setdefault((r["ruleset"].lower(), a["ruleset"].lower()))
+    return [list(x) for x in out]
+
+
 def _remote_rulesets(parsed: dict) -> set[str]:
     """Rulesets (lower case) that get messages from a network listener: the one it names
-    (the default ruleset when it names none), and those they call."""
+    (the default ruleset when it names none), and those they call (here, or in the other
+    files read: ``callsElsewhere``)."""
     found = {str(x.get("ruleset") or DEFAULT_RULESET).lower() for x in parsed["listeners"]}
-    calls: dict[str, set[str]] = {}
-    for r in parsed["rules"]:
-        if r.get("disabled"):
-            continue
-        for a in r["actions"]:
-            if a["type"] == "call" and a.get("ruleset"):
-                calls.setdefault(r["ruleset"].lower(), set()).add(a["ruleset"].lower())
+    calls_from: dict[str, set[str]] = {}
+    for caller, called in [*calls([parsed]), *(parsed.get("callsElsewhere") or ())]:
+        calls_from.setdefault(caller, set()).add(called)
     todo = list(found)
     while todo:
-        for name in calls.get(todo.pop(), ()):
+        for name in calls_from.get(todo.pop(), ()):
             if name not in found:
                 found.add(name)
                 todo.append(name)
@@ -5293,6 +5494,20 @@ def _destination(path: str, key: str, action: dict, templates: dict[str, dict]) 
                     p["host"] = True
                     host_prop = _HOST_PROPS[prop]
                     break
+        # the sender's name written again (/%FROMHOST%/%FROMHOST%_x.log): a host_regex may
+        # take it from there too
+        whole = [x for x in tpl_parts if "property" in x]
+        mine = [x for x in parts if "property" in x]
+        for orig, p in zip(whole, mine):
+            if (
+                host_prop is not None
+                and not p.get("host")
+                and _HOST_PROPS.get(p["property"]) == host_prop
+                and not orig.get("regex")
+                and not orig.get("from")
+                and not orig.get("options")
+            ):
+                p["sameHost"] = True
         prefix = parts[0]["text"] if parts and "text" in parts[0] else ""
         if len(parts) == 1 and "text" in parts[0]:
             directory = prefix.rsplit("/", 1)[0] or "/"
@@ -5332,10 +5547,10 @@ _HOST_VALUES = {
 }
 
 
-def host_samples(destination: dict) -> list[tuple[str, int, int]]:
-    """Paths the destination could write with a real-looking sender name in its host
-    folder: (path, where the name starts, where it ends). Empty when it has no host
-    folder."""
+def host_samples(destination: dict) -> list[tuple[str, list[tuple[int, int]]]]:
+    """Paths the destination could write with a real-looking sender name where the path
+    holds it: (path, where the name starts and ends: in the host folder first, then each
+    place it is written again). Empty when it has no host folder."""
     try:
         parts = destination.get("pathParts") or []
         host = destination.get("hostProperty")
@@ -5343,19 +5558,21 @@ def host_samples(destination: dict) -> list[tuple[str, int, int]]:
             return []
         out = []
         for value in _HOST_VALUES.get(str(host), ("fw01",)):
-            text, start, end = "", 0, 0
+            text = ""
+            spans: list[tuple[int, int]] = []
             for p in parts:
                 if "text" in p:
                     text += p["text"]
                     continue
-                if p.get("host"):
-                    start, text = len(text), text + value
-                    end = len(text)
+                if p.get("host") or p.get("sameHost"):
+                    span = (len(text), len(text) + len(value))
+                    spans.insert(0 if p.get("host") else len(spans), span)
+                    text += value
                     continue
                 prop = p["property"]
                 token = SAMPLE_TOKENS.get(prop) or SAMPLE_TOKENS.get(prop.replace("-utc", ""))
                 text += (token or "x").replace("/", "_")
-            out.append((text, start, end))
+            out.append((text, spans))
         return out
     except Exception:  # noqa: BLE001 - must not stop a build
         return []

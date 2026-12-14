@@ -59,7 +59,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "microsoftAccounts", label: "Microsoft add-on accounts and tenants (never secrets)" },
       { id: "forwarders", label: "Forwarders", searches: true },
       { id: "outputs", label: "Forwarding outputs (outputs.conf)" },
-      { id: "rsyslog", label: "rsyslog configuration (this search head's own /etc/rsyslog.d files)", files: true },
+      { id: "rsyslog", label: "rsyslog configuration (this machine's own /etc/rsyslog.conf and /etc/rsyslog.d files)", files: true },
       { id: "federated", label: "Federated search (providers, federated indexes)" },
       { id: "fields", label: "Discover fields by sampling events", searches: true, slow: true, needs: ["inventory"] },
     ],

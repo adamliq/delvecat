@@ -113,7 +113,7 @@ export function PartsPicker({
                     </span>
                   )}
                   {p.files && (
-                    <span className="part-tag part-tag-files" title="Reads files on this search head, not over REST; off unless ticked">
+                    <span className="part-tag part-tag-files" title="Reads files on the machine this Splunk runs on, not over REST; off unless ticked">
                       reads local files
                     </span>
                   )}

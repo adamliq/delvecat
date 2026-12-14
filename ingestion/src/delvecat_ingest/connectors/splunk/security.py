@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Callable
 
 from ...splunk_rest import as_bool
 from .common import split_list
@@ -224,10 +224,10 @@ def _domain_end(text: str, start: int) -> int | None:
     return start + end if "." in run[:end] else None
 
 
-def sub_addresses(text: str, replacement: str) -> str:
+def sub_addresses(text: str, replacement: str | Callable[[str], str]) -> str:
     """``text`` with each email address replaced, exactly as
     ``re.sub(r"[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+", replacement, text)`` would, in time linear in
-    the length of the text."""
+    the length of the text (``replacement`` may be a function of the address)."""
     if "@" not in text:
         return text
     out: list[str] = []
@@ -243,7 +243,7 @@ def sub_addresses(text: str, replacement: str) -> str:
         if end is None:
             continue
         out.append(text[pos:start])
-        out.append(replacement)
+        out.append(replacement if isinstance(replacement, str) else replacement(text[start:end]))
         pos = end
     if not out:
         return text
@@ -255,6 +255,8 @@ def _no_address(text: Any) -> str | None:
     """A drilldown's name with email addresses replaced by <user>."""
     out = sub_addresses(str(text or ""), "<user>").strip()
     return out or None
+
+
 # A credential word, one ":" or "=" (not "==", "=~", "!=" or ":="), and its value.
 _CREDENTIAL = re.compile(
     r"(?i)\b(password|passwd|pwd|secret|token|api[_ -]?key|client[_ -]?secret)"
@@ -380,7 +382,7 @@ def soar_servers(c: dict[str, Any], actions: list[str]) -> list[str]:
                 add(v)
             elif param == "_cam":
                 cam = _json(v)
-                for ck, cv in (cam.items() if isinstance(cam, dict) else []):
+                for ck, cv in cam.items() if isinstance(cam, dict) else []:
                     if "server" in str(ck).lower():
                         add(cv)
     return servers

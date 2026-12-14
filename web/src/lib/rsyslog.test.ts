@@ -3,8 +3,8 @@ import type { Entity } from "../generated/catalog";
 import { Catalog } from "./catalog";
 import { demoBundle } from "./demoCatalog.testutil";
 import {
-  configOf, destinationOf, evaluate, filterRedacted, filterText, hostSamples, hostVerdict, messageProperties, pathSegments, renderTemplate,
-  rulesetsOf, samplePath, selectorMatches, usesPriority, type RsyslogConfig, type RsyslogDestination, type RsyslogRule,
+  configOf, destinationOf, evaluate, filterRedacted, filterText, hostSamples, hostVerdict, messageProperties, pathSegments, receivedText, renderTemplate,
+  rulesetsOf, samplePath, selectorMatches, sharedPcre, usesPriority, type RsyslogConfig, type RsyslogDestination, type RsyslogRule,
 } from "./rsyslog";
 import { searchableProperties } from "./search";
 
@@ -54,6 +54,12 @@ describe("the rsyslog tester on template2's rules", () => {
     expect(templates(ev)).toEqual(["FortigateDevname"]);
     expect(ev.matched[0].writes[0].path).toBe("/data/syslog/firewall/fortigate/abcd-fw01/abcd-fw01_20261214_09.log");
     expect(ev.matched[0].writes[0].missing).toEqual([]);
+  });
+
+  it("matches the Fortigate rule on the message's bytes, as rsyslog does: [^-]{4} does not take Bür1", () => {
+    const line82 = (msg: string) => run(remote, { hostname: "fw-edge", fromhostIp: "192.0.2.20", msg }).steps.find((s) => s.rule.line === 82)?.result;
+    expect(line82('date=2026-12-14 devname="Bxr1-FW01" devid=FG100')).toBe("match");
+    expect(line82('date=2026-12-14 devname="Bür1-FW01" devid=FG100')).toBe("no");
   });
 
   it("sends anything else to the catch-all", () => {
@@ -209,6 +215,86 @@ describe("paths a template writes", () => {
     expect(renderTemplate([{ property: "$now" }, { text: " " }, { property: "$qhour" }, { text: " " }, { property: "timereported", options: "date-year" }], p, NOW).text).toBe("2026-12-14 00 2026");
     expect(renderTemplate([{ property: "msg", regex: { pattern: "z+", nomatch: "FIELD" } }], p, NOW).text).toBe("abcdefgh");
     expect(renderTemplate([{ property: "msg", regex: { pattern: "z+", nomatch: "ZERO" } }], p, NOW).text).toBe("0");
+  });
+
+  it("cuts positions as rsyslog's msg.c does: in bytes, nothing past the end, to before from swapped", () => {
+    const at = (msg: string, from: string, to: string, options?: string) => renderTemplate([{ property: "msg", from, to, options }], messageProperties({ msg }), NOW);
+    expect(at("abcdefghijkl", "10", "5").text).toBe("efghij");
+    expect(at("abc", "10", "12", "fixed-width").text).toBe("");
+    expect(at("abc", "2", "6", "fixed-width").text).toBe("bc   ");
+    expect(at("über", "1", "3").text).toBe("üb");
+    expect(at("😀", "1", "1").text).toBe("\ufffd"); // one byte of four, never a lone surrogate
+    // fixed-width to $ (ten million in rsyslog) no longer builds a string that long
+    const wide = at("abc", "1", "$", "fixed-width");
+    expect(wide.text).toHaveLength(1024);
+    expect(wide.missing).toEqual(["the blanks fixed-width adds to %msg% past 1,024 characters"]);
+    expect(at("abc", "1", "300000000", "fixed-width").text).toHaveLength(1024);
+    const config: RsyslogConfig = {
+      path: "/etc/rsyslog.d/t.conf", listeners: [], globals: {}, globalLines: {}, modules: [], rulesets: [], unparsed: 0, unparsedLines: [],
+      includes: [], lint: [], notes: [],
+      templates: [{ name: "Cols", line: 1, parts: [{ text: "/var/log/cols/" }, { property: "programname", from: "1", to: "$", options: "fixed-width" }, { text: ".log" }] }],
+      rules: [{ order: 0, ruleset: "RSYSLOG_DefaultRuleset", line: 2, filter: null, actions: [{ type: "dynafile", template: "Cols" }], stop: false }],
+    };
+    expect(run(config, { programname: "sshd", msg: "hi" }).matched[0].writes[0].path).toBe(`/var/log/cols/sshd${" ".repeat(1020)}.log`);
+  });
+
+  it("writes an empty value when the regex matches but its group took no part, whatever the no-match setting", () => {
+    const p = messageProperties({ msg: "fw-core" });
+    for (const nomatch of ["DFLT", "ZERO", "FIELD", "BLANK"]) {
+      const r = renderTemplate([{ text: "/var/log/" }, { property: "msg", regex: { pattern: "(fw|sw)([0-9]+)?", submatch: 2, nomatch } }, { text: "/x.log" }], p, NOW);
+      expect(r.text, nomatch).toBe("/var/log//x.log");
+    }
+  });
+
+  it("says a group in a repeat is approximate: glibc may take another round of it", () => {
+    const r = renderTemplate([{ property: "hostname", regex: { pattern: "([a-z]*[0-9]*)+", submatch: 1, nomatch: "DFLT" } }], messageProperties({ hostname: "fw01" }), NOW);
+    expect(r.approximate).toEqual(["%hostname:R% (its group is in a repeat, and rsyslog may take another round of it)"]);
+    expect(renderTemplate([{ property: "hostname", regex: { pattern: "([a-z]+)[0-9]*", submatch: 1, nomatch: "DFLT" } }], messageProperties({ hostname: "fw01" }), NOW).approximate).toEqual([]);
+  });
+
+  it("runs match N within one budget, however large N is", () => {
+    const t0 = performance.now();
+    const r = renderTemplate([{ property: "msg", regex: { pattern: "a|a.*b", submatch: 0, nomatch: "DFLT", match: 999999999 } }], messageProperties({ msg: "a".repeat(10_000) }), NOW);
+    expect(r.missing).toEqual(["the regex on %msg% (running it on this value would take too long here)"]);
+    expect(renderTemplate([{ property: "msg", regex: { pattern: "[0-9]+", submatch: 0, nomatch: "DFLT", match: 1 } }], messageProperties({ msg: "a1b22" }), NOW).text).toBe("22");
+    expect(performance.now() - t0).toBeLessThan(2000);
+  });
+});
+
+describe("the message as rsyslog takes it in", () => {
+  it("writes control characters as #ooo and drops a last line break, as rsyslog does by default", () => {
+    expect(messageProperties({ msg: "a\tb\nc\n" }).msg).toBe("a#011b#012c");
+    expect(receivedText("a\tb", { escapeControlCharactersOnReceive: "off" })).toBe("a\tb");
+    expect(receivedText("a\tb\nc", { escapeControlCharacterTab: "off" })).toBe("a\tb#012c");
+    expect(receivedText("a\n", { dropTrailingLfOnReception: "off" })).toBe("a#012");
+    expect(receivedText("a\tü", { controlCharacterEscapePrefix: "^", escape8BitCharactersOnReceive: "on" })).toBe("a^011^303^274");
+  });
+
+  it("tests rules and cuts on that text", () => {
+    const config: RsyslogConfig = {
+      path: "/etc/rsyslog.d/t.conf", listeners: [], globals: {}, globalLines: {}, modules: [], rulesets: [], unparsed: 0, unparsedLines: [],
+      includes: [], lint: [], notes: [],
+      templates: [{ name: "F", line: 1, parts: [{ text: "/var/log/f/" }, { property: "msg", from: "F,9", to: "2" }, { text: ".log" }] }],
+      rules: [
+        { order: 0, ruleset: "RSYSLOG_DefaultRuleset", line: 2, filter: null, actions: [{ type: "dynafile", template: "F" }], stop: false },
+        { order: 1, ruleset: "RSYSLOG_DefaultRuleset", line: 3, filter: { kind: "property", property: "msg", operator: "contains", value: "#011" }, actions: [{ type: "file", path: "/var/log/tab.log" }], stop: false },
+      ],
+    };
+    const ev = run(config, { msg: "a\tb" });
+    expect(ev.steps.map((s) => [s.rule.line, s.result, s.writes.map((w) => w.path)])).toEqual([[2, "match", ["/var/log/f/**FIELD NOT FOUND**.log"]], [3, "match", ["/var/log/tab.log"]]]);
+    const asTyped = run({ ...config, globals: { escapeControlCharactersOnReceive: "off" } }, { msg: "a\tb" });
+    expect(asTyped.steps.map((s) => [s.rule.line, s.result, s.writes.map((w) => w.path)])).toEqual([[2, "match", ["/var/log/f/b.log"]], [3, "no", []]]);
+  });
+
+  it("folds case for ASCII letters only, as rsyslog in the C locale", () => {
+    const config: RsyslogConfig = {
+      path: "/etc/rsyslog.d/t.conf", listeners: [], globals: {}, globalLines: {}, modules: [], rulesets: [], unparsed: 0, unparsedLines: [],
+      includes: [], lint: [], notes: [], templates: [],
+      rules: [{ order: 0, ruleset: "RSYSLOG_DefaultRuleset", line: 2, filter: { kind: "property", property: "msg", operator: "contains", value: "fehler: übertragung", ignoreCase: true }, actions: [{ type: "file", path: "/x" }], stop: false }],
+    };
+    expect(run(config, { msg: "FEHLER: ÜBERTRAGUNG" }).steps[0].result).toBe("no");
+    expect(run(config, { msg: "FEHLER: übertragung" }).steps[0].result).toBe("match");
+    expect(renderTemplate([{ property: "msg", options: "uppercase" }], messageProperties({ msg: "fw-ü" }), NOW).text).toBe("FW-ü");
   });
 });
 
@@ -433,6 +519,12 @@ describe("the host an input gives, as the build's check decides", () => {
     ["^/data/syslog/(ip)/\\K", "unknown"],
     ["^/data/syslog/(?|(ip)|(x))/", "unknown"],
     ["^/data/syslog/(ip)/[0-9]++", "unknown"],
+    ["^/data/syslog/(ip)/x{,64}", "unknown"],
+    ["^/data/syslog/(ip)/x{,}", "unknown"],
+    ["^(?=/data/syslog/(ip)/)", "unknown"],
+    ["\\_?/(ip)/", "wrong"],
+    ["^(?:.|.)*/x/([^/]+)/", "wrong"],
+    ["^/data/syslog/ip/([^/]+)/(?:(?:(?:){1000}){1000}){1000}", "unknown"],
     ["(", "unknown"],
   ])("host_regex %s is %s", (regex, verdict) => {
     expect(hostVerdict(input({ hostRegex: regex }), byIp, none).verdict).toBe(verdict);
@@ -444,6 +536,23 @@ describe("the host an input gives, as the build's check decides", () => {
     expect(hostVerdict(input({ hostRegex: "^/data/syslog/nm/(.+)\\.log$" }), inName, none).verdict).toBe("right");
     expect(hostVerdict(input({ hostRegex: "/nm/([^/.]+)" }), inName, none).verdict).toBe("right");
     expect(hostVerdict(input({ hostRegex: "/(nm)/" }), inName, none).verdict).toBe("wrong");
+  });
+
+  it("takes the sender's name from wherever the path writes it again (template2's device44)", () => {
+    const device44: RsyslogDestination = {
+      kind: "dynafile", hostProperty: "fromhost", hostSegment: 5, dynamic: ["fromhost", "$year"], rules: [], lint: [], notes: [],
+      pathParts: [{ text: "/data/syslog/applications/device44/" }, { property: "FROMHOST", host: true }, { text: "/" }, { property: "FROMHOST", sameHost: true },
+        { text: "_" }, { property: "$YEAR" }, { property: "$MONTH" }, { property: "$DAY" }, { text: "_" }, { property: "$HOUR" }, { text: ".log" }],
+    };
+    expect(hostSamples(device44)[0]).toEqual({ path: "/data/syslog/applications/device44/fw01/fw01_20260102_03.log", spans: [[35, 39], [40, 44]] });
+    expect(hostVerdict(input({ hostRegex: "/device44/[^/]+/([^/_]+)_\\d+" }), device44, none).verdict).toBe("right");
+    expect(hostVerdict(input({ hostRegex: "([^/_]+)_\\d{8}_\\d\\d\\.log$" }), device44, none).verdict).toBe("right");
+    expect(hostVerdict(input({ hostRegex: "/(device44)/" }), device44, none).verdict).toBe("wrong");
+  });
+
+  it("refuses what PCRE and Python read differently, as the build's check does", () => {
+    for (const p of ["a{,2}", "a{,}", "(a)\\1", "[[:digit:]]", "\\K", "a++", "(?|a)", "a(?i)b", "a{1001}", "\\é"]) expect(sharedPcre(p), p).toBe(false);
+    for (const p of ["(?i)a{2,3}", "\\_", "(?<h>x)", "(?P<h>x)", "\\d\\.\\Z", "[\\]a]", "a{}"]) expect(sharedPcre(p), p).toBe(true);
   });
 
   it("puts the build's sample words in the path", () => {

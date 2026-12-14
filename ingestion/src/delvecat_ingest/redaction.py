@@ -70,7 +70,10 @@ WIN_FILTER_USER = re.compile(
 )
 URL_TEXT = re.compile(r"\b(?:https?|ftp)://[^\s<>\"'\])]+", re.I)
 IPV4 = re.compile(r"\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b")
-IPV6 = re.compile(r"\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b")
+_HEX4 = "[0-9a-fA-F]{1,4}"
+# IPv6 written with "::" (fd00:1:2:3::5, 2001:db8::10): groups on both sides of it
+_IPV6_COMPRESSED = "|".join(rf"(?:{_HEX4}:){{{k}}}(?::{_HEX4}){{1,{7 - k}}}" for k in range(1, 7))
+IPV6 = re.compile(rf"\b(?:{_IPV6_COMPRESSED}|(?:{_HEX4}:){{2,7}}{_HEX4})\b(?!:[0-9A-Fa-f:])")
 
 
 @dataclass
@@ -262,7 +265,8 @@ _RSYSLOG_IPV4 = re.compile(
     r"(?<![0-9.])(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}(?![0-9]|\.[0-9])"
 )
 _RSYSLOG_IPV6 = re.compile(
-    r"(?<![0-9A-Fa-f:])(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}(?![0-9A-Fa-f:])"
+    rf"(?<![0-9A-Fa-f:])(?:{_IPV6_COMPRESSED}|::(?:{_HEX4}:){{1,6}}{_HEX4}"
+    rf"|(?:{_HEX4}:){{2,7}}:|(?:{_HEX4}:){{2,7}}{_HEX4})(?![0-9A-Fa-f:])"
 )
 
 
@@ -355,6 +359,8 @@ def _rsyslog_public(e: dict[str, Any], props: dict[str, Any], drop_targets: bool
 def _renamed(type_: str, name: str, profile: Profile, rename: Any) -> str:
     """The name an object of this type gets under the profile (for lists that name
     objects outside the entities: removed objects, resolved findings)."""
+    if type_ in RSYSLOG_TYPES and profile.ips == "mask":
+        return str(_rsyslog_addresses(name, rename))  # as the object's own name
     if type_ == "user" and profile.users == "pseudonymize":
         return str(rename("user", name))
     if type_ in HOST_TYPES and profile.hosts == "pseudonymize":
@@ -797,6 +803,9 @@ def redact_bundle(
                     if isinstance(e.get(k), str):
                         e[k] = _rsyslog_addresses(e[k], rename)
                 e["properties"] = props = _rsyslog_addresses(props, rename)
+                # the checks name the files (fw_10.1.2.3.log) as the object does
+                if "health" in e:
+                    e["health"] = _rsyslog_addresses(e["health"], rename)
         if profile.ips == "mask":
             props.pop("ip", None)
             # Who sent HEC requests it rejected: addresses only, nothing left to show.
@@ -833,6 +842,10 @@ def redact_bundle(
             if r["id"] not in redacted_ids:
                 r["id"] = new_id(r["id"])
                 r["name"] = _renamed(r["type"], r["name"], profile, rename)
+                if r.get("type") in RSYSLOG_TYPES and profile.ips == "mask":
+                    for k, v in r.items():
+                        if k not in ("id", "name", "type"):
+                            r[k] = _rsyslog_addresses(v, rename)
 
     if ch := bundle.get("changes"):
         # Before/after values can hold anything redaction rewrites elsewhere (names,
@@ -874,6 +887,8 @@ def redact_bundle(
     for r in bundle.get("ingestionReport", []):
         if r.get("message"):
             r["message"] = _renamed_in_text(r["message"], renamed)
+            if profile.ips == "mask" and str(r.get("connector") or "").endswith("rsyslog"):
+                r["message"] = _rsyslog_addresses(r["message"], rename)  # file names
 
     if profile.ips == "mask":
         bundle["entities"] = _mask_ips(bundle["entities"])

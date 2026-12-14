@@ -286,7 +286,7 @@ const SECTIONS: Section[] = [
           destination</em>, linked to the monitor inputs that read those files.
         </p>
         <ul>
-          <li><strong>Where it runs</strong>: a build in Splunk reads the search head&apos;s own files, <code>/etc/rsyslog.d/remote.conf</code> unless
+          <li><strong>Where it runs</strong>: a build in Splunk reads the files of the machine it runs on, <code>/etc/rsyslog.d/remote.conf</code> unless
             the Build page names others, and only <code>/etc/rsyslog.conf</code> and <code>/etc/rsyslog.d/&lt;name&gt;.conf</code> (a <code>*</code> in the
             name reads every match; at most 50 files of 2 MB each, readable by the account Splunk runs as). For a syslog server elsewhere, run{" "}
             <code>delvecat-ingest build --instance syslog01 --rsyslog-config /etc/rsyslog.d/remote.conf --out syslog01.json</code> there
@@ -300,13 +300,18 @@ const SECTIONS: Section[] = [
           <li><strong>Try a message</strong>, on a configuration&apos;s page: type a host name, the sender&apos;s address or name, a program
             or message text to see which rules take the message, the files it would be written to today, and the rule that stops it.
             Rules the tester cannot tell about (an expression it does not work out, or a value this catalog leaves out) are listed
-            and taken as not matching.</li>
+            and taken as not matching. The text is tested as rsyslog takes it in (a tab as <code>#011</code>, a line break as{" "}
+            <code>#012</code>), and regexes and cuts work on its bytes, as rsyslog&apos;s do; a value taken by a group in a repeat is
+            marked approximate.</li>
           <li><strong>Checks</strong> (Health, <em>Syslog (rsyslog)</em>): rules an earlier rule already stops, regexes that match more
             than meant (an unescaped dot, or <code>abc*</code> written as if it were a file name pattern), file names taken from the
             message text, log files every local user can read, templates not defined before a rule uses them, rules with no stop
-            whose messages a later rule stores again, files no input reads (not a catch-all, which often stays on the server on
-            purpose), and inputs that give the events the wrong host (<code>host_segment</code> names another folder, or neither it
-            nor <code>host_regex</code> is set).</li>
+            whose messages a later rule stores again, rules rsyslog turns off because their filter tests a property or uses a
+            compare operation it does not know, files no input reads (not a catch-all, which often stays on the server on purpose,
+            nor the server&apos;s own logs such as <code>/var/log/messages</code> when no listener feeds them), and inputs that give the
+            events the wrong host (<code>host_segment</code> names another folder, <code>host_regex</code> does not capture the
+            sender&apos;s name, or neither is set; only <code>host_regex</code> can take a name that is part of a file name, such as{" "}
+            <code>%HOSTNAME%.log</code>).</li>
           <li><strong>Never kept</strong>: comments (they name people), any setting that carries a credential, and email addresses.
             The public redaction profile also drops what the rules compare with (addresses, host name patterns, message text), the
             examples the checks give, regexes in templates, listening addresses and forward targets; paths, rule order and findings
@@ -367,8 +372,8 @@ const SECTIONS: Section[] = [
         </figure>
         <figure className="help-figure">
           <a href={componentsCollected} target="_blank" rel="noreferrer">
-            <img src={componentsCollected} loading="lazy" width={1280} height={726}
-              alt="The 79 parts a build reads, in five groups: platform, data, knowledge objects, usage and health, and products. They make one catalog. Secret values, email addresses and who called what are never collected." />
+            <img src={componentsCollected} loading="lazy" width={1280} height={780}
+              alt="The 86 parts a build reads, in five groups: platform, data, knowledge objects, usage and health, and products. They make one catalog. Secret values, email addresses and who called what are never collected." />
           </a>
           <figcaption>What a build collects, and what it never keeps.</figcaption>
         </figure>

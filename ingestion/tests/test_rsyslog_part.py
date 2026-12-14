@@ -328,11 +328,12 @@ def test_local_files_named_on_the_command_line(tmp_path):
     assert [e["name"] for e in out.entities if e["type"] == "rsyslogConfig"] == [
         "/etc/rsyslog.d/x.conf"
     ]
-    # A missing copy is named as the file that is missing, with the name it stands for.
-    gone = re.escape(f"{tmp_path / 'gone.conf'} (for /x.conf) was not found")
-    with pytest.raises(EndpointNotFound, match=gone):
+    # A missing copy is named by the path it stands for: the report never holds the local
+    # copy's path (a home folder with a login name); the command line warns with it.
+    with pytest.raises(EndpointNotFound, match="the local copy of /x.conf was not found") as e:
         _extract(FixtureTransport(tmp_path), rsyslog_paths=("/x.conf",),
                  rsyslog_files={"/x.conf": str(tmp_path / "gone.conf")})  # fmt: skip
+    assert str(tmp_path) not in str(e.value)
 
 
 def test_too_many_files_are_cut(tmp_path, monkeypatch):
@@ -432,6 +433,14 @@ def _host_checks(tmp_path, inputs: list[dict]) -> dict[str, str]:
         (r"^/data/syslog/(ip)/\K", True),
         (r"^/data/syslog/(?|(ip)|(x))/", True),
         (r"^/data/syslog/(ip)/[0-9]++", True),
+        (r"^/data/syslog/(ip)/x{,64}", True),  # {,n}: a count to Python, text to older PCRE
+        (r"^/data/syslog/(ip)/x{,}", True),
+        (r"^(?=/data/syslog/(ip)/)", True),  # a first group inside a look-around
+        (r"\_?/(ip)/", False),  # \_ is "_" to all of them: a verdict
+        # Python's re backtracks for hours on the first and runs out of memory on the
+        # second; the check runs them without backtracking, and gives up on the second
+        (r"^(?:.|.)*/x/([^/]+)/", False),
+        (r"^/data/syslog/ip/([^/]+)/(?:(?:(?:){1000}){1000}){1000}", True),
     ],
 )
 def test_host_regex_is_tried_on_real_looking_names(tmp_path, regex, fine):
@@ -439,6 +448,18 @@ def test_host_regex_is_tried_on_real_looking_names(tmp_path, regex, fine):
     assert (checks["ip"] == "") is fine, checks["ip"]
     if not fine:
         assert "host_regex does not capture segment 4 of the path" in checks["ip"]
+
+
+def test_host_regex_parity_with_the_web():
+    """The same lists as web/src/lib/rsyslog.test.ts: both sides give a verdict on the same
+    patterns, those PCRE and Python's re read alike."""
+    from delvecat_ingest.rsyslog_links import _shared_pcre
+
+    for p in (r"a{,2}", r"a{,}", r"(a)\1", r"[[:digit:]]", r"\K", r"a++", r"(?|a)", r"a(?i)b",
+              r"a{1001}", "\\\u00e9"):  # fmt: skip
+        assert not _shared_pcre(p), p
+    for p in (r"(?i)a{2,3}", r"\_", r"(?<h>x)", r"(?P<h>x)", r"\d\.\Z", r"[\]a]", r"a{}"):
+        assert _shared_pcre(p), p
 
 
 def test_host_inside_a_file_name_needs_a_host_regex(tmp_path):
@@ -832,3 +853,195 @@ def test_regex_without_end_is_not_kept(tmp_path):
     assert "secretcust" not in json.dumps(b)
     cfg = next(e for e in b["entities"] if e["type"] == "rsyslogConfig")
     assert any("has no --end" in i["message"] for i in cfg["properties"]["lint"])
+
+
+# --- review round 2: files read together, and what a public catalog keeps ---------------
+
+TENANT = "3f2a5c1e-0b7d-4e8a-9c6f-1a2b3c4d5e6f"
+TEMPLATES = (
+    f'template(name="tenantA" type="string" string="/var/log/tenants/{TENANT}/%HOSTNAME%'
+    '/messages.log")\n'
+    'template(name="PerHost" type="string"\n'
+    '         string="/srv/syslog/paloalto2024firewalls/%FROMHOST%/%$YEAR%-%$MONTH%.log")\n'
+    'template(name="Vendor" type="string" string="[oCwtQDtWjDOMcHXHGGNrnRgkEMxCDuiO] %msg%\\n")\n'
+)
+LISTEN = 'input(type="imtcp" port="514" ruleset="remote")\nruleset(name="remote") {\n  call fw\n}\n'
+FW = """\
+ruleset(name="fw") {
+  if $fromhost-ip startswith '10.20.' then { action(type="omfile" dynaFile="tenantA") stop }
+  if $fromhost-ip startswith '10.9.' then { action(type="omfile" dynaFile="PerHost") stop }
+  if $programname == 'filterlog' then { action(type="omfile" file="/var/log/firewall.log") stop }
+  action(type="omfwd" target="relay.example.net" port="514" template="Vendor")
+}
+"""
+
+
+def _files_catalog(tmp_path, files: dict[str, str], inputs: list[dict]) -> dict:
+    """A catalog of several rsyslog files read together, with these inputs."""
+    for name, text in files.items():
+        _machine(tmp_path, text, name)
+    out, _ = _extract(FixtureTransport(tmp_path), rsyslog_paths=tuple(files))
+    out.entities.extend(inputs)
+    return assemble([{"id": "sys", "name": "sys", "kind": "splunkEnterprise"}], out, NOW)
+
+
+def test_files_read_together_keep_paths_and_listeners(tmp_path):
+    inputs = [
+        _input("sys", f"/var/log/tenants/{TENANT}", "t", hostSegment="5"),
+        _input("sys", "/srv/syslog/paloalto2024firewalls", "pan", hostSegment="4"),
+        _input("sys", "/opt/splunk/var/log/splunk", "splunkd"),
+    ]
+    files = {
+        "/etc/rsyslog.d/00-templates.conf": TEMPLATES,
+        "/etc/rsyslog.d/10-listen.conf": LISTEN,
+        "/etc/rsyslog.d/20-fw.conf": FW,
+    }
+    b = _files_catalog(tmp_path, files, inputs)
+    dests = {e["displayName"]: e for e in b["entities"] if e["type"] == "rsyslogDestination"}
+    # a template another file defines is a path, kept as written, not a message format
+    tenant = dests["tenantA"]["properties"]
+    assert tenant["pathTemplate"] == f"/var/log/tenants/{TENANT}/%HOSTNAME%/messages.log"
+    feeds = {x["from"] for x in b["edges"] if x["type"] == "feeds"}
+    assert {dests["tenantA"]["id"], dests["PerHost"]["id"]} <= feeds
+    assert "rsyslogNotRead" not in _checks(dests["tenantA"])
+    assert "rsyslogNotRead" not in _checks(dests["PerHost"])
+    # the message format is masked all the same
+    assert "oCwtQDtWjDOM" not in json.dumps(b)
+    # the listener's ruleset in another file calls the one that writes the firewall log
+    firewall = dests["firewall.log"]
+    assert firewall["properties"]["remote"] is True
+    assert "/var/log/firewall.log" in _checks(firewall)["rsyslogNotRead"]
+
+
+def test_public_catalog_names_files_as_their_ids_do(tmp_path):
+    p1 = tmp_path / "p1.conf"
+    p1.write_text(
+        'input(type="imtcp" port="514" ruleset="remote")\n'
+        'template(name="fw_10.1.2.9" type="string" string="/var/log/net/%msg:F,32:2%/x.log")\n'
+        'ruleset(name="remote") {\n'
+        "  if $fromhost-ip == '10.1.2.3' then {\n"
+        '    action(type="omfile" file="/var/log/fw_10.1.2.3.log")\n    stop\n  }\n'
+        "  if $fromhost-ip == '10.1.2.9' then {\n"
+        '    action(type="omfile" dynaFile="fw_10.1.2.9")\n    stop\n  }\n'
+        "  if $fromhost-ip == '10.1.2.10' then {\n"
+        '    action(type="omfile" dynaFile="dev_10.1.2.10")\n    stop\n  }\n'
+        '  if $hostname startswith "fd00" then {\n'
+        '    action(type="omfile" file="/var/log/v6/fd00:1:2:3::5/all.log")\n'
+        '    action(type="omfile" file="/var/log/v6/host_fd00:1:2:3:4:5:6:7.log")\n'
+        "    stop\n  }\n"
+        '  action(type="omfile" file="/var/log/remote/other.log")\n'
+        "}\n"
+    )
+    p2 = tmp_path / "p2.conf"
+    p2.write_text(
+        'input(type="imtcp" port="514" ruleset="remote")\n'
+        'ruleset(name="remote") {\n  action(type="omfile" file="/var/log/remote/other.log")\n}\n'
+    )
+
+    def build(conf: Path, out: Path, *extra: str) -> dict:
+        args = ["build", "--fixtures", str(FIXTURE), "--instance", "acme", "--only", "rsyslog",
+                "--rsyslog-config", f"{conf}={REMOTE}", "--out", str(out), *extra]  # fmt: skip
+        assert main(args) == 0
+        return load_bundle(out)
+
+    before = build(p1, tmp_path / "1.json")
+    b = build(p1, tmp_path / "pub.json", "--redact-profile", "public")
+    text = json.dumps(b)
+    for address in ("10.1.2.3", "10.1.2.9", "10.1.2.10", "fd00:1:2", "fd00:"):
+        assert address not in text, address
+    rsys = [e for e in b["entities"] if e["type"].startswith("rsyslog")]
+    dests = {e["id"]: e for e in rsys if e["type"] == "rsyslogDestination"}
+    assert len(dests) == len([e for e in before["entities"] if e["type"] == "rsyslogDestination"])
+    # each rule's destination names an object that exists, the IPv6 folder's too
+    cfg = next(e for e in rsys if e["type"] == "rsyslogConfig")
+    written = [a["destination"] for r in cfg["properties"]["rules"] for a in r["actions"]
+               if a.get("destination")]  # fmt: skip
+    assert written and all(f"acme:rsyslogDestination:{d}" in dests for d in written)
+    # the checks name the templates as the ids do
+    by_name = {e["id"].split("#", 1)[1]: e for e in dests.values()}
+    fw = next(n for n in by_name if n.startswith("fw_ip-") and not n.endswith(".log"))
+    assert f"template {fw} " in _checks(by_name[fw])["rsyslogPathFromMessage"]
+    dev = next(n for n in by_name if n.startswith("dev_ip-"))
+    assert f"uses template {dev}," in _checks(cfg)["rsyslogTemplateMissing"]
+    # a catalog redacted after the build: the files in the checks are named as in the ids
+    out, _ = _extract(FixtureTransport(_machine(tmp_path / "m", p1.read_text())))
+    out.entities.append(_input("sys", "/opt/splunk/var/log/splunk", "splunkd"))
+    m = assemble([{"id": "sys", "name": "sys", "kind": "splunkEnterprise"}], out, NOW)
+    redact_bundle(m, load_profile("public"), salt="s")
+    assert "10.1.2.3" not in json.dumps(m)
+    fw = next(e for e in m["entities"] if re.search(r"#/var/log/fw_ip-\w+\.log$", e["id"]))
+    assert f"({fw['id'].split('#', 1)[1]})" in _checks(fw)["rsyslogNotRead"]
+    # a rule removed since the last build: its file is named as its id was
+    after = build(p2, tmp_path / "2.json", "--previous", str(tmp_path / "1.json"),
+                  "--redact-profile", "public")  # fmt: skip
+    removed = after["changes"]["removed"]
+    assert any("/var/log/fw_" in r["name"] for r in removed)
+    assert not [a for a in ("10.1.2.3", "fd00:") if a in json.dumps(after)]
+
+
+def test_masked_addresses_with_double_colons(tmp_path):
+    from delvecat_ingest.redaction import Profile
+
+    b = _vendor_bundle(tmp_path, "*.* @[2001:db8::10]:514\n*.* @@fd00::1:514\n")
+    redact_bundle(b, Profile("ips-only", ips="mask"), salt="s")
+    text = json.dumps(b)
+    assert "2001:db8" not in text and "fd00::1" not in text
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "[oCwtQDtWjDOMcHXHGGNrnRgkEMxCDuiO]",  # letters only
+        "key=AbCdEfGhIjKlMnOpQrStUvWx",
+        "AKIAIOSFODNN7EXAMPLE wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        "[ZaYbXcWdVeUfTgShRiQjPkOlNmMnLoK/AbCdEfGhIjKlMn@41123]",
+    ],
+)
+def test_message_formats_never_keep_a_key_of_letters_or_its_second_half(tmp_path, token):
+    text = f'$template F,"{token} <%pri%>%msg%\\n"\n*.* @@relay.example.net:514;F\n'
+    b = _vendor_bundle(tmp_path, text)
+    out = json.dumps(b)
+    for part in re.split(r"[\[\]/@= ]", token):
+        if len(part) >= 14:
+            assert part not in out, part
+
+
+def test_host_in_the_folder_and_the_file_name_takes_either_regex(tmp_path):
+    text = (
+        'input(type="imtcp" port="514")\n'
+        'template(name="device44" type="string" string="/data/syslog/applications/device44/'
+        '%FROMHOST%/%FROMHOST%_%$YEAR%%$MONTH%%$DAY%_%$HOUR%.log")\n'
+        'if $fromhost-ip startswith \'10.\' then { action(type="omfile" dynaFile="device44") '
+        "stop }\n"
+    )
+    folder = "/data/syslog/applications/device44"
+    for regex in (r"/device44/[^/]+/([^/_]+)_\d+", r"([^/_]+)_\d{8}_\d\d\.log$"):
+        dests, _, feeds = _dest_checks(
+            tmp_path, text, [_input("sys", folder, "a", hostRegex=regex)]
+        )
+        assert dests["device44"] == {}, regex
+    # a folder above the sender's is still wrong
+    regex = r"/applications/([^/]+)/"
+    dests, _, _ = _dest_checks(tmp_path, text, [_input("sys", folder, "a", hostRegex=regex)])
+    assert "host_regex does not capture" in dests["device44"]["rsyslogHostSegment"]
+
+
+def test_templates_named_after_people_stay_apart(tmp_path):
+    text = (
+        'input(type="imudp" port="514")\n'
+        'template(name="alice@acme.example" type="string"\n'
+        '         string="/var/log/alice/%HOSTNAME%/a.log")\n'
+        'template(name="bob@acme.example" type="string" string="/var/log/bob/%HOSTNAME%/b.log")\n'
+        'if $hostname == \'a\' then { action(type="omfile" dynaFile="alice@acme.example") stop }\n'
+        'if $hostname == \'b\' then { action(type="omfile" dynaFile="bob@acme.example") stop }\n'
+    )
+    b = _vendor_bundle(tmp_path, text)
+    out = json.dumps(b)
+    assert "@acme" not in out and "acme.example" not in out
+    cfg = next(e for e in b["entities"] if e["type"] == "rsyslogConfig")
+    names = [t["name"] for t in cfg["properties"]["templates"]]
+    assert len(set(names)) == 2 and all(n.startswith("<user-") for n in names)
+    said = [i["message"] for k in ("lint", "notes") for i in cfg["properties"].get(k) or []]
+    assert said and not [n for n in said if "defined again" in n]
+    dests = [e for e in b["entities"] if e["type"] == "rsyslogDestination"]
+    assert sorted(e["properties"]["pathTemplate"].split("/")[3] for e in dests) == ["alice", "bob"]

@@ -9,6 +9,7 @@ import {
   DEFAULT_RULESET,
   destinationId,
   destinationOf,
+  escapesControlCharacters,
   evaluate,
   FACILITY_NAMES,
   filterRedacted,
@@ -16,6 +17,7 @@ import {
   hostFromEvent,
   hostVerdict,
   pathSegments,
+  receivedText,
   rulesetsOf,
   SEVERITY_NAMES,
   usesPriority,
@@ -72,7 +74,7 @@ const STATUS: Record<string, { text: string; cls: string; title: string }> = {
   shadowed: { text: "Shadowed", cls: "status-warning", title: "An earlier rule catches the messages it was written for and stops: it never gets them." },
   partlyShadowed: { text: "Partly shadowed", cls: "status-warning", title: "An earlier rule catches some of the messages it was written for and stops." },
   disabled: { text: "Commented out", cls: "status-unknown", title: "Shown for reference: it does not run." },
-  refused: { text: "Turned off by rsyslog", cls: "status-warning", title: "rsyslog does not know its compare operation, so it turns the rule and its actions off: it never runs." },
+  refused: { text: "Turned off by rsyslog", cls: "status-warning", title: "rsyslog does not know the property or the compare operation its filter uses, so it turns the rule and its actions off: it never runs." },
 };
 
 const ruleState = (r: RsyslogRule) => STATUS[r.status ?? ""] ?? (r.refused ? STATUS.refused : r.disabled ? STATUS.disabled : undefined);
@@ -327,6 +329,9 @@ function MessageTester({ catalog, instance, config, others }: { catalog: Catalog
   const filled = (["hostname", "fromhostIp", "fromhost", "programname", "msg"] as const).some((k) => (msg[k] ?? "").trim());
   const result = useMemo(() => (filled ? evaluate(config, msg, { ruleset, templates: others }) : undefined), [config, msg, ruleset, filled, others]);
   const lowerCase = (config.globals.preserveCase ?? "").toLowerCase() === "off";
+  // As rsyslog takes a message in: a line break (and a tab) as #012 (#011), unless the file turns it off.
+  const lineBreakAs = escapesControlCharacters(config.globals) ? receivedText("\n.", config.globals).slice(0, -1) : undefined;
+  const tabAs = receivedText("\t", config.globals);
   const edit = (k: keyof TestMessage, v: string) => setMsg((m) => ({ ...m, [k]: v }));
   // Ruleset names are the same whatever their case; a listener that names none feeds the default one.
   const via = (name: string) => config.listeners.filter((l) => (l.ruleset || DEFAULT_RULESET).toLowerCase() === name.toLowerCase())
@@ -374,7 +379,13 @@ function MessageTester({ catalog, instance, config, others }: { catalog: Catalog
         <label className="rsyslog-wide">
           <span>Message text <code className="muted small">msg</code></span>
           <textarea rows={2} value={msg.msg ?? ""} placeholder='date=2026-12-14 time=09:05:00 devname="fw01" …' spellCheck={false}
-            onChange={(e) => edit("msg", e.target.value)} />
+            aria-describedby={lineBreakAs ? `${id}-msg` : undefined} onChange={(e) => edit("msg", e.target.value)} />
+          {lineBreakAs && (
+            <span className="muted small" id={`${id}-msg`}>
+              As rsyslog takes it in, a line break counts as {lineBreakAs}{tabAs !== "\t" ? ` and a tab as ${tabAs}` : ""}
+              {receivedText("a\n", config.globals) === "a" ? "; one at the end is dropped" : ""}.
+            </span>
+          )}
         </label>
       </form>
       <div aria-live="polite" className="rsyslog-result">
@@ -419,6 +430,7 @@ export function TestResult({ catalog, instance, result }: { catalog: Catalog; in
                           : w.kind === "forward" || w.kind === "other" ? w.text : <>writes <code className="rsyslog-code">{w.path}</code></>}
                         {dest && <> (<Link to={entityPath(dest.id)}>{dest.displayName ?? dest.name}</Link>)</>}
                         {w.missing.length > 0 && <span className="muted small"> Not filled in: {w.missing.join("; ")}.</span>}
+                        {(w.approximate ?? []).length > 0 && <span className="muted small"> Approximate: {w.approximate!.join("; ")}.</span>}
                       </li>
                     );
                   })}

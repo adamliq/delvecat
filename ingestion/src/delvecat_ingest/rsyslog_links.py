@@ -34,9 +34,15 @@ it is never linked or checked.
 
 from __future__ import annotations
 
+import functools
 import re
 from collections import defaultdict
 from typing import Any
+
+try:  # Python 3.11 on
+    from re import _parser as _sre  # type: ignore[attr-defined]
+except ImportError:  # Python 3.9 and 3.10
+    import sre_parse as _sre  # type: ignore[no-redef]
 
 from . import rsyslog
 from .machines import machine_name
@@ -219,7 +225,7 @@ def _shared_pcre(pattern: str) -> bool:
         c = pattern[i]
         if c == "\\":
             nxt = pattern[i + 1 : i + 2]
-            if nxt.isalnum() or nxt == "_":
+            if nxt.isalnum():  # \_ is a "_" to all of them
                 if nxt not in "dDwWsSbntrfvxu0" and (in_class or nxt not in "BAZz"):
                     return False
                 if nxt == "0" and pattern[i + 2 : i + 3].isdigit():
@@ -244,31 +250,302 @@ def _shared_pcre(pattern: str) -> bool:
             return False  # possessive
         if c == "{" and (m := _COUNT.match(pattern, i)):
             low, comma, high = m.group(1), m.group(2), m.group(3)
-            if (not low and comma and high) or any(x and int(x) > 1000 for x in (low, high)):
+            # {,n} and {,}: a count to Python, the text itself to PCRE before 10.43
+            if (not low and comma) or any(x and int(x) > 1000 for x in (low, high)):
                 return False
         i += 1
     return True
+
+
+# --- host_regex, run without backtracking ----------------------------------------------
+# Python's re backtracks: ^(?:.|.)*/x/ on a 30-character path takes minutes. The check runs
+# a pattern as Python's re reads it (sre_parse), with re's priorities (leftmost, then the
+# first alternative), but visits each (state, position) once, so the work is bounded by
+# the pattern's size times the path's length, as the destination page's matcher
+# (web/src/lib/linearRegex.ts) does.
+
+# _LOOP: the head of an unbounded repeat, a _SPLIT whose way out is ``exit``
+_CHAR, _SPLIT, _SAVE, _AT, _LOOK, _MATCH, _LOOP = range(7)
+_MAX_STATES = 20_000
+_MAX_BUILD = 200_000  # nodes written out (repeats copied), for one pattern
+_MAX_STEPS = 400_000  # (state, position) visits for one search
+
+
+class _CannotRun(Exception):
+    """A pattern the check does not run, or one that would take too long."""
+
+
+class _HostRegex:
+    def __init__(self, pattern: str) -> None:
+        try:
+            tree = _sre.parse(pattern)
+        except (re.error, RecursionError, OverflowError) as exc:
+            raise _CannotRun from exc
+        state = getattr(tree, "state", None) or getattr(tree, "pattern", None)
+        self.flags = int(getattr(state, "flags", 0))
+        self.groups = int(getattr(state, "groups", 1)) - 1
+        self.icase = bool(self.flags & re.I)
+        self.built = 0
+        self.in_look = False
+        self.look_groups: set[int] = set()
+        self.op: list[int] = []
+        self.a: list[Any] = []
+        self.b: list[int] = []
+        self.alt: list[int] = []
+        self.exit: dict[int, int] = {}
+        accept = self._state(_MATCH, None, -1)
+        try:
+            body = self._seq(list(tree), self._state(_SAVE, 1, accept))
+        except RecursionError as exc:
+            raise _CannotRun from exc
+        self.start = self._state(_SAVE, 0, body)
+
+    def _state(self, op: int, a: Any, b: int, alt: int = -1) -> int:
+        if len(self.op) >= _MAX_STATES:
+            raise _CannotRun
+        self.op.append(op)
+        self.a.append(a)
+        self.b.append(b)
+        self.alt.append(alt)
+        return len(self.op) - 1
+
+    def _seq(self, items: list, nxt: int) -> int:
+        for op, av in reversed(items):
+            nxt = self._node(op, av, nxt)
+        return nxt
+
+    def _charge(self) -> None:
+        self.built += 1
+        if self.built > _MAX_BUILD:
+            raise _CannotRun
+
+    def _node(self, op: Any, av: Any, nxt: int) -> int:
+        self._charge()
+        if op in (_sre.LITERAL, _sre.NOT_LITERAL, _sre.ANY, _sre.IN):
+            return self._state(_CHAR, (op, av), nxt)
+        if op is _sre.SUBPATTERN:
+            group, sub = av[0], av[-1]
+            if len(av) == 4 and (av[1] or av[2]):
+                raise _CannotRun  # (?i:...) and the like
+            if group is None:
+                return self._seq(list(sub), nxt)
+            if self.in_look:
+                self.look_groups.add(group)
+            close = self._state(_SAVE, 2 * group + 1, nxt)
+            return self._state(_SAVE, 2 * group, self._seq(list(sub), close))
+        if op is _sre.BRANCH:
+            starts = [self._seq(list(x), nxt) for x in av[1]]
+            s = starts[-1]
+            for x in reversed(starts[:-1]):
+                s = self._state(_SPLIT, None, x, s)
+            return s
+        if op in (_sre.MAX_REPEAT, _sre.MIN_REPEAT):
+            lo, hi, sub = av
+            lazy = op is _sre.MIN_REPEAT
+            s = nxt
+            if hi is _sre.MAXREPEAT or hi == _sre.MAXREPEAT:
+                loop = self._state(_LOOP, None, -1, -1)
+                body = self._seq(list(sub), loop)
+                self.b[loop], self.alt[loop] = (nxt, body) if lazy else (body, nxt)
+                self.exit[loop] = nxt
+                s = loop
+            else:
+                for _ in range(hi - lo):
+                    self._charge()  # a copy costs something even when its body is empty
+                    body = self._seq(list(sub), s)
+                    s = self._state(_SPLIT, None, *((nxt, body) if lazy else (body, nxt)))
+            for _ in range(lo):
+                self._charge()
+                s = self._seq(list(sub), s)
+            return s
+        if op is _sre.AT:
+            return self._state(_AT, av, nxt)
+        if op in (_sre.ASSERT, _sre.ASSERT_NOT):
+            direction, sub = av
+            width = sub.getwidth()
+            if direction < 0 and width[0] != width[1]:
+                raise _CannotRun
+            outer, self.in_look = self.in_look, True
+            accept = self._state(_MATCH, None, -1)
+            body = self._seq(list(sub), accept)
+            self.in_look = outer
+            look = (body, direction < 0, op is _sre.ASSERT_NOT, width[0])
+            return self._state(_LOOK, look, nxt)
+        raise _CannotRun  # back references, conditionals, atomic groups ...
+
+    def _takes(self, test: tuple, c: str) -> bool:
+        op, av = test
+        if op is _sre.ANY:
+            return c != "\n" or bool(self.flags & re.S)
+        if op in (_sre.LITERAL, _sre.NOT_LITERAL):
+            hit = ord(c) == av or (self.icase and c.lower() == chr(av).lower())
+            return hit if op is _sre.LITERAL else not hit
+        neg = False
+        hit = False
+        for item, arg in av:
+            if item is _sre.NEGATE:
+                neg = True
+            elif item is _sre.LITERAL:
+                hit = hit or any(ord(x) == arg for x in self._cases(c))
+            elif item is _sre.RANGE:
+                hit = hit or any(arg[0] <= ord(x) <= arg[1] for x in self._cases(c))
+            elif item is _sre.CATEGORY:
+                hit = hit or _category(arg, c)
+            else:
+                raise _CannotRun
+        return hit != neg
+
+    def _cases(self, c: str) -> tuple[str, ...]:
+        return (c, c.lower(), c.upper()) if self.icase else (c,)
+
+    def _holds(self, at: Any, text: str, pos: int) -> bool:
+        n = len(text)
+        if at in (_sre.AT_BEGINNING, _sre.AT_BEGINNING_STRING):
+            return pos == 0
+        if at is _sre.AT_END:
+            return pos == n or (pos == n - 1 and text[-1] == "\n")
+        if at is _sre.AT_END_STRING:
+            return pos == n
+        if at in (_sre.AT_BOUNDARY, _sre.AT_NON_BOUNDARY):
+            before = pos > 0 and _word(text[pos - 1])
+            after = pos < n and _word(text[pos])
+            return (before != after) == (at is _sre.AT_BOUNDARY)
+        raise _CannotRun
+
+    def search(self, text: str) -> list[int] | None:
+        """The leftmost match's group spans as [start0, end0, start1, end1, ...], or None.
+        Raises _CannotRun when it would take more than ``_MAX_STEPS``."""
+        steps = [0]
+        looks: dict[tuple[int, int], bool] = {}
+        return self._run(self.start, text, range(len(text) + 1), None, steps, looks)
+
+    def _run(
+        self,
+        start: int,
+        text: str,
+        starts: Any,
+        end_at: int | None,
+        steps: list[int],
+        looks: dict[tuple[int, int], bool],
+    ) -> list[int] | None:
+        n = len(text)
+        caps = [-1] * (2 * self.groups + 2)
+        seen: set[tuple[int, int]] = set()  # a state reached again at a position fails again
+        for first in starts:
+            stack: list[tuple[int, int]] = [(start, first)]
+            while stack:
+                pc, pos = stack.pop()
+                if pc < 0:  # undo a capture on the way back
+                    caps[-pc - 1] = pos
+                    continue
+                while True:
+                    if (pc, pos) in seen:
+                        # back at a repeat's head without taking a character: as Python and
+                        # PCRE, that empty round ends the repeat
+                        if self.op[pc] == _LOOP and (self.exit[pc], pos) not in seen:
+                            pc = self.exit[pc]
+                            continue
+                        break
+                    seen.add((pc, pos))
+                    steps[0] += 1
+                    if steps[0] > _MAX_STEPS:
+                        raise _CannotRun
+                    op = self.op[pc]
+                    if op == _CHAR:
+                        if pos >= n or not self._takes(self.a[pc], text[pos]):
+                            break
+                        pc, pos = self.b[pc], pos + 1
+                    elif op in (_SPLIT, _LOOP):
+                        stack.append((self.alt[pc], pos))
+                        pc = self.b[pc]
+                    elif op == _SAVE:
+                        slot = self.a[pc]
+                        stack.append((-slot - 1, caps[slot]))
+                        caps[slot] = pos
+                        pc = self.b[pc]
+                    elif op == _AT:
+                        if not self._holds(self.a[pc], text, pos):
+                            break
+                        pc = self.b[pc]
+                    elif op == _LOOK:
+                        if not self._look(pc, text, pos, steps, looks):
+                            break
+                        pc = self.b[pc]
+                    else:  # _MATCH
+                        if end_at is None or pos == end_at:
+                            return list(caps)
+                        break
+        return None
+
+    def _look(
+        self, pc: int, text: str, pos: int, steps: list[int], looks: dict[tuple[int, int], bool]
+    ) -> bool:
+        if (pc, pos) not in looks:
+            body, behind, neg, width = self.a[pc]
+            if behind:
+                at = pos - width
+                found = at >= 0 and self._run(body, text, (at,), pos, steps, looks) is not None
+            else:
+                found = self._run(body, text, (pos,), None, steps, looks) is not None
+            looks[(pc, pos)] = found != neg
+        return looks[(pc, pos)]
+
+
+def _word(c: str) -> bool:
+    return c.isalnum() or c == "_"
+
+
+def _category(cat: Any, c: str) -> bool:
+    name = str(cat)
+    if name.endswith("NOT_DIGIT"):
+        return not c.isdecimal()
+    if name.endswith("DIGIT"):
+        return c.isdecimal()
+    if name.endswith("NOT_SPACE"):
+        return not c.isspace()
+    if name.endswith("SPACE"):
+        return c.isspace()
+    if name.endswith("NOT_WORD"):
+        return not _word(c)
+    if name.endswith("WORD"):
+        return _word(c)
+    raise _CannotRun
+
+
+@functools.lru_cache(maxsize=256)
+def _host_regex(pattern: str) -> _HostRegex | None:
+    try:
+        return _HostRegex(pattern)
+    except _CannotRun:
+        return None
 
 
 def _regex_takes_host(pattern: str, dest: dict[str, Any]) -> bool | None:
     """Whether a host_regex's first group is the sender's name in a path the destination
     writes, for one of a few real-looking names (an address, a short or a full name): all
     of it, or a full name up to a dot (its short name). None when it cannot tell: Python
-    cannot run it, or it uses what PCRE and Python read differently (``_shared_pcre``)."""
+    cannot read it, it uses what PCRE and Python read differently (``_shared_pcre``), its
+    first group is inside a look-around, or it would take too long."""
     if not _shared_pcre(pattern):
         return None
-    try:
-        rx = re.compile(_PCRE_NAMED_GROUP.sub("(?P<", pattern))
-    except re.error:
+    rx = _host_regex(_PCRE_NAMED_GROUP.sub("(?P<", pattern))
+    if rx is None or 1 in rx.look_groups:
         return None  # PCRE that Python lacks: not something to warn about
     if rx.groups < 1:
         return False
-    for path, start, end in rsyslog.host_samples(dest):
-        m = rx.search(path)
-        if not m or m.start(1) != start or not start < m.end(1) <= end:
+    for path, spans in rsyslog.host_samples(dest):
+        try:
+            caps = rx.search(path)
+        except _CannotRun:
+            return None
+        if caps is None:
             continue
-        if m.end(1) == end or (path[m.end(1)] == "." and not _ADDRESS.match(path[start:end])):
-            return True
+        a, b = caps[2], caps[3]
+        for start, end in spans:
+            if a != start or not start < b <= end:
+                continue
+            if b == end or (path[b] == "." and not _ADDRESS.match(path[start:end])):
+                return True
     return False
 
 

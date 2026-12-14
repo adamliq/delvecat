@@ -782,8 +782,8 @@ export const REMEDIES: Record<string, Remedy> = {
     spl: (e) => `| tstats count latest(_time) as last where index=* source=${q(String(props(e).globPath ?? `${String(props(e).directory ?? "")}/*`))} by index, sourcetype, host | convert ctime(last)`,
   },
   rsyslogHostSegment: {
-    why: "Splunk's host for these events is a folder that is not the sender's name (or the syslog server's own name), so searching or alerting by host misses them and every device looks like one.",
-    fix: "Set host_segment on the input to the folder named after the sender (the path on this page marks it), or a host_regex whose first group is that folder.",
+    why: "Splunk's host for these events is not the sender's name (another folder, a whole file name, or the syslog server's own name), so searching or alerting by host misses them and every device looks like one.",
+    fix: "Set host_segment on the input to the folder named after the sender (the path on this page marks it), or a host_regex whose first group is the sender's name. When the name is only part of a folder or file name (%HOSTNAME%.log, say), only a host_regex can take it.",
     spl: (e) => `| tstats count where index=* source=${q(String(props(e).globPath ?? `${String(props(e).directory ?? "")}/*`))} by host | sort - count`,
   },
   rsyslogRuleShadowed: {
@@ -803,8 +803,8 @@ export const REMEDIES: Record<string, Remedy> = {
     fix: "Define the template before the first rule that uses it (or in a file read earlier), or correct the template's name.",
   },
   rsyslogFilterInvalid: {
-    why: "rsyslog does not know the filter's compare operation (it reads them in lower case only), so it turns the rule off: the messages it was written for are filed by later rules, or not at all.",
-    fix: "Write the operation in lower case (contains, isequal, startswith, endswith, regex, ereregex or isempty), then restart rsyslog and check its start-up messages.",
+    why: "rsyslog does not know the property the filter tests or its compare operation, so it turns the rule off: the messages it was written for are filed by later rules, or not at all.",
+    fix: "Use a property rsyslog knows (hostname, fromhost-ip, msg, programname and the like) and one of its compare operations (contains, isequal, startswith, endswith, regex, ereregex or isempty), then restart rsyslog and check its start-up messages.",
   },
   rsyslogPathFromMessage: {
     why: "The file name comes from the message text, which anyone who can send to the syslog server controls: a crafted message can write outside the folder or create a very large number of files and folders.",

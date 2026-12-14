@@ -1830,13 +1830,13 @@ def test_unknown_compare_operation_turns_the_filter_off() -> None:
         ':hostname, contains_i, "FW" /data/fw.log\n'
         "& stop\n"
         ':hostname, endswith, "x" /data/x.log\n'
-        ':hostname, ISEQUAL, "y" /data/y.log\n'
+        ':hostname, fooequal, "y" /data/y.log\n'
         "*.* /data/all.log\n"
     )
     parsed = parse(text, PATH)
     rule = by_line(parsed)
     assert rule[1]["disabled"] and rule[1]["refused"] == {"line": 1, "operator": "contains_i"}
-    assert rule[4]["refused"]["operator"] == "ISEQUAL"
+    assert rule[4]["refused"]["operator"] == "fooequal"
     assert not rule[3]["disabled"]
     items, notes = lint(parsed)
     assert checks(items) == [
@@ -1845,6 +1845,7 @@ def test_unknown_compare_operation_turns_the_filter_off() -> None:
         ("rsyslogFilterInvalid", 4),
     ]
     assert "rsyslog does not know" in items[0]["message"]
+    assert "lower case" not in items[0]["message"]
     # the stop on line 2 belongs to a filter that is off: line 3 is not shadowed and
     # all.log is the only other file its messages reach
     assert "line 5" in items[1]["message"]
@@ -1909,3 +1910,202 @@ def test_comments_and_names_keep_no_secrets_or_addresses() -> None:
     # "call a@b" is an error to rsyslog, not a call of "a" and a forward to "b"
     assert not any(a["type"] in ("call", "forward") for r in parsed["rules"] for a in r["actions"])
     assert 9 in parsed["unparsedLines"]
+
+
+# --------------------------------------------------------------------------------------
+# Review round 2
+
+
+def test_a_negated_stop_shadows_only_what_it_stops() -> None:
+    # "keep only CEF, then route": a Fortinet CEF message gets past the first stop
+    cef = (
+        'input(type="imtcp" port="514" ruleset="cef")\n'
+        'ruleset(name="cef") {\n'
+        '  if not ($msg contains "CEF:") then stop\n'
+        '  if $msg contains "Fortinet" then {\n'
+        '    action(type="omfile" file="/var/log/cef/fortinet.log")\n'
+        "    stop\n"
+        "  }\n"
+        '  if $msg contains "Palo Alto" then {\n'
+        '    action(type="omfile" file="/var/log/cef/paloalto.log")\n'
+        "    stop\n"
+        "  }\n"
+        '  action(type="omfile" file="/var/log/cef/other.log")\n'
+        "}\n"
+    )
+    parsed = parse(cef, PATH)
+    items, _ = lint(parsed)
+    assert items == []
+    assert {r["status"] for d in destinations(parsed) for r in d["rules"]} == {"ok"}
+    # and the checks it hid show again: a Fortinet message is kept twice
+    twice = cef.replace('    stop\n  }\n  if $msg contains "Palo', '  }\n  if $msg contains "Palo')
+    assert checks(lint(parse(twice, PATH))[0]) == [("rsyslogNoStop", 4)]
+    legacy = (
+        ':hostname, !startswith, "fw-" stop\n'
+        ':hostname, contains, "core" /var/log/fw/core.log\n'
+        "& stop\n"
+        ':hostname, startswith, "rt-" /var/log/rt.log\n'
+        "& stop\n"
+    )
+    # fw-core1 reaches line 2; no name starting rt- gets past line 1
+    assert checks(lint(parse(legacy, PATH))[0]) == [("rsyslogRuleShadowed", 4)]
+
+
+def test_compare_operations_are_read_in_any_case() -> None:
+    text = (
+        ':fromhost-ip, IsEqual, "10.1.1.5" /var/log/remote/lb.log\n'
+        "& stop\n"
+        ':msg, Contains, "error" /var/log/remote/errors.log\n'
+        ':fromhost-ip, ISEQUAL, "10.1.1.5" /var/log/remote/lb-again.log\n'
+        ':msg, !Contains, "x" stop\n'
+        "*.* /var/log/remote/all.log\n"
+    )
+    parsed = parse(text, PATH)
+    assert not any(r.get("refused") or r.get("disabled") for r in parsed["rules"])
+    assert [by_line(parsed)[n]["filter"]["operator"] for n in (1, 3, 4, 5)] == [
+        "isequal", "contains", "isequal", "contains"
+    ]  # fmt: skip
+    items, _ = lint(parsed)
+    assert checks(items) == [("rsyslogNoStop", 3), ("rsyslogRuleShadowed", 4)]
+    assert "the rule on line 1 (fromhost-ip) catches the same messages" in items[1]["message"]
+    names = {d["name"] for d in destinations(parsed)}
+    assert {"/var/log/remote/lb.log", "/var/log/remote/errors.log"} <= names
+
+
+def test_an_unknown_property_turns_the_filter_off() -> None:
+    text = (
+        ':fromhostip, isequal, "10.1.1.5" /var/log/lb.log\n'
+        "& stop\n"
+        ':fromhost-ip, isequal, "10.1.1.5" /var/log/lb2.log\n'
+        "& stop\n"
+    )
+    parsed = parse(text, PATH)
+    rule = by_line(parsed)[1]
+    assert rule["disabled"] and rule["refused"] == {"line": 1, "property": "fromhostip"}
+    items, _ = lint(parsed)
+    assert checks(items) == [("rsyslogFilterInvalid", 1)]
+    assert "uses property fromhostip, which rsyslog does not know" in items[0]["message"]
+    # the stop on line 2 is off with its filter: line 3 is not shadowed
+    assert {d["name"] for d in destinations(parsed)} == {"/var/log/lb2.log"}
+    # rsyslog's own properties, the $ ones too, are known
+    known = (
+        ':$myhostname, isequal, "a" /var/log/a.log\n:timereceived, contains, "b" /var/log/b.log\n'
+    )
+    assert not any(r.get("refused") for r in parse(known, PATH)["rules"])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "".join(
+            f'if $programname == "app" and $msg contains "k{i}" then {{ /var/log/a{i}.log\n'
+            "stop }\n"
+            for i in range(10_000)
+        ),
+        "".join(f':msg, contains, "k{i}" /var/log/a{i}.log\n& stop\n' for i in range(10_000)),
+        "".join(f'$template T{i},"/var/log/remote/{i}/%HOSTNAME%.log"\n' for i in range(2000))
+        + "".join(
+            f"local0.* ?T{i % 2000};F{i}\n& ?T{(i + 1) % 2000};G{i}\n" for i in range(10_000)
+        ),
+        "".join(
+            f'ruleset(name="r{i}") {{\n'
+            + "".join(f"*.* /var/log/c{i}_{k}.log\n" for k in range(9))
+            + f"*.* call r{i + 1}\n}}\n"
+            for i in range(999)
+        )
+        + 'ruleset(name="r999") {\nstop\n}\n',
+    ],
+    ids=["one stop per device", "legacy stops", "templates", "call chain"],
+)
+def test_central_server_layouts_stay_fast(text: str) -> None:
+    parsed, linted, dests, seconds = run_all(text)
+    assert seconds < 5
+    assert dests
+    # the checks alone took 3 to 6 seconds on each before
+    start = time.perf_counter()
+    lint(parsed)
+    assert time.perf_counter() - start < 2.5
+    notes = note_checks(linted)
+    assert "checkError" not in notes and "readError" not in notes
+
+
+def test_actions_rsyslog_turns_off_need_no_stop() -> None:
+    text = (
+        '$template DynFile ,"/var/log/remote/%HOSTNAME%.log"\n'
+        '$template Fmt\t,"%msg%\\n"\n'
+        "*.* ?DynFile;Fmt\n"
+        ':msg, contains, "x" ?DynFile\n'
+    )
+    items, _ = lint(parse(text, PATH))
+    assert checks(items) == [
+        ("rsyslogTemplateMissing", 3),
+        ("rsyslogTemplateMissing", 3),
+        ("rsyslogTemplateMissing", 4),
+    ]
+
+
+def test_reset_config_variables_restores_the_default_modes() -> None:
+    # the modes go back to 0644 and 0700; the umask stays
+    reset = "$umask 0000\n$FileCreateMode 0640\n$ResetConfigVariables\n*.* /var/log/local.log\n"
+    items, _ = lint(parse(reset, PATH))
+    assert checks(items) == [("rsyslogFileMode", 1)]
+    assert "0644 (the default)" in items[0]["message"]
+    reset = (
+        "$umask 0022\n$FileCreateMode 0755\n$DirCreateMode 0755\n$ResetConfigVariables\n"
+        "$FileOwner syslog\n$FileGroup adm\n*.* /var/log/remote/all.log\n"
+    )
+    items, notes = lint(parse(reset, PATH))
+    assert "rsyslogFileMode" not in {i["check"] for i in items}
+    assert "0755" not in json.dumps(notes)
+
+
+def test_no_catch_all_note_on_a_rule_that_never_runs() -> None:
+    text = (
+        'input(type="imudp" port="514")\n'
+        'if $fromhost-ip startswith "10.1." then {\n'
+        '  action(type="omfile" file="/var/log/net1.log")\n'
+        "  stop\n"
+        '} else if $fromhost-ip startswith "10.2." then {\n'
+        '  action(type="omfile" file="/var/log/net2.log")\n'
+        "  stop\n"
+        "} else {\n"
+        '  action(type="omfile" file="/var/log/other.log")\n'
+        "  stop\n"
+        "}\n"
+        'action(type="omfile" file="/var/log/never.log")\n'
+    )
+    items, notes = lint(parse(text, PATH))
+    assert checks(items) == [("rsyslogRuleShadowed", 12)]
+    assert "catchAllNoStop" not in {n["check"] for n in notes}
+
+
+@pytest.mark.parametrize(
+    ("pattern", "ere"), [(r"(a)|b\1", True), (r"(x)|(a|\1)", True), (r"\(a\)\|\1", False)]
+)
+def test_back_reference_to_a_group_in_another_branch_is_invalid(pattern: str, ere: bool) -> None:
+    # glibc: "Invalid back reference"; a group in the same branch is fine
+    assert regex_to_python(pattern, ere) is None
+    op = "ereregex" if ere else "regex"
+    text = f':msg, {op}, "{pattern.replace(chr(92), chr(92) * 2)}" /var/log/x.log\n& stop\n'
+    items, _ = lint(parse(text, PATH))
+    assert checks(items) == [("rsyslogRegex", 1)]
+    assert "not a valid POSIX regular expression" in items[0]["message"]
+    assert regex_to_python(r"((a)|b)\2", True) is not None
+
+
+def test_how_messages_are_taken_in_is_kept() -> None:
+    text = (
+        'global(parser.escapeControlCharacterTab="off" parser.controlCharacterEscapePrefix="^"\n'
+        '       parser.escape8BitCharactersOnReceive="on")\n'
+        "$DropTrailingLFOnReception off\n"
+        "$EscapeControlCharactersOnReceive off\n"
+    )
+    parsed = parse(text, PATH)
+    assert parsed["unparsed"] == 0
+    assert parsed["globals"] == {
+        "escapeControlCharacterTab": "off",
+        "controlCharacterEscapePrefix": "^",
+        "escape8BitCharactersOnReceive": "on",
+        "dropTrailingLfOnReception": "off",
+        "escapeControlCharactersOnReceive": "off",
+    }
