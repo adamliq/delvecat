@@ -28,7 +28,7 @@ export const SECTIONS: Section[] = [
   { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "fewerRuns", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "lookups", title: "Lookups", checks: ["lookupErrors", "lookupMissingFile", "automaticLookupMissing"], empty: "No scheduled run failed on a lookup, and every lookup's file, collection and definition is there." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2", "serverDown", "clusterFactorsNotMet", "peerVersionSkew", "serverHealth", "searchHeadIndexes"], empty: "splunkd reports itself healthy, the license and KV store are fine, and nothing asks for Python 2." },
-  { id: "forwarders", title: "Forwarders and deployment", checks: ["outputInsecure", "silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
+  { id: "forwarders", title: "Forwarders and deployment", checks: ["outputInsecure", "inputSslWeak", "silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
   { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider", "catalogDatasetUnhealthy"], empty: "Every federated provider is reachable, every federated index has one, and every catalogued dataset is found." },
   { id: "pipelines", title: "Edge and Ingest Processor", checks: ["pipelineNotApplied", "pipelineNotRunning"], empty: "Every pipeline is applied and running." },
@@ -542,9 +542,14 @@ export const REMEDIES: Record<string, Remedy> = {
     spl: (e) => `| dbinspect index=${q(e.name)} | stats sum(sizeOnDiskMB) as mb min(startEpoch) as first max(endEpoch) as last count as buckets by splunk_server, state | convert ctime(first) ctime(last)`,
   },
   outputInsecure: {
-    why: "Without TLS, events (and the forwarder's identity) cross the network in clear and anyone on the path can read or inject them. Without indexer acknowledgement, events in flight are lost when an indexer restarts or fails.",
-    fix: "In the output group (outputs.conf), turn on TLS (useSSL = true with a client certificate, and the indexers' receiving port on SSL) and useACK = true.",
-    spl: () => `| rest splunk_server=local /services/configs/conf-outputs | search title=tcpout:* | table title server useACK useSSL clientCert`,
+    why: "Without TLS, events (and the forwarder's identity) cross the network in clear and anyone on the path can read or inject them. TLS without checking the indexers' certificates (or their names) lets a machine posing as an indexer take the data. Without indexer acknowledgement, events in flight are lost when an indexer restarts or fails.",
+    fix: "In the output group (outputs.conf), turn on TLS (useSSL = true with a client certificate, and the indexers' receiving port on SSL), useACK = true, and sslVerifyServerCert = true with sslCommonNameToCheck or sslAltNameToCheck set to the indexers' certificate names.",
+    spl: () => `| rest splunk_server=local /services/configs/conf-outputs | search title=tcpout* | table title server useACK useSSL clientCert sslVerifyServerCert sslCommonNameToCheck sslAltNameToCheck`,
+  },
+  inputSslWeak: {
+    why: "Without client certificates, any machine that can reach a receiving port can send it events, under any host name; SSL 3, TLS 1.0 and TLS 1.1 have known weaknesses and are refused by current clients and auditors.",
+    fix: "In inputs.conf [SSL] (TCP over SSL) or [http] (HEC): set requireClientCert = true with the forwarders' certificates signed by your authority, and sslVersions = tls1.2 (or leave it unset: TLS 1.2 and later).",
+    spl: () => `| rest splunk_server=local /services/configs/conf-inputs | search title=SSL OR title=http | table title requireClientCert sslVersions cipherSuite`,
   },
   defaultIndex: {
     why: "Inputs that set no index send to the default index (main): their data is mixed with everything else there, kept for main's retention and readable by every role that can search main.",

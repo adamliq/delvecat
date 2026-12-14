@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from delvecat_ingest.connectors import deployment_server as ds
@@ -146,3 +147,129 @@ def test_network_inputs_keep_connection_host(tmp_path):
     assert "connectionHost" not in ent["org_receive:splunktcp-ssl:9998"]  # not set
     assert ent["org_receive:udp://514"]["connectionHost"] == "ip"
     assert "connectionHost" not in ent["org_receive:monitor:///var/log"]
+
+
+def test_ssl_listeners_keep_what_they_ask_of_senders():
+    t = _rest(
+        {
+            "/servicesNS/-/-/data/inputs/tcp/cooked": [("9997", {}), ("9996", {})],
+            "/servicesNS/-/-/data/inputs/http": [("http://shop", {})],
+            "/services/data/inputs/http/http": [
+                ("http", {"enableSSL": "1", "sslVersions": "tls1.2", "sslPassword": "Pw-1"})
+            ],
+            "/servicesNS/-/-/configs/conf-inputs": [
+                ("splunktcp-ssl:9997", {}),
+                ("splunktcp://9996", {}),
+                (
+                    "SSL",
+                    {
+                        "requireClientCert": "false",
+                        "sslVersions": "*,-ssl2",
+                        "serverCert": "/opt/s.pem",
+                        "sslPassword": "Pw-2",
+                    },
+                ),  # fmt: skip
+            ],
+        }
+    )
+    out = ExtractResult()
+    data.extract_inputs(Ctx(t, "acme"), out)
+    p = {e["name"]: e["properties"] for e in out.entities}
+    assert p["splunktcp://9997"]["requireClientCert"] is False
+    assert p["splunktcp://9997"]["sslVersions"] == "*,-ssl2"
+    assert "requireClientCert" not in p["splunktcp://9996"]  # not over SSL
+    assert p["http://shop"]["sslVersions"] == "tls1.2"
+    text = json.dumps(out.entities) + json.dumps(out.instance_facts)
+    assert "Pw-1" not in text and "Pw-2" not in text and "/opt/s.pem" not in text
+
+
+def test_tcpout_groups_say_whether_they_check_the_indexers():
+    t = _rest(
+        {
+            "/servicesNS/-/-/configs/conf-outputs": [
+                ("tcpout", {"useSSL": "true", "sslVerifyServerCert": "true"}),
+                ("tcpout:checked", {"sslCommonNameToCheck": "idx.acme.example"}),
+                ("tcpout:any_name", {}),
+                ("tcpout:unchecked", {"sslVerifyServerCert": "false"}),
+                ("tcpout:clear", {"useSSL": "false"}),
+            ]
+        }
+    )
+    out = ExtractResult()
+    outputs.extract_outputs(Ctx(t, "acme"), out)
+    p = {e["name"]: e["properties"] for e in out.entities}
+    assert (p["tcpout:checked"]["verifyServerCert"], p["tcpout:checked"]["checksServerName"]) == (
+        True,
+        True,
+    )
+    assert p["tcpout:any_name"]["checksServerName"] is False
+    assert p["tcpout:unchecked"]["verifyServerCert"] is False
+    assert "verifyServerCert" not in p["tcpout:clear"]
+    assert "idx.acme.example" not in json.dumps(out.entities)  # names are not kept
+
+
+def test_deployment_apps_keep_listener_and_server_checks(tmp_path):
+    _write(
+        tmp_path,
+        "org_receive",
+        "inputs",
+        "[SSL]\nrequireClientCert = true\nsslVersions = tls1.2\n\n[splunktcp-ssl:9997]\n\n"
+        "[http]\nsslVersions = tls,-tls1.0\n\n[http://shop]\n",
+    )
+    _write(
+        tmp_path,
+        "org_out",
+        "outputs",
+        "[tcpout:a]\nserver = i:9997\nuseSSL = true\nsslVerifyServerCert = true\n"
+        "sslAltNameToCheck = idx\n",
+    )
+    p = {e["name"]: e["properties"] for e in ds.extract(_rest({}), "ds", tmp_path).entities}
+    assert p["org_receive:splunktcp-ssl:9997"]["requireClientCert"] is True
+    assert p["org_receive:http://shop"]["sslVersions"] == "tls,-tls1.0"
+    assert (
+        p["org_out:tcpout:a"]["verifyServerCert"],
+        p["org_out:tcpout:a"]["checksServerName"],
+    ) == (
+        True,
+        True,
+    )
+
+
+def test_allowed_tls_versions():
+    from delvecat_ingest.connectors.splunk.data import allowed_tls
+
+    assert allowed_tls(None) is None
+    assert allowed_tls("tls1.2") == ["tls1.2"]
+    assert allowed_tls("*,-ssl2") == ["ssl3", "tls1.0", "tls1.1", "tls1.2", "tls1.3"]
+    assert allowed_tls("tls,-tls1.0") == ["tls1.1", "tls1.2", "tls1.3"]
+    assert allowed_tls("TLS1.2, tls1.3") == ["tls1.2", "tls1.3"]
+
+
+def test_ssl_findings_on_inputs_and_outputs():
+    from delvecat_ingest.health import _input_ssl_checks, _output_checks
+
+    def checks(fn, props):
+        out: list[dict[str, str]] = []
+        fn({"properties": props}, out)
+        return [c["message"] for c in out]
+
+    tcp = {"kind": "splunktcp-ssl", "ssl": True}
+    weak = checks(_input_ssl_checks, {**tcp, "requireClientCert": False, "sslVersions": "*,-ssl2"})
+    assert len(weak) == 1
+    assert "requireClientCert" in weak[0] and "SSL 3, TLS 1.0, TLS 1.1" in weak[0]
+    good = {**tcp, "requireClientCert": True, "sslVersions": "tls1.2"}
+    assert checks(_input_ssl_checks, good) == []
+    # HEC senders show a token: no certificate needed; Splunk's default versions are fine.
+    assert (
+        checks(_input_ssl_checks, {"kind": "http", "ssl": True, "requireClientCert": False}) == []
+    )
+    assert checks(_input_ssl_checks, {"kind": "tcp", "ssl": False}) == []
+
+    base = {"kind": "tcpout", "useAck": True, "ssl": True}
+    assert "sslVerifyServerCert" in checks(_output_checks, {**base, "verifyServerCert": False})[0]
+    named = checks(_output_checks, {**base, "verifyServerCert": True, "checksServerName": False})
+    assert "sslCommonNameToCheck" in named[0]
+    assert (
+        checks(_output_checks, {**base, "verifyServerCert": True, "checksServerName": True}) == []
+    )
+    assert checks(_output_checks, base) == []  # read before these settings were collected

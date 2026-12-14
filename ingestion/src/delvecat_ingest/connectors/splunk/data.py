@@ -533,6 +533,7 @@ def _hec_global(ctx: Ctx, out: ExtractResult) -> bool:
         "enabled": enabled,
         "port": to_int(c.get("port")),
         "ssl": as_bool(c.get("enableSSL", True)),
+        **ssl_input_settings(c),
         # How HEC handles connections: its I/O threads, the most threads and sockets
         # (0: Splunk decides), acknowledgement cleanup and back-pressure.
         "dedicatedIoThreads": to_int(c.get("dedicatedIoThreads")),
@@ -543,6 +544,14 @@ def _hec_global(ctx: Ctx, out: ExtractResult) -> bool:
         "maxEventSize": c.get("jsonParserMaxEventSize") or None,
     }
     return enabled
+
+
+def _listener_ssl(ctx: Ctx, kind: str, hec: dict[str, Any]) -> dict[str, Any]:
+    """An SSL input's client certificate, versions and ciphers: HEC's for a token, the
+    [SSL] stanza's for TCP."""
+    if kind == "http":
+        return {k: hec.get(k) for k in ("requireClientCert", "sslVersions", "cipherSuite")}
+    return _ssl_stanza(ctx)
 
 
 def _not_recursive(c: dict[str, Any]) -> bool | None:
@@ -574,6 +583,43 @@ def input_ssl(kind: str, hec_ssl: bool | None = True) -> bool | None:
     return SSL_INPUT_KINDS.get(kind)
 
 
+# Splunk's sslVersions words, and the old versions a check warns of.
+_TLS_ALL = ("ssl3", "tls1.0", "tls1.1", "tls1.2", "tls1.3")
+OLD_TLS = ("ssl3", "tls1.0", "tls1.1")
+
+
+def allowed_tls(versions: str | None) -> list[str] | None:
+    """The protocol versions an ``sslVersions`` value allows, in order: "*" is every one,
+    "tls" every TLS version, and "-x" takes one away ("*,-ssl2", "tls1.2"). None when not
+    set (Splunk's default: TLS 1.2 and later)."""
+    if not versions or not str(versions).strip():
+        return None
+    allowed: set[str] = set()
+    for word in (w.strip().lower() for w in str(versions).split(",")):
+        drop = word.startswith("-")
+        word = word.lstrip("-")
+        names = _TLS_ALL if word == "*" else _TLS_ALL[1:] if word == "tls" else (word,)
+        allowed = allowed - set(names) if drop else allowed | set(names)
+    return [v for v in _TLS_ALL if v in allowed]
+
+
+def ssl_input_settings(c: dict[str, Any]) -> dict[str, Any]:
+    """What an SSL listener asks of its senders, from the [SSL] stanza (TCP over SSL) or
+    the [http] stanza (HEC): whether a client certificate is required, the protocol
+    versions and cipher suite. Never passwords or certificate files."""
+    return {
+        "requireClientCert": as_bool(c.get("requireClientCert", False)),
+        "sslVersions": c.get("sslVersions") or None,
+        "cipherSuite": c.get("cipherSuite") or None,
+    }
+
+
+def _ssl_stanza(ctx: Ctx) -> dict[str, Any]:
+    """inputs.conf's [SSL] stanza (read with the ports' SSL), as ssl_input_settings."""
+    _ssl_by_port(ctx)
+    return ctx.cache.get("ssl-stanza") or ssl_input_settings({})
+
+
 def _ssl_by_port(ctx: Ctx) -> dict[str, bool] | None:
     """{"splunktcp://9997": True, "tcp://514": False}: whether each TCP port in inputs.conf
     is an SSL one ([splunktcp-ssl:9997], [tcp-ssl:514]) or a plain one. None when
@@ -589,6 +635,9 @@ def _ssl_by_port(ctx: Ctx) -> dict[str, bool] | None:
     ctx.cache["ssl-ports"] = found
     for e in entries:
         stanza = e["name"]
+        if stanza == "SSL":
+            ctx.cache["ssl-stanza"] = ssl_input_settings(content(e))
+            continue
         kind, sep, port = stanza.partition("://")
         if not sep:
             kind, _, port = stanza.partition(":")
@@ -657,6 +706,8 @@ def extract_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
                     "interval": c.get("interval") or None,
                     # Takes data over SSL (TCP inputs; HEC tokens follow HEC's enableSSL).
                     "ssl": ssl,
+                    # What it asks of senders over SSL ([SSL] or [http] stanza).
+                    **(_listener_ssl(ctx, kind, hec) if ssl else {}),
                     # A monitor input's file filters (which files under its path it reads).
                     "whitelist": c.get("whitelist") or None,
                     "blacklist": c.get("blacklist") or None,
@@ -786,6 +837,7 @@ def extract_conf_inputs(ctx: Ctx, out: ExtractResult) -> int:
                 # [splunktcp-ssl:<port>] and [tcp-ssl:<port>] take data over SSL, and set
                 # their events' host from the sender as connection_host says.
                 "ssl": input_ssl(kind),
+                **(_ssl_stanza(ctx) if input_ssl(kind) else {}),
                 "connectionHost": connection_host(kind, c),
             },
         )

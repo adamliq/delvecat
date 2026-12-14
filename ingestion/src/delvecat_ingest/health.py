@@ -24,6 +24,7 @@ from typing import Any
 
 from .compat import parse_iso
 from .connectors.splunk.capabilities import risk_of
+from .connectors.splunk.data import OLD_TLS, allowed_tls
 from .cron import runs_per_day
 from .drilldown import evaluate_drilldowns
 from .es8 import evaluate_es8
@@ -2315,9 +2316,42 @@ def _output_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
         missing.append("TLS (data and the forwarder's identity travel in clear)")
     if not p.get("useAck"):
         missing.append("acknowledgement (useACK: data in flight is lost if an indexer goes)")
+    if p.get("ssl") and "verifyServerCert" in p:
+        if not p.get("verifyServerCert"):
+            missing.append(
+                "checking the indexers' certificates (sslVerifyServerCert: a machine posing"
+                " as an indexer can take the data)"
+            )
+        elif not p.get("checksServerName"):
+            missing.append(
+                "checking the certificate's name (sslCommonNameToCheck or sslAltNameToCheck:"
+                " any certificate from the same authority is taken)"
+            )
     if missing:
         msg = "Sends without " + " and without ".join(missing)
         _check(checks, "outputInsecure", "warning", msg)
+
+
+def _input_ssl_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """An input taking data over SSL that does not ask senders for a certificate (TCP; HEC
+    senders show a token instead), or that allows TLS older than 1.2. Only where the build
+    read these settings."""
+    p = e.get("properties") or {}
+    if not p.get("ssl"):
+        return
+    reasons = []
+    if p.get("kind") != "http" and p.get("requireClientCert") is False:
+        reasons.append(
+            "does not require a client certificate (requireClientCert): any machine that"
+            " reaches the port can send data"
+        )
+    old = [v for v in allowed_tls(p.get("sslVersions")) or [] if v in OLD_TLS]
+    if old:
+        names = ", ".join(v.replace("ssl3", "SSL 3").replace("tls", "TLS ") for v in old)
+        reasons.append(f"allows {names} (sslVersions = {p['sslVersions']})")
+    if reasons:
+        msg = "Takes data over SSL but " + " and ".join(reasons)
+        _check(checks, "inputSslWeak", "warning", msg)
 
 
 def _index_unwritten_checks(
@@ -3940,6 +3974,8 @@ def evaluate_health(
         checks: list[dict[str, str]] = []
         obs = (e.get("properties") or {}).get("observed") or {}
         usage = e.get("usage") or {}
+        if e["type"] == "input":
+            _input_ssl_checks(e, checks)
         if e["type"] in ("index", "sourcetype"):
             _data_checks(e, obs, as_of, checks)
         if e["type"] == "sourcetype":

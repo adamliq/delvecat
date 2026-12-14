@@ -36,10 +36,11 @@ from .splunk.data import (
     connection_host,
     input_accounts,
     input_ssl,
+    ssl_input_settings,
     stream_app_location,
 )
 from .splunk.outputs import _SECRET as OUTPUT_SECRET
-from .splunk.outputs import _uses_ssl, index_and_forward
+from .splunk.outputs import _uses_ssl, index_and_forward, server_checks
 
 PRODUCT = "deploymentServer"
 NS_SYSTEM = "/servicesNS/nobody/system"
@@ -342,6 +343,7 @@ def _app_outputs(
             "compressed": as_bool(c["compressed"]) if "compressed" in c else None,
             # useSSL, else legacy: SSL when a client certificate is set ([tcpout] too).
             "ssl": _uses_ssl(c, tcpout) if kind == "tcpout" else None,
+            **(server_checks(c, tcpout) if kind == "tcpout" and _uses_ssl(c, tcpout) else {}),
             "protocol": c.get("type") or None if kind == "syslog" else None,
             "default": group in defaults if kind == "tcpout" else None,
         }
@@ -566,6 +568,11 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
     defaults_stanza = inputs.get("default", {})
     # HEC tokens take data over SSL unless the app's [http] stanza turns it off.
     hec_ssl = as_bool((inputs.get("http") or {}).get("enableSSL", True))
+    # What its SSL listeners ask of senders: [SSL] for TCP, [http] for HEC tokens.
+    listener_ssl = {
+        "tcp": ssl_input_settings(inputs.get("SSL") or {}),
+        "http": ssl_input_settings(inputs.get("http") or {}),
+    }
     n = 0
     for stanza, keys in inputs.items():
         found = _stanza_kind(stanza)
@@ -626,6 +633,11 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
                 "scriptMissing": _script_missing(app_dir, stanza) if kind == "script" else None,
                 # Takes data over SSL: [splunktcp-ssl:], [tcp-ssl:], HEC with enableSSL.
                 "ssl": input_ssl(kind, hec_ssl),
+                **(
+                    listener_ssl["http" if kind == "http" else "tcp"]
+                    if input_ssl(kind, hec_ssl)
+                    else {}
+                ),
                 # Splunk Stream's forwarder: the Stream app it takes its configuration from
                 # (scheme, host and path; no credentials or query), and that server's name.
                 "streamAppLocation": (sal := stream_app_location(kind, merged)),

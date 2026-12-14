@@ -45,6 +45,25 @@ def _uses_ssl(group: dict[str, Any], tcpout: dict[str, Any]) -> bool:
     return as_bool(mode)
 
 
+def server_checks(group: dict[str, Any], tcpout: dict[str, Any]) -> dict[str, Any]:
+    """Whether a tcpout group over SSL checks who it sends to: ``sslVerifyServerCert``
+    (the indexer's certificate is signed by a trusted authority; Splunk's default is
+    false) and whether the certificate's name is matched (``sslCommonNameToCheck`` or
+    ``sslAltNameToCheck``). The names themselves are not kept. A group without a setting
+    of its own takes the [tcpout] one."""
+
+    def setting(key: str) -> Any:
+        for c in (group, tcpout):
+            if c.get(key) not in (None, ""):
+                return c[key]
+        return None
+
+    return {
+        "verifyServerCert": as_bool(setting("sslVerifyServerCert") or False),
+        "checksServerName": bool(setting("sslCommonNameToCheck") or setting("sslAltNameToCheck")),
+    }
+
+
 def index_and_forward(stanzas: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """Whether a Splunk instance indexes what it forwards, from its outputs.conf stanzas:
     ``indexAndForward`` (only in the top [tcpout] stanza), and the [indexAndForward]
@@ -135,6 +154,7 @@ def extract_outputs(ctx: Ctx, out: ExtractResult) -> int:
                     ),
                     "compressed": as_bool(c.get("compressed", False)),
                     "ssl": _uses_ssl(c, tcpout),
+                    **(server_checks(c, tcpout) if _uses_ssl(c, tcpout) else {}),
                     "default": group in (defaults.get("tcpout") or []),
                 }
             )
