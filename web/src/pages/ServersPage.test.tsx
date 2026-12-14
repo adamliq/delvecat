@@ -221,6 +221,12 @@ describe("servers page", () => {
     const heads = [...html.matchAll(/<th[^>]*>.*?<button[^>]*>([^<]+)</g)].map((m) => m[1]);
     expect(heads).toEqual(expect.arrayContaining(["Inputs", "HEC tokens"]));
   });
+  it("adds the Syslog server role to the server whose build read an rsyslog configuration", () => {
+    const all = servers(demo);
+    const syslog = all.filter((r) => r.roles.includes("Syslog server")).map((r) => r.name);
+    expect(syslog).toEqual(["hf-acme-01"]);
+    expect(all.find((r) => r.name === "hf-acme-01")!.roles).toEqual(expect.arrayContaining(["Heavy forwarder", "Syslog server"]));
+  });
   it("shows a section a page at a time, chosen from a menu, and names what is missing", () => {
     const uf = servers(demo).find((r) => r.name === "uf-linux-01")!;
     const at = (extra = "") => page(`/servers?sel=${encodeURIComponent(uf.key)}${extra}`);

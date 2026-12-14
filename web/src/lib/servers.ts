@@ -122,6 +122,7 @@ export const ROLE_ORDER = [
   "Deployment server",
   "Stream app",
   "Receives HEC",
+  "Syslog server",
   "Heavy forwarder",
   "Light forwarder",
   "Universal forwarder",
@@ -227,6 +228,9 @@ function buildServers(catalog: Catalog): ServerRow[] {
   // Stacks with the Stream app: its streams and forwarder groups are configured there.
   const streamApp = new Set<string>();
   for (const t of ["streamDefinition", "streamGroup"]) for (const e of catalog.ofType(t)) if (e.instance) streamApp.add(e.instance);
+  // A stack whose build read an rsyslog configuration runs on the syslog server.
+  const syslogServer = new Set<string>();
+  for (const e of catalog.ofType("rsyslogConfig")) if (e.instance) syslogServer.add(e.instance);
   const platform = new Map<string, Entity>();
   for (const e of catalog.ofType("instance")) if (e.instance) platform.set(e.instance, e);
 
@@ -257,6 +261,7 @@ function buildServers(catalog: Catalog): ServerRow[] {
     const p = (inst.properties ?? {}) as Record<string, unknown>;
     r.roles.push(...stackRoles(inst));
     if (streamApp.has(inst.id)) r.roles.push("Stream app");
+    if (syslogServer.has(inst.id)) r.roles.push("Syslog server");
     addVersion(r, inst.version);
     r.os = r.os ?? str(p.os);
     const pe = platform.get(inst.id);
