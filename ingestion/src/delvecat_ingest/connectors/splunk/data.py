@@ -552,6 +552,16 @@ def _not_recursive(c: dict[str, Any]) -> bool | None:
     return False if str(value or "").strip() and not as_bool(value) else None
 
 
+# Network input kinds, whose events take their host from the sender (connection_host).
+NETWORK_INPUT_KINDS = ("splunktcp", "splunktcp-ssl", "tcp", "tcp-ssl", "udp")
+
+
+def connection_host(kind: str, c: dict[str, Any]) -> str | None:
+    """A network input's ``connection_host`` (ip, dns or none): how its events' host is set
+    from the sender when ``host`` is not. None for other kinds, or when not set."""
+    return (c.get("connection_host") or None) if kind in NETWORK_INPUT_KINDS else None
+
+
 # Input kinds that can take data over SSL (TLS): True when the stanza kind is the SSL one,
 # False for its plain form. HEC tokens follow the [http] stanza's enableSSL (default on).
 SSL_INPUT_KINDS = {"splunktcp-ssl": True, "tcp-ssl": True, "splunktcp": False, "tcp": False}
@@ -773,8 +783,10 @@ def extract_conf_inputs(ctx: Ctx, out: ExtractResult) -> int:
                 # Which events a Windows event log input keeps or drops.
                 "eventFilters": event_filters(c) if kind == "WinEventLog" else None,
                 "counters": (c.get("counters") or None) if kind == "perfmon" else None,
-                # [splunktcp-ssl:<port>] and [tcp-ssl:<port>] take data over SSL.
+                # [splunktcp-ssl:<port>] and [tcp-ssl:<port>] take data over SSL, and set
+                # their events' host from the sender as connection_host says.
                 "ssl": input_ssl(kind),
+                "connectionHost": connection_host(kind, c),
             },
         )
         if not ent.get("disabled"):

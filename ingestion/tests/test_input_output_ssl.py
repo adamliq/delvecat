@@ -113,3 +113,36 @@ def test_deployment_app_inputs_and_outputs_say_whether_they_use_ssl(tmp_path):
     assert ssl["org_out:tcpout:a"] is True  # legacy: the [tcpout] client certificate
     assert ssl["org_out:tcpout:b"] is False
     assert ssl["org_out:syslog:s"] is None
+
+
+def test_network_inputs_keep_connection_host(tmp_path):
+    t = _rest(
+        {
+            "/servicesNS/-/-/data/inputs/tcp/cooked": [("9997", {"connection_host": "dns"})],
+            "/servicesNS/-/-/configs/conf-inputs": [
+                ("splunktcp-ssl:9998", {"connection_host": "none"}),
+                ("batch:///opt/drop", {"connection_host": "dns"}),
+            ],
+        }
+    )
+    out = ExtractResult()
+    ctx = Ctx(t, "acme")
+    data.extract_inputs(ctx, out)
+    data.extract_conf_inputs(ctx, out)
+    got = {e["name"]: e["properties"].get("connectionHost") for e in out.entities}
+    assert got["splunktcp://9997"] == "dns"
+    assert got["splunktcp-ssl://9998"] == "none"
+    assert got["batch:///opt/drop"] is None  # not a network input
+
+    _write(
+        tmp_path,
+        "org_receive",
+        "inputs",
+        "[splunktcp://9997]\nconnection_host = dns\n\n[splunktcp-ssl:9998]\n\n"
+        "[udp://514]\nconnection_host = ip\n\n[monitor:///var/log]\nconnection_host = dns\n",
+    )
+    ent = {e["name"]: e["properties"] for e in ds.extract(_rest({}), "ds", tmp_path).entities}
+    assert ent["org_receive:splunktcp://9997"]["connectionHost"] == "dns"
+    assert "connectionHost" not in ent["org_receive:splunktcp-ssl:9998"]  # not set
+    assert ent["org_receive:udp://514"]["connectionHost"] == "ip"
+    assert "connectionHost" not in ent["org_receive:monitor:///var/log"]

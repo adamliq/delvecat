@@ -31,7 +31,13 @@ from ..splunk_rest import as_bool, iter_entries
 from ..transport import EndpointForbidden, EndpointNotFound
 from .splunk import run_extractors
 from .splunk.common import Ctx, add_global, content, epoch_to_iso, ref, split_list, to_int
-from .splunk.data import STANDARD_INPUT_KEYS, input_accounts, input_ssl, stream_app_location
+from .splunk.data import (
+    STANDARD_INPUT_KEYS,
+    connection_host,
+    input_accounts,
+    input_ssl,
+    stream_app_location,
+)
 from .splunk.outputs import _SECRET as OUTPUT_SECRET
 from .splunk.outputs import _uses_ssl, index_and_forward
 
@@ -599,6 +605,8 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
                 "index": index,
                 "sourcetype": merged.get("sourcetype") or None,
                 "host": merged.get("host") or None,
+                # How a network input's host comes from the sender (ip, dns or none).
+                "connectionHost": connection_host(kind, merged),
                 # How a file input's host comes from the file's path (rsyslog folders).
                 "hostSegment": merged.get("host_segment") or None,
                 "hostRegex": merged.get("host_regex") or None,

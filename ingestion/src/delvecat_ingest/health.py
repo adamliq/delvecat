@@ -384,7 +384,7 @@ def _rule_host(e: dict[str, Any], server: str, host_rewrites: set[str]) -> str |
         return None
     if p.get("hostSegment") or p.get("hostRegex"):
         return None
-    if kind in ("tcp", "udp") and str(p.get("connectionHost") or "ip").lower() != "none":
+    if kind in ("tcp", "tcp-ssl", "udp") and str(p.get("connectionHost") or "ip").lower() != "none":
         return None
     name = str(p.get("host") or "")
     if not name or name == "$decideOnStartup":
@@ -555,7 +555,8 @@ def _ms_input_of(
     file = str(r.get("file") or "").lower().replace("-", "_")
     add_on = r.get("addOn")
     mine = [
-        e for e in inputs
+        e
+        for e in inputs
         if ((e.get("properties") or {}).get("microsoft") or {}).get("addOn") == add_on
     ]
 
@@ -636,7 +637,8 @@ def attach_event_hub_data(entities: list[dict[str, Any]], instances: list[dict[s
             these = readers.get((inst["id"], d.get("namespace"), d.get("hub")), [])
             if cg := d.get("consumerGroup"):
                 these = [
-                    e for e in these
+                    e
+                    for e in these
                     if names_group(e)
                     and str(settings(e).get("consumer_group") or "$default").lower() == cg
                 ]
@@ -1512,9 +1514,7 @@ def _hec_index_checks(
         {
             str(i)
             for i in wanted
-            if i
-            and str(i).lower() != "default"
-            and (e.get("instance"), str(i)) not in index_names
+            if i and str(i).lower() != "default" and (e.get("instance"), str(i)) not in index_names
         }
     )
     if missing:
@@ -3341,13 +3341,21 @@ def _input_error_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None
 
 # What each kind of Microsoft add-on error means, and whether it stops collection.
 MS_ERROR_WORDS: dict[str, tuple[str, bool]] = {
-    "auth": ("authentication (Entra ID sign-in failed: client secret or certificate "
-             "expired or wrong, or the app registration removed)", True),
-    "permission": ("permission (an API permission or admin consent missing, or no role "
-                   "on the resource)", True),
+    "auth": (
+        "authentication (Entra ID sign-in failed: client secret or certificate "
+        "expired or wrong, or the app registration removed)",
+        True,
+    ),
+    "permission": (
+        "permission (an API permission or admin consent missing, or no role on the resource)",
+        True,
+    ),
     "throttled": ("throttling (Microsoft limited the request rate)", False),
-    "eventHub": ("Event Hub checkpoint or partition (a consumer group shared, a lease "
-                 "lost, or the checkpoint store unreachable)", False),
+    "eventHub": (
+        "Event Hub checkpoint or partition (a consumer group shared, a lease "
+        "lost, or the checkpoint store unreachable)",
+        False,
+    ),
     "network": ("network (time-outs, proxy or TLS)", False),
     "other": ("other", False),
 }
@@ -3383,8 +3391,11 @@ def _ms_addon_error_checks(e: dict[str, Any], checks: list[dict[str, str]], wind
         checks,
         "addOnErrors",
         "critical" if stops else "warning",
-        lead + "; ".join(parts) + (
-            ". It collects nothing until this is fixed" if stops and e["type"] == "input"
+        lead
+        + "; ".join(parts)
+        + (
+            ". It collects nothing until this is fixed"
+            if stops and e["type"] == "input"
             else ". It may be collecting less than it should"
         ),
     )
@@ -3581,11 +3592,7 @@ def detection_metadata_checks(
     detection (the analyst reads the wrong name), and a description shared word for word
     with another detection on the same stack (it says what the other one does)."""
     found: dict[str, list[dict[str, str]]] = defaultdict(list)
-    dets = [
-        e
-        for e in entities
-        if e["type"] == "correlationSearch" and not e.get("disabled")
-    ]
+    dets = [e for e in entities if e["type"] == "correlationSearch" and not e.get("disabled")]
     names: dict[Any, list[str]] = defaultdict(list)
     for e in entities:
         if e["type"] == "correlationSearch":
