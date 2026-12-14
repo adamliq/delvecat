@@ -22,6 +22,7 @@ import { azureSignature, azureStore, fetchStaticAzure, withAzureSettings, type A
 import { tenantSignature, tenantStore, withTenantNames, type AzureTenantName } from "./azureTenants";
 import { subscriptionSignature, subscriptionStore, withSubscriptionNames, type AzureSubscriptionName } from "./azureSubscriptions";
 import { withDeploymentServers } from "./deploymentServers";
+import { stackServerRoles } from "./syslogServers";
 import { fetchStaticPipelines, pipelineSignature, pipelineStore, withIngestPipelines, type IngestPipeline } from "./ingestPipelines";
 
 type State =
@@ -71,7 +72,8 @@ function ready(bundle: CatalogBundle, origin: string, built?: Catalog, parentSea
   void riskLater(catalog);
   const stFields = new Map<string, string[]>();
   let risks: Map<string, Risk> | undefined;
-  const serverRoles = new Map(bundle.instances.map((i) => [i.id, i.roles ?? []]));
+  // Splunk's server roles, and syslog_server for a stack that read rsyslog files (as Servers shows).
+  const serverRoles = stackServerRoles(bundle.instances, catalog);
   const search = new EntitySearch(bundle.entities, {
     ...propertyFacets(propertyDefs(bundle)),
     // Roles and users by what they may do (their own and inherited capabilities).
