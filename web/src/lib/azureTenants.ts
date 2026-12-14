@@ -27,8 +27,8 @@ export const MAX_TENANTS = 10_000;
 export const MAX_NAME = 200;
 export const MAX_TEXT = 2_000_000;
 
-const TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const EMAIL = /[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}/i;
+export const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const EMAIL = /[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}/i;
 
 export interface AzureTenantName {
   _key: string;
@@ -74,7 +74,7 @@ export function csvRows(text: string): string[][] {
 
 const tenantKey = (id: string) => `${KEY_PREFIX}${id}`;
 /** A name as kept: spaces collapsed, no leading formula characters, at most MAX_NAME. */
-function cleanName(v: string): string {
+export function cleanName(v: string): string {
   return v.replace(/\s+/g, " ").replace(/^['=+\-@]+/, "").trim().slice(0, MAX_NAME);
 }
 
@@ -93,7 +93,7 @@ export function parseTenantCsv(text: string): TenantParseResult {
   let nameCol = 1;
   let start = 0;
   const first = rows[0].map((c) => c.toLowerCase());
-  if (!first.some((c) => TENANT_ID.test(c))) {
+  if (!first.some((c) => GUID.test(c))) {
     start = 1;
     const norm = first.map((c) => c.replace(/[^a-z]/g, ""));
     const id = norm.findIndex((c) => ["tenantid", "id", "directoryid", "tenant", "azuretenantid", "entratenantid"].includes(c));
@@ -109,7 +109,7 @@ export function parseTenantCsv(text: string): TenantParseResult {
     const line = r + 1;
     const id = (rows[r][idCol] ?? "").toLowerCase().replace(/^\{|\}$/g, "");
     const name = cleanName(rows[r][nameCol] ?? "");
-    if (!TENANT_ID.test(id)) { problems.push(`Line ${line}: "${id.slice(0, 40)}" is not a tenant id (a GUID).`); continue; }
+    if (!GUID.test(id)) { problems.push(`Line ${line}: "${id.slice(0, 40)}" is not a tenant id (a GUID).`); continue; }
     if (!name) { problems.push(`Line ${line}: tenant ${id} has no name.`); continue; }
     if (EMAIL.test(name)) { problems.push(`Line ${line}: the name of tenant ${id} holds an email address; not imported.`); continue; }
     if (byId.has(id) && byId.get(id)!.name !== name) problems.push(`Line ${line}: tenant ${id} is named twice; the last name is kept.`);
@@ -185,7 +185,7 @@ export function tenantSignature(names: AzureTenantName[]): string {
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 const path = (rest = "") => `/servicesNS/nobody/${APP}/storage/collections/data/${COLLECTION}${rest}`;
 
-function headers(json: boolean): Record<string, string> {
+export function headers(json: boolean): Record<string, string> {
   const h: Record<string, string> = { "X-Requested-With": "XMLHttpRequest" };
   if (json) h["Content-Type"] = "application/json";
   const key = formKey();
@@ -207,7 +207,7 @@ export function tenantStore(fetchFn: Fetch = (u, i) => fetch(u, i)): TenantStore
     async list() {
       const rows = await listKind<AzureTenantName>(TENANT_NAME_KIND, "tenant names", fetchFn);
       return rows
-        .filter((r) => r.kind === TENANT_NAME_KIND && typeof r.tenantId === "string" && TENANT_ID.test(r.tenantId) && r.name)
+        .filter((r) => r.kind === TENANT_NAME_KIND && typeof r.tenantId === "string" && GUID.test(r.tenantId) && r.name)
         .sort((a, b) => a.name.localeCompare(b.name) || a.tenantId.localeCompare(b.tenantId));
     },
     async save(tenants) {

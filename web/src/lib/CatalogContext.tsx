@@ -20,6 +20,7 @@ import { propertyDefs, propertyFacets } from "./structured";
 import { applyMicrosoftFindings } from "./microsoftCoverage";
 import { azureSignature, azureStore, fetchStaticAzure, withAzureSettings, type AzureDiagnostic } from "./azureDiagnostics";
 import { tenantSignature, tenantStore, withTenantNames, type AzureTenantName } from "./azureTenants";
+import { subscriptionSignature, subscriptionStore, withSubscriptionNames, type AzureSubscriptionName } from "./azureSubscriptions";
 import { withDeploymentServers } from "./deploymentServers";
 import { fetchStaticPipelines, pipelineSignature, pipelineStore, withIngestPipelines, type IngestPipeline } from "./ingestPipelines";
 
@@ -52,6 +53,7 @@ interface Ctx {
   showAzure?: (settings: AzureDiagnostic[]) => Promise<void>;
   /** The same for imported Azure tenant names. */
   showTenantNames?: (names: AzureTenantName[]) => Promise<void>;
+  showSubscriptionNames?: (names: AzureSubscriptionName[]) => Promise<void>;
   /** The same for imported Ingest Processor pipelines (the pipeline overview). */
   showPipelines?: (pipelines: IngestPipeline[]) => Promise<void>;
 }
@@ -163,7 +165,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   // The catalog as published, before the imported Azure diagnostic settings and tenant names
   // are added (Splunk app), with what was added.
   const published = useRef<{
-    bundle: CatalogBundle; origin: string; azure: string; settings: AzureDiagnostic[]; tenants: string; names: AzureTenantName[];
+    bundle: CatalogBundle; origin: string; azure: string; settings: AzureDiagnostic[]; tenants: string; names: AzureTenantName[]; subs: string; subNames: AzureSubscriptionName[];
     pipes: string; pipelines: IngestPipeline[];
   } | null>(null);
 
@@ -203,13 +205,14 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
               azureStore().list().catch(() => [] as AzureDiagnostic[]),
               tenantStore().list().catch(() => [] as AzureTenantName[]),
               pipelineStore().list().catch(() => [] as IngestPipeline[]),
-            ]).then(([azure, names, pipelines]) => {
+              subscriptionStore().list().catch(() => [] as AzureSubscriptionName[]),
+            ]).then(([azure, names, pipelines, subNames]) => {
               if (!current()) return undefined;
               published.current = {
-                bundle: r.bundle, origin, azure: azureSignature(azure), settings: azure, tenants: tenantSignature(names), names,
+                bundle: r.bundle, origin, azure: azureSignature(azure), settings: azure, tenants: tenantSignature(names), names, subs: subscriptionSignature(subNames), subNames,
                 pipes: pipelineSignature(pipelines), pipelines,
               };
-              return prepareAndShow(withTenantNames(withAzureSettings(withIngestPipelines(r.bundle, pipelines), azure), names), origin, current).then(() => undefined);
+              return prepareAndShow(withSubscriptionNames(withTenantNames(withAzureSettings(withIngestPipelines(r.bundle, pipelines), azure), names), subNames), origin, current).then(() => undefined);
             });
           }
           published.current = null;
@@ -238,26 +241,29 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     void load();
   }, [load]);
 
-  const reshow = useCallback(async (settings: AzureDiagnostic[] | null, names: AzureTenantName[] | null, pipelines: IngestPipeline[] | null = null) => {
+  const reshow = useCallback(async (settings: AzureDiagnostic[] | null, names: AzureTenantName[] | null, pipelines: IngestPipeline[] | null = null, subNames: AzureSubscriptionName[] | null = null) => {
     const p = published.current;
     if (!p || stateRef.current.status !== "ready") return;
     const azure = settings ? azureSignature(settings) : p.azure;
     const tenants = names ? tenantSignature(names) : p.tenants;
+    const subs = subNames ? subscriptionSignature(subNames) : p.subs;
     const pipes = pipelines ? pipelineSignature(pipelines) : p.pipes;
-    if (azure === p.azure && tenants === p.tenants && pipes === p.pipes) return;
+    if (azure === p.azure && tenants === p.tenants && pipes === p.pipes && subs === p.subs) return;
     const nextSettings = settings ?? p.settings;
     const nextNames = names ?? p.names;
     const nextPipelines = pipelines ?? p.pipelines;
+    const nextSubNames = subNames ?? p.subNames;
     const { current } = begin();
-    const b = withDeploymentServers(withTenantNames(withAzureSettings(withIngestPipelines(p.bundle, nextPipelines), nextSettings), nextNames));
+    const b = withDeploymentServers(withSubscriptionNames(withTenantNames(withAzureSettings(withIngestPipelines(p.bundle, nextPipelines), nextSettings), nextNames), nextSubNames));
     const c = await Catalog.load(b);
     if (!current()) return;
-    Object.assign(p, { azure, tenants, pipes, settings: nextSettings, names: nextNames, pipelines: nextPipelines });
+    Object.assign(p, { azure, tenants, pipes, subs, settings: nextSettings, names: nextNames, pipelines: nextPipelines, subNames: nextSubNames });
     setState(ready(b, p.origin, c));
   }, [begin]);
   const showAzure = useCallback((settings: AzureDiagnostic[]) => reshow(settings, null), [reshow]);
   const showTenantNames = useCallback((names: AzureTenantName[]) => reshow(null, names), [reshow]);
   const showPipelines = useCallback((pipelines: IngestPipeline[]) => reshow(null, null, pipelines), [reshow]);
+  const showSubscriptionNames = useCallback((subNames: AzureSubscriptionName[]) => reshow(null, null, null, subNames), [reshow]);
 
   // Local files are parsed in the browser and never uploaded anywhere. While they are read
   // the page says so; if they cannot be read, the catalog shown before stays (with an error
@@ -337,8 +343,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   }
 
   const value = useMemo(
-    () => ({ state: scoped, full: state, scope: effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, reload: load, showAzure, showTenantNames, showPipelines }),
-    [scoped, state, effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, load, showAzure, showTenantNames, showPipelines],
+    () => ({ state: scoped, full: state, scope: effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, reload: load, showAzure, showTenantNames, showSubscriptionNames, showPipelines }),
+    [scoped, state, effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, load, showAzure, showTenantNames, showSubscriptionNames, showPipelines],
   );
   return <CatalogCtx.Provider value={value}>{children}</CatalogCtx.Provider>;
 }

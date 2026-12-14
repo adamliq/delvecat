@@ -241,6 +241,14 @@ const SECTIONS: Section[] = [
           refused.
         </p>
         <p>
+          <strong>Azure subscription names.</strong> The Microsoft add-on inputs name the subscriptions they read by id.
+          Under <em>Azure subscription names</em>, import a CSV of subscription id and subscription name (a header row is
+          optional; the Azure portal&apos;s subscription list export reads as it is): each <em>Azure Subscription</em> object
+          then shows, and is found, by its name, on Microsoft coverage and in the relationships of the inputs that read it.
+          As with tenant names, only the id and the name are kept (with who imported it and when); a name with an email
+          address is not imported, and text with a key, secret or password is refused.
+        </p>
+        <p>
           <strong>Ingest Processor pipelines.</strong> Under <em>Ingest Processor pipelines</em>, import the pipeline
           overview from Splunk Cloud (the JSON list with <code>items</code>; import each page if there are several). Each
           pipeline shows as a <em>Pipeline</em> object, found by its title, with its description, runtime

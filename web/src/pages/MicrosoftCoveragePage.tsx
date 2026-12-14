@@ -664,7 +664,7 @@ export function MicrosoftCoveragePage() {
             rowKey={(s) => s.entity.id}
             count={false}
             columns={[
-              { label: "Subscription", value: (s) => s.entity.name, render: (s) => <span><Link to={entityPath(s.entity.id)}>{name(s.entity)}</Link> {s.stacks.map((x) => <StackTag key={x} instance={x} />)}</span> },
+              { label: "Subscription", value: (s) => name(s.entity), render: (s) => <span><Link to={entityPath(s.entity.id)}>{name(s.entity)}</Link> {s.stacks.map((x) => <StackTag key={x} instance={x} />)}</span> },
               { label: "Tenant", value: (s) => s.tenants.join(", ") || "—", render: (s) => s.tenants.length ? <span className="small">{s.tenants.join(", ")}</span> : <span className="muted cell-empty">—</span> },
               { label: "Activity log", value: (s) => s.activityLog, render: (s) => <StateLabel state={s.activityLog === "collected" ? "collected" : s.activityLog === "disabled" ? "disabled" : "missing"} /> },
               { label: "Read by", value: (s) => s.services.join(", "), render: (s) => s.services.length ? <span className="small">{s.services.join(", ")}</span> : <span className="muted cell-empty">—</span> },

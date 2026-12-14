@@ -5,7 +5,7 @@ import { useCatalogState } from "../lib/CatalogContext";
 import { PartsPicker } from "../components/PartsPicker";
 import { TransferPanel } from "../components/TransferPanel";
 import { AzureDiagnosticsPanel } from "../components/AzureDiagnosticsPanel";
-import { AzureTenantsPanel } from "../components/AzureTenantsPanel";
+import { AzureSubscriptionsPanel, AzureTenantsPanel } from "../components/AzureTenantsPanel";
 import { IngestPipelinesPanel } from "../components/IngestPipelinesPanel";
 import { ImportProgress } from "../components/ImportProgress";
 import { DEFAULT_EXCHANGE_INDEX } from "../lib/transfer";
@@ -257,6 +257,7 @@ export function BuildPage() {
   const reportFor = useCallback((id: string) => (s: ImportSummary | null) => setSummaries((m) => (m[id] === s ? m : { ...m, [id]: s })), []);
   const onDiag = useMemo(() => reportFor("build-azure"), [reportFor]);
   const onTenants = useMemo(() => reportFor("build-azure-tenants"), [reportFor]);
+  const onSubs = useMemo(() => reportFor("build-azure-subscriptions"), [reportFor]);
   const onPipes = useMemo(() => reportFor("build-ingest-pipelines"), [reportFor]);
   const stacks = (bundle?.instances ?? []).filter((i) => i.imported).length;
 
@@ -675,12 +676,13 @@ export function BuildPage() {
       <div id="build-panel-imports" role="tabpanel" aria-labelledby="build-tab-imports" className="stack" hidden={tab !== "imports"}>
       <p className="muted small">
         Add to what the build reads: catalogs of other stacks, and what Splunk cannot read itself (Azure diagnostic
-        settings and tenant names, Ingest Processor pipelines). Imports are kept in this app and join the catalog for everyone.
+        settings, tenant and subscription names, Ingest Processor pipelines). Imports are kept in this app and join the catalog for everyone.
       </p>
       <ImportsOverview items={[
         { id: "build-transfer", title: "Export and import", summary: { text: stacks ? `${stacks.toLocaleString()} stack${stacks === 1 ? "" : "s"} imported from others` : "no other stacks imported" } },
         { id: "build-azure", title: "Azure diagnostic settings", summary: summaries["build-azure"] },
         { id: "build-azure-tenants", title: "Azure tenant names", summary: summaries["build-azure-tenants"] },
+        { id: "build-azure-subscriptions", title: "Azure subscription names", summary: summaries["build-azure-subscriptions"] },
         { id: "build-ingest-pipelines", title: "Ingest Processor pipelines", summary: summaries["build-ingest-pipelines"] },
       ]} />
 
@@ -688,6 +690,7 @@ export function BuildPage() {
 
       <AzureDiagnosticsPanel entities={entities} canImport={!!allowed} onSummary={onDiag} />
       <AzureTenantsPanel entities={entities} canImport={!!allowed} onSummary={onTenants} />
+      <AzureSubscriptionsPanel entities={entities} canImport={!!allowed} onSummary={onSubs} />
       <IngestPipelinesPanel entities={entities} canImport={!!allowed} onSummary={onPipes} />
       </div>
     </div>

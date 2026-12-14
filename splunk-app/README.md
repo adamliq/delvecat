@@ -385,6 +385,15 @@ one. The same from a search:
   password is refused. Importing a tenant again replaces its name; *Remove* deletes
   one. Like the diagnostic settings they are added as the catalog loads, so
   *Download this catalog* leaves them out.
+- **Azure subscription names** (Build page): the same for the Azure subscriptions
+  the Microsoft add-on inputs name by id. Import a CSV of subscription id and
+  subscription name (header optional, such as `subscription_id,subscription_name`;
+  the Azure portal's subscription list export reads as it is); each *Azure
+  Subscription* object then shows as `<name> (Azure subscription)`, with the
+  property *Subscription name*, on Search, Microsoft coverage and the inputs'
+  relationships. Kept in `delvecat_catalog` (kind `azureSubscriptionName`): the
+  subscription id and name, who imported it and when, with the same refusals as
+  tenant names. Added as the catalog loads, so *Download this catalog* leaves them out.
 - **Ingest Processor pipelines** (Build page): paste or choose the Ingest Processor
   pipeline overview from Splunk Cloud (JSON: `{"items": [...], "nextLink": ...}`;
   import each page; a list or a single pipeline is read too) and *Import*
