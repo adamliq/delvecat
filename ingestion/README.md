@@ -681,8 +681,9 @@ part of a folder or file name, such as `%HOSTNAME%.log`). Sourcetypes that take 
 index-time rule that sets it) are fine either way.
 
 Comments are never kept (they name people), nor any setting that carries a
-credential, nor email addresses (`<user>` in values; `<user-…>`, a keyed pseudonym,
-in names, so two names stay two). A message format (a template no file read writes
+credential, nor email addresses (`<user>` in values; in names `<user-1>`, `<user-2>`…,
+numbered in the order the files name them, so two names stay two and each build
+names them alike). A message format (a template no file read writes
 files with) has what looks like a key or token masked. A file is read only if it is a regular file
 (no pipes or devices). The public redaction profile also drops what rules
 compare with (addresses, host name patterns, message text), the examples the

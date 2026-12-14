@@ -550,6 +550,26 @@ describe("the host an input gives, as the build's check decides", () => {
     expect(hostVerdict(input({ hostRegex: "/(device44)/" }), device44, none).verdict).toBe("wrong");
   });
 
+  // The build's test_host_regex_reads_letters_as_pcre_and_the_page_do, on the same paths.
+  it.each([
+    ["/data/syslog/außen/", "/messages.log", "(?i)^/data/syslog/[a-z]+/([a-z0-9.-]+)/", "wrong"],
+    ["/data/syslog/außen/", ".log", "(?i)/([a-z0-9.-]+)\\.log$", "right"],
+    ["/var/log/İstanbul/", "/messages.log", "(?i)^/var/log/[a-z]+/([a-z0-9.-]+)/", "wrong"],
+    ["/var/log/ﬁles/", "/messages.log", "(?i)^/var/log/[a-z]+/([a-z0-9.-]+)/", "wrong"],
+    ["/var/log/Files/", "/messages.log", "(?i)^/var/log/[a-z]+/([a-z0-9.-]+)/", "right"],
+    ["/var/log/remote/", "/sécurité.log", "/([^/]+)/\\w+\\.log$", "wrong"],
+    ["/var/log/remote/", "/securite.log", "/([^/]+)/\\w+\\.log$", "right"],
+    ["/srv/rsyslog/Geräte/", "/messages.log", "^(?:/\\w+){3}/([\\w.-]+)", "wrong"],
+    ["/srv/rsyslog/Gerate/", "/messages.log", "^(?:/\\w+){3}/([\\w.-]+)", "right"],
+    ["/srv/rsyslog/Geräte/", "/messages.log", "(?i)^(?:/\\w+){3}/([\\w.-]+)", "wrong"],
+  ])("in %s…%s, host_regex %s is %s (\\w is ASCII; (?i) takes one-character cases)", (head, tail, regex, verdict) => {
+    const dest: RsyslogDestination = {
+      kind: "dynafile", hostProperty: "hostname", dynamic: ["hostname"], rules: [], lint: [], notes: [],
+      pathParts: [{ text: head }, { property: "hostname", host: true }, { text: tail }],
+    };
+    expect(hostVerdict(input({ hostRegex: regex }), dest, none).verdict).toBe(verdict);
+  });
+
   it("refuses what PCRE and Python read differently, as the build's check does", () => {
     for (const p of ["a{,2}", "a{,}", "(a)\\1", "[[:digit:]]", "\\K", "a++", "(?|a)", "a(?i)b", "a{1001}", "\\é"]) expect(sharedPcre(p), p).toBe(false);
     for (const p of ["(?i)a{2,3}", "\\_", "(?<h>x)", "(?P<h>x)", "\\d\\.\\Z", "[\\]a]", "a{}"]) expect(sharedPcre(p), p).toBe(true);

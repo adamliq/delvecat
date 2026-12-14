@@ -262,7 +262,8 @@ def _shared_pcre(pattern: str) -> bool:
 # a pattern as Python's re reads it (sre_parse), with re's priorities (leftmost, then the
 # first alternative), but visits each (state, position) once, so the work is bounded by
 # the pattern's size times the path's length, as the destination page's matcher
-# (web/src/lib/linearRegex.ts) does.
+# (web/src/lib/linearRegex.ts) does. Characters are taken as PCRE and that matcher take
+# them: \w, \d, \s and \b ASCII only, and (?i) with the other cases of one character.
 
 # _LOOP: the head of an unbounded repeat, a _SPLIT whose way out is ``exit``
 _CHAR, _SPLIT, _SAVE, _AT, _LOOK, _MATCH, _LOOP = range(7)
@@ -378,7 +379,7 @@ class _HostRegex:
         if op is _sre.ANY:
             return c != "\n" or bool(self.flags & re.S)
         if op in (_sre.LITERAL, _sre.NOT_LITERAL):
-            hit = ord(c) == av or (self.icase and c.lower() == chr(av).lower())
+            hit = any(ord(x) == av for x in self._cases(c))
             return hit if op is _sre.LITERAL else not hit
         neg = False
         hit = False
@@ -390,13 +391,18 @@ class _HostRegex:
             elif item is _sre.RANGE:
                 hit = hit or any(arg[0] <= ord(x) <= arg[1] for x in self._cases(c))
             elif item is _sre.CATEGORY:
-                hit = hit or _category(arg, c)
+                hit = hit or any(_category(arg, x) for x in self._cases(c))
             else:
                 raise _CannotRun
         return hit != neg
 
     def _cases(self, c: str) -> tuple[str, ...]:
-        return (c, c.lower(), c.upper()) if self.icase else (c,)
+        """``c`` and, with (?i), its other cases of one character, as the page's
+        caseVariants: "ß".upper() is "SS" and "İ".lower() two characters, which no
+        character of the pattern stands for."""
+        if not self.icase:
+            return (c,)
+        return (c, *(x for x in (c.lower(), c.upper()) if len(x) == 1))
 
     def _holds(self, at: Any, text: str, pos: int) -> bool:
         n = len(text)
@@ -491,20 +497,26 @@ class _HostRegex:
         return looks[(pc, pos)]
 
 
+# \w, \d, \s and \b as PCRE reads them (Splunk's host_regex has no (*UCP)) and the page
+# does: ASCII only, so "é" is not a word character (Python's re would take it as one).
+_WORD_CHARS = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz")
+_SPACE_CHARS = frozenset("\t\n\v\f\r ")
+
+
 def _word(c: str) -> bool:
-    return c.isalnum() or c == "_"
+    return c in _WORD_CHARS
 
 
 def _category(cat: Any, c: str) -> bool:
     name = str(cat)
     if name.endswith("NOT_DIGIT"):
-        return not c.isdecimal()
+        return not "0" <= c <= "9"
     if name.endswith("DIGIT"):
-        return c.isdecimal()
+        return "0" <= c <= "9"
     if name.endswith("NOT_SPACE"):
-        return not c.isspace()
+        return c not in _SPACE_CHARS
     if name.endswith("SPACE"):
-        return c.isspace()
+        return c in _SPACE_CHARS
     if name.endswith("NOT_WORD"):
         return not _word(c)
     if name.endswith("WORD"):
@@ -537,6 +549,8 @@ def _regex_takes_host(pattern: str, dest: dict[str, Any]) -> bool | None:
         try:
             caps = rx.search(path)
         except _CannotRun:
+            return None
+        except Exception:  # noqa: BLE001 - a check that fails says nothing, the build goes on
             return None
         if caps is None:
             continue

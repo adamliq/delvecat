@@ -16,7 +16,8 @@ What is kept is limited on purpose:
 - Action, input and global parameters are kept from an allow-list. Anything that can carry a
   credential (passwords, tokens, headers, key files, Kafka ``confParam``, positional
   ``:ommysql:`` fields) is dropped by name, and the module name alone is kept.
-- Email addresses in any kept value become ``<user>``; kept free text goes through
+- Email addresses in any kept value become ``<user>`` (in a name, which is a key,
+  ``<user-1>``, ``<user-2>``... so two stay two); kept free text goes through
   ``security.scrub_text``.
 - Lint messages name rules by line number and property, never by filter value, address or
   host name; concrete strings go in ``examples`` (the public profile drops them).
@@ -49,14 +50,12 @@ reported in a note as well.
 from __future__ import annotations
 
 import bisect
+import contextlib
+import contextvars
 import functools
-import hashlib
 import heapq
-import hmac
 import json
-import os
 import re
-import secrets
 from array import array
 from collections.abc import Iterable, Iterator
 from collections.abc import Set as AbstractSet
@@ -294,16 +293,35 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-_USER_KEY = secrets.token_bytes(16)
+# The pseudonym of each email address met in names while files are read (``same_users``).
+_USERS: contextvars.ContextVar[dict[str, str] | None] = contextvars.ContextVar(
+    "rsyslog_users", default=None
+)
+
+
+@contextlib.contextmanager
+def same_users() -> Iterator[None]:
+    """Files parsed inside give an email address in a name one pseudonym in all of them: a
+    template one file defines is the one another file writes with."""
+    token = _USERS.set({})
+    try:
+        yield
+    finally:
+        _USERS.reset(token)
 
 
 def _user(address: str) -> str:
     """An email address in a name as a pseudonym: names are keys, so two addresses stay
-    two names. Keyed with DELVECAT_REDACT_SALT (as the redaction is), else with a key of
-    this run."""
-    salt = os.environ.get("DELVECAT_REDACT_SALT")
-    key = salt.encode() if salt else _USER_KEY
-    return "<user-" + hmac.new(key, address.lower().encode(), hashlib.sha256).hexdigest()[:8] + ">"
+    two names. Numbered in the order the files met them (``<user-1>``, ``<user-2>``): the
+    same files give the same names in every build, with no key to keep, and the number
+    says nothing about the address."""
+    users = _USERS.get()
+    if users is None:  # parse sets one; a caller outside it gets names of its own
+        users = {}
+    key = address.lower()
+    if key not in users:
+        users[key] = f"<user-{len(users) + 1}>"
+    return users[key]
 
 
 def _name(text: str) -> str:
@@ -3550,7 +3568,11 @@ def parse(text: str | bytes, path: str, mask: bool = True) -> dict:
     Never raises: what could not be read is counted as not recognised and listed in
     ``limits``. Templates this file does not write files with are masked (``mask_formats``);
     with ``mask=False`` the caller masks them once it knows the templates other files
-    write files with."""
+    write files with. Files parsed inside one ``same_users`` name each email address
+    alike."""
+    if _USERS.get() is None:
+        with same_users():
+            return parse(text, path, mask)
     try:
         if isinstance(text, (bytes, bytearray)):
             text = bytes(text).decode("utf-8", "replace")
@@ -3865,6 +3887,7 @@ class _Checker:
         self.trees: dict[tuple, Any] = {}
         self.tree_chars = 0
         self.samples: dict[int, Any] = {}
+        self.cond_cache: dict[tuple, list[str] | None] = {}
         self.left = 0
         self.at: int | None = None
         self.stopped: dict[str, int | None] = {}
@@ -3976,6 +3999,14 @@ class _Checker:
         return None
 
     def cond_samples(self, c: dict) -> list[str] | None:
+        """Strings a condition is written to match (worked out once for each condition:
+        a guard's are asked for again with each later rule)."""
+        key = (c["operator"], c.get("value") or "", c.get("evaluable") is False)
+        if key not in self.cond_cache:
+            self.cond_cache[key] = self._cond_samples(c)
+        return self.cond_cache[key]
+
+    def _cond_samples(self, c: dict) -> list[str] | None:
         op, value = c["operator"], c.get("value") or ""
         if c.get("evaluable") is False or len(value) > _MAX_REGEX:
             return None
@@ -3989,6 +4020,7 @@ class _Checker:
             parsed = self.tree(value, op == "ereregex")
             if parsed is None or parsed is _COMPLEX:
                 return None
+            self.spend(1 + len(value) // 2)
             try:
                 found = _choices(parsed[0])
             except (_NoSamples, RecursionError):

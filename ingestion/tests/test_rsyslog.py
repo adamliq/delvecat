@@ -1308,6 +1308,33 @@ def test_regex_size_is_bounded(pattern: str) -> None:
     assert peak_megabytes(text) < 50
 
 
+def test_a_guard_of_long_regexes_is_read_once_for_all_later_rules(monkeypatch) -> None:
+    """A guard (``if not re_match(...) and ... then stop``) is asked what its conditions
+    want for each message of each later rule: that is worked out once for each condition,
+    and counted against the check's work, so long regexes there keep to the bound."""
+    made = [0]
+    real = rsyslog._choices
+
+    def counted(node: tuple) -> list[str]:
+        made[0] += 1
+        return real(node)
+
+    monkeypatch.setattr(rsyslog, "_choices", counted)
+    regexes = ["[a-d]" * 300 + f"[e-{c}]" for c in "fghijk"]
+    guard = " and ".join(f'not re_match($msg, "{r}")' for r in regexes)
+    text = f"if {guard} then stop\n" + "".join(
+        f':msg, ereregex, "[0-9][0-9]x{n}" /var/log/f{n}.log\n' for n in range(150)
+    )
+    _, linted, _, seconds = run_all(text)
+    # each guard regex's strings once (about 300 steps each: 1,800), and the later rules'
+    # own (about 900); asked again for each later rule, it was hundreds of thousands
+    assert made[0] < 4_000
+    assert seconds < 5
+    items, _ = linted
+    assert len([i for i in items if i["check"] == "rsyslogRuleShadowed"]) == 150
+    assert "checkError" not in note_checks(linted)
+
+
 def test_many_rules_are_compared_within_a_budget() -> None:
     text = "".join(f':hostname, regex, "h{n}.x.y" /var/log/a{n}.log\n& stop\n' for n in range(1000))
     parsed, linted, dests, seconds = run_all(text)

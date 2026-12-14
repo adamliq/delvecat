@@ -988,6 +988,132 @@ def test_masked_addresses_with_double_colons(tmp_path):
     assert "2001:db8" not in text and "fd00::1" not in text
 
 
+def test_public_catalog_masks_networks_that_end_in_double_colons():
+    """Every other object's addresses (the generic mask): a network written a:b:c::/48 or
+    a:b:c::* is masked whole, as one written in full is, and one in full before a port."""
+    b = {
+        "instances": [{"id": "acme", "name": "acme", "kind": "splunkEnterprise"}],
+        "entities": [
+            entity(id="acme:input:splunktcp://9997", type="input", name="splunktcp://9997",
+                   instance="acme",
+                   properties={"acceptFrom": "10.1.0.0/16, fd00:1234:5678::/48, a:b:c::/48"}),
+            entity(id="acme:savedSearch:search/v6", type="savedSearch", name="v6",
+                   instance="acme",
+                   properties={"search": 'index=fw | where cidrmatch("fd00:99:5678::/48", src)',
+                               "description": "src_ip fd00:a:b::* only, ::ffff:a:b, "
+                                              "2001:db8:1:2:3:4:5:6:9997"}),
+        ],
+        "edges": [],
+    }  # fmt: skip
+    redact_bundle(b, load_profile("public"), salt="s")
+    text = json.dumps(b["entities"])
+    for leaked in ("fd00", "a:b:c", "::ffff", "2001", "5678", "0.0/16"):
+        assert leaked not in text, leaked
+    props = {e["type"]: e["properties"] for e in b["entities"]}
+    assert props["input"]["acceptFrom"] == "<ip>/16, <ip>/48, <ip>/48"
+    assert props["savedSearch"]["description"] == "src_ip <ip>* only, <ip>, <ip>:9997"
+
+
+def test_public_catalog_keeps_when_rsyslog_findings_were_first_seen():
+    """A finding's first-seen time (2026-12-07T15:16:53Z) is a time, not an address (its
+    15:16:53 reads as one): the Findings page shows it and flags new ones by it."""
+    since = "2026-12-07T15:16:53Z"
+    check = {"check": "rsyslogRuleShadowed", "status": "warning", "since": since,
+             "message": "The rule writes /var/log/fw_10.1.2.3.log."}  # fmt: skip
+    b = {
+        "instances": [{"id": "acme", "name": "acme", "kind": "splunkEnterprise"}],
+        "entities": [
+            {**entity(id=f"acme:rsyslogConfig:{REMOTE}", type="rsyslogConfig", name=REMOTE,
+                      instance="acme", properties={"path": REMOTE, "rules": []}),
+             "health": {"status": "warning", "checks": [dict(check)]}},
+        ],
+        "edges": [],
+        "resolvedFindings": [
+            {"id": "acme:rsyslogConfig:/etc/rsyslog.d/old.conf", "type": "rsyslogConfig",
+             "name": "/etc/rsyslog.d/old.conf", **check, "how": "removed"},
+        ],
+    }  # fmt: skip
+    redact_bundle(b, load_profile("public"), salt="s")
+    (got,) = b["entities"][0]["health"]["checks"]
+    (gone,) = b["resolvedFindings"]
+    assert got["since"] == gone["since"] == since
+    for c in (got, gone):  # the files they name are still pseudonymized
+        assert "10.1.2.3" not in c["message"] and "fw_ip-" in c["message"]
+
+
+def test_a_file_removed_since_the_last_build_is_listed_without_its_message_regex(tmp_path):
+    """A public catalog lists a destination removed since the previous (internal) build by
+    the name it would have had: the regex its template takes from message text left out."""
+    p1 = tmp_path / "p1.conf"
+    p1.write_text(
+        'template(name="ByUser" type="string" '
+        'string="/var/log/byuser/%msg:R,ERE,1,DFLT:acct=(svc_payroll[0-9]+)--end%.log")\n'
+        'template(name="Bad" type="string" '
+        'string="/var/log/bad/%msg:R,ERE,1,DFLT:(svc_hr[0-9]+)")\n'
+        'template(name="Keep" type="string" string="/var/log/keep/%HOSTNAME%.log")\n'
+        'if $msg contains "acct=" then action(type="omfile" dynaFile="ByUser")\n'
+        'if $msg contains "hr=" then action(type="omfile" dynaFile="Bad")\n'
+        '*.* action(type="omfile" dynaFile="Keep")\n'
+    )
+    p2 = tmp_path / "p2.conf"
+    p2.write_text(
+        'template(name="Keep" type="string" string="/var/log/keep/%HOSTNAME%.log")\n'
+        '*.* action(type="omfile" dynaFile="Keep")\n'
+    )
+
+    def build(conf: Path, out: Path, *extra: str) -> dict:
+        args = ["build", "--fixtures", str(FIXTURE), "--instance", "acme", "--only", "rsyslog",
+                "--rsyslog-config", f"{conf}={REMOTE}", "--out", str(out), *extra]  # fmt: skip
+        assert main(args) == 0
+        return load_bundle(out)
+
+    build(p1, tmp_path / "1.json")
+    live = build(p1, tmp_path / "pub.json", "--redact-profile", "public")
+    after = build(p2, tmp_path / "2.json", "--previous", str(tmp_path / "1.json"),
+                  "--redact-profile", "public")  # fmt: skip
+    for b in (live, after):
+        text = json.dumps(b)
+        assert "svc_payroll" not in text and "svc_hr" not in text
+    names = {r["id"]: r["name"] for r in after["changes"]["removed"]}
+    by_user = f"acme:rsyslogDestination:{REMOTE}#ByUser"
+    assert names[by_user] == "/var/log/byuser/%msg%.log"
+    assert by_user in {e["id"] for e in live["entities"]}
+    assert names[by_user] == next(e["name"] for e in live["entities"] if e["id"] == by_user)
+
+
+def test_a_name_with_an_address_is_the_same_in_every_build(tmp_path):
+    """A template named after an address gets the same pseudonym in each build (each a
+    process of its own, with no DELVECAT_REDACT_SALT): its file is not removed and added
+    again every time."""
+    import subprocess
+    import sys
+
+    conf = tmp_path / "r.conf"
+    conf.write_text(
+        'template(name="noc@example.com" type="string" string="/var/log/noc/%HOSTNAME%.log")\n'
+        'template(name="soc@example.com" type="string" string="/var/log/soc/%HOSTNAME%.log")\n'
+        'if $fromhost-ip == \'10.1.1.1\' then action(type="omfile" dynaFile="noc@example.com")\n'
+        '*.* action(type="omfile" dynaFile="soc@example.com")\n'
+    )
+    env = {k: v for k, v in os.environ.items() if k != "DELVECAT_REDACT_SALT"}
+    ids = []
+    for step in ("1", "2"):
+        out = tmp_path / f"{step}.json"
+        args = ["build", "--fixtures", str(FIXTURE), "--instance", "acme", "--only", "rsyslog",
+                "--rsyslog-config", f"{conf}={REMOTE}", "--out", str(out)]  # fmt: skip
+        if step == "2":
+            args += ["--previous", str(tmp_path / "1.json")]
+        code = "import sys; from delvecat_ingest.cli import main; sys.exit(main(sys.argv[1:]))"
+        run = subprocess.run([sys.executable, "-c", code, *args], env=env, capture_output=True)
+        assert run.returncode == 0, run.stderr.decode()
+        b = load_bundle(out)
+        ids.append(sorted(e["id"] for e in b["entities"] if e["type"] == "rsyslogDestination"))
+    assert ids[0] == ids[1] and len(set(ids[0])) == 2
+    assert "example.com" not in json.dumps(b)
+    changes = b["changes"]
+    assert changes["added"] == [] and changes["removed"] == [] and changes["modified"] == []
+
+
 @pytest.mark.parametrize(
     "token",
     [
@@ -1024,6 +1150,39 @@ def test_host_in_the_folder_and_the_file_name_takes_either_regex(tmp_path):
     regex = r"/applications/([^/]+)/"
     dests, _, _ = _dest_checks(tmp_path, text, [_input("sys", folder, "a", hostRegex=regex)])
     assert "host_regex does not capture" in dests["device44"]["rsyslogHostSegment"]
+
+
+@pytest.mark.parametrize(
+    ("folder", "tail", "regex", "fine"),
+    [
+        # (?i) and a class on a letter whose other case is two characters ("ß".upper() is
+        # "SS", "İ".lower() is "i" and a dot): a verdict, as the page gives, not a crash
+        ("/data/syslog/außen", "/messages.log", r"(?i)^/data/syslog/[a-z]+/([a-z0-9.-]+)/", False),
+        ("/data/syslog/außen", ".log", r"(?i)/([a-z0-9.-]+)\.log$", True),
+        ("/var/log/İstanbul", "/messages.log", r"(?i)^/var/log/[a-z]+/([a-z0-9.-]+)/", False),
+        ("/var/log/ﬁles", "/messages.log", r"(?i)^/var/log/[a-z]+/([a-z0-9.-]+)/", False),
+        ("/var/log/Files", "/messages.log", r"(?i)^/var/log/[a-z]+/([a-z0-9.-]+)/", True),
+        # \w, \d, \s and \b are ASCII to PCRE (Splunk) and the page: "é" is not a word
+        # character there, so these take nothing
+        ("/var/log/remote", "/sécurité.log", r"/([^/]+)/\w+\.log$", False),
+        ("/var/log/remote", "/securite.log", r"/([^/]+)/\w+\.log$", True),
+        ("/srv/rsyslog/Geräte", "/messages.log", r"^(?:/\w+){3}/([\w.-]+)", False),
+        ("/srv/rsyslog/Gerate", "/messages.log", r"^(?:/\w+){3}/([\w.-]+)", True),
+        ("/srv/rsyslog/Geräte", "/messages.log", r"(?i)^(?:/\w+){3}/([\w.-]+)", False),
+    ],
+)
+def test_host_regex_reads_letters_as_pcre_and_the_page_do(tmp_path, folder, tail, regex, fine):
+    text = (
+        'input(type="imtcp" port="514")\n'
+        f'template(name="t" type="string" string="{folder}/%HOSTNAME%{tail}")\n'
+        'if $fromhost-ip startswith \'10.\' then { action(type="omfile" dynaFile="t") stop }\n'
+    )
+    dests, _, feeds = _dest_checks(tmp_path, text, [_input("sys", folder, "a", hostRegex=regex)])
+    assert feeds
+    got = dests["t"].get("rsyslogHostSegment", "")
+    assert (got == "") is fine, got
+    if not fine:
+        assert "host_regex does not capture" in got
 
 
 def test_templates_named_after_people_stay_apart(tmp_path):

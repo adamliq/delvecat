@@ -193,23 +193,24 @@ def extract_rsyslog(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     problems = _Problems()
     files = _files(ctx, problems)
     parsed: list[dict[str, Any]] = []
-    for name, read, label in files:
-        try:
-            data = read()
-        except (FileNotFoundError, EndpointNotFound):
-            problems.missing.append(label)
-            continue
-        except (PermissionError, EndpointForbidden):
-            problems.denied.append(name)
-            continue
-        except _Refused as exc:
-            problems.other.append(f"{name} was not read: {exc}")
-            continue
-        except (OSError, ValueError) as exc:  # ValueError: a NUL in a name
-            why = getattr(exc, "strerror", None) or type(exc).__name__
-            problems.other.append(f"{name} could not be read ({why})")
-            continue
-        parsed.append(rsyslog.parse(data, name, mask=False))
+    with rsyslog.same_users():  # an address in a name: one pseudonym in every file
+        for name, read, label in files:
+            try:
+                data = read()
+            except (FileNotFoundError, EndpointNotFound):
+                problems.missing.append(label)
+                continue
+            except (PermissionError, EndpointForbidden):
+                problems.denied.append(name)
+                continue
+            except _Refused as exc:
+                problems.other.append(f"{name} was not read: {exc}")
+                continue
+            except (OSError, ValueError) as exc:  # ValueError: a NUL in a name
+                why = getattr(exc, "strerror", None) or type(exc).__name__
+                problems.other.append(f"{name} could not be read ({why})")
+                continue
+            parsed.append(rsyslog.parse(data, name, mask=False))
 
     # A template one file defines may be a path another file writes files with: only the
     # others are message formats, masked once every file is known.

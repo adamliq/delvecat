@@ -73,7 +73,16 @@ IPV4 = re.compile(r"\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?
 _HEX4 = "[0-9a-fA-F]{1,4}"
 # IPv6 written with "::" (fd00:1:2:3::5, 2001:db8::10): groups on both sides of it
 _IPV6_COMPRESSED = "|".join(rf"(?:{_HEX4}:){{{k}}}(?::{_HEX4}){{1,{7 - k}}}" for k in range(1, 7))
-IPV6 = re.compile(rf"\b(?:{_IPV6_COMPRESSED}|(?:{_HEX4}:){{2,7}}{_HEX4})\b(?!:[0-9A-Fa-f:])")
+IPV6 = re.compile(
+    # whole, with "::" or in full: never the head of a longer run (2001:db8 of 2001:db8::10)
+    rf"\b(?:{_IPV6_COMPRESSED}|(?:{_HEX4}:){{2,7}}{_HEX4})\b(?!:[0-9A-Fa-f:])"
+    # a network ending in "::" (fd00:1234:5678::/48, fd00:a:b::*)
+    rf"|\b(?:{_HEX4}:){{2,7}}:(?![0-9A-Fa-f:])"
+    # starting with "::" (::ffff:a:b)
+    rf"|(?<![\w:])::(?:{_HEX4}:){{1,6}}{_HEX4}\b(?!:[0-9A-Fa-f:])"
+    # in full and then a port (2001:db8:1:2:3:4:5:6:9997): the address, not its last groups
+    rf"|\b(?:{_HEX4}:){{7}}{_HEX4}(?=:\d{{1,5}}\b)"
+)
 
 
 @dataclass
@@ -246,6 +255,19 @@ def _rsyslog_text(text: Any, parts: Any) -> Any:
     )
 
 
+# A regex property the pattern above does not close (no "--end"): its regex runs to the end.
+_RSYSLOG_REGEX_START = re.compile(r"%([A-Za-z0-9$!._-]+):R")
+
+
+def _rsyslog_listed_text(text: str) -> str:
+    """``_rsyslog_text`` for a destination's name listed without its parts (a removed
+    object, a resolved finding): each regex property as %property%, and nothing after
+    one that is not closed."""
+    plain = _RSYSLOG_REGEX_PROPERTY.sub(lambda m: f"%{m.group(1)}%", text)
+    m = _RSYSLOG_REGEX_START.search(plain)
+    return plain if m is None else plain[: m.start()] + f"%{m.group(1)}%"
+
+
 def _rsyslog_filter(f: Any) -> int:
     """Leave out what a rule's filter compares with (addresses, host name patterns,
     message text): only which property, how and whether negated stay. A selector
@@ -270,10 +292,15 @@ _RSYSLOG_IPV6 = re.compile(
 )
 
 
+# When a finding was first seen (2026-12-07T15:16:53Z): a time, which _RSYSLOG_IPV6 would
+# read as an address (15:16:53).
+_TIME_KEYS = frozenset({"since"})
+
+
 def _rsyslog_addresses(value: Any, rename: Callable[[str, str], str]) -> Any:
     """``value`` with each address as its pseudonym (``ip-…``): the same in an object's
     id, its key and the values that name it (a rule's destination, a template's name),
-    so they still match; two addresses never become one."""
+    so they still match; two addresses never become one. Times (``_TIME_KEYS``) stay."""
     if isinstance(value, str):
         if "." in value:
             value = _RSYSLOG_IPV4.sub(lambda m: rename("ip", m.group(0)), value)
@@ -283,7 +310,9 @@ def _rsyslog_addresses(value: Any, rename: Callable[[str, str], str]) -> Any:
     if isinstance(value, list):
         return [_rsyslog_addresses(v, rename) for v in value]
     if isinstance(value, dict):
-        return {k: _rsyslog_addresses(v, rename) for k, v in value.items()}
+        return {
+            k: v if k in _TIME_KEYS else _rsyslog_addresses(v, rename) for k, v in value.items()
+        }
     return value
 
 
@@ -359,8 +388,12 @@ def _rsyslog_public(e: dict[str, Any], props: dict[str, Any], drop_targets: bool
 def _renamed(type_: str, name: str, profile: Profile, rename: Any) -> str:
     """The name an object of this type gets under the profile (for lists that name
     objects outside the entities: removed objects, resolved findings)."""
-    if type_ in RSYSLOG_TYPES and profile.ips == "mask":
-        return str(_rsyslog_addresses(name, rename))  # as the object's own name
+    if type_ in RSYSLOG_TYPES and (profile.ips == "mask" or profile.hosts == "pseudonymize"):
+        # as the object's own name: a file's without regexes from message text
+        # (_rsyslog_public), then with its addresses as pseudonyms
+        if type_ == "rsyslogDestination":
+            name = _rsyslog_listed_text(name)
+        return str(_rsyslog_addresses(name, rename)) if profile.ips == "mask" else name
     if type_ == "user" and profile.users == "pseudonymize":
         return str(rename("user", name))
     if type_ in HOST_TYPES and profile.hosts == "pseudonymize":
@@ -844,7 +877,7 @@ def redact_bundle(
                 r["name"] = _renamed(r["type"], r["name"], profile, rename)
                 if r.get("type") in RSYSLOG_TYPES and profile.ips == "mask":
                     for k, v in r.items():
-                        if k not in ("id", "name", "type"):
+                        if k not in ("id", "name", "type", *_TIME_KEYS):
                             r[k] = _rsyslog_addresses(v, rename)
 
     if ch := bundle.get("changes"):
