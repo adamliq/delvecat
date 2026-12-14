@@ -1,0 +1,2 @@
+# Real-world samples as given: Windows line endings kept, the parser must read them.
+*.conf -text
