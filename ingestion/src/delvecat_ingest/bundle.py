@@ -444,12 +444,16 @@ def assemble(
     # edge's ends become its objects' own id strings: connectors make a new string per edge
     # (a million objects have 7 million edges), and one copy each holds hundreds of MB less.
     canon = {e["id"]: e["id"] for e in entities}
+    # Splunk sends nothing to a disabled output group: no input or HEC token feeds it.
+    off_outputs = {e["id"] for e in entities if e["type"] == "outputGroup" and e.get("disabled")}
     seen: set[tuple[str, str, str]] = set()
     edges, dangling = [], 0
     for edge in chain(result.edges, resolved):
         start, end = canon.get(edge["from"]), canon.get(edge["to"])
         if start is None or end is None:
             dangling += 1
+            continue
+        if end in off_outputs and edge["type"] == "feeds":
             continue
         edge["from"], edge["to"] = start, end
         key = (start, end, edge["type"])

@@ -286,3 +286,64 @@ def test_a_stream_forwarder_without_a_location_keeps_none(tmp_path):
     (fwd,) = [e for e in ds.extract(NoRest(), "ds", tmp_path).entities if e["type"] == "input"]
     assert "streamAppLocation" not in fwd["properties"]
     assert "streamServer" not in fwd["properties"]
+
+
+def test_a_disabled_output_group_is_fed_by_nothing(tmp_path):
+    _write(
+        tmp_path,
+        "org_outputs",
+        "default",
+        "outputs",
+        "[tcpout]\ndefaultGroup = primary\n\n[tcpout:primary]\nserver = idx1:9997\ndisabled = 1\n\n"
+        "[tcpout:siem]\nserver = siem:9997\ndisabled = true\n\n[tcpout:spare]\nserver = s:9997\n",
+    )
+    _write(tmp_path, "org_outputs", "default", "inputs", "[tcp://514]\nindex = net\n")
+    _write(
+        tmp_path,
+        "org_inputs",
+        "local",
+        "inputs",
+        "[monitor:///var/log/secure]\n_TCP_ROUTING = siem\n\n"
+        "[monitor:///var/log/messages]\n_TCP_ROUTING = spare\n",
+    )
+    out = ds.extract(NoRest(), "ds", tmp_path)
+    b = assemble([{"id": "ds", "name": "ds", "kind": "deploymentServer"}], out, NOW)
+    by_id = {e["id"]: e for e in b["entities"]}
+    feeds = {(x["from"], x["to"]) for x in b["edges"] if x["type"] == "feeds"}
+    primary, siem = (
+        "ds:outputGroup:org_outputs:tcpout:primary",
+        "ds:outputGroup:org_outputs:tcpout:siem",
+    )
+    assert by_id[primary]["disabled"] is True and by_id[siem]["disabled"] is True
+    assert not [f for f in feeds if f[1] in (primary, siem)]  # default and routed: none
+    assert ("ds:input:org_inputs:monitor:///var/log/messages",
+            "ds:outputGroup:org_outputs:tcpout:spare") in feeds  # fmt: skip
+    # Still listed as the app's own groups.
+    edges = {(x["from"], x["to"], x["type"]) for x in b["edges"]}
+    assert ("ds:deploymentApp:org_outputs", primary, "deploys") in edges
+
+
+def test_a_hec_token_feeds_no_disabled_output_group():
+    from delvecat_ingest.connectors.splunk.common import ref
+    from delvecat_ingest.model import ExtractResult, entity
+
+    out = ExtractResult()
+    tok = entity(id="acme:input:http://shop", type="input", name="http://shop", instance="acme",
+                 properties={"kind": "http"})  # fmt: skip
+    groups = [
+        entity(
+            id=f"acme:outputGroup:tcpout:{g}",
+            type="outputGroup",
+            name=f"tcpout:{g}",
+            instance="acme",
+            disabled=off,
+            properties={"kind": "tcpout"},
+        )  # fmt: skip
+        for g, off in (("siem", True), ("main", False))
+    ]
+    out.entities.extend([tok, *groups])
+    out.refs.extend(ref(tok["id"], "outputGroup", f"tcpout:{g}", "feeds") for g in ("siem", "main"))
+    b = assemble([{"id": "acme", "name": "acme", "kind": "splunkEnterprise"}], out, NOW)
+    feeds = {(x["from"], x["to"]) for x in b["edges"] if x["type"] == "feeds"}
+    assert (tok["id"], "acme:outputGroup:tcpout:main") in feeds
+    assert (tok["id"], "acme:outputGroup:tcpout:siem") not in feeds
