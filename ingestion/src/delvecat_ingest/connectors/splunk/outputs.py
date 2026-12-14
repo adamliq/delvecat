@@ -64,6 +64,31 @@ def server_checks(group: dict[str, Any], tcpout: dict[str, Any]) -> dict[str, An
     }
 
 
+def group_tuning(group: dict[str, Any], tcpout: dict[str, Any]) -> dict[str, Any]:
+    """How a tcpout group balances and queues (only what is set, in the group or [tcpout]):
+    autoLBFrequency (seconds between indexer switches), forceTimebasedAutoLB,
+    maxQueueSize, dropEventsOnQueueFull (seconds a full queue waits before events are
+    dropped; -1, the default, never drops) and sendCookedData = false (raw data, for a
+    receiver that is not Splunk)."""
+
+    def setting(key: str) -> Any:
+        for c in (group, tcpout):
+            if str(c.get(key) or "").strip():
+                return c[key]
+        return None
+
+    cooked = setting("sendCookedData")
+    lb = setting("forceTimebasedAutoLB")
+    out = {
+        "autoLBFrequency": to_int(setting("autoLBFrequency")),
+        "forceTimebasedAutoLB": as_bool(lb) if lb is not None else None,
+        "maxQueueSize": str(setting("maxQueueSize")).strip() if setting("maxQueueSize") else None,
+        "dropEventsOnQueueFull": to_int(setting("dropEventsOnQueueFull")),
+        "sendsRaw": True if cooked is not None and not as_bool(cooked) else None,
+    }
+    return {k: v for k, v in out.items() if v is not None}
+
+
 def index_and_forward(stanzas: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """Whether a Splunk instance indexes what it forwards, from its outputs.conf stanzas:
     ``indexAndForward`` (only in the top [tcpout] stanza), and the [indexAndForward]
@@ -155,6 +180,7 @@ def extract_outputs(ctx: Ctx, out: ExtractResult) -> int:
                     "compressed": as_bool(c.get("compressed", False)),
                     "ssl": _uses_ssl(c, tcpout),
                     **(server_checks(c, tcpout) if _uses_ssl(c, tcpout) else {}),
+                    **group_tuning(c, tcpout),
                     "default": group in (defaults.get("tcpout") or []),
                 }
             )

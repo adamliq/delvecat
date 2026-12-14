@@ -2354,6 +2354,53 @@ def _input_ssl_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
         _check(checks, "inputSslWeak", "warning", msg)
 
 
+def _input_reading_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """Inputs set to skip data (a file input's followTail, a Windows event log input's
+    current_only), and Windows event log inputs that look up every event's accounts in
+    Active Directory (evt_resolve_ad_obj)."""
+    p = e.get("properties") or {}
+    if p.get("followTail"):
+        _check(
+            checks,
+            "inputSkipsData",
+            "warning",
+            "followTail = 1: only what is written after the input starts is read; what a"
+            " file held before, or gained while Splunk was down, is never indexed",
+        )
+    if p.get("currentOnly"):
+        _check(
+            checks,
+            "inputSkipsData",
+            "warning",
+            "current_only = 1: only events logged while the input runs are read; events"
+            " logged while the forwarder was down or restarting are never indexed",
+        )
+    if p.get("evtResolveAdObj"):
+        _check(
+            checks,
+            "winEventAdLookup",
+            "warning",
+            "evt_resolve_ad_obj = 1: every event's security IDs and GUIDs are looked up in"
+            " Active Directory, which slows the forwarder on busy servers (domain"
+            " controllers above all) and loads the directory",
+        )
+
+
+def _output_drop_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """A tcpout group that drops events when its queue stays full (dropEventsOnQueueFull
+    of 0 or more; -1, Splunk's default, waits)."""
+    wait = (e.get("properties") or {}).get("dropEventsOnQueueFull")
+    if isinstance(wait, int) and wait >= 0:
+        _check(
+            checks,
+            "outputDropsEvents",
+            "warning",
+            f"dropEventsOnQueueFull = {wait}: when every indexer is unreachable or slow and"
+            f" the output queue stays full {'at all' if wait == 0 else f'{wait} seconds'},"
+            " events are dropped instead of waiting",
+        )
+
+
 def _index_unwritten_checks(
     e: dict[str, Any],
     obs: dict[str, Any],
@@ -3976,6 +4023,9 @@ def evaluate_health(
         usage = e.get("usage") or {}
         if e["type"] == "input":
             _input_ssl_checks(e, checks)
+            _input_reading_checks(e, checks)
+        if e["type"] == "outputGroup":
+            _output_drop_checks(e, checks)
         if e["type"] in ("index", "sourcetype"):
             _data_checks(e, obs, as_of, checks)
         if e["type"] == "sourcetype":

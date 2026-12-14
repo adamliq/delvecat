@@ -36,11 +36,12 @@ from .splunk.data import (
     connection_host,
     input_accounts,
     input_ssl,
+    input_tuning,
     ssl_input_settings,
     stream_app_location,
 )
 from .splunk.outputs import _SECRET as OUTPUT_SECRET
-from .splunk.outputs import _uses_ssl, index_and_forward, server_checks
+from .splunk.outputs import _uses_ssl, group_tuning, index_and_forward, server_checks
 
 PRODUCT = "deploymentServer"
 NS_SYSTEM = "/servicesNS/nobody/system"
@@ -344,6 +345,7 @@ def _app_outputs(
             # useSSL, else legacy: SSL when a client certificate is set ([tcpout] too).
             "ssl": _uses_ssl(c, tcpout) if kind == "tcpout" else None,
             **(server_checks(c, tcpout) if kind == "tcpout" and _uses_ssl(c, tcpout) else {}),
+            **(group_tuning(c, tcpout) if kind == "tcpout" else {}),
             "protocol": c.get("type") or None if kind == "syslog" else None,
             "default": group in defaults if kind == "tcpout" else None,
         }
@@ -614,6 +616,8 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
                 "host": merged.get("host") or None,
                 # How a network input's host comes from the sender (ip, dns or none).
                 "connectionHost": connection_host(kind, merged),
+                # Queues, file reading and Windows event log settings, where set.
+                **input_tuning(kind, merged),
                 # How a file input's host comes from the file's path (rsyslog folders).
                 "hostSegment": merged.get("host_segment") or None,
                 "hostRegex": merged.get("host_regex") or None,

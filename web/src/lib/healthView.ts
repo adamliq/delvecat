@@ -28,7 +28,7 @@ export const SECTIONS: Section[] = [
   { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "fewerRuns", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "lookups", title: "Lookups", checks: ["lookupErrors", "lookupMissingFile", "automaticLookupMissing"], empty: "No scheduled run failed on a lookup, and every lookup's file, collection and definition is there." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2", "serverDown", "clusterFactorsNotMet", "peerVersionSkew", "serverHealth", "searchHeadIndexes"], empty: "splunkd reports itself healthy, the license and KV store are fine, and nothing asks for Python 2." },
-  { id: "forwarders", title: "Forwarders and deployment", checks: ["outputInsecure", "inputSslWeak", "silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
+  { id: "forwarders", title: "Forwarders and deployment", checks: ["outputInsecure", "inputSslWeak", "outputDropsEvents", "inputSkipsData", "winEventAdLookup", "silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
   { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider", "catalogDatasetUnhealthy"], empty: "Every federated provider is reachable, every federated index has one, and every catalogued dataset is found." },
   { id: "pipelines", title: "Edge and Ingest Processor", checks: ["pipelineNotApplied", "pipelineNotRunning"], empty: "Every pipeline is applied and running." },
@@ -545,6 +545,21 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "Without TLS, events (and the forwarder's identity) cross the network in clear and anyone on the path can read or inject them. TLS without checking the indexers' certificates (or their names) lets a machine posing as an indexer take the data. Without indexer acknowledgement, events in flight are lost when an indexer restarts or fails.",
     fix: "In the output group (outputs.conf), turn on TLS (useSSL = true with a client certificate, and the indexers' receiving port on SSL), useACK = true, and sslVerifyServerCert = true with sslCommonNameToCheck or sslAltNameToCheck set to the indexers' certificate names.",
     spl: () => `| rest splunk_server=local /services/configs/conf-outputs | search title=tcpout* | table title server useACK useSSL clientCert sslVerifyServerCert sslCommonNameToCheck sslAltNameToCheck`,
+  },
+  inputSkipsData: {
+    why: "followTail makes a file input start at the end of each file, and current_only makes a Windows event log input read only events logged while it runs: whatever was written before, or while Splunk was down or restarting, is never indexed, with no error to show it.",
+    fix: "Remove followTail (it is meant only for a first start on large existing files) and current_only from the input (inputs.conf), so Splunk carries on from where it stopped.",
+    spl: () => `| rest splunk_server=* /services/configs/conf-inputs | search followTail=1 OR current_only=1 | table splunk_server title followTail current_only`,
+  },
+  winEventAdLookup: {
+    why: "With evt_resolve_ad_obj = 1 the forwarder asks Active Directory to name every security ID and GUID in every event: on busy servers, domain controllers above all, events queue up and the directory takes the load.",
+    fix: "Set evt_resolve_ad_obj = 0 (and renderXml = true if you need the raw IDs); resolve names at search time with a lookup of your directory instead.",
+    spl: () => `| rest splunk_server=* /services/configs/conf-inputs | search title=WinEventLog* evt_resolve_ad_obj=1 | table splunk_server title evt_resolve_ad_obj`,
+  },
+  outputDropsEvents: {
+    why: "With dropEventsOnQueueFull set to 0 or more, a forwarder whose indexers are all unreachable or too slow throws events away once its output queue has been full that long, instead of waiting: the data is lost for good.",
+    fix: "Remove dropEventsOnQueueFull (or set it to -1) in the output group or [tcpout] (outputs.conf); size maxQueueSize and the indexers for peaks instead.",
+    spl: () => `| rest splunk_server=* /services/configs/conf-outputs | search dropEventsOnQueueFull=* | table splunk_server title dropEventsOnQueueFull maxQueueSize`,
   },
   inputSslWeak: {
     why: "Without client certificates, any machine that can reach a receiving port can send it events, under any host name; SSL 3, TLS 1.0 and TLS 1.1 have known weaknesses and are refused by current clients and auditors.",

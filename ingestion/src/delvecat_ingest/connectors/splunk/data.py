@@ -571,6 +571,46 @@ def connection_host(kind: str, c: dict[str, Any]) -> str | None:
     return (c.get("connection_host") or None) if kind in NETWORK_INPUT_KINDS else None
 
 
+def _flag(c: dict[str, Any], key: str) -> bool | None:
+    return as_bool(c[key]) if str(c.get(key) or "").strip() else None
+
+
+def _text(c: dict[str, Any], key: str) -> str | None:
+    return str(c[key]).strip() or None if c.get(key) not in (None, "") else None
+
+
+QUEUE_INPUT_KINDS = (*NETWORK_INPUT_KINDS, "http", "script", "fifo")
+
+
+def input_tuning(kind: str, c: dict[str, Any]) -> dict[str, Any]:
+    """Settings that decide what an input reads or loses, by kind (only those set):
+    network, script and HEC inputs' queues (an in-memory queueSize, and a
+    persistentQueueSize on disk that keeps data while the pipeline is blocked); a file
+    input's ignoreOlderThan, followTail, crcSalt and initCrcLength; a Windows event log
+    input's current_only, start_from, evt_resolve_ad_obj and checkpointInterval."""
+    out: dict[str, Any] = {}
+    if kind in QUEUE_INPUT_KINDS:
+        out = {
+            "queueSize": _text(c, "queueSize"),
+            "persistentQueueSize": _text(c, "persistentQueueSize"),
+        }
+    elif kind in ("monitor", "batch"):
+        out = {
+            "ignoreOlderThan": _text(c, "ignoreOlderThan"),
+            "followTail": _flag(c, "followTail"),
+            "crcSalt": _text(c, "crcSalt"),
+            "initCrcLength": to_int(c.get("initCrcLength")),
+        }
+    elif kind == "WinEventLog":
+        out = {
+            "currentOnly": _flag(c, "current_only"),
+            "startFrom": _text(c, "start_from"),
+            "evtResolveAdObj": _flag(c, "evt_resolve_ad_obj"),
+            "checkpointInterval": to_int(c.get("checkpointInterval")),
+        }
+    return {k: v for k, v in out.items() if v is not None}
+
+
 # Input kinds that can take data over SSL (TLS): True when the stanza kind is the SSL one,
 # False for its plain form. HEC tokens follow the [http] stanza's enableSSL (default on).
 SSL_INPUT_KINDS = {"splunktcp-ssl": True, "tcp-ssl": True, "splunktcp": False, "tcp": False}
@@ -706,6 +746,8 @@ def extract_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
                     "interval": c.get("interval") or None,
                     # Takes data over SSL (TCP inputs; HEC tokens follow HEC's enableSSL).
                     "ssl": ssl,
+                    # Queues, file reading and Windows event log settings, where set.
+                    **input_tuning(kind, c),
                     # What it asks of senders over SSL ([SSL] or [http] stanza).
                     **(_listener_ssl(ctx, kind, hec) if ssl else {}),
                     # A monitor input's file filters (which files under its path it reads).
@@ -839,6 +881,7 @@ def extract_conf_inputs(ctx: Ctx, out: ExtractResult) -> int:
                 "ssl": input_ssl(kind),
                 **(_ssl_stanza(ctx) if input_ssl(kind) else {}),
                 "connectionHost": connection_host(kind, c),
+                **input_tuning(kind, c),
             },
         )
         if not ent.get("disabled"):
