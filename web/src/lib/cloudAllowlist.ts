@@ -289,15 +289,67 @@ export function sortEntries<T extends Pick<AllowlistEntry, "feature" | "subnet" 
   return [...rows].sort((a, b) => (a.stack ?? "").localeCompare(b.stack ?? "") || (order.get(a.feature) ?? 99) - (order.get(b.feature) ?? 99) || a.subnet.localeCompare(b.subnet, undefined, { numeric: true }));
 }
 
+// --- allow list groups ------------------------------------------------------------------
+
+export interface AllowlistGroup {
+  group: string;
+  features: string[];
+  /** Subnets across all the group's features together. */
+  limit: number;
+  /** Applies only to single-instance stacks (their search head and indexer are one). */
+  singleInstance?: boolean;
+}
+
+/** Splunk Cloud's IP allow list groups: each feature's allow list counts towards its group's limit. */
+export const GROUPS: AllowlistGroup[] = [
+  { group: "Search head", features: ["search-api", "search-ui"], limit: 230 },
+  { group: "Indexer", features: ["hec", "s2s"], limit: 230 },
+  { group: "IDM", features: ["idm-api", "idm-ui"], limit: 230 },
+  { group: "Single Instance", features: ["search-api", "search-ui", "hec", "s2s"], limit: 230, singleInstance: true },
+];
+/** From this share of a group's limit on, it is near the limit. */
+export const NEAR_LIMIT = 0.8;
+
+/** The groups a feature counts towards (none for acs and federated-search). */
+export const groupsOf = (feature: string): AllowlistGroup[] => GROUPS.filter((g) => g.features.includes(feature));
+export const groupLabel = (feature: string): string => {
+  const gs = groupsOf(feature);
+  const main = gs.filter((g) => !g.singleInstance).map((g) => g.group);
+  if (!gs.length) return "none";
+  return gs.some((g) => g.singleInstance) ? `${main.join(", ")} (Single Instance on a single-instance stack)` : main.join(", ");
+};
+
+export interface GroupCount extends AllowlistGroup {
+  count: number;
+  level: "ok" | "near" | "over";
+}
+
+/** Subnets per group, from subnets per feature. */
+export function groupCounts(perFeature: Record<string, number>): GroupCount[] {
+  return GROUPS.map((g) => {
+    const count = g.features.reduce((n, f) => n + (perFeature[f] ?? 0), 0);
+    return { ...g, count, level: count > g.limit ? "over" : count >= Math.ceil(g.limit * NEAR_LIMIT) ? "near" : "ok" };
+  });
+}
+
+/** What to say about a group's count; undefined when it is well within its limit. */
+export function groupWarning(g: GroupCount): string | undefined {
+  if (g.level === "ok") return undefined;
+  const where = g.singleInstance ? " (if the stack is a single instance)" : "";
+  return g.level === "over"
+    ? `${g.group}${where}: ${g.count} subnets, over the limit of ${g.limit} for ${g.features.join(", ")} together`
+    : `${g.group}${where}: ${g.count} of ${g.limit} subnets, near the limit (${g.limit - g.count} left for ${g.features.join(", ")} together)`;
+}
+
 /** Rows for a CSV of the imported subnets, with what each feature means. */
 export function allowlistCsvRows(rows: AllowlistEntry[]): (string | undefined)[][] {
   return sortEntries(rows).map((r) => {
     const f = FEATURE_BY_NAME.get(r.feature);
     const s = parseSubnet(r.subnet);
-    return [r.stack, r.feature, f?.useCase, r.subnet, s ? `IPv${s.version}` : undefined, f?.port, f?.direction, f?.description, entryNotes(r.feature, s).join("; ") || undefined];
+    return [r.stack, r.feature, f?.useCase, r.subnet, s ? `IPv${s.version}` : undefined, f?.port, f?.direction, f?.description, groupLabel(r.feature), entryNotes(r.feature, s).join("; ") || undefined];
   });
 }
-export const ALLOWLIST_CSV_HEADER = ["stack", "feature", "use_case", "subnet", "ip_version", "port", "direction", "description", "notes"];
+export const ALLOWLIST_CSV_HEADER = ["stack", "feature", "use_case", "subnet", "ip_version", "port", "direction", "description", "allow_list_group", "notes"];
 
 // --- kept in the Splunk app ---------------------------------------------------------------
 

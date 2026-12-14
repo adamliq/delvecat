@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Instance } from "../generated/catalog";
 import {
-  ALLOWLIST_CSV_HEADER, allowlistCsvRows, allowlistStore, entryNotes, FEATURE_BY_NAME, FEATURES, parseAllowlist, parseSubnet, subnetSize, type AllowlistEntry,
+  ALLOWLIST_CSV_HEADER, allowlistCsvRows, allowlistStore, entryNotes, FEATURE_BY_NAME, FEATURES, groupCounts, groupLabel, groupWarning, parseAllowlist, parseSubnet, subnetSize, type AllowlistEntry,
 } from "../lib/cloudAllowlist";
 import { downloadText, toCsv } from "../lib/health";
 import { RowsFind, RowsFoot, useRowsShown } from "./RowsShown";
@@ -69,16 +69,34 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
     }
     return out;
   }, [rows, stacks, byFeature]);
+  // Subnets per allow list group, per stack: from the imported subnets when the stack has
+  // any, else from the counts ACS gave the last build.
+  const groups = useMemo(() => {
+    const out: { stack: string; source: "imported" | "acs"; counts: ReturnType<typeof groupCounts> }[] = [];
+    const keys = new Set((rows ?? []).map((r) => r.stack ?? ""));
+    for (const key of keys) {
+      const per: Record<string, number> = {};
+      for (const f of FEATURES) per[f.feature] = byFeature.get(`${key}|${f.feature}`) ?? 0;
+      out.push({ stack: key, source: "imported", counts: groupCounts(per) });
+    }
+    for (const s of stacks) {
+      if (keys.has(s.id)) continue;
+      const counts = (s.properties as { ipAllowlistSubnetCounts?: Record<string, number> } | undefined)?.ipAllowlistSubnetCounts;
+      if (counts) out.push({ stack: s.id, source: "acs", counts: groupCounts(counts) });
+    }
+    return out;
+  }, [rows, stacks, byFeature]);
+  const groupWarnings = useMemo(() => groups.flatMap((g) => g.counts.map((c) => groupWarning(c)).filter((w): w is string => !!w).map((w) => `${stacks.length > 1 && g.stack ? `${stackName(g.stack)}, ` : ""}${w}`)), [groups]); // eslint-disable-line react-hooks/exhaustive-deps
   const flagged = useMemo(() => (rows ?? []).filter((r) => entryNotes(r.feature, parseSubnet(r.subnet)).length).length, [rows]);
 
   useEffect(() => {
     if (!rows) return onSummary?.(null);
     const features = new Set(rows.map((r) => r.feature)).size;
     onSummary?.({
-      text: rows.length ? `${rows.length.toLocaleString()} subnets in ${features} feature${features === 1 ? "" : "s"}${flagged ? ` · ${flagged} to check` : ""}` : "none imported",
-      tone: flagged || mismatches.length ? "warning" : undefined,
+      text: `${rows.length ? `${rows.length.toLocaleString()} subnets in ${features} feature${features === 1 ? "" : "s"}${flagged ? ` · ${flagged} to check` : ""}` : "none imported"}${groupWarnings.length ? ` · ${groupWarnings.length} group${groupWarnings.length === 1 ? "" : "s"} near or over the limit` : ""}`,
+      tone: groups.some((g) => g.counts.some((c) => c.level === "over" && !c.singleInstance)) ? "critical" : flagged || mismatches.length || groupWarnings.length ? "warning" : undefined,
     });
-  }, [rows, flagged, mismatches]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rows, flagged, mismatches, groupWarnings, groups]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const importText = async (all: string[]) => {
     setBusy(true);
@@ -157,10 +175,10 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
         <div className="table-wrap">
           <table className="mini-table">
             <caption className="visually-hidden">IP allowlist features</caption>
-            <thead><tr><th scope="col">Use case</th><th scope="col">Feature</th><th scope="col">Port</th><th scope="col">Addresses</th><th scope="col">Description</th></tr></thead>
+            <thead><tr><th scope="col">Use case</th><th scope="col">Feature</th><th scope="col">Port</th><th scope="col">Addresses</th><th scope="col">Allow list group</th><th scope="col">Description</th></tr></thead>
             <tbody>
               {FEATURES.map((f) => (
-                <tr key={f.feature}><td>{f.useCase}</td><td><code>{f.feature}</code></td><td>{f.port}</td><td>{f.ip}{f.direction === "outbound" ? ", outbound" : ""}</td><td>{f.description}</td></tr>
+                <tr key={f.feature}><td>{f.useCase}</td><td><code>{f.feature}</code></td><td>{f.port}</td><td>{f.ip}{f.direction === "outbound" ? ", outbound" : ""}</td><td>{groupLabel(f.feature)}</td><td>{f.description}</td></tr>
               ))}
             </tbody>
           </table>
@@ -212,6 +230,38 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
         {error && <p className="error small" role="alert">{error}</p>}
       </div>
 
+      {groups.length > 0 && (
+        <>
+          <h3 className="small">Allow list groups</h3>
+          <p className="muted small">
+            Each group allows at most 230 subnets across all its features&apos; allow lists together. The Single Instance
+            group applies instead of Search head and Indexer on a single-instance stack.
+          </p>
+          {groupWarnings.length > 0 && (
+            <ul className="small" role="status">{groupWarnings.map((w) => <li key={w}>⚠ {w}</li>)}</ul>
+          )}
+          <div className="table-wrap">
+            <table className="mini-table">
+              <caption className="visually-hidden">Subnets per IP allow list group</caption>
+              <thead>
+                <tr>{stacks.length > 1 && <th scope="col">Stack</th>}<th scope="col">Group</th><th scope="col">Features</th><th scope="col">Subnets</th><th scope="col">Limit</th><th scope="col">Status</th></tr>
+              </thead>
+              <tbody>
+                {groups.flatMap((g) => g.counts.map((c) => (
+                  <tr key={`${g.stack}|${c.group}`}>
+                    {stacks.length > 1 && <td>{stackName(g.stack) || <span className="muted">none chosen</span>}</td>}
+                    <td>{c.group}{c.singleInstance && <span className="muted"> (single-instance stacks)</span>}</td>
+                    <td>{c.features.map((f, i) => <span key={f}>{i > 0 && ", "}<code>{f}</code></span>)}</td>
+                    <td>{c.count.toLocaleString()}{g.source === "acs" && <span className="muted"> (from the last build)</span>}</td>
+                    <td>{c.limit}</td>
+                    <td className={c.level === "ok" ? "muted" : undefined}>{c.level === "over" ? "✖ over the limit" : c.level === "near" ? `⚠ near the limit (${c.limit - c.count} left)` : `ok (${Math.round((c.count / c.limit) * 100)}%)`}</td>
+                  </tr>
+                )))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
       {rows === null ? (
         <p className="muted small" role="status">Reading the imported allowlists…</p>
       ) : rows.length > 0 && (
@@ -247,7 +297,7 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
                 <thead>
                   <tr>
                     {stacks.length > 1 && <th scope="col">Stack</th>}
-                    <th scope="col">Use case</th><th scope="col">Feature</th><th scope="col">Subnet</th><th scope="col">Port</th>
+                    <th scope="col">Use case</th><th scope="col">Feature</th><th scope="col">Group</th><th scope="col">Subnet</th><th scope="col">Port</th>
                     <th scope="col">Description</th><th scope="col">Check</th><th scope="col">Imported</th>
                     {canImport && <th scope="col"><span className="visually-hidden">Remove</span></th>}
                   </tr>
@@ -262,6 +312,7 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
                         {stacks.length > 1 && <td>{stackName(r.stack) || <span className="muted">none chosen</span>}</td>}
                         <td>{f?.useCase}</td>
                         <td><code>{r.feature}</code></td>
+                        <td className="small">{groupLabel(r.feature)}</td>
                         <td><code>{r.subnet}</code>{s && <span className="muted"> · IPv{s.version}, {subnetSize(s)}</span>}</td>
                         <td>{f?.port}{f?.direction === "outbound" && <span className="muted"> (outbound)</span>}</td>
                         <td className="small">{f?.description}</td>

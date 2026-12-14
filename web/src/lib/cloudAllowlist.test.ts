@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  allowlistCsvRows, allowlistStore, entryNotes, featureOf, FEATURES, parseAllowlist, parseSubnet, subnetSize, type AllowlistEntry,
+  allowlistCsvRows, allowlistStore, entryNotes, featureOf, FEATURES, groupCounts, groupLabel, groupWarning, parseAllowlist, parseSubnet, subnetSize, type AllowlistEntry,
 } from "./cloudAllowlist";
 
 describe("Splunk Cloud IP allowlists", () => {
@@ -64,7 +64,7 @@ describe("Splunk Cloud IP allowlists", () => {
 
   it("writes CSV rows with what each feature is for", () => {
     const rows = parseAllowlist("hec,203.0.113.0/24\ns2s,198.51.100.0/24").entries.map((e) => ({ ...e, at: "" }) as AllowlistEntry);
-    expect(allowlistCsvRows(rows)[0]).toEqual([undefined, "hec", "HEC access for ingestion", "203.0.113.0/24", "IPv4", "443", "inbound", expect.stringMatching(/HTTP data/), undefined]);
+    expect(allowlistCsvRows(rows)[0]).toEqual([undefined, "hec", "HEC access for ingestion", "203.0.113.0/24", "IPv4", "443", "inbound", expect.stringMatching(/HTTP data/), "Indexer (Single Instance on a single-instance stack)", undefined]);
     expect(allowlistCsvRows(rows)[1][1]).toBe("s2s"); // features in the table's order
   });
 
@@ -85,5 +85,22 @@ describe("Splunk Cloud IP allowlists", () => {
     await store.removeAll();
     expect(decodeURIComponent(calls.at(-1)!.url)).toContain('query={"kind":"cloudIpAllowlist"}');
     await expect(store.remove("demo-catalog")).rejects.toThrow(/Not an imported/);
+  });
+
+  it("counts subnets per allow list group and warns near and over the 230 limit", () => {
+    expect(groupLabel("hec")).toBe("Indexer (Single Instance on a single-instance stack)");
+    expect(groupLabel("idm-ui")).toBe("IDM");
+    expect(groupLabel("acs")).toBe("none");
+    const c = groupCounts({ "search-api": 100, "search-ui": 90, hec: 120, s2s: 111, "idm-api": 3, acs: 500 });
+    expect(c.map((g) => [g.group, g.count, g.level])).toEqual([
+      ["Search head", 190, "near"], ["Indexer", 231, "over"], ["IDM", 3, "ok"], ["Single Instance", 421, "over"],
+    ]);
+    expect(groupWarning(c[0])).toBe("Search head: 190 of 230 subnets, near the limit (40 left for search-api, search-ui together)");
+    expect(groupWarning(c[1])).toMatch(/^Indexer: 231 subnets, over the limit of 230 for hec, s2s together/);
+    expect(groupWarning(c[2])).toBeUndefined();
+    expect(groupWarning(c[3])).toMatch(/^Single Instance \(if the stack is a single instance\)/);
+    expect(groupCounts({ hec: 183 })[1].level).toBe("ok");
+    expect(groupCounts({ hec: 184 })[1].level).toBe("near");
+    expect(groupCounts({ hec: 230 })[1].level).toBe("near");
   });
 });

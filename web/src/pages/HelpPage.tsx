@@ -255,7 +255,11 @@ const SECTIONS: Section[] = [
           Each subnet shows with its feature&apos;s use case, port and description (<code>acs</code>, <code>search-api</code>,
           <code>hec</code>, <code>s2s</code>, <code>search-ui</code>, <code>idm-ui</code>, <code>idm-api</code> and
           <code>federated-search</code>), and is flagged when the feature does not take its address family, or it is open to
-          every address. When the last build read the stack&apos;s counts, a feature whose imported subnets differ in number is
+          every address. Subnets are also counted per IP allow list group (Search head: <code>search-api</code> and
+          <code>search-ui</code>; Indexer: <code>hec</code> and <code>s2s</code>; IDM: <code>idm-api</code> and <code>idm-ui</code>;
+          Single Instance, on a single-instance stack: all four of Search head and Indexer), each allowed 230 subnets across its
+          features together, with a warning from 184 (80%) and above 230; a stack with nothing imported is counted from what
+          ACS gave the last build. When the last build read the stack&apos;s counts, a feature whose imported subnets differ in number is
           pointed out. Text with a key, secret, token or password is refused; nothing is changed in Splunk Cloud.
         </p>
         <p>

@@ -19,4 +19,14 @@ describe("CloudAllowlistPanel", () => {
     const html = renderToStaticMarkup(<CloudAllowlistPanel canImport={false} instances={[]} />);
     expect(html).not.toContain("Import files");
   });
+
+  it("shows each group's count from the last build's ACS counts, with warnings", () => {
+    const html = renderToStaticMarkup(
+      <CloudAllowlistPanel canImport={false} instances={[{ id: "acme-cloud", name: "Acme", kind: "splunkCloud", properties: { ipAllowlistSubnetCounts: { hec: 150, s2s: 40, "search-api": 2 } } }]} />,
+    );
+    expect(html).toContain("Allow list groups");
+    expect(html).toContain("190<span class=\"muted\"> (from the last build)</span>");
+    expect(html).toContain("⚠ Indexer: 190 of 230 subnets, near the limit (40 left for hec, s2s together)");
+    expect(html).toContain("⚠ Single Instance (if the stack is a single instance): 192 of 230");
+  });
 });
