@@ -6,10 +6,12 @@ import { DEFAULT_PARTS, PART_GROUPS } from "../lib/splunkBuild";
 import type { EntityType } from "../generated/catalog";
 import manifest from "../generated/buildParts.json";
 
-/** One request a part makes: a REST endpoint it reads, or a search it runs. */
+/** One request a part makes: a REST endpoint it reads, a search it runs, or a local file
+ * it reads (the rsyslog part, on the search head itself). */
 export interface Step {
-  kind: "rest" | "search";
-  /** The endpoint (owner, app and object names as {owner}, {app}, {name}) or the search's name. */
+  kind: "rest" | "search" | "file";
+  /** The endpoint (owner, app and object names as {owner}, {app}, {name}), the search's
+   * name, or the file's path. */
   name: string;
   spl?: string;
   earliest?: string;
@@ -137,7 +139,9 @@ const Path = ({ name }: { name: string }) => (
   <code className="step-name">{name.split("/").map((seg, i) => <span key={i}>{i > 0 && <>/<wbr /></>}{seg}</span>)}</code>
 );
 
-const stepText = (s: Step) => `${s.kind === "rest" ? "REST" : "Search"} ${s.name}${s.spl ? ` | ${s.spl}` : ""}`;
+const KIND_TEXT: Record<Step["kind"], string> = { rest: "REST", search: "Search", file: "File" };
+const kindText = (s: Step) => (s.kind === "rest" && s.download ? "Download" : KIND_TEXT[s.kind] ?? s.kind);
+const stepText = (s: Step) => `${KIND_TEXT[s.kind] ?? s.kind} ${s.name}${s.spl ? ` | ${s.spl}` : ""}`;
 
 /** Every part a build can collect, as the Build page lists them, numbered: each REST
  * endpoint and search it makes, what it makes from them, and how it went in this
@@ -156,7 +160,7 @@ export function BuildPartsLibrary({ q }: { q: string }) {
         id: p.id,
         label: p.label,
         group: g.name,
-        how: [p.searches ? "Runs searches" : "Reads configuration over REST", p.slow ? "slow on a large Splunk" : ""].filter(Boolean).join("; "),
+        how: [p.files ? "Reads a local file" : p.searches ? "Runs searches" : "Reads configuration over REST", p.slow ? "slow on a large Splunk" : ""].filter(Boolean).join("; "),
         needs: (p.needs ?? []).map((n) => labels.get(n) ?? n).join(", "),
         byDefault: DEFAULT_PARTS.includes(p.id),
         made: MADE[p.id],
@@ -183,13 +187,15 @@ export function BuildPartsLibrary({ q }: { q: string }) {
 
   const read = parts.filter((p) => p.result.status === "ok" || p.result.status === "partial").length;
   const nRest = steps.filter((s) => s.step.kind === "rest").length;
+  const nFiles = steps.filter((s) => s.step.kind === "file").length;
+  const nSearches = steps.length - nRest - nFiles;
 
   const partColumns: Column<PartRow>[] = [
     { label: "No.", value: (r) => r.no, className: "checks-no" },
     { label: "Part", value: (r) => r.label, render: (r) => <><strong>{r.label}</strong><div className="muted small"><code>{r.id}</code> · {r.group}</div></> },
     { label: "How it collects", value: (r) => r.how, render: (r) => <span className="small">{r.how}</span> },
     { label: "Steps", value: (r) => (r.made?.steps ?? []).map((s) => s.name).join("; "), render: (r) => (
-      <ul className="step-list small">{(r.made?.steps ?? []).map((s) => <li key={s.kind + s.name}><span className={`step-kind step-${s.kind}`}>{s.kind === "rest" ? "REST" : "Search"}</span> <Path name={s.name} /></li>)}</ul>
+      <ul className="step-list small">{(r.made?.steps ?? []).map((s) => <li key={s.kind + s.name}><span className={`step-kind step-${s.kind}`}>{KIND_TEXT[s.kind] ?? s.kind}</span> <Path name={s.name} /></li>)}</ul>
     ) },
     { label: "What it makes", value: (r) => makesText(r.made), render: (r) => <Makes m={r.made} /> },
     { label: "Needs", value: (r) => r.needs, render: (r) => r.needs ? <span className="small">{r.needs} (selected with it)</span> : <span className="muted">—</span> },
@@ -199,8 +205,8 @@ export function BuildPartsLibrary({ q }: { q: string }) {
   const stepColumns: Column<StepRow>[] = [
     { label: "No.", value: (r) => r.order, render: (r) => r.no, className: "checks-no" },
     { label: "Part", value: (r) => r.part.no, render: (r) => <><strong>{r.part.label}</strong><div className="muted small"><code>{r.part.id}</code> · {r.part.group}</div></> },
-    { label: "Kind", value: (r) => (r.step.kind === "rest" ? (r.step.download ? "Download" : "REST endpoint") : "Search"), render: (r) => (
-      <span className={`step-kind step-${r.step.kind}`}>{r.step.kind === "rest" ? (r.step.download ? "Download" : "REST") : "Search"}</span>
+    { label: "Kind", value: (r) => (r.step.kind === "rest" && !r.step.download ? "REST endpoint" : kindText(r.step)), render: (r) => (
+      <span className={`step-kind step-${r.step.kind}`}>{kindText(r.step)}</span>
     ) },
     { label: "Reads", value: (r) => stepText(r.step), render: (r) => <StepCell s={r.step} /> },
     { label: "In this catalog", value: (r) => (RANK[r.result.status] ?? 0), render: (r) => <ResultCell r={r.result} /> },
@@ -212,8 +218,8 @@ export function BuildPartsLibrary({ q }: { q: string }) {
         <h2 id="parts-h">Build parts <span className="muted small">({parts.length.toLocaleString()} parts, {steps.length.toLocaleString()} steps)</span></h2>
         <p className="muted small">
           Everything a build can collect from Splunk, as the Build page lists it (in its order), step by step: each of the{" "}
-          {nRest.toLocaleString()} REST endpoints read and {(steps.length - nRest).toLocaleString()} searches run (with their SPL
-          and time range), and how it went in the build of this catalog ({read.toLocaleString()} of{" "}
+          {nRest.toLocaleString()} REST endpoints read, {nSearches.toLocaleString()} searches run (with their SPL and time range)
+          and {nFiles.toLocaleString()} local {nFiles === 1 ? "file" : "files"} read, and how it went in the build of this catalog ({read.toLocaleString()} of{" "}
           {parts.length.toLocaleString()} parts were read). What each part makes from them is under Each part. Step 12.3 is part 12&apos;s third step; type it in Contains to find it.
           In endpoints, <code>{"{owner}"}</code> and <code>{"{app}"}</code> stand for every user and app and <code>{"{name}"}</code> for
           each object named. Read-only throughout.

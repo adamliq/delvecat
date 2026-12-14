@@ -1,0 +1,3 @@
+# A copy of rsyslog-samples/template2.conf as the recorded machine has it: Windows line
+# endings kept.
+*.conf -text

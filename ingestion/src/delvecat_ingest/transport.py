@@ -183,6 +183,32 @@ class FixtureTransport:
     ) -> list[dict[str, Any]]:
         return self._load(search_fixture_path(name), f"search {name}").get("results", [])
 
+    def _file(self, path: str) -> Path | None:
+        """Where a file of the recorded machine is kept: ``<root>/__files__/<path>``; None
+        for a path that is not a plain absolute one (no ``.`` or ``..`` parts)."""
+        parts = path.replace("\\", "/").split("/")
+        if not path.startswith("/") or any(p in (".", "..") for p in parts[1:]):
+            return None
+        kept = [p for p in parts if p]
+        return self.root.joinpath("__files__", *kept) if kept else None
+
+    def read_file(self, path: str) -> bytes:
+        """A file of the recorded machine (``<root>/__files__/etc/...``), as bytes. A
+        missing one behaves like a file that is not there."""
+        file = self._file(path)
+        if file is None or not file.is_file():
+            raise EndpointNotFound(path)
+        return file.read_bytes()
+
+    def list_files(self, pattern: str) -> list[str]:
+        """The recorded files a pattern with ``*`` in its file name matches, sorted."""
+        file = self._file(pattern)
+        if file is None or not file.parent.is_dir():
+            return []
+        base = self.root / "__files__"
+        found = [f for f in file.parent.glob(file.name) if f.is_file()]
+        return sorted("/" + f.relative_to(base).as_posix() for f in found)
+
     def search_in_app(
         self, app: str, name: str, spl: str, earliest: str = "-24h", latest: str = "now"
     ) -> list[dict[str, Any]]:

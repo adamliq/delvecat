@@ -16,6 +16,7 @@ const GROUPS: { title: string; types: EntityType[]; hint: string; direct?: boole
   { title: "Network streams", types: ["streamDefinition", "streamGroup"], hint: "Splunk Stream protocols captured into this data" },
   { title: "Deployment", types: ["serverClass", "deploymentApp"], hint: "Deployment Server classes and apps that configure the inputs" },
   { title: "Inputs", types: ["input"], hint: "Monitor, network, scripted, HEC and modular (add-on) inputs" },
+  { title: "Syslog files (rsyslog)", types: ["rsyslogDestination"], hint: "Files an rsyslog server writes that the inputs listed here read" },
 ];
 
 /** "Where does this data come from?" for indexes and sourcetypes. */
@@ -29,10 +30,17 @@ export function DataSources({ catalog, entity }: { catalog: Catalog; entity: Ent
   catalog.eachEdgeOfType(entity.id, false, "feeds", (e) => { direct.add(e.from); });
   const key = entity.type === "index" ? "index" : "sourcetype";
   const named = (e: Entity) => (e.properties as Record<string, unknown> | undefined)?.[key] === entity.name;
+  const sends = (e: Entity) => e.type !== "input" || direct.has(e.id) || named(e);
+  // An rsyslog file counts only through an input that sends here.
+  const readBySender = (e: Entity) => {
+    let yes = false;
+    catalog.eachEdgeOfType(e.id, true, "feeds", (_x, o) => { if (o?.type === "input" && sends(o)) yes = true; });
+    return yes;
+  };
   const groups = GROUPS.filter((g) => !g.direct || entity.type === "index").map((g) => ({
     ...g,
     items: (g.direct ? [...direct].map((id) => catalog.byId.get(id)!).filter((e) => e && g.types.includes(e.type))
-      : up.filter((e) => g.types.includes(e.type) && (e.type !== "input" || direct.has(e.id) || named(e))))
+      : up.filter((e) => g.types.includes(e.type) && sends(e) && (e.type !== "rsyslogDestination" || readBySender(e))))
       .sort((a, b) => inOrder(a.name, b.name)),
   })).filter((g) => g.items.length);
   // On an index: which sourcetypes inputs declare for it and which were seen in it.

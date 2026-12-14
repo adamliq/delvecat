@@ -89,6 +89,8 @@ const SPECIAL: Partial<Record<EntityType, string>> = {
   azureEventHub: "Azure Event Hub",
   azureResourceGroup: "Azure Resource Group",
   azureResourceType: "Azure Resource Type",
+  rsyslogConfig: "rsyslog configuration",
+  rsyslogDestination: "rsyslog destination",
 };
 
 /** "savedSearch" → "Saved Search" */
@@ -117,7 +119,7 @@ export const RESERVED_TYPES: ReadonlySet<string> = new Set([
 /** Areas object types fall into (the Browse page groups its type filter by them); reserved types are left out. */
 export const TYPE_GROUPS: [string, string[]][] = ([
   ["Data", ["index", "sourcetype", "source", "host", "field", "dataModel", "lookup", "automaticLookup", "kvCollection", "federatedIndex", "federatedProvider", "accelerationSummary"]],
-  ["Inputs and forwarding", ["input", "forwarder", "outputGroup", "addOnAccount", "streamForwarder", "streamGroup", "streamDefinition", "dmEdgeProcessor", "dmPipeline", "ipPipelines", "dmDestination", "azureDiagnosticSetting", "azureDiagnosticCategory", "azureTenant", "azureSubscription", "azureEventHub", "azureResourceGroup", "azureResourceType"]],
+  ["Inputs and forwarding", ["input", "forwarder", "outputGroup", "addOnAccount", "streamForwarder", "streamGroup", "streamDefinition", "dmEdgeProcessor", "dmPipeline", "ipPipelines", "dmDestination", "azureDiagnosticSetting", "azureDiagnosticCategory", "azureTenant", "azureSubscription", "azureEventHub", "azureResourceGroup", "azureResourceType", "rsyslogConfig", "rsyslogDestination"]],
   ["Deployment Server", ["deploymentServer", "serverClass", "deploymentApp", "deploymentClient"]],
   ["Searches, alerts and dashboards", ["savedSearch", "adhocSearch", "restEndpoint", "dashboard", "panel", "visualization", "navMenu", "timeRange", "scheduledView", "adaptiveResponseAction"]],
   ["Knowledge objects", ["macro", "eventtype", "tag", "fieldAlias", "calculatedField", "fieldExtraction", "transform", "workflowAction", "searchCommand", "fieldDefinition", "multikvTable", "segmenter"]],

@@ -34,6 +34,8 @@ Useful options:
 | `--only a,b` | run selected platform extractors (product connectors are skipped unless `--products` is given) |
 | `--products` | `deploymentServer,dbConnect,stream,enterpriseSecurity,splunkbase`, `all` (default) or `none`; each is skipped when not installed. `splunkbase` reads the Splunkbase Version Catalog app's `splunkbase_catalog` collection and matches it to installed apps by folder name |
 | `--deployment-apps-dir` | the Deployment Server's deployment-apps folder, to catalogue the inputs and output groups each app pushes (every input kind, add-on inputs by setting name only with the account they name, never a HEC token; inputs feed the groups their `_TCP_ROUTING` names, else their app's default group). Built in Splunk on a Deployment Server, its own folder is read without this (`repositoryLocation` in serverclass.conf, else `$SPLUNK_HOME/etc/deployment-apps`). The instance records the repository location and the folder read (`deploymentServer`). From each app it also keeps what app.conf says (version, label, description, author with no email, Splunkbase package id, build, whether clients install it enabled, reload triggers), its app.manifest (id, version, license, the Splunk versions, deployments and workloads it is for, the apps it needs), which .conf files it has and which are changed in local/, its scripts and lookup files by name, and from its own configuration a deployment server it sends clients to (deploymentclient.conf), a throughput limit (limits.conf), the sourcetypes it parses on the forwarder (props.conf, event breakers) and its transforms; never the values of other settings. Findings: a scripted input whose script the app lacks, and an app whose manifest is not for forwarders deployed to clients. It is also the only source of the apps' versions (`[launcher]` or `[id]` version in their app.conf): Splunk's REST API gives a checksum and a size, no version. Without the folder the build report says so (`deploymentServer.appVersions`) |
+| `--rsyslog` | read this machine's rsyslog configuration, `/etc/rsyslog.d/remote.conf` (off by default; see [rsyslog configuration](#rsyslog-configuration)). With `--fixtures`, the recorded machine's copy (`__files__/etc/rsyslog.d/remote.conf`) |
+| `--rsyslog-config PATH[=AS]` | an rsyslog file to read instead, from this machine's disk (repeatable; implies `--rsyslog`). A `*` in the file name reads every match in rsyslog's order. `=AS` records a copied file under the path it has on the syslog server: `remote.conf=/etc/rsyslog.d/remote.conf` |
 | `--record DIR` | save every response as replayable fixtures (secrets and emails removed) |
 | `--no-usage` | skip the usage and health searches over `_audit` and `_internal` |
 | `--usage-window` / `--health-window` | time ranges for usage (default `-30d`) and scheduler/parsing checks (`-7d`) |
@@ -628,6 +630,49 @@ splunktcp, HEC, modular), the inputs only `inputs.conf` lists are catalogued too
 Windows (`WinEventLog`, `perfmon`, `WinRegMon`, `admon`, `WinHostMon`,
 `WinNetMon`, `WinPrintMon`), PowerShell, SSL TCP and `fschange`.
 
+### rsyslog configuration
+
+When the build runs on a syslog server (a heavy forwarder that rsyslog writes
+files for, say), part `rsyslog` reads that machine's rsyslog configuration. It
+is off unless asked for: `--rsyslog` reads `/etc/rsyslog.d/remote.conf`, and
+`--rsyslog-config PATH` reads any file you name (several times for several
+files, `*` for every match). Each file becomes an `rsyslogConfig` object: its
+listeners, modules, global settings, templates and rules in the order rsyslog
+evaluates them, each rule with its status (`ok`, `shadowed`, `partlyShadowed`
+or `disabled`). Each file, dynamic file template and forward target the rules
+write to becomes an `rsyslogDestination` that the configuration `contains`.
+`include()` and `$IncludeConfig` are not followed: name those files too.
+
+Once the catalog is complete, each destination is matched to the monitor and
+batch inputs that read the files it writes (`rsyslogDestination feeds input`,
+inferred): a path it could write is matched as Splunk matches files under a
+monitor path, whitelist and blacklist included. Inputs of the same machine come
+first (its own, and those of deployment apps that reach a client of that name),
+then the most specific. A merge links them again across stacks, so a syslog
+server's files meet the deployment-app inputs of the Deployment Server.
+
+Health checks: rules a broader rule before them already stops
+(`rsyslogRuleShadowed`), regexes that may not do what was meant (`rsyslogRegex`),
+folder or file names taken from message text (`rsyslogPathFromMessage`), log
+files every local user can read or change (`rsyslogFileMode`), templates no file
+read defines, or defines only after they are used (`rsyslogTemplateMissing`),
+rules that write to a file with no stop, so a later rule stores the same
+messages again (`rsyslogNoStop`), files no input reads (`rsyslogNotRead`; not
+the catch-all), and inputs that give the events the wrong host
+(`rsyslogHostSegment`): `host_segment` names another folder, neither
+`host_segment` nor `host_regex` is set, or `host_regex` does not capture the
+sender's folder. Sourcetypes that take the host from the event (`syslog`, or an
+index-time rule that sets it) are fine either way.
+
+Comments are never kept (they name people), nor any setting that carries a
+credential, nor email addresses. A file is read only if it is a regular file
+(no pipes or devices). The public redaction profile also drops what rules
+compare with (addresses, host name patterns, message text), the examples the
+checks give, regexes in templates, listening addresses and forward targets;
+paths, rule order, properties, operators and findings stay. In the Splunk app
+the part reads only `/etc/rsyslog.conf` and `/etc/rsyslog.d/<name>.conf`, also
+once links are followed (see [../splunk-app/README.md](../splunk-app/README.md)).
+
 ### Scheduled views and Pivot reports
 
 A scheduled view (a dashboard rendered as a PDF and emailed on a schedule,
@@ -1002,6 +1047,7 @@ uv run delvecat-ingest redact catalog/ --redact-profile public --out public/   #
 | IP addresses | keep | mask |
 | internal URLs, DB hosts | keep | drop |
 | email alert addresses | domain only (`*@corp.example`) | drop |
+| rsyslog filter values, examples, listening addresses, forward targets | keep | drop |
 
 A YAML file (`--redact-profile-file`) can `extends: public` and change any
 setting. Names inside SPL text are not rewritten.

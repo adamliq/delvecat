@@ -289,6 +289,23 @@
       ],
       "size": "10240",
       "stateOnClient": "enabled"
+     },
+     "acme_syslog_inputs": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_syslog_inputs-1793950385.bundle",
+      "checksum": "6604451873390218734",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "heavy_forwarders"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
      }
     },
     "averagePhoneHomeInterval": 30,
@@ -375,6 +392,23 @@
       "action": "Unknown",
       "archive": "/opt/splunk/var/run/tmp/_global_bundles/TA-acme-cmdb-1793950385.bundle",
       "checksum": "2290318475561038817",
+      "excludeFromUpdate": "",
+      "failedReason": "",
+      "issueReload": false,
+      "restartIfNeeded": false,
+      "restartSplunkWeb": false,
+      "restartSplunkd": true,
+      "result": "Ok",
+      "serverclasses": [
+       "heavy_forwarders"
+      ],
+      "size": "10240",
+      "stateOnClient": "enabled"
+     },
+     "acme_syslog_inputs": {
+      "action": "Unknown",
+      "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_syslog_inputs-1793950385.bundle",
+      "checksum": "6604451873390218734",
       "excludeFromUpdate": "",
       "failedReason": "",
       "issueReload": false,

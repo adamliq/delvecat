@@ -52,6 +52,7 @@ import { useFlow } from "../lib/useFlow";
 import { effectiveDescription } from "../lib/annotate";
 import { PropContext, PropValue } from "../components/PropValue";
 import { DeployedBy } from "../components/DeployedBy";
+import { RsyslogConfigPanel, RsyslogDestinationPanel, rsyslogOwnKeys } from "../components/RsyslogPanel";
 import { SectionNav } from "../components/SectionNav";
 import { SplCode } from "../components/SplCode";
 import { propLabel } from "../lib/propertyFormat";
@@ -185,8 +186,9 @@ export function EntityPage() {
   // Shown in their own section (EmailRecipients).
   const OWN_SECTION = new Set(["alertRecipients", "defaultRecipients", "sender", "pivot", "storage", "indexTime", "appliesTo", "createdBy", "capabilities", "importedCapabilities", "deploymentServerInstance", "receivedFrom", "movedTo", "splunkServerOf", "ambiguousMachineName", "machineGroupTooLarge", "splunkbase", "splunkbaseCatalog", "pipelineDetail", "dataset", "keyIndicator", "swimLanes"]);
   const shownInStorage = entity.type === "index" && !!props.storage;
+  const ownPanel = rsyslogOwnKeys(entity.type);
   const rest = Object.entries(props).filter(
-    ([k]) => !(k in CODE) && !OWN_SECTION.has(k) && !(isDetection(entity) && DETECTION_KEYS.has(k)) && !((props.createsRisk === true || props.rbaRole != null) && RBA_KEYS.has(k)) && !DRILLDOWN_KEYS.has(k) && !(shownInStorage && STORAGE_KEYS.has(k)),
+    ([k]) => !(k in CODE) && !OWN_SECTION.has(k) && !ownPanel?.has(k) && !(isDetection(entity) && DETECTION_KEYS.has(k)) && !((props.createsRisk === true || props.rbaRole != null) && RBA_KEYS.has(k)) && !DRILLDOWN_KEYS.has(k) && !(shownInStorage && STORAGE_KEYS.has(k)),
   ).map(([k, v]): [string, unknown] => (entity.type === "sourcetype" && k === "parsing" ? [k, withUnsetTimeSettings(v)] : [k, v]));
   const relCount = groups.reduce((n, g) => n + g.entities.length, 0);
   const requested = params.get("tab") as Tab | null;
@@ -360,6 +362,8 @@ export function EntityPage() {
           }} />}
 
           {entity.type === "input" && <DeployedBy catalog={catalog} entity={entity} />}
+          {entity.type === "rsyslogConfig" && <RsyslogConfigPanel catalog={catalog} entity={entity} />}
+          {entity.type === "rsyslogDestination" && <RsyslogDestinationPanel catalog={catalog} entity={entity} />}
 
           <SplunkbasePanel entity={entity} />
 

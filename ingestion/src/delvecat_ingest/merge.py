@@ -16,6 +16,9 @@ module joins them and recomputes what crosses instances:
   (``machines.link_same_machine``).
 - **Deployment tiers**: a deployment server that takes apps from another is joined to
   it, app by app (``tiers.link_deployment_tiers``).
+- **rsyslog**: the files a syslog server's rsyslog writes are linked again to the inputs
+  that read them, on any instance, and their link checks worked out again
+  (``rsyslog_links``).
 - Broken-reference diagnostics fixed by another instance are cleared, objects
   that gained consumers lose their "unused" flag, and governance is recomputed.
 - **Indexes a search head only sees in data** are folded into the configured index of
@@ -58,6 +61,7 @@ from .link import MACHINE_TYPES, link_hosts
 from .machines import link_same_machine
 from .quality import apply_quality
 from .resolve import Resolver
+from .rsyslog_links import link_rsyslog, refresh_rsyslog_health
 from .soar_health import refresh_soar_health
 from .soar_links import link_soar
 from .tiers import link_deployment_tiers
@@ -493,14 +497,27 @@ def merge_bundles(
     for edge in link_fields(entities, [*edges, *new_edges]):
         add(edge)
 
+    # 4. files rsyslog writes to the inputs that read them, worked out again with every
+    # instance's inputs (a deployment server's apps for the syslog server, say)
+    destinations = {e["id"] for e in entities if e["type"] == "rsyslogDestination"}
+    if destinations:
+        stale = [x for x in edges if x["from"] in destinations and x["type"] == "feeds"]
+        if stale:
+            edges = [x for x in edges if not (x["from"] in destinations and x["type"] == "feeds")]
+            edge_keys.difference_update(_key(x) for x in stale)
+        for edge in link_rsyslog(entities, [*edges, *new_edges], instances):
+            add(edge)
+
     edges.extend(new_edges)
     # Grants re-resolved across instances: still not to indexes a role may not search.
     edges = drop_disallowed(entities, edges)
     # SOAR findings that cross instances (a detection's label on another stack's SOAR).
     if any(r["connector"] == "health" for r in reports):
         refresh_soar_health(entities, edges)
+    if destinations:
+        refresh_rsyslog_health(entities, edges)
 
-    # 4. objects that gained consumers or producers elsewhere are no longer unused
+    # 5. objects that gained consumers or producers elsewhere are no longer unused
     gained = {e["to"] for e in new_edges if e["type"] in (*CONSUMER_EDGES, "writes", "feeds")}
     revived = 0
     for eid in gained:

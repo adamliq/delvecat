@@ -43,6 +43,7 @@ from .model import GLOBAL_TYPES, ExtractResult, Ref, Target
 from .model import edge as make_edge
 from .resolve import Resolver
 from .risk import risk_table
+from .rsyslog_links import link_rsyslog
 from .tiers import TIER_PROPERTIES
 
 # Bookkeeping and human annotations never count as a change to the Splunk object, nor
@@ -534,6 +535,8 @@ def assemble(
     attach_input_errors(entities, instances)
     attach_event_hub_data(entities, instances)
     link_inputs(entities, edges, instances)
+    # The files rsyslog writes, to the inputs that read them (health checks follow).
+    edges.extend(link_rsyslog(entities, edges, instances))
     evaluate_health(entities, result.as_of or generated, since, edges, available)
     unused = mark_unused(entities, edges, available)
     if result.usage or result.adhoc_searches or any(k.startswith("health") for k in available):

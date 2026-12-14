@@ -12,6 +12,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from . import rsyslog
 from .bundle import assemble
 from .connectors import (
     db_connect,
@@ -135,6 +136,7 @@ def build_here(
     progress: Callable[[str], None] | None = None,
     parts: set[str] | None = None,
     field_indexes: str | None = None,
+    rsyslog_paths: str | None = None,
     addon_settings: str | None = None,
     generated_at: datetime | None = None,
     delvecat_role: str | None = None,
@@ -143,9 +145,12 @@ def build_here(
     """Extract this Splunk into a catalog bundle (not written anywhere).
 
     ``parts`` names the parts to run (see PARTS); None runs them all, with field
-    discovery and usage as ``fields`` and ``usage`` say. ``generated_at``: when it is
-    built (now by default). ``previous``: the catalog published here, which may hold
-    other stacks merged in."""
+    discovery and usage as ``fields`` and ``usage`` say, and without the rsyslog part
+    (it reads this machine's files: only when named). ``rsyslog_paths``: the rsyslog files
+    it reads, comma-separated (only /etc/rsyslog.conf and /etc/rsyslog.d/<name>.conf;
+    /etc/rsyslog.d/remote.conf when not given). ``generated_at``: when it is built (now by
+    default). ``previous``: the catalog published here, which may hold other stacks merged
+    in."""
     say = progress or (lambda _: None)
     instance_id = instance_id or default_instance_id(transport)
     if not INSTANCE_ID.match(instance_id):
@@ -154,6 +159,8 @@ def build_here(
         # public needs a secret salt for stable pseudonyms, which the app does not hold.
         raise ValueError("redact must be none or internal here (build public catalogs outside)")
 
+    # Only the files the Splunk app may read (raises ValueError naming any other).
+    rsyslog_named = rsyslog.parse_path_list(rsyslog_paths, restricted=True)
     if parts is not None:
         chosen = resolve_parts(parts)
         fields, usage = "fields" in chosen, True  # the chosen parts say it all
@@ -165,6 +172,9 @@ def build_here(
         usage=usage,
         progress=say,
         field_indexes=data.parse_index_list(field_indexes),  # field discovery only there
+        rsyslog=parts is not None and "rsyslog" in chosen,
+        rsyslog_paths=rsyslog_named,
+        rsyslog_restricted=True,
     )
     # The add-on settings whose values are kept, when the build names them.
     if (kept := parse_addon_settings(addon_settings)) is not None:

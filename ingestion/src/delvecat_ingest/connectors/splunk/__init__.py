@@ -18,6 +18,7 @@ from . import (
     microsoft,
     outputs,
     rest_exposure,
+    rsyslog_part,
     server,
     spl2,
     usage,
@@ -48,6 +49,8 @@ EXTRACTORS: dict[str, Extractor] = {
     "streams": data.extract_streams,
     "inputs": data.extract_inputs,
     "otherInputs": data.extract_conf_inputs,
+    # Off unless asked for (Options.rsyslog): the rsyslog files of the machine it runs on.
+    "rsyslog": rsyslog_part.extract_rsyslog,
     "modularInputs": data.extract_modular_inputs,
     "microsoftAccounts": microsoft.extract_microsoft_accounts,
     "forwarders": data.extract_forwarders,
@@ -157,6 +160,8 @@ def extract(
     selected = {k: v for k, v in EXTRACTORS.items() if not only or k in only}
     if not ctx.options.fields:
         selected.pop("fields", None)
+    if not ctx.options.rsyslog:  # reads local files: only when asked for
+        selected.pop("rsyslog", None)
     if not ctx.options.usage:
         for name in usage.USAGE_EXTRACTORS:
             selected.pop(name, None)

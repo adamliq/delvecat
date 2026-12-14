@@ -200,6 +200,16 @@ const LABELS: Record<string, string> = {
   kbReceived24h: "Received (last 24 hours)",
   declaredBy: "Declared by inputs",
   sourcetypeCount: "Sourcetypes it sends",
+  // rsyslog configurations and the files they write (the rest are in their own panel).
+  lines: "Lines in the file",
+  unparsed: "Lines not understood",
+  rulesetAtEnd: "Ruleset in force at the end of the file",
+  modules: "Modules loaded",
+  pathTemplate: "Path template",
+  globPath: "Files it writes (as a wildcard path)",
+  hostProperty: "Property naming the sender",
+  dynamic: "Properties in the path",
+  catchAll: "Catch-all",
 };
 
 const ACRONYMS: Record<string, string> = {

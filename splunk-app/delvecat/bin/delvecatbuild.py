@@ -38,6 +38,7 @@ from delvecat_ingest.publish import (  # noqa: E402
     read_status,
     save_doc,
 )
+from delvecat_ingest.rsyslog import RSYSLOG_PATHS  # noqa: E402
 from delvecat_ingest.transfer import (  # noqa: E402
     check_versions,
     imports_kept,
@@ -110,6 +111,12 @@ class DelveCatBuild(GeneratingCommand):
     # Field discovery only in these indexes (comma-separated, * wildcards).
     fieldindexes = Option(
         require=False, validate=validators.Match("fieldindexes", r"^[A-Za-z0-9_*, -]*$")
+    )
+    # The rsyslog files the rsyslog part reads (comma-separated): only /etc/rsyslog.conf and
+    # /etc/rsyslog.d/<name>.conf, * allowed in the name; /etc/rsyslog.d/remote.conf when not
+    # given. The part runs only when parts names it.
+    rsyslogpaths = Option(
+        require=False, validate=validators.Match("rsyslogpaths", RSYSLOG_PATHS.pattern)
     )
     # Add-on settings whose values are kept: "app:setting,setting;app:setting" (the built-in
     # list when not given; "" for none). Never secrets, email addresses or masked values.
@@ -199,6 +206,7 @@ class DelveCatBuild(GeneratingCommand):
                 "offered": sorted(PARTS),
                 "searchTimeout": self.searchtimeout,
                 "fieldIndexes": self.fieldindexes or None,
+                "rsyslogPaths": self.rsyslogpaths or None,
                 "importIndex": self.importindex or None,
                 "importNew": import_new,
                 "importHosts": hosts or None,
@@ -278,6 +286,7 @@ class DelveCatBuild(GeneratingCommand):
                 progress=progress,
                 parts=parts,
                 field_indexes=self.fieldindexes,
+                rsyslog_paths=self.rsyslogpaths,
                 addon_settings=self.addonsettings,
                 delvecat_role=self.role,
                 host_name=self.hostname,
@@ -293,7 +302,12 @@ class DelveCatBuild(GeneratingCommand):
             if before and after < before * SMALLER and not self.replacesmaller:
                 # Usually a selection of parts, or someone who sees less of Splunk than
                 # whoever built it last.
-                some = parts is not None and resolve_parts(parts) | {"fields"} != set(PARTS)
+                # Field discovery and rsyslog are not selected by default: a build without
+                # them is still a full one.
+                some = parts is not None and resolve_parts(parts) | {
+                    "fields",
+                    "rsyslog",
+                } != set(PARTS)
                 with lock:
                     status.update(entities=after, previousEntities=before, partial=some)
                 why = (

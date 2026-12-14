@@ -595,6 +595,9 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
                 "index": index,
                 "sourcetype": merged.get("sourcetype") or None,
                 "host": merged.get("host") or None,
+                # How a file input's host comes from the file's path (rsyslog folders).
+                "hostSegment": merged.get("host_segment") or None,
+                "hostRegex": merged.get("host_regex") or None,
                 "source": merged.get("source") or None,
                 "interval": merged.get("interval") or None,
                 "whitelist": merged.get("whitelist") or None,

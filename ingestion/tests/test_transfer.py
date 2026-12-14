@@ -246,7 +246,8 @@ def test_importing_a_stack_again_takes_its_new_definitions(adhoc, es):
 # --- a build on a stack with imported stacks: what carries over ---------------------------
 
 T0, T1, T2, T3 = (datetime(2026, 11, d, 3, 0, tzinfo=timezone.utc) for d in (1, 2, 3, 4))
-NO_INDEXES = {p for p in EXTRACTORS if p not in ("indexes", "fields")}  # a search head alone
+# A search head alone (not rsyslog: it reads the machine's files).
+NO_INDEXES = {p for p in EXTRACTORS if p not in ("indexes", "fields", "rsyslog")}
 
 
 def stamp(t: datetime) -> str:

@@ -38,6 +38,7 @@
      "acme_web_inputs": null,
      "acme_hf_outputs": null,
      "TA-acme-cmdb": null,
+     "acme_syslog_inputs": null,
      "acme_linux_scripts": null,
      "acme_eu_deploymentclient": null
     },
@@ -104,6 +105,7 @@
      "acme_web_inputs": null,
      "acme_hf_outputs": null,
      "TA-acme-cmdb": null,
+     "acme_syslog_inputs": null,
      "acme_linux_scripts": null,
      "acme_eu_deploymentclient": null
     },
@@ -168,6 +170,7 @@
      "acme_web_inputs": null,
      "acme_hf_outputs": null,
      "TA-acme-cmdb": null,
+     "acme_syslog_inputs": null,
      "acme_linux_scripts": null,
      "acme_eu_deploymentclient": null
     },
@@ -232,6 +235,7 @@
      "acme_web_inputs": null,
      "acme_hf_outputs": null,
      "TA-acme-cmdb": null,
+     "acme_syslog_inputs": null,
      "acme_linux_scripts": null,
      "acme_eu_deploymentclient": null
     },
@@ -296,6 +300,7 @@
      "acme_web_inputs": null,
      "acme_hf_outputs": null,
      "TA-acme-cmdb": null,
+     "acme_syslog_inputs": null,
      "acme_linux_scripts": null,
      "acme_eu_deploymentclient": null
     },
@@ -360,6 +365,7 @@
      "acme_web_inputs": null,
      "acme_hf_outputs": null,
      "TA-acme-cmdb": null,
+     "acme_syslog_inputs": null,
      "acme_linux_scripts": null,
      "acme_eu_deploymentclient": null
     },

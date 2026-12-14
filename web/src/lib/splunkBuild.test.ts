@@ -96,6 +96,7 @@ describe("the Build page starts from the last build", () => {
     expect(now).toContain("soar");
     expect(now).toContain("indexes"); // not offered then
     expect(now).not.toContain("fields"); // slow: never ticked for you
+    expect(now).not.toContain("rsyslog"); // reads local files: never ticked for you
     // Offered and left out: stays out.
     const kept = lastBuildOptions(status({ parts: ["apps", "enterpriseSecurity"], offered: ALL_PARTS })).parts!;
     expect(kept).toEqual(["apps", "enterpriseSecurity"]);
@@ -105,9 +106,29 @@ describe("the Build page starts from the last build", () => {
   });
 
   it("reads a build of every part with field discovery (no parts named)", () => {
-    expect(lastBuildOptions(status({ parts: null, fields: true })).parts).toEqual(ALL_PARTS);
+    // The default parts and field discovery, in the Build page's order: a build that names no
+    // parts never reads rsyslog files.
+    const parts = lastBuildOptions(status({ parts: null, fields: true })).parts!;
+    expect(parts).toEqual(ALL_PARTS.filter((id) => [...DEFAULT_PARTS, "fields"].includes(id)));
+    expect(parts).toContain("fields");
+    expect(parts).not.toContain("rsyslog");
+    expect(parts).toHaveLength(DEFAULT_PARTS.length + 1);
     expect(lastBuildOptions(status({ parts: null, fields: false })).parts).toBeUndefined();
     expect(DEFAULT_PARTS).not.toContain("fields");
+  });
+
+  it("takes the rsyslog files the last build read, when the app may read them", () => {
+    expect(lastBuildOptions(status({ parts: ["inputs", "rsyslog"], rsyslogPaths: "/etc/rsyslog.conf, /etc/rsyslog.d/*.conf" })))
+      .toEqual({ parts: ["inputs", "rsyslog"], rsyslogPaths: "/etc/rsyslog.conf, /etc/rsyslog.d/*.conf" });
+    // Never a file the app may not read, nor anything but text.
+    expect(lastBuildOptions(status({ rsyslogPaths: "/etc/shadow" }))).toEqual({});
+    expect(lastBuildOptions(status({ rsyslogPaths: ["/etc/rsyslog.conf"] }))).toEqual({});
+    expect(lastBuildOptions(status({ rsyslogPaths: null }))).toEqual({});
+    // A build that ran rsyslog with every part named keeps it; one that offered it and left it out does not get it.
+    expect(lastBuildOptions(status({ parts: ALL_PARTS, offered: ALL_PARTS })).parts).toContain("rsyslog");
+    expect(lastBuildOptions(status({ parts: DEFAULT_PARTS, offered: ALL_PARTS })).parts).not.toContain("rsyslog");
+    // An older build that did not offer it: still not ticked.
+    expect(lastBuildOptions(status({ parts: DEFAULT_PARTS.filter((id) => id !== "apps"), offered: ["apps"] })).parts).not.toContain("rsyslog");
   });
 
   const own: Instance = { id: "acme", name: "Acme search head", kind: "splunkEnterprise" };

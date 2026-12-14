@@ -95,6 +95,22 @@ PRODUCTS = {
 }
 
 
+def _rsyslog_files(given: list[str]) -> dict[str, str]:
+    """``--rsyslog-config`` values (``PATH`` or ``PATH=AS``) as {path recorded: file read}:
+    a copy of a syslog server's file is recorded as AS, the path it has there."""
+    out: dict[str, str] = {}
+    for value in given:
+        path, sep, name = value.rpartition("=")
+        if not (sep and path and name.startswith("/")):
+            path, name = value, value
+        if not path.strip() or "\x00" in value:
+            raise ValueError(f"--rsyslog-config: no file named in {value!r}")
+        if "*" in path and name != path:
+            raise ValueError(f"--rsyslog-config: {value!r} names several files: no =AS for it")
+        out.setdefault(name, path)
+    return out
+
+
 def _build(args: argparse.Namespace) -> int:
     # A bundle can come from a Splunk instance, or only from SOAR / UBA servers.
     splunk_source = bool(args.fixtures or args.url)
@@ -120,6 +136,7 @@ def _build(args: argparse.Namespace) -> int:
     try:
         field_indexes = data.parse_index_list(args.field_indexes)
         addon_settings = parse_addon_settings(args.addon_settings)
+        rsyslog_files = _rsyslog_files(args.rsyslog_config or [])
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -140,7 +157,11 @@ def _build(args: argparse.Namespace) -> int:
         adhoc_splunk_apps=args.adhoc_splunk_apps,
         lookup_headers=args.lookup_headers,
         parser_assist=args.parser_assist,
+        rsyslog=args.rsyslog or bool(rsyslog_files),
+        rsyslog_files=rsyslog_files,
     )
+    if rsyslog_files:
+        options.rsyslog_paths = tuple(rsyslog_files)
     if addon_settings is not None:
         options.addon_settings = addon_settings
     only = set(args.only.split(",")) if args.only else None
@@ -628,6 +649,23 @@ def main(argv: list[str] | None = None) -> int:
         metavar="INDEX,INDEX",
         help="with --fields: sample only sourcetypes in these indexes, and only there "
         "(comma-separated, * wildcards; default all)",
+    )
+    rs = b.add_argument_group("rsyslog (files of the machine the build runs on; off by default)")
+    rs.add_argument(
+        "--rsyslog",
+        action="store_true",
+        help="read the rsyslog configuration /etc/rsyslog.d/remote.conf: its listeners, "
+        "templates and rules, which files they write and the checks on them (never "
+        "comments or credentials). With --fixtures, the recorded machine's copy",
+    )
+    rs.add_argument(
+        "--rsyslog-config",
+        action="append",
+        metavar="PATH[=AS]",
+        help="an rsyslog configuration file to read instead, from this machine's disk "
+        "(repeatable; implies --rsyslog; a * in the file name reads every match, in "
+        "rsyslog's order). PATH=AS records a copied file as the path it has on the syslog "
+        "server, e.g. remote.conf=/etc/rsyslog.d/remote.conf",
     )
     use = b.add_argument_group("usage and health")
     use.add_argument(

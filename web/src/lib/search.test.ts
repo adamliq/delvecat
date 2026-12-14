@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Entity, EntityType } from "../generated/catalog";
-import { byName, EntitySearch, FACETS, isBuiltinSetting, propertyValues, TEXT_FILTERS } from "./search";
+import { byName, EntitySearch, FACETS, isBuiltinSetting, propertyValues, searchableProperties, TEXT_FILTERS } from "./search";
 import { demoBundle } from "./demoCatalog.testutil";
 
 const ent = (type: EntityType, name: string, properties: Record<string, unknown> = {}): Entity =>
@@ -16,6 +16,23 @@ describe("search by values", () => {
     expect(search.search("0f1e2d3c-aaaa-bbbb-cccc-111122223333").map((e) => e.name)).toEqual(["prod_app"]);
     expect(search.search("siem1.acme.example").map((e) => e.name)).toEqual(["tcpout:siem"]);
     expect(search.search("acme-smartstore").map((e) => e.name)).toEqual(["web"]);
+  });
+
+  it("searches an rsyslog destination by what its rules compare with, not by its bulky settings", () => {
+    const dest = ent("rsyslogDestination", "/data/syslog/a/%FROMHOST%/x.log", {
+      globPath: "/data/syslog/a/*/x.log",
+      rules: [{ order: 1, line: 9, ruleset: "remote", stop: true, filter: { kind: "property", property: "hostname", operator: "startswith", value: "core-sw" } }],
+      pathParts: [{ text: "/data/syslog/a/" }, { property: "fromhost", host: true }],
+      lint: [{ check: "rsyslogRegex", line: 9, message: "m", examples: ["corexsw"] }],
+    });
+    const p = searchableProperties(dest);
+    expect(p.filterValues).toEqual(["core-sw"]);
+    expect(p.rules).toBeUndefined();
+    expect(p.lint).toBeUndefined();
+    expect(new EntitySearch([dest]).search("core-sw").map((e) => e.type)).toEqual(["rsyslogDestination"]);
+    // Other types keep a "rules" setting of their own.
+    const stream = ent("streamDefinition", "dns", { rules: [{ value: "x" }] });
+    expect(searchableProperties(stream).rules).toBeDefined();
   });
 
   it("collects short text values, not dates or long text", () => {

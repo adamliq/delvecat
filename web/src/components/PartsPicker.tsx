@@ -112,6 +112,11 @@ export function PartsPicker({
                       slow
                     </span>
                   )}
+                  {p.files && (
+                    <span className="part-tag part-tag-files" title="Reads files on this search head, not over REST; off unless ticked">
+                      reads local files
+                    </span>
+                  )}
                 </label>
               ))}
             </div>

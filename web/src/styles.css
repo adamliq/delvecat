@@ -599,6 +599,7 @@ span.seg { display: flex; align-items: center; padding-left: 8px; border-radius:
 .part-tag { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px;
   font-size: 0.72rem; color: var(--muted); vertical-align: 1px; }
 .part-tag-slow { color: var(--warn); border-color: currentColor; }
+.part-tag-files { color: var(--accent); border-color: currentColor; }
 .build-form input.input-seconds { width: 6rem; }
 
 /* Fit any window: long names without spaces (paths, ids, URLs) may break when they
@@ -1739,6 +1740,31 @@ span.seg .seg-label { color: var(--text); background: var(--surface); padding: 0
 /* Test library: build steps */
 .step-kind { display: inline-block; min-width: 4.2em; padding: 0 .4em; border-radius: 4px; font-size: .75rem; font-weight: 600; text-align: center; border: 1px solid var(--border); color: var(--muted); }
 .step-kind.step-search { border-style: dashed; }
+.step-kind.step-file { border-style: dotted; color: var(--accent); border-color: currentColor; }
+/* rsyslog configuration and destination pages */
+.rsyslog-code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rsyslog-path mark { padding: 0 2px; outline: 1px solid var(--warn); }
+.rsyslog-tester { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px 16px; max-width: 900px; margin: 8px 0 12px; }
+.rsyslog-tester > label { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.rsyslog-tester > label > span:first-child { font-weight: 500; }
+.rsyslog-tester input, .rsyslog-tester select, .rsyslog-tester textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.rsyslog-tester textarea { font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); resize: vertical; padding: 6px 9px;
+  border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--text); }
+.rsyslog-tester textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.rsyslog-tester .rsyslog-wide { grid-column: 1 / -1; }
+.rsyslog-result { max-width: 900px; }
+.rsyslog-steps { padding-left: 1.4em; margin: 6px 0; }
+.rsyslog-steps > li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.rsyslog-steps ul { margin: 2px 0 0; padding-left: 1.2em; }
+/* On a phone each rule, template, input or finding is a card, the labels before the values. */
+@media (max-width: 600px) {
+  .rsyslog-cards, .rsyslog-cards tbody, .rsyslog-cards tr, .rsyslog-cards td { display: block; width: 100%; box-sizing: border-box; }
+  .rsyslog-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .rsyslog-cards tr { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; background: var(--surface); }
+  .rsyslog-cards td, table.rsyslog-cards td.num { border: 0; padding: 3px 0; text-align: left; }
+  .rsyslog-cards td:not(.checks-no)::before { content: attr(data-label) ": "; color: var(--muted); font-size: 0.85rem; }
+  .rsyslog-cards td.checks-no::before { content: "No. "; color: var(--muted); }
+}
 .step-name { overflow-wrap: anywhere; }
 .step-spl pre { max-width: 60ch; white-space: pre-wrap; word-break: break-word; margin: .25rem 0 0; font-size: .8rem; }
 .step-list { list-style: none; margin: 0; padding: 0; }

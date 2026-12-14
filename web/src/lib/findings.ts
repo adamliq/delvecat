@@ -161,6 +161,14 @@ export const CHECK_TITLES: Record<string, string> = {
   appUpdate: "Newer version on Splunkbase",
   appArchived: "Archived on Splunkbase",
   splunkbaseStale: "Splunkbase catalogue not refreshed",
+  rsyslogRuleShadowed: "rsyslog rule that never gets its messages",
+  rsyslogRegex: "rsyslog regex that matches more than meant",
+  rsyslogPathFromMessage: "rsyslog file name taken from the message",
+  rsyslogFileMode: "rsyslog log files open to every local user",
+  rsyslogTemplateMissing: "rsyslog rule using a template not defined before it",
+  rsyslogNoStop: "rsyslog messages kept twice",
+  rsyslogNotRead: "rsyslog files no input reads",
+  rsyslogHostSegment: "rsyslog files indexed with the wrong host",
 };
 
 export const checkTitle = (check: string): string => CHECK_TITLES[check] ?? check;

@@ -16,6 +16,11 @@ Profiles say what to do with each kind of personal or infrastructure detail:
 - ``adhocSearches``: the SPL of ad-hoc searches people ran (``keep`` / ``drop``: the
   objects stay, with their counts and the objects they read, but not what was typed)
 
+rsyslog configurations and destinations: with ``ips: mask`` or ``hosts: pseudonymize``,
+what their rules compare with (addresses, host name patterns, message text), the examples
+their checks give, regexes in templates and listening addresses go; with ``urls: drop``,
+forward targets too. Paths, rule order, properties, operators and findings stay.
+
 Pseudonyms are keyed hashes (HMAC-SHA256). With a stable secret salt
 (``DELVECAT_REDACT_SALT``) the same user gets the same pseudonym in every build;
 without one a random salt is used and pseudonyms change each run. An object's id is
@@ -217,6 +222,83 @@ def _redact_emails(props: dict[str, Any], mode: str) -> int:
     return n
 
 
+RSYSLOG_TYPES = ("rsyslogConfig", "rsyslogDestination")
+# A template property that extracts with a regex: %msg:R,ERE,1,DFLT:<regex>--end%.
+_RSYSLOG_REGEX_PROPERTY = re.compile(r"%([A-Za-z0-9$!._-]+):R.*?--end(?::[^%]*)?%", re.S)
+
+
+def _rsyslog_text(text: Any, parts: Any) -> Any:
+    """A template's text with each regex property as just %property% (the regex can name
+    the customer's devices); rebuilt from its parts when that is not enough."""
+    if not isinstance(text, str) or "--end" not in text:
+        return text
+    plain = _RSYSLOG_REGEX_PROPERTY.sub(lambda m: f"%{m.group(1)}%", text)
+    if "--end" not in plain:
+        return plain
+    return "".join(
+        p["text"] if "text" in p else f"%{p.get('property', '')}%"
+        for p in parts or []
+        if isinstance(p, dict)
+    )
+
+
+def _rsyslog_filter(f: Any) -> int:
+    """Leave out what a rule's filter compares with (addresses, host name patterns,
+    message text): only which property, how and whether negated stay. A selector
+    (``*.*``, ``mail.err``) names no one and stays."""
+    if not isinstance(f, dict) or f.get("kind") == "selector":
+        return 0
+    n = sum(1 for k in ("value", "pattern", "text") if f.pop(k, None) is not None)
+    for c in f.get("conditions") or []:
+        if isinstance(c, dict):
+            n += sum(1 for k in ("value", "pattern") if c.pop(k, None) is not None)
+    return n
+
+
+def _rsyslog_public(e: dict[str, Any], props: dict[str, Any], drop_targets: bool) -> int:
+    """An rsyslog configuration or destination without the values its rules compare with,
+    the example strings its checks found, regexes taken from message text, listening
+    addresses and (``drop_targets``) the servers it forwards to. Paths, rule order,
+    properties and operators, statuses and findings stay. Returns how many values went."""
+    n = 0
+    for rule in props.get("rules") or []:
+        if not isinstance(rule, dict):
+            continue
+        n += _rsyslog_filter(rule.get("filter"))
+        for a in rule.get("actions") or []:
+            if drop_targets and isinstance(a, dict) and a.get("type") == "forward":
+                n += a.pop("target", None) is not None
+    for key in ("lint", "notes"):
+        for item in props.get(key) or []:
+            if isinstance(item, dict):
+                n += item.pop("examples", None) is not None
+    for listener in props.get("listeners") or []:
+        if isinstance(listener, dict):
+            n += listener.pop("address", None) is not None
+    for t in props.get("templates") or []:
+        if not isinstance(t, dict):
+            continue
+        plain = _rsyslog_text(t.get("text"), t.get("parts"))
+        n += plain != t.get("text")
+        if plain is not None:
+            t["text"] = plain
+        for p in t.get("parts") or []:
+            rx = p.get("regex") if isinstance(p, dict) else None
+            if isinstance(rx, dict):
+                n += sum(1 for k in ("expression", "pattern") if rx.pop(k, None) is not None)
+    if e["type"] == "rsyslogDestination":
+        parts = props.get("pathParts")
+        for k in ("name", "pathTemplate"):
+            holder = e if k == "name" else props
+            if isinstance(holder.get(k), str):
+                plain = _rsyslog_text(holder[k], parts)
+                n += plain != holder[k]
+                holder[k] = plain
+        if drop_targets:
+            n += props.pop("target", None) is not None
+    return n
+
+
 def _renamed(type_: str, name: str, profile: Profile, rename: Any) -> str:
     """The name an object of this type gets under the profile (for lists that name
     objects outside the entities: removed objects, resolved findings)."""
@@ -358,6 +440,7 @@ def redact_bundle(
         "urls": 0,
         "emails": 0,
         "adhocSearches": 0,
+        "rsyslogValues": 0,
     }
 
     def rename(kind: str, value: str) -> str:
@@ -643,6 +726,10 @@ def redact_bundle(
             e["displayName"] = f"Ad-hoc search in {e.get('app') or 'search'}"
             (e.get("lineage") or {}).pop("fields", None)
             counts["adhocSearches"] += 1
+        if e["type"] in RSYSLOG_TYPES and (
+            profile.ips == "mask" or profile.hosts == "pseudonymize"
+        ):
+            counts["rsyslogValues"] += _rsyslog_public(e, props, profile.urls == "drop")
         if profile.ips == "mask":
             props.pop("ip", None)
             # Who sent HEC requests it rejected: addresses only, nothing left to show.

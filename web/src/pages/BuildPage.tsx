@@ -21,6 +21,8 @@ import {
   type BuildOptions,
   invalidHosts,
   invalidIndexes,
+  rsyslogPathsProblem,
+  DEFAULT_RSYSLOG_PATH,
   isHostName,
   isImportIndex,
   ALL_PARTS,
@@ -193,7 +195,9 @@ export function BuildPage() {
   // Saved options from before the switch: a host list meant importing new stacks.
   const importNew = opts.importNew ?? !!opts.importHosts?.trim();
   const badImportHosts = opts.importIndex && importNew ? invalidHosts(opts.importHosts ?? "") : [];
-  const invalid = badIndexes.length > 0 || badImportIndex || badHostName || badImportHosts.length > 0;
+  // Only while the rsyslog part is selected: otherwise the option is hidden and not sent.
+  const badRsyslogPaths = opts.parts.includes("rsyslog") ? rsyslogPathsProblem(opts.rsyslogPaths ?? "") : "";
+  const invalid = badIndexes.length > 0 || badImportIndex || badHostName || badImportHosts.length > 0 || !!badRsyslogPaths;
   // A build of no part would publish (or schedule) a catalog of next to nothing.
   const cannotBuild = opts.parts.length === 0 || invalid;
   const indexNames = useMemo(() => [
@@ -507,6 +511,28 @@ export function BuildPage() {
               {badIndexes.length > 0 && (
                 <span className="error">Not index names: {badIndexes.join(", ")}</span>
               )}
+            </div>
+          )}
+          {opts.parts.includes("rsyslog") && (
+            <div className="field">
+              <label htmlFor="build-rsyslog-paths">rsyslog files to read</label>
+              <input
+                id="build-rsyslog-paths"
+                value={opts.rsyslogPaths ?? ""}
+                placeholder={DEFAULT_RSYSLOG_PATH}
+                onChange={(e) => edit({ rsyslogPaths: e.target.value })}
+                disabled={running}
+                aria-invalid={!!badRsyslogPaths}
+                aria-describedby="build-rsyslog-paths-hint"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <span className="muted small" id="build-rsyslog-paths-hint">
+                Comma-separated; empty for {DEFAULT_RSYSLOG_PATH}. The build reads this search head&apos;s own files, and only
+                /etc/rsyslog.conf and /etc/rsyslog.d/&lt;name&gt;.conf (* in the name reads every match). For a separate syslog
+                server, run <code>delvecat-ingest build --rsyslog-config</code> there.
+              </span>
+              {badRsyslogPaths && <span className="error">{badRsyslogPaths}</span>}
             </div>
           )}
           <div className="field">

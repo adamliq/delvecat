@@ -473,6 +473,49 @@
     "eai:acl": null,
     "eai:appName": "system",
     "eai:userName": "nobody",
+    "restartSplunkd": "1"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aheavy_forwarders%3Aapp%3Aacme_syslog_inputs",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aheavy_forwarders%3Aapp%3Aacme_syslog_inputs/_reload",
+    "alternate": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aheavy_forwarders%3Aapp%3Aacme_syslog_inputs",
+    "disable": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aheavy_forwarders%3Aapp%3Aacme_syslog_inputs/disable",
+    "edit": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aheavy_forwarders%3Aapp%3Aacme_syslog_inputs",
+    "list": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aheavy_forwarders%3Aapp%3Aacme_syslog_inputs",
+    "move": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aheavy_forwarders%3Aapp%3Aacme_syslog_inputs/move",
+    "remove": "/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aheavy_forwarders%3Aapp%3Aacme_syslog_inputs"
+   },
+   "name": "serverClass:heavy_forwarders:app:acme_syslog_inputs",
+   "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "system"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "system",
+    "eai:userName": "nobody",
     "whitelist.0": "uf-eu-*"
    },
    "id": "https://localhost:8089/servicesNS/nobody/system/configs/conf-serverclass/serverClass%3Aeu_forwarders",
@@ -713,7 +756,7 @@
  "messages": [],
  "paging": {
   "offset": 0,
-  "total": 16
+  "total": 17
  },
  "updated": "2026-11-06T07:34:41+00:00"
 }

@@ -243,6 +243,50 @@
    },
    "author": "system",
    "content": {
+    "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_syslog_inputs-1793950385.bundle",
+    "checksum": "6604451873390218734",
+    "eai:acl": null,
+    "excludeFromUpdate": "",
+    "issueReload": false,
+    "loadtime": "Fri Nov  6 07:33:05 2026",
+    "restartIfNeeded": false,
+    "restartSplunkWeb": false,
+    "restartSplunkd": true,
+    "serverclasses": [
+     "heavy_forwarders"
+    ],
+    "size": "10240",
+    "stateOnClient": "enabled"
+   },
+   "id": "https://localhost:8089/services/deployment/server/applications/acme_syslog_inputs",
+   "links": {
+    "alternate": "/services/deployment/server/applications/acme_syslog_inputs"
+   },
+   "name": "acme_syslog_inputs",
+   "updated": "1970-01-01T00:00:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "admin",
+      "splunk-system-role"
+     ],
+     "write": [
+      "admin",
+      "splunk-system-role"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "author": "system",
+   "content": {
     "archive": "/opt/splunk/var/run/tmp/_global_bundles/acme_linux_scripts-1793950385.bundle",
     "checksum": "6620183746193027541",
     "eai:acl": null,
@@ -318,7 +362,7 @@
  "messages": [],
  "paging": {
   "offset": 0,
-  "total": 7
+  "total": 8
  },
  "updated": "2026-11-06T07:34:41+00:00"
 }

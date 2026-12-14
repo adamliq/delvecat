@@ -17,6 +17,8 @@ const STAGE: Record<string, Stage> = {
   // Azure diagnostic settings imported on the Build page: what Event Hub inputs collect.
   azureDiagnosticSetting: "collect", azureDiagnosticCategory: "collect", azureEventHub: "collect",
   input: "collect", dbInput: "collect", streamDefinition: "collect", deploymentApp: "collect",
+  // The files an rsyslog server writes, which monitor inputs read.
+  rsyslogDestination: "collect",
   transform: "route", outputGroup: "route", dmPipeline: "route", dmDestination: "route",
   sourcetype: "store", index: "store",
   savedSearch: "use", correlationSearch: "use", dashboard: "use", dataModel: "use", adhocSearch: "use",

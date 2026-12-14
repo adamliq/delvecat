@@ -12,6 +12,8 @@ ANNOTATION_BRANCH ?= main
 REDACT ?=                # e.g. REDACT="--redact-profile public" for public hosting
 PARTS = ../web/.demo-parts
 FIXTURE = tests/fixtures/splunk-9.4-dev
+# Sample rsyslog configurations, read as the search head's own (it is the syslog server too).
+RSYSLOG = tests/fixtures/rsyslog-samples
 INGEST = cd ingestion && uv run delvecat-ingest
 VARIANTS = cd ingestion && uv run python tools/demo_variants.py
 OTHER_PARTS = $(PARTS)/staging.json $(PARTS)/deployment-server.json $(PARTS)/deployment-server-eu.json \
@@ -21,6 +23,8 @@ demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA,
 	rm -rf web/.demo-parts && mkdir -p web/.demo-parts
 	$(INGEST) build --fixtures $(FIXTURE) --instance acme --instance-name "Acme search head" \
 		--fields --max-field-sourcetypes 10 --products dbConnect,stream,enterpriseSecurity,soar,exposureAnalytics,splunkbase \
+		--rsyslog-config $(RSYSLOG)/template2.conf=/etc/rsyslog.d/remote.conf \
+		--rsyslog-config $(RSYSLOG)/template1.conf=/etc/rsyslog.d/legacy.conf \
 		--strict --out $(PARTS)/search-head.json
 	$(INGEST) build --fixtures $(FIXTURE) --instance acme-ds --instance-name "Acme deployment server" \
 		--only serverInfo,apps --no-usage --products deploymentServer \

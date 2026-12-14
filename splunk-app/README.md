@@ -75,6 +75,7 @@ one. The same from a search:
                 [dryrun=<bool>] [replacesmaller=<bool>]
                 [parts="<part>,<part>,..."] [searchtimeout=<seconds>]
                 [fieldindexes="<index>,<index>,..."]
+                [rsyslogpaths="/etc/rsyslog.d/<name>.conf,..."]
 ```
 
 - **What it reads**: this Splunk (the search head the app is on) and the
@@ -93,8 +94,8 @@ one. The same from a search:
 - **Parts**: the page lists the 79 parts of a build, in groups (platform, data,
   knowledge objects, usage and health, products), with *Select all* and a box
   per group. Parts marked *search* run Splunk searches; *slow* ones can take a
-  while on a large Splunk. Everything but field discovery is selected by
-  default. A part's prerequisite comes with it (field discovery needs the data
+  while on a large Splunk. Everything but field discovery and the rsyslog
+  configuration is selected by default. A part's prerequisite comes with it (field discovery needs the data
   inventory). From a search: `parts="indexes,inventory,savedSearches"` (names
   as in `inapp.PARTS`). **Only the selected parts are read, so the published
   catalog holds only what they find**: use it to try a slow part, or on a Splunk
@@ -215,6 +216,18 @@ one. The same from a search:
   search). Only sourcetypes seen in those indexes are sampled, and only there.
   Without it, each sourcetype is still sampled only in the indexes it was seen
   in, never across all indexes.
+- **rsyslog configuration** (part `rsyslog`, off by default): on a Splunk that
+  is also a syslog server, the rsyslog configuration of the machine the app runs
+  on: its rules, templates and listeners, the files and forward targets the
+  rules write to, and which monitor inputs read those files, with checks such as
+  a `host_segment` that names the wrong folder or files no input reads (see
+  [../ingestion/README.md](../ingestion/README.md#rsyslog-configuration)). It
+  reads `/etc/rsyslog.d/remote.conf`, or the files a search names with
+  `rsyslogpaths="/etc/rsyslog.conf,/etc/rsyslog.d/*.conf"`. Only `/etc/rsyslog.conf` and `/etc/rsyslog.d/<name>.conf` are
+  accepted, also once links are followed, and only regular files of at most
+  2 MB, 50 files in all; the account Splunk runs as must be able to read them
+  (a file it may not read is reported as permission denied). Comments,
+  credentials and email addresses are never kept.
 - **Search time limit**: any single search running longer than this (300
   seconds by default; `searchtimeout=0` for none) is cancelled, and its part
   is reported as timed out while the rest of the build goes on. In field
@@ -587,7 +600,9 @@ seen on a main stack, sent there through an index (above) or as a file.
    and `hostname=` set what the top bar shows for this Delvecat (the Build page's
    *This Delvecat* tick boxes and *Host name*). Without `parts=` every part
    runs, the inputs among them (`inputs`, `otherInputs`, `modularInputs`, `outputs`),
-   as on the Build page; field discovery only with `fields=true`. A heavy forwarder
+   as on the Build page; field discovery only with `fields=true`, and the rsyslog
+   configuration only when `parts=` names `rsyslog` (on a heavy forwarder that is
+   also the syslog server, say). A heavy forwarder
    usually forwards its own logs rather than keeping them, so the searched parts find
    little there: `usage=false` skips the usage searches.
 

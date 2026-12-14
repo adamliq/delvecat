@@ -15,6 +15,8 @@ export interface Part {
   slow?: boolean;
   /** Other parts it needs, selected with it. */
   needs?: string[];
+  /** Reads files of the machine the build runs on (not Splunk's REST API). */
+  files?: boolean;
 }
 
 export interface PartGroup {
@@ -57,6 +59,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "microsoftAccounts", label: "Microsoft add-on accounts and tenants (never secrets)" },
       { id: "forwarders", label: "Forwarders", searches: true },
       { id: "outputs", label: "Forwarding outputs (outputs.conf)" },
+      { id: "rsyslog", label: "rsyslog configuration (this search head's own /etc/rsyslog.d files)", files: true },
       { id: "federated", label: "Federated search (providers, federated indexes)" },
       { id: "fields", label: "Discover fields by sampling events", searches: true, slow: true, needs: ["inventory"] },
     ],
@@ -140,8 +143,10 @@ export const PART_GROUPS: PartGroup[] = [
 ];
 
 export const ALL_PARTS: string[] = PART_GROUPS.flatMap((g) => g.parts.map((p) => p.id));
-/** What a build runs unless told otherwise: everything but the slow field discovery. */
-export const DEFAULT_PARTS: string[] = ALL_PARTS.filter((id) => id !== "fields");
+/** Parts a build runs only when they are ticked: the slow field discovery, and rsyslog (it reads local files). */
+export const OPTIONAL_PARTS: string[] = ["fields", "rsyslog"];
+/** What a build runs unless told otherwise: everything but the optional parts. */
+export const DEFAULT_PARTS: string[] = ALL_PARTS.filter((id) => !OPTIONAL_PARTS.includes(id));
 export const DEFAULT_SEARCH_TIMEOUT = 300;
 
 /** Add what the chosen parts need (field discovery needs the data inventory). */
@@ -162,6 +167,36 @@ export function parseIndexList(text: string): string[] {
 /** Index names that are not valid (letters, digits, _ - and * only). */
 export function invalidIndexes(text: string): string[] {
   return parseIndexList(text).filter((n) => !INDEX_NAME.test(n));
+}
+
+/** The rsyslog files the Splunk app reads when none are named. */
+export const DEFAULT_RSYSLOG_PATH = "/etc/rsyslog.d/remote.conf";
+/** The rsyslog files a build in the Splunk app may read: /etc/rsyslog.conf and
+ * /etc/rsyslog.d/<name>.conf, with * allowed in the name (the ingestion's RSYSLOG_PATH, which
+ * the app's delvecatbuild command checks again; a test there keeps the two the same). */
+export const RSYSLOG_PATH = /^\/etc\/rsyslog(?:\.conf|\.d\/[A-Za-z0-9_.*-]+\.conf)$/;
+/** rsyslog files one build reads at most. */
+export const MAX_RSYSLOG_FILES = 50;
+
+/** "/etc/rsyslog.conf, /etc/rsyslog.d/*.conf ,/etc/rsyslog.conf" -> the two files, in order. */
+export function parseRsyslogPaths(text: string): string[] {
+  return [...new Set(text.split(",").map((s) => s.trim()).filter(Boolean))];
+}
+
+/** The rsyslog files named that the app may not read (not /etc/rsyslog.conf or
+ * /etc/rsyslog.d/<name>.conf). */
+export function invalidRsyslogPaths(text: string): string[] {
+  return parseRsyslogPaths(text).filter((p) => !RSYSLOG_PATH.test(p));
+}
+
+/** Why the rsyslog files to read cannot be used, or "" when they can (empty means the default
+ * file). Only /etc/rsyslog.conf and /etc/rsyslog.d/<name>.conf, at most 50 of them. */
+export function rsyslogPathsProblem(text: string): string {
+  const paths = parseRsyslogPaths(text);
+  const bad = invalidRsyslogPaths(text);
+  if (bad.length) return `Not files the app may read: ${bad.join(", ")}. Only /etc/rsyslog.conf and /etc/rsyslog.d/<name>.conf (* allowed in the name).`;
+  if (paths.length > MAX_RSYSLOG_FILES) return `At most ${MAX_RSYSLOG_FILES} files, not ${paths.length}.`;
+  return "";
 }
 
 /** An index name as the app's endpoints accept one (1 to 80 characters), for importindex. */
@@ -191,6 +226,8 @@ export interface BuildOptions {
   searchTimeout: number;
   /** Field discovery only in these indexes: comma-separated, * wildcards; empty for all. */
   fieldIndexes?: string;
+  /** The rsyslog files the rsyslog part reads: comma-separated; empty for the default file. */
+  rsyslogPaths?: string;
   redact: "none" | "internal";
   instance: string;
   instanceName: string;
@@ -284,6 +321,11 @@ export function buildSearch(o: BuildOptions): string {
   ];
   const indexes = parseIndexList(o.fieldIndexes ?? "");
   if (o.parts.includes("fields") && indexes.length) args.push(`fieldindexes=${splQuote(indexes.join(","))}`);
+  // Only with the rsyslog part, and (the Build page does not start a build otherwise) valid.
+  const rsyslogPaths = parseRsyslogPaths(o.rsyslogPaths ?? "");
+  if (o.parts.includes("rsyslog") && rsyslogPaths.length && !rsyslogPathsProblem(o.rsyslogPaths ?? "")) {
+    args.push(`rsyslogpaths=${splQuote(rsyslogPaths.join(","))}`);
+  }
   if (o.instance.trim()) args.push(`instance=${splQuote(o.instance.trim())}`);
   if (o.instanceName.trim()) args.push(`instancename=${splQuote(o.instanceName.trim())}`);
   if (o.delvecatRole === "master" || o.delvecatRole === "slave") args.push(`role=${o.delvecatRole}`);
@@ -320,9 +362,9 @@ export function lastBuildOptions(status: BuildStatus | null | undefined): Partia
   const out: Partial<BuildOptions> = {};
   if (Array.isArray(o.parts)) {
     const parts = o.parts.filter((id): id is string => typeof id === "string" && ALL_PARTS.includes(id));
-    // Parts added since that build start ticked (not the slow field discovery): the build
-    // records the parts it offered; an older one did not, so a part split out of another
-    // is ticked when that one was.
+    // Parts added since that build start ticked (not the optional ones: field discovery,
+    // rsyslog): the build records the parts it offered; an older one did not, so a part
+    // split out of another is ticked when that one was.
     const offered = Array.isArray(o.offered) ? new Set(o.offered as unknown[]) : undefined;
     for (const id of DEFAULT_PARTS) {
       if (parts.includes(id)) continue;
@@ -330,10 +372,13 @@ export function lastBuildOptions(status: BuildStatus | null | undefined): Partia
     }
     if (parts.length) out.parts = parts;
   } else if (o.fields === true) {
-    out.parts = ALL_PARTS; // every part (none named), with field discovery
+    // Every default part (none named), with field discovery; never rsyslog, which a build
+    // runs only when parts names it.
+    out.parts = ALL_PARTS.filter((id) => DEFAULT_PARTS.includes(id) || id === "fields");
   }
   if (typeof o.searchTimeout === "number" && Number.isFinite(o.searchTimeout) && o.searchTimeout >= 0) out.searchTimeout = o.searchTimeout;
   if (typeof o.fieldIndexes === "string") out.fieldIndexes = o.fieldIndexes;
+  if (typeof o.rsyslogPaths === "string" && !rsyslogPathsProblem(o.rsyslogPaths)) out.rsyslogPaths = o.rsyslogPaths;
   if (o.redact !== undefined && o.redact !== null) out.redact = redactOption(o.redact);
   if (typeof o.importIndex === "string" && isImportIndex(o.importIndex)) out.importIndex = o.importIndex;
   if (typeof o.importNew === "boolean") out.importNew = o.importNew;

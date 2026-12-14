@@ -38,6 +38,7 @@ from .model import Target
 from .model import edge as make_edge
 from .rba import RISK_NOISY_PER_DAY, evaluate_rba
 from .resolve import Resolver
+from .rsyslog import CHECKS as RSYSLOG_CHECKS
 from .soar_health import evaluate_soar
 from .spl import analyze
 
@@ -857,6 +858,36 @@ def _alert_checks(e: dict[str, Any], u: dict[str, Any], checks: list[dict[str, s
 
 def _check(checks: list[dict[str, str]], id_: str, status: str, message: str) -> None:
     checks.append({"check": id_, "status": status, "message": message})
+
+
+# What the rsyslog part's checks found, stored on its objects as ``lint``.
+RSYSLOG_FINDINGS = RSYSLOG_CHECKS
+
+
+def _rsyslog_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """An rsyslog configuration's or destination's findings as health checks: one per
+    kind, its first finding's message (they name rules by line, never by value) and the
+    lines of the others."""
+    by_check: dict[str, list[dict[str, Any]]] = {}
+    for item in (e.get("properties") or {}).get("lint") or []:
+        if isinstance(item, dict) and item.get("check") in RSYSLOG_FINDINGS:
+            by_check.setdefault(item["check"], []).append(item)
+    for check in RSYSLOG_FINDINGS:
+        items = by_check.get(check)
+        if not items:
+            continue
+        message = str(items[0].get("message") or "")
+        lines = sorted(
+            {i["line"] for i in items[1:] if isinstance(i.get("line"), int)}
+            - {items[0].get("line")}
+        )
+        if lines:
+            listed = ", ".join(str(n) for n in lines[:-1])
+            listed = f"{listed} and {lines[-1]}" if listed else str(lines[-1])
+            message += f" The same on line{'s' if len(lines) > 1 else ''} {listed}."
+        elif len(items) > 1:
+            message += f" ({len(items)} findings.)"
+        _check(checks, check, "warning", message)
 
 
 def _age_hours(as_of: datetime, ts: Any) -> float | None:
@@ -3617,6 +3648,9 @@ def evaluate_health(
     es8_found = evaluate_es8(entities, edges or [])
     meta_found = detection_metadata_checks(entities)
     soar_found = evaluate_soar(entities, edges or [])
+    from .rsyslog_links import rsyslog_link_checks  # it builds on this module
+
+    rsyslog_found = rsyslog_link_checks(entities, edges or [])
     searches_counted = bool(available and {"usageSavedSearches", "usageAdhocSearches"} & available)
     busy = busy_minutes(entities)
     # Ingest delay of the sourcetypes each search reads (directly, or in the indexes it reads).
@@ -4112,6 +4146,8 @@ def evaluate_health(
             )
         if e["type"] in ("streamDefinition", "streamGroup", "streamForwarder"):
             _stream_checks(e, checks)
+        if e["type"] in ("rsyslogConfig", "rsyslogDestination"):
+            _rsyslog_checks(e, checks)
         if e["type"] in ("dbConnection", "dbInput", "dbOutput", "dbLookup"):
             _db_checks(e, db_names, checks)
         if e["type"] == "dmPipeline":
@@ -4164,6 +4200,7 @@ def evaluate_health(
         checks.extend(es8_found.get(e["id"], []))
         checks.extend(meta_found.get(e["id"], []))
         checks.extend(soar_found.get(e["id"], []))
+        checks.extend(rsyslog_found.get(e["id"], []))
         if checks:
             worst = max(checks, key=lambda c: SEVERITY[c["status"]])["status"]
             e["health"] = {"status": worst, "checks": checks}

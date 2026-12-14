@@ -5,7 +5,10 @@ monitor input would read, and what is never kept (comments, secrets, addresses).
 from __future__ import annotations
 
 import json
+import random
 import re
+import time
+import tracemalloc
 from pathlib import Path
 
 import pytest
@@ -973,6 +976,21 @@ def test_cleaned_values_are_not_linted() -> None:
     assert all("<user>" not in json.dumps(i) for i in items)
 
 
+def test_address_search_matches_the_regex_in_linear_time() -> None:
+    # every kept value goes through sub_addresses; it must find what the address regex finds
+    from delvecat_ingest.connectors.splunk.security import sub_addresses
+
+    address = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+    rng = random.Random(13)
+    for _ in range(5000):
+        text = "".join(rng.choice("ab.@-+ _\u00e9") for _ in range(rng.randint(0, 20)))
+        assert sub_addresses(text, "<user>") == address.sub("<user>", text), text
+    start = time.perf_counter()
+    for text in ("a" * 1_000_000, "a." * 500_000 + "@", "a@" + "b." * 500_000):
+        sub_addresses(text, "<user>")
+    assert time.perf_counter() - start < 2
+
+
 # --------------------------------------------------------------------------------------
 # Which files can be read
 
@@ -1123,3 +1141,500 @@ def test_module_has_no_reference_to_real_system_files() -> None:
     source = Path(rsyslog.__file__).read_text(encoding="utf-8")
     assert "open(" not in source
     assert "read_text(" not in source
+
+
+# --------------------------------------------------------------------------------------
+# Large and hostile input: each reader and check has a bound, and none of them raises
+
+
+def run_all(text: str) -> tuple[dict, tuple, list[dict], float]:
+    """parse, lint, destinations and sample_path of ``text``; the output must be plain JSON.
+    Returns them with the seconds taken."""
+    start = time.perf_counter()
+    parsed = parse(text, PATH)
+    linted = lint(parsed)
+    dests = destinations(parsed, linted)
+    for d in dests:
+        sample_path(d)
+    seconds = time.perf_counter() - start
+    json.dumps([parsed, linted, dests])
+    return parsed, linted, dests, seconds
+
+
+def note_checks(linted: tuple) -> list[str]:
+    return [n["check"] for n in linted[1]]
+
+
+def peak_megabytes(text: str) -> float:
+    tracemalloc.start()
+    try:
+        run_all(text)
+        return tracemalloc.get_traced_memory()[1] / 1e6
+    finally:
+        tracemalloc.stop()
+
+
+DEPTH = 3000  # three times Python's default recursion limit
+DEEP = {
+    "braces": "if $msg contains 'a' then {" * DEPTH + "stop" + "}" * DEPTH,
+    "parens": "if " + "(" * DEPTH + "$msg contains 'a'" + ")" * DEPTH + " then stop\n",
+    "not": "if " + "not " * DEPTH + "$msg contains 'a' then stop\n",
+    "calls": "if " + "tolower(" * DEPTH + "$msg" + ")" * DEPTH + " == 'a' then stop\n",
+    "arrays": "if $msg contains " + "[" * DEPTH + "'a'" + "]" * DEPTH + " then stop\n",
+    "rulesets": 'ruleset(name="a") {' * DEPTH + "stop" + "}" * DEPTH,
+    "else": "if $msg == 'a' then { stop } else {" * DEPTH + "stop" + "}" * DEPTH,
+    "foreach": "foreach ($.i in $!a) do {" * DEPTH + "stop" + "}" * DEPTH,
+    "regex groups": ':msg, ereregex, "' + "(" * DEPTH + "a" + ")" * DEPTH + '" /var/log/a\n',
+    "basic groups": ':msg, regex, "' + "\\(" * DEPTH + "a" + "\\)" * DEPTH + '" /var/log/a\n',
+    "template regex": 'template(name="t" type="string" string="%msg:R,ERE,1,DFLT:'
+    + "(" * DEPTH
+    + "a"
+    + ")" * DEPTH
+    + '--end%")\n',
+}
+
+
+@pytest.mark.parametrize("name", sorted(DEEP))
+def test_deep_nesting_is_skipped_not_followed(name: str) -> None:
+    parsed, linted, _, seconds = run_all(DEEP[name])
+    assert seconds < 2
+    notes = note_checks(linted)
+    assert "readError" not in notes and "checkError" not in notes
+    # what is too deep is counted, or kept as written and not checked
+    assert parsed["unparsed"] >= 1 or "regexNotChecked" in notes
+
+
+def test_assignments_are_recognised() -> None:
+    text = (
+        "set $!a = 'x';\nset $.b = $msg & 'y';\nreset $.c = 1;\nunset $!a;\n"
+        "set $!deep = " + "(" * DEPTH + "1" + ")" * DEPTH + ";\n"
+        # "=" only assigns: rsyslog refuses it in a condition
+        "if $msg = 'a' then stop\n"
+    )
+    parsed = parse(text, PATH)
+    assert parsed["unparsed"] == 1
+    assert parsed["unparsedLines"] == [6]
+    assert parsed["rules"] == []
+
+
+def test_deep_braces_name_the_limit() -> None:
+    parsed, linted, _, _ = run_all(DEEP["braces"])
+    assert parsed["unparsed"] == 1
+    assert parsed["unparsedLines"] == [1]
+    assert {"kind": "nesting", "line": 1, "count": 1} in parsed["limits"]
+    nesting = [n for n in linted[1] if n["check"] == "readLimit" and "nested" in n["message"]]
+    assert nesting == [
+        {
+            "check": "readLimit",
+            "line": 1,
+            "message": "Blocks or brackets nested more than 50 deep were skipped (first on line "
+            "1); what they hold counts as not recognised.",
+        }
+    ]
+
+
+def test_long_regex_is_kept_but_not_converted() -> None:
+    value = "a" * 200_000
+    parsed, linted, _, seconds = run_all(f':msg, regex, "{value}" /var/log/a.log\n')
+    assert seconds < 2
+    f = parsed["rules"][0]["filter"]
+    assert f["value"] == value
+    assert f["pattern"] is None
+    assert f["tooComplex"] is True
+    assert f["evaluable"] is False
+    assert [n["line"] for n in linted[1] if n["check"] == "regexNotChecked"] == [1]
+    # a pattern that is not converted is not reported as invalid
+    assert not [i for i in linted[0] if i["check"] == "rsyslogRegex"]
+
+
+def test_backtracking_pattern_is_matched_in_linear_time() -> None:
+    # Python's re takes about 2**n steps for (a|a)*b on n "a"s; the checks never use it
+    run = "a" * 3000
+    stop_first = ':msg, ereregex, "(a|a)*{end}" /var/log/a.log\n& stop\n'
+    later = ':msg, isequal, "{value}" /var/log/b.log\n'
+    no_match = stop_first.format(end="b") + later.format(value=run)
+    _, linted, dests, seconds = run_all(no_match)
+    assert seconds < 2
+    assert not linted[0]
+    assert [(r["line"], r["status"]) for d in dests for r in d["rules"]] == [(1, "ok"), (3, "ok")]
+    match = stop_first.format(end="c") + later.format(value=run + "c")
+    _, linted, dests, seconds = run_all(match)
+    assert seconds < 2
+    assert [(i["check"], i["line"]) for i in linted[0]] == [("rsyslogRuleShadowed", 3)]
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "(" * 500 + "a" + ")*" * 500,
+        "(a|b|c|d){1,30000}",
+        "((a|b)(c|d)){1,1000}x",
+        "|".join(f"w{n}" for n in range(5000)),
+        "(((a{1,100}){1,100}){1,100}){1,100}",
+    ],
+)
+def test_regex_size_is_bounded(pattern: str) -> None:
+    text = f':msg, ereregex, "{pattern}" /var/log/a.log\n& stop\n:msg, ereregex, "w1" /var/log/b\n'
+    _, linted, _, seconds = run_all(text)
+    assert seconds < 2
+    assert "checkError" not in note_checks(linted)
+    assert peak_megabytes(text) < 50
+
+
+def test_many_rules_are_compared_within_a_budget() -> None:
+    text = "".join(f':hostname, regex, "h{n}.x.y" /var/log/a{n}.log\n& stop\n' for n in range(1000))
+    parsed, linted, dests, seconds = run_all(text)
+    assert len(parsed["rules"]) == 1000
+    assert len(dests) == 1000
+    assert seconds < 5
+    items, notes = linted
+    assert "checkError" not in note_checks(linted)
+    # at most _MAX_PER_CHECK of one finding are listed, and a note says how many there were
+    assert len([i for i in items if i["check"] == "rsyslogRegex"]) == 500
+    assert {
+        "check": "listCut",
+        "message": "Only the first 500 of 1000 rsyslogRegex findings are listed.",
+    } in notes
+
+
+def test_checks_that_run_out_of_work_say_where_they_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for check in ("shadow", "noStop", "regex"):
+        monkeypatch.setitem(rsyslog._WORK, check, 20)
+    writers = "".join(f':msg, contains, "x{i}" /var/log/x{i}.log\n' for i in range(50))
+    for text, stopped_checks in (
+        (sample("template2"), {"The check for shadowed rules", "The regex checks"}),
+        (writers + "*.* /var/log/all.log\n", {"The check for rules without stop"}),
+    ):
+        items, notes = lint(parse(text, PATH))
+        stopped = [n for n in notes if n["check"] == "checkStopped"]
+        assert {n["message"].split(" stopped")[0] for n in stopped} >= stopped_checks
+        assert all(isinstance(n["line"], int) for n in stopped)
+        assert "checkError" not in [n["check"] for n in notes]
+    # the checks that do not compare rules still run
+    items, _ = lint(parse(sample("template2"), PATH))
+    assert ("rsyslogFileMode", 50) in checks(items)
+
+
+def test_rule_and_statement_caps(monkeypatch: pytest.MonkeyPatch) -> None:
+    parsed, linted, _, seconds = run_all("local0.* /var/log/a.log\n" * 10_010)
+    assert seconds < 5
+    assert len(parsed["rules"]) == 10_000
+    assert parsed["limits"] == [{"kind": "rules", "line": 10_001, "count": 10}]
+    assert "Only the first 10000 rules are kept; 10 more were left out (first on line 10001)." in [
+        n["message"] for n in linted[1]
+    ]
+    monkeypatch.setattr(rsyslog, "_MAX_STATEMENTS", 100)
+    parsed = parse("*.* /var/log/a.log\n" * 300, PATH)
+    assert len(parsed["rules"]) == 100
+    assert parsed["unparsed"] == 200
+    assert parsed["unparsedLines"] == [101]
+    assert parsed["limits"] == [{"kind": "statements", "line": 101, "count": 1}]
+
+
+def test_text_past_the_size_limit_is_counted_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rsyslog, "MAX_FILE_BYTES", 1000)
+    for end, kept in (("\n", 52), ("\r\n", 50), ("\r", 52)):
+        parsed, linted, _, _ = run_all(f"*.* /var/log/a.log{end}" * 100)
+        assert parsed["lines"] == 100
+        assert len(parsed["rules"]) == kept
+        assert parsed["unparsed"] == 100 - kept
+        assert parsed["limits"] == [{"kind": "size", "line": kept + 1, "count": 1}]
+        assert (
+            f"Only the first 2 MB of this file are read; the rest (first on line {kept + 1}) "
+            "counts as not recognised."
+        ) in [n["message"] for n in linted[1]]
+    # cut between CR and LF, and inside one long line
+    parsed = parse("a" * 999 + "\r\n*.* /var/log/a.log\r\n", PATH)
+    assert (parsed["lines"], parsed["unparsed"], parsed["rules"]) == (2, 2, [])
+    assert parsed["limits"] == [{"kind": "size", "line": 2, "count": 1}]
+    parsed = parse("a" * 2000 + "\n*.* /var/log/a.log\n", PATH)
+    assert (parsed["lines"], parsed["unparsed"], parsed["limits"][0]["line"]) == (2, 2, 1)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "x" * 1_000_000,
+        "'" + "a" * 500_000,
+        "a \\\n" * 100_000,
+        "\n" * 500_000,
+        ':msg, contains, "' + "a" * 1_000_000 + '" /var/log/a.log\n',
+        ':msg, contains, "' + "a." * 300_000 + '@b" /var/log/a.log\n',
+        "if $msg contains '" + "a" * 500_000,
+        'template(name="t" type="string" string="' + "%msg%" * 100_000 + '")\n',
+    ],
+    ids=["line", "quote", "continuations", "newlines", "value", "address", "if", "template"],
+)
+def test_long_input_is_linear(text: str) -> None:
+    _, linted, _, seconds = run_all(text)
+    assert seconds < 3
+    assert "readError" not in note_checks(linted)
+    assert peak_megabytes(text) < 150
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "if $msg contains 'a'\n" * 2000,
+        "*.* /var/log/a.log\n" + "stop " * 20_000 + "\n",
+        "if $msg == 'x0' then /var/log/0.log\n"
+        + "".join(f"else if $msg == 'x{i}' then /var/log/{i}.log\n" for i in range(1, 2000)),
+        "".join(f"if re_match($x, 'a{i}') then /a\n" for i in range(3000)),
+        "".join(
+            f':msg, ereregex, "^(a|b){i}[0-9]+(x|y)*z$" /var/log/x{i}\n& stop\n'
+            for i in range(1000)
+        ),
+        'if $x == "1" then {if $y == "2" then /b\n}\n' * 3000,
+        '*.* /var/log/all\n:msg, contains, "x" /var/log/b\n' * 2000,
+    ],
+    ids=[
+        "if without then",
+        "stops",
+        "else if chain",
+        "re_match",
+        "regexes",
+        "nested if",
+        "writers",
+    ],
+)
+def test_many_statements_stay_fast(text: str) -> None:
+    _, linted, _, seconds = run_all(text)
+    assert seconds < 5
+    notes = note_checks(linted)
+    assert "readError" not in notes and "checkError" not in notes
+
+
+def test_unrecognised_lines_are_counted_and_listed() -> None:
+    parsed, linted, _, _ = run_all("if $msg contains 'a'\n" * 2000)
+    assert parsed["unparsed"] == 2000
+    assert parsed["unparsedLines"] == list(range(1, 51))
+    unparsed = next(n for n in linted[1] if n["check"] == "unparsed")
+    assert "2000" in unparsed["message"]
+
+
+def test_internal_errors_become_notes(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_: object) -> None:
+        raise RuntimeError("broken")
+
+    with monkeypatch.context() as m:
+        m.setattr(rsyslog._Parser, "run", broken)
+        parsed = parse(sample("template2"), PATH)
+    assert parsed["limits"] == [{"kind": "error", "line": 1, "count": 1}]
+    assert parsed["unparsed"] == 1
+    assert "readError" in note_checks(lint(parsed))
+
+    with monkeypatch.context() as m:
+        m.setattr(rsyslog, "_Parser", broken)
+        parsed = parse("*.* /var/log/a.log\n", PATH)
+    assert parsed["rules"] == [] and parsed["unparsed"] == 1
+    assert parsed["limits"] == [{"kind": "error", "line": 1, "count": 1}]
+
+    t2 = parse(sample("template2"), PATH)
+    with monkeypatch.context() as m:
+        m.setattr(rsyslog._Checker, "shadowing", broken)
+        items, notes = lint(t2)
+    error = next(n for n in notes if n["check"] == "checkError")
+    assert "(shadowed rules)" in error["message"]
+    assert ("rsyslogFileMode", 50) in checks(items)
+
+    with monkeypatch.context() as m:
+        m.setattr(rsyslog, "_lint", broken)
+        assert note_checks(lint(t2)) == ["checkError"]
+    with monkeypatch.context() as m:
+        m.setattr(rsyslog, "_destination", broken)
+        assert destinations(t2) == []
+    with monkeypatch.context() as m:
+        m.setattr(rsyslog, "_sample_path", broken)
+        assert sample_path(destinations(t2)[0]) is None
+
+
+@pytest.mark.parametrize(
+    "value", [{}, {"rules": None}, {"rules": [{}]}, {"path": PATH, "rules": [1]}]
+)
+def test_malformed_parsed_input_never_raises(value: dict) -> None:
+    items, notes = lint(value)
+    assert items == [] and [n["check"] for n in notes] == ["checkError"]
+    assert destinations(value) == []
+
+
+def test_bytes_and_odd_characters_are_read() -> None:
+    parsed = parse(b'\xff\xfe*.* /var/log/a.log\n\x00\x01:msg, contains, "\xc3" /x\n', PATH)
+    assert parsed["lines"] == 2
+    json.dumps(parsed)
+    assert parse(None, PATH)["limits"] == [{"kind": "error", "line": 1, "count": 1}]  # type: ignore[arg-type]
+
+
+def mutated(rng: random.Random, text: str) -> str:
+    pieces = list("{}()[]\"'\\$&:#*@!%,;=<>|^?.+-/ \n\tabc019") + [
+        "if ",
+        " then ",
+        " else ",
+        "stop",
+        "action(",
+        "ruleset(",
+        "template(",
+        "/*",
+        "*/",
+        "`",
+        "%msg:R,ERE,1,DFLT:",
+        "--end%",
+        "\\\n",
+        "re_match($msg, '",
+        ':msg, regex, "',
+        "& ",
+    ]
+    chars = list(text)
+    for _ in range(rng.randint(1, 30)):
+        pos = rng.randrange(len(chars) + 1)
+        op = rng.random()
+        if op < 0.4:
+            chars.insert(pos, rng.choice(pieces))
+        elif op < 0.7 and chars:
+            del chars[min(pos, len(chars) - 1)]
+        elif chars:
+            a, b = rng.randrange(len(chars)), rng.randrange(len(chars))
+            chars[a:a] = chars[b : b + rng.randint(1, 80)] * rng.randint(1, 20)
+    return "".join(chars)
+
+
+def test_mutated_samples_never_raise() -> None:
+    rng = random.Random(20261214)
+    bases = [sample("template1"), sample("template2"), RAINERSCRIPT, SECRETS]
+    slowest = 0.0
+    for _ in range(150):
+        _, linted, _, seconds = run_all(mutated(rng, rng.choice(bases)))
+        notes = note_checks(linted)
+        assert "readError" not in notes and "checkError" not in notes
+        slowest = max(slowest, seconds)
+    assert slowest < 1
+
+
+def test_secrets_moved_around_are_never_kept() -> None:
+    rng = random.Random(7)
+    lines = [line for line in SECRETS.split("\n") if line]
+    wrappers = [
+        "{}",
+        "if $msg contains 'x' then {{\n{}\n}}",
+        'ruleset(name="q") {{\n{}\n}}',
+        "#{}",
+        "/* {} */",
+        "& {}",
+    ]
+    for _ in range(40):
+        text = sample("template2").replace("\r\n", "\n").split("\n")
+        for line in rng.sample(lines, rng.randint(1, len(lines))):
+            text.insert(rng.randrange(len(text) + 1), rng.choice(wrappers).format(line))
+        dump = everything("\n".join(text))
+        for secret in ("Secret1", "Secret2", "Secret3", "Secret4", "Secret5", "Secret6"):
+            assert secret not in dump, secret
+        for secret in ("Secret7", "abc123token", "hunter2", "esuser42", "dbuser", "wilma"):
+            assert secret not in dump, secret
+        for secret in ("private-key.pem", "global-key.pem", "legacy-key.pem", "bob@example.com"):
+            assert secret not in dump, secret
+
+
+@pytest.mark.parametrize(("pattern", "ere", "yes", "no"), CONVERSIONS)
+def test_automaton_agrees_with_python(
+    pattern: str, ere: bool, yes: list[str], no: list[str]
+) -> None:
+    parsed = rsyslog._regex(pattern, ere)
+    try:
+        nfa = rsyslog._Nfa(parsed[0], False)
+    except rsyslog._Unsupported:
+        assert "\\1" in pattern  # back references are not evaluated
+        return
+    for text in yes:
+        assert nfa.search(text, lambda _: None), text
+    for text in no:
+        assert not nfa.search(text, lambda _: None), text
+
+
+def test_automaton_agrees_with_python_on_random_patterns() -> None:
+    # Python and POSIX differ on newlines and on \B in an empty string, so neither is used
+    atoms = ["a", "b", ".", "[ab]", "[^a]", "[[:digit:]]", "[[:upper:]]", "1", " ", "\\.", "\\<"]
+    atoms += ["\\>", "\\b", "\\B", "^", "$", "(", ")", "|", "*", "+", "?", "{2}", "{1,3}", "\\w"]
+    rng = random.Random(5)
+    compared = 0
+    for _ in range(1500):
+        pattern = "".join(rng.choice(atoms) for _ in range(rng.randint(1, 8)))
+        converted = regex_to_python(pattern, True)
+        if converted is None:
+            continue
+        icase = rng.random() < 0.3
+        try:
+            nfa = rsyslog._Nfa(rsyslog._regex(pattern, True)[0], icase)
+        except rsyslog._Unsupported:
+            continue
+        compiled = re.compile(converted, re.IGNORECASE if icase else 0)
+        for _ in range(6):
+            text = "".join(rng.choice("abAB1 ._-") for _ in range(rng.randint(1, 10)))
+            assert nfa.search(text, lambda _: None) == bool(compiled.search(text)), (
+                pattern,
+                icase,
+                text,
+            )
+            compared += 1
+    assert compared > 3000
+
+
+def reference_lines(text: str) -> tuple[list[tuple[int, str]], int]:
+    """rsyslog's reading of lines, written plainly: (first line number, text) for each
+    logical line, and the number of physical lines."""
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    lines = re.split(r"\r\n|\r|\n", text)
+    if lines[-1] == "":
+        lines.pop()
+    out = []
+    i = 0
+    while i < len(lines):
+        first = i + 1
+        line = lines[i].rstrip(" \t\v\f")
+        while line.endswith("\\"):
+            line = line[:-1]
+            if i + 1 >= len(lines):
+                break
+            i += 1
+            line += lines[i].strip(" \t\v\f")
+        out.append((first, line))
+        i += 1
+    return out, len(lines)
+
+
+def test_line_reading_matches_reference() -> None:
+    rng = random.Random(3)
+    pieces = ["a", "b", " ", "\t", "\\", "\\", "\n", "\r", "\r\n", "\v", "\ufeff", "\\\n", "\\\\\n"]
+    for _ in range(3000):
+        text = "".join(rng.choice(pieces) for _ in range(rng.randint(0, 25)))
+        want, physical = reference_lines(text)
+        p = rsyslog._Parser(text)
+        assert p.s == "\n".join(line for _, line in want), repr(text)
+        assert p.physical == physical, repr(text)
+        numbers = [p.line_of(start) for start in p.starts]
+        assert numbers == ([n for n, _ in want] or [1]), repr(text)
+
+
+def test_string_end_and_lost_backslash_match_reference() -> None:
+    def closing(s: str, i: int) -> int:
+        m = re.compile(r'(?:[^"\\]|\\.)*"', re.S).match(s, i)
+        return m.end() - 1 if m else -1
+
+    def lost(raw: str) -> bool:
+        i = 0
+        while i < len(raw):
+            if raw[i] == "\\":
+                if i + 1 < len(raw) and raw[i + 1] not in '"\\':
+                    return True
+                i += 2
+            else:
+                i += 1
+        return False
+
+    rng = random.Random(11)
+    for _ in range(5000):
+        s = "".join(rng.choice('a"\\\\') for _ in range(rng.randint(0, 12)))
+        i = rng.randint(0, len(s))
+        assert rsyslog._closing(s, '"', i, len(s)) == closing(s, i), (s, i)
+        assert rsyslog._lost_backslash(s) == lost(s), s

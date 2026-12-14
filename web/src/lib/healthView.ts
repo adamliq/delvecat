@@ -42,6 +42,7 @@ export const SECTIONS: Section[] = [
   { id: "es", title: "Enterprise Security", checks: ["notableTitleOther", "descriptionCopied", "suppressionExpired", "suppressesWholeDetection", "linksToMissingPage", "drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime", "artifactFieldNotOutput"], empty: "No suppression or drilldown problems." },
   { id: "soar", title: "SOAR automation", checks: ["soarLabelNoPlaybook", "soarMissingRef", "soarAssetDisabled", "soarAppMissing", "soarPlaybookFailing", "soarPlaybookIdle", "soarLabelIdle", "soarAssetUnused", "soarPython2", "soarPlaybookContradiction"], empty: "Every label detections send to has an active playbook, every playbook finds the assets, apps, sub-playbooks and custom functions it names, and playbooks run without failing." },
   { id: "apps", title: "Apps and Splunkbase", checks: ["appUpdate", "appArchived", "splunkbaseStale"], empty: "Every app found on Splunkbase is current and maintained." },
+  { id: "rsyslog", title: "Syslog (rsyslog)", checks: ["rsyslogNotRead", "rsyslogHostSegment", "rsyslogRuleShadowed", "rsyslogNoStop", "rsyslogRegex", "rsyslogTemplateMissing", "rsyslogPathFromMessage", "rsyslogFileMode"], empty: "Every rsyslog file is read by an input with the right host, and no rule, regex, template or file mode looks wrong (only when the optional rsyslog part read a configuration)." },
   { id: "other", title: "Other", checks: [], empty: "Nothing else." },
 ];
 
@@ -774,6 +775,40 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "A dashboard panel or a search loads a saved search that is disabled: it shows nothing, or old results, without saying so.",
     fix: "Enable the saved search, point the panel or search at the one that replaced it, or remove the panel.",
     spl: () => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="disabled=1" | table title eai:acl.app eai:acl.owner updated`,
+  },
+  rsyslogNotRead: {
+    why: "The syslog server writes these files but no monitor input reads them, so the devices that log to them are not in Splunk: searches and detections that expect their events find nothing.",
+    fix: "Add a monitor input on the folder (the forwarder on the syslog server usually gets it from a deployment server), with host_segment set to the folder named after the sender. If the files are kept only on the server on purpose, leave it.",
+    spl: (e) => `| tstats count latest(_time) as last where index=* source=${q(String(props(e).globPath ?? `${String(props(e).directory ?? "")}/*`))} by index, sourcetype, host | convert ctime(last)`,
+  },
+  rsyslogHostSegment: {
+    why: "Splunk's host for these events is a folder that is not the sender's name (or the syslog server's own name), so searching or alerting by host misses them and every device looks like one.",
+    fix: "Set host_segment on the input to the folder named after the sender (the path on this page marks it), or a host_regex whose first group is that folder.",
+    spl: (e) => `| tstats count where index=* source=${q(String(props(e).globPath ?? `${String(props(e).directory ?? "")}/*`))} by host | sort - count`,
+  },
+  rsyslogRuleShadowed: {
+    why: "An earlier rule takes the messages this rule was written for and stops, so they never reach its file: the devices it was meant for are filed elsewhere.",
+    fix: "Move the rule above the one that catches its messages, or make the earlier rule's filter narrower (a regex anchored with ^ and $, dots written as [.]). Try a message on the configuration's page to see where it goes.",
+  },
+  rsyslogNoStop: {
+    why: "A rule writes its messages and lets them go on, and a later rule writes them again: the same events are on disk twice, and indexed twice (and charged twice) if both folders are monitored.",
+    fix: "Add stop after the action if the message should go to one file only; or make sure only one of the folders is monitored.",
+  },
+  rsyslogRegex: {
+    why: "rsyslog's regex filters are not file name patterns and are not anchored: an unescaped dot or a letter followed by * matches far more names or addresses than written, so messages from other devices are filed here.",
+    fix: "Write dots as [.], anchor the regex with ^ and $ where the whole value is meant, and write .* where 'anything' is meant. The examples on the destination's page show what it matches now.",
+  },
+  rsyslogTemplateMissing: {
+    why: "rsyslog turns off an action whose template is not defined above it, so the rule writes nothing.",
+    fix: "Define the template before the first rule that uses it (or in a file read earlier), or correct the template's name.",
+  },
+  rsyslogPathFromMessage: {
+    why: "The file name comes from the message text, which anyone who can send to the syslog server controls: a crafted message can write outside the folder or create a very large number of files and folders.",
+    fix: "Add secpath-replace (or secpath-drop) to the property in the template, or take the folder name from the sender (FROMHOST) instead.",
+  },
+  rsyslogFileMode: {
+    why: "Logs often hold passwords typed by mistake, internal addresses and user names: files every local user can read (or that are marked executable) give them away on the syslog server.",
+    fix: "Set fileCreateMode to 0640 and dirCreateMode to 0750, with the files' group the one the forwarder runs as (splunk), and do not set the umask to 0000.",
   },
   dispatchTtlLong: {
     why: "Each run's results are kept for long, and the search runs often: many result sets sit on the search head's disk at once and count against the owner's disk quota, which makes searches wait or be skipped.",

@@ -83,6 +83,16 @@ class Options:
     # account and settings configuration (<app>_account.conf, <app>_settings.conf). Only
     # these, and never anything named like a secret, an email address or a masked value.
     addon_settings: dict[str, tuple[str, ...]] = field(default_factory=lambda: dict(ADDON_SETTINGS))
+    # The rsyslog part (off unless asked for): the configuration files it reads, as they
+    # are named on the machine (a "*" in a file name reads every file that matches).
+    rsyslog: bool = False
+    rsyslog_paths: tuple[str, ...] = ("/etc/rsyslog.d/remote.conf",)
+    # The Splunk app's rule: only /etc/rsyslog.conf and /etc/rsyslog.d/<name>.conf, also
+    # once symbolic links are followed; regular files of at most 2 MB, at most 50 of them.
+    rsyslog_restricted: bool = False
+    # Files named on the command line: the path each is recorded as -> the file on this
+    # machine that is read for it (even when the build replays recorded fixtures).
+    rsyslog_files: dict[str, str] = field(default_factory=dict)
     # Called with each step's name before it runs (the Splunk app shows build progress).
     progress: Callable[[str], None] | None = None
 

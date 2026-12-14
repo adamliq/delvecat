@@ -330,7 +330,7 @@ def test_deployment_app_versions_and_where_they_come_from(bundle, by_id):
         r for r in bundle["ingestionReport"] if r["connector"] == "deploymentServer.appVersions"
     )
     assert report["status"] == "ok"
-    assert report["counts"] == {"withVersion": 7, "withoutVersion": 0}
+    assert report["counts"] == {"withVersion": 8, "withoutVersion": 0}  # every app served
     assert by_id["dev:deploymentApp:acme_linux_inputs"]["properties"]["version"] == "2.3.0"
     # Over REST alone (a build from elsewhere): no versions, and the report says how.
     rest = deployment_server.extract(FixtureTransport(RECORDED), "dev")
@@ -352,5 +352,6 @@ def test_deployment_apps_without_a_version_in_app_conf(tmp_path):
     )
     out = deployment_server.extract(FixtureTransport(RECORDED), "dev", tmp_path)
     [r] = [x for x in out.reports if x["connector"] == "deploymentServer.appVersions"]
-    assert r["status"] == "partial" and r["counts"] == {"withVersion": 1, "withoutVersion": 6}
+    # The recorded Deployment Server serves 8 apps; 1 of them says its version.
+    assert r["status"] == "partial" and r["counts"] == {"withVersion": 1, "withoutVersion": 7}
     assert "acme_linux_inputs, acme_web_inputs" in r["message"]

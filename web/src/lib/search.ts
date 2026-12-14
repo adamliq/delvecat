@@ -191,6 +191,32 @@ const DOC_FIELDS = ["name", "displayName", "description", "app", "owner", "tags"
 const VALUE_SKIP = new Set(["nextSteps", "resourceGraphQuery", "search", "definition", "expression", "searches", "alertRecipients", "defaultRecipients", "sender", "observed", "datasets", "fields"]);
 const MAX_VALUES = 60;
 const DATE = /^\d{4}-\d{2}-\d{2}[T ]/;
+/** Bulky settings of some types, shown in their own panel and kept out of value search
+ * (where they would crowd out the values worth finding). */
+const TYPE_VALUE_SKIP: Partial<Record<string, ReadonlySet<string>>> = {
+  rsyslogConfig: new Set(["rules", "templates", "listeners", "globals", "globalLines", "rulesets", "lint", "notes", "includes"]),
+  rsyslogDestination: new Set(["rules", "pathParts", "dynamic", "lint", "notes"]),
+};
+
+/** The properties of an object searched by value. An rsyslog destination keeps only what its
+ * rules compare with (a host name finds the file its messages go to). */
+export function searchableProperties(e: Entity): Record<string, unknown> {
+  const p = (e.properties ?? {}) as Record<string, unknown>;
+  const skip = TYPE_VALUE_SKIP[e.type];
+  if (!skip) return p;
+  const out = Object.fromEntries(Object.entries(p).filter(([k]) => !skip.has(k)));
+  if (e.type === "rsyslogDestination" && Array.isArray(p.rules)) {
+    const values: string[] = [];
+    for (const r of p.rules as { filter?: { value?: unknown; conditions?: { value?: unknown }[] } | null }[]) {
+      for (const f of [r?.filter, ...(r?.filter?.conditions ?? [])]) {
+        if (typeof f?.value === "string") values.push(f.value);
+        else if (Array.isArray(f?.value)) values.push(...f.value.filter((v): v is string => typeof v === "string"));
+      }
+    }
+    if (values.length) out.filterValues = values;
+  }
+  return out;
+}
 
 /** Short text values of an object's properties (tenant ids, buckets, servers, Event Hub
  * names...), so a value finds the objects that hold it. Long text and dates are left out. */
@@ -252,7 +278,7 @@ export function toDoc(e: Entity): Doc {
     owner: [e.owner, ...(a.owners ?? [])].filter(Boolean).join(" "),
     tags: [...(a.tags ?? []), ...(a.classifications ?? []), ...(a.glossaryTerms ?? [])].join(" "),
     body,
-    values: [...new Set(propertyValues(p))].join(" "),
+    values: [...new Set(propertyValues(searchableProperties(e)))].join(" "),
     columns: columnsOf(e).join(" "),
   };
 }
@@ -430,7 +456,7 @@ export class EntitySearch {
       this.index!.add(DOC_FIELDS.map((f) => d[f]));
     }
     for (const e of slice) {
-      for (const v of new Set(propertyValues(e.properties ?? {}).flatMap(valueKeys))) {
+      for (const v of new Set(propertyValues(searchableProperties(e)).flatMap(valueKeys))) {
         const holders = this.exact.get(v);
         if (!holders) this.exact.set(v, [e]);
         else if (holders[holders.length - 1] !== e) holders.push(e);
@@ -798,7 +824,7 @@ export function matchSnippet(e: Entity, m: Match | undefined): Snippet | undefin
     if (hit.length) return { where: hit.length > 1 ? "fields" : "field", text: hit.slice(0, 5).join(", ") };
   }
   if (m.fields.includes("values")) {
-    const pair = propertyPairs(e.properties ?? {}).find(([, v]) => has(v));
+    const pair = propertyPairs(searchableProperties(e)).find(([, v]) => has(v));
     if (pair) return { where: fields.join(", "), key: pair[0], text: pair[1] };
   }
   if (m.fields.includes("body")) {

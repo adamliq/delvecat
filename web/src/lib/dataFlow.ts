@@ -462,6 +462,7 @@ export function trace(catalog: Catalog, model: DataFlowModel, e: Entity): Trace 
     host: "Hosts", sourcetype: "Sourcetypes", index: "Indexes", forwarder: "Forwarders", transform: "Routing transforms",
     outputGroup: "Output groups", tag: "Tags (CIM)", eventtype: "Event types",
     dmPipeline: "Edge and Ingest Processor pipelines", dmDestination: "Pipeline destinations",
+    rsyslogDestination: "Files rsyslog writes", rsyslogConfig: "rsyslog configurations",
   };
   const typeName = (x: Entity) => (x.type in USE_OF ? USE_LABEL[USE_OF[x.type]] : NAMES[x.type] ?? COLLECT_LABEL[collectKind(x)]);
   // Where routing sends a sourcetype's events (other indexes, output groups), the CIM

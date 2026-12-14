@@ -160,7 +160,7 @@ const SECTIONS: Section[] = [
       <>
         <p>The catalog is a snapshot: it changes only when someone builds it again.</p>
         <ul>
-          <li><strong>In Splunk</strong>: the <em>Build</em> button (catalog publishers and admins) reads this Splunk with your permissions and publishes the result. Choose the parts to read, field discovery and a search time limit. A build that would replace the catalog with a much smaller one asks first. To refresh it regularly, turn on the <em>Schedule</em> on the Build page (daily, weekly or a cron expression); it builds with the parts and options chosen there.</li>
+          <li><strong>In Splunk</strong>: the <em>Build</em> button (catalog publishers and admins) reads this Splunk with your permissions and publishes the result. Choose the parts to read, field discovery, the rsyslog files to read (for the optional <em>rsyslog configuration</em> part) and a search time limit. A build that would replace the catalog with a much smaller one asks first. To refresh it regularly, turn on the <em>Schedule</em> on the Build page (daily, weekly or a cron expression); it builds with the parts and options chosen there.</li>
           <li><strong>Outside Splunk</strong>: <code>delvecat-ingest build</code> (or <code>scripts/Build-Catalog.ps1</code>) then <code>delvecat-ingest publish</code>. Use it to combine several instances (indexers, Deployment Servers, including two tiers of them, SOAR, UBA), apply annotations from a repository, or redact a catalog for public use.</li>
           <li><strong>This Delvecat</strong> (Build page): tick <em>Master</em> for the Delvecat other stacks send their catalogs to, or <em>Slave</em> for one that sends its catalog to a master, and enter a host name. After the next build both show in the top bar for everyone; a public (redacted) catalog shows the host name as a pseudonym. Outside Splunk: <code>delvecat-ingest build --delvecat-role master --host-name &lt;name&gt;</code>.</li>
           <li>Outside Splunk you can also open a catalog with <em>Open file</em> or <em>Open folder</em>.</li>
@@ -273,6 +273,48 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    id: "rsyslog",
+    title: "rsyslog configuration",
+    keywords: "rsyslog syslog server rsyslog.conf rsyslog.d remote.conf template dynafile ruleset filter regex stop catch-all host_segment host_regex heavy forwarder monitor try a message tester rsyslogpaths",
+    body: (
+      <>
+        <p>
+          On a syslog server, rsyslog writes what devices send into files, and a Splunk forwarder there reads them with monitor
+          inputs. The build part <em>rsyslog configuration</em> (off unless ticked) reads rsyslog&apos;s configuration files: their
+          listeners, settings, templates and rules in the order rsyslog runs them. Each file becomes an <em>rsyslog
+          configuration</em> object, and each file, file template and forward target its rules write to an <em>rsyslog
+          destination</em>, linked to the monitor inputs that read those files.
+        </p>
+        <ul>
+          <li><strong>Where it runs</strong>: a build in Splunk reads the search head&apos;s own files, <code>/etc/rsyslog.d/remote.conf</code> unless
+            the Build page names others, and only <code>/etc/rsyslog.conf</code> and <code>/etc/rsyslog.d/&lt;name&gt;.conf</code> (a <code>*</code> in the
+            name reads every match; at most 50 files of 2 MB each, readable by the account Splunk runs as). For a syslog server elsewhere, run{" "}
+            <code>delvecat-ingest build --rsyslog-config /etc/rsyslog.d/remote.conf</code> there (or on a copy of its files:{" "}
+            <code>--rsyslog-config remote.conf=/etc/rsyslog.d/remote.conf</code>) and import that catalog here with Combine. Files a
+            configuration includes are not followed: name them too.</li>
+          <li><strong>The pages</strong>: a configuration&apos;s page lists its listeners, its rules in order (filter, the file each writes
+            to, stop, and whether it is shadowed, partly shadowed or commented out), templates, settings, and what the build found.
+            A destination&apos;s page shows its path with the folder named after the sender marked, the rules that write there, and
+            the Splunk inputs that read the files, with the host each gives their events.</li>
+          <li><strong>Try a message</strong>, on a configuration&apos;s page: type a host name, the sender&apos;s address or name, a program
+            or message text to see which rules take the message, the files it would be written to today, and the rule that stops it.
+            Rules the tester cannot tell about (an expression it does not work out, or a value this catalog leaves out) are listed
+            and taken as not matching.</li>
+          <li><strong>Checks</strong> (Health, <em>Syslog (rsyslog)</em>): rules an earlier rule already stops, regexes that match more
+            than meant (an unescaped dot, or <code>abc*</code> written as if it were a file name pattern), file names taken from the
+            message text, log files every local user can read, templates not defined before a rule uses them, rules with no stop
+            whose messages a later rule stores again, files no input reads (not a catch-all, which often stays on the server on
+            purpose), and inputs that give the events the wrong host (<code>host_segment</code> names another folder, or neither it
+            nor <code>host_regex</code> is set).</li>
+          <li><strong>Never kept</strong>: comments (they name people), any setting that carries a credential, and email addresses.
+            The public redaction profile also drops what the rules compare with (addresses, host name patterns, message text), the
+            examples the checks give, regexes in templates, listening addresses and forward targets; paths, rule order and findings
+            stay.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
     id: "rest-exposure",
     title: "REST definitions and Splunk Web exposure",
     keywords: "rest restmap restmap.conf web.conf expose pattern methods splunk web proxy endpoint route handler admin_external script match wildcard package spl",
@@ -368,7 +410,7 @@ const SECTIONS: Section[] = [
         </p>
         <p><strong>Never collected:</strong> passwords, token values, HEC token values, client secrets, certificates and keys,
           <code>pass4SymmKey</code>, LDAP bind credentials and member names, connection credentials, and the values of add-on
-          and modular input settings (their names only; a Stream forwarder's <code>splunk_stream_app_location</code> is kept without credentials or query, and dropped by the public profile). The most-run ad-hoc searches (up to 1,000, typed at the search bar or sent over the REST API) are kept as Ad-hoc Search objects with their SPL, run and user counts, and the objects they read; who ran them is not kept. Building with the public redaction profile drops the SPL. For lookup files no definition describes, only the field names of the header row are read, never values.</p>
+          and modular input settings (their names only; a Stream forwarder's <code>splunk_stream_app_location</code> is kept without credentials or query, and dropped by the public profile). The most-run ad-hoc searches (up to 1,000, typed at the search bar or sent over the REST API) are kept as Ad-hoc Search objects with their SPL, run and user counts, and the objects they read; who ran them is not kept. Building with the public redaction profile drops the SPL. For lookup files no definition describes, only the field names of the header row are read, never values. From rsyslog configuration files (an optional part), comments, settings that carry a credential and email addresses are never kept.</p>
         <p>The <em>internal</em> redaction profile drops real names; the <em>public</em> one also pseudonymises users and hosts and drops URLs, IP addresses and customer identifiers.</p>
       </>
     ),

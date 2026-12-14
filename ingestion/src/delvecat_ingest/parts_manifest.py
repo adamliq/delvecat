@@ -1,5 +1,6 @@
 """What each Build page part reads from Splunk, step by step: the REST endpoints it calls,
-the searches it runs (with their SPL and time range) and the kinds of objects it makes.
+the searches it runs (with their SPL and time range), the local files it reads and the
+kinds of objects it makes.
 
 Worked out by replaying a whole build against the test fixtures with a transport that
 notes every request and which part made it; a missing fixture answers as empty, so a
@@ -95,6 +96,16 @@ class _Noting:
     ) -> Any:
         return self.search(name, spl, earliest, latest)
 
+    def read_file(self, path: str) -> bytes:
+        # A file of the machine the build runs on, by the path it has there (the fixture's
+        # copy is read).
+        self._note("file", path, {})
+        return self.inner.read_file(path)
+
+    def list_files(self, pattern: str) -> list[str]:
+        self._note("file", pattern, {})
+        return self.inner.list_files(pattern)
+
     def parse_spl(self, app: str, spl: str) -> Any:
         return None
 
@@ -134,7 +145,7 @@ def _makes(part: str) -> dict[str, list[str]]:
     if part in PRODUCTS:
         made = _made(PRODUCTS[part](t, "acme"))
     else:
-        opts = Options(fields=True, usage=True, parser_assist=0)
+        opts = Options(fields=True, usage=True, parser_assist=0, rsyslog=True)
         needs = set(NEEDS.get(part, ()))
         made = _made(splunk.extract(t, "acme", opts, needs | {part}))
         if needs:

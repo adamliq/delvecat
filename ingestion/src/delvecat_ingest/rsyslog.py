@@ -32,15 +32,29 @@ Lint items are ``{"check", "line"?, "message", "examples"?, "destination"?}``: a
 
 Filters are ``{"kind": "property" | "selector" | "expression", ...}``. An expression's
 ``conditions`` all hold (``"match": "all"``) or one does (``"any"``); ``None`` when the
-expression is not a plain and/or of comparisons (``evaluable`` is false then).
+expression is not a plain and/or of comparisons (``evaluable`` is false then). A regex
+condition marked ``tooComplex`` is kept as written but not converted or checked.
+
+Any text, however large or odd, is read in a few seconds and a bounded amount of memory.
+Only the first ``MAX_FILE_BYTES`` characters and the first ``_MAX_STATEMENTS`` statements
+are read, and the rest is counted as not recognised; blocks and brackets nested more than
+``MAX_NESTING`` deep are skipped and counted the same way; rules beyond ``MAX_RULES`` and
+other objects beyond their own limits are not kept; regexes longer than a few thousand
+characters are not checked; and the comparisons between rules stop after a fixed amount of
+work. Each limit that was reached is listed in ``limits`` and lint says so in a note.
+``parse``, ``lint``, ``destinations`` and ``sample_path`` never raise: an internal error is
+reported in a note as well.
 """
 
 from __future__ import annotations
 
 import bisect
 import functools
+import heapq
 import json
 import re
+from array import array
+from collections.abc import Iterable
 from typing import Any, Callable
 
 DEFAULT_RSYSLOG_PATH = "/etc/rsyslog.d/remote.conf"
@@ -52,6 +66,31 @@ MAX_FILES = 50
 MAX_FILE_BYTES = 2 * 1024 * 1024
 
 DEFAULT_RULESET = "RSYSLOG_DefaultRuleset"
+
+# What one file can make the reader keep or do (see the module notes).
+MAX_NESTING = 50  # blocks within blocks, brackets within an expression, groups in a regex
+MAX_RULES = 10_000
+_MAX_ACTIONS = 20_000  # kept for all rules together
+_MAX_EXTRA_STOPS = 100  # lines of repeated stops kept for one rule
+_MAX_TEMPLATES = 2_000
+_MAX_TEMPLATE_PARTS = 20_000  # kept for all templates together
+_MAX_LISTENERS = 1_000
+_MAX_INCLUDES = 200
+_MAX_RULESETS = 1_000
+_MAX_MODULES = 200
+_MAX_NAME = 256  # names (rulesets, templates, modules) are cut to this length
+_MAX_TEXT = 2_000  # an expression filter's text
+_MAX_CONTEXT = 32  # enclosing conditions an action keeps before they are summed up
+_MAX_CONDITIONS = 500  # conditions listed for one filter
+_MAX_EXPR_TOKENS = 5_000  # longer expressions are kept but not evaluated
+_MAX_FILTER_CHARS = 4_000_000  # filter text kept for all rules together
+_MAX_REGEX = 4_096  # longer regexes are kept as written but not converted or checked
+_REGEX_BUDGET = 500_000  # regex characters converted for one file
+_MAX_NFA = 2_000  # states of one regex once its repetitions are written out
+_MAX_SAMPLE = 256  # longest example string
+_MAX_PER_CHECK = 500  # findings or notes of one kind listed for one file
+# Units of comparison work each lint check may spend (about a microsecond each).
+_WORK = {"shadow": 1_000_000, "noStop": 400_000, "regex": 400_000}
 
 # Health check ids (findings).
 CHECKS = (
@@ -120,34 +159,100 @@ def parse_path_list(text: str | None, restricted: bool) -> tuple[str, ...]:
 # --------------------------------------------------------------------------------------
 # Keeping secrets and addresses out
 
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-_URL_CREDENTIALS = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+(?::[^/\s@]*)?@")
+# "user:password@" after a URL scheme; see _strip_url_credentials.
+_URL_USERINFO = re.compile(r"[^/\s:@]+(?::[^/\s@]*)?@")
+_SCHEME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789+.-")
 # Parameter names never kept, whatever the allow-list says (belt and braces).
 _SECRET_NAME = re.compile(
     r"(?i)(community|priv|cert|key|confparam|header|uid|user|pass|pwd|token|secret|"
     r"credential|auth)"
 )
-_SCRUB: list[Callable[[str], str]] = []
+_SCRUB: list[Callable[..., str]] = []
 
 
-def _scrub_text(text: str) -> str:
+def _scrubbers() -> list[Callable[..., str]]:
     # Imported on first use: the connectors package imports the build parts, one of which
     # imports this module.
     if not _SCRUB:
-        from .connectors.splunk.security import scrub_text
+        from .connectors.splunk.security import scrub_text, sub_addresses
 
-        _SCRUB.append(scrub_text)
-    return _SCRUB[0](text)
+        _SCRUB.extend([sub_addresses, scrub_text])
+    return _SCRUB
+
+
+def _word_char(c: str) -> bool:
+    return c.isalnum() or c == "_"
+
+
+def _strip_url_credentials(text: str) -> str:
+    """``text`` with ``user:password@`` taken out of URLs: what
+    ``re.sub(r"(?i)\\b([a-z][a-z0-9+.-]*://)[^/\\s:@]+(?::[^/\\s@]*)?@", r"\\1", text)``
+    gives, in time linear in the length of the text (that regex is not, on a long run of
+    letters and dots)."""
+    if "://" not in text or "@" not in text:
+        return text
+    out: list[str] = []
+    pos = 0
+    for m in re.finditer("://", text):
+        k = m.start()
+        if k < pos:
+            continue
+        # The scheme is the run of scheme characters just before "://" (":" is not one, so
+        # the runs before two "://" never overlap); it starts at a letter after a non-word
+        # character, as \b[a-z] needs.
+        r = k
+        while r > pos and text[r - 1].lower() in _SCHEME_CHARS:
+            r -= 1
+        start = next(
+            (
+                j
+                for j in range(r, k)
+                if text[j].lower() in _SCHEME_CHARS
+                and text[j].lower().isalpha()
+                and (j == 0 or not _word_char(text[j - 1]))
+            ),
+            None,
+        )
+        if start is None:
+            continue
+        userinfo = _URL_USERINFO.match(text, k + 3)
+        if userinfo is None:
+            continue
+        out.append(text[pos:start])
+        out.append(text[start : k + 3])
+        pos = userinfo.end()
+    if not out:
+        return text
+    out.append(text[pos:])
+    return "".join(out)
 
 
 def _clean(text: str | None) -> str | None:
     """``text`` with email addresses as ``<user>``, credential-like values replaced and
-    ``user:password@`` taken out of URLs."""
+    ``user:password@`` taken out of URLs. Linear in the length of the text."""
     if not text:
         return text
-    out = _EMAIL.sub("<user>", text)
-    out = _scrub_text(out)
-    return _URL_CREDENTIALS.sub(r"\1", out)
+    return _clean_short(text) if len(text) <= 256 else _scrubbed(text)
+
+
+def _scrubbed(text: str) -> str:
+    sub_addresses, scrub_text = _scrubbers()
+    out = sub_addresses(text, "<user>")
+    out = scrub_text(out)
+    return _strip_url_credentials(out)
+
+
+# the same short values (paths, property values) come back again and again
+_clean_short = functools.lru_cache(maxsize=4_096)(_scrubbed)
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _name(text: str) -> str:
+    """A name (ruleset, template, module) as kept: at most ``_MAX_NAME`` characters."""
+    return _cut(text, _MAX_NAME)
 
 
 # --------------------------------------------------------------------------------------
@@ -160,6 +265,14 @@ class _RegexError(ValueError):
 
 class _NoSamples(Exception):
     """A pattern too complex to give example strings for."""
+
+
+class _TooComplex(Exception):
+    """A pattern nested too deeply (or too large) to be read safely."""
+
+
+# What _regex gives for a pattern too long or too deeply nested to analyse.
+_COMPLEX: Any = ("complex",)
 
 
 _DUP_MAX = 0x7FFF
@@ -272,6 +385,8 @@ class _ReParser:
         return j == self.n or self.s.startswith("\\)", j) or self.s.startswith("\\|", j)
 
     def _group(self, depth: int) -> tuple:
+        if depth >= MAX_NESTING:
+            raise _TooComplex
         self.groups += 1
         num = self.groups
         inner = self._alt(depth + 1)
@@ -337,7 +452,7 @@ class _ReParser:
         return None
 
     def _interval(self, close: str) -> tuple[int, int | None]:
-        m = re.compile(r"(\d*)(,?)(\d*)").match(self.s, self.i)
+        m = _INTERVAL.match(self.s, self.i)
         lo_s, comma, hi_s = m.group(1), m.group(2), m.group(3)
         self.i = m.end()
         if not self.s.startswith(close, self.i) or (not lo_s and not comma):
@@ -405,16 +520,31 @@ class _ReParser:
         return ("set", neg, tuple(ranges))
 
 
-@functools.lru_cache(maxsize=1024)
-def _regex(pattern: str, ere: bool) -> tuple[tuple, bool, bool] | None:
-    """(tree, ERE-only characters in a BRE, Perl-style escapes), or None when glibc would
-    refuse the pattern."""
+_INTERVAL = re.compile(r"(\d*)(,?)(\d*)")
+
+
+def _read_regex(pattern: str, ere: bool) -> Any:
     p = _ReParser(pattern, ere)
     try:
         tree = p.parse()
     except _RegexError:
         return None
+    except _TooComplex:
+        return _COMPLEX
     return tree, p.ere_chars, p.perl_escapes
+
+
+_read_short_regex = functools.lru_cache(maxsize=256)(_read_regex)
+
+
+def _regex(pattern: str, ere: bool) -> Any:
+    """(tree, ERE-only characters in a BRE, Perl-style escapes); None when glibc would
+    refuse the pattern; ``_COMPLEX`` when it is longer than ``_MAX_REGEX`` characters or
+    nests groups more than ``MAX_NESTING`` deep (kept as written, not analysed)."""
+    if len(pattern) > _MAX_REGEX:
+        return _COMPLEX
+    # only short patterns are cached: a cache of long ones would hold a lot of memory
+    return _read_short_regex(pattern, ere) if len(pattern) <= 512 else _read_regex(pattern, ere)
 
 
 _META = set("\\.^$*+?()[]{}|")
@@ -512,21 +642,175 @@ def _emit(node: tuple) -> str:
 @functools.lru_cache(maxsize=1024)
 def regex_to_python(pattern: str, ere: bool) -> str | None:
     """A POSIX BRE (``ere`` false) or ERE as a pattern that means the same in Python ``re``
-    and JavaScript ``RegExp``, or None when it is not a valid POSIX pattern."""
+    and JavaScript ``RegExp``, or None when it is not a valid POSIX pattern (or is longer
+    than ``_MAX_REGEX`` characters or nests groups more than ``MAX_NESTING`` deep)."""
     parsed = _regex(pattern, ere)
-    if parsed is None:
+    if parsed is None or parsed is _COMPLEX:
         return None
-    out = _emit(parsed[0])
     try:
+        out = _emit(parsed[0])
         re.compile(out)
-    except re.error:
+    except (re.error, RecursionError, OverflowError, ValueError):
         return None
     return out
 
 
-@functools.lru_cache(maxsize=1024)
-def _compiled(pattern: str, ignore_case: bool) -> re.Pattern[str]:
-    return re.compile(pattern, re.DOTALL | (re.IGNORECASE if ignore_case else 0))
+# Matching a POSIX pattern without Python's backtracking engine, which can take exponential
+# time (``(a|a)*b`` on a long run of "a"): a Thompson automaton over the parsed pattern,
+# run one character at a time and cached as it goes, so a match takes time linear in the
+# length of the string.
+_CHAR, _SPLIT, _ASSERT, _MATCH = 0, 1, 2, 3
+_CACHE_STATES = 4_096
+
+
+class _Unsupported(Exception):
+    """A pattern the automaton does not take (a back reference, or too many states)."""
+
+
+_WORD_CHARS = frozenset("_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
+
+
+def _ascii_word(c: str) -> bool:
+    return c in _WORD_CHARS
+
+
+class _Nfa:
+    def __init__(self, tree: tuple, ignore_case: bool) -> None:
+        self.kind: list[int] = []
+        self.arg: list[Any] = []
+        self.out: list[Any] = []
+        self.icase = ignore_case
+        self.accept = self._state(_MATCH, None, None)
+        self.start = self._build(tree, self.accept)
+        self.steps: dict[tuple, Any] = {}
+
+    def _state(self, kind: int, arg: Any, out: Any) -> int:
+        if len(self.kind) >= _MAX_NFA:
+            raise _Unsupported
+        self.kind.append(kind)
+        self.arg.append(arg)
+        self.out.append(out)
+        return len(self.kind) - 1
+
+    def _build(self, node: tuple, nxt: int) -> int:
+        k = node[0]
+        if k == "lit":
+            return self._state(_CHAR, ("lit", node[1]), nxt)
+        if k in ("any", "anyloose"):
+            return self._state(_CHAR, ("any",), nxt)
+        if k == "set":
+            merged = _merged(node[2])
+            test = ("set", node[1], [lo for lo, _ in merged], [hi for _, hi in merged])
+            return self._state(_CHAR, test, nxt)
+        if k == "seq":
+            for item in reversed(node[1]):
+                nxt = self._build(item, nxt)
+            return nxt
+        if k == "alt":
+            starts = [self._build(b, nxt) for b in node[1]]
+            s = starts[-1]
+            for first in reversed(starts[:-1]):
+                s = self._state(_SPLIT, first, s)
+            return s
+        if k == "group":
+            return self._build(node[1], nxt)
+        if k == "rep":
+            child, lo, hi = node[1], node[2], node[3]
+            if hi is None:
+                loop = self._state(_SPLIT, None, nxt)
+                self.arg[loop] = self._build(child, loop)
+                s = loop
+            else:
+                s = nxt
+                for _ in range(hi - lo):
+                    s = self._state(_SPLIT, self._build(child, s), nxt)
+            for _ in range(lo):
+                s = self._build(child, s)
+            return s
+        if k in _ANCHORS:
+            return self._state(_ASSERT, k, nxt)
+        raise _Unsupported  # back references
+
+    def _takes(self, test: tuple, c: str) -> bool:
+        if test[0] == "any":
+            return True
+        chars = (c, c.swapcase()) if self.icase and c.isascii() and c.isalpha() else (c,)
+        if test[0] == "lit":
+            return test[1] in chars
+        _, neg, los, his = test
+        hit = False
+        for ch in chars:
+            i = bisect.bisect_right(los, ord(ch)) - 1
+            if i >= 0 and ord(ch) <= his[i]:
+                hit = True
+                break
+        return hit != neg
+
+    def _closure(self, seeds: Iterable[int], prev_word: bool, first: bool, c: str | None) -> set:
+        next_word = c is not None and _ascii_word(c)
+        seen: set[int] = set()
+        stack = list(seeds)
+        kind, arg, out = self.kind, self.arg, self.out
+        while stack:
+            s = stack.pop()
+            if s in seen:
+                continue
+            seen.add(s)
+            k = kind[s]
+            if k == _SPLIT:
+                stack.append(out[s])
+                stack.append(arg[s])
+            elif k == _ASSERT:
+                a = arg[s]
+                if (
+                    (a == "bol" and first)
+                    or (a == "eol" and c is None)
+                    or (a == "wordb" and prev_word != next_word)
+                    or (a == "nwordb" and prev_word == next_word)
+                    or (a == "wstart" and not prev_word and next_word)
+                    or (a == "wend" and prev_word and not next_word)
+                ):
+                    stack.append(out[s])
+        return seen
+
+    def search(self, text: str, spend: Callable[[int], None]) -> bool:
+        """Whether the pattern matches anywhere in ``text`` (POSIX regexec, unanchored).
+        ``spend`` is told the work done: a step already cached costs one unit, a new one
+        the states it visits and a few more."""
+        cur: frozenset = frozenset()
+        prev_word = False
+        steps = self.steps
+        hits = 0
+        first = True
+        for c in text:
+            key = (cur, prev_word, first, c)
+            nxt = steps.get(key)
+            if nxt is None:
+                seen = self._closure(cur | {self.start}, prev_word, first, c)
+                spend(len(seen) + 8 + hits)
+                hits = 0
+                if self.accept in seen:
+                    nxt = True
+                else:
+                    nxt = frozenset(
+                        self.out[s]
+                        for s in seen
+                        if self.kind[s] == _CHAR and self._takes(self.arg[s], c)
+                    )
+                if len(steps) >= _CACHE_STATES:
+                    steps.clear()
+                steps[key] = nxt
+            else:
+                hits += 1
+            if nxt is True:
+                spend(hits)
+                return True
+            cur = nxt
+            prev_word = c in _WORD_CHARS
+            first = False
+        seen = self._closure(cur | {self.start}, prev_word, first, None)
+        spend(len(seen) + 1 + hits)
+        return self.accept in seen
 
 
 # Example strings a pattern is written to match: "." taken as a literal dot, a bracket as a
@@ -561,7 +845,27 @@ def _set_members(neg: bool, ranges: tuple[tuple[int, int], ...]) -> list[str]:
     return _unique([chr(cps[round(i * step)]) for i in range(_SET_CAP)])
 
 
+class _Samples:
+    """Up to ``_SAMPLE_CAP`` distinct strings, none longer than ``_MAX_SAMPLE``, in the
+    order they were added."""
+
+    def __init__(self) -> None:
+        self.items: list[str] = []
+        self.seen: set[str] = set()
+
+    def add(self, x: str) -> bool:
+        """False once full."""
+        if len(self.items) >= _SAMPLE_CAP:
+            return False
+        if len(x) <= _MAX_SAMPLE and x not in self.seen:
+            self.seen.add(x)
+            self.items.append(x)
+        return len(self.items) < _SAMPLE_CAP
+
+
 def _choices(node: tuple) -> list[str]:
+    """Example strings for ``node`` (see above); raises _NoSamples when there are none or
+    the shortest is longer than ``_MAX_SAMPLE``."""
     k = node[0]
     if k == "lit":
         return [node[1]]
@@ -575,33 +879,51 @@ def _choices(node: tuple) -> list[str]:
         return [""]
     if k == "group":
         return _choices(node[1])
+    out = _Samples()
     if k == "alt":
-        out: list[str] = []
         for b in node[1]:
-            out.extend(_choices(b))
-        return _unique(out)
-    if k == "seq":
+            if not all(out.add(x) for x in _choices(b)):
+                break
+    elif k == "seq":
         parts = [_choices(x) for x in node[1]]
-        base = "".join(p[0] for p in parts)
-        out = [base]
+        firsts = [p[0] for p in parts]
+        base = "".join(firsts)
+        if len(base) > _MAX_SAMPLE:
+            raise _NoSamples
+        ends = []
+        offset = 0
+        for f in firsts:
+            offset += len(f)
+            ends.append(offset)
+        out.add(base)
+        full = False
         for idx, p in enumerate(parts):
             for alt in p[1:]:
-                out.append("".join(alt if j == idx else q[0] for j, q in enumerate(parts)))
-        out.append("".join(p[-1] for p in parts))
-        return _unique(out)
-    if k == "rep":
+                if not out.add(base[: ends[idx] - len(firsts[idx])] + alt + base[ends[idx] :]):
+                    full = True
+                    break
+            if full:
+                break
+        if not full:
+            out.add("".join(p[-1] for p in parts))
+    elif k == "rep":
         lo, hi = node[2], node[3]
-        if lo > 64:
-            raise _NoSamples
         child = _choices(node[1])
-        out = [child[0] * lo]
+        if lo > 64 or len(child[0]) * lo > _MAX_SAMPLE:
+            raise _NoSamples
+        out.add(child[0] * lo)
         if hi is None or hi > lo:
-            out.append(child[0] * (lo + 1))
+            out.add(child[0] * (lo + 1))
         reps = max(lo, 1)
         if hi is None or hi >= reps:
-            out.extend(c + child[0] * (reps - 1) for c in child[1:])
-        return _unique(out)
-    raise _NoSamples
+            for c in child[1:]:
+                if not out.add(c + child[0] * (reps - 1)):
+                    break
+    else:
+        raise _NoSamples
+    if not out.items:
+        raise _NoSamples
+    return out.items
 
 
 def _alnumish(node: tuple) -> bool:
@@ -688,35 +1010,81 @@ def _leading_dot_star(node: tuple) -> bool:
 # --------------------------------------------------------------------------------------
 # Reading the file: lines, continuation, strings
 
-_TRAILING_SPACE = " \t\r\n\v\f"
+_TRAILING_SPACE = " \t\v\f"
+_NEWLINES = re.compile(r"\r\n?")
+# white space at the end of a line (tried only where a run of it starts, so it is linear)
+_LINE_END_SPACE = re.compile(r"(?<![ \t\v\f])[ \t\v\f]+$", re.M)
+_LINE_BREAK = re.compile(r"\n")
+_NON_SPACE = re.compile(r"\S")
 
 
-def _physical_lines(text: str) -> list[str]:
-    if text.startswith("﻿"):
+def _count_lines(text: str) -> int:
+    """Physical lines: ends of line are CR LF, CR or LF; a last empty line is not one."""
+    text = _NEWLINES.sub("\n", text)
+    return text.count("\n") + (1 if text and not text.endswith("\n") else 0)
+
+
+def _logical_text(text: str) -> tuple[str, int, list[int], list[int]]:
+    """The text as rsyslog reads it: trailing white space removed and lines ending in a
+    backslash joined to the next one. Returns the logical lines joined by "\\n", the number
+    of physical lines, and where line numbers shift: from logical line ``shift_at[k]``
+    (0-based) on, the physical line number is ``shift_by[k]`` more than its position."""
+    if text.startswith("\ufeff"):
         text = text[1:]
-    lines = re.split(r"\r\n|\r|\n", text)
-    if lines and lines[-1] == "":
-        lines.pop()
-    return lines
-
-
-def _logical_lines(physical: list[str]) -> list[tuple[int, str]]:
-    """(first physical line number, text): trailing white space removed and lines ending in
-    a backslash joined to the next one, as rsyslog reads them."""
-    out = []
-    i = 0
-    while i < len(physical):
-        first = i + 1
-        text = physical[i].rstrip(_TRAILING_SPACE)
-        while text.endswith("\\"):
-            text = text[:-1]
-            if i + 1 >= len(physical):
+    text = _NEWLINES.sub("\n", text)
+    physical = text.count("\n") + (1 if text and not text.endswith("\n") else 0)
+    if text.endswith("\n"):
+        text = text[:-1]
+    text = _LINE_END_SPACE.sub("", text)
+    n = len(text)
+    if "\\\n" not in text and not text.endswith("\\"):
+        return text, physical, [], []
+    pieces: list[str] = []
+    shift_at: list[int] = []
+    shift_by: list[int] = []
+    pos = logical = extra = 0
+    while pos <= n:
+        j = text.find("\\\n", pos)
+        if j < 0:
+            if not text.endswith("\\"):
                 break
-            i += 1
-            text += physical[i].rstrip(_TRAILING_SPACE).lstrip(_TRAILING_SPACE)
-        out.append((first, text))
-        i += 1
-    return out
+            j = n - 1
+        start = text.rfind("\n", pos, j) + 1 or pos
+        pieces.append(text[pos:start])
+        logical += text.count("\n", pos, start)
+        end = text.find("\n", start)
+        end = n if end < 0 else end
+        # rsyslog drops the last character of what it has read so far and appends the next
+        # line, while that ends in a backslash. Pieces and how much of each is left keep
+        # this linear however many lines are joined.
+        first = text[start:end]
+        stack = [[first, len(first)]]
+        joined = 0
+        while stack and stack[-1][0][stack[-1][1] - 1] == "\\":
+            stack[-1][1] -= 1
+            if stack[-1][1] == 0:
+                stack.pop()
+            if end >= n:
+                break
+            nxt_end = text.find("\n", end + 1)
+            nxt_end = n if nxt_end < 0 else nxt_end
+            nxt = text[end + 1 : nxt_end].lstrip(_TRAILING_SPACE)
+            end = nxt_end
+            joined += 1
+            if nxt:
+                stack.append([nxt, len(nxt)])
+        pieces.append("".join(piece[:kept] for piece, kept in stack))
+        logical += 1
+        if joined:
+            extra += joined
+            shift_at.append(logical)
+            shift_by.append(extra)
+        pos = end + 1
+        if pos <= n:
+            pieces.append("\n")
+    if pos <= n:
+        pieces.append(text[pos:])
+    return "".join(pieces), physical, shift_at, shift_by
 
 
 _OBJ_ESCAPES = {
@@ -744,34 +1112,33 @@ _EXPR_ESCAPES = {
 }
 
 
+_ESCAPE = re.compile(r"\\(x[0-9A-Fa-f]{2}|[0-7]{3}|.)", re.S)
+
+
 def _unescape(body: str, table: dict[str, str]) -> str:
-    out = []
-    i = 0
-    while i < len(body):
-        c = body[i]
-        if c != "\\" or i + 1 >= len(body):
-            out.append(c)
-            i += 1
-            continue
-        d = body[i + 1]
-        if d in table:
-            out.append(table[d])
-            i += 2
-        elif d == "x" and re.match(r"[0-9A-Fa-f]{2}", body[i + 2 : i + 4]):
-            out.append(chr(int(body[i + 2 : i + 4], 16)))
-            i += 4
-        elif re.match(r"[0-7]{3}", body[i + 1 : i + 4]):
-            out.append(chr(int(body[i + 1 : i + 4], 8) & 0xFF))
-            i += 4
-        else:  # rsyslog refuses these; keep them as written
-            out.append(c + d)
-            i += 2
-    return "".join(out)
+    if "\\" not in body:
+        return body
+
+    def one(m: re.Match[str]) -> str:
+        d = m.group(1)
+        if d[0] in table:
+            # a one-character escape wins over \x.. and \ooo (\x is not in either table)
+            return table[d[0]] + d[1:]
+        if len(d) == 3 and d[0] == "x":
+            return chr(int(d[1:], 16))
+        if len(d) == 3:
+            return chr(int(d, 8) & 0xFF)
+        return "\\" + d  # rsyslog refuses these; keep them as written
+
+    return _ESCAPE.sub(one, body)
+
+
+_ANY_ESCAPE = re.compile(r"\\(.)", re.S)
 
 
 def _unescape_all(body: str) -> str:
     """Legacy property filter values: ``\\X`` is ``X`` for every X."""
-    return re.sub(r"\\(.)", r"\1", body, flags=re.S)
+    return _ANY_ESCAPE.sub(r"\1", body)
 
 
 # --------------------------------------------------------------------------------------
@@ -781,10 +1148,9 @@ _EXPR_TOKEN = re.compile(
     r"""
       (?P<ws>\s+)
     | (?P<comment>/\*.*?\*/)
-    | (?P<str>'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`[^`]*`)
     | (?P<num>0x[0-9A-Fa-f]+|\d+)
     | (?P<var>\$[$!./]?[@A-Za-z_]*[!@A-Za-z0-9\-_.\[\]]*)
-    | (?P<op>==|!=|<>|<=|>=|[<>+\-&*/%()\[\],;])
+    | (?P<op>==|!=|<>|<=|>=|[=<>+\-&*/%()\[\],;])
     | (?P<word>[A-Za-z_][A-Za-z0-9_]*)
     """,
     re.X | re.S,
@@ -807,23 +1173,58 @@ _CMP_OPS = {
 _BACKTICK = object()
 
 
+def _closing(s: str, q: str, i: int, end: int) -> int:
+    """The first ``q`` in ``s[i:end]`` that no backslash escapes, or -1 (a string's end, found
+    without a regex: one that takes a string a character at a time holds memory for each)."""
+    while True:
+        j = s.find(q, i, end)
+        if j < 0:
+            return -1
+        k = j
+        while k > i and s[k - 1] == "\\":
+            k -= 1
+        if (j - k) % 2 == 0:
+            return j
+        i = j + 1
+
+
 class _ExprError(ValueError):
     pass
 
 
+class _TooDeep(_ExprError):
+    """Brackets, calls or ``not`` nested more than ``MAX_NESTING`` deep."""
+
+
+# Converts a POSIX regex for a filter: (pattern for Python and JavaScript or None, whether
+# it was left unconverted because it is too long or complex).
+_Convert = Callable[[str, bool], "tuple[str | None, bool]"]
+
+
+def _plain_convert(value: str, ere: bool) -> tuple[str | None, bool]:
+    return regex_to_python(value, ere), _regex(value, ere) is _COMPLEX
+
+
 class _Expr:
     """Precedence climbing with rsyslog's levels: and/or (one level), comparisons,
-    + - &, * / %, unary not and -."""
+    + - &, * / %, unary not and -. Nesting deeper than ``MAX_NESTING`` raises _TooDeep;
+    a chain of the same and/or is one node, however long."""
 
     def __init__(self, tokens: list[tuple[str, str]]) -> None:
         self.t = tokens
         self.i = 0
+        self.depth = 0
 
     def parse(self) -> tuple:
         node = self._bool()
         if self.i != len(self.t):
             raise _ExprError("unexpected token")
         return node
+
+    def _enter(self) -> None:
+        self.depth += 1
+        if self.depth > MAX_NESTING:
+            raise _TooDeep("nested too deeply")
 
     def _peek(self) -> tuple[str, str] | None:
         return self.t[self.i] if self.i < len(self.t) else None
@@ -838,10 +1239,19 @@ class _Expr:
 
     def _bool(self) -> tuple:
         left = self._cmp()
+        wrapped = 0
         while self._word() in ("and", "or"):
-            op = self._word()
+            op = self._word() or ""
             self.i += 1
-            left = (op, [left, self._cmp()])
+            right = self._cmp()
+            if left[0] == op:
+                left[1].append(right)
+            else:
+                # "a or b and c" is "(a or b) and c": each change of operator is one level
+                self._enter()
+                wrapped += 1
+                left = (op, [left, right])
+        self.depth -= wrapped
         return left
 
     def _cmp(self) -> tuple:
@@ -870,12 +1280,13 @@ class _Expr:
         return left
 
     def _unary(self) -> tuple:
-        if self._word() == "not":
+        if self._word() == "not" or self._op() == "-":
+            kind = "not" if self._word() == "not" else "neg"
             self.i += 1
-            return ("not", self._unary())
-        if self._op() == "-":
-            self.i += 1
-            return ("neg", self._unary())
+            self._enter()
+            node = (kind, self._unary())
+            self.depth -= 1
+            return node
         return self._primary()
 
     def _primary(self) -> tuple:
@@ -885,12 +1296,15 @@ class _Expr:
         kind, text = tok
         self.i += 1
         if kind == "op" and text == "(":
+            self._enter()
             node = self._bool()
             if self._op() != ")":
                 raise _ExprError("missing )")
             self.i += 1
+            self.depth -= 1
             return ("paren", node)
         if kind == "op" and text == "[":
+            self._enter()
             items = []
             while self._op() != "]":
                 items.append(self._primary())
@@ -899,6 +1313,7 @@ class _Expr:
                 elif self._op() != "]":
                     raise _ExprError("missing ]")
             self.i += 1
+            self.depth -= 1
             return ("array", items)
         if kind == "str":
             if text.startswith("`"):
@@ -910,6 +1325,7 @@ class _Expr:
             return ("var", text)
         if kind == "word" and self._op() == "(":
             self.i += 1
+            self._enter()
             args = []
             while self._op() != ")":
                 args.append(self._bool())
@@ -918,12 +1334,15 @@ class _Expr:
                 elif self._op() != ")":
                     raise _ExprError("missing )")
             self.i += 1
+            self.depth -= 1
             return ("call", text.lower(), args)
         raise _ExprError("unexpected token")
 
 
 def _expr_text(tokens: list[tuple[str, str]]) -> str:
-    out = ""
+    """The expression written out again, one space between tokens; cut at ``_MAX_TEXT``."""
+    out: list[str] = []
+    size = 0
     prev: tuple[str, str] | None = None
     for kind, text in tokens:
         tight = prev is not None and (
@@ -932,14 +1351,18 @@ def _expr_text(tokens: list[tuple[str, str]]) -> str:
             or (text == "(" and prev[0] == "word" and prev[1].lower() not in ("and", "or", "not"))
         )
         if out and not tight:
-            out += " "
-        out += text
+            out.append(" ")
+            size += 1
+        out.append(text)
+        size += len(text)
         prev = (kind, text)
-    return out
+        if size > _MAX_TEXT:
+            break
+    return _cut("".join(out), _MAX_TEXT)
 
 
 def _var_property(text: str) -> str:
-    name = text[1:]
+    name = _name(text[1:])
     return name.lower() if name[:1].isalpha() else "$" + name.lower()
 
 
@@ -961,30 +1384,35 @@ def _strip_paren(node: tuple) -> tuple:
     return node
 
 
-def _logic(node: tuple) -> tuple:
+def _logic(node: tuple, convert: _Convert = _plain_convert) -> tuple:
     """A filter tree: ("cond", dict), ("and"|"or", [...]), ("not", x), ("true",) or
     ("opaque",)."""
     node = _strip_paren(node)
     k = node[0]
     if k in ("and", "or"):
-        return (k, [_logic(x) for x in node[1]])
+        return (k, [_logic(x, convert) for x in node[1]])
     if k == "not":
-        return ("not", _logic(node[1]))
+        return ("not", _logic(node[1], convert))
     if k == "cmp":
-        return _cmp_logic(node[1], _strip_paren(node[2]), _strip_paren(node[3]))
+        return _cmp_logic(node[1], _strip_paren(node[2]), _strip_paren(node[3]), convert)
     if k == "call" and node[1] in ("re_match", "re_match_i") and len(node[2]) == 2:
         var, pat = _strip_paren(node[2][0]), _strip_paren(node[2][1])
         if var[0] == "var" and pat[0] == "str":
             return (
                 "cond",
                 _condition(
-                    _var_property(var[1]), "ereregex", False, pat[1], node[1] == "re_match_i"
+                    _var_property(var[1]),
+                    "ereregex",
+                    False,
+                    pat[1],
+                    node[1] == "re_match_i",
+                    convert,
                 ),
             )
     return ("opaque",)
 
 
-def _cmp_logic(op: str, left: tuple, right: tuple) -> tuple:
+def _cmp_logic(op: str, left: tuple, right: tuple, convert: _Convert) -> tuple:
     if op not in _CMP_OPERATOR:
         return ("opaque",)
     operator, negate, icase = _CMP_OPERATOR[op]
@@ -994,10 +1422,15 @@ def _cmp_logic(op: str, left: tuple, right: tuple) -> tuple:
         return ("opaque",)
     prop = _var_property(left[1])
     if right[0] == "str":
-        return ("cond", _condition(prop, operator, negate, right[1], icase))
+        return ("cond", _condition(prop, operator, negate, right[1], icase, convert))
     if right[0] == "array" and not negate and all(_strip_paren(x)[0] == "str" for x in right[1]):
+        if len(right[1]) > _MAX_CONDITIONS:
+            return ("opaque",)
         values = [_strip_paren(x)[1] for x in right[1]]
-        return ("or", [("cond", _condition(prop, operator, False, v, icase)) for v in values])
+        return (
+            "or",
+            [("cond", _condition(prop, operator, False, v, icase, convert)) for v in values],
+        )
     return ("opaque",)
 
 
@@ -1031,30 +1464,45 @@ def _flatten(t: tuple) -> tuple:
 
 
 def _conditions(t: tuple) -> tuple[list[dict] | None, str]:
+    """The conditions of a filter tree as a plain list that must all hold ("all") or of
+    which one must ("any"); None when it is not that simple or has more than
+    ``_MAX_CONDITIONS``."""
     t = _flatten(_nnf(t))
     if t[0] == "cond":
         return [t[1]], "all"
     if t[0] == "true":
         return [], "all"
-    if t[0] in ("and", "or") and all(x[0] == "cond" for x in t[1]):
+    if t[0] in ("and", "or") and len(t[1]) <= _MAX_CONDITIONS and all(x[0] == "cond" for x in t[1]):
         return [x[1] for x in t[1]], ("all" if t[0] == "and" else "any")
     return None, "all"
 
 
-def _condition(prop: str, op: str, negate: bool, value: str, icase: bool = False) -> dict:
+def _condition(
+    prop: str,
+    op: str,
+    negate: bool,
+    value: str,
+    icase: bool = False,
+    convert: _Convert = _plain_convert,
+) -> dict:
     clean = _clean(value) or ""
     c: dict[str, Any] = {"property": prop, "operator": op, "negate": negate, "value": clean}
     if icase:
         c["ignoreCase"] = True
+    unchecked = False
     if op in ("regex", "ereregex"):
-        c["pattern"] = regex_to_python(value, op == "ereregex") if clean == value else None
-    if clean != value:
+        if clean == value:
+            c["pattern"], unchecked = convert(value, op == "ereregex")
+        else:
+            c["pattern"] = None
+        if unchecked:
+            c["tooComplex"] = True
+    if clean != value or unchecked:
         c["evaluable"] = False
     return c
 
 
-def _expression_filter(logic: tuple, text: str) -> dict:
-    conds, match = _conditions(logic)
+def _expression_filter(conds: list[dict] | None, match: str, text: str) -> dict:
     evaluable = conds is not None and all(
         c.get("evaluable", True)
         and not c["property"].startswith("$")
@@ -1066,6 +1514,30 @@ def _expression_filter(logic: tuple, text: str) -> dict:
         f["match"] = match
     f["evaluable"] = evaluable
     return f
+
+
+def _piece(logic: tuple, text: str) -> dict:
+    """One condition an action is under (an ``if``, an ``else``, a filter line): its tree,
+    its text, its own filter and its conditions as a plain list (``norm``)."""
+    conds, match = _conditions(logic)
+    return {
+        "logic": logic,
+        "text": text,
+        "norm": (conds, match),
+        "filter": _expression_filter(conds, match, text),
+    }
+
+
+def _join_texts(texts: list[str]) -> str:
+    out: list[str] = []
+    size = 0
+    for t in texts:
+        piece = f"({t})" if " or " in t else t
+        out.append(piece)
+        size += len(piece) + 5
+        if size > _MAX_TEXT:
+            break
+    return _cut(" and ".join(out), _MAX_TEXT)
 
 
 # --------------------------------------------------------------------------------------
@@ -1107,9 +1579,8 @@ _SEVERITIES = {
     **{str(i): i for i in range(8)},
 }
 _PRIFILT = re.compile(r"[*a-z][*a-z]*[0-7]*[.,][,!=;.*a-z0-7]+", re.I)
-_PROPFILT = re.compile(
-    r':(?P<prop>\$?[A-Za-z\-]+) *, *(?P<neg>!?)(?P<op>[A-Za-z_]+) *, *"(?P<val>(?:\\.|[^"\\])*)"'
-)
+# ``:property, [!]operator, "value"`` up to the opening quote of the value
+_PROPFILT = re.compile(r':(?P<prop>\$?[A-Za-z\-]+) *, *(?P<neg>!?)(?P<op>[A-Za-z_]+) *, *"')
 _PROPERTIES = {
     "msg",
     "rawmsg",
@@ -1155,7 +1626,16 @@ _FILTER_OPERATORS = {
 
 def _selector(text: str) -> dict | None:
     """A PRI selector (``*.*``, ``*.info;mail.none``): ``all`` when it matches every
-    message. None when a facility or severity name is unknown."""
+    message. None when a facility or severity name is unknown (or it is too long to be
+    one)."""
+    if len(text) > _MAX_TEXT:
+        return None
+    every = _selects_all(text)
+    return None if every is None else {"kind": "selector", "text": text, "all": every}
+
+
+@functools.lru_cache(maxsize=256)
+def _selects_all(text: str) -> bool | None:
     masks = {f: 0 for f in range(24)}
     for sel in text.split(";"):
         if "." not in sel:
@@ -1188,7 +1668,7 @@ def _selector(text: str) -> dict | None:
                 masks[f] = (masks[f] or 0xFF) & ~bits & 0xFF
             else:
                 masks[f] |= bits
-    return {"kind": "selector", "text": text, "all": all(m == 0xFF for m in masks.values())}
+    return all(m == 0xFF for m in masks.values())
 
 
 _FILE_PARAMS = {
@@ -1212,13 +1692,24 @@ _FILE_PARAMS = {
 _MODULE_NAME = re.compile(r"^[A-Za-z0-9_:.-]{1,64}$")
 
 
+# (compiled once: Python's own cache of compiled patterns is shared with the regexes of
+# the file being read, which would push these out)
+_TARGET = re.compile(r"[^ \t;]*")
+_FORMAT = re.compile(r"[^ \t#]*")
+_HOST = re.compile(r"[^:;#\s]*")
+_PORT = re.compile(r"[^;#\s]*")
+_MODULE_ACTION = re.compile(r":([A-Za-z0-9_]+):(.*)", re.S)
+_RELP_TARGET = re.compile(r"([^:;#\s]+)(?::([^;#\s]*))?")
+_USER_LIST = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_\-+,;]*(?:[ \t#]|$)")
+
+
 def _target_and_format(t: str, strict: bool) -> tuple[str, dict] | None:
-    m = re.match(r"[^ \t;]*", t)
+    m = _TARGET.match(t)
     target = m.group(0)
     rest = t[m.end() :].lstrip(" \t")
     if rest.startswith(";"):
-        fm = re.match(r"[^ \t#]*", rest[1:].lstrip(" \t"))
-        return target, ({"format": fm.group(0)} if fm.group(0) else {})
+        fm = _FORMAT.match(rest[1:].lstrip(" \t"))
+        return target, ({"format": _name(fm.group(0))} if fm.group(0) else {})
     if rest and not rest.startswith("#") and strict:
         return None
     return target, {}
@@ -1237,13 +1728,13 @@ def _forward(t: str, strict: bool) -> dict | None:
             return None
         host, i = t[i + 1 : j], j + 1
     else:
-        m = re.match(r"[^:;#\s]*", t[i:])
+        m = _HOST.match(t[i:])
         host, i = m.group(0), i + m.end()
     if not host:
         return None
     port = "514"
     if t[i : i + 1] == ":":
-        m = re.match(r"[^;#\s]*", t[i + 1 :])
+        m = _PORT.match(t[i + 1 :])
         port, i = m.group(0) or "514", i + 1 + m.end()
     tf = _target_and_format(t[i:], strict)
     if tf is None:
@@ -1272,16 +1763,16 @@ def _legacy_action(text: str, strict: bool, bare_words: bool) -> dict | None:
         tf = _target_and_format(t[1:], strict)
         if tf is None or not tf[0]:
             return None
-        return {"type": "dynafile", "template": tf[0], **tf[1]}
+        return {"type": "dynafile", "template": _name(tf[0]), **tf[1]}
     if t.startswith("@"):
         return _forward(t, strict)
-    m = re.match(r":([A-Za-z0-9_]+):(.*)", t, re.S)
+    m = _MODULE_ACTION.match(t)
     if m:
         module = m.group(1).lower()
         if module == "omfwd":
             return None
         if module == "omrelp":
-            rm = re.match(r"([^:;#\s]+)(?::([^;#\s]*))?", m.group(2))
+            rm = _RELP_TARGET.match(m.group(2))
             if not rm:
                 return None
             tf = _target_and_format(m.group(2)[rm.end() :], strict) or ("", {})
@@ -1302,13 +1793,21 @@ def _legacy_action(text: str, strict: bool, bare_words: bool) -> dict | None:
         return {"type": "other", "module": "omprog"}
     if t[0] == "*" and (len(t) == 1 or t[1] in " \t;#"):
         return {"type": "other", "module": "omusrmsg"}
-    if bare_words and not strict and re.match(r"[A-Za-z0-9_][A-Za-z0-9_\-+,;]*(?:[ \t#]|$)", t):
+    if bare_words and not strict and _USER_LIST.match(t):
         return {"type": "other", "module": "omusrmsg"}
     return None
 
 
-# a backslash before anything but " or \ in a quoted filter value is dropped, not kept
-_LOST_BACKSLASH = re.compile(r'(?<!\\)(?:\\\\)*\\[^"\\]')
+_BACKSLASHES = re.compile(r"\\+")
+
+
+def _lost_backslash(raw: str) -> bool:
+    """Whether a backslash in a quoted filter value comes before anything but " or \\ (it
+    is dropped, not kept): a run of an odd number of them followed by another character."""
+    for m in _BACKSLASHES.finditer(raw):
+        if (m.end() - m.start()) % 2 and m.end() < len(raw) and raw[m.end()] != '"':
+            return True
+    return False
 
 
 def _value(v: Any) -> str:
@@ -1325,7 +1824,7 @@ def _rs_action(params: dict[str, Any]) -> dict:
     if t == "omfile":
         dyna, file = _value(params.get("dynafile")), _value(params.get("file"))
         if dyna:
-            act = {"type": "dynafile", "template": dyna}
+            act = {"type": "dynafile", "template": _name(dyna)}
         elif file:
             act = {"type": "file", "path": _clean(file)}
         else:
@@ -1347,7 +1846,7 @@ def _rs_action(params: dict[str, Any]) -> dict:
         act = {"type": "other", "module": t if _MODULE_NAME.match(t) else "unknown"}
     fmt = _value(params.get("template"))
     if fmt:
-        act["format"] = fmt
+        act["format"] = _name(fmt)
     return act
 
 
@@ -1357,41 +1856,51 @@ def _rs_action(params: dict[str, Any]) -> dict:
 _NOMATCH = ("DFLT", "BLANK", "ZERO", "FIELD")
 
 
-def _template_property(s: str, i: int) -> tuple[int, dict, str]:
+_PROPERTY_END = re.compile(r"[:%]")
+_PERCENT = re.compile(r"%")
+
+
+def _small_int(text: str) -> int | None:
+    """``text`` as a number when it is 1 to 9 ASCII digits (``int`` on a long or non-ASCII
+    digit string is slow, or raises)."""
+    return int(text) if _DIGITS.fullmatch(text) else None
+
+
+_DIGITS = re.compile(r"[0-9]{1,9}")
+
+
+def _template_property(s: str, i: int, convert: _Convert) -> tuple[int, dict, str]:
     """The property part starting after ``%`` at ``i``: (end index, part, text as written)."""
     n = len(s)
     start = i - 1
-    j = i
-    while j < n and s[j] not in ":%":
-        j += 1
-    part: dict[str, Any] = {"property": s[i:j].strip().lower()}
+
+    def stop(pos: int) -> int:
+        m = _PROPERTY_END.search(s, pos)
+        return m.start() if m else n
+
+    j = stop(i)
+    part: dict[str, Any] = {"property": _name(s[i:j].strip().lower())}
     if j >= n or s[j] == "%":
         end = min(j + 1, n)
         return end, part, s[start:end]
-    k = j + 1
-    while k < n and s[k] not in ":%":
-        k += 1
+    k = stop(j + 1)
     frm = s[j + 1 : k]
     if k >= n or s[k] == "%":
         end = min(k + 1, n)
         return end, part, s[start:end]
     if frm.startswith("R"):
-        stop = s.find("--end", k + 1)
-        if stop < 0:
+        last = s.find("--end", k + 1)
+        if last < 0:
             return n, dict(part, invalid=True), s[start:]
-        part["regex"] = _template_regex(frm, s[k + 1 : stop])
-        k = stop + 5
+        part["regex"] = _template_regex(frm, s[k + 1 : last], convert)
+        k = last + 5
     else:
-        k2 = k + 1
-        while k2 < n and s[k2] not in ":%":
-            k2 += 1
-        part["from"], part["to"] = frm, s[k + 1 : k2]
+        k2 = stop(k + 1)
+        part["from"], part["to"] = _cut(frm, 64), _cut(s[k + 1 : k2], 64)
         k = k2
     if k < n and s[k] == ":":
-        k2 = k + 1
-        while k2 < n and s[k2] not in ":%":
-            k2 += 1
-        options = s[k + 1 : k2].strip().lower()
+        k2 = stop(k + 1)
+        options = _cut(s[k + 1 : k2].strip().lower(), _MAX_NAME)
         if options:
             part["options"] = options
             opts = {o.strip() for o in options.split(",")}
@@ -1401,50 +1910,60 @@ def _template_property(s: str, i: int) -> tuple[int, dict, str]:
                 part["secpath"] = "replace"
         k = k2
         if k < n and s[k] == ":":
-            while k < n and s[k] != "%":
-                k += 1
+            m = _PERCENT.search(s, k)
+            k = m.start() if m else n
     end = min(k + 1, n)
     return end, part, s[start:end]
 
 
-def _template_regex(frm: str, expression: str) -> dict:
+def _template_regex(frm: str, expression: str, convert: _Convert) -> dict:
     ere, sub, nomatch, match = False, 0, "DFLT", 0
     seen_sub = seen_nomatch = False
     for tok in (t.strip() for t in frm.split(",")[1:]):
         up = tok.upper()
+        number = _small_int(tok)
         if up in ("BRE", "ERE"):
             ere = up == "ERE"
         elif up in _NOMATCH:
             nomatch, seen_nomatch = up, True
-        elif tok.isdigit():
+        elif number is not None:
             if not seen_sub and not seen_nomatch:
-                sub, seen_sub = int(tok), True
+                sub, seen_sub = number, True
             else:
-                match = int(tok)
-    return _regex_part(expression, ere, sub, nomatch, match)
+                match = number
+    return _regex_part(expression, ere, sub, nomatch, match, convert)
 
 
-def _regex_part(expression: str, ere: bool, sub: int, nomatch: str, match: int) -> dict:
+def _regex_part(
+    expression: str, ere: bool, sub: int, nomatch: str, match: int, convert: _Convert
+) -> dict:
     clean = _clean(expression) or ""
+    pattern, unchecked = convert(expression, ere) if clean == expression else (None, False)
     out: dict[str, Any] = {
         "expression": clean,
-        "pattern": regex_to_python(expression, ere) if clean == expression else None,
+        "pattern": pattern,
         "ere": ere,
         "submatch": sub,
         "nomatch": nomatch,
     }
     if match:
         out["match"] = match
+    if unchecked:
+        out["tooComplex"] = True
     return out
 
 
 _LEGACY_CONST = {"n": "\n", "r": "\r", "\\": "\\", "%": "%", '"': '"'}
+_LEGACY_SPECIAL = re.compile(r'["%\\]')
+_LEGACY_NUMBER = re.compile(r"\d{1,3}")
 
 
-def _template_string(s: str, i: int, legacy: bool) -> tuple[list[dict], str, int, bool]:
-    """Parts and text of a template string from ``i``: (parts, text, end, closed). A legacy
-    string ends at an unescaped quote and unescapes its constant parts; property parts are
-    taken as written."""
+def _template_string(
+    s: str, i: int, legacy: bool, convert: _Convert = _plain_convert, max_parts: int = 1_000
+) -> tuple[list[dict], str, int, bool, bool]:
+    """Parts and text of a template string from ``i``: (parts, text, end, closed, cut short).
+    A legacy string ends at an unescaped quote and unescapes its constant parts; property
+    parts are taken as written. After ``max_parts`` parts the rest is left out."""
     parts: list[dict] = []
     text: list[str] = []
     const: list[str] = []
@@ -1455,35 +1974,49 @@ def _template_string(s: str, i: int, legacy: bool) -> tuple[list[dict], str, int
             const.clear()
 
     n = len(s)
-    closed = False
+    closed = short = False
+    special = _LEGACY_SPECIAL if legacy else _PERCENT
     while i < n:
+        m = special.search(s, i)
+        j = m.start() if m else n
+        if j > i:
+            const.append(s[i:j])
+            text.append(s[i:j])
+            i = j
+            if i >= n:
+                break
+        if len(parts) >= max_parts:
+            short = True
+            break
         c = s[i]
-        if legacy and c == '"':
+        if c == '"':
             i += 1
             closed = True
             break
         if c == "%":
             flush()
-            i, part, raw = _template_property(s, i + 1)
+            i, part, raw = _template_property(s, i + 1, convert)
             parts.append(part)
             text.append(raw)
             continue
-        if legacy and c == "\\" and i + 1 < n:
-            m = re.match(r"\d{1,3}", s[i + 1 :])
-            if m:
-                ch = chr(min(int(m.group(0)), 255))
-                i += 1 + m.end()
-            else:
-                ch = _LEGACY_CONST.get(s[i + 1], s[i + 1])
-                i += 2
-            const.append(ch)
-            text.append(ch)
+        # a backslash in a legacy string
+        if i + 1 >= n:
+            const.append(c)
+            text.append(c)
+            i += 1
             continue
-        const.append(c)
-        text.append(c)
-        i += 1
+        num = _LEGACY_NUMBER.match(s, i + 1)
+        if num:
+            ch = chr(min(int(num.group(0)), 255))
+            i = num.end()
+        else:
+            ch = _LEGACY_CONST.get(s[i + 1], s[i + 1])
+            i += 2
+        const.append(ch)
+        text.append(ch)
     flush()
-    return parts, _clean("".join(text)) or "", i, closed
+    joined = "".join(text)
+    return parts, _clean(joined + ("…" if short else "")) or "", i, closed, short
 
 
 _LIST_PROPERTY_OPTIONS = {
@@ -1492,10 +2025,12 @@ _LIST_PROPERTY_OPTIONS = {
 }
 
 
-def _list_property(params: dict[str, Any]) -> tuple[dict, str]:
-    name = _value(params.get("name"))
+def _list_property(params: dict[str, Any], convert: _Convert) -> tuple[dict, str]:
+    name = _name(_value(params.get("name")))
     part: dict[str, Any] = {"property": name.lower()}
-    options = [f(_value(params[k])) for k, f in _LIST_PROPERTY_OPTIONS.items() if params.get(k)]
+    options = [
+        _cut(f(_value(params[k])), 64) for k, f in _LIST_PROPERTY_OPTIONS.items() if params.get(k)
+    ]
     secure = _value(params.get("securepath")).lower()
     if secure in ("drop", "replace"):
         part["secpath"] = secure
@@ -1506,15 +2041,16 @@ def _list_property(params: dict[str, Any]) -> tuple[dict, str]:
     expr = _value(params.get("regex.expression"))
     if expr:
         ere = _value(params.get("regex.type")).upper() == "ERE"
-        sub = _value(params.get("regex.submatch"))
+        sub = _small_int(_value(params.get("regex.submatch")))
         nomatch = _value(params.get("regex.nomatchmode")).upper()
-        match = _value(params.get("regex.match"))
+        match = _small_int(_value(params.get("regex.match")))
         part["regex"] = _regex_part(
             expr,
             ere,
-            int(sub) if sub.isdigit() else 0,
+            sub or 0,
             nomatch if nomatch in _NOMATCH else "DFLT",
-            int(match) if match.isdigit() else 0,
+            match or 0,
+            convert,
         )
         r = part["regex"]
         text = f"%{name}:R,{'ERE' if ere else 'BRE'},{r['submatch']},{r['nomatch']}:"
@@ -1618,30 +2154,97 @@ _LEGACY_RUN = {
 }
 
 
+_CALL_NAME = re.compile(r"\s*([A-Za-z][A-Za-z0-9\-_.]*)")
+_SPACE = re.compile(r"[ \t\n\v\f\r]+")
+_ARRAY_ITEM = re.compile(r"[^\s,\]]+")
+_BARE_VALUE = re.compile(r"[^\s)]+")
+_JUNK = re.compile(r"[^\s}]+")
+_DIRECTIVE = re.compile(r"\$([A-Za-z]+)")
+_BRACE_SCAN = re.compile(r"[{}\"'#]|/\*")
+_TEMPLATE_DIRECTIVE = re.compile(r"\$template(?![A-Za-z])", re.I)
+_BLOCK_WORDS = _OBJECTS | {"if", "stop", "call", "continue", "foreach"}
+# Words a commented-out rule can start with (anything else is plain comment text).
+_RULE_WORDS = {"if", "foreach", "continue", "set", "reset", "unset"}
+_MAX_ARRAY = 1_000  # items kept from one parameter array
+_MAX_STATEMENTS = 30_000  # statements and comment lines read for one file
+_CONTENT_LINE = re.compile(r"^[ \t]*[^ \t#\n]", re.M)
+_MAX_COMMENT_RULES = 20_000  # comment lines read to see whether they are rules
+_EXPR_WORK = 3_000_000  # expression tokens read for one file
+
+
+class _Budget:
+    """What is left for one file, shared with the readers of commented-out rules."""
+
+    def __init__(self) -> None:
+        self.regex = _REGEX_BUDGET
+        self.tokens = _EXPR_WORK
+        self.filter_chars = _MAX_FILTER_CHARS
+        self.comments = _MAX_COMMENT_RULES
+
+
+def _selector_piece(sel: dict) -> dict:
+    return {
+        "logic": ("true",) if sel["all"] else ("opaque",),
+        "text": sel["text"],
+        "norm": ([], "all") if sel["all"] else (None, "all"),
+        "filter": sel,
+    }
+
+
+def _negated(piece: dict) -> dict:
+    return _piece(("not", piece["logic"]), _cut(f"not ({piece['text']})", _MAX_TEXT))
+
+
+# The conditions an action is under, once there are ``_MAX_CONTEXT`` of them.
+_MORE = _piece(("opaque",), "…")
+
+
+def _may_be_rule(text: str) -> bool:
+    """Whether a comment can be a commented-out rule or template at all (most are text)."""
+    c = text[0]
+    if c in ":*":
+        return True
+    if c == "$":
+        return _TEMPLATE_DIRECTIVE.match(text) is not None
+    if _PRIFILT.match(text):
+        return True
+    w = _WORD.match(text)
+    return w is not None and w.group(0).lower() in _RULE_WORDS
+
+
 class _Parser:
-    def __init__(self, text: str, strict: bool = False) -> None:
+    def __init__(self, text: str, strict: bool = False, budget: _Budget | None = None) -> None:
         self.strict = strict
-        physical = _physical_lines(text)
-        self.physical = len(physical)
-        logical = _logical_lines(physical)
-        self.s = "\n".join(t for _, t in logical)
+        self.budget = budget or _Budget()
+        self.s, self.physical, self.shift_at, self.shift_by = _logical_text(text)
         self.n = len(self.s)
-        self.starts: list[int] = []
-        off = 0
-        for _, t in logical:
-            self.starts.append(off)
-            off += len(t) + 1
-        self.linenos = [no for no, _ in logical] or [1]
+        # where each logical line starts (an array: a file can have a million lines)
+        self.starts = array("q", [0])
+        self.starts.extend(m.end() for m in _LINE_BREAK.finditer(self.s))
+        self.first_line, self.first_text = -1, 0
+        # where the last of each closing quote or comment end is: a token that opens one
+        # after it cannot be closed, so is not read to the end of the text again and again
+        self.closers = {q: self.s.rfind(q) for q in ('"', "'", "`", "*/")}
+        self.dead: dict[str, bytearray] = {}
         self.i = 0
+        self.depth = 0
+        self.items_left = _MAX_STATEMENTS
+        self.stopped = False
         self.listeners: list[dict] = []
         self.globals: dict[str, str] = {}
         self.global_lines: dict[str, int] = {}
         self.modules: list[str] = []
+        self.module_set: set[str] = set()
         self.rulesets: dict[str, dict] = {}
         self.templates: list[dict] = []
+        self.parts_left = _MAX_TEMPLATE_PARTS
         self.rules: list[dict] = []
+        self.actions = 0
         self.includes: list[str] = []
+        self.unparsed_count = 0
         self.unparsed_lines: list[int] = []
+        self.limits: dict[str, dict] = {}
+        self.ctx_cache: dict[int, tuple[tuple, dict | None, int]] = {}
         self.ruleset = DEFAULT_RULESET
         self.last_rule: dict | None = None
         self.last_disabled: tuple[dict, int] | None = None
@@ -1649,40 +2252,182 @@ class _Parser:
         self.udp_address: str | None = None
         self.tcp_tls = False
 
-    # -- positions
+    # -- positions, limits and what was not recognised
 
     def line_of(self, pos: int) -> int:
         idx = max(bisect.bisect_right(self.starts, pos) - 1, 0)
-        return self.linenos[idx] if idx < len(self.linenos) else self.linenos[-1]
+        if self.shift_at:
+            k = bisect.bisect_right(self.shift_at, idx) - 1
+            if k >= 0:
+                return idx + 1 + self.shift_by[k]
+        return idx + 1
 
     def _eol(self, pos: int) -> int:
         j = self.s.find("\n", pos)
         return self.n if j < 0 else j
 
     def _at_line_start(self, pos: int) -> bool:
-        j = self.s.rfind("\n", 0, pos) + 1
-        return not self.s[j:pos].strip()
+        """Whether only white space comes before ``pos`` on its line."""
+        idx = max(bisect.bisect_right(self.starts, pos) - 1, 0)
+        if idx != self.first_line:
+            m = _NON_SPACE.search(self.s, self.starts[idx])
+            self.first_line, self.first_text = idx, (m.start() if m else self.n)
+        return pos <= self.first_text
+
+    def _limit(self, kind: str, line: int) -> None:
+        entry = self.limits.get(kind)
+        if entry is None:
+            self.limits[kind] = {"kind": kind, "line": line, "count": 1}
+        else:
+            entry["count"] += 1
+
+    def _room(self, kind: str, have: int, cap: int, line: int) -> bool:
+        if have < cap:
+            return True
+        self._limit(kind, line)
+        return False
+
+    def _unparsed_line(self, line: int) -> None:
+        self.unparsed_count += 1
+        if len(self.unparsed_lines) < 1_000:
+            self.unparsed_lines.append(line)
 
     def _unparsed(self, start: int) -> None:
-        self.unparsed_lines.append(self.line_of(start))
+        self._unparsed_line(self.line_of(start))
         self.i = max(self._eol(start), start + 1)
+
+    def _stop_reading(self) -> None:
+        """After ``_MAX_STATEMENTS``: the rest of the file is counted, not read."""
+        if not self.stopped:
+            self.stopped = True
+            line = self.line_of(self.i)
+            self._limit("statements", line)
+            rest = sum(1 for _ in _CONTENT_LINE.finditer(self.s, self.i))
+            self.unparsed_count += max(rest, 1)
+            if len(self.unparsed_lines) < 1_000:
+                self.unparsed_lines.append(line)
+        self.i = self.n
+
+    def _left_out(self, rest: str, joined: bool) -> None:
+        """Text after the first ``MAX_FILE_BYTES`` characters: counted, not read. ``joined``
+        when the cut was not at the end of a line."""
+        line = max(self.physical + (0 if joined else 1), 1)
+        self._limit("size", line)
+        if "\r" in rest:
+            rest = _NEWLINES.sub("\n", rest)
+        self.physical += rest.count("\n") + (0 if rest.endswith("\n") else 1) - joined
+        if joined:  # the line cut in two was read (and counted) as far as the cut
+            j = rest.find("\n")
+            rest = rest[j + 1 :] if j >= 0 else ""
+        counted = sum(1 for _ in _CONTENT_LINE.finditer(rest))
+        self.unparsed_count += counted if joined else max(counted, 1)
+        if len(self.unparsed_lines) < 1_000:
+            self.unparsed_lines.append(line)
+
+    def _too_deep(self, line: int) -> None:
+        """A block nested more than ``MAX_NESTING`` deep: skipped and counted."""
+        self._limit("nesting", line)
+        start = self.i
+        self._unparsed_line(self.line_of(start))
+        if self.s[start] == "{":
+            self._skip_braces()
+        else:
+            self.i = max(self._eol(start), start + 1)
+
+    def _skip_braces(self) -> None:
+        """From a ``{`` to its closing brace (or the end), without reading what is inside."""
+        s, n = self.s, self.n
+        depth = 0
+        i = self.i
+        while True:
+            m = _BRACE_SCAN.search(s, i)
+            if not m:
+                self.i = n
+                return
+            tok, i = m.group(0), m.end()
+            if tok == "{":
+                depth += 1
+            elif tok == "}":
+                depth -= 1
+                if depth <= 0:
+                    self.i = i
+                    return
+            elif tok in "\"'":
+                j = _closing(s, tok, i, n)
+                i = n if j < 0 else j + 1
+            elif tok == "#":
+                i = self._eol(i)
+            else:
+                j = s.find("*/", i)
+                i = n if j < 0 else j + 2
 
     def _skip(self, statement: bool = False) -> None:
         s, n = self.s, self.n
-        while self.i < n:
+        while True:
+            m = _SPACE.match(s, self.i)
+            if m:
+                self.i = m.end()
+            if self.i >= n:
+                return
             c = s[self.i]
-            if c in " \t\n\v\f\r":
-                self.i += 1
-            elif c == "#":
+            if c == "#":
                 start = self.i
                 self.i = self._eol(start)
                 if statement and not self.strict and self._at_line_start(start):
+                    if self.items_left <= 0:
+                        self.i = start
+                        self._stop_reading()
+                        return
+                    self.items_left -= 1
                     self._commented(s[start + 1 : self.i], self.line_of(start))
-            elif s.startswith("/*", self.i):
+            elif c == "/" and s.startswith("/*", self.i):
                 j = s.find("*/", self.i + 2)
                 self.i = n if j < 0 else j + 2
             else:
                 return
+
+    # -- regexes and filters, within this file's budget
+
+    def _convert(self, value: str, ere: bool) -> tuple[str | None, bool]:
+        if len(value) > _MAX_REGEX:
+            return None, True
+        cost = len(value) + 64  # reading, writing out and compiling one takes about this
+        if self.budget.regex < cost:
+            self._limit("regexes", self.line_of(self.i))
+            return None, True
+        self.budget.regex -= cost
+        out = regex_to_python(value, ere)
+        return out, out is None and _regex(value, ere) is _COMPLEX
+
+    def _ctx(self, ctx: tuple, piece: dict, line: int) -> tuple:
+        """``ctx`` with one more condition; past ``_MAX_CONTEXT`` the rest are summed up as
+        one that is not known."""
+        if len(ctx) < _MAX_CONTEXT - 1:
+            return ctx + (piece,)
+        if len(ctx) == _MAX_CONTEXT - 1:
+            self._limit("conditions", line)
+            return ctx + (_MORE,)
+        return ctx
+
+    def _filter(self, ctx: tuple, line: int) -> dict | None:
+        """The filter of a rule under ``ctx``, within the file's budget for filter text
+        (the actions of one block share it, so it is made once)."""
+        if not ctx:
+            return None
+        hit = self.ctx_cache.get(id(ctx))
+        if hit is None or hit[0] is not ctx:
+            hit = [ctx, None, sum(_piece_weight(p) for p in ctx)]
+            if len(self.ctx_cache) > 10_000:
+                self.ctx_cache.clear()
+            self.ctx_cache[id(ctx)] = hit
+        weight = hit[2]
+        if weight <= 1_024 or self.budget.filter_chars >= weight:
+            self.budget.filter_chars -= weight
+            if hit[1] is None:
+                hit[1] = _filter_from_ctx(ctx)
+            return hit[1]
+        self._limit("filters", line)
+        return _slim(ctx)
 
     # -- statements
 
@@ -1699,13 +2444,20 @@ class _Parser:
             self._skip(statement=True)
             if self.i >= self.n:
                 return False
+            if self.items_left <= 0:
+                self._stop_reading()
+                return False
+            self.items_left -= 1
             if self.s[self.i] == "}":
                 self.i += 1
                 if top:
-                    self.unparsed_lines.append(self.line_of(self.i - 1))
+                    self._unparsed_line(self.line_of(self.i - 1))
                     continue
                 return True
+            start = self.i
             _, group = self._statement(ctx, ruleset, group, line if first else None)
+            if self.i <= start:
+                self._unparsed(start)
             first = False
 
     def _statement(
@@ -1726,21 +2478,16 @@ class _Parser:
             # the chain continues the rule before it; this block's own actions stay apart
             return "chain", group
         if self._at_line_start(start):
-            m = _PROPFILT.match(s, start)
-            if m:
-                self._property_filter(m, ctx, ruleset, line)
+            pf = self._propfilt(start)
+            if pf:
+                self._property_filter(pf, ctx, ruleset, line)
                 return "filter", None
             m = _PRIFILT.match(s, start)
             sel = _selector(m.group(0)) if m else None
-            if sel is not None:
+            if m and sel is not None:
                 self.i = m.end()
-                piece = {
-                    "logic": ("true",) if sel["all"] else ("opaque",),
-                    "text": sel["text"],
-                    "filter": sel,
-                }
                 self.last_rule = None
-                self._block(ctx + (piece,), ruleset, line)
+                self._block(self._ctx(ctx, _selector_piece(sel), line), ruleset, line)
                 return "filter", None
         w = _WORD.match(s, start)
         if w:
@@ -1767,10 +2514,10 @@ class _Parser:
                 self.i = w.end()
                 return "other", group
             if word == "call":
-                cm = re.compile(r"\s*([A-Za-z][A-Za-z0-9\-_.]*)").match(s, w.end())
+                cm = _CALL_NAME.match(s, w.end())
                 if cm:
                     self.i = cm.end()
-                    act = {"type": "call", "ruleset": cm.group(1)}
+                    act = {"type": "call", "ruleset": _name(cm.group(1))}
                     return "action", self._add(group, ctx, ruleset, act, block_line or line, line)
             if word in ("set", "reset", "unset") and self._skip_expression(w.end(), ";"):
                 return "other", group
@@ -1778,13 +2525,9 @@ class _Parser:
                 act = {"type": "call"}
                 return "action", self._add(group, ctx, ruleset, act, block_line or line, line)
             if word == "foreach" and self._skip_expression(w.end(), "do"):
-                piece = {
-                    "logic": ("opaque",),
-                    "text": "foreach",
-                    "filter": _expression_filter(("opaque",), "foreach"),
-                }
                 self.last_rule = None
-                self._block(ctx + (piece,), ruleset, line)
+                piece = _piece(("opaque",), "foreach")
+                self._block(self._ctx(ctx, piece, line), ruleset, line)
                 return "filter", None
         if not self.strict and c in "/-.~@|^?:>*":
             act = _legacy_action(s[start : self._eol(start)], self.strict, bare_words=False)
@@ -1800,24 +2543,34 @@ class _Parser:
         self._skip()
         if self.i >= self.n:
             return
-        if self.s[self.i] == "{":
+        if self.depth >= MAX_NESTING:
+            self._too_deep(line)
+            return
+        self.depth += 1
+        try:
+            self._block_body(ctx, ruleset, line)
+        finally:
+            self.depth -= 1
+
+    def _block_body(self, ctx: tuple, ruleset: str | None, line: int) -> None:
+        s = self.s
+        if s[self.i] == "{":
             self.i += 1
-            if not self._statements(ctx, ruleset, line):
-                self.unparsed_lines.append(self.line_of(self.n - 1))
+            if not self._statements(ctx, ruleset, line) and not self.stopped:
+                self._unparsed_line(self.line_of(self.n - 1))
             return
         start = self.i
-        w = _WORD.match(self.s, start)
+        w = _WORD.match(s, start)
         if (
-            (w and w.group(0).lower() in _OBJECTS | {"if", "stop", "call", "continue", "foreach"})
-            or (
-                self._at_line_start(start)
-                and (_PROPFILT.match(self.s, start) or _PRIFILT.match(self.s, start))
-            )
-            or self.s[start] in "$&"
+            (w and w.group(0).lower() in _BLOCK_WORDS)
+            or (self._at_line_start(start) and (self._propfilt(start) or _PRIFILT.match(s, start)))
+            or s[start] in "$&"
         ):
             self._statement(ctx, ruleset, None, line)
+            if self.i <= start:
+                self._unparsed(start)
             return
-        act = _legacy_action(self.s[start : self._eol(start)], self.strict, bare_words=True)
+        act = _legacy_action(s[start : self._eol(start)], self.strict, bare_words=True)
         if act is None:
             self._unparsed(start)
             return
@@ -1840,16 +2593,40 @@ class _Parser:
                 "order": len(self.rules) + 1,
                 "ruleset": rs,
                 "line": line,
-                "filter": _filter_from_ctx(ctx),
+                "filter": None,
                 "actions": [],
                 "stop": False,
                 "disabled": False,
             }
-            self.rules.append(rule)
-            self._ruleset(rs, line)
-        _append(rule, action, action_line)
+            if self._room("rules", len(self.rules), MAX_RULES, line):
+                rule["filter"] = self._filter(ctx, line)
+                self.rules.append(rule)
+                self._ruleset(rs, line)
+            else:
+                rule["dropped"] = True
+        self._append(rule, action, action_line)
         self.last_rule = rule
         return rule
+
+    def _append(self, rule: dict, action: dict, line: int) -> None:
+        if rule.get("dropped"):
+            return
+        if action["type"] in ("stop", "discard"):
+            if rule["stop"]:
+                rule["extraStops"] = rule.get("extraStops", 0) + 1
+                lines = rule.setdefault("extraStopLines", [])
+                if len(lines) < _MAX_EXTRA_STOPS:
+                    lines.append(line)
+                return
+            rule["stop"] = True
+            rule["actions"].append(action)
+            return
+        if not self._room("actions", self.actions, _MAX_ACTIONS, line):
+            return
+        self.actions += 1
+        if rule["stop"]:
+            action = dict(action, dead=True, line=line)
+        rule["actions"].append(action)
 
     def _chain(self, rule: dict, line: int) -> bool:
         """``& action``: one more action for the rule before it."""
@@ -1858,49 +2635,63 @@ class _Parser:
             return False
         start = self.i
         w = _WORD.match(self.s, start)
-        if w and w.group(0).lower() == "stop":
+        word = w.group(0).lower() if w else ""
+        if word == "stop":
             self.i = w.end()
-            _append(rule, {"type": "stop"}, line)
+            self._append(rule, {"type": "stop"}, line)
             return True
-        if w and w.group(0).lower() == "call":
-            cm = re.compile(r"\s*([A-Za-z][A-Za-z0-9\-_.]*)").match(self.s, w.end())
+        if word == "call":
+            cm = _CALL_NAME.match(self.s, w.end())
             if cm:
                 self.i = cm.end()
-                _append(rule, {"type": "call", "ruleset": cm.group(1)}, line)
+                self._append(rule, {"type": "call", "ruleset": _name(cm.group(1))}, line)
                 return True
-        if w and w.group(0).lower() == "action":
+        if word == "action":
             j = w.end()
             while j < self.n and self.s[j] in " \t\n":
                 j += 1
             if j < self.n and self.s[j] == "(":
                 self.i = j + 1
                 params, _ = self._params()
-                _append(rule, _rs_action(params), line)
+                self._append(rule, _rs_action(params), line)
                 return True
         act = _legacy_action(self.s[start : self._eol(start)], self.strict, bare_words=True)
         if act is None:
             return False
         self.i = self._eol(start)
-        _append(rule, act, line)
+        self._append(rule, act, line)
         return True
 
+    def _propfilt(self, start: int) -> tuple[re.Match[str], int] | None:
+        """A property filter at ``start``: the match up to the value's opening quote and
+        the position of its closing quote (on the same line)."""
+        if self.s[start] != ":":
+            return None
+        m = _PROPFILT.match(self.s, start)
+        if not m:
+            return None
+        close = _closing(self.s, '"', m.end(), self._eol(start))
+        return (m, close) if close >= 0 else None
+
     def _property_filter(
-        self, m: re.Match[str], ctx: tuple, ruleset: str | None, line: int
+        self, pf: tuple[re.Match[str], int], ctx: tuple, ruleset: str | None, line: int
     ) -> None:
+        m, close = pf
         prop, op = m.group("prop").lower(), m.group("op").lower()
         if self.strict and (prop not in _PROPERTIES or op not in _FILTER_OPERATORS):
             self._unparsed(m.start())
             return
-        raw = m.group("val")
-        cond = _condition(prop, op, bool(m.group("neg")), _unescape_all(raw))
-        text = _clean(m.group(0).strip()) or ""
+        raw = self.s[m.end() : close]
+        neg = bool(m.group("neg"))
+        cond = _condition(_name(prop), _name(op), neg, _unescape_all(raw), convert=self._convert)
+        text = _clean(self.s[m.start() : close + 1].strip()) or ""
         f = {"kind": "property", **cond, "text": text}
-        if op in ("regex", "ereregex") and _LOST_BACKSLASH.search(raw):
+        if op in ("regex", "ereregex") and _lost_backslash(raw):
             f["backslashLost"] = True
-        piece = {"logic": ("cond", cond), "text": text, "filter": f}
-        self.i = m.end()
+        piece = {"logic": ("cond", cond), "text": text, "norm": ([cond], "all"), "filter": f}
+        self.i = close + 1
         self.last_rule = None
-        self._block(ctx + (piece,), ruleset, line)
+        self._block(self._ctx(ctx, piece, line), ruleset, line)
 
     def _skip_expression(self, pos: int, until: str) -> int | None:
         """Tokens from ``pos`` up to the word or character ``until``; returns the position
@@ -1912,58 +2703,105 @@ class _Parser:
         return tokens[1]
 
     def _expr_tokens(self, pos: int, until: str) -> tuple[list[tuple[str, str]], int] | None:
+        """The tokens from ``pos`` to the word or character ``until`` and the position after
+        it; None when it does not come. Where a search failed is remembered, so text with
+        many an ``if`` and no ``then`` is not read again for each one. Only the first
+        ``_MAX_EXPR_TOKENS`` (and one more) are kept."""
+        dead = self.dead.get(until)
+        if dead is None:
+            dead = self.dead[until] = bytearray(self.n + 1)
+        s, n, closers, budget = self.s, self.n, self.closers, self.budget
         tokens: list[tuple[str, str]] = []
         i = pos
-        while i < self.n:
-            m = _EXPR_TOKEN.match(self.s, i)
-            if not m:
-                return None
-            i = m.end()
-            kind = m.lastgroup or ""
-            if kind in ("ws", "comment"):
-                continue
-            text = m.group(0)
+        while i < n:
+            if dead[i]:
+                break
+            dead[i] = 1
+            if budget.tokens <= 0:
+                self._limit("expressions", self.line_of(pos))
+                break
+            budget.tokens -= 1
+            c = s[i]
+            if (c in closers and closers[c] <= i) or (
+                c == "/" and s.startswith("/*", i) and closers["*/"] <= i + 1
+            ):
+                break  # a string or comment that is never closed
+            if c in "'\"`":
+                j = s.find(c, i + 1) if c == "`" else _closing(s, c, i + 1, n)
+                if j < 0:
+                    break
+                kind, text, i = "str", s[i : j + 1], j + 1
+            else:
+                m = _EXPR_TOKEN.match(s, i)
+                if not m:
+                    break
+                i = m.end()
+                kind = m.lastgroup or ""
+                if kind in ("ws", "comment"):
+                    continue
+                text = m.group(0)
             if (kind == "word" and text.lower() == until) or (kind == "op" and text == until):
+                dead[pos:i] = bytes(i - pos)
                 return tokens, i
-            tokens.append((kind, text))
+            if len(tokens) <= _MAX_EXPR_TOKENS:
+                tokens.append((kind, text))
         return None
 
-    def _if(self, ctx: tuple, ruleset: str | None, line: int) -> bool:
-        found = self._expr_tokens(self.i, "then")
-        if found is None:
-            return False
-        tokens, end = found
+    def _expr_piece(self, tokens: list[tuple[str, str]], line: int) -> dict | None:
         text = _expr_text(tokens)
+        if len(tokens) > _MAX_EXPR_TOKENS:
+            if self.strict:
+                return None
+            self._limit("expressions", line)
+            self._unparsed_line(line)
+            return _piece(("opaque",), text)
         try:
-            logic = _logic(_Expr(tokens).parse())
+            logic = _logic(_Expr(tokens).parse(), self._convert)
+        except _TooDeep:
+            if self.strict:
+                return None
+            self._limit("nesting", line)
+            self._unparsed_line(line)
+            logic = ("opaque",)
         except _ExprError:
             if self.strict:
-                return False
+                return None
             logic = ("opaque",)
-        self.i = end
-        piece = {"logic": logic, "text": text, "filter": _expression_filter(logic, text)}
-        self._block(ctx + (piece,), ruleset, line)
-        save = self.i
-        self._skip()
-        w = _WORD.match(self.s, self.i)
-        if not (w and w.group(0).lower() == "else"):
-            self.i = save
-            return True
-        self.i = w.end()
-        neg_text = f"not ({text})"
-        neg = {
-            "logic": ("not", logic),
-            "text": neg_text,
-            "filter": _expression_filter(("not", logic), neg_text),
-        }
-        self._skip()
-        w2 = _WORD.match(self.s, self.i)
-        else_line = self.line_of(w.start())
-        if w2 and w2.group(0).lower() == "if":
+        return _piece(logic, text)
+
+    def _if(self, ctx: tuple, ruleset: str | None, line: int) -> bool:
+        """``if ... then`` and its ``else if`` and ``else`` branches (read in a loop, so a
+        long chain is not a deep one). False when the first condition cannot be read."""
+        first = True
+        while True:
+            start = self.i
+            found = self._expr_tokens(start, "then")
+            if found is not None and ("op", "=") in found[0]:
+                found = None  # "=" only assigns (set $x = ...); rsyslog refuses it here
+            piece = None if found is None else self._expr_piece(found[0], line)
+            if found is None or piece is None:
+                if first:
+                    return False
+                self._unparsed(start)
+                return True
+            self.i = found[1]
+            self._block(self._ctx(ctx, piece, line), ruleset, line)
+            save = self.i
+            self._skip()
+            w = _WORD.match(self.s, self.i)
+            if not (w and w.group(0).lower() == "else"):
+                self.i = save
+                return True
+            self.i = w.end()
+            ctx = self._ctx(ctx, _negated(piece), line)
+            self._skip()
+            w2 = _WORD.match(self.s, self.i)
+            if not (w2 and w2.group(0).lower() == "if"):
+                self._block(ctx, ruleset, self.line_of(w.start()))
+                return True
             self.i = w2.end()
-            return self._if(ctx + (neg,), ruleset, self.line_of(w2.start()))
-        self._block(ctx + (neg,), ruleset, else_line)
-        return True
+            line = self.line_of(w2.start())
+            first = False
 
     # -- objects
 
@@ -2015,21 +2853,25 @@ class _Parser:
                     self.i += 1
                     continue
                 if s[self.i] in '"`':
-                    items.append(self._param_value())
+                    item = self._param_value()
                 else:
-                    m = re.compile(r"[^\s,\]]+").match(s, self.i)
-                    items.append(m.group(0))
-                    self.i = m.end()
-        m = re.compile(r"[^\s)]+").match(s, self.i)
+                    m = _ARRAY_ITEM.match(s, self.i)
+                    item = m.group(0) if m else ""
+                    self.i = m.end() if m else self.i + 1
+                if len(items) < _MAX_ARRAY:
+                    items.append(item)
+        m = _BARE_VALUE.match(s, self.i)
+        if not m:
+            return ""
         self.i = m.end()
         return m.group(0)
 
     def _quoted(self) -> str:
         s = self.s
-        j = self.i + 1
-        while j < self.n and s[j] != '"':
-            j += 2 if s[j] == "\\" else 1
-        body = s[self.i + 1 : min(j, self.n)]
+        j = _closing(s, '"', self.i + 1, self.n)
+        if j < 0:
+            j = self.n
+        body = s[self.i + 1 : j]
         self.i = min(j + 1, self.n)
         return _unescape(body, _OBJ_ESCAPES)
 
@@ -2062,36 +2904,53 @@ class _Parser:
         elif name == "template":
             self._rs_template(params, line)
         elif name == "ruleset":
-            rs_name = _value(params.get("name"))
-            entry = self._ruleset(rs_name or "unnamed", line)
+            rs_name = _name(_value(params.get("name"))) or "unnamed"
+            entry = self._ruleset(rs_name, line)
             qtype = _value(params.get("queue.type")).lower()
             if any(k.startswith("queue.") for k in params) and qtype != "direct":
                 entry["queue"] = True
             self._skip()
             if self.i < self.n and self.s[self.i] == "{":
-                self.i += 1
-                if not self._statements((), rs_name or "unnamed", None):
-                    self.unparsed_lines.append(self.line_of(self.n - 1))
+                if self.depth >= MAX_NESTING:
+                    self._too_deep(line)
+                else:
+                    self.i += 1
+                    self.depth += 1
+                    try:
+                        if not self._statements((), rs_name, None) and not self.stopped:
+                            self._unparsed_line(self.line_of(self.n - 1))
+                    finally:
+                        self.depth -= 1
         elif name == "include":
             file = _value(params.get("file"))
-            if file:
-                self.includes.append(_clean(file) or "")
+            if file and self._room("includes", len(self.includes), _MAX_INCLUDES, line):
+                self.includes.append(_cut(_clean(file) or "", _MAX_TEXT))
+            elif not file and "text" in params:
+                self._unparsed_line(line)  # configuration text given inline is not read
         elif name in ("property", "constant"):
-            self.unparsed_lines.append(line)
+            self._unparsed_line(line)
         return "other", group
 
     def _global(self, key: str, value: Any, line: int) -> None:
         v = _value(value)
         if v and not _SECRET_NAME.search(key):
-            self.globals[key] = _clean(v) or ""
+            self.globals[key] = _cut(_clean(v) or "", _MAX_TEXT)
             self.global_lines[key] = line
 
+    def _add_module(self, name: str, line: int) -> None:
+        if (
+            name
+            and name not in self.module_set
+            and self._room("modules", len(self.modules), _MAX_MODULES, line)
+        ):
+            self.module_set.add(name)
+            self.modules.append(name)
+
     def _module(self, params: dict[str, Any], line: int) -> None:
-        load = _value(params.get("load"))
+        load = _name(_value(params.get("load")))
         if not load:
             return
-        if load not in self.modules:
-            self.modules.append(load)
+        self._add_module(load, line)
         base = load.lower().replace("builtin:", "")
         if base == "imtcp":
             self._global("preserveCase", params.get("preservecase"), line)
@@ -2115,9 +2974,11 @@ class _Parser:
         ports = params.get("port")
         port_list = ports if isinstance(ports, list) else [ports]
         for port in port_list or [None]:
+            if not self._room("listeners", len(self.listeners), _MAX_LISTENERS, line):
+                return
             listener: dict[str, Any] = {"protocol": proto}
             if isinstance(port, str) and port:
-                listener["port"] = port
+                listener["port"] = _name(port)
             for key, out in (
                 ("address", "address"),
                 ("ruleset", "ruleset"),
@@ -2126,18 +2987,27 @@ class _Parser:
             ):
                 v = _value(params.get(key))
                 if v:
-                    listener[out] = _clean(v)
+                    listener[out] = _name(_clean(v) or "")
             listener["line"] = line
             listener["syntax"] = "rainerscript"
             self.listeners.append(listener)
 
+    def _template_parts(self, text: str, start: int, legacy: bool, line: int) -> tuple:
+        parts, out, end, closed, short = _template_string(
+            text, start, legacy, self._convert, max(self.parts_left, 0)
+        )
+        self.parts_left -= len(parts)
+        if short:
+            self._limit("templates", line)
+        return parts, out, end, closed
+
     def _rs_template(self, params: dict[str, Any], line: int) -> None:
-        name = _value(params.get("name"))
-        kind = _value(params.get("type")).lower() or "string"
+        name = _name(_value(params.get("name")))
+        kind = _name(_value(params.get("type")).lower()) or "string"
         parts: list[dict] = []
         text = ""
         if kind == "string":
-            parts, text, _, _ = _template_string(_value(params.get("string")), 0, legacy=False)
+            parts, text, _, _ = self._template_parts(_value(params.get("string")), 0, False, line)
         self._skip()
         if self.i < self.n and self.s[self.i] == "{":
             self.i += 1
@@ -2155,22 +3025,27 @@ class _Parser:
                 while j < self.n and self.s[j] in " \t\n":
                     j += 1
                 if word not in ("property", "constant") or j >= self.n or self.s[j] != "(":
-                    self.unparsed_lines.append(self.line_of(self.i))
-                    junk = re.compile(r"[^\s}]+").match(self.s, self.i)
+                    self._unparsed_line(self.line_of(self.i))
+                    junk = _JUNK.match(self.s, self.i)
                     self.i = junk.end() if junk else self.i + 1
                     continue
                 self.i = j + 1
                 p, _ = self._params()
+                if not self._room("templates", 0, self.parts_left, line):
+                    continue
+                self.parts_left -= 1
                 if word == "constant":
                     value = _clean(_unescape(_value(p.get("value")), _LEGACY_CONST)) or ""
                     parts.append({"text": value})
                     pieces.append(value)
                 else:
-                    part, raw = _list_property(p)
+                    part, raw = _list_property(p, self._convert)
                     parts.append(part)
                     pieces.append(raw)
             if kind == "list":
                 text = "".join(pieces)
+        if not self._room("templates", len(self.templates), _MAX_TEMPLATES, line):
+            return
         tpl: dict[str, Any] = {
             "name": name,
             "line": line,
@@ -2178,7 +3053,9 @@ class _Parser:
             "text": text,
             "parts": parts,
         }
-        options = [k[7:] for k in params if k.startswith("option.") and _value(params[k]) == "on"]
+        options = [
+            _name(k[7:]) for k in params if k.startswith("option.") and _value(params[k]) == "on"
+        ][:20]
         if options:
             tpl["options"] = options
         self.templates.append(tpl)
@@ -2188,19 +3065,23 @@ class _Parser:
     def _directive(self, ruleset: str | None) -> None:
         start = self.i
         end = self._eol(start)
-        m = re.compile(r"\$([A-Za-z]+)").match(self.s, start)
+        m = _DIRECTIVE.match(self.s, start)
+        if not m:
+            self._unparsed(start)
+            return
         name = m.group(1).lower()
         rest = self.s[m.end() : end]
         self.i = end
         line = self.line_of(start)
         if self.strict and name != "template":
-            self.unparsed_lines.append(line)
+            self._unparsed_line(line)
             return
-        words = rest.split()
-        value = words[0] if words and not words[0].startswith("#") else ""
         if name == "template":
             self._legacy_template(rest, line)
-        elif name == "ruleset":
+            return
+        words = rest.split(None, 1)
+        value = _name(words[0]) if words and not words[0].startswith("#") else ""
+        if name == "ruleset":
             self.ruleset = value or DEFAULT_RULESET
             self._ruleset(self.ruleset, line)
             self.last_rule = None
@@ -2208,11 +3089,9 @@ class _Parser:
             if value.lower() == "on":
                 self._ruleset(self.ruleset, line)["queue"] = True
         elif name == "modload":
-            mod = re.sub(r"\.so$", "", value)
-            if mod and mod not in self.modules:
-                self.modules.append(mod)
+            self._add_module(value[:-3] if value.endswith(".so") else value, line)
         elif name == "includeconfig":
-            if value:
+            if value and self._room("includes", len(self.includes), _MAX_INCLUDES, line):
                 self.includes.append(_clean(value) or "")
         elif name in _LEGACY_BIND:
             if value:
@@ -2222,6 +3101,8 @@ class _Parser:
         elif name == "inputtcpserverstreamdrivermode":
             self.tcp_tls = value == "1"
         elif name in _LEGACY_RUN:
+            if not self._room("listeners", len(self.listeners), _MAX_LISTENERS, line):
+                return
             proto = _LEGACY_RUN[name]
             listener: dict[str, Any] = {
                 "protocol": "tls" if proto == "tcp" and self.tcp_tls else proto
@@ -2240,18 +3121,18 @@ class _Parser:
 
     def _legacy_template(self, rest: str, line: int) -> None:
         comma = rest.find(",")
-        name = rest[:comma].strip() if comma >= 0 else ""
+        name = _name(rest[:comma].strip()) if comma >= 0 else ""
         if not name:
-            self.unparsed_lines.append(line)
+            self._unparsed_line(line)
             return
         body = rest[comma + 1 :].lstrip()
         tpl: dict[str, Any] = {"name": name, "line": line}
         if body.startswith("="):
             tpl.update(kind="plugin", text="", parts=[])
         elif body.startswith('"'):
-            parts, text, end, closed = _template_string(body, 1, legacy=True)
+            parts, text, end, closed = self._template_parts(body, 1, True, line)
             if self.strict and not closed:
-                self.unparsed_lines.append(line)
+                self._unparsed_line(line)
                 return
             tpl.update(kind="string", text=text, parts=parts)
             options = [
@@ -2261,17 +3142,20 @@ class _Parser:
                 in ("stdsql", "sql", "json", "jsonf", "jsonftree", "nosql", "casesensitive")
             ]
             if options:
-                tpl["options"] = options
+                tpl["options"] = options[:20]
         else:
             # rsyslog silently leaves out a template whose text is not quoted
-            self.unparsed_lines.append(line)
+            self._unparsed_line(line)
             return
-        self.templates.append(tpl)
+        if self._room("templates", len(self.templates), _MAX_TEMPLATES, line):
+            self.templates.append(tpl)
 
     def _ruleset(self, name: str, line: int) -> dict:
         entry = self.rulesets.get(name)
         if entry is None:
-            entry = self.rulesets[name] = {"name": name, "queue": False, "line": line}
+            entry = {"name": name, "queue": False, "line": line}
+            if self._room("rulesets", len(self.rulesets), _MAX_RULESETS, line):
+                self.rulesets[name] = entry
         return entry
 
     # -- commented-out rules
@@ -2284,35 +3168,59 @@ class _Parser:
             prev = self.last_disabled
             if prev is None or prev[1] != line - 1:
                 return
-            sub = _Parser(text[1:], strict=True)
+            sub = self._sub(text[1:], line)
+            if sub is None:
+                return
             chained: dict[str, Any] = {"actions": [], "stop": False}
             if not sub._chain(chained, line):
                 return
             sub._skip()
-            if sub.i < sub.n:
+            if sub.i < sub.n or not self._sub_ok(sub, line):
                 return
             for act in chained["actions"]:
-                _append(prev[0], act, line)
+                self._append(prev[0], act, line)
             self.last_disabled = (prev[0], line)
             return
-        if not (text[0] in ":$*" or text[0].isalpha()):
+        if not _may_be_rule(text):
             return
-        sub = _Parser(text, strict=True)
+        sub = self._sub(text, line)
+        if sub is None:
+            return
         sub.ruleset = self.ruleset
         sub.run()
-        if sub.unparsed_lines or sub.listeners or sub.globals or sub.includes:
+        if sub.unparsed_count or sub.listeners or sub.globals or sub.includes:
+            return
+        if not self._sub_ok(sub, line):
             return
         if len(sub.rules) == 1 and not sub.templates:
             rule = sub.rules[0]
             if rule["filter"] is None or not rule["actions"]:
                 return
+            if not self._room("rules", len(self.rules), MAX_RULES, line):
+                return
             rule.update(order=len(self.rules) + 1, ruleset=self.ruleset, line=line, disabled=True)
             self.rules.append(rule)
             self.last_disabled = (rule, line)
         elif len(sub.templates) == 1 and not sub.rules:
+            if not self._room("templates", len(self.templates), _MAX_TEMPLATES, line):
+                return
             tpl = sub.templates[0]
             tpl.update(line=line, disabled=True)
             self.templates.append(tpl)
+
+    def _sub(self, text: str, line: int) -> _Parser | None:
+        """A strict reader for a comment, sharing this file's budget."""
+        if self.budget.comments <= 0:
+            self._limit("comments", line)
+            return None
+        self.budget.comments -= 1
+        return _Parser(text, strict=True, budget=self.budget)
+
+    def _sub_ok(self, sub: _Parser, line: int) -> bool:
+        """Whether a comment was read within the limits (a limit it reached counts here)."""
+        for kind in sub.limits:
+            self._limit(kind, line)
+        return not sub.limits
 
     # -- the result
 
@@ -2344,37 +3252,63 @@ class _Parser:
             "templates": self.templates,
             "rules": self.rules,
             "includes": self.includes,
-            "unparsed": len(self.unparsed_lines),
+            "unparsed": self.unparsed_count,
         }
         if self.unparsed_lines:
             out["unparsedLines"] = sorted(set(self.unparsed_lines))[:50]
         if self.ruleset != DEFAULT_RULESET:
             out["rulesetAtEnd"] = self.ruleset
+        if self.limits:
+            out["limits"] = sorted(self.limits.values(), key=lambda x: (x["line"], x["kind"]))
         return out
 
 
-def _append(rule: dict, action: dict, line: int) -> None:
-    if action["type"] in ("stop", "discard"):
-        if rule["stop"]:
-            rule["extraStops"] = rule.get("extraStops", 0) + 1
-            rule.setdefault("extraStopLines", []).append(line)
-            return
-        rule["stop"] = True
-        rule["actions"].append(action)
-        return
-    if rule["stop"]:
-        action = dict(action, dead=True, line=line)
-    rule["actions"].append(action)
+def _weight(f: dict | None) -> int:
+    """About how many characters a filter takes when kept."""
+    if f is None:
+        return 0
+    w = 64 + len(f.get("text") or "")
+    if f["kind"] == "property":
+        w += len(f.get("value") or "") + len(f.get("pattern") or "")
+    for c in f.get("conditions") or ():
+        w += 64 + len(c.get("value") or "") + len(c.get("pattern") or "")
+    return w
+
+
+def _piece_weight(piece: dict) -> int:
+    w = piece.get("weight")
+    if w is None:
+        w = piece["weight"] = _weight(piece["filter"])
+    return w
+
+
+def _slim(ctx: tuple) -> dict:
+    """A filter kept as its (shortened) text only, once the file's filters take too much."""
+    return {
+        "kind": "expression",
+        "text": _cut(_join_texts([p["text"] for p in ctx]), 256),
+        "conditions": None,
+        "evaluable": False,
+    }
 
 
 def _filter_from_ctx(ctx: tuple) -> dict | None:
+    """The filter of an action under the conditions in ``ctx`` (outermost first)."""
     if not ctx:
         return None
     if len(ctx) == 1:
         return ctx[0]["filter"]
-    logic = ("and", [p["logic"] for p in ctx])
-    text = " and ".join(f"({p['text']})" if " or " in p["text"] else p["text"] for p in ctx)
-    return _expression_filter(logic, text)
+    conds: list[dict] | None = []
+    for p in ctx:
+        own, match = p["norm"]
+        if own is None or match == "any" or conds is None:
+            conds = None
+            break
+        conds.extend(own)
+        if len(conds) > _MAX_CONDITIONS:
+            conds = None
+            break
+    return _expression_filter(conds, "all", _join_texts([p["text"] for p in ctx]))
 
 
 def _assign_destinations(path: str, rules: list[dict]) -> None:
@@ -2413,13 +3347,68 @@ def _destination_key(path: str, action: dict, forwards: dict[tuple, str]) -> str
     return None
 
 
-def parse(text: str, path: str) -> dict:
+def parse(text: str | bytes, path: str) -> dict:
     """The configuration in ``text`` (one file, read from ``path``) as plain dicts: listeners,
     globals (allow-listed), modules, rulesets, templates with their parts, rules in
-    evaluation order, includes (not followed) and how many statements were not recognised."""
-    p = _Parser(text)
-    p.run()
-    return json.loads(json.dumps(p.result(path)))
+    evaluation order, includes (not followed) and how many statements were not recognised.
+    Never raises: what could not be read is counted as not recognised and listed in
+    ``limits``."""
+    try:
+        if isinstance(text, (bytes, bytearray)):
+            text = bytes(text).decode("utf-8", "replace")
+        rest, joined = "", False
+        if len(text) > MAX_FILE_BYTES:
+            text, rest, joined = _first_part(text)
+        p = _Parser(text)
+    except Exception:  # noqa: BLE001 - the reader must not stop a build
+        return _unreadable(path, text)
+    try:
+        p.run()
+    except Exception:  # noqa: BLE001
+        p._limit("error", p.line_of(min(p.i, max(p.n - 1, 0))))
+        p._unparsed_line(p.line_of(min(p.i, max(p.n - 1, 0))))
+    if rest:
+        try:
+            p._left_out(rest, joined)
+        except Exception:  # noqa: BLE001
+            p._limit("error", p.physical)
+    try:
+        return json.loads(json.dumps(p.result(path)))
+    except Exception:  # noqa: BLE001
+        return _unreadable(path, text)
+
+
+def _first_part(text: str) -> tuple[str, str, bool]:
+    """``text`` cut after the last end of line in its first ``MAX_FILE_BYTES`` characters
+    (one file's worth), the rest, and whether the cut is inside a line."""
+    cut = max(text.rfind("\n", 0, MAX_FILE_BYTES), text.rfind("\r", 0, MAX_FILE_BYTES)) + 1
+    if cut <= 0:
+        return text[:MAX_FILE_BYTES], text[MAX_FILE_BYTES:], True
+    if text[cut - 1] == "\r" and text.startswith("\n", cut):
+        cut += 1
+    return text[:cut], text[cut:], False
+
+
+def _unreadable(path: str, text: Any) -> dict:
+    """What ``parse`` returns when the text could not be read at all."""
+    try:
+        lines = _count_lines(text) if isinstance(text, str) else 0
+    except Exception:  # noqa: BLE001
+        lines = 0
+    return {
+        "path": path,
+        "lines": lines,
+        "listeners": [],
+        "globals": {},
+        "globalLines": {},
+        "modules": [],
+        "rulesets": [],
+        "templates": [],
+        "rules": [],
+        "includes": [],
+        "unparsed": max(lines, 1),
+        "limits": [{"kind": "error", "line": 1, "count": 1}],
+    }
 
 
 # --------------------------------------------------------------------------------------
@@ -2431,6 +3420,9 @@ _ALIASES = {
     "syslogpriority": "syslogseverity",
     "syslogpriority-text": "syslogseverity-text",
 }
+_MAX_RULE_CONDITIONS = 64  # a filter with more conditions gets no sample messages
+_MAX_MATCHER_STATES = 200_000  # automaton states kept at once for one file
+_MAX_LISTED = 10  # line numbers or names listed in one message
 
 
 def _prop(name: str) -> str:
@@ -2456,113 +3448,17 @@ def _filter_logic(f: dict | None) -> tuple:
     return ("opaque",)
 
 
-def _cond_match(c: dict, msg: dict[str, str]) -> bool | None:
-    prop = _prop(c["property"])
-    if prop not in msg or c.get("evaluable") is False:
-        return None
-    value, want = msg[prop], c.get("value") or ""
-    icase = bool(c.get("ignoreCase"))
-    if icase:
-        value, want = value.lower(), want.lower()
-    op = c["operator"]
-    if op == "isequal":
-        r = value == want
-    elif op == "contains":
-        r = want in value
-    elif op == "startswith":
-        r = value.startswith(want)
-    elif op == "endswith":
-        r = value.endswith(want)
-    elif op == "isempty":
-        r = value == ""
-    elif op in ("regex", "ereregex"):
-        pattern = c.get("pattern")
-        r = pattern is not None and _compiled(pattern, icase).search(msg[prop]) is not None
-    else:
-        return None
-    return r != bool(c.get("negate"))
-
-
-def _match(t: tuple, msg: dict[str, str]) -> bool | None:
-    k = t[0]
-    if k == "true":
-        return True
-    if k == "cond":
-        return _cond_match(t[1], msg)
-    if k in ("and", "or"):
-        results = [_match(x, msg) for x in t[1]]
-        if k == "and":
-            if False in results:
-                return False
-            return None if None in results else True
-        if True in results:
-            return True
-        return None if None in results else False
-    return None
-
-
-def _cond_samples(c: dict) -> list[str] | None:
-    op, value = c["operator"], c.get("value") or ""
-    if c.get("evaluable") is False:
-        return None
-    if op in ("isequal", "contains", "startswith", "endswith"):
-        return [value] if value or op == "isequal" else None
-    if op == "isempty":
-        return [""]
-    if op in ("regex", "ereregex"):
-        parsed = _regex(value, op == "ereregex")
-        if parsed is None:
-            return None
-        try:
-            return _choices(parsed[0])
-        except _NoSamples:
-            return None
-    return None
-
-
-def _rule_samples(f: dict | None) -> list[tuple[dict[str, str], dict[str, str]]] | None:
-    """Messages a rule is written to match: (the properties its own filter sets, those plus
-    the ones it only requires not to match). None for a catch-all or a filter that cannot be
-    evaluated."""
-    t = _filter_logic(f)
-    if t[0] not in ("cond", "and", "or"):
-        return None
-    conds = [t[1]] if t[0] == "cond" else [x[1] for x in t[1]]
-    mode = "any" if t[0] == "or" else "all"
-    props = [_prop(c["property"]) for c in conds]
-    gens = [None if c.get("negate") else _cond_samples(c) for c in conds]
-    msgs: list[dict[str, str]] = []
-    if mode == "all":
-        positive = [(c, g) for c, g in zip(conds, gens) if not c.get("negate")]
-        if not positive or any(not g for _, g in positive):
-            return None
-        base = {p: "" for p in props}
-        for c, g in positive:
-            base[_prop(c["property"])] = g[0]
-        msgs.append(base)
-        for c, g in positive:
-            for x in g[1:]:
-                msgs.append(dict(base, **{_prop(c["property"]): x}))
-    else:
-        for c, g in zip(conds, gens):
-            if not g:
-                return None
-            for x in g:
-                msgs.append(dict({p: "" for p in props}, **{_prop(c["property"]): x}))
-    known = {_prop(c["property"]) for c in conds if not c.get("negate")}
-    out = []
-    for m in msgs:
-        if _match(t, m) is True:
-            pair = ({k: v for k, v in m.items() if k in known and (mode == "all" or v)}, m)
-            if pair not in out:
-                out.append(pair)
-    return out[:_SAMPLE_CAP] or None
-
-
 def _example(sample: dict[str, str]) -> str:
     if len(sample) == 1:
-        return next(iter(sample.values()))
-    return " ".join(f"{k}={v}" for k, v in sorted(sample.items()))
+        return _cut(next(iter(sample.values())), _MAX_SAMPLE)
+    return _cut(" ".join(f"{k}={v}" for k, v in sorted(sample.items())), _MAX_SAMPLE)
+
+
+def _names(names: Iterable[str]) -> str:
+    """Names (properties, files) for a message, each once, the first few only."""
+    unique = list(dict.fromkeys(names))
+    shown = ", ".join(unique[:_MAX_LISTED])
+    return shown + (f" and {len(unique) - _MAX_LISTED} more" if len(unique) > _MAX_LISTED else "")
 
 
 def _rule_props(f: dict | None) -> str:
@@ -2574,15 +3470,21 @@ def _rule_props(f: dict | None) -> str:
         return f["property"]
     conds = f.get("conditions")
     if conds:
-        return ", ".join(dict.fromkeys(c["property"] for c in conds))
+        return _names(c["property"] for c in conds)
     return "expression"
 
 
-def _lines(lines: list[int]) -> str:
-    ls = [str(x) for x in sorted(set(lines))]
-    if len(ls) == 1:
-        return f"line {ls[0]}"
-    return "lines " + ", ".join(ls[:-1]) + " and " + ls[-1]
+def _lines(lines: Iterable[int], total: int | None = None) -> str:
+    """ "line 4", "lines 4, 7 and 9", or the first few and how many more (``total`` is how
+    many there are when ``lines`` holds only the first)."""
+    ls = sorted(set(lines))
+    more = max((total if total is not None else len(ls)) - _MAX_LISTED, 0)
+    shown = [str(x) for x in ls[:_MAX_LISTED]]
+    if more:
+        return "lines " + ", ".join(shown) + f" and {more} more"
+    if len(shown) == 1:
+        return f"line {shown[0]}"
+    return "lines " + ", ".join(shown[:-1]) + " and " + shown[-1]
 
 
 def _writes_file(rule: dict) -> bool:
@@ -2597,124 +3499,399 @@ def _by_ruleset(rules: list[dict]) -> list[list[dict]]:
     return list(groups.values())
 
 
-def _shadowing(parsed: dict) -> tuple[dict[int, str], list[dict]]:
-    """Rule status by order ("shadowed", "partlyShadowed") and the findings."""
-    status: dict[int, str] = {}
-    items: list[dict] = []
-    for rules in _by_ruleset(parsed["rules"]):
-        for idx, later in enumerate(rules):
-            earlier = [e for e in rules[:idx] if e["stop"]]
-            if not earlier:
-                continue
-            item: dict[str, Any] = {"check": "rsyslogRuleShadowed", "line": later["line"]}
-            catch = next((e for e in earlier if _filter_logic(e["filter"])[0] == "true"), None)
-            if catch is not None:
-                status[later["order"]] = "shadowed"
-                item["message"] = (
-                    f"The rule on line {later['line']} never runs: the rule on line "
-                    f"{catch['line']} matches every message and stops."
-                )
-                _attach(item, later)
-                items.append(item)
-                continue
-            samples = _rule_samples(later["filter"])
-            if not samples:
-                continue
-            by: list[dict] = []
-            caught: list[str] = []
-            for known, _ in samples:
-                for e in earlier:
-                    if _match(_filter_logic(e["filter"]), known) is True:
-                        if e not in by:
-                            by.append(e)
-                        caught.append(_example(known))
-                        break
-            if not caught:
-                continue
-            props = _rule_props(later["filter"])
-            their = ", ".join(dict.fromkeys(_rule_props(e["filter"]) for e in by))
-            which = "the rule on " if len(by) == 1 else "the rules on "
-            which += _lines([e["line"] for e in by])
-            if len(caught) == len(samples):
-                status[later["order"]] = "shadowed"
-                item["message"] = (
-                    f"The rule on line {later['line']} ({props}) never matches what it was "
-                    f"written for: {which} ({their}) catch{'es' if len(by) == 1 else ''} the "
-                    "same messages first and stop" + ("s." if len(by) == 1 else ".")
-                )
-            else:
-                status[later["order"]] = "partlyShadowed"
-                item["message"] = (
-                    f"The rule on line {later['line']} ({props}) is partly shadowed: {which} "
-                    f"({their}) catch{'es' if len(by) == 1 else ''} some of the messages it was "
-                    "written for first and stop" + ("s." if len(by) == 1 else ".")
-                )
-            item["examples"] = _unique(caught, 5)
-            _attach(item, later)
-            items.append(item)
-    return status, items
-
-
 def _attach(item: dict, rule: dict) -> None:
     if rule.get("destination"):
         item["destination"] = rule["destination"]
 
 
-def _no_stop(parsed: dict, status: dict[int, str]) -> list[dict]:
-    items = []
-    for rules in _by_ruleset(parsed["rules"]):
-        for idx, rule in enumerate(rules):
-            if rule["stop"] or not _writes_file(rule) or status.get(rule["order"]) == "shadowed":
-                continue
-            later = rules[idx + 1 :]
-            logic = _filter_logic(rule["filter"])
-            dup: list[dict] = []
-            examples: list[str] = []
-            if logic[0] == "true":
-                for other in later:
-                    if _writes_file(other) and status.get(other["order"]) != "shadowed":
-                        dup.append(other)
-                    if other["stop"] and _filter_logic(other["filter"])[0] == "true":
-                        break
+class _OutOfWork(Exception):
+    """A check has done all the comparisons it may do for one file."""
+
+
+class _StopIndex:
+    """The earlier rules of a ruleset that stop, by the properties their filter needs, so a
+    rule is only compared with those that can match its messages. A plain ``isequal`` is
+    looked up by its value."""
+
+    def __init__(self) -> None:
+        self.size = 0
+        self.entries: list[tuple[dict, tuple]] = []
+        self.equal: dict[tuple[str, str], tuple[int, int]] = {}
+        self.groups: dict[frozenset, list[tuple[int, int]]] = {}
+        self.anyof: dict[str, list[tuple[int, int]]] = {}
+
+    def add(self, rule: dict, logic: tuple) -> None:
+        entry = (rule["order"], len(self.entries))
+        self.entries.append((rule, logic))
+        self.size += 1
+        if logic[0] == "cond":
+            c = logic[1]
+            if (
+                c["operator"] == "isequal"
+                and not c.get("negate")
+                and not c.get("ignoreCase")
+                and c.get("evaluable") is not False
+            ):
+                self.equal.setdefault((_prop(c["property"]), c.get("value") or ""), entry)
             else:
-                samples = _rule_samples(rule["filter"])
-                runs = [known for known, _ in samples] if samples else [None]
-                for known in runs:
-                    for other in later:
-                        ol = _filter_logic(other["filter"])
-                        if known is None:
-                            hit = True if ol[0] == "true" else None
-                        else:
-                            hit = _match(ol, known)
-                        if hit is True:
-                            if _writes_file(other) and other not in dup:
-                                dup.append(other)
-                                if known is not None:
-                                    examples.append(_example(known))
-                            if other["stop"]:
-                                break
-                        elif hit is None and other["stop"]:
-                            break
+                self.groups.setdefault(frozenset([_prop(c["property"])]), []).append(entry)
+        elif logic[0] == "and":
+            props = frozenset(_prop(x[1]["property"]) for x in logic[1])
+            self.groups.setdefault(props, []).append(entry)
+        elif logic[0] == "or":
+            for p in dict.fromkeys(_prop(x[1]["property"]) for x in logic[1]):
+                self.anyof.setdefault(p, []).append(entry)
+        # a filter that cannot be evaluated never surely matches: it is left out
+
+    def first(self, known: dict[str, str], checker: _Checker) -> dict | None:
+        """The first rule that surely matches the message ``known``."""
+        keys = frozenset(known)
+        best: tuple[int, int] | None = None
+        for p in keys:
+            hit = self.equal.get((p, known[p]))
+            if hit is not None and (best is None or hit < best):
+                best = hit
+        checker.spend(1 + len(self.groups))
+        lists = [entries for props, entries in self.groups.items() if props <= keys]
+        lists += [self.anyof[p] for p in keys if p in self.anyof]
+        last = None
+        for entry in heapq.merge(*lists):
+            if best is not None and entry >= best:
+                break
+            if entry == last:
+                continue
+            last = entry
+            if checker.match(self.entries[entry[1]][1], known) is True:
+                best = entry
+                break
+        return None if best is None else self.entries[best[1]][0]
+
+
+class _Checker:
+    """The comparisons lint makes for one parsed file. Each check may spend a fixed amount
+    of work (``_WORK``); one that runs out stops and says where. Each regex is read and
+    turned into an automaton once."""
+
+    def __init__(self, parsed: dict) -> None:
+        self.parsed = parsed
+        self.matchers: dict[tuple, Any] = {}
+        self.states = 0
+        self.trees: dict[tuple, Any] = {}
+        self.tree_chars = 0
+        self.samples: dict[int, Any] = {}
+        self.left = 0
+        self.at: int | None = None
+        self.stopped: dict[str, int | None] = {}
+
+    def start(self, check: str) -> None:
+        self.left = _WORK[check]
+        self.at = None
+
+    def spend(self, n: int) -> None:
+        self.left -= n
+        if self.left < 0:
+            raise _OutOfWork
+
+    def tree(self, value: str, ere: bool) -> Any:
+        """``_regex`` for this file: each pattern is read once (long ones are not cached
+        across files)."""
+        key = (value, ere)
+        if key in self.trees:
+            return self.trees[key]
+        self.spend(1 + len(value) // 2)
+        parsed = _regex(value, ere)
+        self.tree_chars += len(value)
+        if self.tree_chars > _MAX_MATCHER_STATES * 10:
+            self.trees.clear()
+            self.tree_chars = len(value)
+        self.trees[key] = parsed
+        return parsed
+
+    def matcher(self, c: dict) -> Any:
+        """The automaton for a regex condition; False for a pattern rsyslog refuses (it
+        never matches); None when it cannot be checked."""
+        key = (c.get("value") or "", c["operator"] == "ereregex", bool(c.get("ignoreCase")))
+        if key in self.matchers:
+            return self.matchers[key]
+        parsed = self.tree(key[0], key[1])
+        m: Any
+        if parsed is None:
+            m = False
+        elif parsed is _COMPLEX:
+            m = None
+        else:
+            try:
+                m = _Nfa(parsed[0], key[2])
+            except (_Unsupported, RecursionError):
+                m = None
+        if m:
+            self.spend(len(m.kind))
+            self.states += len(m.kind)
+            if self.states > _MAX_MATCHER_STATES:
+                self.matchers.clear()
+                self.states = len(m.kind)
+        self.matchers[key] = m
+        return m
+
+    def cond_match(self, c: dict, msg: dict[str, str]) -> bool | None:
+        prop = _prop(c["property"])
+        if prop not in msg or c.get("evaluable") is False:
+            return None
+        self.spend(1)
+        value, want = msg[prop], c.get("value") or ""
+        icase = bool(c.get("ignoreCase"))
+        if icase:
+            value, want = value.lower(), want.lower()
+        op = c["operator"]
+        if op == "isequal":
+            r = value == want
+        elif op == "contains":
+            r = want in value
+        elif op == "startswith":
+            r = value.startswith(want)
+        elif op == "endswith":
+            r = value.endswith(want)
+        elif op == "isempty":
+            r = value == ""
+        elif op in ("regex", "ereregex"):
+            m = self.matcher(c)
+            if m is None:
+                return None
+            r = m is not False and m.search(msg[prop], self.spend)
+        else:
+            return None
+        return r != bool(c.get("negate"))
+
+    def match(self, t: tuple, msg: dict[str, str]) -> bool | None:
+        k = t[0]
+        if k == "true":
+            return True
+        if k == "cond":
+            return self.cond_match(t[1], msg)
+        if k == "and":
+            unknown = False
+            for x in t[1]:
+                r = self.match(x, msg)
+                if r is False:
+                    return False
+                unknown = unknown or r is None
+            return None if unknown else True
+        if k == "or":
+            unknown = False
+            for x in t[1]:
+                r = self.match(x, msg)
+                if r is True:
+                    return True
+                unknown = unknown or r is None
+            return None if unknown else False
+        return None
+
+    def cond_samples(self, c: dict) -> list[str] | None:
+        op, value = c["operator"], c.get("value") or ""
+        if c.get("evaluable") is False or len(value) > _MAX_REGEX:
+            return None
+        if op in ("isequal", "contains", "startswith", "endswith"):
+            return [value] if value or op == "isequal" else None
+        if op == "isempty":
+            return [""]
+        if op in ("regex", "ereregex"):
+            parsed = self.tree(value, op == "ereregex")
+            if parsed is None or parsed is _COMPLEX:
+                return None
+            try:
+                return _choices(parsed[0])
+            except (_NoSamples, RecursionError):
+                return None
+        return None
+
+    def rule_samples(self, rule: dict) -> list[tuple[dict[str, str], dict[str, str]]] | None:
+        """Messages a rule is written to match: (the properties its own filter sets, those
+        plus the ones it only requires not to match). None for a catch-all or a filter that
+        cannot be evaluated."""
+        key = rule["order"]
+        if key not in self.samples:
+            self.samples[key] = self._rule_samples(rule["filter"])
+        return self.samples[key]
+
+    def _rule_samples(self, f: dict | None) -> list[tuple[dict[str, str], dict[str, str]]] | None:
+        t = _filter_logic(f)
+        if t[0] not in ("cond", "and", "or"):
+            return None
+        conds = [t[1]] if t[0] == "cond" else [x[1] for x in t[1]]
+        if len(conds) > _MAX_RULE_CONDITIONS:
+            return None
+        mode = "any" if t[0] == "or" else "all"
+        props = [_prop(c["property"]) for c in conds]
+        gens = [None if c.get("negate") else self.cond_samples(c) for c in conds]
+        msgs: list[dict[str, str]] = []
+        most = 4 * _SAMPLE_CAP
+        if mode == "all":
+            positive = [(c, g) for c, g in zip(conds, gens) if not c.get("negate")]
+            if not positive or any(not g for _, g in positive):
+                return None
+            base = {p: "" for p in props}
+            for c, g in positive:
+                base[_prop(c["property"])] = g[0]
+            msgs.append(base)
+            for c, g in positive:
+                for x in g[1:]:
+                    if len(msgs) < most:
+                        msgs.append(dict(base, **{_prop(c["property"]): x}))
+        else:
+            if any(not g for g in gens):
+                return None
+            for c, g in zip(conds, gens):
+                for x in g or ():
+                    if len(msgs) < most:
+                        msgs.append(dict({p: "" for p in props}, **{_prop(c["property"]): x}))
+        known = {_prop(c["property"]) for c in conds if not c.get("negate")}
+        out: list[tuple[dict[str, str], dict[str, str]]] = []
+        for m in msgs:
+            if self.match(t, m) is True:
+                pair = ({k: v for k, v in m.items() if k in known and (mode == "all" or v)}, m)
+                if pair not in out:
+                    out.append(pair)
+                    if len(out) >= _SAMPLE_CAP:
+                        break
+        return out or None
+
+    # -- rules that never match what they were written for
+
+    def shadowing(self) -> tuple[dict[int, str], list[dict]]:
+        """Rule status by order ("shadowed", "partlyShadowed") and the findings."""
+        self.start("shadow")
+        status: dict[int, str] = {}
+        items: list[dict] = []
+        try:
+            for rules in _by_ruleset(self.parsed["rules"]):
+                self._shadow_ruleset(rules, status, items)
+        except _OutOfWork:
+            self.stopped["shadow"] = self.at
+        return status, items
+
+    def _shadow_ruleset(self, rules: list[dict], status: dict[int, str], items: list) -> None:
+        index = _StopIndex()
+        catch: dict | None = None
+        for later in rules:
+            self.at = later["line"]
+            self.spend(1)
+            if catch is not None:
+                status[later["order"]] = "shadowed"
+                item: dict[str, Any] = {
+                    "check": "rsyslogRuleShadowed",
+                    "line": later["line"],
+                    "order": later["order"],
+                    "message": f"The rule on line {later['line']} never runs: the rule on line "
+                    f"{catch['line']} matches every message and stops.",
+                }
+                _attach(item, later)
+                items.append(item)
+            elif index.size:
+                self._shadowed_by(later, index, status, items)
+            if later["stop"]:
+                logic = _filter_logic(later["filter"])
+                if logic[0] == "true":
+                    catch = catch or later
+                else:
+                    index.add(later, logic)
+
+    def _shadowed_by(
+        self, later: dict, index: _StopIndex, status: dict[int, str], items: list
+    ) -> None:
+        samples = self.rule_samples(later)
+        if not samples:
+            return
+        by: list[dict] = []
+        orders: set[int] = set()
+        caught: list[str] = []
+        for known, _ in samples:
+            e = index.first(known, self)
+            if e is not None:
+                if e["order"] not in orders:
+                    orders.add(e["order"])
+                    by.append(e)
+                caught.append(_example(known))
+        if not caught:
+            return
+        props = _rule_props(later["filter"])
+        their = _names(_rule_props(e["filter"]) for e in by)
+        which = "the rule on " if len(by) == 1 else "the rules on "
+        which += _lines([e["line"] for e in by])
+        es = "es" if len(by) == 1 else ""
+        item: dict[str, Any] = {
+            "check": "rsyslogRuleShadowed",
+            "line": later["line"],
+            "order": later["order"],
+        }
+        if len(caught) == len(samples):
+            status[later["order"]] = "shadowed"
+            item["message"] = (
+                f"The rule on line {later['line']} ({props}) never matches what it was "
+                f"written for: {which} ({their}) catch{es} the same messages first and stop"
+                + ("s." if len(by) == 1 else ".")
+            )
+        else:
+            status[later["order"]] = "partlyShadowed"
+            item["partly"] = True
+            item["message"] = (
+                f"The rule on line {later['line']} ({props}) is partly shadowed: {which} "
+                f"({their}) catch{es} some of the messages it was written for first and stop"
+                + ("s." if len(by) == 1 else ".")
+            )
+        item["examples"] = _unique(caught, 5)
+        _attach(item, later)
+        items.append(item)
+
+    # -- rules that write a file and let messages go on to another that does too
+
+    def no_stop(self, status: dict[int, str]) -> list[dict]:
+        self.start("noStop")
+        items: list[dict] = []
+        try:
+            for rules in _by_ruleset(self.parsed["rules"]):
+                self._no_stop_ruleset(rules, status, items)
+        except _OutOfWork:
+            self.stopped["noStop"] = self.at
+        return items
+
+    def _no_stop_ruleset(self, rules: list[dict], status: dict[int, str], items: list) -> None:
+        logic = [_filter_logic(r["filter"]) for r in rules]
+        live = [status.get(r["order"]) != "shadowed" for r in rules]
+        writers = [i for i, r in enumerate(rules) if live[i] and _writes_file(r)]
+        catch_stops = [i for i, r in enumerate(rules) if r["stop"] and logic[i][0] == "true"]
+        for idx, rule in enumerate(rules):
+            if rule["stop"] or not live[idx] or not _writes_file(rule):
+                continue
+            self.at = rule["line"]
+            self.spend(1)
+            examples: list[str] = []
+            if logic[idx][0] == "true":
+                # every later rule that writes, up to the first later catch-all that stops
+                s = bisect.bisect_right(catch_stops, idx)
+                end = catch_stops[s] if s < len(catch_stops) else len(rules) - 1
+                a, b = bisect.bisect_right(writers, idx), bisect.bisect_right(writers, end)
+                dup = [rules[w] for w in writers[a : min(b, a + _MAX_LISTED)]]
+                total = b - a
+            else:
+                dup, examples = self._duplicates(rules, idx, logic)
+                total = len(dup)
             if not dup:
                 continue
-            props = _rule_props(rule["filter"])
-            lines = _lines([d["line"] for d in dup])
-            if logic[0] == "true":
+            lines = _lines([d["line"] for d in dup], total)
+            many = total > 1
+            if logic[idx][0] == "true":
                 message = (
                     f"The rule on line {rule['line']} matches every message and has no stop, so "
-                    f"what the rules on {lines} store is kept twice (and indexed twice if both "
-                    "folders are monitored)."
-                    if len(dup) > 1
-                    else f"The rule on line {rule['line']} matches every message and has no stop, "
-                    f"so what the rule on {lines} stores is kept twice (and indexed twice if both "
-                    "folders are monitored)."
+                    f"what the rule{'s' if many else ''} on {lines} store"
+                    f"{'' if many else 's'} is kept twice (and indexed twice if both folders "
+                    "are monitored)."
                 )
             else:
                 message = (
-                    f"The rule on line {rule['line']} ({props}) writes its messages to a file and "
-                    f"has no stop, so the rule{'s' if len(dup) > 1 else ''} on {lines} store"
-                    f"{'' if len(dup) > 1 else 's'} them too: they are kept twice, and indexed "
-                    "twice if both folders are monitored."
+                    f"The rule on line {rule['line']} ({_rule_props(rule['filter'])}) writes its "
+                    f"messages to a file and has no stop, so the rule{'s' if many else ''} on "
+                    f"{lines} store{'' if many else 's'} them too: they are kept twice, and "
+                    "indexed twice if both folders are monitored."
                 )
             item: dict[str, Any] = {
                 "check": "rsyslogNoStop",
@@ -2725,7 +3902,169 @@ def _no_stop(parsed: dict, status: dict[int, str]) -> list[dict]:
                 item["examples"] = _unique(examples, 5)
             _attach(item, rule)
             items.append(item)
-    return items
+
+    def _duplicates(
+        self, rules: list[dict], idx: int, logic: list[tuple]
+    ) -> tuple[list[dict], list[str]]:
+        samples = self.rule_samples(rules[idx])
+        runs: list[dict[str, str] | None] = [known for known, _ in samples] if samples else [None]
+        dup: list[dict] = []
+        seen: set[int] = set()
+        examples: list[str] = []
+        for known in runs:
+            for j in range(idx + 1, len(rules)):
+                other, ol = rules[j], logic[j]
+                self.spend(1)
+                if known is None:
+                    hit = True if ol[0] == "true" else None
+                else:
+                    hit = self.match(ol, known)
+                if hit is True:
+                    if _writes_file(other) and other["order"] not in seen:
+                        seen.add(other["order"])
+                        dup.append(other)
+                        if known is not None:
+                            examples.append(_example(known))
+                    if other["stop"]:
+                        break
+                elif hit is None and other["stop"]:
+                    break
+        return dup, examples
+
+    # -- regexes that may not do what was meant
+
+    def regexes(self) -> tuple[list[dict], list[dict]]:
+        self.start("regex")
+        items: list[dict] = []
+        notes: list[dict] = []
+        try:
+            for rule in self.parsed["rules"]:
+                if not rule.get("disabled"):
+                    self.at = rule["line"]
+                    self._rule_regexes(rule, items, notes)
+            for tpl in self.parsed["templates"]:
+                if not tpl.get("disabled"):
+                    self.at = tpl["line"]
+                    self._template_regexes(tpl, items, notes)
+        except _OutOfWork:
+            self.stopped["regex"] = self.at
+        return items, notes
+
+    def _rule_regexes(self, rule: dict, items: list, notes: list) -> None:
+        reasons: list[str] = []
+        examples: list[str] = []
+        props: list[str] = []
+        unchecked: list[str] = []
+        unanchored = False
+        for c in _regex_conditions(rule["filter"]):
+            self.spend(1)
+            if c.get("tooComplex"):
+                unchecked.append(c["property"])
+                continue
+            if c.get("evaluable") is False:
+                continue
+            ere = c["operator"] == "ereregex"
+            parsed_re = self.tree(c["value"], ere)
+            if parsed_re is _COMPLEX:
+                unchecked.append(c["property"])
+                continue
+            props.append(c["property"])
+            if parsed_re is None:
+                reasons.append("invalid")
+                continue
+            tree, ere_chars, perl = parsed_re
+            start, end = _anchored(tree)
+            m = self.matcher(c)
+            own: Callable[[str], bool] | None = None
+            if m:
+                own = functools.partial(m.search, spend=self.spend)
+            if _glob_star(tree):
+                reasons.append("glob")
+                examples.extend(_glob_examples(tree, end, own))
+            marked, loose = _mark_loose(tree)
+            if loose:
+                reasons.append("dots")
+                unanchored = unanchored or not (start and end)
+                examples.extend(_dot_examples(marked, start, end, own))
+            if c.get("backslashLost"):
+                reasons.append("backslash")
+            if ere_chars and not ere:
+                reasons.append("ere")
+            if perl:
+                reasons.append("perl")
+            if _leading_dot_star(tree) and not start:
+                notes.append(
+                    {
+                        "check": "leadingDotStar",
+                        "line": rule["line"],
+                        "message": f"Line {rule['line']} ({c['property']}): the .* at the start "
+                        "of the regex changes nothing, as the match is not anchored.",
+                    }
+                )
+        if unchecked:
+            notes.append(
+                {
+                    "check": "regexNotChecked",
+                    "line": rule["line"],
+                    "message": f"The regex on line {rule['line']} ({_names(unchecked)}) was not "
+                    "checked: it is very long or deeply nested, or comes after the most regexes "
+                    "checked for one file. It is kept as written.",
+                }
+            )
+        if not reasons:
+            return
+        texts = []
+        for r in dict.fromkeys(reasons):
+            text = _REGEX_REASONS[r]
+            if r == "dots":
+                text = text.format(
+                    anchor=", and ^ and $ to match the whole value" if unanchored else ""
+                )
+            texts.append(text)
+        item: dict[str, Any] = {
+            "check": "rsyslogRegex",
+            "line": rule["line"],
+            "message": f"The regex on line {rule['line']} ({_names(props)}) may not do what was "
+            "meant: " + "; ".join(texts) + ".",
+        }
+        if examples:
+            item["examples"] = _unique(examples, 5)
+        _attach(item, rule)
+        items.append(item)
+
+    def _template_regexes(self, tpl: dict, items: list, notes: list) -> None:
+        unchecked = False
+        for part in tpl.get("parts", []):
+            rx = part.get("regex")
+            self.spend(1)
+            if not rx:
+                continue
+            if rx.get("tooComplex"):
+                unchecked = True
+                continue
+            parsed_re = self.tree(rx["expression"], rx["ere"])
+            if parsed_re is _COMPLEX:
+                unchecked = True
+            elif parsed_re is None and rx["expression"] == _clean(rx["expression"]):
+                items.append(
+                    {
+                        "check": "rsyslogRegex",
+                        "line": tpl["line"],
+                        "message": f"Template {tpl['name']} (line {tpl['line']}): the regex taken "
+                        f"from {part['property']} " + _REGEX_REASONS["invalid"] + ".",
+                    }
+                )
+                break
+        if unchecked:
+            notes.append(
+                {
+                    "check": "regexNotChecked",
+                    "line": tpl["line"],
+                    "message": f"A regex in template {tpl['name']} (line {tpl['line']}) was not "
+                    "checked: it is very long or deeply nested, or comes after the most regexes "
+                    "checked for one file. It is kept as written.",
+                }
+            )
 
 
 def _regex_conditions(f: dict | None) -> list[dict]:
@@ -2751,105 +4090,21 @@ _REGEX_REASONS = {
 }
 
 
-def _regex_lint(parsed: dict) -> tuple[list[dict], list[dict]]:
-    items, notes = [], []
-    for rule in parsed["rules"]:
-        if rule.get("disabled"):
-            continue
-        reasons: list[str] = []
-        examples: list[str] = []
-        props: list[str] = []
-        unanchored = False
-        for c in _regex_conditions(rule["filter"]):
-            if c.get("evaluable") is False:
-                continue
-            ere = c["operator"] == "ereregex"
-            parsed_re = _regex(c["value"], ere)
-            props.append(c["property"])
-            if parsed_re is None:
-                reasons.append("invalid")
-                continue
-            tree, ere_chars, perl = parsed_re
-            start, end = _anchored(tree)
-            own = _compiled(c["pattern"], bool(c.get("ignoreCase"))) if c.get("pattern") else None
-            if _glob_star(tree):
-                reasons.append("glob")
-                examples.extend(_glob_examples(tree, end, own))
-            marked, loose = _mark_loose(tree)
-            if loose:
-                reasons.append("dots")
-                unanchored = unanchored or not (start and end)
-                examples.extend(_dot_examples(marked, start, end, own))
-            if c.get("backslashLost"):
-                reasons.append("backslash")
-            if ere_chars and not ere:
-                reasons.append("ere")
-            if perl:
-                reasons.append("perl")
-            if _leading_dot_star(tree) and not start:
-                notes.append(
-                    {
-                        "check": "leadingDotStar",
-                        "line": rule["line"],
-                        "message": f"Line {rule['line']} ({c['property']}): the .* at the start "
-                        "of the regex changes nothing, as the match is not anchored.",
-                    }
-                )
-        if not reasons:
-            continue
-        texts = []
-        for r in dict.fromkeys(reasons):
-            text = _REGEX_REASONS[r]
-            if r == "dots":
-                text = text.format(
-                    anchor=", and ^ and $ to match the whole value" if unanchored else ""
-                )
-            texts.append(text)
-        item: dict[str, Any] = {
-            "check": "rsyslogRegex",
-            "line": rule["line"],
-            "message": f"The regex on line {rule['line']} ({', '.join(dict.fromkeys(props))}) may "
-            "not do what was meant: " + "; ".join(texts) + ".",
-        }
-        if examples:
-            item["examples"] = _unique(examples, 5)
-        _attach(item, rule)
-        items.append(item)
-    for tpl in parsed["templates"]:
-        if tpl.get("disabled"):
-            continue
-        for part in tpl.get("parts", []):
-            rx = part.get("regex")
-            if (
-                rx
-                and _regex(rx["expression"], rx["ere"]) is None
-                and rx["expression"] == _clean(rx["expression"])
-            ):
-                items.append(
-                    {
-                        "check": "rsyslogRegex",
-                        "line": tpl["line"],
-                        "message": f"Template {tpl['name']} (line {tpl['line']}): the regex taken "
-                        f"from {part['property']} " + _REGEX_REASONS["invalid"] + ".",
-                    }
-                )
-                break
-    return items, notes
-
-
-def _glob_examples(tree: tuple, anchored_end: bool, own: re.Pattern[str] | None) -> list[str]:
+def _glob_examples(tree: tuple, anchored_end: bool, own: Callable[[str], bool] | None) -> list[str]:
     try:
         base = _choices(tree)[0]
-    except _NoSamples:
+    except (_NoSamples, RecursionError):
         return []
     out = [base] + ([] if anchored_end else [base + "x"])
-    return [x for x in out if own is None or own.search(x)]
+    return [x for x in out if own is None or own(x)]
 
 
-def _dot_examples(marked: tuple, start: bool, end: bool, own: re.Pattern[str] | None) -> list[str]:
+def _dot_examples(
+    marked: tuple, start: bool, end: bool, own: Callable[[str], bool] | None
+) -> list[str]:
     try:
         base = _choices(marked)[0]
-    except _NoSamples:
+    except (_NoSamples, RecursionError):
         return []
     written = base.replace("\x00", ".")
     out = [base.replace("\x00", "x")]
@@ -2857,7 +4112,7 @@ def _dot_examples(marked: tuple, start: bool, end: bool, own: re.Pattern[str] | 
         out.append(("1" if written[0].isdigit() else "x") + written)
     if not end and written:
         out.append(written + ("0" if written[-1].isdigit() else "x"))
-    return [x for x in out if x != written and (own is None or own.search(x))]
+    return [x for x in out if x != written and (own is None or own(x))]
 
 
 _MESSAGE_PROPS = {"msg", "rawmsg", "rawmsg-after-pri", "structured-data", "jsonmesg"}
@@ -2936,8 +4191,11 @@ def _templates(parsed: dict) -> dict[str, dict]:
     return out
 
 
+_MODE = re.compile(r"0?[0-7]{3,4}")
+
+
 def _mode(value: str | None) -> int | None:
-    if not value or not re.fullmatch(r"0?[0-7]{3,4}", value):
+    if not value or not _MODE.fullmatch(value):
         return None
     return int(value, 8)
 
@@ -3034,8 +4292,15 @@ def _template_lint(parsed: dict, other_templates: tuple[str, ...]) -> list[dict]
     return items
 
 
-def _general_notes(parsed: dict) -> list[dict]:
-    notes: list[dict] = []
+def _unparsed_lines(lines: list[int]) -> str:
+    """The lines with statements not recognised; ``parse`` lists the first 50 only."""
+    if len(lines) < 50:
+        return _lines(lines)
+    return "first on " + _lines(lines[:_MAX_LISTED])
+
+
+def _general_notes(parsed: dict) -> _Capped:
+    notes = _Capped()
     for rule in parsed["rules"]:
         for line in rule.get("extraStopLines", []):
             notes.append(
@@ -3193,7 +4458,7 @@ def _general_notes(parsed: dict) -> list[dict]:
             {
                 "check": "includeNotRead",
                 "message": "This file includes other files ("
-                + ", ".join(parsed["includes"])
+                + _names(parsed["includes"])
                 + "); they are not read from here. Add them to the files to read to see their "
                 "rules.",
             }
@@ -3207,42 +4472,217 @@ def _general_notes(parsed: dict) -> list[dict]:
                 "message": f"{parsed['unparsed']} "
                 + ("statements were" if parsed["unparsed"] > 1 else "statement was")
                 + " not recognised and left out"
-                + (f" ({_lines(lines)})" if lines else "")
+                + (f" ({_unparsed_lines(lines)})" if lines else "")
                 + ".",
             }
         )
     return notes
 
 
-def _strip_none(items: list[dict]) -> list[dict]:
-    """Items without empty keys, each once (a listener on two ports gives the same note)."""
+class _Capped(list):
+    """Items of which only the first ``_MAX_PER_CHECK`` of each check are kept; the rest
+    are only counted (a file can repeat one thing many thousand times)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.counts: dict[str, int] = {}
+
+    def append(self, item: Any) -> None:
+        c = item.get("check")
+        n = self.counts.get(c, 0) + 1
+        self.counts[c] = n
+        if n <= _MAX_PER_CHECK or c in _UNCAPPED:
+            super().append(item)
+
+
+# A rule's destination shows whether it is shadowed, so these are never cut short (there is
+# at most one for each rule kept).
+_UNCAPPED = {"rsyslogRuleShadowed"}
+
+_LIMIT_TEXT = {
+    "nesting": "Blocks or brackets nested more than {nesting} deep were skipped{at}; what they "
+    "hold counts as not recognised.",
+    "rules": "Only the first {rules} rules are kept; {count} more were left out{at}.",
+    "actions": "Only the first {actions} actions are kept; {count} more were left out{at}.",
+    "conditions": "Some actions are under more than {context} conditions{at}; the ones past "
+    "that are taken as unknown, so those rules are not evaluated.",
+    "expressions": "Some expressions are too long to read in full{at}; they are kept as written "
+    "but not evaluated.",
+    "regexes": "This file has more regexes than are checked for one file; the rest are kept as "
+    "written but not checked{at}.",
+    "filters": "The rules' filters hold more text than is kept for one file; the rest keep a "
+    "shortened text and are not evaluated{at}.",
+    "templates": "Only the first {templates} templates and {parts} template parts are kept; the "
+    "rest were left out{at}.",
+    "listeners": "Only the first {listeners} listeners are kept; {count} more were left out{at}.",
+    "includes": "Only the first {includes} includes are kept; {count} more were left out{at}.",
+    "rulesets": "Only the first {rulesets} rulesets are kept; {count} more were left out{at}.",
+    "modules": "Only the first {modules} modules are kept; {count} more were left out{at}.",
+    "comments": "Only the first {comments} comment lines were read to find commented-out "
+    "rules{at}.",
+    "statements": "Only the first {statements} statements and comment lines are read; the "
+    "rest of the file{at} counts as not recognised.",
+    "size": "Only the first {size} MB of this file are read; the rest{at} counts as not "
+    "recognised.",
+}
+_LIMIT_NUMBERS = {
+    "nesting": MAX_NESTING,
+    "rules": MAX_RULES,
+    "actions": _MAX_ACTIONS,
+    "context": _MAX_CONTEXT,
+    "templates": _MAX_TEMPLATES,
+    "parts": _MAX_TEMPLATE_PARTS,
+    "listeners": _MAX_LISTENERS,
+    "includes": _MAX_INCLUDES,
+    "rulesets": _MAX_RULESETS,
+    "modules": _MAX_MODULES,
+    "comments": _MAX_COMMENT_RULES,
+    "statements": _MAX_STATEMENTS,
+    "size": MAX_FILE_BYTES // (1024 * 1024),
+}
+_STOPPED_TEXT = {
+    "shadow": "The check for shadowed rules stopped{at}: this file has too many rules to "
+    "compare them all, so the rules from there on were not checked.",
+    "noStop": "The check for rules without stop stopped{at}: this file has too many rules to "
+    "compare them all, so the rules from there on were not checked.",
+    "regex": "The regex checks stopped{at}: this file has too many regexes to check them all, "
+    "so the rules and templates from there on were not checked.",
+}
+
+
+def _limit_notes(parsed: dict) -> list[dict]:
+    """A note for each limit the reader reached (see ``parse``)."""
+    notes: list[dict] = []
+    for lim in parsed.get("limits") or []:
+        kind, line = lim.get("kind"), lim.get("line")
+        at = f" (first on line {line})" if line else ""
+        if kind == "error":
+            notes.append(
+                {
+                    "check": "readError",
+                    "line": line,
+                    "message": "Part of this file could not be read because of an internal "
+                    f"error{at}; it counts as not recognised.",
+                }
+            )
+            continue
+        text = _LIMIT_TEXT.get(
+            kind, "Part of this file was left out: it is larger than what is read for one file{at}."
+        )
+        notes.append(
+            {
+                "check": "readLimit",
+                "line": line,
+                "message": text.format(at=at, count=lim.get("count", 1), **_LIMIT_NUMBERS),
+            }
+        )
+    return notes
+
+
+def _stopped_notes(stopped: dict[str, int | None]) -> list[dict]:
+    return [
+        {
+            "check": "checkStopped",
+            "line": line,
+            "message": _STOPPED_TEXT[check].format(at=f" at line {line}" if line else ""),
+        }
+        for check, line in stopped.items()
+    ]
+
+
+def _finish(items: list[dict], kind: str) -> tuple[list[dict], list[dict]]:
+    """Items without empty keys, each once (a listener on two ports gives the same note),
+    and at most ``_MAX_PER_CHECK`` of each check; then notes saying how many were left out."""
+    counts = dict(getattr(items, "counts", {}))
     out: list[dict] = []
+    seen: set[str] = set()
+    kept: dict[str, int] = {}
     for i in items:
         item = {k: v for k, v in i.items() if v is not None}
-        if item not in out:
+        key = json.dumps(item, sort_keys=True, default=str)
+        if key in seen:
+            continue
+        seen.add(key)
+        c = item.get("check")
+        kept[c] = kept.get(c, 0) + 1
+        if kept[c] <= _MAX_PER_CHECK or c in _UNCAPPED:
             out.append(item)
-    return out
+    cut = []
+    for c in sorted(set(kept) | set(counts), key=str):
+        n = max(kept.get(c, 0), counts.get(c, 0))
+        if n > _MAX_PER_CHECK and c not in _UNCAPPED:
+            cut.append(
+                {
+                    "check": "listCut",
+                    "message": f"Only the first {_MAX_PER_CHECK} of {n} {c} {kind} are listed.",
+                }
+            )
+    return out, cut
 
 
 def lint(parsed: dict, other_templates: tuple[str, ...] = ()) -> tuple[list[dict], list[dict]]:
     """Findings and notes for one parsed file. ``other_templates`` names templates other
-    files read define (so a rule using one is not reported as missing)."""
-    status, items = _shadowing(parsed)
-    items += _no_stop(parsed, status)
-    regex_items, notes = _regex_lint(parsed)
-    items += regex_items
-    path_items, path_notes = _path_lint(parsed)
-    items += path_items
-    notes += path_notes
-    mode_items, mode_notes = _file_mode_lint(parsed)
-    items += mode_items
-    notes += mode_notes
-    items += _template_lint(parsed, tuple(other_templates))
-    notes += _general_notes(parsed)
+    files read define (so a rule using one is not reported as missing). Never raises: a
+    check that fails is named in a ``checkError`` note, and one that has too much to compare
+    stops and says so in a ``checkStopped`` note."""
+    try:
+        return _lint(parsed, tuple(other_templates))
+    except Exception:  # noqa: BLE001 - the checks must not stop a build
+        return [], [
+            {
+                "check": "checkError",
+                "message": "The checks could not be run on this file because of an internal error.",
+            }
+        ]
+
+
+def _lint(parsed: dict, other_templates: tuple[str, ...]) -> tuple[list[dict], list[dict]]:
+    checker = _Checker(parsed)
+    failed: list[str] = []
+
+    def step(name: str, fn: Callable[..., Any], *args: Any) -> Any:
+        try:
+            return fn(*args)
+        except Exception:  # noqa: BLE001
+            failed.append(name)
+            return None
+
+    items: list[dict] = []
+    notes = _Capped()
+    status, shadowed = step("shadowed rules", checker.shadowing) or ({}, [])
+    items += shadowed
+    items += step("rules without stop", checker.no_stop, status) or []
+    for name, fn, args in (
+        ("regexes", checker.regexes, ()),
+        ("paths", _path_lint, (parsed,)),
+        ("file modes", _file_mode_lint, (parsed,)),
+    ):
+        found, noted = step(name, fn, *args) or ([], [])
+        items += found
+        for n in noted:
+            notes.append(n)
+    items += step("templates", _template_lint, parsed, other_templates) or []
+    general = step("notes", _general_notes, parsed)
+    for n in general or []:
+        notes.append(n)
+    for name, c in (general.counts if general is not None else {}).items():
+        notes.counts[name] = max(notes.counts.get(name, 0), c)
+    for n in (step("limits", _limit_notes, parsed) or []) + _stopped_notes(checker.stopped):
+        notes.append(n)
+    if failed:
+        notes.append(
+            {
+                "check": "checkError",
+                "message": "Some checks could not be run on this file because of an internal "
+                f"error ({', '.join(failed)}); the findings may be incomplete.",
+            }
+        )
     order = {c: i for i, c in enumerate(CHECKS)}
     items.sort(key=lambda i: (i.get("line") or 0, order.get(i["check"], 99)))
     notes.sort(key=lambda i: i.get("line") or 0)
-    return _strip_none(items), _strip_none(notes)
+    found, items_cut = _finish(items, "findings")
+    noted, notes_cut = _finish(notes, "notes")
+    return found, noted + items_cut + notes_cut
 
 
 # --------------------------------------------------------------------------------------
@@ -3258,14 +4698,17 @@ _HOST_PROPS = {
 
 def _path_parts(parts: list[dict]) -> list[dict]:
     out: list[dict] = []
+    texts: list[str] = []
     for p in parts:
         if "text" in p:
-            if out and "text" in out[-1]:
-                out[-1] = {"text": out[-1]["text"] + p["text"]}
-            else:
-                out.append({"text": p["text"]})
+            texts.append(p["text"])
         elif "property" in p:
+            if texts:
+                out.append({"text": "".join(texts)})
+                texts = []
             out.append({"property": p["property"]})
+    if texts:
+        out.append({"text": "".join(texts)})
     return out
 
 
@@ -3307,17 +4750,24 @@ def _host_segment(tpl_parts: list[dict], parts: list[dict]) -> tuple[str | None,
 
 
 def _glob(parts: list[dict]) -> str:
-    out = ""
+    out: list[str] = []
+    star = False
     for p in parts:
         if "text" in p:
-            out += p["text"]
-        elif not out.endswith("*"):
-            out += "*"
-    return out
+            out.append(p["text"])
+            star = p["text"].endswith("*") or (star and not p["text"])
+        elif not star:
+            out.append("*")
+            star = True
+    return "".join(out)
 
 
-def _statuses(parsed: dict) -> dict[int, str]:
-    status, _ = _shadowing(parsed)
+def _statuses(items: list[dict]) -> dict[int, str]:
+    """Rule status by order, from the shadow findings."""
+    status: dict[int, str] = {}
+    for i in items:
+        if i.get("check") == "rsyslogRuleShadowed" and isinstance(i.get("order"), int):
+            status[i["order"]] = "partlyShadowed" if i.get("partly") else "shadowed"
     return status
 
 
@@ -3325,43 +4775,70 @@ def destinations(parsed: dict, linted: tuple[list[dict], list[dict]] | None = No
     """One entry per file, dynafile template and forward target the rules write to (rules that
     are only commented out create none), with its rules and their status, the glob path a
     monitor input needs, the 1-based segment holding the sender's name, and its own lint
-    and notes. ``linted`` is ``lint(parsed)`` when already computed."""
+    and notes. ``linted`` is ``lint(parsed)`` when already computed. Never raises: an entry
+    that cannot be made is left out."""
+    try:
+        return _destinations(parsed, linted)
+    except Exception:  # noqa: BLE001 - must not stop a build
+        return []
+
+
+def _destinations(parsed: dict, linted: tuple[list[dict], list[dict]] | None) -> list[dict]:
     items, notes = linted if linted is not None else lint(parsed)
-    status = _statuses(parsed)
+    status = _statuses(items)
     templates = _templates(parsed)
     last_in_ruleset = {rules[-1]["order"] for rules in _by_ruleset(parsed["rules"])}
     out: dict[str, dict] = {}
+    listed: dict[str, set[int]] = {}
     for rule in parsed["rules"]:
         for a in rule["actions"]:
             key = a.get("destination")
             if not key:
                 continue
-            d = out.get(key)
-            if d is None:
-                d = out[key] = _destination(parsed["path"], key, a, templates)
-            if any(r["order"] == rule["order"] for r in d["rules"]):
+            try:
+                d = out.get(key)
+                if d is None:
+                    d = out[key] = _destination(parsed["path"], key, a, templates)
+                    listed[key] = set()
+                if rule["order"] in listed[key]:
+                    continue
+                listed[key].add(rule["order"])
+                state = "disabled" if rule.get("disabled") else status.get(rule["order"], "ok")
+                d["rules"].append(
+                    {
+                        "order": rule["order"],
+                        "ruleset": rule["ruleset"],
+                        "line": rule["line"],
+                        "filter": rule["filter"],
+                        "stop": rule["stop"],
+                        "status": state,
+                    }
+                )
+                f = rule["filter"]
+                if not rule.get("disabled") and (
+                    (f is not None and f.get("kind") == "selector" and f.get("all"))
+                    or (f is None and rule["order"] in last_in_ruleset)
+                ):
+                    d["catchAll"] = True
+            except Exception:  # noqa: BLE001
                 continue
-            state = "disabled" if rule.get("disabled") else status.get(rule["order"], "ok")
-            d["rules"].append(
-                {
-                    "order": rule["order"],
-                    "ruleset": rule["ruleset"],
-                    "line": rule["line"],
-                    "filter": rule["filter"],
-                    "stop": rule["stop"],
-                    "status": state,
-                }
-            )
-            f = rule["filter"]
-            if not rule.get("disabled") and (
-                (f is not None and f.get("kind") == "selector" and f.get("all"))
-                or (f is None and rule["order"] in last_in_ruleset)
-            ):
-                d["catchAll"] = True
-    for d in out.values():
-        d["lint"] = [i for i in items if i.get("destination") == d["key"]]
-        d["notes"] = [n for n in notes if n.get("destination") == d["key"]]
-    return json.loads(json.dumps(list(out.values())))
+    own_items: dict[str, list[dict]] = {}
+    own_notes: dict[str, list[dict]] = {}
+    for i in items:
+        if i.get("destination") in out:
+            own_items.setdefault(i["destination"], []).append(i)
+    for n in notes:
+        if n.get("destination") in out:
+            own_notes.setdefault(n["destination"], []).append(n)
+    kept = []
+    for key, d in out.items():
+        d["lint"] = own_items.get(key, [])
+        d["notes"] = own_notes.get(key, [])
+        try:
+            kept.append(json.loads(json.dumps(d)))
+        except Exception:  # noqa: BLE001
+            continue
+    return kept
 
 
 def _destination(path: str, key: str, action: dict, templates: dict[str, dict]) -> dict:
@@ -3425,7 +4902,14 @@ def _destination(path: str, key: str, action: dict, templates: dict[str, dict]) 
 def sample_path(destination: dict, tokens: dict[str, str] | None = None) -> str | None:
     """A concrete path the destination could write, each property replaced by a token
     without "/" (``HOST_TOKEN`` for the sender's name), for matching monitor inputs. None
-    for a forward target."""
+    for a forward target (or anything else it cannot make a path of)."""
+    try:
+        return _sample_path(destination, tokens)
+    except Exception:  # noqa: BLE001 - must not stop a build
+        return None
+
+
+def _sample_path(destination: dict, tokens: dict[str, str] | None) -> str | None:
     parts = destination.get("pathParts")
     if destination.get("kind") == "forward" or not parts:
         return None

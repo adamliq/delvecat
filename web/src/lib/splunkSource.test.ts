@@ -84,7 +84,10 @@ describe("fetchSplunkCatalog", () => {
   });
 });
 
-import { ALL_PARTS, DEFAULT_PARTS, buildSearch, formKey, invalidIndexes, splQuote, withNeeds } from "./splunkBuild";
+import {
+  ALL_PARTS, DEFAULT_PARTS, DEFAULT_RSYSLOG_PATH, MAX_RSYSLOG_FILES, OPTIONAL_PARTS, PART_GROUPS, RSYSLOG_PATH, buildSearch, formKey, invalidIndexes,
+  invalidRsyslogPaths, parseRsyslogPaths, rsyslogPathsProblem, splQuote, withNeeds,
+} from "./splunkBuild";
 
 describe("build search", () => {
   it("quotes values so they cannot add arguments or commands", () => {
@@ -114,12 +117,51 @@ describe("build search", () => {
     expect(invalidIndexes('web, a b, x" | y')).toEqual(["a b", 'x" | y']);
   });
 
-  it("lists every part once, adds what parts need, and leaves field discovery out by default", () => {
+  it("reads rsyslog files only with the rsyslog part, and only those the app may read", () => {
+    const base = { searchTimeout: 0, redact: "none" as const, instance: "", instanceName: "" };
+    expect(buildSearch({ ...base, parts: ["inputs", "rsyslog"], rsyslogPaths: " /etc/rsyslog.conf, /etc/rsyslog.d/*.conf ,/etc/rsyslog.conf" }))
+      .toBe('| delvecatbuild parts="inputs,rsyslog" searchtimeout=0 redact=none rsyslogpaths="/etc/rsyslog.conf,/etc/rsyslog.d/*.conf"');
+    // Not ticked: not sent. Empty: the build reads the default file.
+    expect(buildSearch({ ...base, parts: ["inputs"], rsyslogPaths: "/etc/rsyslog.conf" })).not.toContain("rsyslogpaths");
+    expect(buildSearch({ ...base, parts: ["rsyslog"], rsyslogPaths: " , " })).not.toContain("rsyslogpaths");
+    // A file the app may not read is never sent (the Build page does not start such a build).
+    expect(buildSearch({ ...base, parts: ["rsyslog"], rsyslogPaths: '/etc/rsyslog.conf,/etc/shadow" | delete' })).not.toContain("rsyslogpaths");
+  });
+
+  it("allows only /etc/rsyslog.conf and /etc/rsyslog.d/<name>.conf, as the app's command does", () => {
+    for (const ok of [DEFAULT_RSYSLOG_PATH, "/etc/rsyslog.conf", "/etc/rsyslog.d/*.conf", "/etc/rsyslog.d/50-default.conf", "/etc/rsyslog.d/a_b.c.conf"]) {
+      expect(RSYSLOG_PATH.test(ok), ok).toBe(true);
+    }
+    for (const bad of [
+      "/etc/shadow", "/etc/rsyslog.d/../shadow.conf", "/etc/rsyslog.d/sub/x.conf", "/tmp/x.conf", "etc/rsyslog.conf", "/etc/rsyslog.d/x.conf;id",
+      "/etc/rsyslog.d/x.conf ", "/etc/rsyslog.d/.conf", "/etc/rsyslog.d/x.cfg", "/etc/rsyslog.conf.d/x.conf", "/etc/rsyslog.d/x y.conf", "/etc/rsyslog.d/x.conf\n",
+    ]) {
+      expect(RSYSLOG_PATH.test(bad), bad).toBe(false);
+    }
+    expect(parseRsyslogPaths(" /etc/rsyslog.conf,, /etc/rsyslog.conf ,/etc/rsyslog.d/x.conf ")).toEqual(["/etc/rsyslog.conf", "/etc/rsyslog.d/x.conf"]);
+    expect(invalidRsyslogPaths("/etc/rsyslog.conf, /etc/passwd, ../x.conf")).toEqual(["/etc/passwd", "../x.conf"]);
+    expect(rsyslogPathsProblem("")).toBe("");
+    expect(rsyslogPathsProblem("/etc/rsyslog.d/*.conf")).toBe("");
+    expect(rsyslogPathsProblem("/etc/passwd")).toBe("Not files the app may read: /etc/passwd. Only /etc/rsyslog.conf and /etc/rsyslog.d/<name>.conf (* allowed in the name).");
+    const many = Array.from({ length: MAX_RSYSLOG_FILES + 1 }, (_, i) => `/etc/rsyslog.d/f${i}.conf`).join(",");
+    expect(rsyslogPathsProblem(many)).toBe("At most 50 files, not 51.");
+  });
+
+  it("marks the rsyslog part as reading local files, in the Data group", () => {
+    const data = PART_GROUPS.find((g) => g.parts.some((p) => p.id === "rsyslog"))!;
+    expect(data.name).toBe("Data");
+    expect(data.parts.find((p) => p.id === "rsyslog")?.files).toBe(true);
+    expect(PART_GROUPS.flatMap((g) => g.parts).filter((p) => p.files).map((p) => p.id)).toEqual(["rsyslog"]);
+  });
+
+  it("lists every part once, adds what parts need, and leaves field discovery and rsyslog out by default", () => {
     expect(new Set(ALL_PARTS).size).toBe(ALL_PARTS.length);
     expect(withNeeds(["fields"])).toEqual(["inventory", "fields"]);
     expect(withNeeds(["hostSourcetypes"])).toEqual(["inventory", "hosts", "hostSourcetypes"]);
     expect(DEFAULT_PARTS).not.toContain("fields");
-    expect(DEFAULT_PARTS.length).toBe(ALL_PARTS.length - 1);
+    expect(DEFAULT_PARTS).not.toContain("rsyslog");
+    expect(OPTIONAL_PARTS).toEqual(["fields", "rsyslog"]);
+    expect(DEFAULT_PARTS.length).toBe(ALL_PARTS.length - OPTIONAL_PARTS.length);
   });
 
   it("reads Splunk Web's CSRF cookie", () => {

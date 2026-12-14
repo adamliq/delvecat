@@ -25,7 +25,8 @@ def build(out: Path, *args: str) -> Path:
 @pytest.fixture(scope="module")
 def parts(tmp_path_factory):
     d = tmp_path_factory.mktemp("parts")
-    no_indexes = ",".join(n for n in splunk.EXTRACTORS if n not in ("indexes", "fields"))
+    # Not rsyslog: it reads this machine's files.
+    no_indexes = ",".join(n for n in splunk.EXTRACTORS if n not in ("indexes", "fields", "rsyslog"))
     return {
         # a search head without the indexes: they are configured on the indexers
         "sh": build(

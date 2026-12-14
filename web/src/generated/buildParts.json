@@ -1404,6 +1404,23 @@
     }
    ]
   },
+  "rsyslog": {
+   "instanceFacts": [],
+   "links": [
+    "rsyslogConfig contains rsyslogDestination"
+   ],
+   "measures": [],
+   "objects": [
+    "rsyslogConfig",
+    "rsyslogDestination"
+   ],
+   "steps": [
+    {
+     "kind": "file",
+     "name": "/etc/rsyslog.d/remote.conf"
+    }
+   ]
+  },
   "savedSearches": {
    "instanceFacts": [],
    "links": [

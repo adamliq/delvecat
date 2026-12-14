@@ -132,6 +132,8 @@ ENTITY_TYPES = frozenset(
         "azureResourceType",
         "restDefinition",
         "webExposeRule",
+        "rsyslogConfig",
+        "rsyslogDestination",
     }
 )
 

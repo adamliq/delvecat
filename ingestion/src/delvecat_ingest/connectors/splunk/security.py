@@ -204,12 +204,56 @@ def drilldown_properties(c: dict[str, Any]) -> dict[str, Any]:
 
 
 _NEXT_STEPS_MAX = 4000
-_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+# An email address is r"[\w.+-]+@[\w-]+(\.[\w-]+)+". Searched for with that regex, a long
+# run of word characters with no "@" after it takes time that grows with the square of its
+# length (and a long dotted name a lot of memory), so sub_addresses finds the same matches
+# another way.
+_ADDRESS_LOCAL = re.compile(r"[\w.+-]+")
+_DOMAIN_RUN = re.compile(r"[\w.-]*")
+
+
+def _domain_end(text: str, start: int) -> int | None:
+    """Where ``[\\w-]+(?:\\.[\\w-]+)+`` matched at ``start`` ends (None when it does not):
+    the longest stretch of names joined by single dots, with at least one dot."""
+    run = _DOMAIN_RUN.match(text, start).group()
+    if not run or run[0] == ".":
+        return None
+    end = run.find("..")
+    if end < 0:
+        end = len(run) - 1 if run.endswith(".") else len(run)
+    return start + end if "." in run[:end] else None
+
+
+def sub_addresses(text: str, replacement: str) -> str:
+    """``text`` with each email address replaced, exactly as
+    ``re.sub(r"[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+", replacement, text)`` would, in time linear in
+    the length of the text."""
+    if "@" not in text:
+        return text
+    out: list[str] = []
+    pos = 0
+    n = len(text)
+    # The part before "@" is a whole run of [\w.+-] characters ("@" is not one of them),
+    # cut at the end of the previous address; the domain does not depend on where it starts.
+    for run in _ADDRESS_LOCAL.finditer(text):
+        start, at = max(run.start(), pos), run.end()
+        if at >= n or text[at] != "@" or start >= at:
+            continue
+        end = _domain_end(text, at + 1)
+        if end is None:
+            continue
+        out.append(text[pos:start])
+        out.append(replacement)
+        pos = end
+    if not out:
+        return text
+    out.append(text[pos:])
+    return "".join(out)
 
 
 def _no_address(text: Any) -> str | None:
     """A drilldown's name with email addresses replaced by <user>."""
-    out = _ADDRESS.sub("<user>", str(text or "")).strip()
+    out = sub_addresses(str(text or ""), "<user>").strip()
     return out or None
 # A credential word, one ":" or "=" (not "==", "=~", "!=" or ":="), and its value.
 _CREDENTIAL = re.compile(
@@ -240,7 +284,7 @@ def _quoted(value: str) -> str:
 def scrub_text(text: str) -> str:
     """Free text with email addresses and credential-like values (``password=...``,
     ``token: ...``, ``Bearer ...``) replaced."""
-    out = _ADDRESS.sub("<email>", text)
+    out = sub_addresses(text, "<email>")
     out = _CREDENTIAL.sub(_credential, out)
     return _BEARER.sub(lambda m: f"{m.group(1)} <redacted>", out)
 
