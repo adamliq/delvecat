@@ -249,6 +249,16 @@ const SECTIONS: Section[] = [
           address is not imported, and text with a key, secret or password is refused.
         </p>
         <p>
+          <strong>Splunk Cloud IP allowlists.</strong> A build reads only how many subnets each ACS IP allowlist feature has.
+          Under <em>Splunk Cloud IP allowlists</em>, import the subnets themselves: the output of <code>acs ip-allowlist list</code>
+          (JSON), or CSV of feature and subnet (a header is optional; a column of subnets alone takes the feature you choose).
+          Each subnet shows with its feature&apos;s use case, port and description (<code>acs</code>, <code>search-api</code>,
+          <code>hec</code>, <code>s2s</code>, <code>search-ui</code>, <code>idm-ui</code>, <code>idm-api</code> and
+          <code>federated-search</code>), and is flagged when the feature does not take its address family, or it is open to
+          every address. When the last build read the stack&apos;s counts, a feature whose imported subnets differ in number is
+          pointed out. Text with a key, secret, token or password is refused; nothing is changed in Splunk Cloud.
+        </p>
+        <p>
           <strong>Ingest Processor pipelines.</strong> Under <em>Ingest Processor pipelines</em>, import the pipeline
           overview from Splunk Cloud (the JSON list with <code>items</code>; import each page if there are several). Each
           pipeline shows as a <em>Pipeline</em> object, found by its title, with its description, runtime

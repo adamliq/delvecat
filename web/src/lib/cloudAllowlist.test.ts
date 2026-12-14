@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import {
+  allowlistCsvRows, allowlistStore, entryNotes, featureOf, FEATURES, parseAllowlist, parseSubnet, subnetSize, type AllowlistEntry,
+} from "./cloudAllowlist";
+
+describe("Splunk Cloud IP allowlists", () => {
+  it("knows the eight ACS features with their port and use case", () => {
+    expect(FEATURES.map((f) => f.feature)).toEqual(["acs", "search-api", "hec", "s2s", "search-ui", "idm-ui", "idm-api", "federated-search"]);
+    expect(FEATURES.find((f) => f.feature === "s2s")).toMatchObject({ useCase: "Indexer ingestion", port: "9997" });
+    expect(featureOf("Search_API")).toBe("search-api");
+    expect(featureOf("Indexer ingestion")).toBe("s2s");
+    expect(featureOf("HEC access for ingestion")).toBe("hec");
+    expect(featureOf("ssh")).toBeUndefined();
+  });
+
+  it("reads subnets and single addresses, IPv4 and IPv6", () => {
+    expect(parseSubnet("198.51.100.0/24")).toMatchObject({ cidr: "198.51.100.0/24", version: 4, hostBits: false });
+    expect(parseSubnet("203.0.113.7")).toMatchObject({ cidr: "203.0.113.7/32", prefix: 32 });
+    expect(parseSubnet("10.1.2.3/8")).toMatchObject({ cidr: "10.0.0.0/8", hostBits: true });
+    expect(parseSubnet("2001:DB8:0:0::/32")).toMatchObject({ cidr: "2001:db8::/32", version: 6 });
+    expect(parseSubnet("2001:db8::1")?.cidr).toBe("2001:db8::1/128");
+    expect(parseSubnet("::ffff:192.0.2.1")?.cidr).toBe("::ffff:c000:201/128");
+    for (const bad of ["300.1.1.1", "1.2.3.4/33", "2001:db8::1::2", "host.example", "1.2.3", ""]) expect(parseSubnet(bad)).toBeUndefined();
+    expect(subnetSize({ version: 4, prefix: 24 })).toBe("256 addresses");
+    expect(subnetSize({ version: 4, prefix: 0 })).toBe("every address");
+  });
+
+  it("reads the ACS list of every feature", () => {
+    const r = parseAllowlist(JSON.stringify({ s2s: { subnets: ["198.51.100.0/24", "203.0.113.5"] }, hec: { subnets: [] }, "search-api": { subnets: ["192.0.2.0/28"] } }), { stack: "acme-cloud" });
+    expect(r.problems).toEqual([]);
+    expect(r.entries.map((e) => [e.feature, e.subnet, e.stack])).toEqual([
+      ["s2s", "198.51.100.0/24", "acme-cloud"], ["s2s", "203.0.113.5/32", "acme-cloud"], ["search-api", "192.0.2.0/28", "acme-cloud"],
+    ]);
+  });
+
+  it("reads one feature's list with the feature chosen", () => {
+    expect(parseAllowlist('{"subnets":["198.51.100.0/24"]}', { feature: "hec" }).entries[0]).toMatchObject({ feature: "hec", subnet: "198.51.100.0/24" });
+    expect(parseAllowlist('{"subnets":["198.51.100.0/24"]}').problems[0]).toMatch(/no feature/);
+  });
+
+  it("reads CSV with or without a header, and space-separated lines", () => {
+    const withHeader = parseAllowlist("Use case;IP address\nIndexer ingestion;198.51.100.0/24\nSearch head API access;192.0.2.1\n");
+    expect(withHeader.entries.map((e) => `${e.feature} ${e.subnet}`)).toEqual(["s2s 198.51.100.0/24", "search-api 192.0.2.1/32"]);
+    expect(parseAllowlist("hec,203.0.113.0/24\nacs,192.0.2.0/24").entries).toHaveLength(2);
+    expect(parseAllowlist("s2s 198.51.100.0/24\nhec 203.0.113.9").entries.map((e) => e.feature)).toEqual(["s2s", "hec"]);
+    expect(parseAllowlist("198.51.100.0/24\n203.0.113.0/24", { feature: "s2s" }).entries).toHaveLength(2);
+  });
+
+  it("says what it could not read, and refuses secrets", () => {
+    const r = parseAllowlist("feature,subnet\nssh,198.51.100.0/24\ns2s,not-an-ip\ns2s,10.1.2.3/8");
+    expect(r.entries.map((e) => e.subnet)).toEqual(["10.0.0.0/8"]);
+    expect(r.problems.join(" | ")).toMatch(/"ssh" is not an IP allowlist feature.*not an IP address.*host bits set; kept as 10.0.0.0\/8/);
+    expect(parseAllowlist("feature,subnet,password\ns2s,198.51.100.0/24,x").entries).toEqual([]);
+    expect(parseAllowlist('{"s2s": {"subnets": ["1.2.3.4"]}, "token": "abc"}').entries).toEqual([]);
+  });
+
+  it("notes subnets a feature does not take, and wide ones", () => {
+    expect(entryNotes("acs", parseSubnet("2001:db8::/48"))).toEqual(["acs takes IPv4 subnets only"]);
+    expect(entryNotes("federated-search", parseSubnet("198.51.100.0/24"))).toEqual(["federated-search takes IPv6 subnets only"]);
+    expect(entryNotes("s2s", parseSubnet("0.0.0.0/0"))).toEqual(["open to every address"]);
+    expect(entryNotes("hec", parseSubnet("10.0.0.0/6"))).toEqual(["a very wide subnet"]);
+    expect(entryNotes("s2s", parseSubnet("198.51.100.0/24"))).toEqual([]);
+  });
+
+  it("writes CSV rows with what each feature is for", () => {
+    const rows = parseAllowlist("hec,203.0.113.0/24\ns2s,198.51.100.0/24").entries.map((e) => ({ ...e, at: "" }) as AllowlistEntry);
+    expect(allowlistCsvRows(rows)[0]).toEqual([undefined, "hec", "HEC access for ingestion", "203.0.113.0/24", "IPv4", "443", "inbound", expect.stringMatching(/HTTP data/), undefined]);
+    expect(allowlistCsvRows(rows)[1][1]).toBe("s2s"); // features in the table's order
+  });
+
+  it("keeps them in the app's KV collection, by kind", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const fetchFn = async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      if (url.includes("current-context")) return new Response(JSON.stringify({ entry: [{ content: { username: "pub" } }] }));
+      if (!init?.method) return new Response(JSON.stringify([{ _key: "ipallow-s2s~~1.2.3.0_24", kind: "cloudIpAllowlist", feature: "s2s", subnet: "1.2.3.0/24", at: "x" }, { _key: "bad", kind: "cloudIpAllowlist", feature: "ssh", subnet: "1.2.3.4/32", at: "x" }]));
+      return new Response("{}");
+    };
+    const store = allowlistStore(fetchFn);
+    expect((await store.list()).map((r) => r.feature)).toEqual(["s2s"]);
+    expect(decodeURIComponent(calls[0].url)).toContain('query={"kind":"cloudIpAllowlist"}');
+    await store.save(parseAllowlist("s2s,198.51.100.0/24").entries);
+    const save = calls.find((c) => c.url.includes("batch_save"))!;
+    expect(JSON.parse(String(save.init!.body))[0]).toMatchObject({ kind: "cloudIpAllowlist", feature: "s2s", subnet: "198.51.100.0/24" });
+    await store.removeAll();
+    expect(decodeURIComponent(calls.at(-1)!.url)).toContain('query={"kind":"cloudIpAllowlist"}');
+    await expect(store.remove("demo-catalog")).rejects.toThrow(/Not an imported/);
+  });
+});
