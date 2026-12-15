@@ -583,6 +583,10 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
         kind, builtin = found
         merged = {**defaults_stanza, **keys}
         index = merged.get("index") or "main"
+        if index == "default":
+            index = "main"
+        # A HEC token may also write to the indexes its senders name (indexes = a, b).
+        allowed = split_list(merged.get("indexes")) if kind == "http" else []
         own = sorted(
             k for k, v in merged.items() if k not in STANDARD_INPUT_KEYS and v not in (None, "")
         )
@@ -612,6 +616,7 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
                 "deploymentApp": app,
                 "stanza": stanza,
                 "index": index,
+                "allowedIndexes": allowed or None,
                 "sourcetype": merged.get("sourcetype") or None,
                 "host": merged.get("host") or None,
                 # How a network input's host comes from the sender (ip, dns or none).
@@ -650,7 +655,7 @@ def _one_app(ctx, out, app_dir: Path, routed, groups) -> int:
         )
         out.edges.append(edge(app_id, ent["id"], "deploys"))
         if not ent.get("disabled"):
-            out.refs.append(ref(ent["id"], "index", index, "feeds"))
+            out.refs.extend(ref(ent["id"], "index", i, "feeds") for i in sorted({index, *allowed}))
             if merged.get("sourcetype"):
                 out.refs.append(ref(ent["id"], "sourcetype", merged["sourcetype"], "feeds"))
             targets = routing or [g for g in defaults if g in own_groups]

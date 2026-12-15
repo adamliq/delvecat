@@ -223,6 +223,16 @@ def _staging_machine(bundle: dict[str, Any]) -> None:
                 p.setdefault("observed", {}).update(extra)
         keep.append(e)
     gone = {e["id"] for e in bundle["entities"]} - {e["id"] for e in keep}
+    # Links to a dropped index stay open, as a build without that index leaves them: the
+    # merge then links them to the index of that name on another stack.
+    by_id = {e["id"]: e for e in bundle["entities"]}
+    refs = bundle.setdefault("references", [])
+    for x in bundle["edges"]:
+        to = by_id.get(x["to"])
+        if x["from"] not in gone and to is not None and x["to"] in gone and to["type"] == "index":
+            target = {"type": "index", "name": to["name"]}
+            refs.append({"known": x["from"], "edgeType": x["type"], "target": target,
+                         "knownIsFrom": True, "origin": x.get("origin", "config")})  # fmt: skip
     bundle["entities"] = keep
     bundle["edges"] = [x for x in bundle["edges"] if x["from"] not in gone and x["to"] not in gone]
 
