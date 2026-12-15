@@ -731,6 +731,9 @@ def redact_bundle(
                 # A Resource Graph query can filter on subscription or tenant ids.
                 q = URL_TEXT.sub("<url>", ms["resourceGraphQuery"])
                 ms["resourceGraphQuery"] = GUID_TEXT.sub("<id>", q)
+        if profile.urls == "drop" and e["type"] == "input" and props.pop("calculated_source", None):
+            # eventhub://<namespace>/<hub>; names the Event Hub namespace.
+            counts["urls"] += 1
         if profile.urls == "drop" and e["type"] == "outputGroup":
             # Where data is sent: receiving hosts, HEC URI, cluster manager, S3 paths.
             for k in ("servers", "uri", "clusterManager", "path", "bucket", "storageAccount"):

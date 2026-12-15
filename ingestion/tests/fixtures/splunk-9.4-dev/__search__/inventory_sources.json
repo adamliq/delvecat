@@ -2901,6 +2901,12 @@
    "indexes": "_internal",
    "lastSeen": "1793942478",
    "source": "/opt/splunkforwarder/var/log/splunk/migration.log.2026-11-06.05-21-17"
+  },
+  {
+   "count": "4210",
+   "indexes": "main",
+   "lastSeen": "1793950400",
+   "source": "eventhub://acme-eh.servicebus.windows.net/aad-signins;"
   }
  ],
  "spl": "| tstats count max(_time) as lastSeen where (index=* OR index=_*) by source, index | stats sum(count) as count max(lastSeen) as lastSeen values(index) as indexes by source | sort 0 - count | head 5000"

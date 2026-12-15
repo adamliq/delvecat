@@ -342,6 +342,9 @@ def _source_rule(e: dict[str, Any], home: str | None):
     """How an input names its events' source: ("exact", names) or ("files", patterns,
     whitelist, blacklist, specificity) or None when it cannot be told."""
     p = e.get("properties") or {}
+    # An Event Hub input names its events' source itself: eventhub://<namespace>/<hub>;
+    if p.get("kind") == "mscs_azure_event_hub" and p.get("calculated_source"):
+        return ("exact", {str(p["calculated_source"])})
     if p.get("source"):
         return ("exact", {str(p["source"])})
     scheme, path = _scheme_and_path(e)
@@ -401,7 +404,8 @@ def link_inputs(
     The source by how Splunk names it: the input's ``source`` setting; a monitor or batch
     input's files (its path with $SPLUNK_HOME filled in, ``...`` and ``*``, a member of an
     archive, its whitelist and blacklist; a file two inputs cover goes to the more
-    specific); ``WinEventLog:<channel>``, ``Perfmon:<object>``, ``http:<token>``,
+    specific); an Event Hub input's ``calculated_source``; ``WinEventLog:<channel>``,
+    ``Perfmon:<object>``, ``http:<token>``,
     ``tcp:<port>``, ``udp:<port>``, a script's path; a modular input's ``scheme://name``.
 
     The build's observed streams (the streams part: index, sourcetype, source and host

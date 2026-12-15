@@ -3410,6 +3410,13 @@
    "source": "/opt/splunkforwarder/var/log/splunk/migration.log.2026-11-06.05-21-17",
    "host": "splunk",
    "count": "1"
+  },
+  {
+   "index": "main",
+   "sourcetype": "mscs:azure:eventhub",
+   "source": "eventhub://acme-eh.servicebus.windows.net/aad-signins;",
+   "host": "splunk",
+   "count": "4210"
   }
  ]
 }

@@ -126,6 +126,7 @@ const LABELS: Record<string, string> = {
   settingNames: "Own settings (names only)",
   modularInputTitle: "Input type",
   streamAppLocation: "Stream app location",
+  calculated_source: "Calculated source (eventhub://namespace/hub;)",
   streamServer: "Stream server",
   eventFilters: "Event filters (whitelist, blacklist)",
   whitelist: "File whitelist",

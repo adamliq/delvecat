@@ -16,7 +16,7 @@ from .common import NS, Ctx, add_global, add_ko, content, epoch_to_iso, ref, spl
 from .meraki import APP as MERAKI_APP
 from .meraki import meraki_input
 from .microsoft import ADD_ONS as MICROSOFT_ADD_ONS
-from .microsoft import link_subscriptions, link_tenant, microsoft_input
+from .microsoft import event_hub_source, link_subscriptions, link_tenant, microsoft_input
 
 ALL_INDEXES = "(index=* OR index=_*)"
 INDEX_PATTERN = re.compile(r"^[A-Za-z0-9_*-]+$")  # index names, with * wildcards
@@ -1195,6 +1195,8 @@ def extract_modular_inputs(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                 "account": named[0] if len(named) == 1 else None,
                 "accounts": named if len(named) > 1 else None,
                 "microsoft": (ms := microsoft_input(scheme, acl_app, c)),
+                # The source an Event Hub input's events carry (see health.link_inputs).
+                "calculated_source": event_hub_source(scheme, ms),
                 # ES intelligence downloads: where from (without keys) and how.
                 "threatlist": (tl := threatlist_input(c) if scheme == "threatlist" else None),
                 "url": source_url(c.get("url")) if scheme == "threatlist" else None,

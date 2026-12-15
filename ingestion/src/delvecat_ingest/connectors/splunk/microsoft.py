@@ -370,6 +370,17 @@ def subscription_ids(c: dict[str, Any]) -> list[str]:
     return sorted(found)
 
 
+def event_hub_source(kind: str, ms: dict[str, Any] | None) -> str | None:
+    """The source an Event Hub input (mscs_azure_event_hub) gives its events, from its
+    namespace and hub, lower case: eventhub://<namespace>/<hub>; (the ";" is part of it)."""
+    if kind != "mscs_azure_event_hub" or not ms:
+        return None
+    st = ms.get("settings") or {}
+    ns = str(st.get("event_hub_namespace") or "").strip().lower()
+    hub = str(st.get("event_hub_name") or "").strip().lower()
+    return f"eventhub://{ns}/{hub};" if ns and hub else None
+
+
 def microsoft_input(kind: str, app: str | None, c: dict[str, Any]) -> dict[str, Any] | None:
     """A Microsoft add-on input: the add-on, the service it reads, the account it uses,
     the values of settings that only name things and, for an Azure Resource Graph input,
