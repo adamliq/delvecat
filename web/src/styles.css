@@ -2647,3 +2647,10 @@ button.subtree-toggle:hover { color: var(--text); }
 .facet-seg button { flex: 1 1 auto; padding: 3px 6px; font-size: 0.8rem; white-space: nowrap; }
 .facet-seg .seg-n { color: var(--muted); font-weight: 400; }
 .facets-mobile-done { display: flex; flex-direction: column; gap: 6px; }
+
+/* Browse: "More filters" in areas. */
+.more-group { padding-top: 10px; }
+.more-group + .more-group { margin-top: 6px; }
+.more-group-title { font-size: 0.8rem; font-weight: 700; color: var(--accent-strong); background: var(--accent-soft); padding: 4px 8px; border-radius: 4px; margin: 0 0 6px; }
+.more-group > .facets > .facet { padding: 10px 0; border-top: 1px solid var(--border); }
+.more-group > .facets > .facet:first-child { border-top: 0; padding-top: 2px; }

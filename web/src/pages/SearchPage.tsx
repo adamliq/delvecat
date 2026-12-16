@@ -28,7 +28,7 @@ const FACET_PREVIEW = 8;
 /** Opened, a long list of values is drawn this many at a time (find reaches every one). */
 const FACET_STEP = 200;
 
-const FACET_TITLES: Record<string, string> = {
+export const FACET_TITLES: Record<string, string> = {
   type: "Type",
   product: "Product",
   instance: "Instance",
@@ -132,7 +132,28 @@ function groupTypes(entries: [string, number][]): [string, [string, number][]][]
 }
 
 /** The filters open at the top of the sidebar; every other one is under "More filters". */
-const CORE_FACETS = new Set<string>(["type", "product", "instance", "app", "domain", "owner", "health", "documented"]);
+export const CORE_FACETS = new Set<string>(["type", "product", "instance", "app", "domain", "owner", "health", "documented"]);
+/** "More filters" by area, the areas and the filters in each in alphabetical order. Structured
+ * properties (p.…) are Governance; a filter not named here is under Other, last. */
+const MORE_GROUPS: [string, string[]][] = [
+  ["Data quality and usage", ["issue", "missing", "quality", "risk", "usage"]],
+  ["Detections and searches", ["command", "detectionType", "drilldown", "drilldownName", "rbaRole", "riskObject", "riskScore", "runFrom", "searchRole", "threatObject"]],
+  ["Governance", ["classification", "dataProduct", "sensitivity", "sharing", "status", "tag", "term"]],
+  ["Microsoft and Azure", ["azureResource", "azureStatus", "azureSubscription", "microsoftAddOn", "microsoftService"]],
+  ["Platform and data", ["authMethod", "capability", "field", "inputType", "origin", "serverRole"]],
+  ["SOAR", ["playbookRepository", "playbookState", "playbookTrigger", "playbookType", "soarApp", "soarAsset", "soarLabel"]],
+];
+const MORE_GROUP_OF = new Map(MORE_GROUPS.flatMap(([g, fs]) => fs.map((f) => [f, g] as const)));
+export const moreGroupOf = (f: string): string => MORE_GROUP_OF.get(f) ?? (f.startsWith("p.") ? "Governance" : "Other");
+
+/** Filters in their areas: areas in MORE_GROUPS order (Other last), each alphabetical by title. */
+export function groupMore<F extends string>(facets: F[], title: (f: F) => string): [string, F[]][] {
+  const order = [...MORE_GROUPS.map(([g]) => g), "Other"];
+  const by = new Map<string, F[]>();
+  for (const f of facets) by.set(moreGroupOf(f), [...(by.get(moreGroupOf(f)) ?? []), f]);
+  return order.filter((g) => by.has(g)).map((g) => [g, byLabel(by.get(g)!, title)]);
+}
+
 /** A filter with more values than this offers a box to find one. */
 const FACET_FIND = 20;
 /** More than this many folded filters get a box to find one by name. */
@@ -448,7 +469,12 @@ export function SearchPage() {
               value={moreFind} onChange={(e) => setMoreFind(e.target.value)} />
           )}
           {/* Folded, its filters are not drawn: every result change would redraw them all. */}
-          {(moreOpen || moreActive > 0) && <div className="facets">{moreShown.map(box)}</div>}
+          {(moreOpen || moreActive > 0) && groupMore(moreShown, (f) => facetTitle(names, f)).map(([group, fs]) => (
+            <section key={group} className="more-group" aria-label={group}>
+              <h3 className="more-group-title">{group}</h3>
+              <div className="facets">{fs.map(box)}</div>
+            </section>
+          ))}
           {moreNeedle && !moreShown.length && <p className="muted small">No filter is named like “{moreFind.trim()}”.</p>}
         </details>
       )}
