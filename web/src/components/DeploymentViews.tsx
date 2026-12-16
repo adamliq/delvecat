@@ -4,6 +4,7 @@
  * host's path. The models are in lib/deploymentViews.
  */
 import { useMemo, useState } from "react";
+import { byLabel } from "../lib/alpha";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
 import { failedApps, isSilent, type TopoServer } from "../lib/deploymentTopology";
@@ -149,7 +150,7 @@ export function FlowView({ servers }: { servers: TopoServer[] }) {
     <div>
       <div className="topo-toolbar">
         <label>Deployment server <select value={only} onChange={(e) => setOnly(e.target.value)}>
-          {servers.map((s) => <option key={s.id} value={s.id}>{serverLabel(s)}</option>)}
+          {byLabel(servers, serverLabel).map((s) => <option key={s.id} value={s.id}>{serverLabel(s)}</option>)}
           <option value="">All (without server classes)</option>
         </select></label>
         <span className="muted small">Widths: hosts. The smallest of each column are grouped as Other. An app's hosts are split between the indexes its inputs write to.</span>

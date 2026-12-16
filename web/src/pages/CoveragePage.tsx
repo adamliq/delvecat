@@ -1,4 +1,5 @@
 import { StackTag } from "../components/StackTag";
+import { byLabel } from "../lib/alpha";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { jumpTo } from "../lib/motion";
 import { DataTable } from "../components/DataTable";
@@ -201,7 +202,7 @@ export function CoveragePage() {
               Stack
               <select value={stack ?? ""} onChange={(e) => setParam({ stack: e.target.value || null })}>
                 <option value="">All stacks</option>
-                {stacks.map((id) => <option key={id} value={id}>{catalog.bundle.instances.find((i) => i.id === id)?.name ?? id}</option>)}
+                {byLabel(stacks, (id) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id).map((id) => <option key={id} value={id}>{catalog.bundle.instances.find((i) => i.id === id)?.name ?? id}</option>)}
               </select>
             </label>
           )}

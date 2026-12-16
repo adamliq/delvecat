@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { sortOptions } from "../lib/alpha";
 import { ManyPicker, SELECT_MAX } from "./ManyPicker";
 
 export { SELECT_MAX };
@@ -10,7 +11,8 @@ export { SELECT_MAX };
  * all. On a phone the controls fold behind "Filters (n)"; the chips stay in view.
  */
 export type FilterField =
-  | { kind: "select"; key: string; label: string; value: string; options: [string, string][]; allLabel?: string; onChange: (value: string) => void }
+  /** Choices are shown in alphabetical order; ``ordered`` keeps the given order (a scale). */
+  | { kind: "select"; key: string; label: string; value: string; options: [string, string][]; allLabel?: string; ordered?: boolean; onChange: (value: string) => void }
   | { kind: "search"; key: string; label: string; value: string; placeholder?: string; onChange: (value: string) => void }
   /** Any other control; ``chip`` is what the chip says while it is in force (none: no chip). */
   | { kind: "custom"; key: string; label: string; node: ReactNode; chip?: string; onClear?: () => void };
@@ -61,7 +63,9 @@ export function FilterBar({ fields, chips: more = [], count, onClearAll, extra, 
         </button>
       </div>
       <div className={`fb-row${open ? " open" : ""}`}>
-        {fields.map((f) => (
+        {fields.map((field) => {
+          const f = field.kind === "select" && !field.ordered ? { ...field, options: sortOptions(field.options) } : field;
+          return (
           <label key={f.key} className={`fb-field${f.kind === "search" ? " fb-search" : ""}${(f.kind !== "custom" && f.value) || (f.kind === "custom" && f.chip) ? " on" : ""}`}>
             <span className="fb-label">{f.label}</span>
             {f.kind === "select" && f.options.length > SELECT_MAX ? (
@@ -75,7 +79,8 @@ export function FilterBar({ fields, chips: more = [], count, onClearAll, extra, 
               <SearchInput value={f.value} placeholder={f.placeholder} onChange={f.onChange} />
             ) : f.node}
           </label>
-        ))}
+          );
+        })}
         {extra}
       </div>
       {/* Always there (empty with no count and no filter), so changes to it are announced. */}

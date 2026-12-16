@@ -5,6 +5,7 @@
  * pan and zoom. Large fan-outs arrive as bundles so the graph stays readable.
  */
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { byLabel } from "../lib/alpha";
 import { Link } from "react-router-dom";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationLinkDatum } from "d3-force";
 import type { Entity } from "../generated/catalog";
@@ -1203,7 +1204,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
           <label className={`fb-field bloom-sel${stack ? " on" : ""}`}><span className="fb-label">Stack</span>
             <select value={stack} onChange={(e) => setStack(e.target.value)}>
               <option value="">Every stack</option>
-              {stacks.map((x) => <option key={x} value={x}>{catalog.bundle.instances.find((i) => i.id === x)?.name ?? x}</option>)}
+              {byLabel(stacks, (x) => catalog.bundle.instances.find((i) => i.id === x)?.name ?? x).map((x) => <option key={x} value={x}>{catalog.bundle.instances.find((i) => i.id === x)?.name ?? x}</option>)}
             </select>
           </label>
         )}
@@ -1211,7 +1212,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
           <label className={`fb-field bloom-sel${app ? " on" : ""}`}><span className="fb-label">App</span>
             <select value={app} onChange={(e) => setApp(e.target.value)}>
               <option value="">Any app</option>
-              {apps.map((x) => <option key={x} value={x}>{x}</option>)}
+              {byLabel(apps, String).map((x) => <option key={x} value={x}>{x}</option>)}
             </select>
           </label>
         )}

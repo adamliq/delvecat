@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { byLabel } from "../lib/alpha";
 import type { Instance } from "../generated/catalog";
 import {
   ALLOWLIST_CSV_HEADER, allowlistCsvRows, allowlistStore, entryNotes, FEATURE_BY_NAME, FEATURES, groupCounts, groupLabel, groupWarning, parseAllowlist, parseSubnet, subnetSize, type AllowlistEntry,
@@ -192,7 +193,7 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
               <label>Stack{" "}
                 <select value={chosenStack} onChange={(e) => setStack(e.target.value)}>
                   {stacks.length > 1 && <option value="">(none)</option>}
-                  {stacks.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  {byLabel(stacks, (s) => s.name).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               </label>
             )}
@@ -284,7 +285,7 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
             <label className="small">Feature{" "}
               <select value={only} onChange={(e) => setOnly(e.target.value)}>
                 <option value="">All</option>
-                {FEATURES.filter((f) => rows.some((r) => r.feature === f.feature)).map((f) => <option key={f.feature} value={f.feature}>{f.useCase}</option>)}
+                {byLabel(FEATURES.filter((f) => rows.some((r) => r.feature === f.feature)), (f) => f.useCase).map((f) => <option key={f.feature} value={f.feature}>{f.useCase}</option>)}
               </select>
             </label>
             <button type="button" className="btn btn-small" onClick={() => downloadText("splunk-cloud-ip-allowlists.csv", toCsv([ALLOWLIST_CSV_HEADER, ...allowlistCsvRows(shownRows)]))}>Download CSV</button>

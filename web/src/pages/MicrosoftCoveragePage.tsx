@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { byLabel } from "../lib/alpha";
 import { Link } from "react-router-dom";
 import { useCatalog, useCatalogState } from "../lib/CatalogContext";
 import { DataTable } from "../components/DataTable";
@@ -809,7 +810,7 @@ export function MicrosoftCoveragePage() {
                 update({ stack: next || null, ...(keep ? {} : { tenant: null }) });
               }}>
                 <option value="">All stacks</option>
-                {stacks.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {byLabel(stacks, (s) => s.name).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </label>
           )}
@@ -817,7 +818,7 @@ export function MicrosoftCoveragePage() {
             <label>Tenant{" "}
               <select value={tenant?.tenantId ?? ""} onChange={(e) => update({ tenant: e.target.value || null })}>
                 <option value="">All tenants</option>
-                {tenants.map((t) => <option key={t.tenantId} value={t.tenantId}>{t.label}</option>)}
+                {byLabel(tenants, (t) => t.label).map((t) => <option key={t.tenantId} value={t.tenantId}>{t.label}</option>)}
               </select>
             </label>
           )}

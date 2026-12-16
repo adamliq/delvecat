@@ -1,4 +1,5 @@
 import { StackTag } from "../components/StackTag";
+import { byLabel } from "../lib/alpha";
 import { useDeferredValue, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
@@ -112,7 +113,7 @@ export function SchemasPage() {
           <label className="sort">Owner
             <select value={owner} onChange={(e) => set("owner", e.target.value || null)}>
               <option value="">All owners</option>
-              {allOwners.map((o) => <option key={o}>{o}</option>)}
+              {byLabel(allOwners, String).map((o) => <option key={o}>{o}</option>)}
             </select>
           </label>
         )}

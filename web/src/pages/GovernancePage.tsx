@@ -1,4 +1,5 @@
 import { StackTag } from "../components/StackTag";
+import { byLabel } from "../lib/alpha";
 import { useMemo, type ReactNode } from "react";
 import { DataTable } from "../components/DataTable";
 import { Link } from "react-router-dom";
@@ -210,8 +211,8 @@ export function GovernancePage() {
           <select value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="">any sensitive data</option>
             {unknown && <option value={filter}>{filter} (not in this catalog)</option>}
-            {roots.map((r) => <option key={r} value={r}>{r} (any)</option>)}
-            {classes.filter((c) => !roots.includes(c)).map((c) => <option key={c} value={c}>{c}</option>)}
+            {byLabel(roots, String).map((r) => <option key={r} value={r}>{r} (any)</option>)}
+            {byLabel(classes.filter((c) => !roots.includes(c)), String).map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </label>
         {unknown && (
@@ -279,7 +280,7 @@ export function GovernancePage() {
             Roles of user
             <select value={userFilter} onChange={(e) => { const next = new URLSearchParams(params); if (e.target.value) next.set("user", e.target.value); else next.delete("user"); setParams(next); }}>
               <option value="">Every role</option>
-              {users.map((u) => <option key={u.id} value={u.id}>{u.displayName ?? u.name}</option>)}
+              {byLabel(users, (u) => u.displayName ?? u.name).map((u) => <option key={u.id} value={u.id}>{u.displayName ?? u.name}</option>)}
               {userFilter && !users.some((u) => u.id === userFilter) && (
                 <option value={userFilter}>{selectedUser ? selectedUser.displayName ?? selectedUser.name : `${userFilter} (not in this catalog)`}</option>
               )}

@@ -1,4 +1,5 @@
 import icon from "../assets/delvecat-icon.png";
+import { byLabel } from "../lib/alpha";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { CommandPalette, Menu, SearchBox, useNarrow } from "./NavParts";
@@ -230,7 +231,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <span className="visually-hidden">Stack</span>
             <select value={switching || scope} aria-label="Show one stack" title={`${allInstances.length} stacks in this catalog`} onChange={(e) => setScope(e.target.value)}>
               <option value="">All stacks</option>
-              {allInstances.map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
+              {byLabel(allInstances, (i) => i.name ?? i.id).map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
             </select>
             <span className="muted small" role="status">{switching ? "Switching stack…" : ""}</span>
           </label>

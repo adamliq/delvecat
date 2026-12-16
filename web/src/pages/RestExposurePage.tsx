@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { sortOptions } from "../lib/alpha";
 import { Link } from "react-router-dom";
 import { DataTable, type Column } from "../components/DataTable";
 import type { Entity } from "../generated/catalog";
@@ -157,9 +158,9 @@ export function RestExposurePage() {
       </section>
 
       <div className="lineage-controls rx-filters filter-bar" role="group" aria-label="Filters">
-        {select("stack", "Stack", opts.stacks)}
-        {select("app", "App (REST or Web)", opts.apps.map((a) => [a, a]))}
-        {select("method", "Method", opts.methods.map((m) => [m, m]))}
+        {select("stack", "Stack", sortOptions(opts.stacks))}
+        {select("app", "App (REST or Web)", sortOptions(opts.apps.map((a) => [a, a])))}
+        {select("method", "Method", sortOptions(opts.methods.map((m) => [m, m])))}
         {select("status", "Match", (Object.keys(STATUS_LABELS) as MatchStatus[]).map((s) => [s, STATUS_LABELS[s]]))}
       </div>
       <p className="small" role="status">

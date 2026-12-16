@@ -1,4 +1,5 @@
 import { SourcetypeFieldLineage } from "./SourcetypeFieldLineage";
+import { byLabel } from "../lib/alpha";
 import { ColumnLineage } from "./ColumnLineage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -83,7 +84,7 @@ function ReachListOf({ title, entity, direction, empty, all }: {
               Type
               <select value={type} onChange={(e) => setType(e.target.value)}>
                 <option value="">All</option>
-                {types.map((t) => <option key={t} value={t}>{pluralTypeLabel(t)}</option>)}
+                {byLabel(types, pluralTypeLabel).map((t) => <option key={t} value={t}>{pluralTypeLabel(t)}</option>)}
               </select>
             </label>
             <label className="sort">

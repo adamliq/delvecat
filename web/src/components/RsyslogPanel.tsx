@@ -1,4 +1,5 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
+import { byLabel } from "../lib/alpha";
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
@@ -348,7 +349,7 @@ function MessageTester({ catalog, instance, config, others }: { catalog: Catalog
           <label className="rsyslog-wide">
             <span>Arrives at ruleset</span>
             <select value={ruleset} onChange={(e) => setRuleset(e.target.value)}>
-              {rulesets.map((r) => <option key={r} value={r}>{r}{via(r) ? ` (${via(r)})` : ""}</option>)}
+              {byLabel(rulesets, String).map((r) => <option key={r} value={r}>{r}{via(r) ? ` (${via(r)})` : ""}</option>)}
             </select>
           </label>
         )}

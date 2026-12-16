@@ -1,4 +1,5 @@
 import { balanceTiles } from "../components/StatTile";
+import { byLabel } from "../lib/alpha";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
@@ -260,7 +261,7 @@ export function ChangesPage() {
         <label className="sort">Type
           <select value={shownType} onChange={(e) => setType(e.target.value)}>
             <option value="">All types</option>
-            {types.map((t) => <option key={t} value={t}>{pluralTypeLabel(t as Entity["type"])}</option>)}
+            {byLabel(types, (t) => pluralTypeLabel(t as Entity["type"])).map((t) => <option key={t} value={t}>{pluralTypeLabel(t as Entity["type"])}</option>)}
           </select>
         </label>
       )}

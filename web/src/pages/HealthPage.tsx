@@ -1,4 +1,5 @@
 import { StackTag } from "../components/StackTag";
+import { byLabel } from "../lib/alpha";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flag, useUrlState } from "../lib/urlState";
 import { Link } from "react-router-dom";
@@ -166,7 +167,7 @@ function Cleanup() {
             Type
             <select value={type} onChange={(e) => setType(e.target.value)}>
               <option value="">All types</option>
-              {types.map((t) => <option key={t} value={t}>{pluralTypeLabel(t as EntityType)}</option>)}
+              {byLabel(types, (t) => pluralTypeLabel(t as EntityType)).map((t) => <option key={t} value={t}>{pluralTypeLabel(t as EntityType)}</option>)}
             </select>
           </label>
           <label className="sort"><input type="checkbox" checked={safeOnly} onChange={(e) => setSafeOnly(e.target.checked)} /> Only ones nothing refers to</label>
@@ -431,7 +432,7 @@ export function HealthPage() {
           onClearAll={active ? () => setFilters({ showHandled: filters.showHandled }) : undefined}
           fields={[
             { kind: "search", key: "q", label: "Contains", value: filters.text ?? "", placeholder: "text, object or owner", onChange: (v) => set({ text: v }) },
-            { kind: "select", key: "status", label: "Status", value: filters.status ?? "", options: [["critical", "Critical"], ["warning", "Warning"]], allLabel: "Any status", onChange: (v) => set({ status: v as Filters["status"] }) },
+            { kind: "select", ordered: true, key: "status", label: "Status", value: filters.status ?? "", options: [["critical", "Critical"], ["warning", "Warning"]], allLabel: "Any status", onChange: (v) => set({ status: v as Filters["status"] }) },
             { kind: "select", key: "area", label: "Area", value: filters.section ?? "", allLabel: "Every area",
               options: SECTIONS.filter((x) => all.some((i) => i.section === x.id)).map((x): [string, string] => [x.id, x.title]), onChange: (v) => set({ section: v }) },
             ...(bundle.instances.length > 1

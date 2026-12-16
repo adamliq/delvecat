@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { byLabel } from "../lib/alpha";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import type { Entity } from "../generated/catalog";
@@ -75,18 +76,18 @@ export function StacksPage() {
       <div className="filters stacks-pick">
         <label>Stack A{" "}
           <select value={a} onChange={(e) => set("a", e.target.value)}>
-            {stacks.map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
+            {byLabel(stacks, (i) => i.name ?? i.id).map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
           </select>
         </label>
         <label>Stack B{" "}
           <select value={b} onChange={(e) => set("b", e.target.value)}>
-            {stacks.filter((i) => i.id !== a).map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
+            {byLabel(stacks.filter((i) => i.id !== a), (i) => i.name ?? i.id).map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
           </select>
         </label>
         <label>Type{" "}
           <select value={type} onChange={(e) => set("type", e.target.value)}>
             <option value="">All types</option>
-            {types.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}
+            {byLabel(types, typeLabel).map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}
           </select>
         </label>
       </div>

@@ -164,9 +164,9 @@ export function ChecksPage() {
           { kind: "search", key: "q", label: "Contains", value: f.q, placeholder: "number, check, object type, condition or fix", onChange: (v) => set("q", v) },
           { kind: "select", key: "area", label: "Area", value: f.area, allLabel: "Every area",
             options: SECTIONS.filter((s) => rows.some((r) => r.area === s.id)).map((s): [string, string] => [s.id, s.title]), onChange: (v) => set("area", v) },
-          { kind: "select", key: "severity", label: "Severity", value: f.severity, allLabel: "Any",
+          { kind: "select", ordered: true, key: "severity", label: "Severity", value: f.severity, allLabel: "Any",
             options: [["critical", "Can be critical"], ["warning", "Warnings only"]], onChange: (v) => set("severity", v) },
-          { kind: "select", key: "found", label: "In this catalog", value: f.found, allLabel: "Any",
+          { kind: "select", ordered: true, key: "found", label: "In this catalog", value: f.found, allLabel: "Any",
             options: [["yes", "Flags something"], ["no", "Flags nothing"]], onChange: (v) => set("found", v) },
         ]}
       />

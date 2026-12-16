@@ -4,6 +4,7 @@
  * can be folded and jumped to; downloaded as JSON or CSV; or set beside another server.
  */
 import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { byLabel } from "../lib/alpha";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { trapTab, useNarrow } from "../components/NavParts";
 import type { Entity } from "../generated/catalog";
@@ -1040,13 +1041,13 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
               <option value="">—</option>
               {choices.same.shown.length > 0 && (
                 <optgroup label="Sharing a role">
-                  {choices.same.shown.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
+                  {byLabel(choices.same.shown, (r) => r.name).map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
                   {choices.same.more > 0 && <option disabled value="">…and {choices.same.more.toLocaleString()} more (not listed)</option>}
                 </optgroup>
               )}
               {choices.other.shown.length > 0 && (
                 <optgroup label="Other servers">
-                  {choices.other.shown.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
+                  {byLabel(choices.other.shown, (r) => r.name).map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
                   {choices.other.more > 0 && <option disabled value="">…and {choices.other.more.toLocaleString()} more (not listed)</option>}
                 </optgroup>
               )}

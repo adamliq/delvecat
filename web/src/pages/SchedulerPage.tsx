@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { byLabel } from "../lib/alpha";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import { StackTag } from "../components/StackTag";
@@ -254,7 +255,7 @@ export function SchedulerPage() {
             <div className="filters sched-pick">
               <label>Stack{" "}
                 <select value={current.stack} onChange={(e) => update({ stack: e.target.value })}>
-                  {loads.map((l) => <option key={l.stack} value={l.stack}>{nameOfStack(l.stack)} ({l.rows.length})</option>)}
+                  {byLabel(loads, (l) => nameOfStack(l.stack)).map((l) => <option key={l.stack} value={l.stack}>{nameOfStack(l.stack)} ({l.rows.length})</option>)}
                 </select>
               </label>
             </div>

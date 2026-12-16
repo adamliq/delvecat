@@ -1,4 +1,5 @@
 import { createContext, Fragment, useContext, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { byLabel } from "../lib/alpha";
 import { Link } from "react-router-dom";
 import type { Entity, EntityType } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
@@ -159,7 +160,7 @@ function ReliedView() {
         <label>Type{" "}
           <select value={type} onChange={(e) => update({ type: e.target.value || null })}>
             <option value="">All types</option>
-            {types.map(([t, n]) => <option key={t} value={t}>{pluralTypeLabel(t as EntityType)} ({n.toLocaleString()})</option>)}
+            {byLabel(types, ([t]) => pluralTypeLabel(t as EntityType)).map(([t, n]) => <option key={t} value={t}>{pluralTypeLabel(t as EntityType)} ({n.toLocaleString()})</option>)}
           </select>
         </label>
       </div>

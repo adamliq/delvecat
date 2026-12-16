@@ -1,4 +1,5 @@
 import { StackTag } from "../components/StackTag";
+import { byLabel } from "../lib/alpha";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Entity, EntityType, Product } from "../generated/catalog";
 import { Link } from "react-router-dom";
@@ -168,6 +169,9 @@ function FacetBox({ facet, counts, selected, names, onToggle, onClear }: {
   const [open, setOpen] = useState(false);
   const [find, setFind] = useState("");
   const [upTo, setUpTo] = useState(FACET_STEP);
+  // Values in alphabetical order of what they are called (severities keep their rank).
+  const ordered = useMemo(() => (SEVERITY_FACETS.has(facet) ? counts
+    : new Map(byLabel([...counts], ([v]) => valueLabel(names, facet, v)))), [counts, facet, names]);
   // Keep selected values visible even when their count drops to zero.
   const gone = selected.filter((s) => !counts.has(s));
   const total = counts.size + gone.length;
@@ -178,7 +182,7 @@ function FacetBox({ facet, counts, selected, names, onToggle, onClear }: {
   const entries: [string, number][] = [];
   const most = open ? upTo : FACET_PREVIEW;
   let fitting = 0;
-  for (const e of counts) {
+  for (const e of ordered) {
     if (!fits(e[0])) continue;
     if (entries.length < most) entries.push(e);
     else if (!open) break;

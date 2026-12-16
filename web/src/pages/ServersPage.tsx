@@ -1,4 +1,5 @@
 import { memo, useCallback, useDeferredValue, useMemo, useState } from "react";
+import { byLabel } from "../lib/alpha";
 import { DataTable, type Column } from "../components/DataTable";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { useCatalog } from "../lib/CatalogContext";
@@ -195,7 +196,7 @@ export function ServersPage() {
             <select className={`more-roles${moreRoles.some(([r]) => r === role) ? " btn-selected" : ""}`} aria-label="More roles"
               value={moreRoles.some(([r]) => r === role) ? role : ""} onChange={(e) => setParam({ role: e.target.value || null })}>
               <option value="">More roles…</option>
-              {moreRoles.map(([r, n]) => <option key={r} value={r}>{r} ({n})</option>)}
+              {byLabel(moreRoles, ([r]) => r).map(([r, n]) => <option key={r} value={r}>{r} ({n})</option>)}
             </select>
           )}
         </div>
@@ -213,7 +214,7 @@ export function ServersPage() {
             <label className="filter-fit">Stack
               <select value={stack} onChange={(e) => setParam({ stack: e.target.value })}>
                 <option value="">All stacks</option>
-                {stacks.map((s) => <option key={s} value={s}>{stackName(s)}</option>)}
+                {byLabel(stacks, stackName).map((s) => <option key={s} value={s}>{stackName(s)}</option>)}
               </select>
             </label>
           )}

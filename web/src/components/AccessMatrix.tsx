@@ -2,6 +2,7 @@
  * itself or gets it from a role it imports (lib/accessMatrix.ts). Symbols as well as shades,
  * so the cells read without colour. */
 import { useDeferredValue, useMemo, useState } from "react";
+import { byLabel } from "../lib/alpha";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
 import { accessMatrix, filterMatrix, type Cell } from "../lib/accessMatrix";
@@ -32,7 +33,7 @@ export function AccessMatrix({ catalog, onPick }: { catalog: Catalog; onPick?: (
       <div className="topo-toolbar">
         {stacks.length > 1 && (
           <label className="fb-field"><span className="fb-label">Stack</span>
-            <select value={stack} onChange={(e) => setStack(e.target.value)}>{stacks.map((s) => <option key={s} value={s}>{name(s)}</option>)}</select>
+            <select value={stack} onChange={(e) => setStack(e.target.value)}>{byLabel(stacks, name).map((s) => <option key={s} value={s}>{name(s)}</option>)}</select>
           </label>
         )}
         <input type="search" placeholder="Role or index…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Show roles or indexes whose name contains" />
