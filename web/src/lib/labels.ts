@@ -93,6 +93,7 @@ const SPECIAL: Partial<Record<EntityType, string>> = {
   azureResourceType: "Azure Resource Type",
   rsyslogConfig: "rsyslog configuration",
   rsyslogDestination: "rsyslog destination",
+  ipAllowlistSubnet: "IP Allow List Entry",
 };
 
 /** "savedSearch" → "Saved Search" */
@@ -125,7 +126,7 @@ export const TYPE_GROUPS: [string, string[]][] = ([
   ["Deployment Server", ["deploymentServer", "serverClass", "deploymentApp", "deploymentClient"]],
   ["Searches, alerts and dashboards", ["savedSearch", "adhocSearch", "restEndpoint", "dashboard", "panel", "visualization", "navMenu", "timeRange", "scheduledView", "adaptiveResponseAction"]],
   ["Knowledge objects", ["macro", "eventtype", "tag", "fieldAlias", "calculatedField", "fieldExtraction", "transform", "workflowAction", "searchCommand", "fieldDefinition", "multikvTable", "segmenter"]],
-  ["Platform and access", ["instance", "splunkServer", "splunkCloudTenant", "app", "user", "role", "authGroup", "authStrategy", "authToken", "capability", "fieldFilter", "restDefinition", "webExposeRule"]],
+  ["Platform and access", ["instance", "splunkServer", "splunkCloudTenant", "app", "user", "role", "authGroup", "authStrategy", "authToken", "capability", "fieldFilter", "restDefinition", "webExposeRule", "ipAllowlistSubnet"]],
   ["Enterprise Security", ["correlationSearch", "drilldownSearch", "findingType", "riskRule", "threatIntelSource", "timSubscription", "timEnclave", "timWorkflow", "threatMatch", "uebaPipeline", "uebaDataClass", "assetIdentitySource", "analyticStory", "responseTemplate", "esReviewStatus", "esSuppression", "esAggregationRule", "esAutomationRule", "esQueue", "riskFactor"]],
   ["SOAR", ["soarPlaybook", "soarCustomFunction", "soarApp", "soarAsset", "soarLabel", "soarWorkbook", "soarRole"]],
   ["UEBA and Exposure Analytics", ["uebaDataSource", "uebaModel", "uebaAnomalyType", "uebaThreatRule", "uebaOutputConnector", "ariSource", "ariAssetType", "ariMetric", "ariExposure"]],

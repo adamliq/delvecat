@@ -58,7 +58,7 @@ function seconds(from?: string, to?: string) {
 const sameParts = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 export function BuildPage() {
-  const { full: state, reload } = useCatalogState();
+  const { full: state, reload, showAllowlists } = useCatalogState();
   const bundle = state.status === "ready" ? state.catalog.bundle : null;
   const entities = state.status === "ready" ? state.catalog.entities : null;
   const [allowed, setAllowed] = useState<boolean | null>(null);
@@ -722,7 +722,7 @@ export function BuildPage() {
       <AzureTenantsPanel entities={entities} canImport={!!allowed} onSummary={onTenants} />
       <AzureSubscriptionsPanel entities={entities} canImport={!!allowed} onSummary={onSubs} />
       <IngestPipelinesPanel entities={entities} canImport={!!allowed} onSummary={onPipes} />
-      <CloudAllowlistPanel instances={bundle?.instances ?? null} canImport={!!allowed} onSummary={onAllow} />
+      <CloudAllowlistPanel instances={bundle?.instances ?? null} canImport={!!allowed} onSummary={onAllow} showAllowlists={showAllowlists} />
       </div>
     </div>
   );

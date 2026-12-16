@@ -271,6 +271,16 @@ const SECTIONS: Section[] = [
           pointed out. Text with a key, secret, token or password is refused; nothing is changed in Splunk Cloud.
         </p>
         <p>
+          Every entry, read from ACS or imported, is also an object of the catalog: an <em>IP Allow List Entry</em> (one per
+          stack, feature and subnet) that Browse finds by subnet, feature or description, with the filters <em>IP allow list
+          feature</em> and <em>IP allow list entry from</em>. To say what each entry is for, import a CSV of descriptions under{" "}
+          <em>Descriptions for the entries</em>: three headings, the third <code>description</code>, the other two the feature
+          and the subnet (<code>feature,subnet,description</code>). Each row is matched to the entries by its subnet and feature,
+          on every stack that has them (a single address matches its /32 or /128); a row that matches no entry is reported and
+          not kept. Email addresses become <code>&lt;user&gt;</code>, and text with a key, secret, token or password is refused.
+          The descriptions are kept in the app, never in the catalog file, and show on the entries&apos; pages and in the table.
+        </p>
+        <p>
           <strong>Ingest Processor pipelines.</strong> Under <em>Ingest Processor pipelines</em>, import the pipeline
           overview from Splunk Cloud (the JSON list with <code>items</code>; import each page if there are several). Each
           pipeline shows as a <em>Pipeline</em> object, found by its title, with its description, runtime

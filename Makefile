@@ -55,6 +55,9 @@ demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA,
 	cp ingestion/tests/fixtures/dm-pipeline-details.json web/public/catalog/ingest-pipelines.json
 	# Made-up Azure diagnostic settings (names only, no keys), read as if imported on the Build page.
 	cp ingestion/tests/fixtures/azure-diagnostics.json web/public/catalog/azure-diagnostics.json
+	# Made-up Splunk Cloud IP allow list entries and their descriptions, read as if imported on the Build page.
+	cp ingestion/tests/fixtures/ip-allowlists.csv web/public/catalog/ip-allowlists.csv
+	cp ingestion/tests/fixtures/ip-allowlist-descriptions.csv web/public/catalog/ip-allowlist-descriptions.csv
 
 dev: demo
 	cd web && npm run dev

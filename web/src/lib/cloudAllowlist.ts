@@ -15,7 +15,7 @@
  * those this page shows but never removes (the next build replaces them).
  */
 import { csvRows, headers } from "./azureTenants";
-import { listKind } from "./kvImports";
+import { listKind, removeKind } from "./kvImports";
 import { azureTenantSecret, SECRET_KINDS } from "./secretText";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser } from "./splunkBuild";
@@ -420,5 +420,130 @@ export function allowlistStore(fetchFn: Fetch = (u, i) => fetch(u, i)): Allowlis
       if (resp.status === 401 || resp.status === 403) throw new Error(REFUSED);
       if (!resp.ok && resp.status !== 404) throw new Error(`Could not remove (HTTP ${resp.status})`);
     },
+  };
+}
+
+// --- descriptions -------------------------------------------------------------------------
+
+/** Descriptions imported for allow list entries: one per feature and subnet (whichever stack
+ * has it), kept in the app's KV store as documents of their own kind. */
+export const NOTE_KIND = "cloudIpAllowlistNote";
+const NOTE_PREFIX = "ipnote-";
+export const MAX_DESCRIPTION = 500;
+const EMAIL = /[^\s@<>"',;()]+@[^\s@<>"',;()]+\.[a-z]{2,}/gi;
+
+export interface AllowlistNote {
+  _key: string;
+  kind: typeof NOTE_KIND;
+  feature: string;
+  /** In CIDR form, as the allow list entries keep it. */
+  subnet: string;
+  description: string;
+  by?: string;
+  at: string;
+}
+export type NewNote = Omit<AllowlistNote, "by" | "at">;
+
+export const noteKey = (feature: string, cidr: string) => `${NOTE_PREFIX}${feature}~${cidr.replace(/[/:]/g, "_")}`;
+/** How an entry and a description find each other: the feature and the subnet. */
+export const matchKey = (feature: string, cidr: string) => `${feature}|${cidr}`;
+
+export interface NoteParseResult {
+  notes: NewNote[];
+  problems: string[];
+  /** Rows naming a feature and subnet no allow list entry has. */
+  unmatched: number;
+}
+
+/**
+ * Read descriptions for allow list entries: CSV with three headings, the third
+ * `description`; the other two the feature (ACS name or use case) and the subnet, found by
+ * name (feature / use case, subnet / ip / address / cidr), else feature first. A row is kept
+ * only when an entry in `entries` has that feature and subnet (a single address is the same
+ * as its /32 or /128). Email addresses become `<user>`; text with a key, secret, token or
+ * password is refused whole.
+ */
+export function parseDescriptions(text: string, entries: Pick<AllowlistEntry, "feature" | "subnet">[]): NoteParseResult {
+  const none = (p: string): NoteParseResult => ({ notes: [], problems: [p], unmatched: 0 });
+  if (text.length > MAX_TEXT) return none(`The text is too large (over ${MAX_TEXT.toLocaleString()} characters).`);
+  if (azureTenantSecret(text) || /token|api[_ -]?key|secret/i.test(text)) {
+    return none(`The text holds ${SECRET_KINDS}: nothing was imported. Only features, subnets and descriptions are needed.`);
+  }
+  const trimmed = text.trim();
+  if (!trimmed) return none("Nothing to import.");
+  const rows = csvRows(trimmed);
+  const head = rows[0].map(norm);
+  if (head.length !== 3 || head[2] !== "description") {
+    return none("The first line must be three headings, the third called description (for example: feature,subnet,description).");
+  }
+  const subnetNames = ["subnet", "subnets", "ip", "ipsubnet", "ipaddress", "address", "cidr", "network", "range", "iprange"];
+  const featureNames = ["feature", "usecase", "service", "type", "allowlist"];
+  let subnetCol = head.slice(0, 2).findIndex((c) => subnetNames.includes(c));
+  let featureCol = head.slice(0, 2).findIndex((c) => featureNames.includes(c));
+  if (subnetCol < 0 && featureCol < 0) { featureCol = 0; subnetCol = 1; }
+  else if (subnetCol < 0) subnetCol = 1 - featureCol;
+  else if (featureCol < 0 || featureCol === subnetCol) featureCol = 1 - subnetCol;
+  const known = new Set(entries.map((e) => matchKey(e.feature, e.subnet)));
+  const problems: string[] = [];
+  const byKey = new Map<string, NewNote>();
+  let unmatched = 0;
+  for (let r = 1; r < rows.length; r++) {
+    const row = rows[r];
+    if (row.every((c) => !c.trim())) continue;
+    const where = `Line ${r + 1}`;
+    const feature = featureOf(row[featureCol] ?? "");
+    const s = parseSubnet(row[subnetCol] ?? "");
+    const description = (row[2] ?? "").replace(/\s+/g, " ").trim().replace(EMAIL, "<user>").slice(0, MAX_DESCRIPTION);
+    if (!feature) { problems.push(`${where}: "${(row[featureCol] ?? "").slice(0, 40)}" is not an IP allowlist feature.`); continue; }
+    if (!s) { problems.push(`${where}: "${(row[subnetCol] ?? "").slice(0, 50)}" is not an IP address or subnet.`); continue; }
+    if (!description) { problems.push(`${where}: no description.`); continue; }
+    if (!known.has(matchKey(feature, s.cidr))) {
+      unmatched++;
+      if (unmatched <= 20) problems.push(`${where}: no ${feature} allow list entry has ${s.cidr}.`);
+      continue;
+    }
+    const key = noteKey(feature, s.cidr);
+    byKey.set(key, { _key: key, kind: NOTE_KIND, feature, subnet: s.cidr, description });
+    if (byKey.size >= MAX_SUBNETS) { problems.push(`More than ${MAX_SUBNETS.toLocaleString()} descriptions: the rest were not read.`); break; }
+  }
+  if (unmatched > 20) problems.push(`…and ${(unmatched - 20).toLocaleString()} more rows that match no entry.`);
+  return { notes: [...byKey.values()], problems, unmatched };
+}
+
+/** Each entry's description, by feature and subnet. */
+export const notesByMatch = (notes: AllowlistNote[]): Map<string, AllowlistNote> =>
+  new Map(notes.map((n) => [matchKey(n.feature, n.subnet), n]));
+
+export interface NoteStore {
+  list(): Promise<AllowlistNote[]>;
+  save(notes: NewNote[]): Promise<AllowlistNote[]>;
+  removeAll(): Promise<void>;
+}
+
+export function noteStore(fetchFn: Fetch = (u, i) => fetch(u, i)): NoteStore {
+  let user: Promise<string> | undefined;
+  return {
+    async list() {
+      const rows = await listKind<AllowlistNote>(NOTE_KIND, "allow list descriptions", fetchFn);
+      return rows.filter((r) => r.kind === NOTE_KIND && FEATURE_BY_NAME.has(r.feature) && typeof r.subnet === "string" && typeof r.description === "string");
+    },
+    async save(notes) {
+      user ??= currentUser(fetchFn).catch(() => "");
+      const by = (await user) || undefined;
+      const at = new Date().toISOString();
+      const docs: AllowlistNote[] = notes.map((n) => ({ ...n, by, at }));
+      for (let i = 0; i < docs.length; i += 500) {
+        const resp = await fetchFn(splunkdUrl(`${path("/batch_save")}?output_mode=json`), {
+          method: "POST",
+          credentials: "same-origin",
+          headers: headers(true),
+          body: JSON.stringify(docs.slice(i, i + 500)),
+        });
+        if (resp.status === 401 || resp.status === 403) throw new Error(REFUSED);
+        if (!resp.ok) throw new Error(`Could not save (HTTP ${resp.status})`);
+      }
+      return docs;
+    },
+    removeAll: () => removeKind(NOTE_KIND, REFUSED, fetchFn),
   };
 }

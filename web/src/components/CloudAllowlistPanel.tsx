@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { byLabel } from "../lib/alpha";
 import type { Instance } from "../generated/catalog";
 import {
-  ALLOWLIST_CSV_HEADER, allowlistCsvRows, allowlistStore, entryNotes, FEATURE_BY_NAME, FEATURES, fromAcs, groupCounts, groupLabel, groupWarning, parseAllowlist, parseSubnet, subnetSize, type AllowlistEntry,
+  ALLOWLIST_CSV_HEADER, allowlistCsvRows, allowlistStore, entryNotes, FEATURE_BY_NAME, FEATURES, fromAcs, groupCounts, groupLabel, groupWarning, matchKey,
+  noteStore, notesByMatch, parseAllowlist, parseDescriptions, parseSubnet, sortEntries, subnetSize, type AllowlistEntry, type AllowlistNote,
 } from "../lib/cloudAllowlist";
 import { downloadText, toCsv } from "../lib/health";
 import { RowsFind, RowsFoot, useRowsShown } from "./RowsShown";
@@ -13,14 +14,22 @@ type Props = {
   canImport: boolean;
   /** What it holds, in a line, for the overview of the imports. */
   onSummary?: (s: ImportSummary | null) => void;
+  /** The entries and descriptions as they are now: the catalog's IP allow list entries follow. */
+  showAllowlists?: (rows: AllowlistEntry[], notes: AllowlistNote[]) => Promise<void> | void;
 };
 
 const SECTION = "build-cloud-allowlist";
 
 /** Import the subnets each Splunk Cloud stack allows, per ACS feature, enriched with what
  * the feature is for (use case, port, direction and description). */
-export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) {
+export function CloudAllowlistPanel({ instances, canImport, onSummary, showAllowlists }: Props) {
   const store = useMemo(() => allowlistStore(), []);
+  const notesStore = useMemo(() => noteStore(), []);
+  const [notes, setNotes] = useState<AllowlistNote[]>([]);
+  const [noteText, setNoteText] = useState("");
+  const [noteProblems, setNoteProblems] = useState<string[]>([]);
+  const [noteDone, setNoteDone] = useState<string | null>(null);
+  const noteFilesRef = useRef<HTMLInputElement>(null);
   const stacks = useMemo(() => (instances ?? []).filter((i) => i.kind === "splunkCloud"), [instances]);
   const stackName = (id?: string) => (id ? stacks.find((s) => s.id === id)?.name ?? id : "");
   const [rows, setRows] = useState<AllowlistEntry[] | null>(null);
@@ -38,17 +47,24 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
   const chosenStack = stack || (stacks.length === 1 ? stacks[0].id : "");
 
   const refresh = async () => {
+    let list: AllowlistEntry[] = [];
+    let described: AllowlistNote[] = [];
     try {
-      setRows(await store.list());
+      [list, described] = await Promise.all([store.list(), notesStore.list().catch(() => [] as AllowlistNote[])]);
     } catch (e) {
       setError((e as Error).message);
-      setRows([]);
     }
+    setRows(list);
+    setNotes(described);
+    // The catalog's IP allow list entries follow (Browse, their pages).
+    void showAllowlists?.(list, described);
   };
+  const described = useMemo(() => notesByMatch(notes), [notes]);
+  const descriptionOf = (r: AllowlistEntry) => described.get(matchKey(r.feature, r.subnet))?.description;
   useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const shownRows = useMemo(() => (rows ?? []).filter((r) => !only || r.feature === only), [rows, only]);
-  const found = useRowsShown(shownRows, (r) => `${r.subnet} ${r.feature} ${FEATURE_BY_NAME.get(r.feature)?.useCase ?? ""} ${stackName(r.stack)}`);
+  const found = useRowsShown(shownRows, (r) => `${r.subnet} ${r.feature} ${FEATURE_BY_NAME.get(r.feature)?.useCase ?? ""} ${stackName(r.stack)} ${descriptionOf(r) ?? ""}`);
 
   // Imported here, and read from ACS by a build (the acsAllowlists part).
   const imported = useMemo(() => (rows ?? []).filter((r) => !fromAcs(r)), [rows]);
@@ -134,6 +150,38 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
       setBusy(false);
     }
   };
+  const importNotes = async (all: string[]) => {
+    setBusy(true);
+    setError(null);
+    setNoteDone(null);
+    const read = all.map((t) => parseDescriptions(t, rows ?? []));
+    const found = read.flatMap((r) => r.notes);
+    setNoteProblems(read.flatMap((r) => r.problems));
+    try {
+      if (found.length) {
+        await notesStore.save(found);
+        setNoteText("");
+        const unmatched = read.reduce((n, r) => n + r.unmatched, 0);
+        setNoteDone(`Described ${found.length.toLocaleString()} entr${found.length === 1 ? "y" : "ies"}${unmatched ? `; ${unmatched.toLocaleString()} row${unmatched === 1 ? "" : "s"} matched no entry` : ""}.`);
+        await refresh();
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const removeNotes = async () => {
+    if (!window.confirm(`Remove all ${notes.length.toLocaleString()} imported descriptions here? (The entries stay.)`)) return;
+    setError(null);
+    try {
+      await notesStore.removeAll();
+      setNoteDone(`Removed ${notes.length.toLocaleString()} description${notes.length === 1 ? "" : "s"}.`);
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
   const onFiles = async (files: FileList | null) => {
     if (!files?.length) return;
     await importText(await Promise.all([...files].map((f) => f.text())));
@@ -143,7 +191,9 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
     setError(null);
     try {
       await store.remove(r._key);
-      setRows((rows ?? []).filter((x) => x._key !== r._key));
+      const next = (rows ?? []).filter((x) => x._key !== r._key);
+      setRows(next);
+      void showAllowlists?.(next, notes);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -155,7 +205,9 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
     setDone(null);
     try {
       await store.removeAll();
-      setRows((rows ?? []).filter(fromAcs));
+      const next = (rows ?? []).filter(fromAcs);
+      setRows(next);
+      void showAllowlists?.(next, notes);
       setDone(`Removed ${n.toLocaleString()} subnet${n === 1 ? "" : "s"}.`);
     } catch (e) {
       setError((e as Error).message);
@@ -253,6 +305,35 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
         {error && <p className="error small" role="alert">{error}</p>}
       </div>
 
+      {canImport && (rows?.length ?? 0) > 0 && (
+        <div className="azure-import">
+          <h3 className="small">Descriptions for the entries</h3>
+          <p className="muted small">
+            CSV with three headings, the third <code>description</code>: the feature, the subnet and what it is
+            (for example <code>feature,subnet,description</code>). A row is matched to the entries by its subnet and feature
+            (on every stack that has them); a row that matches no entry is not kept. Email addresses become{" "}
+            <code>&lt;user&gt;</code>; text with a key, secret, token or password is refused whole. Importing a subnet again
+            replaces its description.
+          </p>
+          <label htmlFor={`${SECTION}-notes`}>Descriptions (CSV)</label>
+          <textarea id={`${SECTION}-notes`} rows={3} spellCheck={false} value={noteText} onChange={(e) => setNoteText(e.target.value)}
+            placeholder={"feature,subnet,description\ns2s,198.51.100.0/24,Datacentre forwarders\nhec,203.0.113.10,Payment app HEC sender"} />
+          <div className="actions">
+            <button type="button" className="btn btn-primary" disabled={busy || !noteText.trim()} onClick={() => void importNotes([noteText])}>{busy ? "Importing…" : "Import descriptions"}</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => noteFilesRef.current?.click()}>Import description files…</button>
+            <input ref={noteFilesRef} type="file" accept=".csv,.txt,text/csv,text/plain" multiple hidden tabIndex={-1}
+              onChange={(e) => { const f = e.target.files; if (f?.length) void Promise.all([...f].map((x) => x.text())).then(importNotes); e.target.value = ""; }} />
+            {notes.length > 0 && <button type="button" className="btn btn-small" disabled={busy} onClick={() => void removeNotes()}>Remove all {notes.length.toLocaleString()} descriptions</button>}
+          </div>
+          <div aria-live="polite">
+            {noteDone && <p className="small">{noteDone}</p>}
+            {noteProblems.length > 0 && (
+              <ul className="error small">{noteProblems.slice(0, 20).map((p, i) => <li key={i}>{p}</li>)}{noteProblems.length > 20 && <li>…and {(noteProblems.length - 20).toLocaleString()} more.</li>}</ul>
+            )}
+          </div>
+        </div>
+      )}
+
       {readProblems.length > 0 && (
         <ul className="small" role="status">{readProblems.map((p) => <li key={p}>⚠ {p}</li>)}</ul>
       )}
@@ -313,7 +394,7 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
                 {byLabel(FEATURES.filter((f) => rows.some((r) => r.feature === f.feature)), (f) => f.useCase).map((f) => <option key={f.feature} value={f.feature}>{f.useCase}</option>)}
               </select>
             </label>
-            <button type="button" className="btn btn-small" onClick={() => downloadText("splunk-cloud-ip-allowlists.csv", toCsv([ALLOWLIST_CSV_HEADER, ...allowlistCsvRows(shownRows)]))}>Download CSV</button>
+            <button type="button" className="btn btn-small" onClick={() => { const sorted = sortEntries(shownRows); downloadText("splunk-cloud-ip-allowlists.csv", toCsv([[...ALLOWLIST_CSV_HEADER, "entry_description"], ...allowlistCsvRows(sorted).map((row, i) => [...row, descriptionOf(sorted[i])])])); }}>Download CSV</button>
             {canImport && imported.length > 0 && <button type="button" className="btn btn-small" onClick={() => void removeAll()} disabled={busy}>Remove all {imported.length.toLocaleString()} imported</button>}
           </div>
           {found.shown.length > 0 && (
@@ -324,7 +405,7 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
                   <tr>
                     {stacks.length > 1 && <th scope="col">Stack</th>}
                     <th scope="col">Use case</th><th scope="col">Feature</th><th scope="col">Group</th><th scope="col">Subnet</th><th scope="col">Port</th>
-                    <th scope="col">Description</th><th scope="col">Check</th><th scope="col">From</th>
+                    <th scope="col">Description</th><th scope="col">What the feature allows</th><th scope="col">Check</th><th scope="col">From</th>
                     {canImport && <th scope="col"><span className="visually-hidden">Remove</span></th>}
                   </tr>
                 </thead>
@@ -341,6 +422,7 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
                         <td className="small">{groupLabel(r.feature)}</td>
                         <td><code>{r.subnet}</code>{s && <span className="muted"> · IPv{s.version}, {subnetSize(s)}</span>}</td>
                         <td>{f?.port}{f?.direction === "outbound" && <span className="muted"> (outbound)</span>}</td>
+                        <td className="small">{descriptionOf(r) ?? <span className="muted">none</span>}</td>
                         <td className="small">{f?.description}</td>
                         <td className={notes.length ? undefined : "muted"}>{notes.length ? `⚠ ${notes.join("; ")}` : "ok"}</td>
                         <td className="muted">{[fromAcs(r) ? "read from ACS" : "imported", r.by, r.at?.slice(0, 10)].filter(Boolean).join(", ")}</td>

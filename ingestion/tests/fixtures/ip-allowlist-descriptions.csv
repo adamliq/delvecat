@@ -1,0 +1,8 @@
+feature,subnet,description
+search-api,203.0.113.0/24,Automation servers (SOAR and CI pipelines) calling the search API
+search-api,198.51.100.0/24,Head office network
+hec,0.0.0.0/0,Temporary: open while the payment app moves to its fixed egress range
+s2s,192.0.2.0/27,Heavy forwarders in the London datacentre
+s2s,192.0.2.64/27,Heavy forwarders in the Frankfurt datacentre
+s2s,2001:db8:10::/48,Universal forwarders on the IPv6 server network
+acs,198.51.100.10,Admin jump host used for ACS changes

@@ -124,6 +124,15 @@ export const FACETS = {
     const ids = (e.properties as { microsoft?: { subscriptionIds?: unknown } } | undefined)?.microsoft?.subscriptionIds;
     return Array.isArray(ids) ? ids.filter((v): v is string => typeof v === "string") : [];
   },
+  // Splunk Cloud IP allow list entries: the feature's use case, and how each came.
+  allowlistFeature: (e: Entity) => {
+    const v = e.type === "ipAllowlistSubnet" ? (e.properties as { useCase?: string } | undefined)?.useCase : undefined;
+    return v ? [v] : [];
+  },
+  allowlistFrom: (e: Entity) => {
+    const v = e.type === "ipAllowlistSubnet" ? (e.properties as { from?: unknown } | undefined)?.from : undefined;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  },
   microsoftAddOn: (e: Entity) => {
     const a = (e.properties as { microsoft?: { addOn?: string | null } } | undefined)?.microsoft?.addOn;
     return a ? [a] : [];

@@ -137,6 +137,7 @@ ENTITY_TYPES = frozenset(
         "webExposeRule",
         "rsyslogConfig",
         "rsyslogDestination",
+        "ipAllowlistSubnet",
     }
 )
 

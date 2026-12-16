@@ -25,7 +25,7 @@ export const TYPE_CODES: Record<EntityType, string> = {
   dmCatalogObject: "DK", dmEdgeProcessor: "EX", dmPipeline: "PI", ipPipelines: "IQ", dmDestination: "DS", addOnAccount: "AC", outputGroup: "OG", accelerationSummary: "AX",
   fieldFilter: "FF", fieldDefinition: "FD", navMenu: "NV", timeRange: "TM", panel: "P", visualization: "V",
   multikvTable: "MK", segmenter: "SE", capability: "CA", azureDiagnosticSetting: "AZ", azureDiagnosticCategory: "ZC", azureTenant: "ZT", azureSubscription: "ZS", azureEventHub: "ZH", azureResourceGroup: "ZG", azureResourceType: "ZR", restDefinition: "RD", webExposeRule: "WX",
-  rsyslogConfig: "RY", rsyslogDestination: "YD",
+  rsyslogConfig: "RY", rsyslogDestination: "YD", ipAllowlistSubnet: "IA",
 };
 
 /** A type's code; a type the catalogue invents (a deployment server) gets its initials. */

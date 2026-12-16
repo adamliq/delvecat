@@ -13,7 +13,7 @@ import tarfile
 
 # Files and folders that are demo or test data, or tools that need the fixtures.
 NAMES = re.compile(
-    r"(^|/)(catalog\.json|edges\.json|ingest-pipelines\.json|azure-diagnostics\.json|\.demo-parts|\.large|fixtures|tests?"
+    r"(^|/)(catalog\.json|edges\.json|ingest-pipelines\.json|azure-diagnostics\.json|ip-allowlists\.csv|ip-allowlist-descriptions\.csv|\.demo-parts|\.large|fixtures|tests?"
     r"|synth\.py|parts_manifest\.py|demo_variants\.py|[^/]*\.pyc)(/|$)"
 )
 # Words that only the demo and test data have (their stacks, people, pipelines, passwords).

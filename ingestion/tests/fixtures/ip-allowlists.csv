@@ -1,0 +1,9 @@
+stack,feature,subnet
+acme-cloud,search-api,203.0.113.0/24
+acme-cloud,search-api,198.51.100.0/24
+acme-cloud,hec,0.0.0.0/0
+acme-cloud,s2s,192.0.2.0/27
+acme-cloud,s2s,192.0.2.64/27
+acme-cloud,s2s,2001:db8:10::/48
+acme-cloud,acs,198.51.100.10
+acme-cloud,search-ui,203.0.113.128/25

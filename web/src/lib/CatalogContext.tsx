@@ -23,6 +23,8 @@ import { tenantSignature, tenantStore, withTenantNames, type AzureTenantName } f
 import { subscriptionSignature, subscriptionStore, withSubscriptionNames, type AzureSubscriptionName } from "./azureSubscriptions";
 import { withDeploymentServers } from "./deploymentServers";
 import { stackServerRoles } from "./syslogServers";
+import { allowlistSignature, fetchStaticAllowlists, withAllowlists } from "./allowlistEntities";
+import { allowlistStore, noteStore, type AllowlistEntry, type AllowlistNote } from "./cloudAllowlist";
 import { fetchStaticPipelines, pipelineSignature, pipelineStore, withIngestPipelines, type IngestPipeline } from "./ingestPipelines";
 
 type State =
@@ -55,6 +57,8 @@ interface Ctx {
   /** The same for imported Azure tenant names. */
   showTenantNames?: (names: AzureTenantName[]) => Promise<void>;
   showSubscriptionNames?: (names: AzureSubscriptionName[]) => Promise<void>;
+  /** The same for Splunk Cloud IP allow list entries and their descriptions. */
+  showAllowlists?: (rows: AllowlistEntry[], notes: AllowlistNote[]) => Promise<void>;
   /** The same for imported Ingest Processor pipelines (the pipeline overview). */
   showPipelines?: (pipelines: IngestPipeline[]) => Promise<void>;
 }
@@ -169,6 +173,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const published = useRef<{
     bundle: CatalogBundle; origin: string; azure: string; settings: AzureDiagnostic[]; tenants: string; names: AzureTenantName[]; subs: string; subNames: AzureSubscriptionName[];
     pipes: string; pipelines: IngestPipeline[];
+    ips: string; ipRows: AllowlistEntry[]; ipNotes: AllowlistNote[];
   } | null>(null);
 
   /** Make a catalog that has been read ready, a part at a time (the page stays responsive
@@ -208,13 +213,16 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
               tenantStore().list().catch(() => [] as AzureTenantName[]),
               pipelineStore().list().catch(() => [] as IngestPipeline[]),
               subscriptionStore().list().catch(() => [] as AzureSubscriptionName[]),
-            ]).then(([azure, names, pipelines, subNames]) => {
+              allowlistStore().list().catch(() => [] as AllowlistEntry[]),
+              noteStore().list().catch(() => [] as AllowlistNote[]),
+            ]).then(([azure, names, pipelines, subNames, ipRows, ipNotes]) => {
               if (!current()) return undefined;
               published.current = {
                 bundle: r.bundle, origin, azure: azureSignature(azure), settings: azure, tenants: tenantSignature(names), names, subs: subscriptionSignature(subNames), subNames,
                 pipes: pipelineSignature(pipelines), pipelines,
+                ips: allowlistSignature(ipRows, ipNotes), ipRows, ipNotes,
               };
-              return prepareAndShow(withSubscriptionNames(withTenantNames(withAzureSettings(withIngestPipelines(r.bundle, pipelines), azure), names), subNames), origin, current).then(() => undefined);
+              return prepareAndShow(withAllowlists(withSubscriptionNames(withTenantNames(withAzureSettings(withIngestPipelines(r.bundle, pipelines), azure), names), subNames), ipRows, ipNotes), origin, current).then(() => undefined);
             });
           }
           published.current = null;
@@ -232,9 +240,13 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       // Pipelines imported next to it (ingest-pipelines.json) join it, as in the Splunk app.
       .then(async (b) => {
         // And Azure diagnostic settings next to it (azure-diagnostics.json), as if imported.
-        const [pipelines, azure] = await Promise.all([fetchStaticPipelines(url, b.generatedAt ?? ""), fetchStaticAzure(url, b.generatedAt ?? "")]);
+        // And Splunk Cloud IP allow list entries with their descriptions (ip-allowlists.csv).
+        const [pipelines, azure, ips] = await Promise.all([
+          fetchStaticPipelines(url, b.generatedAt ?? ""), fetchStaticAzure(url, b.generatedAt ?? ""), fetchStaticAllowlists(url, b.generatedAt ?? ""),
+        ]);
         const withPipes = pipelines.length ? withIngestPipelines(b, pipelines) : b;
-        return prepareAndShow(azure.length ? withAzureSettings(withPipes, azure) : withPipes, url, current).then(() => undefined);
+        const withAz = azure.length ? withAzureSettings(withPipes, azure) : withPipes;
+        return prepareAndShow(ips.rows.length ? withAllowlists(withAz, ips.rows, ips.notes) : withAz, url, current).then(() => undefined);
       })
       .catch(fail);
   }, [begin, prepareAndShow]);
@@ -243,29 +255,33 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     void load();
   }, [load]);
 
-  const reshow = useCallback(async (settings: AzureDiagnostic[] | null, names: AzureTenantName[] | null, pipelines: IngestPipeline[] | null = null, subNames: AzureSubscriptionName[] | null = null) => {
+  const reshow = useCallback(async (settings: AzureDiagnostic[] | null, names: AzureTenantName[] | null, pipelines: IngestPipeline[] | null = null, subNames: AzureSubscriptionName[] | null = null, ipAll: { rows: AllowlistEntry[]; notes: AllowlistNote[] } | null = null) => {
     const p = published.current;
     if (!p || stateRef.current.status !== "ready") return;
     const azure = settings ? azureSignature(settings) : p.azure;
     const tenants = names ? tenantSignature(names) : p.tenants;
     const subs = subNames ? subscriptionSignature(subNames) : p.subs;
     const pipes = pipelines ? pipelineSignature(pipelines) : p.pipes;
-    if (azure === p.azure && tenants === p.tenants && pipes === p.pipes && subs === p.subs) return;
+    const ips = ipAll ? allowlistSignature(ipAll.rows, ipAll.notes) : p.ips;
+    if (azure === p.azure && tenants === p.tenants && pipes === p.pipes && subs === p.subs && ips === p.ips) return;
+    const ipRows = ipAll?.rows ?? p.ipRows;
+    const ipNotes = ipAll?.notes ?? p.ipNotes;
     const nextSettings = settings ?? p.settings;
     const nextNames = names ?? p.names;
     const nextPipelines = pipelines ?? p.pipelines;
     const nextSubNames = subNames ?? p.subNames;
     const { current } = begin();
-    const b = withDeploymentServers(withSubscriptionNames(withTenantNames(withAzureSettings(withIngestPipelines(p.bundle, nextPipelines), nextSettings), nextNames), nextSubNames));
+    const b = withDeploymentServers(withAllowlists(withSubscriptionNames(withTenantNames(withAzureSettings(withIngestPipelines(p.bundle, nextPipelines), nextSettings), nextNames), nextSubNames), ipRows, ipNotes));
     const c = await Catalog.load(b);
     if (!current()) return;
-    Object.assign(p, { azure, tenants, pipes, subs, settings: nextSettings, names: nextNames, pipelines: nextPipelines, subNames: nextSubNames });
+    Object.assign(p, { azure, tenants, pipes, subs, ips, ipRows, ipNotes, settings: nextSettings, names: nextNames, pipelines: nextPipelines, subNames: nextSubNames });
     setState(ready(b, p.origin, c));
   }, [begin]);
   const showAzure = useCallback((settings: AzureDiagnostic[]) => reshow(settings, null), [reshow]);
   const showTenantNames = useCallback((names: AzureTenantName[]) => reshow(null, names), [reshow]);
   const showPipelines = useCallback((pipelines: IngestPipeline[]) => reshow(null, null, pipelines), [reshow]);
   const showSubscriptionNames = useCallback((subNames: AzureSubscriptionName[]) => reshow(null, null, null, subNames), [reshow]);
+  const showAllowlists = useCallback((rows: AllowlistEntry[], notes: AllowlistNote[]) => reshow(null, null, null, null, { rows, notes }), [reshow]);
 
   // Local files are parsed in the browser and never uploaded anywhere. While they are read
   // the page says so; if they cannot be read, the catalog shown before stays (with an error
@@ -345,8 +361,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   }
 
   const value = useMemo(
-    () => ({ state: scoped, full: state, scope: effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, reload: load, showAzure, showTenantNames, showSubscriptionNames, showPipelines }),
-    [scoped, state, effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, load, showAzure, showTenantNames, showSubscriptionNames, showPipelines],
+    () => ({ state: scoped, full: state, scope: effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, reload: load, showAzure, showTenantNames, showSubscriptionNames, showPipelines, showAllowlists }),
+    [scoped, state, effectiveScope, setScope, switching, openFiles, openError, dismissOpenError, load, showAzure, showTenantNames, showSubscriptionNames, showPipelines, showAllowlists],
   );
   return <CatalogCtx.Provider value={value}>{children}</CatalogCtx.Provider>;
 }

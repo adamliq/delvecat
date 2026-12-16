@@ -69,6 +69,8 @@ export const FACET_TITLES: Record<string, string> = {
   azureSubscription: "Azure subscription",
   azureStatus: "Azure event hub status",
   azureResource: "Azure resource",
+  allowlistFeature: "IP allow list feature",
+  allowlistFrom: "IP allow list entry from",
   playbookType: "Playbook type",
   playbookTrigger: "Playbook trigger",
   playbookRepository: "Playbook repository",
@@ -140,7 +142,7 @@ const MORE_GROUPS: [string, string[]][] = [
   ["Detections and searches", ["command", "detectionType", "drilldown", "drilldownName", "rbaRole", "riskObject", "riskScore", "runFrom", "searchRole", "threatObject"]],
   ["Governance", ["classification", "dataProduct", "sensitivity", "sharing", "status", "tag", "term"]],
   ["Microsoft and Azure", ["azureResource", "azureStatus", "azureSubscription", "microsoftAddOn", "microsoftService"]],
-  ["Platform and data", ["authMethod", "capability", "field", "inputType", "origin", "serverRole"]],
+  ["Platform and data", ["allowlistFeature", "allowlistFrom", "authMethod", "capability", "field", "inputType", "origin", "serverRole"]],
   ["SOAR", ["playbookRepository", "playbookState", "playbookTrigger", "playbookType", "soarApp", "soarAsset", "soarLabel"]],
 ];
 const MORE_GROUP_OF = new Map(MORE_GROUPS.flatMap(([g, fs]) => fs.map((f) => [f, g] as const)));
