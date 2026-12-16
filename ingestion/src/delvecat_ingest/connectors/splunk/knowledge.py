@@ -13,7 +13,7 @@ from typing import Any
 from ...dashboards import dashboard_references, parse_dashboard
 from ...fingerprint import VERSION as FINGERPRINT_VERSION
 from ...fingerprint import digest, settings
-from ...model import ExtractResult, edge, fqn
+from ...model import ExtractResult, edge, entity, fqn
 from ...splunk_rest import as_bool, iter_entries
 from ...transport import EndpointForbidden, EndpointNotFound, SearchError, search_in_app
 from . import security
@@ -1115,8 +1115,79 @@ def extract_data_models(ctx: Ctx, out: ExtractResult) -> int:
         app, _, _ = acl(e)
         for name in sorted(lookups):
             out.refs.append(ref(ent["id"], "lookup", name, "uses", app=app))
+        _add_datasets(ctx, out, ent, e, datasets)
         n += 1
     return n
+
+
+def _add_datasets(
+    ctx: Ctx,
+    out: ExtractResult,
+    model: dict[str, Any],
+    e: dict[str, Any],
+    datasets: list[dict[str, Any]],
+) -> None:
+    """Each dataset of a data model as an object of its own (dataModelDataset), named
+    Model.Path as searches name it (tstats nodename=, | datamodel, | from, | pivot):
+    the data model contains it, and a child dataset inherits its parent."""
+    app, owner, sharing = acl(e)
+    ids: dict[str, str] = {}
+    for d in datasets:
+        if not d.get("name"):
+            continue
+        path = d.get("path") or d["name"]
+        name = f"{model['name']}.{path}"
+        eid = fqn(
+            ctx.instance,
+            "dataModelDataset",
+            name,
+            app=app or "unknown",
+            owner=owner,
+            sharing=sharing,
+        )
+        if eid in ids.values():
+            continue
+        ids[d["name"]] = eid
+        out.entities.append(
+            entity(
+                id=eid,
+                type="dataModelDataset",
+                name=name,
+                displayName=d.get("displayName"),
+                instance=ctx.instance,
+                app=app,
+                owner=owner,
+                sharing=sharing,
+                disabled=model.get("disabled") or None,
+                description=d.get("comment"),
+                updatedAt=model.get("updatedAt"),
+                permissions=model.get("permissions"),
+                properties={
+                    "dataModel": model["name"],
+                    "datasetName": d["name"],
+                    "path": path,
+                    "parent": d.get("parent") if d.get("parent") not in _DM_BASES else None,
+                    "baseObject": d.get("parent") if d.get("parent") in _DM_BASES else None,
+                    "constraint": d.get("constraint"),
+                    "fields": d.get("fields") or None,
+                    "fieldCount": len(d.get("fields") or []),
+                    "calculatedFields": sorted(
+                        {o for c in d.get("calculations") or [] for o in c.get("outputs") or []}
+                    )
+                    or None,
+                    "accelerated": (model.get("properties") or {}).get("accelerated"),
+                },
+            )
+        )
+        out.edges.append(edge(model["id"], eid, "contains"))
+    for d in datasets:
+        parent = ids.get(d.get("parent") or "")
+        if d.get("name") in ids and parent and parent != ids[d["name"]]:
+            out.edges.append(edge(ids[d["name"]], parent, "inherits"))
+
+
+# The root kinds a top dataset is built on (it names one of these as its parent).
+_DM_BASES = frozenset({"BaseEvent", "BaseSearch", "BaseTransaction", "BaseInterval"})
 
 
 def extract_workflow_actions(ctx: Ctx, out: ExtractResult) -> int:

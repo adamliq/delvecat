@@ -167,3 +167,48 @@ def test_built_catalog_records_datasets_on_searches():
     by = {e["name"]: e for e in bundle["entities"]}
     lineage = by["Web - Requests by Status (Pivot)"]["lineage"]
     assert lineage["dataModelDatasets"] == ["Acme_Web.Requests"]
+
+
+def test_each_dataset_is_an_object_of_its_own():
+    bundle, models = _build()
+    ds = {e["name"]: e for e in bundle["entities"] if e["type"] == "dataModelDataset"}
+    hosts, servers = ds["Assets.Hosts"], ds["Assets.Hosts.Servers"]
+    assert hosts["displayName"] == "Hosts" and hosts["description"] == "Every host event"
+    assert hosts["app"] == models["Assets"]["app"]
+    p = servers["properties"]
+    assert p["dataModel"] == "Assets" and p["datasetName"] == "Servers"
+    assert p["path"] == "Hosts.Servers" and p["parent"] == "Hosts"
+    assert p["constraint"] == "role=server" and p["fieldCount"] == 4
+    assert p["accelerated"] is True
+    assert hosts["properties"]["baseObject"] == "BaseEvent"
+    assert "parent" not in hosts["properties"]
+    assert hosts["properties"]["calculatedFields"] == ["ip_lc", "owner"]
+    edges = {(x["from"], x["to"], x["type"]) for x in bundle["edges"]}
+    assert (models["Assets"]["id"], hosts["id"], "contains") in edges
+    assert (models["Assets"]["id"], servers["id"], "contains") in edges
+    assert (servers["id"], hosts["id"], "inherits") in edges
+
+
+def test_searches_read_the_datasets_they_name():
+    bundle, _ = _build()
+    by = {e["name"]: e for e in bundle["entities"]}
+    search = by["Web - Requests by Status (Pivot)"]
+    dataset = next(
+        e for e in bundle["entities"]
+        if e["type"] == "dataModelDataset" and e["name"] == "Acme_Web.Requests"
+    )  # fmt: skip
+    edges = {(x["from"], x["to"], x["type"]) for x in bundle["edges"]}
+    assert (search["id"], dataset["id"], "reads") in edges
+
+
+def test_a_child_dataset_is_found_by_its_path_or_its_name_alone():
+    from delvecat_ingest.model import Target
+    from delvecat_ingest.resolve import Resolver
+
+    child = {"id": "i:dataModelDataset:a/M.Root.Child", "type": "dataModelDataset",
+             "name": "M.Root.Child", "app": "a", "sharing": "global",
+             "properties": {"dataModel": "M", "datasetName": "Child"}}  # fmt: skip
+    r = Resolver([child])
+    for name in ("M.Root.Child", "m.root.child", "M.Child"):
+        assert r.candidates(Target("dataModelDataset", name, "b", visible_only=True)) == [child]
+    assert r.candidates(Target("dataModelDataset", "M.Other", "b", visible_only=True)) == []

@@ -28,13 +28,14 @@ function CalculationRow({ catalog, model, c }: { catalog: Catalog; model: Entity
   );
 }
 
-function DatasetPanel({ catalog, model, d }: { catalog: Catalog; model: Entity; d: Dataset }) {
+function DatasetPanel({ catalog, model, d, open = false }: { catalog: Catalog; model: Entity; d: Dataset; open?: boolean }) {
   const fields = datasetFields(model, d); // cheap; the table itself is built when opened
   const searches = datasetSearches(catalog, model, d);
   const own = fields.filter((f) => !f.inherited).length;
   return (
     <LazyDetails
       className="dataset"
+      initiallyOpen={open}
       summary={<><strong>{d.displayName ?? d.name}</strong> <span className="muted small">{datasetPath(d)} · {fields.length} fields ({own} its own){searches.length > 0 && ` · ${searches.length} search${searches.length === 1 ? "" : "es"}`}</span></>}
     >
       {() => (
@@ -80,6 +81,27 @@ export function DataModelTab({ catalog, entity }: { catalog: Catalog; entity: En
       <p className="muted small">Each dataset lists its own fields and those it inherits. Searches are linked to a dataset when they name it
         (<code>from datamodel=Model.Dataset</code>, <code>nodename=</code>, <code>| datamodel Model Dataset</code>, <code>| pivot</code>).</p>
       {datasets.map((d) => <DatasetPanel key={datasetPath(d)} catalog={catalog} model={entity} d={d} />)}
+    </section>
+  );
+}
+
+/** The data model a dataset object belongs to (it contains the dataset). */
+export function modelOfDataset(catalog: Catalog, e: Entity): Entity | undefined {
+  let model: Entity | undefined;
+  catalog.eachEdgeOfType(e.id, false, "contains", (_x, o) => { if (o?.type === "dataModel") model = o; });
+  return model ?? catalog.findOne(e.instance, "dataModel", String((e.properties ?? {}).dataModel ?? ""));
+}
+
+/** A dataset object's fields, calculations and searches, from its data model. */
+export function DatasetTab({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
+  const model = modelOfDataset(catalog, entity);
+  const name = String((entity.properties ?? {}).datasetName ?? "");
+  const d = model ? datasetsOf(model).find((x) => x.name === name) : undefined;
+  if (!model || !d) return <p className="muted">Its data model is not in the catalog.</p>;
+  return (
+    <section className="stack">
+      <p className="muted small">From the data model <Link to={entityPath(model.id)}>{model.displayName ?? model.name}</Link>.</p>
+      <DatasetPanel catalog={catalog} model={model} d={d} open />
     </section>
   );
 }

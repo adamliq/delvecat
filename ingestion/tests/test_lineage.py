@@ -90,7 +90,8 @@ def test_tags_eventtypes_and_data_models(bundle):
         ("reads", "dev:index:wineventlog")
     ]
     assert spl_edges(bundle, SS + "acme_web/Web - Requests by Status (Data Model)") == [
-        ("reads", "dev:dataModel:acme_web/Acme_Web")
+        ("reads", "dev:dataModel:acme_web/Acme_Web"),
+        ("reads", "dev:dataModelDataset:acme_web/Acme_Web.Requests"),
     ]
     assert spl_edges(bundle, "dev:dataModel:acme_web/Acme_Web") == [
         ("reads", "dev:index:web"),

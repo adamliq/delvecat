@@ -96,6 +96,12 @@ export function fieldsTable(catalog: Catalog, e: Entity): Table | null {
         })),
       };
     }
+    case "dataModelDataset": {
+      const fields = (p.fields ?? []) as string[];
+      if (!fields.length) return null;
+      return { caption: `Fields of this dataset (its own and inherited) in the data model ${String(p.dataModel ?? "")}`,
+        columns: ["Field"], rows: fields.map((f) => ({ key: f, cells: [f] })) };
+    }
     case "streamDefinition": {
       const fields = (p.fields ?? []) as string[];
       if (!fields.length) return null;
@@ -137,6 +143,7 @@ export function fieldsCount(catalog: Catalog, e: Entity): number {
     }
     case "dataModel": return list(p.datasets);
     case "kvCollection": return Object.keys((p.fields ?? {}) as Obj).length;
+    case "dataModelDataset":
     case "streamDefinition":
     case "lookup": return list(p.fields);
     case "dbLookup": return list(p.inputFields) + list(p.outputFields);

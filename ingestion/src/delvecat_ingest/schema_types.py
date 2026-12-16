@@ -32,6 +32,7 @@ ENTITY_TYPES = frozenset(
         "host",
         "field",
         "dataModel",
+        "dataModelDataset",
         "lookup",
         "automaticLookup",
         "kvCollection",

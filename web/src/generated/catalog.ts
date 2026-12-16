@@ -39,6 +39,7 @@ export type EntityType =
   | "host"
   | "field"
   | "dataModel"
+  | "dataModelDataset"
   | "lookup"
   | "automaticLookup"
   | "kvCollection"

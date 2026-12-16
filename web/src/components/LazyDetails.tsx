@@ -3,8 +3,8 @@ import { isPrinting, usePrinting } from "../lib/printing";
 
 /** A <details> whose contents are built only once it is opened: a page with thousands
  * of collapsed panels then costs one summary each, not every panel's contents. */
-export function LazyDetails({ summary, className, children }: { summary: ReactNode; className?: string; children: () => ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function LazyDetails({ summary, className, children, initiallyOpen = false }: { summary: ReactNode; className?: string; children: () => ReactNode; initiallyOpen?: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen);
   const ref = useRef<HTMLDetailsElement>(null);
   // Printed reports show every panel open; afterwards each goes back to how it was.
   const printing = usePrinting();

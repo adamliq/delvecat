@@ -12,6 +12,8 @@ const columnsOf = (e: Entity): string[] =>
   e.type === "dataModel" ? dataModelColumns(e)
     // Data Management datasets: their fields and types (fieldSchema).
     : e.type === "dmCatalogObject" ? Object.keys(((e.properties ?? {}) as { fields?: Record<string, unknown> }).fields ?? {})
+    // A data model dataset: its fields (its own and inherited), less the event basics.
+    : e.type === "dataModelDataset" ? (((e.properties ?? {}) as { fields?: string[] }).fields ?? []).filter((f) => !["_time", "host", "source", "sourcetype"].includes(f))
     : lookupColumns(e);
 
 /** How an LDAP strategy, SAML configuration, identity group or user signs people in:

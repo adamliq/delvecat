@@ -47,6 +47,12 @@ class Resolver:
             self._by_type[e["type"]].append(e)
             if e["type"] in REPO_TYPES and (repo := (e.get("properties") or {}).get("repository")):
                 self._by_key[(e["type"], f"{repo}/{e['name']}")].append(e)
+            elif e["type"] == "dataModelDataset":
+                # Searches name a dataset Model.Root.Child, or Model.Child alone, in any case.
+                p = e.get("properties") or {}
+                keys = {e["name"].lower(), f"{p.get('dataModel')}.{p.get('datasetName')}".lower()}
+                for k in keys:
+                    self._by_key[(e["type"], k)].append(e)
 
     def _soar(self, target: Target, known: str | None) -> list[dict[str, Any]]:
         """A SOAR object by name: ``repo/name`` first, else the bare name; on the SOAR the
@@ -84,7 +90,11 @@ class Resolver:
                 for e in self._by_type.get(target.type, [])
                 if splunk_wildcard_match(target.name, e["name"])
             ]
-        found = self._by_name.get((target.type, target.name), [])
+        found = (
+            self._by_key.get((target.type, target.name.lower()), [])
+            if target.type == "dataModelDataset"
+            else self._by_name.get((target.type, target.name), [])
+        )
         if target.visible_only and target.type not in GLOBAL_TYPES:
 
             def visible(e: dict[str, Any]) -> bool:

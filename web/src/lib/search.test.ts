@@ -356,3 +356,21 @@ describe("sortSteps", () => {
     expect(sortSteps([], (a: number, b: number) => a - b).next().value).toEqual([]);
   });
 });
+
+describe("data model datasets", () => {
+  it("are objects of their own: found by name, by a field and with the type filter", () => {
+    const failed = ent("dataModelDataset", "Authentication.Authentication.Failed_Authentication", {
+      dataModel: "Authentication", datasetName: "Failed_Authentication", path: "Authentication.Failed_Authentication",
+      fields: ["_time", "host", "action", "src_user"],
+    });
+    const s = new EntitySearch([failed, ent("dataModel", "Authentication")]);
+    expect(s.search("Failed_Authentication").map((e) => e.type)).toEqual(["dataModelDataset"]);
+    expect(s.search("src_user").map((e) => e.type)).toEqual(["dataModelDataset"]);
+    expect(FACETS.type(failed)).toEqual(["dataModelDataset"]);
+  });
+
+  it("are in the demo catalog", () => {
+    const names = demoBundle().entities.filter((e) => e.type === "dataModelDataset").map((e) => e.name);
+    expect(names).toContain("Acme_Web.Requests");
+  });
+});

@@ -271,6 +271,15 @@ def _derive_one(
         lineage["parsedBySplunk"] = True
     if combined.datasets:
         lineage["dataModelDatasets"] = sorted(combined.datasets)
+        for name in lineage["dataModelDatasets"]:
+            refs.append(
+                Ref(
+                    e["id"],
+                    Target("dataModelDataset", name, app, visible_only=True, owner=owner),
+                    "reads",
+                    origin="spl",
+                )
+            )
     if combined.summaries_only and e["type"] in SEARCH_TYPES:
         lineage["summariesOnly"] = sorted(combined.summaries_only)
     if combined.commands and not all(fragment for _, fragment, _ in sources):
@@ -539,6 +548,8 @@ def record_unresolved(entities_by_id: dict[str, dict[str, Any]], unresolved: lis
         if ref.target.pattern or ref.edge_type == "writes":
             continue
         if ref.target.type == "externalTable":  # tables are created on demand, see derive()
+            continue
+        if ref.target.type == "dataModelDataset":  # the data model's own reference says it
             continue
         e = entities_by_id.get(ref.known)
         if e is None:

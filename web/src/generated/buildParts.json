@@ -192,11 +192,14 @@
   "dataModels": {
    "instanceFacts": [],
    "links": [
-    "app contains dataModel"
+    "app contains dataModel",
+    "dataModel contains dataModelDataset",
+    "dataModelDataset inherits dataModelDataset"
    ],
    "measures": [],
    "objects": [
-    "dataModel"
+    "dataModel",
+    "dataModelDataset"
    ],
    "steps": [
     {

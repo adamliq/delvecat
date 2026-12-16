@@ -38,7 +38,7 @@ import { FieldsTab, fieldsCount } from "../components/FieldsTab";
 import { HostInputs } from "../components/HostInputs";
 import { HostSourcetypes } from "../components/HostSourcetypes";
 import { LookupFieldsTab } from "../components/LookupFieldsTab";
-import { DataModelTab } from "../components/DataModelTab";
+import { DataModelTab, DatasetTab } from "../components/DataModelTab";
 import { PipelineDetailPanel } from "../components/PipelineDetailPanel";
 import { CommandList } from "../components/CommandList";
 import { CapabilityPanel } from "../components/CapabilityPanel";
@@ -500,6 +500,7 @@ export function EntityPage() {
       {tab === "fields" && (entity.type === "sourcetype" ? <SchemaTab key={entity.id} catalog={catalog} entity={entity} />
         : (entity.type === "lookup" || entity.type === "kvCollection") && lookupColumns(entity).length ? <LookupFieldsTab key={entity.id} catalog={catalog} entity={entity} />
         : entity.type === "dataModel" ? <DataModelTab key={entity.id} catalog={catalog} entity={entity} />
+        : entity.type === "dataModelDataset" ? <DatasetTab key={entity.id} catalog={catalog} entity={entity} />
         : <FieldsTab key={entity.id} catalog={catalog} entity={entity} />)}
 
       {tab === "fieldsUsed" && <SearchFieldsTab catalog={catalog} entity={entity} />}

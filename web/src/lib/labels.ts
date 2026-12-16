@@ -120,7 +120,7 @@ export const RESERVED_TYPES: ReadonlySet<string> = new Set([
 
 /** Areas object types fall into (the Browse page groups its type filter by them); reserved types are left out. */
 export const TYPE_GROUPS: [string, string[]][] = ([
-  ["Data", ["index", "sourcetype", "source", "host", "field", "dataModel", "lookup", "automaticLookup", "kvCollection", "federatedIndex", "federatedProvider", "accelerationSummary"]],
+  ["Data", ["index", "sourcetype", "source", "host", "field", "dataModel", "dataModelDataset", "lookup", "automaticLookup", "kvCollection", "federatedIndex", "federatedProvider", "accelerationSummary"]],
   ["Inputs and forwarding", ["input", "forwarder", "outputGroup", "addOnAccount", "streamForwarder", "streamGroup", "streamDefinition", "dmEdgeProcessor", "dmPipeline", "ipPipelines", "dmDestination", "azureDiagnosticSetting", "azureDiagnosticCategory", "azureTenant", "azureSubscription", "azureEventHub", "azureResourceGroup", "azureResourceType", "rsyslogConfig", "rsyslogDestination"]],
   ["Deployment Server", ["deploymentServer", "serverClass", "deploymentApp", "deploymentClient"]],
   ["Searches, alerts and dashboards", ["savedSearch", "adhocSearch", "restEndpoint", "dashboard", "panel", "visualization", "navMenu", "timeRange", "scheduledView", "adaptiveResponseAction"]],
