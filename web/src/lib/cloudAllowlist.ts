@@ -10,10 +10,12 @@
  * not from the text. Text with a key, secret or password is refused whole.
  *
  * In the Splunk app they are kept in the app's own KV store collection `delvecat_catalog`
- * (documents of their own kind, never in the catalog itself).
+ * (documents of their own kind, never in the catalog itself). A build with the
+ * `acsAllowlists` part keeps the subnets it reads from ACS there too, with `source: "acs"`:
+ * those this page shows but never removes (the next build replaces them).
  */
 import { csvRows, headers } from "./azureTenants";
-import { listKind, removeKind } from "./kvImports";
+import { listKind } from "./kvImports";
 import { azureTenantSecret, SECRET_KINDS } from "./secretText";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser } from "./splunkBuild";
@@ -21,6 +23,9 @@ import { currentUser } from "./splunkBuild";
 export const ALLOWLIST_KIND = "cloudIpAllowlist";
 const COLLECTION = "delvecat_catalog";
 const KEY_PREFIX = "ipallow-";
+/** Keys of the subnets a build read from ACS (an import of feature acs is `ipallow-acs~…`). */
+const ACS_KEY_PREFIX = "ipallow-acs-";
+export const ACS_SOURCE = "acs";
 /** The most subnets one import takes, and the largest text read. */
 export const MAX_SUBNETS = 20_000;
 export const MAX_TEXT = 2_000_000;
@@ -77,8 +82,14 @@ export interface AllowlistEntry {
   stack?: string;
   by?: string;
   at: string;
+  /** "acs" when a build read it from ACS; absent when imported here. */
+  source?: typeof ACS_SOURCE;
+  ipVersion?: 4 | 6;
+  /** The stack's name in ACS (read from ACS only). */
+  acsStack?: string;
 }
-export type NewEntry = Omit<AllowlistEntry, "by" | "at">;
+export type NewEntry = Omit<AllowlistEntry, "by" | "at" | "source" | "ipVersion" | "acsStack">;
+export const fromAcs = (r: Pick<AllowlistEntry, "source">): boolean => r.source === ACS_SOURCE;
 
 export interface AllowlistParseResult {
   entries: NewEntry[];
@@ -361,6 +372,7 @@ export interface AllowlistStore {
   list(): Promise<AllowlistEntry[]>;
   save(entries: NewEntry[]): Promise<AllowlistEntry[]>;
   remove(key: string): Promise<void>;
+  /** Every imported subnet: never those a build read from ACS. */
   removeAll(): Promise<void>;
 }
 
@@ -388,9 +400,18 @@ export function allowlistStore(fetchFn: Fetch = (u, i) => fetch(u, i)): Allowlis
       }
       return docs;
     },
-    removeAll: () => removeKind(ALLOWLIST_KIND, REFUSED, fetchFn),
+    async removeAll() {
+      const query = encodeURIComponent(JSON.stringify({ kind: ALLOWLIST_KIND, source: { $ne: ACS_SOURCE } }));
+      const resp = await fetchFn(splunkdUrl(`${path()}?output_mode=json&query=${query}`), {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: headers(false),
+      });
+      if (resp.status === 401 || resp.status === 403) throw new Error(REFUSED);
+      if (!resp.ok && resp.status !== 404) throw new Error(`Could not remove them (HTTP ${resp.status})`);
+    },
     async remove(key) {
-      if (!key.startsWith(KEY_PREFIX)) throw new Error("Not an imported IP allowlist subnet.");
+      if (!key.startsWith(KEY_PREFIX) || key.startsWith(ACS_KEY_PREFIX)) throw new Error("Not an imported IP allowlist subnet.");
       const resp = await fetchFn(splunkdUrl(`${path(`/${encodeURIComponent(key)}`)}?output_mode=json`), {
         method: "DELETE",
         credentials: "same-origin",

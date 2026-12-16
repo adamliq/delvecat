@@ -95,6 +95,14 @@ class Options:
     rsyslog_files: dict[str, str] = field(default_factory=dict)
     # Called with each step's name before it runs (the Splunk app shows build progress).
     progress: Callable[[str], None] | None = None
+    # Splunk Cloud IP allow lists read from ACS (off unless asked for: it makes a five-minute
+    # token for the person building and deletes it). acs_stack: the ACS stack name, when it
+    # is not the one found; acs_subnets: where the subnets read are handed over (never put
+    # in the catalog); acs_transport: (stack, token) -> the ACS client (tests).
+    acs_allowlists: bool = False
+    acs_stack: str | None = None
+    acs_subnets: list[dict[str, Any]] | None = None
+    acs_transport: Callable[[str, str], Any] | None = None
 
 
 @dataclass

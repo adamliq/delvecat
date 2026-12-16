@@ -160,7 +160,7 @@ describe("build search", () => {
     expect(withNeeds(["hostSourcetypes"])).toEqual(["inventory", "hosts", "hostSourcetypes"]);
     expect(DEFAULT_PARTS).not.toContain("fields");
     expect(DEFAULT_PARTS).not.toContain("rsyslog");
-    expect(OPTIONAL_PARTS).toEqual(["fields", "rsyslog"]);
+    expect(OPTIONAL_PARTS).toEqual(["fields", "rsyslog", "acsAllowlists"]);
     expect(DEFAULT_PARTS.length).toBe(ALL_PARTS.length - OPTIONAL_PARTS.length);
   });
 

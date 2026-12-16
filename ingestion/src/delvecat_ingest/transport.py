@@ -87,11 +87,25 @@ def publish_allowlist(app: str, collection: str) -> tuple[re.Pattern[str], ...]:
     return (re.compile(rf"^{base}(/batch_save)?/?$"),)
 
 
+def token_allowlist() -> tuple[re.Pattern[str], ...]:
+    """The one token Licoryx Delvecat makes: for the person building, to read Splunk Cloud
+    IP allow lists from ACS (``acsAllowlists``), deleted by id straight after. These
+    patterns name their method: making a token (POST to the list) and deleting one
+    (DELETE of the person's tokens); nothing else (no change to a token)."""
+    return (
+        re.compile(r"^POST /services/authorization/tokens/?$"),
+        re.compile(r"^DELETE /services/authorization/tokens/[^/?#]+/?$"),
+    )
+
+
 def check_read_only(
     method: str, path: str, allowed_writes: tuple[re.Pattern[str], ...] = ()
 ) -> None:
     method = method.upper()
-    if method in ("POST", "DELETE") and any(p.match(path) for p in allowed_writes):
+    # A pattern matches the path, or (a pattern naming its method) "METHOD path".
+    if method in ("POST", "DELETE") and any(
+        p.match(path) or p.match(f"{method} {path}") for p in allowed_writes
+    ):
         return
     if method in ("GET", "HEAD"):
         if _GET_DENYLIST.search(path):
@@ -137,6 +151,18 @@ def fixture_path(path: str) -> str:
     return f"__hosts__/{m.group(1).lower()}/{(m.group(2) or '').strip('/')}"
 
 
+class _FixtureResponse:
+    """What a fixture write answers, shaped like an httpx response."""
+
+    def __init__(self, status_code: int, body: Any) -> None:
+        self.status_code = status_code
+        self._body = body
+        self.text = json.dumps(body)
+
+    def json(self) -> Any:
+        return self._body
+
+
 class FixtureTransport:
     """Replays recorded responses.
 
@@ -148,6 +174,7 @@ class FixtureTransport:
 
     def __init__(self, root: Path) -> None:
         self.root = root
+        self.writes: list[tuple[str, str]] = []
         meta = root / "__meta__.json"
         # When the responses were captured: "now" for health checks on replayed data.
         self.as_of: str | None = (
@@ -191,6 +218,29 @@ class FixtureTransport:
             return None
         kept = [p for p in parts if p]
         return self.root.joinpath("__files__", *kept) if kept else None
+
+    def request(self, method: str, path: str, **kwargs: Any) -> _FixtureResponse:
+        """A write the fixtures answer: making a token (``__tokens__/create.json``) and
+        deleting one; a GET as ``get``. Every write is noted in ``writes``."""
+        method = method.upper()
+        if method == "GET":
+            try:
+                return _FixtureResponse(200, self.get(path, kwargs.get("params")))
+            except EndpointNotFound:
+                return _FixtureResponse(404, {"messages": [{"text": "not found"}]})
+            except EndpointForbidden:
+                return _FixtureResponse(403, {"messages": [{"text": "forbidden"}]})
+        self.writes.append((method, path))
+        if method == "POST" and path.rstrip("/") == "/services/authorization/tokens":
+            f = self.root / "__tokens__" / "create.json"
+            return (
+                _FixtureResponse(201, json.loads(f.read_text("utf-8")))
+                if f.is_file()
+                else _FixtureResponse(404, {})
+            )
+        if method == "DELETE" and path.startswith("/services/authorization/tokens/"):
+            return _FixtureResponse(200, {})
+        raise WriteAttemptError(f"Licoryx Delvecat is read-only; refusing {method} {path}")
 
     def read_file(self, path: str) -> bytes:
         """A file of the recorded machine (``<root>/__files__/etc/...``), as bytes. A
@@ -302,6 +352,10 @@ class HttpTransport:
         self._backoff = backoff
         self._retries = retries
         self._splunk_json = splunk_json
+
+    def close(self) -> None:
+        """Close the connections (and drop the client holding the credential)."""
+        self._client.close()
 
     def request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         check_read_only(method, path, self._allowed_writes)

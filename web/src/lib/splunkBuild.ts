@@ -60,6 +60,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "forwarders", label: "Forwarders", searches: true },
       { id: "outputs", label: "Forwarding outputs (outputs.conf)" },
       { id: "rsyslog", label: "rsyslog configuration (this machine's own /etc/rsyslog.conf and /etc/rsyslog.d files)", files: true },
+      { id: "acsAllowlists", label: "Splunk Cloud IP allow lists (reads ACS as you; makes a 5-minute token for your account and deletes it)" },
       { id: "federated", label: "Federated search (providers, federated indexes)" },
       { id: "fields", label: "Discover fields by sampling events", searches: true, slow: true, needs: ["inventory"] },
     ],
@@ -143,8 +144,9 @@ export const PART_GROUPS: PartGroup[] = [
 ];
 
 export const ALL_PARTS: string[] = PART_GROUPS.flatMap((g) => g.parts.map((p) => p.id));
-/** Parts a build runs only when they are ticked: the slow field discovery, and rsyslog (it reads local files). */
-export const OPTIONAL_PARTS: string[] = ["fields", "rsyslog"];
+/** Parts a build runs only when they are ticked: the slow field discovery, rsyslog (it reads
+ * local files), and the Splunk Cloud IP allow lists (they make a short-lived token). */
+export const OPTIONAL_PARTS: string[] = ["fields", "rsyslog", "acsAllowlists"];
 /** What a build runs unless told otherwise: everything but the optional parts. */
 export const DEFAULT_PARTS: string[] = ALL_PARTS.filter((id) => !OPTIONAL_PARTS.includes(id));
 export const DEFAULT_SEARCH_TIMEOUT = 300;

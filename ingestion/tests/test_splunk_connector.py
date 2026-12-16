@@ -54,11 +54,12 @@ def test_bundle_is_valid_and_every_extractor_ran(bundle):
     assert validate(bundle) == []
     statuses = {r["connector"]: r["status"] for r in bundle["ingestionReport"]}
     assert all(s == "ok" for s in statuses.values()), statuses
-    # Field discovery and rsyslog (it reads local files) run only when asked for.
-    assert set(statuses) >= {
-        f"splunk.{n}" for n in splunk.EXTRACTORS if n not in ("fields", "rsyslog")
-    }
+    # Field discovery, rsyslog (it reads local files) and the Splunk Cloud IP allow lists
+    # (they make a token) run only when asked for.
+    optional = ("fields", "rsyslog", "acsAllowlists")
+    assert set(statuses) >= {f"splunk.{n}" for n in splunk.EXTRACTORS if n not in optional}
     assert "splunk.rsyslog" not in statuses
+    assert "splunk.acsAllowlists" not in statuses
 
 
 def test_every_seeded_object_is_in_the_bundle():

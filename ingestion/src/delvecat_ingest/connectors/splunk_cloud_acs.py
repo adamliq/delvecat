@@ -116,14 +116,16 @@ def extract_apps(ctx: Ctx, out: ExtractResult) -> int:
 
 
 def extract_ip_allowlists(ctx: Ctx, out: ExtractResult) -> int:
-    """Only the number of subnets per feature is recorded, not the subnets themselves."""
+    """Only the number of subnets per feature (IPv4 and IPv6 together) is recorded, not the
+    subnets themselves."""
     counts: dict[str, int] = {}
     for feature in IP_ALLOWLIST_FEATURES:
-        try:
-            body = ctx.transport.get(f"/access/{feature}/ipallowlists")
-        except (EndpointNotFound, EndpointForbidden):
-            continue
-        counts[feature] = len(body.get("subnets") or [])
+        for suffix in ("", "-v6") if feature != "acs" else ("",):  # acs is IPv4 only
+            try:
+                body = ctx.transport.get(f"/access/{feature}/ipallowlists{suffix}")
+            except (EndpointNotFound, EndpointForbidden):
+                continue
+            counts[feature] = counts.get(feature, 0) + len(body.get("subnets") or [])
     out.instance_facts.setdefault("properties", {})["ipAllowlistSubnetCounts"] = counts
     out.instance_facts["kind"] = "splunkCloud"
     return len(counts)

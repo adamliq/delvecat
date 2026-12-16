@@ -10,6 +10,7 @@ from ...model import ExtractResult
 from ...transport import EndpointForbidden, EndpointNotFound, SearchTimeout, Transport
 from . import (
     access,
+    acs_allowlists,
     capabilities,
     data,
     data_management,
@@ -51,6 +52,8 @@ EXTRACTORS: dict[str, Extractor] = {
     "otherInputs": data.extract_conf_inputs,
     # Off unless asked for (Options.rsyslog): the rsyslog files of the machine it runs on.
     "rsyslog": rsyslog_part.extract_rsyslog,
+    # Off unless asked for (Options.acs_allowlists): Splunk Cloud IP allow lists from ACS.
+    "acsAllowlists": acs_allowlists.extract_acs_allowlists,
     "modularInputs": data.extract_modular_inputs,
     "microsoftAccounts": microsoft.extract_microsoft_accounts,
     "forwarders": data.extract_forwarders,
@@ -162,6 +165,8 @@ def extract(
         selected.pop("fields", None)
     if not ctx.options.rsyslog:  # reads local files: only when asked for
         selected.pop("rsyslog", None)
+    if not ctx.options.acs_allowlists:  # makes a token and calls ACS: only when asked for
+        selected.pop("acsAllowlists", None)
     if not ctx.options.usage:
         for name in usage.USAGE_EXTRACTORS:
             selected.pop(name, None)

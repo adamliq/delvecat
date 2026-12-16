@@ -17,6 +17,8 @@ export interface Step {
   earliest?: string;
   latest?: string;
   download?: boolean;
+  /** A write, named (only the IP allow list part's token: POST makes it, DELETE removes it). */
+  method?: "POST" | "DELETE";
 }
 interface PartMade {
   steps: Step[];
@@ -109,7 +111,7 @@ function ResultCell({ r }: { r: Result }) {
 function StepCell({ s }: { s: Step }) {
   return (
     <div>
-      <Path name={s.name} />
+      {s.method && <><strong className="small">{s.method}</strong>{" "}</>}<Path name={s.name} />
       {s.spl && (
         <details className="step-spl">
           <summary className="small">SPL{s.earliest ? `, ${s.earliest} to ${s.latest ?? "now"}` : ""}</summary>
@@ -141,7 +143,7 @@ const Path = ({ name }: { name: string }) => (
 
 const KIND_TEXT: Record<Step["kind"], string> = { rest: "REST", search: "Search", file: "File" };
 const kindText = (s: Step) => (s.kind === "rest" && s.download ? "Download" : KIND_TEXT[s.kind] ?? s.kind);
-const stepText = (s: Step) => `${KIND_TEXT[s.kind] ?? s.kind} ${s.name}${s.spl ? ` | ${s.spl}` : ""}`;
+const stepText = (s: Step) => `${KIND_TEXT[s.kind] ?? s.kind} ${s.method ? `${s.method} ` : ""}${s.name}${s.spl ? ` | ${s.spl}` : ""}`;
 
 /** Every part a build can collect, as the Build page lists them, numbered: each REST
  * endpoint and search it makes, what it makes from them, and how it went in this

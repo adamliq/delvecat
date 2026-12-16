@@ -76,6 +76,7 @@ one. The same from a search:
                 [parts="<part>,<part>,..."] [searchtimeout=<seconds>]
                 [fieldindexes="<index>,<index>,..."]
                 [rsyslogpaths="/etc/rsyslog.d/<name>.conf,..."]
+                [acsstack=<stack>]
 ```
 
 - **What it reads**: this Splunk (the search head the app is on) and the
@@ -91,7 +92,7 @@ one. The same from a search:
   get (keep it the same between builds, so versions and "first seen" dates
   carry over; the page fills in the current one); `dryrun=true` builds without
   publishing.
-- **Parts**: the page lists the 86 parts of a build, in groups (platform, data,
+- **Parts**: the page lists the 87 parts of a build, in groups (platform, data,
   knowledge objects, usage and health, products), with *Select all* and a box
   per group. Parts marked *search* run Splunk searches; *slow* ones can take a
   while on a large Splunk. Everything but field discovery and the rsyslog
@@ -228,6 +229,23 @@ one. The same from a search:
   2 MB, 50 files in all; the account Splunk runs as must be able to read them
   (a file it may not read is reported as permission denied). Comments,
   credentials and email addresses are never kept.
+- **Splunk Cloud IP allow lists** (part `acsAllowlists`, off by default): on
+  Splunk Cloud (commercial), the subnets on each of the stack's IP allow lists
+  (acs, search-api, hec, s2s, search-ui, idm-ui, idm-api; IPv4 and IPv6), read
+  from the Admin Config Service at `https://admin.splunk.com` as the person
+  building. The build makes **one token for that person's own account, valid
+  for 5 minutes**, uses it only for these reads, and deletes it straight after
+  (it is never stored, logged or shown; a token it could not delete is
+  reported). It needs the `acs_list_ip_allow_list` and `edit_tokens_own`
+  capabilities (without them the part is skipped and no token is made), and
+  this search head's outbound address on the stack's `acs` allow list. The
+  stack comes from Splunk Cloud's tenant info or the host name, or
+  `acsstack=<stack>`. The subnets are kept in the app's KV store (kind
+  `cloudIpAllowlist`, source `acs`) next to the ones imported on the Build page,
+  never in the catalog; each list read in full replaces the ones read before,
+  and a list ACS did not answer keeps them. Nothing in Splunk Cloud is changed.
+  A scheduled build runs as Splunk's system user, which usually cannot make
+  the token: the part is then reported as skipped.
 - **Search time limit**: any single search running longer than this (300
   seconds by default; `searchtimeout=0` for none) is cancelled, and its part
   is reported as timed out while the rest of the build goes on. In field

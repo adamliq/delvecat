@@ -141,6 +141,9 @@ def build_here(
     generated_at: datetime | None = None,
     delvecat_role: str | None = None,
     host_name: str | None = None,
+    acs_subnets: list[dict[str, Any]] | None = None,
+    acs_stack: str | None = None,
+    acs_transport: Callable[[str, str], Any] | None = None,
 ) -> dict[str, Any]:
     """Extract this Splunk into a catalog bundle (not written anywhere).
 
@@ -150,7 +153,9 @@ def build_here(
     it reads, comma-separated (only /etc/rsyslog.conf and /etc/rsyslog.d/<name>.conf;
     /etc/rsyslog.d/remote.conf when not given). ``generated_at``: when it is built (now by
     default). ``previous``: the catalog published here, which may hold other stacks merged
-    in."""
+    in. ``acs_subnets``: where the Splunk Cloud IP allow list subnets the ``acsAllowlists``
+    part reads are handed over (they never go in the catalog); that part runs only when
+    named, as rsyslog."""
     say = progress or (lambda _: None)
     instance_id = instance_id or default_instance_id(transport)
     if not INSTANCE_ID.match(instance_id):
@@ -175,6 +180,10 @@ def build_here(
         rsyslog=parts is not None and "rsyslog" in chosen,
         rsyslog_paths=rsyslog_named,
         rsyslog_restricted=True,
+        acs_allowlists=parts is not None and "acsAllowlists" in chosen,
+        acs_stack=acs_stack,
+        acs_subnets=acs_subnets,
+        acs_transport=acs_transport,
     )
     # The add-on settings whose values are kept, when the build names them.
     if (kept := parse_addon_settings(addon_settings)) is not None:

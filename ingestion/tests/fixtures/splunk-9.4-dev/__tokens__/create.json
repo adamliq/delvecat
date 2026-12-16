@@ -1,0 +1,11 @@
+{
+ "entry": [
+  {
+   "name": "tokens",
+   "content": {
+    "id": "fixture-token-id-0001",
+    "token": "fixture-token-not-a-secret"
+   }
+  }
+ ]
+}

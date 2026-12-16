@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  allowlistCsvRows, allowlistStore, entryNotes, featureOf, FEATURES, groupCounts, groupLabel, groupWarning, parseAllowlist, parseSubnet, subnetSize, type AllowlistEntry,
+  allowlistCsvRows, allowlistStore, entryNotes, featureOf, fromAcs, FEATURES, groupCounts, groupLabel, groupWarning, parseAllowlist, parseSubnet, subnetSize, type AllowlistEntry,
 } from "./cloudAllowlist";
 
 describe("Splunk Cloud IP allowlists", () => {
@@ -83,8 +83,22 @@ describe("Splunk Cloud IP allowlists", () => {
     const save = calls.find((c) => c.url.includes("batch_save"))!;
     expect(JSON.parse(String(save.init!.body))[0]).toMatchObject({ kind: "cloudIpAllowlist", feature: "s2s", subnet: "198.51.100.0/24" });
     await store.removeAll();
-    expect(decodeURIComponent(calls.at(-1)!.url)).toContain('query={"kind":"cloudIpAllowlist"}');
+    // Only the imported ones: never those a build read from ACS.
+    expect(decodeURIComponent(calls.at(-1)!.url)).toContain('query={"kind":"cloudIpAllowlist","source":{"$ne":"acs"}}');
     await expect(store.remove("demo-catalog")).rejects.toThrow(/Not an imported/);
+    await expect(store.remove("ipallow-acs-hec~acme~0.0.0.0_0")).rejects.toThrow(/Not an imported/);
+    const before = calls.length;
+    await store.remove("ipallow-acs~~1.2.3.0_24"); // an imported subnet of the acs feature
+    expect(calls.length).toBe(before + 1);
+  });
+
+  it("lists the subnets a build read from ACS with the imported ones", async () => {
+    const fetchFn = async () => new Response(JSON.stringify([
+      { _key: "ipallow-acs-hec~acme~0.0.0.0_0", kind: "cloudIpAllowlist", source: "acs", feature: "hec", subnet: "0.0.0.0/0", ipVersion: 4, stack: "acme", acsStack: "acme", by: "ana", at: "x" },
+      { _key: "ipallow-s2s~acme~1.2.3.0_24", kind: "cloudIpAllowlist", feature: "s2s", subnet: "1.2.3.0/24", stack: "acme", at: "x" },
+    ]));
+    const rows = await allowlistStore(fetchFn).list();
+    expect(rows.map((r) => [r.feature, fromAcs(r)])).toEqual([["hec", true], ["s2s", false]]);
   });
 
   it("counts subnets per allow list group and warns near and over the 230 limit", () => {

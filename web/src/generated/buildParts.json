@@ -17,6 +17,43 @@
     }
    ]
   },
+  "acsAllowlists": {
+   "instanceFacts": [
+    "kind",
+    "properties"
+   ],
+   "links": [],
+   "measures": [],
+   "objects": [],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/authentication/current-context"
+    },
+    {
+     "kind": "rest",
+     "method": "POST",
+     "name": "/services/authorization/tokens"
+    },
+    {
+     "kind": "rest",
+     "method": "DELETE",
+     "name": "/services/authorization/tokens/{user}"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/server/scs/tenantinfo"
+    },
+    {
+     "kind": "rest",
+     "name": "https://admin.splunk.com/{stack}/adminconfig/v2/access/{feature}/ipallowlists"
+    },
+    {
+     "kind": "rest",
+     "name": "https://admin.splunk.com/{stack}/adminconfig/v2/access/{feature}/ipallowlists-v6"
+    }
+   ]
+  },
   "alertActions": {
    "instanceFacts": [],
    "links": [

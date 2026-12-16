@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { byLabel } from "../lib/alpha";
 import type { Instance } from "../generated/catalog";
 import {
-  ALLOWLIST_CSV_HEADER, allowlistCsvRows, allowlistStore, entryNotes, FEATURE_BY_NAME, FEATURES, groupCounts, groupLabel, groupWarning, parseAllowlist, parseSubnet, subnetSize, type AllowlistEntry,
+  ALLOWLIST_CSV_HEADER, allowlistCsvRows, allowlistStore, entryNotes, FEATURE_BY_NAME, FEATURES, fromAcs, groupCounts, groupLabel, groupWarning, parseAllowlist, parseSubnet, subnetSize, type AllowlistEntry,
 } from "../lib/cloudAllowlist";
 import { downloadText, toCsv } from "../lib/health";
 import { RowsFind, RowsFoot, useRowsShown } from "./RowsShown";
@@ -50,35 +50,48 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
   const shownRows = useMemo(() => (rows ?? []).filter((r) => !only || r.feature === only), [rows, only]);
   const found = useRowsShown(shownRows, (r) => `${r.subnet} ${r.feature} ${FEATURE_BY_NAME.get(r.feature)?.useCase ?? ""} ${stackName(r.stack)}`);
 
-  // Per stack and feature: how many imported, and how many ACS reported in the last build.
+  // Imported here, and read from ACS by a build (the acsAllowlists part).
+  const imported = useMemo(() => (rows ?? []).filter((r) => !fromAcs(r)), [rows]);
+  const acsStacks = useMemo(() => new Set((rows ?? []).filter(fromAcs).map((r) => r.stack ?? "")), [rows]);
+  // Per source, stack and feature: how many subnets.
   const byFeature = useMemo(() => {
     const m = new Map<string, number>();
-    for (const r of rows ?? []) m.set(`${r.stack ?? ""}|${r.feature}`, (m.get(`${r.stack ?? ""}|${r.feature}`) ?? 0) + 1);
+    for (const r of rows ?? []) {
+      const k = `${fromAcs(r) ? "acs" : "imported"}|${r.stack ?? ""}|${r.feature}`;
+      m.set(k, (m.get(k) ?? 0) + 1);
+    }
     return m;
   }, [rows]);
+  // What ACS answered the last build, per stack, where a feature was not read in full.
+  const readProblems = useMemo(() => stacks.flatMap((s) => {
+    const st = (s.properties as { ipAllowlistStatus?: Record<string, string> } | undefined)?.ipAllowlistStatus;
+    return Object.entries(st ?? {}).filter(([, v]) => v !== "ok").map(([f, v]) => `${stacks.length > 1 ? `${s.name}, ` : ""}${f}: ${v} when the last build read it from ACS`);
+  }), [stacks]);
   const mismatches = useMemo(() => {
     const out: { stack: string; feature: string; acs: number; imported: number }[] = [];
-    if (!rows?.length) return out;
+    if (!imported.length) return out;
     for (const s of stacks) {
       const counts = (s.properties as { ipAllowlistSubnetCounts?: Record<string, number> } | undefined)?.ipAllowlistSubnetCounts;
-      if (!counts || !rows.some((r) => r.stack === s.id)) continue;
+      if (!imported.some((r) => r.stack === s.id)) continue;
       for (const f of FEATURES) {
-        const acs = counts[f.feature];
-        const imported = byFeature.get(`${s.id}|${f.feature}`) ?? 0;
-        if (typeof acs === "number" && acs !== imported) out.push({ stack: s.id, feature: f.feature, acs, imported });
+        // What ACS gave: the subnets a build kept, else the count it read.
+        const acs = acsStacks.has(s.id) ? byFeature.get(`acs|${s.id}|${f.feature}`) ?? 0 : counts?.[f.feature];
+        const mine = byFeature.get(`imported|${s.id}|${f.feature}`) ?? 0;
+        if (typeof acs === "number" && acs !== mine) out.push({ stack: s.id, feature: f.feature, acs, imported: mine });
       }
     }
     return out;
-  }, [rows, stacks, byFeature]);
-  // Subnets per allow list group, per stack: from the imported subnets when the stack has
-  // any, else from the counts ACS gave the last build.
+  }, [imported, stacks, byFeature, acsStacks]);
+  // Subnets per allow list group, per stack: from the subnets a build read from ACS when the
+  // stack has them, else the imported ones, else the counts ACS gave the last build.
   const groups = useMemo(() => {
-    const out: { stack: string; source: "imported" | "acs"; counts: ReturnType<typeof groupCounts> }[] = [];
+    const out: { stack: string; source: "read" | "imported" | "acs"; counts: ReturnType<typeof groupCounts> }[] = [];
     const keys = new Set((rows ?? []).map((r) => r.stack ?? ""));
     for (const key of keys) {
+      const src = acsStacks.has(key) ? "acs" : "imported";
       const per: Record<string, number> = {};
-      for (const f of FEATURES) per[f.feature] = byFeature.get(`${key}|${f.feature}`) ?? 0;
-      out.push({ stack: key, source: "imported", counts: groupCounts(per) });
+      for (const f of FEATURES) per[f.feature] = byFeature.get(`${src}|${key}|${f.feature}`) ?? 0;
+      out.push({ stack: key, source: src === "acs" ? "read" : "imported", counts: groupCounts(per) });
     }
     for (const s of stacks) {
       if (keys.has(s.id)) continue;
@@ -86,18 +99,19 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
       if (counts) out.push({ stack: s.id, source: "acs", counts: groupCounts(counts) });
     }
     return out;
-  }, [rows, stacks, byFeature]);
+  }, [rows, stacks, byFeature, acsStacks]);
   const groupWarnings = useMemo(() => groups.flatMap((g) => g.counts.map((c) => groupWarning(c)).filter((w): w is string => !!w).map((w) => `${stacks.length > 1 && g.stack ? `${stackName(g.stack)}, ` : ""}${w}`)), [groups]); // eslint-disable-line react-hooks/exhaustive-deps
   const flagged = useMemo(() => (rows ?? []).filter((r) => entryNotes(r.feature, parseSubnet(r.subnet)).length).length, [rows]);
 
   useEffect(() => {
     if (!rows) return onSummary?.(null);
     const features = new Set(rows.map((r) => r.feature)).size;
+    const read = rows.length - imported.length;
     onSummary?.({
-      text: `${rows.length ? `${rows.length.toLocaleString()} subnets in ${features} feature${features === 1 ? "" : "s"}${flagged ? ` · ${flagged} to check` : ""}` : "none imported"}${groupWarnings.length ? ` · ${groupWarnings.length} group${groupWarnings.length === 1 ? "" : "s"} near or over the limit` : ""}`,
+      text: `${rows.length ? `${rows.length.toLocaleString()} subnets in ${features} feature${features === 1 ? "" : "s"}${read ? ` (${read.toLocaleString()} read from ACS)` : ""}${flagged ? ` · ${flagged} to check` : ""}` : "none imported"}${groupWarnings.length ? ` · ${groupWarnings.length} group${groupWarnings.length === 1 ? "" : "s"} near or over the limit` : ""}`,
       tone: groups.some((g) => g.counts.some((c) => c.level === "over" && !c.singleInstance)) ? "critical" : flagged || mismatches.length || groupWarnings.length ? "warning" : undefined,
     });
-  }, [rows, flagged, mismatches, groupWarnings, groups]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rows, imported, flagged, mismatches, groupWarnings, groups]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const importText = async (all: string[]) => {
     setBusy(true);
@@ -135,13 +149,13 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
     }
   };
   const removeAll = async () => {
-    const n = rows?.length ?? 0;
-    if (!window.confirm(`Remove all ${n.toLocaleString()} imported subnets here? (Splunk Cloud is not changed.)`)) return;
+    const n = imported.length;
+    if (!window.confirm(`Remove all ${n.toLocaleString()} imported subnets here? (Those read from ACS stay; Splunk Cloud is not changed.)`)) return;
     setError(null);
     setDone(null);
     try {
       await store.removeAll();
-      setRows([]);
+      setRows((rows ?? []).filter(fromAcs));
       setDone(`Removed ${n.toLocaleString()} subnet${n === 1 ? "" : "s"}.`);
     } catch (e) {
       setError((e as Error).message);
@@ -154,8 +168,8 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
       <h2>Splunk Cloud IP allowlists</h2>
       <p className="muted small">
         Which subnets each Splunk Cloud stack lets in, per feature (forwarders, HEC, the search API and UI, ACS itself),
-        and where federated search may connect out. A build reads only how many subnets each feature has; import the
-        subnets themselves to see them here with what each feature is for.
+        and where federated search may connect out. A build with the part <em>Splunk Cloud IP allow lists</em> ticked
+        reads the subnets from ACS and keeps them here; or import them yourself, to see them with what each feature is for.
       </p>
       <details className="small">
         <summary>What to import, and what is kept</summary>
@@ -169,6 +183,14 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
           Kept: each subnet, its feature, the stack chosen and who imported it. Text with a key, secret, token or password
           is refused whole. Subnets are kept in this app for everyone who uses it, not in the catalog file. Nothing is
           changed in Splunk Cloud.
+        </p>
+        <p>
+          Read by a build: the part <em>Splunk Cloud IP allow lists</em> (off unless ticked) reads every feature&apos;s
+          allow list from ACS (<code>admin.splunk.com</code>) as the person building. It needs the capabilities{" "}
+          <code>acs_list_ip_allow_list</code> and <code>edit_tokens_own</code>, and this search head&apos;s address on the
+          stack&apos;s <code>acs</code> allow list. It makes one token for that person&apos;s own account, valid for 5 minutes,
+          and deletes it straight after; the token is never kept or shown. Each list read in full replaces the subnets read
+          before; one ACS did not answer keeps them. Those subnets stay next to the imported ones and are not removed here.
         </p>
       </details>
       <details className="small">
@@ -231,6 +253,9 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
         {error && <p className="error small" role="alert">{error}</p>}
       </div>
 
+      {readProblems.length > 0 && (
+        <ul className="small" role="status">{readProblems.map((p) => <li key={p}>⚠ {p}</li>)}</ul>
+      )}
       {groups.length > 0 && (
         <>
           <h3 className="small">Allow list groups</h3>
@@ -253,7 +278,7 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
                     {stacks.length > 1 && <td>{stackName(g.stack) || <span className="muted">none chosen</span>}</td>}
                     <td>{c.group}{c.singleInstance && <span className="muted"> (single-instance stacks)</span>}</td>
                     <td>{c.features.map((f, i) => <span key={f}>{i > 0 && ", "}<code>{f}</code></span>)}</td>
-                    <td>{c.count.toLocaleString()}{g.source === "acs" && <span className="muted"> (from the last build)</span>}</td>
+                    <td>{c.count.toLocaleString()}<span className="muted">{g.source === "acs" ? " (counted by the last build)" : g.source === "read" ? " (read from ACS)" : " (imported)"}</span></td>
                     <td>{c.limit}</td>
                     <td className={c.level === "ok" ? "muted" : undefined}>{c.level === "over" ? "✖ over the limit" : c.level === "near" ? `⚠ near the limit (${c.limit - c.count} left)` : `ok (${Math.round((c.count / c.limit) * 100)}%)`}</td>
                   </tr>
@@ -276,7 +301,7 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
           {mismatches.length > 0 && (
             <ul className="small">
               {mismatches.map((m) => (
-                <li key={`${m.stack}|${m.feature}`}>⚠ {stackName(m.stack)}: ACS reported {m.acs} {m.feature} subnet{m.acs === 1 ? "" : "s"} in the last build; {m.imported} imported.</li>
+                <li key={`${m.stack}|${m.feature}`}>⚠ {stackName(m.stack)}: ACS gave {m.acs} {m.feature} subnet{m.acs === 1 ? "" : "s"} in the last build; {m.imported} imported.</li>
               ))}
             </ul>
           )}
@@ -289,17 +314,17 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
               </select>
             </label>
             <button type="button" className="btn btn-small" onClick={() => downloadText("splunk-cloud-ip-allowlists.csv", toCsv([ALLOWLIST_CSV_HEADER, ...allowlistCsvRows(shownRows)]))}>Download CSV</button>
-            {canImport && <button type="button" className="btn btn-small" onClick={() => void removeAll()} disabled={busy}>Remove all {rows.length.toLocaleString()}</button>}
+            {canImport && imported.length > 0 && <button type="button" className="btn btn-small" onClick={() => void removeAll()} disabled={busy}>Remove all {imported.length.toLocaleString()} imported</button>}
           </div>
           {found.shown.length > 0 && (
             <div className="table-wrap">
               <table className="mini-table azure-table">
-                <caption className="visually-hidden">Imported Splunk Cloud IP allowlists</caption>
+                <caption className="visually-hidden">Splunk Cloud IP allowlists, imported and read from ACS</caption>
                 <thead>
                   <tr>
                     {stacks.length > 1 && <th scope="col">Stack</th>}
                     <th scope="col">Use case</th><th scope="col">Feature</th><th scope="col">Group</th><th scope="col">Subnet</th><th scope="col">Port</th>
-                    <th scope="col">Description</th><th scope="col">Check</th><th scope="col">Imported</th>
+                    <th scope="col">Description</th><th scope="col">Check</th><th scope="col">From</th>
                     {canImport && <th scope="col"><span className="visually-hidden">Remove</span></th>}
                   </tr>
                 </thead>
@@ -318,8 +343,8 @@ export function CloudAllowlistPanel({ instances, canImport, onSummary }: Props) 
                         <td>{f?.port}{f?.direction === "outbound" && <span className="muted"> (outbound)</span>}</td>
                         <td className="small">{f?.description}</td>
                         <td className={notes.length ? undefined : "muted"}>{notes.length ? `⚠ ${notes.join("; ")}` : "ok"}</td>
-                        <td className="muted">{[r.by, r.at?.slice(0, 10)].filter(Boolean).join(", ")}</td>
-                        {canImport && <td><button type="button" className="link-btn small" aria-label={`Remove ${r.subnet} from ${r.feature}`} onClick={() => void remove(r)}>Remove</button></td>}
+                        <td className="muted">{[fromAcs(r) ? "read from ACS" : "imported", r.by, r.at?.slice(0, 10)].filter(Boolean).join(", ")}</td>
+                        {canImport && <td>{!fromAcs(r) && <button type="button" className="link-btn small" aria-label={`Remove ${r.subnet} from ${r.feature}`} onClick={() => void remove(r)}>Remove</button>}</td>}
                       </tr>
                     );
                   })}

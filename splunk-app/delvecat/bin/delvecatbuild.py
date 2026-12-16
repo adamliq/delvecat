@@ -47,7 +47,14 @@ from delvecat_ingest.transfer import (  # noqa: E402
     versions_report,
     without_instances,
 )
-from delvecat_ingest.transport import EndpointNotFound, HttpTransport, publish_allowlist  # noqa: E402
+from delvecat_ingest import acs_store  # noqa: E402
+from delvecat_ingest.connectors.splunk.acs_allowlists import valid_stack  # noqa: E402
+from delvecat_ingest.transport import (  # noqa: E402
+    EndpointNotFound,
+    HttpTransport,
+    publish_allowlist,
+    token_allowlist,
+)
 
 APP = "delvecat"
 COLLECTION = "delvecat_catalog"
@@ -146,6 +153,11 @@ class DelveCatBuild(GeneratingCommand):
     # through an index) instead of the one-row summary.
     send = Option(require=False, validate=validators.Boolean(), default=False)
     # Seconds a single search may run before it is cancelled; 0 for no limit.
+    # With parts naming acsAllowlists: the Splunk Cloud stack ACS knows this one by, when
+    # neither tenantinfo nor the host name gives it.
+    acsstack = Option(
+        require=False, validate=validators.Match("acsstack", r"^[a-z0-9][a-z0-9-]{0,62}$")
+    )
     searchtimeout = Option(
         require=False, validate=validators.Integer(minimum=0, maximum=86400), default=300
     )
@@ -157,6 +169,16 @@ class DelveCatBuild(GeneratingCommand):
         scheduled = str(info.sid or "").startswith("scheduler_")
         who = "scheduled build" if scheduled else info.username
         host = urlparse(info.splunkd_uri).hostname or ""
+        parts = (
+            {p.strip() for p in self.parts.split(",") if p.strip()}
+            if self.parts is not None
+            else None
+        )
+        # Reading Splunk Cloud IP allow lists (named in parts only): one 5-minute token for
+        # this person's own account, made and deleted by the build (nothing else changes).
+        acs = parts is not None and "acsAllowlists" in parts
+        if self.acsstack and not valid_stack(self.acsstack):
+            raise ValueError("acsstack is not a Splunk Cloud stack name. Nothing was built.")
         transport = HttpTransport(
             info.splunkd_uri,
             info.session_key,
@@ -165,13 +187,8 @@ class DelveCatBuild(GeneratingCommand):
             verify=host not in ("127.0.0.1", "localhost", "::1"),
             trust_env=False,
             timeout=600,
-            allowed_writes=publish_allowlist(APP, COLLECTION),
+            allowed_writes=publish_allowlist(APP, COLLECTION) + (token_allowlist() if acs else ()),
             search_timeout=self.searchtimeout or None,
-        )
-        parts = (
-            {p.strip() for p in self.parts.split(",") if p.strip()}
-            if self.parts is not None
-            else None
         )
         if parts is not None and not parts:
             # parts="" would build (and publish) a catalog of next to nothing.
@@ -274,6 +291,7 @@ class DelveCatBuild(GeneratingCommand):
                 published_by = transport.get(f"{DATA}/current").get("publishedBy")
             except EndpointNotFound:
                 published_by = None
+            acs_read = []  # filled by the acsAllowlists part: never in the bundle
             bundle = build_here(
                 transport,
                 instance_id=self.instance,
@@ -290,6 +308,8 @@ class DelveCatBuild(GeneratingCommand):
                 addon_settings=self.addonsettings,
                 delvecat_role=self.role,
                 host_name=self.hostname,
+                acs_subnets=acs_read,
+                acs_stack=self.acsstack,
             )
             # Instances imported from other stacks (Export and import) stay: this build
             # replaces only this stack's own part of the catalog.
@@ -408,6 +428,20 @@ class DelveCatBuild(GeneratingCommand):
                 hold=_Held(check),
             )
             problems = [r for r in bundle["ingestionReport"] if r["status"] not in ("ok",)]
+            if acs_read and not self.dryrun:
+                # The subnets ACS gave: kept in the KV store only (never in the catalog).
+                progress("keeping the IP allow lists read from ACS")
+                for read in acs_read:
+                    try:
+                        acs_store.replace(transport, read, sorted(own)[0], who, APP, COLLECTION)
+                    except Exception as exc:  # the catalog is published: say so, go on
+                        problems.append(
+                            {
+                                "connector": "splunk.acsAllowlists",
+                                "status": "error",
+                                "message": f"IP allow lists read but not kept: {str(exc)[:300]}",
+                            }
+                        )
             with lock:
                 stop.set()
                 status.update(

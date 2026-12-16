@@ -21,6 +21,7 @@ from urllib.parse import unquote
 from .transport import EndpointNotFound, FixtureTransport
 
 FIXTURE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "splunk-9.4-dev"
+ACS_FIXTURE = FIXTURE.parent / "acs-sample"
 OUT = Path(__file__).resolve().parents[3] / "web" / "src" / "generated" / "buildParts.json"
 # index="os", sourcetype="acme:uf:splunkd": a per-object search's values (shown as {index}).
 _OBJECT_VALUE = re.compile(r'\b(index|sourcetype|source|host)="(?:[^"\\]|\\.)*"')
@@ -96,6 +97,27 @@ class _Noting:
     ) -> Any:
         return self.search(name, spl, earliest, latest)
 
+    def request(self, method: str, path: str, **kwargs: Any) -> Any:
+        # Writes a part makes (the ACS part's token, made and deleted): noted with the method.
+        name = re.sub(r"(/authorization/tokens/)[^/?]+", r"\1{user}", endpoint_name(path))
+        self._note("rest", name, {"method": method.upper()} if method.upper() != "GET" else {})
+        return self.inner.request(method, path, **kwargs)
+
+    def acs(self, stack: str, token: str) -> Any:
+        """The ACS client the acsAllowlists part uses: the ACS sample fixtures, its reads
+        noted as the ACS addresses they are."""
+        noting = self
+
+        class _Acs:
+            inner = FixtureTransport(ACS_FIXTURE)
+
+            def request(self, method: str, path: str, **kwargs: Any) -> Any:
+                name = re.sub(r"/access/[^/]+/", "/access/{feature}/", path)
+                noting._note("rest", f"https://admin.splunk.com/{{stack}}/adminconfig/v2{name}", {})
+                return self.inner.request(method, path, **kwargs)
+
+        return _Acs()
+
     def read_file(self, path: str) -> bytes:
         # A file of the machine the build runs on, by the path it has there (the fixture's
         # copy is read).
@@ -145,7 +167,16 @@ def _makes(part: str) -> dict[str, list[str]]:
     if part in PRODUCTS:
         made = _made(PRODUCTS[part](t, "acme"))
     else:
-        opts = Options(fields=True, usage=True, parser_assist=0, rsyslog=True)
+        acs = _Noting(FixtureTransport(FIXTURE))
+        opts = Options(
+            fields=True,
+            usage=True,
+            parser_assist=0,
+            rsyslog=True,
+            acs_allowlists=True,
+            acs_subnets=[],
+            acs_transport=acs.acs,
+        )
         needs = set(NEEDS.get(part, ()))
         made = _made(splunk.extract(t, "acme", opts, needs | {part}))
         if needs:
@@ -158,7 +189,15 @@ def manifest() -> dict[str, Any]:
     from .inapp import PARTS, build_here
 
     t = _Noting(FixtureTransport(FIXTURE))
-    build_here(t, "acme", "Acme", progress=t.progress, parts=set(PARTS))
+    build_here(
+        t,
+        "acme",
+        "Acme",
+        progress=t.progress,
+        parts=set(PARTS),
+        acs_subnets=[],
+        acs_transport=t.acs,
+    )
     parts: dict[str, Any] = {}
     for part in PARTS:
         steps = sorted(

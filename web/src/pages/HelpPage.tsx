@@ -249,8 +249,16 @@ const SECTIONS: Section[] = [
           address is not imported, and text with a key, secret or password is refused.
         </p>
         <p>
-          <strong>Splunk Cloud IP allowlists.</strong> A build reads only how many subnets each ACS IP allowlist feature has.
-          Under <em>Splunk Cloud IP allowlists</em>, import the subnets themselves: the output of <code>acs ip-allowlist list</code>
+          <strong>Splunk Cloud IP allowlists.</strong> A build in the Splunk app with the part <em>Splunk Cloud IP allow
+          lists</em> ticked (off by default) reads every feature&apos;s subnets from ACS (<code>admin.splunk.com</code>, commercial
+          Splunk Cloud) as the person building: it needs the capabilities <code>acs_list_ip_allow_list</code> and{" "}
+          <code>edit_tokens_own</code>, and the search head&apos;s outbound address on the stack&apos;s <code>acs</code> allow list.
+          It makes one token for that person&apos;s own account, valid for 5 minutes, uses it only for these reads and deletes it
+          straight after; the token is never kept, logged or shown. The subnets are kept in the app (never in the catalog) next to
+          imported ones and replaced by the next build; a list ACS did not answer keeps what was read before and is pointed out.
+          A scheduled build runs as Splunk&apos;s system user, which usually cannot make the token. A command-line build
+          with ACS access (<code>delvecat-ingest</code>) reads only how many subnets each feature has.
+          Under <em>Splunk Cloud IP allowlists</em>, you can also import the subnets yourself: the output of <code>acs ip-allowlist list</code>
           (JSON), or CSV of feature and subnet (a header is optional; a column of subnets alone takes the feature you choose).
           Each subnet shows with its feature&apos;s use case, port and description (<code>acs</code>, <code>search-api</code>,
           <code>hec</code>, <code>s2s</code>, <code>search-ui</code>, <code>idm-ui</code>, <code>idm-api</code> and
@@ -387,7 +395,7 @@ const SECTIONS: Section[] = [
         <figure className="help-figure">
           <a href={componentsCollected} target="_blank" rel="noreferrer">
             <img src={componentsCollected} loading="lazy" width={1280} height={780}
-              alt="The 86 parts a build reads, in five groups: platform, data, knowledge objects, usage and health, and products. They make one catalog. Secret values, email addresses and who called what are never collected." />
+              alt="The 87 parts a build reads, in five groups: platform, data, knowledge objects, usage and health, and products. They make one catalog. Secret values, email addresses and who called what are never collected." />
           </a>
           <figcaption>What a build collects, and what it never keeps.</figcaption>
         </figure>
