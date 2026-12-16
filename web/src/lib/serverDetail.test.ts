@@ -25,7 +25,7 @@ describe("what a server's stacks say", () => {
 
   it("data flow: who sends here, once each, and where it sends, the default group first", () => {
     const from = sendersTo(demo, sh);
-    expect(from.map((s) => s.entity.displayName ?? s.entity.name)).toEqual(["hf-acme-01", "hf-acme-02", "web-01", "uf-linux-01", "uf-eu-01", "streamfwd-dmz-01"]);
+    expect(from.map((s) => s.entity.displayName ?? s.entity.name)).toEqual(["hf-acme-01", "hf-acme-02", "web-01", "uf-linux-01", "uf-eu-01", "streamfwd-dmz-01", "uf-dmz-07"]);
     expect(from[0].kbReceived24h).toBe(17974);
     expect(from.find((s) => s.entity.name === "uf-linux-01")!.kbReceived24h).toBe(1448);
     const to = outputsOf(demo, sh);

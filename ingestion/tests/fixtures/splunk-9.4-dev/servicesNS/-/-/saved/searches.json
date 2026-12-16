@@ -2381,6 +2381,7 @@
    "content": {
     "action.email": "1",
     "action.email.cc": "$result.owner$",
+    "action.email.bcc": "soc-audit@acme.example",
     "action.email.from": "splunk-alerts@acme.example",
     "action.email.subject": "Splunk Alert: $name$",
     "action.email.to": "secops-oncall@acme.example, jane.doe@acme.example",

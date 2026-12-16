@@ -393,7 +393,10 @@ function useScrollRegions(root: RefObject<HTMLElement | null>) {
     };
     // A row of tabs that scrolls (on phones): a fade at the right edge while more tabs are
     // off to the side, and the chosen tab in view when it changes.
-    const fade = (row: HTMLElement) => row.classList.toggle("more-right", row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
+    const fade = (row: HTMLElement) => {
+      row.classList.toggle("more-right", row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
+      row.classList.toggle("more-left", row.scrollLeft > 2);
+    };
     const onRowScroll = (e: Event) => fade(e.currentTarget as HTMLElement);
     const showActive = (row: HTMLElement) => {
       const active = row.querySelector<HTMLElement>('[aria-selected="true"], [aria-current="page"]');

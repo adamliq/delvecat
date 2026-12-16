@@ -38,7 +38,10 @@ import { FieldsTab, fieldsCount } from "../components/FieldsTab";
 import { HostInputs } from "../components/HostInputs";
 import { HostSourcetypes } from "../components/HostSourcetypes";
 import { LookupFieldsTab } from "../components/LookupFieldsTab";
-import { DataModelTab, DatasetTab } from "../components/DataModelTab";
+import { DataModelTab, DatasetCrumbs, DatasetTab } from "../components/DataModelTab";
+import { ClampText } from "../components/ClampText";
+import { RawJson } from "../components/RawJson";
+import { DataModelSummary } from "../components/DataModelSummary";
 import { PipelineDetailPanel } from "../components/PipelineDetailPanel";
 import { CommandList } from "../components/CommandList";
 import { CapabilityPanel } from "../components/CapabilityPanel";
@@ -55,7 +58,7 @@ import { DeployedBy } from "../components/DeployedBy";
 import { RsyslogConfigPanel, RsyslogDestinationPanel, rsyslogOwnKeys } from "../components/RsyslogPanel";
 import { SectionNav } from "../components/SectionNav";
 import { SplCode } from "../components/SplCode";
-import { propLabel } from "../lib/propertyFormat";
+import { propLabel, SHOWN_ELSEWHERE } from "../lib/propertyFormat";
 import { useCatalog, useCatalogState } from "../lib/CatalogContext";
 import { SearchRolesPanel } from "../components/SearchRolesPanel";
 import type { Catalog } from "../lib/catalog";
@@ -187,8 +190,9 @@ export function EntityPage() {
   const OWN_SECTION = new Set(["alertRecipients", "defaultRecipients", "sender", "pivot", "storage", "indexTime", "appliesTo", "createdBy", "capabilities", "importedCapabilities", "deploymentServerInstance", "receivedFrom", "movedTo", "splunkServerOf", "ambiguousMachineName", "machineGroupTooLarge", "splunkbase", "splunkbaseCatalog", "pipelineDetail", "dataset", "keyIndicator", "swimLanes"]);
   const shownInStorage = entity.type === "index" && !!props.storage;
   const ownPanel = rsyslogOwnKeys(entity.type);
+  const hiddenHere = SHOWN_ELSEWHERE[entity.type];
   const rest = Object.entries(props).filter(
-    ([k]) => !(k in CODE) && !OWN_SECTION.has(k) && !ownPanel?.has(k) && !(isDetection(entity) && DETECTION_KEYS.has(k)) && !((props.createsRisk === true || props.rbaRole != null) && RBA_KEYS.has(k)) && !DRILLDOWN_KEYS.has(k) && !(shownInStorage && STORAGE_KEYS.has(k)),
+    ([k]) => !(k in CODE) && !OWN_SECTION.has(k) && !hiddenHere?.has(k) && !ownPanel?.has(k) && !(isDetection(entity) && DETECTION_KEYS.has(k)) && !((props.createsRisk === true || props.rbaRole != null) && RBA_KEYS.has(k)) && !DRILLDOWN_KEYS.has(k) && !(shownInStorage && STORAGE_KEYS.has(k)),
   ).map(([k, v]): [string, unknown] => (entity.type === "sourcetype" && k === "parsing" ? [k, withUnsetTimeSettings(v)] : [k, v]));
   const relCount = groups.reduce((n, g) => n + g.entities.length, 0);
   const requested = params.get("tab") as Tab | null;
@@ -259,12 +263,13 @@ export function EntityPage() {
           );
         })()}
         <h1 className={`entity-title${entity.type === "adhocSearch" ? " spl-title" : ""}`}>{entity.displayName ?? entity.name}</h1>
-        {entity.displayName && entity.displayName !== entity.name && (
-          <div className="muted"><code>{entity.name}</code></div>
+        {entity.type === "dataModelDataset" ? <DatasetCrumbs catalog={catalog} entity={entity} />
+          : entity.displayName && entity.displayName !== entity.name && (
+          <ClampText lines={2} className="muted"><code>{entity.name}</code></ClampText>
         )}
-        <p className="fqn">
+        <ClampText lines={2} as="p" className="fqn">
           <code>{entity.id}</code>
-        </p>
+        </ClampText>
         {/* Two groups (R-46): copying, and the views this object opens in, each named by the view. */}
         <div className="object-actions">
           <div className="action-group" role="group" aria-label="Copy">
@@ -292,7 +297,7 @@ export function EntityPage() {
         <SameMachineLine entity={entity} />
         <DependencyNotes entity={entity} />
         {description ? (
-          <p className="lede">{description}</p>
+          <ClampText lines={4} as="p" className="lede" label="the whole description">{description}</ClampText>
         ) : (
           <p className="muted">
             No description.{" "}
@@ -470,6 +475,7 @@ export function EntityPage() {
               recipients={{ ...(props.defaultRecipients as object), from: props.sender }}
             />
           )}
+          {entity.type === "dataModel" && <DataModelSummary entity={entity} onOpen={() => selectTab("fields")} />}
           {rest.length > 0 && (
             <section>
               <h2>Properties</h2>
@@ -537,7 +543,7 @@ export function EntityPage() {
 
       {tab === "annotations" && <AnnotationsTab entity={entity} source={catalog.bundle.annotationSource} />}
 
-      {tab === "raw" && <pre className="code raw" tabIndex={0} aria-label="This object as JSON">{JSON.stringify(entity, null, 2)}</pre>}
+      {tab === "raw" && <RawJson entity={entity} />}
       </div>
     </div>
   );

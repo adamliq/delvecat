@@ -2619,3 +2619,25 @@ p .link-btn, .ms-filter-note .link-btn, .ms-group-index .link-btn { text-decorat
 /* Servers: the list catching up with a filter (tens of thousands of servers). */
 .servers-list-head h2.is-updating { opacity: 0.6; }
 .servers-list-head h2.is-updating::after { content: " · updating…"; font-size: 0.8em; font-weight: normal; }
+
+/* Long text cut to a few lines (ClampText): the rest behind "Show all". */
+.clamp { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.clamp-toggle { display: inline-block; margin: 2px 0 6px; }
+pre.clamp, .clamp pre { white-space: pre-wrap; }
+/* A scrolled row of tabs: a fade at the left edge too while tabs are off to that side. */
+@media (max-width: 600px) {
+  .tabs.more-left { mask-image: linear-gradient(to right, transparent, #000 18%); -webkit-mask-image: linear-gradient(to right, transparent, #000 18%); }
+  .tabs.more-left.more-right { mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent); -webkit-mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent); }
+}
+/* Data model datasets: a tree, indented by level. */
+.dataset-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.dataset-tools input[type="search"] { flex: 1 1 240px; min-width: 0; }
+.dataset-node { display: flex; align-items: flex-start; gap: 2px; margin-left: calc(var(--depth, 0) * 16px); min-width: 0; }
+.dataset-node-body { flex: 1 1 auto; min-width: 0; }
+.dataset-node .subtree-toggle { flex: 0 0 22px; width: 22px; min-height: 24px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit; line-height: 1.6; }
+button.subtree-toggle:hover { color: var(--text); }
+.dataset-node .dataset > summary { overflow-wrap: anywhere; }
+.dataset-crumbs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 0.9em; }
+.dataset-crumbs .sep { color: var(--muted); }
+.clamp-box { overflow: hidden; position: relative; }
+.clamp-box::after { content: ""; position: absolute; inset: auto 0 0 0; height: 1.6em; background: linear-gradient(transparent, var(--bg)); pointer-events: none; }

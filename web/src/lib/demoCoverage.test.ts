@@ -31,6 +31,12 @@ describe("demo catalog coverage", () => {
     expect(missing).toEqual([]);
   });
 
+  it("has a Splunk input reading every file rsyslog writes", () => {
+    const fed = new Set(b.edges.filter((e) => e.type === "feeds" && typeOf.get(e.to) === "input").map((e) => e.from));
+    const unread = b.entities.filter((e) => e.type === "rsyslogDestination" && (e.properties as { kind?: string } | undefined)?.kind !== "forward" && !fed.has(e.id)).map((e) => e.name);
+    expect(unread).toEqual([]);
+  });
+
   it("has every usage measure a build part records", () => {
     const missing = Object.entries(parts).flatMap(([p, v]) => v.measures.filter((m) => {
       const [, key, of] = /^(\w+) \(of (.*)\)$/.exec(m) ?? [];

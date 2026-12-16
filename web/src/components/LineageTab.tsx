@@ -236,13 +236,13 @@ export function LineageTab({ catalog, entity }: { catalog: Catalog; entity: Enti
       ) : null}
       {l?.maybeFederated?.length ? (
         <p className="muted small">
-          Index{l.maybeFederated.length === 1 ? "" : "es"} {l.maybeFederated.map((x, i) => <span key={x}>{i > 0 && ", "}<code>{x}</code></span>)} not
+          Index{l.maybeFederated.length === 1 ? "" : "es"} <CodeList names={l.maybeFederated} /> not
           found here: this stack has a transparent federated search provider, so {l.maybeFederated.length === 1 ? "it" : "they"} may be on the remote deployment.
         </p>
       ) : null}
       {l?.noData?.length ? (
         <p className="muted small">
-          No data seen for sourcetype{l.noData.length === 1 ? "" : "s"} {l.noData.map((st, i) => <span key={st}>{i > 0 && ", "}<code>{st}</code></span>)}: this search finds nothing there today.
+          No data seen for sourcetype{l.noData.length === 1 ? "" : "s"} <CodeList names={l.noData} />: this search finds nothing there today.
         </p>
       ) : null}
 
@@ -282,5 +282,22 @@ export function LineageTab({ catalog, entity }: { catalog: Catalog; entity: Enti
         )}
       </section>
     </div>
+  );
+}
+
+/** Names in code, the first few, then "and N more" (a data model of hundreds of datasets
+ * names thousands of sourcetypes). */
+function CodeList({ names, shown = 20 }: { names: string[]; shown?: number }) {
+  const [all, setAll] = useState(false);
+  const list = all ? names : names.slice(0, shown);
+  return (
+    <>
+      {list.map((x, i) => <span key={x}>{i > 0 && ", "}<code>{x}</code></span>)}
+      {names.length > shown && (
+        <> <button type="button" className="link-btn small" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "show fewer" : `and ${(names.length - shown).toLocaleString()} more`}
+        </button></>
+      )}
+    </>
   );
 }

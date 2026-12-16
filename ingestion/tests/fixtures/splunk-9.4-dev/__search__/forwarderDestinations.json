@@ -32,6 +32,14 @@
    "kb": "8912.400",
    "name": "acme_indexers:10.20.0.12:9997:0",
    "lastSeen": "1793950460.877"
+  },
+  {
+   "host": "uf-dmz-07",
+   "destIp": "10.20.0.11",
+   "destPort": "9997",
+   "kb": "312.500",
+   "name": "acme_indexers:10.20.0.11:9997:0",
+   "lastSeen": "1793950455.104"
   }
  ],
  "spl": "index=_internal sourcetype=splunkd group=tcpout_connections | stats latest(_time) as lastSeen sum(kb) as kb latest(name) as name by host destIp destPort | head 200000"

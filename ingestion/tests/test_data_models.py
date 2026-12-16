@@ -178,6 +178,7 @@ def test_each_dataset_is_an_object_of_its_own():
     p = servers["properties"]
     assert p["dataModel"] == "Assets" and p["datasetName"] == "Servers"
     assert p["path"] == "Hosts.Servers" and p["parent"] == "Hosts"
+    assert p["parentDataset"] == "Assets.Hosts"
     assert p["constraint"] == "role=server" and p["fieldCount"] == 4
     assert p["accelerated"] is True
     assert hosts["properties"]["baseObject"] == "BaseEvent"

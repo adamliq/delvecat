@@ -50,7 +50,7 @@ describe("servers", () => {
   });
 
   it("counts roles and versions", () => {
-    expect(roleCounts(rows).find(([r]) => r === "Universal forwarder")?.[1]).toBe(4);
+    expect(roleCounts(rows).find(([r]) => r === "Universal forwarder")?.[1]).toBe(5);
     expect(versionCounts(rows)[0][0]).toBe("10.6.2.5");
   });
 });

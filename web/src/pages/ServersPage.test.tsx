@@ -184,7 +184,7 @@ describe("servers page", () => {
     expect(html).toContain("Fold all");
     expect(html).toContain("Used a day, all license peers (30 days before today)");
     expect(html).toContain("27 (18.8 GB");
-    expect(html).toContain("Receives from (6)");
+    expect(html).toContain("Receives from (7)");
     expect(html).toContain("Download JSON");
   });
 
@@ -216,7 +216,7 @@ describe("servers page", () => {
     const all = servers(demo);
     expect(all.find((r) => r.name === "9306d2af8296")!.roles).toContain("Receives HEC");
     expect(all.find((r) => r.name === "uf-linux-01")!.roles).not.toContain("Receives HEC");
-    expect(all.find((r) => r.name === "uf-linux-01")!.inputCount).toBe(4);
+    expect(all.find((r) => r.name === "uf-linux-01")!.inputCount).toBe(5);
     const html = page("/servers");
     const heads = [...html.matchAll(/<th[^>]*>.*?<button[^>]*>([^<]+)</g)].map((m) => m[1]);
     expect(heads).toEqual(expect.arrayContaining(["Inputs", "HEC tokens"]));

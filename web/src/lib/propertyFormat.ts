@@ -151,6 +151,7 @@ const LABELS: Record<string, string> = {
   requiredTotal: "Required attributes in the class",
   requiredMissing: "Required attributes not mapped",
   datasetName: "Dataset",
+  parentDataset: "Inherits from",
   baseObject: "Built on",
   calculatedFields: "Calculated fields",
   streamServer: "Stream server",
@@ -346,6 +347,7 @@ export function numberWithUnit(key: string, n: number): string | undefined {
 export const REFERENCE_KEYS: Record<string, string> = {
   dashboard: "dashboard",
   dataModel: "dataModel",
+  parentDataset: "dataModelDataset",
   connection: "spl2Connection",
   defaultDestination: "dmDestination",
   destination: "dmDestination",
@@ -381,3 +383,12 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
 export function valueLabel(key: string | undefined, value: string): string {
   return (key && VALUE_LABELS[key]?.[value]) ?? value;
 }
+
+/** Properties another tab or the header shows in full, left out of property lists: a data
+ * model's datasets (its Datasets tab; hundreds of datasets of hundreds of fields made a
+ * list of hundreds of thousands of elements), a dataset's path (the header) and fields
+ * (its Fields tab). */
+export const SHOWN_ELSEWHERE: Partial<Record<string, ReadonlySet<string>>> = {
+  dataModel: new Set(["datasets"]),
+  dataModelDataset: new Set(["path", "fields", "parent"]),
+};

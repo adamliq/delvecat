@@ -8,7 +8,7 @@ import type { Entity } from "../../generated/catalog";
 import type { Catalog } from "../../lib/catalog";
 import type { GraphLink, GraphModel, StageDef } from "../../lib/graphModel";
 import { pluralTypeLabel, typeLabel } from "../../lib/labels";
-import { propLabel } from "../../lib/propertyFormat";
+import { propLabel, SHOWN_ELSEWHERE } from "../../lib/propertyFormat";
 import { PropContext, PropValue } from "../PropValue";
 import { Sparkline } from "../Sparkline";
 
@@ -92,12 +92,16 @@ export function NodeProperties({ catalog, entity }: { catalog: Catalog; entity: 
           : <span key="h" className={`status-label status-${entity.health.status}`}>{entity.health.status}</span>] as [string, ReactNode]]
       : []),
     ...(entity.description ? [["Description", entity.description] as [string, ReactNode]] : []),
+    // A data model's datasets in a number: the list is on its own page (Datasets tab).
+    ...(entity.type === "dataModel" && Array.isArray(props.datasets) && props.datasets.length
+      ? [["Datasets", props.datasets.length.toLocaleString()] as [string, ReactNode]] : []),
   ];
   // Shown once: a property that says what a fact above says (its description), or what an
   // earlier property says under the same name (rule_type and ruleType, both "aggregation").
   const same = (v: unknown) => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v).trim().toLowerCase() : JSON.stringify(v));
   const seen = new Set(facts.filter(([, v]) => typeof v === "string").map(([k, v]) => `${k}|${same(v)}`));
-  const entries = Object.entries(props).filter(([, v]) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)).filter(([k, v]) => {
+  const elsewhere = SHOWN_ELSEWHERE[entity.type];
+  const entries = Object.entries(props).filter(([k]) => !elsewhere?.has(k)).filter(([, v]) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)).filter(([k, v]) => {
     const key = `${propLabel(k)}|${same(v)}`;
     if (seen.has(key)) return false;
     seen.add(key); return true;

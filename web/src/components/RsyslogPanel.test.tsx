@@ -11,10 +11,10 @@ const demo = new Catalog(demoBundle());
 const REMOTE = "hf-acme-01:rsyslogConfig:/etc/rsyslog.d/remote.conf";
 const dest = (name: string) => `hf-acme-01:rsyslogDestination:/etc/rsyslog.d/${name}`;
 
-function render(id: string, Panel: typeof RsyslogConfigPanel) {
-  const entity = demo.byId.get(id);
+function render(id: string, Panel: typeof RsyslogConfigPanel, catalog: Catalog = demo) {
+  const entity = catalog.byId.get(id);
   expect(entity, id).toBeDefined();
-  const html = renderToStaticMarkup(<MemoryRouter><Panel catalog={demo} entity={entity!} /></MemoryRouter>);
+  const html = renderToStaticMarkup(<MemoryRouter><Panel catalog={catalog} entity={entity!} /></MemoryRouter>);
   return { html, text: html.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&") };
 }
 
@@ -65,8 +65,12 @@ describe("RsyslogDestinationPanel", () => {
     expect(text).toContain("rsyslog regex that matches more than meant");
   });
   it("says a catch-all nobody reads is normal, and that other files are not indexed", () => {
-    expect(render(dest("remote.conf#CatchAll"), RsyslogDestinationPanel).text).toContain("which is normal for a catch-all");
-    const t = render(dest("legacy.conf#Network2"), RsyslogDestinationPanel).text;
+    // The demo reads every file rsyslog writes: take those inputs away here.
+    const b = demoBundle();
+    const gone = new Set([dest("remote.conf#CatchAll"), dest("legacy.conf#Network2")]);
+    const unread = new Catalog({ ...b, edges: b.edges.filter((e) => !(e.type === "feeds" && gone.has(e.from))) });
+    expect(render(dest("remote.conf#CatchAll"), RsyslogDestinationPanel, unread).text).toContain("which is normal for a catch-all");
+    const t = render(dest("legacy.conf#Network2"), RsyslogDestinationPanel, unread).text;
     expect(t).toContain("so they are not indexed");
     expect(t).toContain("/data/syslog/Network2/*/*_*_*.log");
   });

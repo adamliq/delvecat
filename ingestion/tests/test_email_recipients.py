@@ -48,6 +48,7 @@ def test_alert_carries_its_recipients(bundle):
     assert _props(bundle)["alertRecipients"] == {
         "to": ["secops-oncall@acme.example", "jane.doe@acme.example"],
         "cc": ["$result.owner$"],
+        "bcc": ["soc-audit@acme.example"],
         "from": "splunk-alerts@acme.example",
     }
     # Only searches with the email action get them.
@@ -61,10 +62,12 @@ def test_internal_keeps_domains_public_drops(bundle):
     assert _props(internal)["alertRecipients"] == {
         "to": ["*@acme.example"],
         "cc": ["$result.owner$"],
+        "bcc": ["*@acme.example"],
         "from": "*@acme.example",
     }
-    # The alert, the scheduled view's three, and the email action's sender and default "to".
-    assert counts["emails"] == 4 + 3 + 2
+    # The alert (with its bcc), the scheduled view's three, and the email action's sender
+    # and default "to".
+    assert counts["emails"] == 5 + 3 + 2
     public = copy.deepcopy(bundle)
     redact_bundle(public, load_profile("public"), salt="t")
     assert "alertRecipients" not in _props(public)

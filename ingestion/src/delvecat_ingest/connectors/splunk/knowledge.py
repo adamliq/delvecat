@@ -1132,6 +1132,7 @@ def _add_datasets(
     the data model contains it, and a child dataset inherits its parent."""
     app, owner, sharing = acl(e)
     ids: dict[str, str] = {}
+    paths = {d["name"]: d.get("path") or d["name"] for d in datasets if d.get("name")}
     for d in datasets:
         if not d.get("name"):
             continue
@@ -1167,6 +1168,10 @@ def _add_datasets(
                     "datasetName": d["name"],
                     "path": path,
                     "parent": d.get("parent") if d.get("parent") not in _DM_BASES else None,
+                    # The parent dataset's own name (Model.Path), to link to it.
+                    "parentDataset": f"{model['name']}.{paths[d['parent']]}"
+                    if d.get("parent") in paths
+                    else None,
                     "baseObject": d.get("parent") if d.get("parent") in _DM_BASES else None,
                     "constraint": d.get("constraint"),
                     "fields": d.get("fields") or None,
