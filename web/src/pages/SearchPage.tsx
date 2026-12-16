@@ -1,6 +1,6 @@
 import { StackTag } from "../components/StackTag";
 import { byLabel } from "../lib/alpha";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Entity, EntityType, Product } from "../generated/catalog";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
@@ -150,6 +150,42 @@ export function relaxations(
     .sort((a, b) => b.n - a.n);
 }
 
+/** One row per object across stacks: results with the same type, app and name (any case)
+ * as an earlier one are listed with it, in the order the first of them came. */
+export function combineStacks(results: Entity[]): { entity: Entity; also: Entity[] }[] {
+  const rows: { entity: Entity; also: Entity[] }[] = [];
+  const at = new Map<string, number>();
+  for (const e of results) {
+    const key = `${e.type}\u0000${e.app ?? ""}\u0000${e.name.toLowerCase()}`;
+    const i = at.get(key);
+    if (i === undefined) { at.set(key, rows.length); rows.push({ entity: e, also: [] }); }
+    else if (rows[i].entity.instance !== e.instance && !rows[i].also.some((o) => o.instance === e.instance)) rows[i].also.push(e);
+    else rows.push({ entity: e, also: [] }); // two of one name in one stack: both kept
+  }
+  return rows;
+}
+
+/** "Has description" has only two answers: a three-way switch, not a list to tick. */
+function DescribedToggle({ counts, selected, onSet }: { counts?: Map<string, number>; selected: string[]; onSet: (value: string) => void }) {
+  const value = selected.length === 1 ? selected[0] : "";
+  const n = (v: string) => (counts?.get(v) ?? 0).toLocaleString();
+  const choices: [string, ReactNode, string][] = [
+    ["", "Any", "Any description or none"],
+    ["yes", <>With <span className="seg-n">{n("yes")}</span></>, `With a description: ${n("yes")}`],
+    ["no", <>Without <span className="seg-n">{n("no")}</span></>, `Without a description: ${n("no")}`],
+  ];
+  return (
+    <fieldset className="facet">
+      <legend><span>Description</span></legend>
+      <div className="seg facet-seg" role="group" aria-label="Description">
+        {choices.map(([v, l, full]) => (
+          <button key={v || "any"} type="button" className={value === v ? "active" : undefined} aria-pressed={value === v} aria-label={full} title={full} onClick={() => onSet(v)}>{l}</button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 /** Whether a filter can narrow the results: not when every result has its one value. */
 export function facetUseful(counts: Map<string, number> | undefined, selected: string[], resultCount: number): boolean {
   if (selected.length) return true;
@@ -241,7 +277,7 @@ function FacetBox({ facet, counts, selected, names, onToggle, onClear }: {
 
 /** Results as a compact sortable table, to scan many at once: the search words marked, as
  * in the list, and where each matched when that was not its name or description. */
-function ResultTable({ results, instances, matches }: { results: Entity[]; instances: Record<string, string>; matches: Map<string, Match> }) {
+function ResultTable({ results, instances, matches, also }: { results: Entity[]; instances: Record<string, string>; matches: Map<string, Match>; also?: Map<string, Entity[]> }) {
   const many = Object.keys(instances).length > 1;
   const terms = (e: Entity) => matches.get(e.id)?.terms;
   const snippets = matches.size > 0;
@@ -256,7 +292,7 @@ function ResultTable({ results, instances, matches }: { results: Entity[]; insta
       columns={[
         { label: "Type", className: "rt-type", value: (e) => typeLabel(e.type) },
         { label: "Name", className: "rt-name", value: (e) => e.displayName ?? e.name, render: (e) => <><Link to={entityPath(e.id)} state={{ from: window.location.hash.replace(/^#/, "") || "/" }} className={splTitleClass(e)}><Highlight text={e.displayName ?? e.name} terms={terms(e)} /></Link><StackTag instance={e.instance} /></> },
-        ...(many ? [{ label: "Instance", className: "rt-inst", value: (e: Entity) => instances[e.instance] ?? e.instance }] : []),
+        ...(many ? [{ label: "Stack", className: "rt-inst", value: (e: Entity) => [e, ...(also?.get(e.id) ?? [])].map((x) => instances[x.instance] ?? x.instance).join(", ") }] : []),
         { label: "App", className: "rt-app", value: (e) => e.app ?? "" },
         { label: "Owner", value: (e) => owners(e).join(", ") || e.owner || "" },
         { label: "Health", className: "rt-nowrap", value: (e) => e.health?.status ?? "", render: (e) => (e.health ? <StatusLabel status={e.health.status} /> : <span className="muted">—</span>) },
@@ -334,6 +370,10 @@ export function SearchPage() {
     [search, q, filters, sort, hide, indexReady, counting, texts],
   );
   const view = params.get("view") === "table" ? "table" : "list";
+  const multiStack = catalog.bundle.instances.length > 1;
+  const combine = multiStack && params.has("combine");
+  const combined = useMemo(() => (combine ? combineStacks(results) : null), [combine, results]);
+  const rows = useMemo(() => combined ?? results.map((entity) => ({ entity, also: [] as Entity[] })), [combined, results]);
   const activeCount = Object.values(filters).reduce((n, v) => n + (v?.length ?? 0), 0) + (texts.steps ? 1 : 0);
   // Nothing found: which one filter, or the search words, to drop for some results.
   const relax = useMemo(
@@ -376,7 +416,9 @@ export function SearchPage() {
   const moreNeedle = more.length > MORE_FIND ? moreFind.trim().toLowerCase() : "";
   const moreShown = moreNeedle ? more.filter((f) => filters[f]?.length || facetTitle(names, f).toLowerCase().includes(moreNeedle)) : more;
   const moreActive = more.reduce((n, f) => n + (filters[f]?.length ?? 0), 0);
-  const box = (f: Facet) => <FacetBox key={f} facet={f} counts={facets[f]} selected={filters[f] ?? []} names={names} onToggle={(v) => toggle(f, v)}
+  const box = (f: Facet) => f === "documented"
+    ? <DescribedToggle key={f} counts={facets[f]} selected={filters[f] ?? []} onSet={(v) => update((next) => { next.delete(f); if (v) next.set(f, v); })} />
+    : <FacetBox key={f} facet={f} counts={facets[f]} selected={filters[f] ?? []} names={names} onToggle={(v) => toggle(f, v)}
     onClear={() => update((next) => next.delete(f))} />;
   // A detection's ES next steps (action.notable.param.next_steps) that contain these words.
   // Only with results to narrow (or a phrase typed): on an empty page it reads as nonsense.
@@ -394,12 +436,6 @@ export function SearchPage() {
   const clearFilters = () => update((next) => { FACET_NAMES.forEach((f) => next.delete(f)); next.delete("steps"); });
   const facetPanel = (
     <div className="facets">
-      <div className="facets-head">
-        <button type="button" className="btn btn-small" onClick={clearFilters} disabled={!activeCount}
-          title={activeCount ? "Untick every filter (the search text stays)" : "No filter is in use"}>
-          Clear filters{activeCount ? ` (${activeCount})` : ""}
-        </button>
-      </div>
       {core.map(box)}
       {stepsBox}
       {more.length > 0 && (
@@ -437,19 +473,13 @@ export function SearchPage() {
             }}>
               Show {plural(results.length, "result")}
             </button>
+            {activeCount > 0 && <button type="button" className="btn" onClick={clearFilters}>Clear filters ({activeCount})</button>}
           </div>
         </details>
         ) : <div className="facets-desktop">{facetPanel}</div>}
       </aside>
       <div className="stack search-main">
         <h1>{q ? <>Results for “{q}”</> : "Browse the catalog"}</h1>
-        {(hiddenSettings > 0 || params.has("settings")) && (
-          <p className="muted small">
-            {params.has("settings")
-              ? <>Showing built-in time ranges, chart types and settings. <button type="button" className="link-btn" onClick={() => update((n) => n.delete("settings"))}>Hide them</button></>
-              : <>{hiddenSettings.toLocaleString()} matching built-in time range{hiddenSettings === 1 ? "" : "s"}, chart types and settings are not shown. <button type="button" className="link-btn" onClick={() => update((n) => n.set("settings", "1"))}>Show them</button></>}
-          </p>
-        )}
         {(activeCount > 0 || q) && (
           <div className="active-filters">
             {q && (
@@ -472,13 +502,18 @@ export function SearchPage() {
                 Next steps contain: {texts.steps} ×
               </button>
             )}
+            {activeCount > 0 && q && <button type="button" className="link-btn" onClick={clearFilters} title="Untick every filter (the search stays)">Clear filters</button>}
             {activeCount > 0 && <button type="button" className="link-btn" onClick={clearAll}>Clear all</button>}
           </div>
         )}
         <div className="results-bar">
           <span className="muted" aria-live="polite">
             {plural(results.length, "result")}
-            {view === "list" && results.length > limit && <> · showing {limit.toLocaleString()}</>}
+            {combined && <> · {plural(combined.length, "object")} across stacks</>}
+            {view === "list" && rows.length > limit && <> · showing {limit.toLocaleString()}</>}
+            {params.has("settings")
+              ? <> · built-in settings shown <button type="button" className="link-btn small" onClick={() => update((n) => n.delete("settings"))}>Hide them</button></>
+              : hiddenSettings > 0 && <> · <span title="Built-in time ranges, chart types and settings">{hiddenSettings.toLocaleString()} built-in settings hidden</span> <button type="button" className="link-btn small" onClick={() => update((n) => n.set("settings", "1"))}>Show them</button></>}
             {partial && <span className="muted small" role="status"> · full-text search is still being prepared: these match names, apps and descriptions; the list updates when it is ready</span>}
           </span>
           <div className="results-actions">
@@ -486,6 +521,11 @@ export function SearchPage() {
               title="Every result, with annotations, health and structured properties">
               {exporting ? "Preparing CSV…" : "Download CSV"}
             </button>
+            {multiStack && (
+              <label className="sort" title="The same object (type, app and name) in several stacks, on one row">
+                <input type="checkbox" checked={combine} onChange={(e) => update((next) => (e.target.checked ? next.set("combine", "1") : next.delete("combine")))} /> One row per object
+              </label>
+            )}
             <div className="seg" role="group" aria-label="View">
               {(["list", "table"] as const).map((v) => (
                 <button key={v} type="button" className={view === v ? "active" : undefined} aria-pressed={view === v}
@@ -511,7 +551,7 @@ export function SearchPage() {
         {counting ? (
           <p className="muted" role="status">Counting {catalog.entities.length.toLocaleString()} objects for the filters…</p>
         ) : view === "table" ? (
-          <ResultTable results={results} instances={names.instances} matches={matches} />
+          <ResultTable results={combined ? combined.map((r) => r.entity) : results} also={combined ? new Map(combined.map((r) => [r.entity.id, r.also])) : undefined} instances={names.instances} matches={matches} />
         ) : results.length === 0 ? (
           <div className="empty-results" role="status">
             <p className="muted">
@@ -541,19 +581,19 @@ export function SearchPage() {
           </div>
         ) : (
           <ul className="entity-list">
-            {results.slice(0, limit).map((e) => <EntityRow key={e.id} entity={e} match={matches.get(e.id)} />)}
+            {rows.slice(0, limit).map((r) => <EntityRow key={r.entity.id} entity={r.entity} alsoIn={r.also} match={matches.get(r.entity.id)} />)}
           </ul>
         )}
-        {view === "list" && results.length > limit && (
+        {view === "list" && rows.length > limit && (
           <div className="results-more">
-            <span className="muted small">Showing {limit.toLocaleString()} of {results.length.toLocaleString()}</span>
+            <span className="muted small">Showing {limit.toLocaleString()} of {rows.length.toLocaleString()}</span>
             <button type="button" className="btn" onClick={() => setLimit(limit + PAGE)}>
-              Show {Math.min(PAGE, results.length - limit)} more
+              Show {Math.min(PAGE, rows.length - limit)} more
             </button>
             {/* Every row at once only while that stays quick to draw; larger steps beyond. */}
-            {results.length - limit > PAGE && (results.length <= SHOW_ALL_MAX
-              ? <button type="button" className="btn" onClick={() => setLimit(results.length)}>Show all {results.length.toLocaleString()}</button>
-              : <button type="button" className="btn" onClick={() => setLimit(limit + BIG_STEP)}>Show {Math.min(BIG_STEP, results.length - limit).toLocaleString()} more</button>)}
+            {rows.length - limit > PAGE && (rows.length <= SHOW_ALL_MAX
+              ? <button type="button" className="btn" onClick={() => setLimit(rows.length)}>Show all {rows.length.toLocaleString()}</button>
+              : <button type="button" className="btn" onClick={() => setLimit(limit + BIG_STEP)}>Show {Math.min(BIG_STEP, rows.length - limit).toLocaleString()} more</button>)}
           </div>
         )}
       </div>

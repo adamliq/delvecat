@@ -48,7 +48,11 @@ export function Highlight({ text, terms }: { text: string; terms?: string[] }) {
 }
 
 /** `inDomain` / `inProduct`: listed on that domain's or product's page, so its chip would only repeat the page. */
-export function EntityRow({ entity, match, inDomain, inProduct }: { entity: Entity; match?: Match; inDomain?: boolean; inProduct?: string }) {
+export function EntityRow({ entity, match, inDomain, inProduct, alsoIn = [] }: {
+  entity: Entity; match?: Match; inDomain?: boolean; inProduct?: string;
+  /** The same object in other stacks, listed on this one row ("also in …"). */
+  alsoIn?: Entity[];
+}) {
   const description = effectiveDescription(entity);
   const summary = summaryChips(usePropertyDefs(), entity);
   const risk = useRisk(entity.id);
@@ -79,6 +83,7 @@ export function EntityRow({ entity, match, inDomain, inProduct }: { entity: Enti
       <div className="entity-row-meta">
         {PRODUCT_LABELS[productOf(entity)]}
         {instance && <> · {instance}</>}
+        {alsoIn.length > 0 && <> · also in {alsoIn.map((o, i) => <span key={o.id}>{i > 0 && ", "}<Link to={entityPath(o.id)}>{instances.find((x) => x.id === o.instance)?.name ?? o.instance}</Link></span>)}</>}
         {entity.app && <> · app <span className="entity-app">{entity.app}</span></>}
         {owners(entity).length > 0 && <> · owned by {owners(entity).join(", ")}</>}
         {entity.sharing === "user" && <> · private to {entity.owner}</>}

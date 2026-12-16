@@ -2641,3 +2641,9 @@ button.subtree-toggle:hover { color: var(--text); }
 .dataset-crumbs .sep { color: var(--muted); }
 .clamp-box { overflow: hidden; position: relative; }
 .clamp-box::after { content: ""; position: absolute; inset: auto 0 0 0; height: 1.6em; background: linear-gradient(transparent, var(--bg)); pointer-events: none; }
+
+/* Browse: "Has description" as a three-way switch; the phone panel's two closing buttons. */
+.facet-seg { margin-top: 4px; display: flex; width: 100%; }
+.facet-seg button { flex: 1 1 auto; padding: 3px 6px; font-size: 0.8rem; white-space: nowrap; }
+.facet-seg .seg-n { color: var(--muted); font-weight: 400; }
+.facets-mobile-done { display: flex; flex-direction: column; gap: 6px; }
