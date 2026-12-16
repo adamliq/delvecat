@@ -1,0 +1,44 @@
+{
+ "__list__": [
+  {
+   "udd_classname": "Authentication",
+   "supported_platforms": [
+    "splunkd-cmp",
+    "splunkd-cloud"
+   ]
+  },
+  {
+   "udd_classname": "Base Printer",
+   "supported_platforms": [
+    "splunkd-cmp",
+    "splunkd-cloud"
+   ]
+  },
+  {
+   "udd_classname": "Base USB",
+   "supported_platforms": [
+    "splunkd-cmp",
+    "splunkd-cloud"
+   ]
+  },
+  {
+   "udd_classname": "Email Activity",
+   "supported_platforms": [
+    "splunkd-cloud"
+   ]
+  },
+  {
+   "udd_classname": "Network Activity",
+   "supported_platforms": [
+    "splunkd-cmp",
+    "splunkd-cloud"
+   ]
+  },
+  {
+   "udd_classname": "Process Activity",
+   "supported_platforms": [
+    "splunkd-cloud"
+   ]
+  }
+ ]
+}

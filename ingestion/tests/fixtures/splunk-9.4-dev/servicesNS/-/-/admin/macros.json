@@ -480,6 +480,90 @@
    },
    "name": "web_status_buckets",
    "updated": "2026-11-06T07:33:04+00:00"
+  },
+  {
+   "acl": {
+    "app": "DA-ESS-UEBA",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": false,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "definition": "datamodel Authentication Authentication flat summariesonly=true | eval class_name=\"Authentication\"",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "DA-ESS-UEBA",
+    "eai:userName": "nobody"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/DA-ESS-UEBA/admin/macros/ueba_udd_cim_map_authentication",
+   "links": {
+    "_reload": "/servicesNS/nobody/DA-ESS-UEBA/admin/macros/ueba_udd_cim_map_authentication/_reload",
+    "alternate": "/servicesNS/nobody/DA-ESS-UEBA/admin/macros/ueba_udd_cim_map_authentication",
+    "disable": "/servicesNS/nobody/DA-ESS-UEBA/admin/macros/ueba_udd_cim_map_authentication/disable",
+    "edit": "/servicesNS/nobody/DA-ESS-UEBA/admin/macros/ueba_udd_cim_map_authentication",
+    "list": "/servicesNS/nobody/DA-ESS-UEBA/admin/macros/ueba_udd_cim_map_authentication"
+   },
+   "name": "ueba_udd_cim_map_authentication",
+   "updated": "1970-01-01T00:00:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "DA-ESS-UEBA",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": false,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "definition": "`ueba_udd_cim_map_authentication`",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "DA-ESS-UEBA",
+    "eai:userName": "nobody"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/DA-ESS-UEBA/admin/macros/ueba_udd_authentication_984198d260954f25afcf83d25871e835",
+   "links": {
+    "_reload": "/servicesNS/nobody/DA-ESS-UEBA/admin/macros/ueba_udd_authentication_984198d260954f25afcf83d25871e835/_reload",
+    "alternate": "/servicesNS/nobody/DA-ESS-UEBA/admin/macros/ueba_udd_authentication_984198d260954f25afcf83d25871e835",
+    "disable": "/servicesNS/nobody/DA-ESS-UEBA/admin/macros/ueba_udd_authentication_984198d260954f25afcf83d25871e835/disable",
+    "edit": "/servicesNS/nobody/DA-ESS-UEBA/admin/macros/ueba_udd_authentication_984198d260954f25afcf83d25871e835",
+    "list": "/servicesNS/nobody/DA-ESS-UEBA/admin/macros/ueba_udd_authentication_984198d260954f25afcf83d25871e835"
+   },
+   "name": "ueba_udd_authentication_984198d260954f25afcf83d25871e835",
+   "updated": "1970-01-01T00:00:00+00:00"
   }
  ],
  "generator": {

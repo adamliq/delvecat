@@ -58,6 +58,8 @@ GLOBAL_TYPES = frozenset(
         "timEnclave",
         "timWorkflow",
         "threatMatch",
+        "uebaPipeline",
+        "uebaDataClass",
         "assetIdentitySource",
         "soarPlaybook",
         "soarCustomFunction",

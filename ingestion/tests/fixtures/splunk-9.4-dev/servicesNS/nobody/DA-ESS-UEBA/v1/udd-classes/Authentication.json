@@ -1,0 +1,272 @@
+{
+ "udd_classname": "Authentication",
+ "udd_version": "1.0.1",
+ "schema_payload": {
+  "attributes": {
+   "activity_name": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "actor__process__file__name": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "actor__process__file__parent_folder": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "actor__process__name": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "actor__user__account__uid": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "actor__user__account__type": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "actor__user__display_name": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "actor__user__email_addr": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "actor__user__name": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "actor__user__type_id": {
+    "requirement": "recommended",
+    "type": "integer"
+   },
+   "actor__user__uid": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "actor__user__uid_alt": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "actor__user__org__ou_name": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "actor__user__org__uid": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "auth_protocol": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "authentication_token__encryption_details__type": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "category_name": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "class_name": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "sourcetype": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "class_uid": {
+    "requirement": "recommended",
+    "type": "integer"
+   },
+   "device__domain": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "device__hostname": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "device__ip": {
+    "requirement": "required",
+    "type": "ip"
+   },
+   "device__mac": {
+    "requirement": "required",
+    "type": "mac"
+   },
+   "device__name": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "device__org__ou_name": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "device__type_id": {
+    "requirement": "recommended",
+    "type": "integer"
+   },
+   "device__uid": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "dst_endpoint__hostname": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "dst_endpoint__ip": {
+    "requirement": "required",
+    "type": "ip"
+   },
+   "dst_endpoint__mac": {
+    "requirement": "recommended",
+    "type": "mac"
+   },
+   "dst_endpoint__name": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "dst_endpoint__type": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "dst_endpoint__uid": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "http_request__user_agent": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "logon_process__name": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "logon_type": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "logon_type_id": {
+    "requirement": "required",
+    "type": "integer"
+   },
+   "metadata__event_code": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "metadata__product__vendor_name": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "session__is_vpn": {
+    "requirement": "required",
+    "type": "boolean"
+   },
+   "src_endpoint__domain": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "src_endpoint__hostname": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "src_endpoint__ip": {
+    "requirement": "required",
+    "type": "ip"
+   },
+   "src_endpoint__mac": {
+    "requirement": "recommended",
+    "type": "mac"
+   },
+   "src_endpoint__name": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "src_endpoint__type": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "src_endpoint__uid": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "status": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "status_code": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "status_detail": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "time": {
+    "requirement": "required",
+    "type": "timestamp"
+   },
+   "user__account__uid": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "user__account__type": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "user__display_name": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "user__domain": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "user__email_addr": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "user__name": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "user__org__uid": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "user__org__ou_name": {
+    "requirement": "required",
+    "type": "string"
+   },
+   "user__type_id": {
+    "requirement": "recommended",
+    "type": "integer"
+   },
+   "user__uid": {
+    "requirement": "recommended",
+    "type": "string"
+   },
+   "user__uid_alt": {
+    "requirement": "recommended",
+    "type": "string"
+   }
+  },
+  "title": "UEBA Detection Dataset: Authentication Class [3002]",
+  "description": "UEBA Detection Dataset for Authentication events.",
+  "class_name": "Authentication",
+  "category_name": "Identity & Access Management",
+  "class_uid": 3002,
+  "constraints": {
+   "at_least_one": []
+  },
+  "ocsf_version": "1.8.0",
+  "profiles": [
+   "host"
+  ]
+ }
+}

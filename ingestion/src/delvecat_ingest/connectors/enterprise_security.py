@@ -1301,6 +1301,166 @@ def extract_splunk_response_plans(ctx: Ctx, out: ExtractResult) -> int:
     return n
 
 
+# --- UEBA in ES (DA-ESS-UEBA): detection data classes and the pipelines that fill them -----
+
+UEBA = "/servicesNS/nobody/DA-ESS-UEBA/v1"
+# The most attributes kept per class, and characters of a pipeline's SPL.
+UEBA_MAX_ATTRIBUTES = 500
+UEBA_MAX_SPL = 20_000
+_UEBA_COMMENT = re.compile(r"```.*?```", re.S)
+_UEBA_EVAL = re.compile(r"^eval\s+([A-Za-z_][\w.]*)\s*=\s*(.+)$", re.S)
+_UEBA_NULL = re.compile(r"^\s*null\(\s*\)\s*$")
+_UEBA_DATAMODEL = re.compile(
+    r"(?:^|[|\s])(?:datamodel|from\s+datamodel)[\s:=]+\"?([A-Za-z_]\w*)", re.I
+)
+_UEBA_SECRET = re.compile(r"password|passwd|secret|api[_ -]?key|token\s*=|authorization:", re.I)
+
+
+def _ueba_list(ctx: Ctx, path: str) -> list[dict[str, Any]]:
+    return _mc_items(ctx.transport.get(f"{UEBA}/{path}"))
+
+
+def _ueba_detail(ctx: Ctx, path: str) -> dict[str, Any]:
+    try:
+        body = ctx.transport.get(f"{UEBA}/{path}")
+    except (EndpointNotFound, EndpointForbidden):
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def ueba_mapped_fields(spl: str) -> dict[str, bool]:
+    """The fields a UEBA pipeline's SPL sets with ``eval``: True when given a value, False
+    when set to null() (named but not mapped). Comments (```...```) are left out."""
+    out: dict[str, bool] = {}
+    for cmd in re.split(r"\n\s*\|\s*|^\s*\|\s*", _UEBA_COMMENT.sub("", spl)):
+        m = _UEBA_EVAL.match(cmd.strip())
+        if m:
+            out[m[1]] = not _UEBA_NULL.match(m[2])
+    return out
+
+
+def extract_ueba_classes(ctx: Ctx, out: ExtractResult) -> int:
+    """UEBA detection data classes (DA-ESS-UEBA udd-classes): each class's platforms and,
+    from its schema, its OCSF class, version and attributes (name, requirement, type)."""
+    n = 0
+    for c in _ueba_list(ctx, "udd-classes"):
+        name = str(c.get("udd_classname") or "").strip()
+        if not name:
+            continue
+        detail = _ueba_detail(ctx, f"udd-classes/{quote(name, safe='')}")
+        schema = (
+            detail.get("schema_payload") if isinstance(detail.get("schema_payload"), dict) else {}
+        )
+        attrs = schema.get("attributes") if isinstance(schema.get("attributes"), dict) else {}
+        rows = [
+            {"name": str(k), "requirement": v.get("requirement"), "type": v.get("type")}
+            for k, v in list(attrs.items())[:UEBA_MAX_ATTRIBUTES]
+            if isinstance(v, dict)
+        ]
+        add_global(
+            ctx,
+            out,
+            "uebaDataClass",
+            name,
+            product=PRODUCT,
+            app="DA-ESS-UEBA",
+            displayName=_tim_text(schema.get("title")) or None,
+            description=_tim_text(schema.get("description"), 500),
+            properties={
+                "supportedPlatforms": [str(x) for x in c.get("supported_platforms") or []] or None,
+                "uddVersion": detail.get("udd_version"),
+                "ocsfClass": schema.get("class_name"),
+                "ocsfClassUid": schema.get("class_uid"),
+                "ocsfCategory": schema.get("category_name"),
+                "ocsfVersion": schema.get("ocsf_version"),
+                "profiles": [str(x) for x in schema.get("profiles") or []] or None,
+                "attributes": rows or None,
+                "requiredAttributes": sum(r["requirement"] == "required" for r in rows)
+                if rows
+                else None,
+                "recommendedAttributes": sum(r["requirement"] == "recommended" for r in rows)
+                if rows
+                else None,
+            },
+        )
+        n += 1
+    return n
+
+
+def extract_ueba_pipelines(ctx: Ctx, out: ExtractResult) -> int:
+    """UEBA detection data pipelines (DA-ESS-UEBA udd-pipelines): the class each fills, its
+    macros, status and the searches that materialise it; from its detail, its SPL (with
+    email addresses replaced; SPL holding a credential-like value is not kept), the data
+    models it reads, and which of its class's attributes it maps (required ones missing)."""
+    classes = {
+        e["name"]: e
+        for e in out.entities
+        if e["type"] == "uebaDataClass" and e.get("instance") == ctx.instance
+    }
+    n = 0
+    for p in _ueba_list(ctx, "udd-pipelines"):
+        pid = str(p.get("pipeline_id") or "").strip()
+        name = str(p.get("name") or pid).strip()
+        if not name:
+            continue
+        detail = _ueba_detail(ctx, f"udd-pipelines/{quote(pid, safe='')}") if pid else {}
+        raw = detail.get("macro_spl")
+        spl = raw if isinstance(raw, str) and raw.strip() and not _UEBA_SECRET.search(raw) else None
+        klass = str(p.get("udd_classname") or "").strip()
+        author = str(p.get("author") or "").strip()
+        status = str(p.get("status") or "").strip().lower() or None
+        props: dict[str, Any] = {
+            "pipelineId": pid or None,
+            "uddClass": klass or None,
+            "sourceMacro": p.get("source_macro_name") or None,
+            "macro": p.get("macro_name") or None,
+            "status": status,
+            "validMapping": p["is_valid_mapping"]
+            if isinstance(p.get("is_valid_mapping"), bool)
+            else None,
+            "immutable": p["immutable"] if isinstance(p.get("immutable"), bool) else None,
+            "materializedSearches": [str(x) for x in p.get("materialized_search_names") or []]
+            or None,
+            "author": "<user>" if "@" in author else author or None,
+            "createdAt": _iso(p.get("created_at")),
+            "spl": scrub_text(spl)[:UEBA_MAX_SPL] if spl else None,
+            "splNotKept": True if isinstance(raw, str) and raw.strip() and spl is None else None,
+        }
+        if spl:
+            mapped = ueba_mapped_fields(spl)
+            props["mappedFields"] = sum(mapped.values())
+            props["nullFields"] = sum(not v for v in mapped.values()) or None
+            attrs = (classes.get(klass) or {}).get("properties", {}).get("attributes") or []
+            required = [a["name"] for a in attrs if a.get("requirement") == "required"]
+            if required:
+                props["requiredMapped"] = sum(bool(mapped.get(a)) for a in required)
+                props["requiredTotal"] = len(required)
+                props["requiredMissing"] = [a for a in required if not mapped.get(a)] or None
+        ent = add_global(
+            ctx,
+            out,
+            "uebaPipeline",
+            name,
+            product=PRODUCT,
+            app="DA-ESS-UEBA",
+            disabled=status not in (None, "active"),
+            updatedAt=_iso(p.get("updated_at")),
+            properties=props,
+        )
+        if klass in classes:
+            out.edges.append(edge(ent["id"], classes[klass]["id"], "mapsTo"))
+        for macro in dict.fromkeys(
+            x for x in (p.get("source_macro_name"), p.get("macro_name")) if x
+        ):
+            out.refs.append(ref(ent["id"], "macro", str(macro), "uses", app="DA-ESS-UEBA"))
+        for search in props["materializedSearches"] or []:
+            out.refs.append(ref(ent["id"], "savedSearch", search, "uses", app="DA-ESS-UEBA"))
+        for dm in dict.fromkeys(_UEBA_DATAMODEL.findall(_UEBA_COMMENT.sub("", spl or ""))):
+            out.refs.append(ref(ent["id"], "dataModel", dm, "reads"))
+        n += 1
+    return n
+
+
 def _iso(value: Any) -> str | None:
     """Epoch seconds (or milliseconds) or an ISO string -> ISO."""
     if value in (None, ""):
@@ -1328,6 +1488,8 @@ EXTRACTORS = {
     "queues": extract_queues,
     "responsePlans": extract_response_plans,
     "splunkResponsePlans": extract_splunk_response_plans,
+    "uebaClasses": extract_ueba_classes,
+    "uebaPipelines": extract_ueba_pipelines,  # after the classes: it maps to them
 }
 
 

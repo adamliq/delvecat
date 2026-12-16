@@ -336,6 +336,18 @@ The `enterpriseSecurity` part also reads how findings are handled:
   searches. The host it reports is not kept (connector
   `enterpriseSecurity.threatMatching`).
 
+- UEBA in ES (`DA-ESS-UEBA/v1/udd-classes` and `udd-pipelines`, with each one's
+  detail): `uebaDataClass` (platforms; from its schema the OCSF class, id, category
+  and version, profiles, and each attribute with its requirement and type) and
+  `uebaPipeline` (pipeline id, class, source and pipeline macros, status, whether
+  built in and its mapping valid, the searches that materialise it, author (an email
+  becomes `<user>`), created and updated; from its detail its SPL, email addresses
+  replaced and not kept when it holds a credential-like value, the fields it maps or
+  sets to null, and which of its class's required attributes it does not map). A
+  pipeline that is not active is disabled. It `mapsTo` its class, `uses` its macros
+  and searches and `reads` the data models its SPL names (connectors
+  `enterpriseSecurity.uebaClasses` and `uebaPipelines`).
+
 - ES 8 response plans (`missioncontrol/public/v2/responseplans`, the
   organisation's plans; ES 7 called them response templates) as
   `responseTemplate`: name, description, creator, created, updated and by whom,

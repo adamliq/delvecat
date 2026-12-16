@@ -1,0 +1,90 @@
+{
+ "__list__": [
+  {
+   "pipeline_id": "f0b5f6ee-d850-4ca5-8996-7069065da578",
+   "name": "Authentication (default)",
+   "udd_classname": "Authentication",
+   "source_macro_name": "ueba_udd_cim_map_authentication",
+   "macro_name": "ueba_udd_authentication_984198d260954f25afcf83d25871e835",
+   "is_valid_mapping": true,
+   "immutable": true,
+   "status": "inactive",
+   "materialized_search_names": [
+    "UEBA Pipeline - Authentication - f0b5f6ee-d850-4ca5-8996-7069065da578 - Summary Gen 1"
+   ],
+   "author": "splunk",
+   "created_at": 1797377185922,
+   "updated_at": 1797377190823
+  },
+  {
+   "pipeline_id": "e19cd408-b906-4d6b-b2b7-a4d4ba98f493",
+   "name": "Base Printer (default)",
+   "udd_classname": "Base Printer",
+   "source_macro_name": null,
+   "macro_name": "ueba_udd_cim_map_printer_activity",
+   "is_valid_mapping": true,
+   "immutable": true,
+   "status": "inactive",
+   "materialized_search_names": [],
+   "author": "splunk",
+   "created_at": null,
+   "updated_at": null
+  },
+  {
+   "pipeline_id": "d0dbee30-74eb-4b8e-900f-57151d42949d",
+   "name": "Base USB (default)",
+   "udd_classname": "Base USB",
+   "source_macro_name": null,
+   "macro_name": "ueba_udd_cim_map_usb_activity",
+   "is_valid_mapping": true,
+   "immutable": true,
+   "status": "inactive",
+   "materialized_search_names": [],
+   "author": "splunk",
+   "created_at": null,
+   "updated_at": null
+  },
+  {
+   "pipeline_id": "ebe92fc3-9e5a-438d-99f7-64ae992c6131",
+   "name": "Email Activity (default)",
+   "udd_classname": "Email Activity",
+   "source_macro_name": null,
+   "macro_name": "ueba_udd_cim_map_email_activity",
+   "is_valid_mapping": true,
+   "immutable": true,
+   "status": "inactive",
+   "materialized_search_names": [],
+   "author": "splunk",
+   "created_at": null,
+   "updated_at": null
+  },
+  {
+   "pipeline_id": "1f3a8105-edbf-4dd8-8380-b3c286f2b7b2",
+   "name": "Network Activity (default)",
+   "udd_classname": "Network Activity",
+   "source_macro_name": null,
+   "macro_name": "ueba_udd_cim_map_network_traffic",
+   "is_valid_mapping": true,
+   "immutable": true,
+   "status": "inactive",
+   "materialized_search_names": [],
+   "author": "splunk",
+   "created_at": null,
+   "updated_at": null
+  },
+  {
+   "pipeline_id": "121f6987-cf3c-4180-b8c4-4260208f9fe5",
+   "name": "Process Activity (default)",
+   "udd_classname": "Process Activity",
+   "source_macro_name": null,
+   "macro_name": "ueba_udd_cim_map_process_activity",
+   "is_valid_mapping": true,
+   "immutable": true,
+   "status": "inactive",
+   "materialized_search_names": [],
+   "author": "splunk",
+   "created_at": null,
+   "updated_at": null
+  }
+ ]
+}

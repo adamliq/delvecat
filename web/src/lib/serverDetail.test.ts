@@ -37,7 +37,7 @@ describe("what a server's stacks say", () => {
 
   it("searches: scheduler totals, those needing attention and the heaviest", () => {
     const s = searchStats(demo, sh);
-    expect(s.scheduled.length).toBe(9);
+    expect(s.scheduled.length).toBe(10);
     expect(s.correlation.length).toBe(7);
     expect(s.runs).toBeGreaterThan(0);
     expect(s.problems.length).toBeGreaterThan(0);
@@ -47,7 +47,7 @@ describe("what a server's stacks say", () => {
 
   it("apps once each though two stacks are built on the machine, with Splunkbase updates", () => {
     const a = appStats(demo, sh);
-    expect(a.all.length).toBe(46);
+    expect(a.all.length).toBe(47);
     expect(new Set(a.all.map((e) => e.name)).size).toBe(a.all.length);
     expect(a.updates.map((e) => e.name)).toContain("DA-ESS-ContentUpdate");
   });

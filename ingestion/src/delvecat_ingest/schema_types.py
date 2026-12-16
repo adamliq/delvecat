@@ -60,6 +60,8 @@ ENTITY_TYPES = frozenset(
         "timEnclave",
         "timWorkflow",
         "threatMatch",
+        "uebaPipeline",
+        "uebaDataClass",
         "assetIdentitySource",
         "adaptiveResponseAction",
         "analyticStory",

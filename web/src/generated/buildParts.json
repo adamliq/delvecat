@@ -326,6 +326,8 @@
     "app contains timEnclave",
     "app contains timSubscription",
     "app contains timWorkflow",
+    "app contains uebaDataClass",
+    "app contains uebaPipeline",
     "assetIdentitySource reads lookup",
     "esAggregationRule uses correlationSearch",
     "esAutomationRule uses correlationSearch",
@@ -341,7 +343,11 @@
     "threatMatch reads dataModel",
     "timSubscription feeds timEnclave",
     "timWorkflow feeds timEnclave",
-    "timWorkflow reads timEnclave"
+    "timWorkflow reads timEnclave",
+    "uebaPipeline mapsTo uebaDataClass",
+    "uebaPipeline reads dataModel",
+    "uebaPipeline uses macro",
+    "uebaPipeline uses savedSearch"
    ],
    "measures": [],
    "objects": [
@@ -358,7 +364,9 @@
     "threatMatch",
     "timEnclave",
     "timSubscription",
-    "timWorkflow"
+    "timWorkflow",
+    "uebaDataClass",
+    "uebaPipeline"
    ],
    "steps": [
     {
@@ -400,6 +408,22 @@
     {
      "kind": "rest",
      "name": "/services/{owner}/{app}/v1/automation_rule"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/udd-classes"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/udd-classes/{name}"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/udd-pipelines"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/v1/udd-pipelines/{name}"
     },
     {
      "kind": "rest",

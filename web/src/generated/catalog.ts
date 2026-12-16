@@ -66,6 +66,8 @@ export type EntityType =
   | "timEnclave"
   | "timWorkflow"
   | "threatMatch"
+  | "uebaPipeline"
+  | "uebaDataClass"
   | "assetIdentitySource"
   | "adaptiveResponseAction"
   | "analyticStory"
