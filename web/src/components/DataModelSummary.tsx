@@ -17,6 +17,7 @@ export function DataModelSummary({ entity, onOpen }: { entity: Entity; onOpen: (
       <dl className="facts">
         <div className="fact-pair"><dt>Datasets</dt><dd>{datasets.length.toLocaleString()} ({top.toLocaleString()} at the top level{deepest > 1 && `, up to ${deepest} levels deep`})</dd></div>
         <div className="fact-pair"><dt>Fields defined</dt><dd>{own.toLocaleString()}{calcs > 0 && ` · ${calcs.toLocaleString()} calculation${calcs === 1 ? "" : "s"}`}</dd></div>
+        <div className="fact-pair"><dt>Accelerated</dt><dd>{entity.properties?.accelerated ? `Yes${typeof entity.properties?.accelerationEarliest === "string" ? `, summaries from ${entity.properties.accelerationEarliest}` : ""}` : "No"}</dd></div>
       </dl>
       <button type="button" className="link-btn" onClick={onOpen}>See each dataset on the Datasets tab</button>
     </section>

@@ -40,6 +40,7 @@ import { HostSourcetypes } from "../components/HostSourcetypes";
 import { LookupFieldsTab } from "../components/LookupFieldsTab";
 import { DataModelTab, DatasetCrumbs, DatasetTab } from "../components/DataModelTab";
 import { ClampText } from "../components/ClampText";
+import { MiddleText } from "../components/MiddleText";
 import { RawJson } from "../components/RawJson";
 import { DataModelSummary } from "../components/DataModelSummary";
 import { PipelineDetailPanel } from "../components/PipelineDetailPanel";
@@ -267,9 +268,7 @@ export function EntityPage() {
           : entity.displayName && entity.displayName !== entity.name && (
           <ClampText lines={2} className="muted"><code>{entity.name}</code></ClampText>
         )}
-        <ClampText lines={2} as="p" className="fqn">
-          <code>{entity.id}</code>
-        </ClampText>
+        <p className="fqn"><MiddleText text={entity.id} /></p>
         {/* Two groups (R-46): copying, and the views this object opens in, each named by the view. */}
         <div className="object-actions">
           <div className="action-group" role="group" aria-label="Copy">

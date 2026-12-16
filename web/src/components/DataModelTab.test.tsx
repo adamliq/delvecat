@@ -5,6 +5,7 @@ import type { CatalogBundle, Entity } from "../generated/catalog";
 import { Catalog } from "../lib/catalog";
 import { DataModelTab, DatasetCrumbs, DatasetTab } from "./DataModelTab";
 import { DataModelSummary } from "./DataModelSummary";
+import { MiddleText } from "./MiddleText";
 import { RAW_SHOWN, RawJson } from "./RawJson";
 
 // A model ten levels deep: Root > L1 > ... > L9, each with fields of its own.
@@ -88,5 +89,37 @@ describe("the Raw tab", () => {
     expect(out).toContain("Download JSON");
     expect(out.length).toBeLessThan(RAW_SHOWN + 2000);
     expect(html(<RawJson entity={model} />)).not.toContain("Show all");
+  });
+});
+
+describe("the rest of the layout fixes", () => {
+  it("groups the searches naming a dataset by kind, with each kind's full count", () => {
+    const searchers: Entity[] = Array.from({ length: 12 }, (_, i) => ({
+      id: `i:${i < 8 ? "savedSearch" : "correlationSearch"}:app/s${i}`, type: i < 8 ? "savedSearch" : "correlationSearch",
+      name: `s${i}`, product: "splunk", instance: "i", app: "app", properties: {},
+      lineage: { dataModelDatasets: ["Deep.Root"] },
+    }) as Entity);
+    const withSearches = new Catalog({
+      ...bundle,
+      entities: [...bundle.entities, ...searchers],
+    } as unknown as CatalogBundle);
+    const out = html(<DatasetTab catalog={withSearches} entity={objects[0]} />);
+    expect(out).toMatch(/Saved search[^<]* \(8\):/i);
+    expect(out).toContain("Detection (4):");
+    expect(out).toContain("Show all 12");
+    expect(out).toContain("all on its Relationships tab");
+  });
+  it("says on the Overview whether the model is accelerated", () => {
+    const on = { ...model, properties: { ...model.properties, accelerated: true, accelerationEarliest: "-7d" } };
+    expect(html(<DataModelSummary entity={on} onOpen={() => {}} />)).toContain("Yes, summaries from -7d");
+    expect(html(<DataModelSummary entity={model} onOpen={() => {}} />)).toMatch(/Accelerated<\/dt><dd>No/);
+  });
+  it("cuts a long id in the middle, keeping it whole to copy and on asking", () => {
+    const id = `i:dataModelDataset:app/${"Long_Name.".repeat(20)}End`;
+    const out = html(<MiddleText text={id} />);
+    expect(out).toContain(`title="${id}"`);
+    expect(out).toContain(id.slice(-40));
+    expect(out).toContain("Show whole");
+    expect(html(<MiddleText text="i:index:app/main" />)).toBe("<code>i:index:app/main</code>");
   });
 });

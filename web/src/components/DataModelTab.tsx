@@ -78,12 +78,13 @@ function DatasetBody({ catalog, model, d, objects }: { catalog: Catalog; model: 
           : <span className="muted">none (all of the parent's events)</span>}</dd>
         <dt>Searched by</dt>
         <dd>
-          {searches.length ? shownSearches.map((s, i) => <span key={s.id}>{i > 0 && ", "}<Link to={entityPath(s.id)}>{s.displayName ?? s.name}</Link> <span className="muted small">({typeLabel(s.type)})</span></span>)
+          {searches.length ? <SearchesByKind shown={shownSearches} all={searches} />
             : <span className="muted">no search in the catalog names this dataset</span>}
           {searches.length > SEARCHES_SHOWN && (
             <> <button type="button" className="link-btn small" aria-expanded={allSearches} onClick={() => setAllSearches(!allSearches)}>
               {allSearches ? "Show fewer" : `Show all ${searches.length}`}
-            </button></>
+            </button>
+            {self && <> · <Link className="small" to={`${entityPath(self.id)}?tab=relationships`}>all on its Relationships tab</Link></>}</>
           )}
         </dd>
       </dl>
@@ -275,6 +276,25 @@ export function DatasetTab({ catalog, entity }: { catalog: Catalog; entity: Enti
       <p className="muted small">From the data model <Link to={entityPath(model.id)}>{model.displayName ?? model.name}</Link>.</p>
       <DatasetBody catalog={catalog} model={model} d={d} objects={objects} />
     </section>
+  );
+}
+
+/** The searches naming a dataset, one line per kind with the kind's full count. */
+function SearchesByKind({ shown, all }: { shown: Entity[]; all: Entity[] }) {
+  const total = new Map<string, number>();
+  for (const s of all) total.set(s.type, (total.get(s.type) ?? 0) + 1);
+  const groups = new Map<string, Entity[]>();
+  for (const s of shown) groups.set(s.type, [...(groups.get(s.type) ?? []), s]);
+  const kinds = [...groups.keys()].sort((a, b) => (total.get(b) ?? 0) - (total.get(a) ?? 0) || a.localeCompare(b));
+  return (
+    <ul className="plain-list">
+      {kinds.map((k) => (
+        <li key={k}>
+          <span className="muted small">{typeLabel(k as Entity["type"])} ({total.get(k)!.toLocaleString()}):</span>{" "}
+          {groups.get(k)!.map((s, i) => <span key={s.id}>{i > 0 && ", "}<Link to={entityPath(s.id)}>{s.displayName ?? s.name}</Link></span>)}
+        </li>
+      ))}
+    </ul>
   );
 }
 
