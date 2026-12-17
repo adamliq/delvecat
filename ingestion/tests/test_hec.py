@@ -251,8 +251,13 @@ def test_declared_sourcetype_gives_way_to_the_real_one_on_merge():
     assert any(r["target"]["name"] == "access_combined" for r in cloud.get("references", []))
     res = ExtractResult()
     res.entities.append(
-        {"id": "s:sourcetype:access_combined", "type": "sourcetype", "name": "access_combined",
-         "product": "splunk", "instance": "s"}
+        {
+            "id": "s:sourcetype:access_combined",
+            "type": "sourcetype",
+            "name": "access_combined",
+            "product": "splunk",
+            "instance": "s",
+        }
     )
     sh = assemble([{"id": "s", "name": "s", "kind": "splunkEnterprise"}], res)
     merged = merge_bundles([("cloud", cloud), ("sh", sh)])

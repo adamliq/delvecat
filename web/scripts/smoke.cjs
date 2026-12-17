@@ -109,7 +109,7 @@ function hostileCatalog() {
   check((await page.locator(".bloom-node.on-path").count()) > 1, "graph: a link with a path draws and marks the path again");
   await page.locator('button[aria-label="Clear the path"]').click();
   await page.waitForTimeout(500);
-  check(/false\]/.test(decodeURIComponent(page.url())), "graph: clearing the path is kept in the address");
+  check(/false\]|"cleared":true\}\]/.test(decodeURIComponent(page.url())), "graph: clearing the path is kept in the address");
   await page.reload();
   await page.waitForSelector(".bloom-node");
   await page.waitForTimeout(1500);
@@ -168,7 +168,9 @@ function hostileCatalog() {
     await page.keyboard.press("Escape");
     check((await page.locator('ul[aria-label="Objects to start from"]').count()) === 0, "graph: Escape closes the matches");
     await find.fill("zzzz-none");
-    check(/No object matches/.test(await page.locator(".bloom-find").first().innerText()), "graph: a search with no match says so");
+    // The search runs a moment after typing: wait for its answer rather than read it at once.
+    const said = await page.locator(".bloom-find", { hasText: "No object matches" }).first().waitFor({ timeout: 3000 }).then(() => true, () => false);
+    check(said, "graph: a search with no match says so");
     await find.fill("");
     const dl = page.locator("details.bloom-download:visible").first();
     await dl.locator("summary").click();

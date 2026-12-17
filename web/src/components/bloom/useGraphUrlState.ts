@@ -1,12 +1,12 @@
 /** The graph's view settings (filters, Group machines, layout, arrows) and what was explored
  * (the steps taken, pins, the selected object), kept in the page address (g… parameters) so a
  * copied link opens the same graph. */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 /** One step of exploring, replayed in order: expand an object (e), expand only some of its
  * relationships (k: kind, outgoing), open a group (c), fold (f), hide (h), a path (t; with
- * false once cleared: its objects stay, no longer marked). */
+ * false, or a choice with cleared, once cleared: its objects stay, no longer marked). */
 export type Step = ["e", string] | ["k", string, string, boolean] | ["c", string] | ["f", string] | ["h", string] | ["t", string, string] | ["t", string, string, false] | ["t", string, string, PathChoice];
 /** A route other than the first, or a path through busy objects: kept so a link draws the same. */
 export interface PathChoice { at?: number; busy?: boolean; cleared?: boolean }
@@ -30,6 +30,8 @@ function liveParams(): URLSearchParams | undefined {
   return new URLSearchParams(q ?? "");
 }
 
+const G_KEYS = ["gstages", "gtypes", "glinks", "gstack", "gapp", "gissues", "gmin", "gmark", "ggroup", "glayout", "garrows", "gsteps", "gpins", "gsel"];
+
 export function useGraphUrlState() {
   const [params, setParams] = useSearchParams();
   const listParam = (k: string) => new Set((params.get(k) ?? "").split(",").filter(Boolean));
@@ -48,6 +50,11 @@ export function useGraphUrlState() {
   const [steps, setSteps] = useState<Step[]>(() => parseJson(params.get("gsteps"), [], isSteps));
   const [pins, setPins] = useState<Pins>(() => parseJson(params.get("gpins"), {}, isPins));
   const [sel, setSel] = useState(() => params.get("gsel") ?? "");
+  // The g… values this page last put in the address. When the address then holds others, it was
+  // changed from outside (a link or example opened while the graph is shown): read it again, or
+  // the old filters would be put back over the new address and hide what it asks for.
+  const written = useRef<string | undefined>(undefined);
+  const gOf = (p: URLSearchParams) => G_KEYS.map((k) => p.get(k) ?? "").join("\u0000");
   useEffect(() => {
     const want: Record<string, string> = {
       gstages: [...hidden].join(","), gtypes: [...hiddenTypes].join(","), glinks: [...hiddenKinds].join(","),
@@ -60,12 +67,29 @@ export function useGraphUrlState() {
     // Built on the address as it is now, not as this render saw it: a change the page made in
     // the same moment (Start here pushes a new start) must not be put back.
     const prev = liveParams() ?? params;
-    if (Object.entries(want).every(([k, v]) => (prev.get(k) ?? "") === v)) return;
+    // The address was changed from outside since this page last wrote it: the effect below reads it.
+    if (written.current !== undefined && gOf(prev) !== written.current) return;
+    if (Object.entries(want).every(([k, v]) => (prev.get(k) ?? "") === v)) { written.current = gOf(prev); return; }
     const next = new URLSearchParams(prev);
     for (const [k, v] of Object.entries(want)) if (v) next.set(k, v); else next.delete(k);
+    written.current = gOf(next);
     setParams(next, { replace: true });
   // eslint-disable-next-line react-hooks/exhaustive-deps -- params only as a fallback; the address is read live
   }, [hidden, hiddenTypes, hiddenKinds, stack, app, problems, minDaily, mark, grouped, layout, arrows, steps, pins, sel, setParams]);
+  // After the effect above, so a render that sees a new address does not first write the old view back.
+  useEffect(() => {
+    const now = gOf(params);
+    if (written.current === undefined || now === written.current) return;
+    written.current = now;
+    const list = (k: string) => new Set((params.get(k) ?? "").split(",").filter(Boolean));
+    setHidden(list("gstages")); setHiddenTypes(list("gtypes")); setHiddenKinds(list("glinks"));
+    setStack(params.get("gstack") ?? ""); setApp(params.get("gapp") ?? ""); setProblems(params.get("gissues") === "1");
+    setMinDaily(Number(params.get("gmin")) || 0); setMark(params.get("gmark") ?? ""); setGrouped(params.get("ggroup") === "1");
+    const l = params.get("glayout"); setLayout(l === "force" || l === "flow" ? l : "areas");
+    setArrows(params.get("garrows") ?? ""); setSteps(parseJson(params.get("gsteps"), [], isSteps));
+    setPins(parseJson(params.get("gpins"), {}, isPins)); setSel(params.get("gsel") ?? "");
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the address changes
+  }, [params]);
   const filtersOn = hidden.size > 0 || hiddenTypes.size > 0 || hiddenKinds.size > 0 || !!stack || !!app || problems || minDaily > 0;
   const clearFilters = () => {
     setHidden(new Set()); setHiddenTypes(new Set()); setHiddenKinds(new Set());

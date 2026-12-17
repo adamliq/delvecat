@@ -124,9 +124,7 @@ def test_empty_index_a_hec_token_indexed_into_says_the_counts_disagree():
     ix = ent("index", "aws", properties={"observed": {"totalEventCount": 0}})
     tok = ent("input", "http://firehose", properties={"kind": "http"})
     tok["usage"] = {"hecEvents": 7780480, "hecWindow": "-30d"}
-    evaluate_health(
-        [ix, tok], AS_OF, None, [{"from": tok["id"], "to": ix["id"], "type": "feeds"}]
-    )
+    evaluate_health([ix, tok], AS_OF, None, [{"from": tok["id"], "to": ix["id"], "type": "feeds"}])
     msg = checks(ix)[("indexUnwritten", "warning")]
     assert msg.startswith("Counts no events, yet HTTP Event Collector token http://firehose")
     assert "7,780,480 events" in msg and "Empty" not in msg

@@ -48,8 +48,9 @@ def test_retention_by_size_is_critical_when_it_keeps_a_sliver():
     assert "archived (kept, no longer searchable) by size" in archived[0]["message"]
     # SmartStore: the limit is the remote store's, not comparable with the local size.
     smart: list = []
-    _retention_checks({"properties": {**e["properties"], "storage": {"model": "smartStore"}}},
-                      obs, AS_OF, smart)
+    _retention_checks(
+        {"properties": {**e["properties"], "storage": {"model": "smartStore"}}}, obs, AS_OF, smart
+    )
     assert not smart
 
 

@@ -58,9 +58,7 @@ def test_swim_lanes_by_investigator():
 def test_fixture_roles_and_lookup_action():
     dev_bundle = build_here(FixtureTransport(FIXTURE), "acme")
     searches = ("savedSearch", "correlationSearch")
-    props = {
-        e["name"]: e["properties"] for e in dev_bundle["entities"] if e["type"] in searches
-    }
+    props = {e["name"]: e["properties"] for e in dev_bundle["entities"] if e["type"] in searches}
     ki = props["Access - Total Access Attempts"]["keyIndicator"]
     assert ki["title"] == "Total Access Attempts"
     lanes = props["Identity - Failed Authentications - Swimlane"]["swimLanes"]

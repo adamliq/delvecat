@@ -1337,19 +1337,19 @@ MS_ERROR_KINDS = ("auth", "permission", "throttled", "eventHub", "network", "oth
 _HTTP = r"(status|code|http|exception=)[^0-9\\n]{0,20}(?<!line_no=)"
 MS_ERROR_CASE = (
     'case(match(_raw, "(?i)AADSTS|invalid_client|invalid_grant|unauthori[sz]ed|'
-    f'{_HTTP}401\\b|authenticat|put-token|cbs token|token header|'
-    'expired.{0,20}(secret|certificate|credential)|unable to (obtain|fetch|get) access token|'
+    f"{_HTTP}401\\b|authenticat|put-token|cbs token|token header|"
+    "expired.{0,20}(secret|certificate|credential)|unable to (obtain|fetch|get) access token|"
     'fetch_token_failure|keyerror: .access_token|could not get credential"), "auth", '
     f'match(_raw, "(?i){_HTTP}403\\b|forbidden|insufficient privilege|authorizationfailed|'
-    'authorization has been denied|permission|access denied|missing application roles|'
+    "authorization has been denied|permission|access denied|missing application roles|"
     'AF2002[0-9]"), "permission", '
     f'match(_raw, "(?i){_HTTP}429\\b|throttl|too many requests|rate ?limit|AF429"), '
     '"throttled", '
     'match(_raw, "(?i)checkpoint|partition|ownership|lease|consumer group|epoch|'
     'load-balancing"), "eventHub", '
     'match(_raw, "(?i)timed? ?out|connection (reset|refused|aborted|error)|ssl|'
-    'certificate.verify|proxy|tunnel connection|name resolution|name or service not known|'
-    'unreachable|max retries|newconnectionerror|mgmt link|selected networks|'
+    "certificate.verify|proxy|tunnel connection|name resolution|name or service not known|"
+    "unreachable|max retries|newconnectionerror|mgmt link|selected networks|"
     'resolve broker hostname"), "network", '
     'true(), "other")'
 )
@@ -1392,7 +1392,7 @@ def extract_microsoft_addon_errors(ctx: Ctx, out: ExtractResult) -> int:
         f'| eval file=replace(source, "^.*{_SEP}", "") '
         '| rex "\\b(?:datainput|input_name|input)=\\"?(?<input>[^\\"|,\\s]+)" '
         f"| eval kind={MS_ERROR_CASE} "
-        "| fillnull value=\"\" input "
+        '| fillnull value="" input '
         "| stats count as errors dc(host) as hosts max(_time) as last by file, sourcetype, "
         "input, kind "
         f"| sort 0 - errors | head {MS_ERROR_ROWS}",
@@ -1451,9 +1451,11 @@ def extract_event_hub_data(ctx: Ctx, out: ExtractResult) -> int:
     all_days: set[str] = set()
     for r in rows:
         ns, hub, cg = (str(r.get(k) or "").strip() for k in ("ns", "hub", "cg"))
-        if not _HUB_NAME.match(ns) or not _HUB_NAME.match(hub) or (cg and not _HUB_NAME.match(
-            cg.lstrip("$")
-        )):
+        if (
+            not _HUB_NAME.match(ns)
+            or not _HUB_NAME.match(hub)
+            or (cg and not _HUB_NAME.match(cg.lstrip("$")))
+        ):
             continue
         t = r.get("_time")
         day = (

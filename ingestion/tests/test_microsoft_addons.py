@@ -438,6 +438,7 @@ def test_addon_errors_go_on_their_inputs_without_file_names():
     o365 = by_name["splunk_ta_o365_management_activity://exchange_audit"]
     check = next(c for c in o365["health"]["checks"] if c["check"] == "addOnErrors")
     assert check["status"] == "critical" and "authentication" in check["message"]
+
     # By input type: the audit file to the one audit input, TA-MS-AAD's to sign-ins; the
     # only Microsoft Security input takes its add-on's file.
     def kinds(name: str) -> dict[str, int]:
@@ -447,8 +448,9 @@ def test_addon_errors_go_on_their_inputs_without_file_names():
     assert kinds("mscs_azure_audit://ACME_Audit_Production") == {"permission": 5}
     assert kinds("MS_AAD_signins://signins") == {"throttled": 9}
     assert kinds("microsoft_365_defender_endpoint_incidents://incidents") == {"network": 4}
-    assert "addOnErrors" not in (by_name["mscs_azure_resource://ACME_RG_Production"]
-                                 ["properties"].get("observed") or {})
+    assert "addOnErrors" not in (
+        by_name["mscs_azure_resource://ACME_RG_Production"]["properties"].get("observed") or {}
+    )
     # Unmatched (no metrics input; an input the lines name but not catalogued): on the
     # instance, by add-on; bad file names and kinds dropped.
     inst = next(e for e in b["entities"] if e["type"] == "instance")
@@ -521,12 +523,22 @@ def test_event_hub_inputs_that_name_their_group_get_its_events():
             st["consumer_group"] = cg
         if flags:
             st["event_format_flags"] = flags
-        return {"id": name, "type": "input", "name": f"mscs_azure_event_hub://{name}",
-                "instance": "i", "properties": {"microsoft": {"settings": st}}}
+        return {
+            "id": name,
+            "type": "input",
+            "name": f"mscs_azure_event_hub://{name}",
+            "instance": "i",
+            "properties": {"microsoft": {"settings": st}},
+        }
 
     def d(n: int, cg: str | None = None) -> dict:
-        return {"namespace": "ns", "hub": "h", **({"consumerGroup": cg} if cg else {}),
-                "eventCount": n, "dailyEvents": {"start": "2025-01-01", "counts": [n]}}
+        return {
+            "namespace": "ns",
+            "hub": "h",
+            **({"consumerGroup": cg} if cg else {}),
+            "eventCount": n,
+            "dailyEvents": {"start": "2025-01-01", "counts": [n]},
+        }
 
     a, b, c, g = inp("a"), inp("b"), inp("c", "Splunk", "4"), inp("g", "$Default", "6")
     inst = {"id": "i", "properties": {"eventHubData": [d(10), d(3, "splunk"), d(7, "$default")]}}

@@ -26,6 +26,8 @@ from splunklib.searchcommands import (  # noqa: E402
     validators,
 )
 
+from delvecat_ingest import acs_store  # noqa: E402
+from delvecat_ingest.connectors.splunk.acs_allowlists import valid_stack  # noqa: E402
 from delvecat_ingest.exchange import INDEX_NAME, export_rows, parse_hosts  # noqa: E402
 from delvecat_ingest.exchange import refresh as refresh_from_index  # noqa: E402
 from delvecat_ingest.inapp import PARTS, build_here, resolve_parts  # noqa: E402
@@ -47,8 +49,6 @@ from delvecat_ingest.transfer import (  # noqa: E402
     versions_report,
     without_instances,
 )
-from delvecat_ingest import acs_store  # noqa: E402
-from delvecat_ingest.connectors.splunk.acs_allowlists import valid_stack  # noqa: E402
 from delvecat_ingest.transport import (  # noqa: E402
     EndpointNotFound,
     HttpTransport,
