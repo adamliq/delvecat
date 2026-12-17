@@ -93,7 +93,7 @@
   "id": "9b1e6c2a-4d7f-4e0b-8a53-2f6d1c0e7a91-m",
   "status": 0,
   "filetype": "application/vnd.splunk.search-module",
-  "body": "/* Keep only f5 iRule and syslog events that start with a priority or a timestamp. */\n$pipeline = | from $source\n    | where match(_raw, /^(<\\d+>|\\w{3}\\s+\\d{1,2})/)\n    | eval ip_pipelines = \"f5irulesyslogfilter\"\n    | eval sourcetype = if(match(_raw, /^<\\d+>/), \"f5:bigip:syslog\", sourcetype)\n    | into $destination;"
+  "body": "/* Keep only f5 iRule and syslog events that start with a priority or a timestamp. */\n$pipeline = | from $source\n    | where match(_raw, /^(<\\d+>|\\w{3}\\s+\\d{1,2})/)\n    | eval ip_pipelines = \"f5irulesyslogfilter\"\n    | eval sourcetype = if(match(_raw, /^<\\d+>/), \"f5:bigip:syslog\", sourcetype)\n    | eval index = if(match(_raw, /deny|drop/), \"firewall\", index), host = \"fw-edge-1\"\n    | into $destination;"
  },
  {
   "rootname": "f5irulesyslogfilter",

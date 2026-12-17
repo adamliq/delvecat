@@ -290,12 +290,14 @@ const SECTIONS: Section[] = [
           with a key, secret or password is not kept. Importing a pipeline again replaces it; <em>Remove</em> deletes one. Each value a pipeline's SPL2 gives the
           <code>ip_pipelines</code> field (<code>eval ip_pipelines = "…"</code>) becomes an <em>ip_pipelines</em> object
           the pipeline writes, so Browse can filter by it.
-          For an Ingest Processor pipeline (not Edge Processor), the sourcetype names its SPL2 sets
-          (<code>eval sourcetype = "cisco:asa"</code>, or a name inside <code>if</code> or <code>case</code>) are listed
-          under <em>Sets sourcetype</em>, and the pipeline <em>writes</em> each one the catalog has, so lineage goes on
-          from the sourcetype it reads to the ones it makes. Strings a condition compares against or matches are not names it
-          sets. A name built from the event (<code>"cisco:" + vendor</code>, <code>rename … AS sourcetype</code>) cannot be
-          listed; the page says so.
+          For an Ingest Processor pipeline (not Edge Processor), the sourcetypes, indexes and hosts its SPL2 sets
+          (<code>eval sourcetype = "cisco:asa"</code>, <code>eval index = "firewall"</code>, <code>eval host = "fw01"</code>,
+          or a name inside <code>if</code> or <code>case</code>) are listed under <em>Sets sourcetype</em>, <em>Sets index</em>
+          and <em>Sets host</em>, and the pipeline <em>writes</em> each one the catalog has, so lineage goes on from what it
+          reads to what it makes. Strings a condition compares against or matches are not names it sets. When some events
+          keep what they had (<code>if(…, "firewall", index)</code>) the page says so, and a name built from the event
+          (<code>"net_" + region</code>, <code>lower(device)</code>, <code>rename … AS host</code>) cannot be listed; the
+          page says that too.
           A pipeline's detail evaluates its preview
           <em>partition</em> (such as <code>match(sourcetype, /^f5:.+:irule$/)</code>, with <code>AND</code>, <code>OR</code>,
           <code>NOT</code>, <code>==</code>, <code>!=</code>, <code>IN</code>, <code>like</code> and <code>/regex/i</code>) against the

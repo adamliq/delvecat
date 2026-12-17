@@ -159,26 +159,27 @@ describe("in the catalog", () => {
     expect(none.entities.find((e) => e.id === built.id)!.properties).not.toHaveProperty("ipPipelines");
   });
 
-  it("links an Ingest Processor pipeline to the sourcetypes its SPL2 sets, and takes it off when imported again", () => {
+  it("links an Ingest Processor pipeline to the sourcetypes and indexes its SPL2 sets, and takes them off when imported again", () => {
     const asa = { id: "acme:sourcetype:cisco:asa", type: "sourcetype", name: "cisco:asa", instance: "acme", product: "splunk" } as Entity;
-    const spl2 = `$pipeline = | from $source\n  | eval sourcetype = if(match(_raw, /%ASA-/), "cisco:asa", "cisco:other")\n  | into $destination;`;
+    const spl2 = `$pipeline = | from $source\n  | eval sourcetype = if(match(_raw, /%ASA-/), "cisco:asa", "cisco:other"), index = "netfw"\n  | into $destination;`;
     const list = saved(OVERVIEW).map((p) => (p.pipelineId === F5 ? { ...p, detail: { spl2 } } : p));
-    const b = withIngestPipelines({ ...bundle(), entities: [built, st, asa] }, list);
+    const netfw = { id: "acme:index:netfw", type: "index", name: "netfw", instance: "acme", product: "splunk" } as Entity;
+    const b = withIngestPipelines({ ...bundle(), entities: [built, st, asa, netfw] }, list);
     const f5 = b.entities.find((e) => e.id === built.id)!;
-    expect(f5.properties).toMatchObject({ sourcetypeChanges: { to: ["cisco:asa", "cisco:other"] } });
-    expect(f5.properties).toMatchObject({ pipelineDetail: { linked: [{ to: asa.id, type: "writes" }] } });
-    // Only the one the catalog has is linked; the other is listed.
-    expect(b.edges.filter((x) => x.from === built.id && x.type === "writes").map((x) => x.to)).toEqual([asa.id]);
+    expect(f5.properties).toMatchObject({ metadataChanges: { sourcetype: { to: ["cisco:asa", "cisco:other"] }, index: { to: ["netfw"] } } });
+    expect(f5.properties).toMatchObject({ pipelineDetail: { linked: [{ to: asa.id, type: "writes" }, { to: netfw.id, type: "writes" }] } });
+    // Only those the catalog has are linked; the other is listed.
+    expect(b.edges.filter((x) => x.from === built.id && x.type === "writes").map((x) => x.to)).toEqual([asa.id, netfw.id]);
     const again = withIngestPipelines(b, saved(OVERVIEW));
-    expect(again.entities.find((e) => e.id === built.id)!.properties).not.toHaveProperty("sourcetypeChanges");
-    expect(again.edges.some((x) => x.from === built.id && x.to === asa.id)).toBe(false);
+    expect(again.entities.find((e) => e.id === built.id)!.properties).not.toHaveProperty("metadataChanges");
+    expect(again.edges.some((x) => x.from === built.id && (x.to === asa.id || x.to === netfw.id))).toBe(false);
   });
 
-  it("leaves Edge Processor pipelines' sourcetype changes out", () => {
+  it("leaves Edge Processor pipelines' changes out", () => {
     const spl2 = `| eval sourcetype = "cisco:asa"`;
     const list = saved(OVERVIEW).map((p) => (p.pipelineId === F5 ? { ...p, runtime: "EDGE", detail: { spl2 } } : p));
     const b = withIngestPipelines(bundle(), list);
-    expect(b.entities.find((e) => e.id === built.id)!.properties).not.toHaveProperty("sourcetypeChanges");
+    expect(b.entities.find((e) => e.id === built.id)!.properties).not.toHaveProperty("metadataChanges");
   });
 
   it("reads ip_pipelines values in either quote, once each", () => {

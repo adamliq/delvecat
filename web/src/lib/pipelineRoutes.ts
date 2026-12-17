@@ -5,6 +5,7 @@
  */
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
+import { metadataChanges } from "./spl2Metadata";
 
 /** An Edge or Ingest Processor pipeline (from the build or imported on the Build page): what it reads, where its events
  * go, and whether it may drop some. It processes events before they are indexed. */
@@ -27,7 +28,6 @@ export interface PipelineRoute {
 
 const routes = new WeakMap<Catalog, PipelineRoute[]>();
 
-const SPL2_INDEX = /\beval\s+(?:[^|]*,\s*)?index\s*=\s*"([^"]+)"/gi;
 const SPL2_WHERE = /\|\s*where\b/i;
 
 /** Ingest Processor pipelines as routing steps: what each reads and the indexes it sends to. */
@@ -43,11 +43,12 @@ export function pipelineRoutes(catalog: Catalog): PipelineRoute[] {
     catalog.eachEdgeOfType(p.id, true, "reads", (_x, e) => { if (e && (e.type === "sourcetype" || e.type === "host" || e.type === "index")) reads.push(e); });
     const sourcetypes = reads.filter((e) => e.type === "sourcetype");
     const spl2 = d.spl2 ?? "";
-    const set = [...spl2.matchAll(SPL2_INDEX)].map((m) => m[1]);
+    // The indexes its SPL2 sends to (eval index = ...); where some events keep their index, those too.
+    const index = metadataChanges(spl2)?.index;
+    const set = index?.to ?? [];
     const to = new Map<string, Entity>();
-    if (set.length) {
-      for (const name of set) for (const ix of catalog.find(p.instance, "index", name)) to.set(ix.id, ix);
-    } else {
+    for (const name of set) for (const ix of catalog.find(p.instance, "index", name)) to.set(ix.id, ix);
+    if (!set.length || index?.keeps || index?.fromEvent) {
       for (const e of reads) {
         if (e.type === "index") to.set(e.id, e);
         else if (e.type === "sourcetype") catalog.eachEdgeOfType(e.id, true, "feeds", (_x, ix) => { if (ix?.type === "index") to.set(ix.id, ix); });

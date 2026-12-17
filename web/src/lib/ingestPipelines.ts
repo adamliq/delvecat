@@ -18,7 +18,7 @@
 import type { CatalogBundle, Edge, Entity } from "../generated/catalog";
 import { contentKey, withContentKey } from "./catalog";
 import { edgeStoreOf, rebundle } from "./edgeStore";
-import { sourcetypeChanges } from "./spl2Sourcetype";
+import { METADATA_FIELDS, metadataChanges, type MetadataChanges } from "./spl2Metadata";
 import { pipelineSecret, SECRET_KINDS } from "./secretText";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
@@ -97,7 +97,7 @@ export interface PipelineDetail {
   /** The sample data the pipeline is previewed with. */
   preview?: { source?: string; kind?: string; partition?: string; maxEvents?: number; earliest?: string; latest?: string };
   files?: PipelineFile[];
-  /** Relationships added from it (sourcetypes it reads or sets, the destination): taken off when imported again. */
+  /** Relationships added from it (what it reads, the sourcetypes, indexes and hosts it sets, the destination): taken off when imported again. */
   linked?: { to: string; type: "reads" | "feeds" | "writes" }[];
 }
 
@@ -429,7 +429,7 @@ export function changedSincePublished(p: Pick<IngestPipeline, "updatedAt" | "pub
 }
 
 const OVERVIEW_PROPS = [
-  "overviewTitle", "overviewName", "pipelineCreatedBy", "pipelineUpdatedBy", "published", "publishedAt", "changedSincePublished", "overviewImportedBy", "overviewImportedAt", "pipelineDetail", "ipPipelines", "sourcetypeChanges",
+  "overviewTitle", "overviewName", "pipelineCreatedBy", "pipelineUpdatedBy", "published", "publishedAt", "changedSincePublished", "overviewImportedBy", "overviewImportedAt", "pipelineDetail", "ipPipelines", "metadataChanges",
 ] as const;
 const lower = (s: unknown) => (typeof s === "string" ? s.toLowerCase() : "");
 
@@ -503,9 +503,9 @@ export function withIngestPipelines(bundle: CatalogBundle, pipelines: IngestPipe
   const added: Entity[] = [];
   for (const p of pipelines) {
     const match = matchPipeline(p, built);
-    // Ingest Processor only: what its SPL2 sets the sourcetype to (Edge Processor pipelines are left out).
+    // Ingest Processor only: what its SPL2 sets the sourcetype, index and host to (Edge Processor pipelines are left out).
     const runtime = p.runtime ?? (match?.properties as { runtime?: unknown } | undefined)?.runtime;
-    const stChanges = runtime === "EDGE" ? undefined : sourcetypeChanges(p.detail?.spl2);
+    const changes = runtime === "EDGE" ? undefined : metadataChanges(p.detail?.spl2);
     const facts: Record<string, unknown> = {
       ...(p.detailOnly ? {} : p.publishedAt ? { published: true, publishedAt: p.publishedAt } : { published: false }),
       ...(changedSincePublished(p) ? { changedSincePublished: true } : {}),
@@ -516,7 +516,7 @@ export function withIngestPipelines(bundle: CatalogBundle, pipelines: IngestPipe
       overviewImportedAt: p.at,
       ...(p.detail && Object.keys(p.detail).length ? { pipelineDetail: { ...p.detail } } : {}),
       ...(ipPipelinesValues(p.detail?.spl2).length ? { ipPipelines: ipPipelinesValues(p.detail?.spl2) } : {}),
-      ...(stChanges ? { sourcetypeChanges: stChanges } : {}),
+      ...(changes ? { metadataChanges: changes } : {}),
     };
     if (match) {
       const props = { ...(match.properties ?? {}) } as Record<string, unknown>;
@@ -689,14 +689,16 @@ function linkDetails(entities: Entity[], edges: ReturnType<typeof edgeStoreOf>):
     }
     const dest = d.destination && destinations.find((e) => e.name === d.destination!.name && e.instance === p.instance);
     if (dest) add(dest.id, "feeds");
-    // The sourcetypes its SPL2 sets: it writes them (those the catalog has, on its stack first).
-    const sets = (p.properties as { sourcetypeChanges?: { to?: unknown } } | undefined)?.sourcetypeChanges?.to;
-    if (Array.isArray(sets)) {
-      const sts = byType.get("sourcetype")!;
-      for (const name of sets) {
-        const same = sts.filter((e) => e.name === name);
-        const st = same.find((e) => e.instance === p.instance) ?? same[0];
-        if (st) add(st.id, "writes");
+    // The sourcetypes, indexes and hosts its SPL2 sets: it writes them (those the catalog has, on its stack first).
+    const sets = (p.properties as { metadataChanges?: MetadataChanges } | undefined)?.metadataChanges;
+    for (const field of METADATA_FIELDS) {
+      const names = sets?.[field]?.to;
+      if (!Array.isArray(names)) continue;
+      const of = byType.get(field)!;
+      for (const name of names) {
+        const same = of.filter((e) => e.name === name);
+        const hit = same.find((e) => e.instance === p.instance) ?? same[0];
+        if (hit) add(hit.id, "writes");
       }
     }
     if (linkedHere.length) d.linked = linkedHere;
