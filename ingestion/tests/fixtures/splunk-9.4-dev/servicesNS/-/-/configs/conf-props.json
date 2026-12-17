@@ -208,6 +208,46 @@
    },
    "name": "acme:debug",
    "updated": "2026-11-06T07:33:03+00:00"
+  },
+  {
+   "acl": {
+    "app": "TA-acme-firewall",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "admin",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "global"
+   },
+   "author": "admin",
+   "content": {
+    "TRANSFORMS-split": "acme_legacy_split_by_tier"
+   },
+   "id": "https://127.0.0.1:8089/servicesNS/nobody/TA-acme-firewall/configs/conf-props/acme%3Alegacy",
+   "links": {
+    "_reload": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/acme_fw_kv/acme%3Alegacy/_reload",
+    "alternate": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/acme%3Alegacy",
+    "disable": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/acme_fw_kv/acme%3Alegacy/disable",
+    "edit": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/acme%3Alegacy",
+    "list": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/acme%3Alegacy",
+    "move": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/acme_fw_kv/acme%3Alegacy",
+    "remove": "/servicesNS/nobody/TA-acme-firewall/data/transforms/extractions/acme%3Alegacy"
+   },
+   "name": "acme:legacy",
+   "updated": "2026-11-06T07:33:03+00:00"
   }
  ],
  "paging": {

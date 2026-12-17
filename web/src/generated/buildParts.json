@@ -1000,10 +1000,13 @@
    "instanceFacts": [],
    "links": [
     "sourcetype feeds index",
+    "sourcetype feeds sourcetype",
     "sourcetype uses transform"
    ],
    "measures": [],
-   "objects": [],
+   "objects": [
+    "sourcetype"
+   ],
    "steps": [
     {
      "kind": "rest",

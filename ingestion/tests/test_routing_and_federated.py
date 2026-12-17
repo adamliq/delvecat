@@ -32,7 +32,7 @@ def test_transform_actions():
     ) == [{"action": "setSourcetype", "targets": ["fw:new"]}]
     # A target taken from the event is not a known name.
     assert index_time_actions({"DEST_KEY": "_MetaData:Index", "FORMAT": "$1"}) == [
-        {"action": "routeToIndex"}
+        {"action": "routeToIndex", "fromEvent": True}
     ]
     assert index_time_actions({"DEST_KEY": "_raw", "FORMAT": "masked $1"}) == [
         {"action": "rewriteRaw"}

@@ -252,7 +252,8 @@ function* flowSteps(catalog: Catalog): Generator<void, DataFlowModel> {
       if (type === "reads") {
         if (r) readers.push(r);
       } else if (type === "feeds" && !first) {
-        if (r && r.type !== "host" && r.type !== "source") first = r;
+        // Another sourcetype feeds it when a transform gives its events this name: not how it is collected.
+        if (r && r.type !== "host" && r.type !== "source" && r.type !== "sourcetype") first = r;
       }
     });
     stReaders.set(st.id, readers);
@@ -492,8 +493,10 @@ export function trace(catalog: Catalog, model: DataFlowModel, e: Entity): Trace 
     return { upstream: group(up, typeName), downstream: group(down, typeName) };
   }
   if (e.type === "sourcetype") {
-    const up = [...into(e.id, "feeds"), ...into(e.id, "uses").filter((x) => x.type === "transform")].filter((x) => x.type !== "source");
-    const down = [...from(e.id, "feeds").filter((x) => x.type === "index"), ...into(e.id, "reads"), ...beyond(e)];
+    // Upstream also: a sourcetype whose events a transform renames to this one, a pipeline that sets it.
+    // Downstream also: the sourcetypes its events are given at index time.
+    const up = [...into(e.id, "feeds"), ...into(e.id, "writes"), ...into(e.id, "uses").filter((x) => x.type === "transform")].filter((x) => x.type !== "source");
+    const down = [...from(e.id, "feeds").filter((x) => x.type === "index" || x.type === "sourcetype"), ...into(e.id, "reads"), ...beyond(e)];
     return { upstream: group(up, typeName), downstream: group(down, typeName) };
   }
   if (e.type === "host") {

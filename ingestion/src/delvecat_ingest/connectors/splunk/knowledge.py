@@ -14,6 +14,7 @@ from ...dashboards import dashboard_references, parse_dashboard
 from ...fingerprint import VERSION as FINGERPRINT_VERSION
 from ...fingerprint import digest, settings
 from ...model import ExtractResult, edge, entity, fqn
+from ...regex_choices import format_values
 from ...splunk_rest import as_bool, iter_entries
 from ...transport import EndpointForbidden, EndpointNotFound, SearchError, search_in_app
 from . import security
@@ -635,7 +636,9 @@ def _ingest_eval_actions(expr: str) -> list[dict[str, Any]]:
 def index_time_actions(c: dict[str, Any]) -> list[dict[str, Any]]:
     """What a transform does at index time (empty for search-time transforms): route to
     another index, drop (nullQueue), forward, rewrite the event, set metadata, or write
-    indexed fields. Targets that come from the event ($1) are not listed."""
+    indexed fields. A target taken from the event ($1) is listed when its REGEX group is a
+    plain list of choices (``type=(traffic|utm)`` with ``sourcetype::fortigate_$1``);
+    otherwise none are and ``fromEvent`` says so."""
     actions: list[dict[str, Any]] = []
     dest = str(c.get("DEST_KEY") or "").strip()
     fmt = str(c.get("FORMAT") or "").strip()
@@ -647,9 +650,19 @@ def index_time_actions(c: dict[str, Any]) -> list[dict[str, Any]]:
                 actions.append({"action": "keep"})
         elif action := _DEST_ACTIONS.get(dest.lower()):
             item: dict[str, Any] = {"action": action}
-            if fmt and "$" not in fmt and action != "rewriteRaw":
+            if fmt and action != "rewriteRaw":
                 target = fmt.split("::", 1)[1] if "::" in fmt else fmt
-                item["targets"] = split_list(target) if action.startswith("forward") else [target]
+                if action.startswith("forward") or action == "indexedField":
+                    if "$" not in fmt:
+                        item["targets"] = (
+                            split_list(target) if action.startswith("forward") else [target]
+                        )
+                else:
+                    values, from_event = format_values(c.get("REGEX"), target)
+                    if values:
+                        item["targets"] = values
+                    if from_event:
+                        item["fromEvent"] = True
             actions.append(item)
     elif as_bool(c.get("WRITE_META", False)):
         actions.append({"action": "indexedField"})
@@ -754,6 +767,7 @@ def extract_index_time_rules(ctx: Ctx, out: ExtractResult) -> int:
                         "app": app,
                         "actions": [a["action"] for a in actions],
                         "targets": sorted({t for a in actions for t in a.get("targets", [])}),
+                        **({"fromEvent": True} if any(a.get("fromEvent") for a in actions) else {}),
                     }
                 )
                 if ent is None:
@@ -769,7 +783,24 @@ def extract_index_time_rules(ctx: Ctx, out: ExtractResult) -> int:
                                 out.refs.append(
                                     ref(fqn(ctx.instance, "sourcetype", st), "index", t, "feeds")
                                 )
-        for target in sourcetypes.get(st or "", []):
+                        # The sourcetypes its events are given at index time: it feeds them.
+                        elif a["action"] == "setSourcetype":
+                            for t in a.get("targets", []):
+                                if t != st:
+                                    out.refs.append(
+                                        ref(
+                                            fqn(ctx.instance, "sourcetype", st),
+                                            "sourcetype",
+                                            t,
+                                            "feeds",
+                                        )
+                                    )
+        targets = sourcetypes.get(st or "", [])
+        if st and not targets:
+            # Not seen yet (no definition read, its events come later): the rules still describe it.
+            targets = [add_global(ctx, out, "sourcetype", st)]
+            sourcetypes[st] = targets
+        for target in targets:
             target.setdefault("properties", {}).setdefault("indexTime", []).extend(summary)
         n += 1
     return n

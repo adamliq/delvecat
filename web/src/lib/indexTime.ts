@@ -2,6 +2,8 @@
 export interface IndexTimeAction {
   action: string;
   targets?: string[];
+  /** Some targets come from the event ($1 of a group that is not a plain list of choices). */
+  fromEvent?: boolean;
   conditional?: boolean;
   field?: string;
   expression?: string;
@@ -14,6 +16,7 @@ export interface IndexTimeRule {
   action?: string;
   actions?: string[];
   targets?: string[];
+  fromEvent?: boolean;
   sed?: string;
 }
 

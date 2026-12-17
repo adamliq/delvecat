@@ -25,7 +25,7 @@ export function IndexTimePanel({ entity }: { entity: Entity }) {
             <li key={i}>
               {actionLabel(a.action)}
               {a.conditional ? " (when its condition matches)" : ""}
-              {a.targets?.length ? <>: <code>{a.targets.join(", ")}</code></> : null}
+              {a.targets?.length ? <>: <code>{a.targets.join(", ")}</code></> : null}{a.fromEvent ? <span className="muted small">{a.targets?.length ? " (and values from the event)" : " (value from the event)"}</span> : null}
               {a.field ? <> <code>{a.field}</code></> : null}
             </li>
           ))}
@@ -48,7 +48,7 @@ export function IndexTimePanel({ entity }: { entity: Entity }) {
                 <td><code>{r.rule}</code></td>
                 <td>{r.transform ? transformLink(r.transform, r.app) : "—"}</td>
                 <td>{r.action === "mask" ? actionLabel("mask") : (r.actions ?? []).map(actionLabel).join(", ") || "—"}</td>
-                <td>{r.targets?.length ? <code>{r.targets.join(", ")}</code> : r.sed ? <code>{r.sed}</code> : "—"}</td>
+                <td>{r.targets?.length ? <code>{r.targets.join(", ")}</code> : r.sed ? <code>{r.sed}</code> : r.fromEvent ? <span className="muted">from the event</span> : "—"}{r.targets?.length && r.fromEvent ? <span className="muted small"> and from the event</span> : null}</td>
               </tr>
             ))}
           </tbody>
