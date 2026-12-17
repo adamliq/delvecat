@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import re
 import threading
 import time
@@ -85,6 +86,27 @@ def publish_allowlist(app: str, collection: str) -> tuple[re.Pattern[str], ...]:
             raise ValueError(f"invalid app or collection name {name!r}")
     base = f"/servicesNS/nobody/{re.escape(app)}/storage/collections/data/{re.escape(collection)}"
     return (re.compile(rf"^{base}(/batch_save)?/?$"),)
+
+
+def tls_verify(verify: Any, trust_env: bool) -> Any:
+    """What to verify server certificates with. httpx, trusting the environment, loads
+    ``SSL_CERT_FILE`` (or ``SSL_CERT_DIR``) as it is, and fails when the file is not there:
+    Splunk's own Python sets ``SSL_CERT_FILE`` to a file it does not ship
+    (``$SPLUNK_HOME/openssl/cert.pem``). So a file or folder named there is used only when it
+    exists; otherwise the certificates shipped with certifi."""
+    if verify is not True or not trust_env:
+        return verify
+    import ssl
+
+    cafile = os.environ.get("SSL_CERT_FILE")
+    if cafile and os.path.isfile(cafile):
+        return ssl.create_default_context(cafile=cafile)
+    capath = os.environ.get("SSL_CERT_DIR")
+    if capath and os.path.isdir(capath):
+        return ssl.create_default_context(capath=capath)
+    import certifi
+
+    return ssl.create_default_context(cafile=certifi.where())
 
 
 def token_allowlist() -> tuple[re.Pattern[str], ...]:
@@ -343,7 +365,7 @@ class HttpTransport:
             base_url=base_url.rstrip("/"),
             # The build's own calls say who they are, so the REST API part leaves them out.
             headers={auth_header: f"{auth_prefix}{token}", "User-Agent": USER_AGENT},
-            verify=verify,
+            verify=tls_verify(verify, trust_env),
             timeout=timeout,
             transport=http_transport,
             trust_env=trust_env,  # False for splunkd on the same machine: no proxy

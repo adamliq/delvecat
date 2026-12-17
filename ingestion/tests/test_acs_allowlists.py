@@ -344,3 +344,27 @@ def test_build_here_hands_the_subnets_over_but_never_bundles_them():
     build_here(t2, instance_id="sh", parts={"apps"}, acs_subnets=[], acs_transport=Acs().factory)
     assert t2.writes == []
     assert not re.search(r"fixture-token-not-a-secret", json.dumps(bundle))
+
+
+def test_a_missing_ssl_cert_file_is_not_used(monkeypatch, tmp_path):
+    """Splunk's Python sets SSL_CERT_FILE to a file it does not ship: the client must
+    still be made (with the shipped certificates), and use the file when it is there."""
+    import ssl
+
+    import certifi
+
+    from delvecat_ingest.transport import HttpTransport, tls_verify
+
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "openssl" / "cert.pem"))
+    monkeypatch.delenv("SSL_CERT_DIR", raising=False)
+    assert isinstance(tls_verify(True, True), ssl.SSLContext)
+    acs.acs_transport("acme", "x").close()  # FileNotFoundError before
+    HttpTransport("https://example.invalid", "x").close()
+    present = tmp_path / "ca.pem"
+    present.write_bytes(Path(certifi.where()).read_bytes())
+    monkeypatch.setenv("SSL_CERT_FILE", str(present))
+    assert isinstance(tls_verify(True, True), ssl.SSLContext)
+    # Not trusting the environment, or verification off or a file named: as given.
+    assert tls_verify(True, False) is True
+    assert tls_verify(False, True) is False
+    assert tls_verify("/x.pem", True) == "/x.pem"
