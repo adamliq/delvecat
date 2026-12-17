@@ -42,6 +42,10 @@
     },
     {
      "kind": "rest",
+     "name": "/services/server/info/server-info"
+    },
+    {
+     "kind": "rest",
      "name": "/services/{owner}/{app}/server/scs/tenantinfo"
     },
     {

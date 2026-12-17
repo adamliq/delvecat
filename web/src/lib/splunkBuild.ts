@@ -193,6 +193,15 @@ export function invalidRsyslogPaths(text: string): string[] {
 
 /** Why the rsyslog files to read cannot be used, or "" when they can (empty means the default
  * file). Only /etc/rsyslog.conf and /etc/rsyslog.d/<name>.conf, at most 50 of them. */
+/** Why a Splunk Cloud stack name cannot be used (DNS labels joined by dots); "" when it can, or is empty. */
+export function acsStackProblem(text: string): string {
+  const t = text.trim().toLowerCase();
+  if (!t) return "";
+  return t.length <= 253 && t.split(".").every((p) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(p))
+    ? ""
+    : "Not a stack name: letters, digits and hyphens, parts joined by dots (the name in https://<stack>.splunkcloud.com).";
+}
+
 export function rsyslogPathsProblem(text: string): string {
   const paths = parseRsyslogPaths(text);
   const bad = invalidRsyslogPaths(text);
@@ -230,6 +239,8 @@ export interface BuildOptions {
   fieldIndexes?: string;
   /** The rsyslog files the rsyslog part reads: comma-separated; empty for the default file. */
   rsyslogPaths?: string;
+  /** The Splunk Cloud stack name ACS knows this one by (acsAllowlists part); empty to work it out. */
+  acsStack?: string;
   redact: "none" | "internal";
   instance: string;
   instanceName: string;
@@ -328,6 +339,9 @@ export function buildSearch(o: BuildOptions): string {
   if (o.parts.includes("rsyslog") && rsyslogPaths.length && !rsyslogPathsProblem(o.rsyslogPaths ?? "")) {
     args.push(`rsyslogpaths=${splQuote(rsyslogPaths.join(","))}`);
   }
+  // Only with the IP allow lists part, and only a stack name.
+  const acsStack = (o.acsStack ?? "").trim().toLowerCase();
+  if (o.parts.includes("acsAllowlists") && acsStack && !acsStackProblem(acsStack)) args.push(`acsstack=${acsStack}`);
   if (o.instance.trim()) args.push(`instance=${splQuote(o.instance.trim())}`);
   if (o.instanceName.trim()) args.push(`instancename=${splQuote(o.instanceName.trim())}`);
   if (o.delvecatRole === "master" || o.delvecatRole === "slave") args.push(`role=${o.delvecatRole}`);
@@ -381,6 +395,7 @@ export function lastBuildOptions(status: BuildStatus | null | undefined): Partia
   if (typeof o.searchTimeout === "number" && Number.isFinite(o.searchTimeout) && o.searchTimeout >= 0) out.searchTimeout = o.searchTimeout;
   if (typeof o.fieldIndexes === "string") out.fieldIndexes = o.fieldIndexes;
   if (typeof o.rsyslogPaths === "string" && !rsyslogPathsProblem(o.rsyslogPaths)) out.rsyslogPaths = o.rsyslogPaths;
+  if (typeof o.acsStack === "string" && !acsStackProblem(o.acsStack)) out.acsStack = o.acsStack;
   if (o.redact !== undefined && o.redact !== null) out.redact = redactOption(o.redact);
   if (typeof o.importIndex === "string" && isImportIndex(o.importIndex)) out.importIndex = o.importIndex;
   if (typeof o.importNew === "boolean") out.importNew = o.importNew;

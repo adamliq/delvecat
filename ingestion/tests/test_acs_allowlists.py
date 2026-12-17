@@ -368,3 +368,85 @@ def test_a_missing_ssl_cert_file_is_not_used(monkeypatch, tmp_path):
     assert tls_verify(True, False) is True
     assert tls_verify(False, True) is False
     assert tls_verify("/x.pem", True) == "/x.pem"
+
+
+class CloudHost(Splunk):
+    def __init__(self, host: str, cloud: str = "", **kw: Any) -> None:
+        super().__init__(stack=cloud, **kw)
+        self.host = host
+
+    def get(self, path: str, params: Any = None) -> Any:
+        if path == acs.SERVER_INFO:
+            return {"entry": [{"content": {"host": self.host}}]}
+        return super().get(path, params)
+
+
+UNAUTHENTICATED = (
+    "call not properly authenticated. Please refer to https://docs.splunk.com/Documentation/"
+    "SplunkCloud/latest/Config/ACSerrormessages?x=1 for general troubleshooting tips."
+)
+
+
+class PerStack(Acs):
+    """ACS that takes the token only for one stack name (401 for any other)."""
+
+    def __init__(self, good: str) -> None:
+        super().__init__()
+        self.good = good
+        self.current = ""
+
+    def factory(self, stack: str, token: str) -> PerStack:
+        self.made_with.append((stack, token))
+        self.current = stack
+        return self
+
+    def request(self, method: str, path: str, **kw: Any) -> Resp:
+        self.seen.append(f"{self.current}{path}")
+        if self.current != self.good:
+            return Resp(
+                401,
+                {
+                    "code": "401-unauthorized",
+                    "message": UNAUTHENTICATED,
+                },
+            )
+        return Resp(
+            200,
+            {"subnets": ["192.0.2.0/24"]}
+            if path == "/access/hec/ipallowlists"
+            else {"subnets": []},
+        )
+
+
+def test_tries_each_stack_name_with_the_same_token():
+    splunk = CloudHost("sh-i-0abc123.acme.splunkcloud.com", cloud="acme-tenant")
+    assert acs.stack_candidates(Ctx(splunk, "x", Options())) == [
+        ("sh-i-0abc123.acme", "host sh-i-0abc123.acme.splunkcloud.com"),
+        ("acme", "host sh-i-0abc123.acme.splunkcloud.com"),
+        ("acme-tenant", "tenant info"),
+    ]
+    api = PerStack("acme")
+    result, out, [k] = run(splunk, api)
+    assert result == 1  # every list read: no problem
+    assert [s for s, _ in api.made_with] == ["sh-i-0abc123.acme", "acme"]
+    assert len({t for _, t in api.made_with}) == 1  # one token
+    assert out.instance_facts["properties"]["acsStack"] == "acme" and k["stack"] == "acme"
+    assert len([m for m, _ in methods(splunk)]) == 2  # one POST, one DELETE
+
+
+def test_says_every_stack_name_tried_and_how_to_name_it():
+    splunk = CloudHost("acme.splunkcloud.com", cloud="other")
+    n, problems = run(splunk, PerStack("nope"))[0]
+    assert n == 0
+    assert (
+        "acme (from host acme.splunkcloud.com)" in problems
+        and "other (from tenant info)" in problems
+    )
+    assert "acsstack=<stack>" in problems
+    # The docs link stays readable (without its query); the token never shows.
+    assert (
+        "https://docs.splunk.com/Documentation/SplunkCloud/latest/Config/ACSerrormessages for"
+        in problems
+    )
+    assert SECRET not in problems
+    assert methods(splunk)[-1] == ("DELETE", "/services/authorization/tokens/ana")

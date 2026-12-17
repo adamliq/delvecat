@@ -23,6 +23,7 @@ import {
   invalidHosts,
   invalidIndexes,
   rsyslogPathsProblem,
+  acsStackProblem,
   DEFAULT_RSYSLOG_PATH,
   isHostName,
   isImportIndex,
@@ -198,7 +199,8 @@ export function BuildPage() {
   const badImportHosts = opts.importIndex && importNew ? invalidHosts(opts.importHosts ?? "") : [];
   // Only while the rsyslog part is selected: otherwise the option is hidden and not sent.
   const badRsyslogPaths = opts.parts.includes("rsyslog") ? rsyslogPathsProblem(opts.rsyslogPaths ?? "") : "";
-  const invalid = badIndexes.length > 0 || badImportIndex || badHostName || badImportHosts.length > 0 || !!badRsyslogPaths;
+  const badAcsStack = opts.parts.includes("acsAllowlists") ? acsStackProblem(opts.acsStack ?? "") : "";
+  const invalid = badIndexes.length > 0 || badImportIndex || badHostName || badImportHosts.length > 0 || !!badRsyslogPaths || !!badAcsStack;
   // A build of no part would publish (or schedule) a catalog of next to nothing.
   const cannotBuild = opts.parts.length === 0 || invalid;
   const indexNames = useMemo(() => [
@@ -536,6 +538,27 @@ export function BuildPage() {
                 result.
               </span>
               {badRsyslogPaths && <span className="error">{badRsyslogPaths}</span>}
+            </div>
+          )}
+          {opts.parts.includes("acsAllowlists") && (
+            <div className="field">
+              <label htmlFor="build-acs-stack">Splunk Cloud stack (ACS)</label>
+              <input
+                id="build-acs-stack"
+                value={opts.acsStack ?? ""}
+                placeholder="worked out from this stack's host name"
+                onChange={(e) => edit({ acsStack: e.target.value })}
+                disabled={running}
+                aria-invalid={!!badAcsStack}
+                aria-describedby="build-acs-stack-hint"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <span className="muted small" id="build-acs-stack-hint">
+                The name in https://&lt;stack&gt;.splunkcloud.com. Empty: the build tries this search head&apos;s host name, its
+                last part and the tenant&apos;s stack, and keeps the one ACS takes the token for.
+              </span>
+              {badAcsStack && <span className="error">{badAcsStack}</span>}
             </div>
           )}
           <div className="field">

@@ -156,7 +156,7 @@ class DelveCatBuild(GeneratingCommand):
     # With parts naming acsAllowlists: the Splunk Cloud stack ACS knows this one by, when
     # neither tenantinfo nor the host name gives it.
     acsstack = Option(
-        require=False, validate=validators.Match("acsstack", r"^[a-z0-9][a-z0-9-]{0,62}$")
+        require=False, validate=validators.Match("acsstack", r"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")
     )
     searchtimeout = Option(
         require=False, validate=validators.Integer(minimum=0, maximum=86400), default=300

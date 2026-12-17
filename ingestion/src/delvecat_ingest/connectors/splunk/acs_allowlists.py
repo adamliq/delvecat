@@ -83,7 +83,9 @@ def _list(v: Any) -> list[str]:
 def _short(text: Any, n: int = 160) -> str:
     """Text from Splunk or ACS as it may be shown: one line, short, nothing token-like."""
     s = re.sub(r"\s+", " ", str(text or "")).strip()
-    return _SECRETISH.sub("[hidden]", s)[:n]
+    # A link (a docs page) stays readable, without its query; anything else token-like goes.
+    parts = re.split(r"(https?://[^\s?#\"'<>]+)(?:[?#][^\s\"'<>]*)?", s)
+    return "".join(p if i % 2 else _SECRETISH.sub("[hidden]", p) for i, p in enumerate(parts))[:n]
 
 
 def _message(body: Any) -> str:
@@ -106,31 +108,48 @@ def who(ctx: Ctx) -> tuple[str, set[str]]:
     return str(c.get("username") or ""), set(_list(c.get("capabilities")))
 
 
-def stack_of(ctx: Ctx) -> str | None:
-    """The ACS stack name of the Splunk Cloud stack this runs on; None elsewhere."""
+def stack_candidates(ctx: Ctx) -> list[tuple[str, str]]:
+    """The ACS stack names this Splunk Cloud search head may go by, most likely first, each
+    with where it came from: ``acs_stack`` alone when given; else the server's host name
+    without ``.splunkcloud.com`` (``sh-i-0abc.acme``), its last part (``acme``), and the
+    tenant's ``cloudStack``. ACS refuses (401) a token from another stack, so the build tries
+    them in turn with the same token. Empty off Splunk Cloud."""
     forced = (ctx.options.acs_stack or "").strip()
     if forced:
         if not valid_stack(forced):
             raise ValueError(f"acs stack {forced!r} is not a stack name (letters, digits, - and .)")
-        return forced
-    try:
-        stack = str(
-            _content(ctx.transport.get(TENANT, {"output_mode": "json"})).get("cloudStack") or ""
-        )
-        if valid_stack(stack):
-            return stack
-    except (EndpointNotFound, EndpointForbidden):
-        pass
+        return [(forced, "acsstack")]
+    out: list[tuple[str, str]] = []
+
+    def add(name: str, source: str) -> None:
+        name = name.strip().rstrip(".").lower()
+        if valid_stack(name) and name not in [n for n, _ in out]:
+            out.append((name, source))
+
     try:
         host = str(
             _content(ctx.transport.get(SERVER_INFO, {"output_mode": "json"})).get("host") or ""
         )
     except (EndpointNotFound, EndpointForbidden):
-        return None
+        host = ""
     host = host.strip().rstrip(".").lower()
-    if host.endswith(_CLOUD) and valid_stack(host[: -len(_CLOUD)]):
-        return host[: -len(_CLOUD)]
-    return None
+    if host.endswith(_CLOUD):
+        rest = host[: -len(_CLOUD)]
+        add(rest, f"host {host}")
+        add(rest.rsplit(".", 1)[-1], f"host {host}")
+    try:
+        cloud = _content(ctx.transport.get(TENANT, {"output_mode": "json"})).get("cloudStack")
+        if cloud:
+            add(str(cloud), "tenant info")
+    except (EndpointNotFound, EndpointForbidden):
+        pass
+    return out
+
+
+def stack_of(ctx: Ctx) -> str | None:
+    """The most likely ACS stack name; None off Splunk Cloud."""
+    found = stack_candidates(ctx)
+    return found[0][0] if found else None
 
 
 class EphemeralToken:
@@ -233,13 +252,20 @@ def read_feature(acs: Any, feature: str, version: int) -> tuple[str, list[str], 
     return "error", [], f"HTTP {code}: {msg}"
 
 
+def _close(client: Any) -> None:
+    close = getattr(client, "close", None)
+    if callable(close):
+        close()
+
+
 def extract_acs_allowlists(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     user, caps = who(ctx)
     if not user:
         raise EndpointForbidden("could not tell who is building")
-    stack = stack_of(ctx)
-    if not stack:
+    candidates = stack_candidates(ctx)
+    if not candidates:
         raise EndpointNotFound("not a Splunk Cloud stack (no ACS stack name)")
+    stack = candidates[0][0]
     if missing := [c for c in NEEDED if c not in caps]:
         raise EndpointForbidden(f"{user}'s roles lack {', '.join(missing)}")
     make_acs = ctx.options.acs_transport or acs_transport
@@ -249,12 +275,36 @@ def extract_acs_allowlists(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
     read: list[list[Any]] = []  # [feature, IP version] read in full: their subnets replace the last
     problems: list[str] = []
     with EphemeralToken(ctx.transport, user) as token:
-        acs = make_acs(stack, token.token or "")
+        # The stack name ACS takes this token for: the first that is not refused.
+        acs: Any = None
+        first: tuple[str, list[str], str] | None = None
+        refused: list[str] = []
+        for name, source in candidates:
+            attempt = make_acs(name, token.token or "")
+            try:
+                first = read_feature(attempt, FEATURES[0], 4)
+            except AcsStopped as exc:
+                refused.append(f"{name} (from {source}): {exc}")
+                _close(attempt)
+                continue
+            acs, stack = attempt, name
+            break
+        if acs is None:
+            problems.append(
+                "ACS refused the token for every stack name tried, "
+                + "; ".join(refused)
+                + ". Name the stack with acsstack=<stack> (the name in https://<stack>.splunkcloud.com)."
+            )
+            for f in FEATURES:
+                status.setdefault(f, "not read")
         try:
-            for feature in FEATURES:
+            for feature in FEATURES if acs is not None else ():
                 states: list[str] = []
                 for version in (4,) if feature in IPV4_ONLY else (4, 6):
-                    state, subnets, msg = read_feature(acs, feature, version)
+                    if first is not None and feature == FEATURES[0] and version == 4:
+                        state, subnets, msg = first
+                    else:
+                        state, subnets, msg = read_feature(acs, feature, version)
                     states.append(state)
                     if state != "ok":
                         why = f" ({msg})" if msg and msg != state else ""
@@ -275,9 +325,7 @@ def extract_acs_allowlists(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
             for f in FEATURES:
                 status.setdefault(f, "not read")
         finally:
-            close = getattr(acs, "close", None)
-            if callable(close):
-                close()
+            _close(acs)
     props = out.instance_facts.setdefault("properties", {})
     props["ipAllowlistSubnetCounts"] = counts
     props["ipAllowlistStatus"] = status

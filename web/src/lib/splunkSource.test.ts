@@ -85,7 +85,7 @@ describe("fetchSplunkCatalog", () => {
 });
 
 import {
-  ALL_PARTS, DEFAULT_PARTS, DEFAULT_RSYSLOG_PATH, MAX_RSYSLOG_FILES, OPTIONAL_PARTS, PART_GROUPS, RSYSLOG_PATH, buildSearch, formKey, invalidIndexes,
+  ALL_PARTS, acsStackProblem, DEFAULT_PARTS, DEFAULT_RSYSLOG_PATH, MAX_RSYSLOG_FILES, OPTIONAL_PARTS, PART_GROUPS, RSYSLOG_PATH, buildSearch, formKey, invalidIndexes,
   invalidRsyslogPaths, parseRsyslogPaths, rsyslogPathsProblem, splQuote, withNeeds,
 } from "./splunkBuild";
 
@@ -124,6 +124,13 @@ describe("build search", () => {
     // Not ticked: not sent. Empty: the build reads the default file.
     expect(buildSearch({ ...base, parts: ["inputs"], rsyslogPaths: "/etc/rsyslog.conf" })).not.toContain("rsyslogpaths");
     expect(buildSearch({ ...base, parts: ["rsyslog"], rsyslogPaths: " , " })).not.toContain("rsyslogpaths");
+    // The ACS stack: only with the IP allow lists part, and only a stack name.
+    expect(buildSearch({ ...base, parts: ["acsAllowlists"], acsStack: " Acme " })).toContain("acsstack=acme");
+    expect(buildSearch({ ...base, parts: ["acsAllowlists"], acsStack: "sh-i-0abc.acme" })).toContain("acsstack=sh-i-0abc.acme");
+    expect(buildSearch({ ...base, parts: ["apps"], acsStack: "acme" })).not.toContain("acsstack");
+    expect(buildSearch({ ...base, parts: ["acsAllowlists"], acsStack: 'acme" | delete' })).not.toContain("acsstack");
+    expect(acsStackProblem("acme..x")).toMatch(/Not a stack name/);
+    expect(acsStackProblem("")).toBe("");
     // A file the app may not read is never sent (the Build page does not start such a build).
     expect(buildSearch({ ...base, parts: ["rsyslog"], rsyslogPaths: '/etc/rsyslog.conf,/etc/shadow" | delete' })).not.toContain("rsyslogpaths");
   });
