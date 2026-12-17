@@ -796,7 +796,8 @@ def extract_index_time_rules(ctx: Ctx, out: ExtractResult) -> int:
                                         )
                                     )
         targets = sourcetypes.get(st or "", [])
-        if st and not targets:
+        # A pattern stanza ([(?::){0}cisco:*]) names no one sourcetype: nothing is made for it.
+        if st and not targets and "*" not in st and not st.startswith("(?"):
             # Not seen yet (no definition read, its events come later): the rules still describe it.
             targets = [add_global(ctx, out, "sourcetype", st)]
             sourcetypes[st] = targets

@@ -114,3 +114,52 @@ def test_split_sourcetype_feeds_the_sourcetypes_it_becomes():
     # fgt_log had no definition read and no events yet: the rules still describe it.
     fgt = [e for e in out.entities if e["id"] == "acme:sourcetype:fgt_log"]
     assert len(fgt) == 1 and fgt[0]["properties"]["indexTime"][0]["targets"] == sorted(FGT)
+
+
+def test_red_team_cases():
+    # A group a match may leave unset gives "" ($1 is then empty).
+    assert format_values(r"(a|b)|c", "st_$1") == (["st_a", "st_b", "st_"], False)
+    assert format_values(r"(?:x(a|b))?y", "st_$1") == (["st_a", "st_b", "st_"], False)
+    assert format_values(r"(?!x(a|b))", "st_$1")[0][-1] == "st_"
+    # Groups beside the one taken ((?:G|W) in FortiGate's lookahead) do not make it optional.
+    assert format_values(FGT_REGEX, "fortigate_$1") == (FGT, False)
+    # Ignoring case lets other spellings through.
+    assert format_values(r"(?i)type=(traffic|utm)", "st_$1") == (["st_traffic", "st_utm"], True)
+    assert format_values(r"(?i:type=(traffic|utm))", "st_$1")[1] is True
+    # Values with hidden characters or too long are left out, and said to come from the event.
+    assert format_values("(a\u202eb|c)", "st_$1") == (["st_c"], True)
+    assert format_values("(a\x01b|c)", "st_$1") == (["st_c"], True)
+    assert format_values("(" + "a" * 300 + "|b)", "st_$1") == (["st_b"], True)
+    assert format_values(r"(a|b){2}", "st_$1") == ([], True)
+    assert format_values(r"(a[|]b|c)", "st_$1") == ([], True)
+
+
+def test_pattern_stanzas_make_no_sourcetype():
+    ns = "/servicesNS/-/-/"
+    routes = {
+        ns + "data/transforms/extractions": [
+            (
+                "t",
+                {"DEST_KEY": "MetaData:Sourcetype", "REGEX": "(a|b)", "FORMAT": "sourcetype::x_$1"},
+            )
+        ],
+        ns + "configs/conf-transforms": [],
+        ns + "configs/conf-props": [
+            ("(?::){0}cisco:*", {"TRANSFORMS-x": "t"}),
+            ("real", {"TRANSFORMS-x": "t"}),
+        ],
+    }
+
+    class Mem:
+        def get(self, path, params=None):
+            if path not in routes:
+                raise EndpointNotFound(path)
+            return {
+                "entry": [{"name": n, "content": c, "acl": {"app": "a"}} for n, c in routes[path]]
+            }
+
+    out = ExtractResult()
+    ctx = Ctx(Mem(), "acme")
+    extract_transforms(ctx, out)
+    extract_index_time_rules(ctx, out)
+    assert sorted(e["name"] for e in out.entities if e["type"] == "sourcetype") == ["real"]
