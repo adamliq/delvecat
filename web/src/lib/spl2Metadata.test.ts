@@ -26,6 +26,7 @@ describe("metadataChanges: sourcetype", () => {
     expect(sourcetypeChanges(`| eval sourcetype = lower(vendor_type)`)).toEqual({ to: [], fromEvent: true });
     expect(sourcetypeChanges(`| rename vendor_type AS sourcetype`)).toEqual({ to: [], fromEvent: true });
     expect(sourcetypeChanges(`| eval sourcetype = if(x == "1", "a:b", 'vendor')`)).toEqual({ to: ["a:b"], fromEvent: true });
+    expect(sourcetypeChanges(`| eval sourcetype = if(x == "1", "a:b", vendor)`)).toEqual({ to: ["a:b"], fromEvent: true });
   });
 
   it("follows branches", () => {
@@ -63,5 +64,49 @@ describe("metadataChanges: index and host", () => {
 
   it("ignores filters on them and fields with longer names", () => {
     expect(metadataChanges(`| where index == "main" and host != "x" | eval hostname = "a", index_hint = "b"`)).toBeUndefined();
+  });
+});
+
+describe("metadataChanges: red team", () => {
+  it("does not take condition patterns or values for names", () => {
+    expect(metadataChanges(`| eval index = if(host LIKE "fw%", "dmz", index)`)).toEqual({ index: { to: ["dmz"], keeps: true } });
+    expect(metadataChanges(`| eval index = if(host IN ("fw1", "fw2"), "dmz", index)`)).toEqual({ index: { to: ["dmz"], keeps: true } });
+    expect(metadataChanges(`| eval index = if(startswith(host, "fw"), "dmz", index)`)).toEqual({ index: { to: ["dmz"], keeps: true } });
+    expect(metadataChanges(`| eval index = if(flag, "a", index)`)).toEqual({ index: { to: ["a"], keeps: true } });
+    expect(metadataChanges(`| eval index = if(match(_raw, /\\(x,y/), "a", index)`)).toEqual({ index: { to: ["a"], keeps: true } });
+  });
+
+  it("takes a function's string arguments for input, not names", () => {
+    expect(metadataChanges(`| eval host = sha256("a")`)).toEqual({ host: { to: [], fromEvent: true } });
+    expect(metadataChanges(`| eval index = json_extract(_raw, "idx")`)).toEqual({ index: { to: [], fromEvent: true } });
+  });
+
+  it("reads select ... AS and function bodies", () => {
+    expect(metadataChanges(`| select *, "dmz" AS index`)).toEqual({ index: { to: ["dmz"] } });
+    expect(metadataChanges(`function f($s) { return | from $s | eval index = "fx" }`)).toEqual({ index: { to: ["fx"] } });
+  });
+
+  it("keeps no name with control, zero-width or direction-changing characters", () => {
+    expect(metadataChanges(`| eval host = "fw\u202e1"`)).toBeUndefined();
+    expect(metadataChanges(`| eval host = "fw\u200b1", index = "ok"`)).toEqual({ index: { to: ["ok"] } });
+  });
+
+  it("stays fast on long and nested text", () => {
+    const N = 50_000;
+    const inputs = [
+      "| eval index = " + "a".repeat(N),
+      "| eval index = if(a" + " ".repeat(N) + "x)",
+      "| eval index = a" + "/b".repeat(N / 2),
+      '| eval index = "' + "a".repeat(N),
+      "| eval index = " + "(".repeat(N / 2) + '"a"' + ")".repeat(N / 2),
+      "| eval index = " + "if(x,".repeat(N / 6) + '"a"' + ",index)".repeat(N / 6),
+      "| rename a" + " ".repeat(N) + "AS host",
+      "| eval index = if(" + "a==b ".repeat(N / 5) + ")",
+    ];
+    for (const s of inputs) {
+      const t = performance.now();
+      metadataChanges(s);
+      expect(performance.now() - t).toBeLessThan(500);
+    }
   });
 });

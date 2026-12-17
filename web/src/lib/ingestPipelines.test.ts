@@ -175,6 +175,15 @@ describe("in the catalog", () => {
     expect(again.edges.some((x) => x.from === built.id && (x.to === asa.id || x.to === netfw.id))).toBe(false);
   });
 
+  it("links what a pipeline sets only on its own stack when that stack has any of the kind", () => {
+    const here = { id: "acme:index:netfw", type: "index", name: "netfw", instance: "acme", product: "splunk" } as Entity;
+    const there = { id: "other:index:secure", type: "index", name: "secure", instance: "other", product: "splunk" } as Entity;
+    const spl2 = `| eval index = if(a == "1", "secure", "netfw")`;
+    const list = saved(OVERVIEW).map((p) => (p.pipelineId === F5 ? { ...p, detail: { spl2 } } : p));
+    const b = withIngestPipelines({ ...bundle(), entities: [built, st, here, there] }, list);
+    expect(b.edges.filter((x) => x.from === built.id && x.type === "writes").map((x) => x.to)).toEqual([here.id]);
+  });
+
   it("leaves Edge Processor pipelines' changes out", () => {
     const spl2 = `| eval sourcetype = "cisco:asa"`;
     const list = saved(OVERVIEW).map((p) => (p.pipelineId === F5 ? { ...p, runtime: "EDGE", detail: { spl2 } } : p));

@@ -130,7 +130,7 @@ export function PipelineDetailPanel({ catalog, entity }: { catalog: Catalog; ent
         )}
         {METADATA_FIELDS.map((field) => {
           const c = props.metadataChanges?.[field];
-          if (!c) return null;
+          if (!c || !Array.isArray(c.to)) return null;
           const word = field === "index" ? "an index" : field === "host" ? "a host" : "a name";
           return (
             <div className="fact-pair" key={field}>

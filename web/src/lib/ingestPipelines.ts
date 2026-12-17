@@ -18,7 +18,7 @@
 import type { CatalogBundle, Edge, Entity } from "../generated/catalog";
 import { contentKey, withContentKey } from "./catalog";
 import { edgeStoreOf, rebundle } from "./edgeStore";
-import { METADATA_FIELDS, metadataChanges, type MetadataChanges } from "./spl2Metadata";
+import { MAX_TARGETS, METADATA_FIELDS, metadataChanges, type MetadataChanges } from "./spl2Metadata";
 import { pipelineSecret, SECRET_KINDS } from "./secretText";
 import { APP, splunkdUrl } from "./splunkSource";
 import { currentUser, formKey } from "./splunkBuild";
@@ -668,6 +668,20 @@ function linkDetails(entities: Entity[], edges: ReturnType<typeof edgeStoreOf>):
     },
   };
   const destinations = entities.filter((e) => e.type === "dmDestination");
+  // Sourcetypes, indexes and hosts by name, and the stacks that have any, made when first needed.
+  const named = new Map<string, { byName: Map<string, Entity[]>; instances: Set<string> }>();
+  const namesOf = (type: string) => {
+    let n = named.get(type);
+    if (!n) {
+      n = { byName: new Map(), instances: new Set() };
+      for (const e of byType.get(type) ?? []) {
+        (n.byName.get(e.name) ?? n.byName.set(e.name, []).get(e.name)!).push(e);
+        n.instances.add(e.instance);
+      }
+      named.set(type, n);
+    }
+    return n;
+  };
   const out: Edge[] = [];
   for (const p of pipes) {
     const d = (p.properties as { pipelineDetail: PipelineDetail }).pipelineDetail;
@@ -690,14 +704,17 @@ function linkDetails(entities: Entity[], edges: ReturnType<typeof edgeStoreOf>):
     const dest = d.destination && destinations.find((e) => e.name === d.destination!.name && e.instance === p.instance);
     if (dest) add(dest.id, "feeds");
     // The sourcetypes, indexes and hosts its SPL2 sets: it writes them (those the catalog has, on its stack first).
+    // Only on its own stack when that stack has any of the kind (as for what it reads): an index or host of
+    // another stack with the same name is not where its events go.
     const sets = (p.properties as { metadataChanges?: MetadataChanges } | undefined)?.metadataChanges;
     for (const field of METADATA_FIELDS) {
       const names = sets?.[field]?.to;
-      if (!Array.isArray(names)) continue;
-      const of = byType.get(field)!;
-      for (const name of names) {
-        const same = of.filter((e) => e.name === name);
-        const hit = same.find((e) => e.instance === p.instance) ?? same[0];
+      if (!Array.isArray(names) || !names.length) continue;
+      const named = namesOf(field);
+      const own = named.instances.has(p.instance);
+      for (const name of names.slice(0, MAX_TARGETS)) {
+        const same = named.byName.get(name) ?? [];
+        const hit = own ? same.find((e) => e.instance === p.instance) : same[0];
         if (hit) add(hit.id, "writes");
       }
     }

@@ -4,8 +4,10 @@
  * and whether a name can come from the event (`eval host = lower(device)`,
  * `rename vendor_type AS sourcetype`), so it cannot be known before data arrives.
  *
- * Only the string results count: patterns and values a condition compares against
- * (`match(...)`, `like(...)`, `== "x"`) are not names it sets.
+ * Only what an assignment can give counts: the results of `if`, `case`, `coalesce` and
+ * `nullif`, never their conditions, so a pattern or value a condition compares against is
+ * not taken for a name. Everything is read in one pass or close to it: no pattern here can
+ * take more than linear time on long text.
  */
 
 /** The metadata fields read: what an event is called, where it is indexed and which host it is from. */
@@ -27,6 +29,39 @@ export type MetadataChanges = Partial<Record<MetadataField, FieldChange>>;
 /** The most names kept for one field of one pipeline. */
 export const MAX_TARGETS = 50;
 const MAX_NAME = 200;
+// How deep if/case/coalesce may nest before the rest is taken to come from the event.
+const MAX_DEPTH = 32;
+// A name with a control, zero-width or direction-changing character is not kept (it can pass for another).
+const UNSAFE_NAME = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
+
+const isSpace = (ch: string) => ch === " " || ch === "\t" || ch === "\n" || ch === "\r";
+const VALUE_BEFORE = new Set(["(", ",", "=", "!", "<", ">", "&", "|", "[", ""]);
+const WORD_BEFORE = new Set(["and", "or", "not", "in", "like", "return"]);
+
+/** Whether a "/" at `i` starts a regular expression: a value is expected there. */
+function regexAt(text: string, i: number): boolean {
+  let j = i - 1;
+  while (j >= 0 && isSpace(text[j])) j--;
+  if (j < 0) return true;
+  if (VALUE_BEFORE.has(text[j])) return true;
+  // A keyword just before it (AND, OR, NOT, IN, LIKE): at most 6 letters, so this stays cheap.
+  let k = j;
+  while (k >= 0 && j - k < 7 && /[A-Za-z]/.test(text[k])) k--;
+  return j - k > 0 && j - k < 7 && (k < 0 || !/\w/.test(text[k])) && WORD_BEFORE.has(text.slice(k + 1, j + 1).toLowerCase());
+}
+
+/** The index just past the quoted text or regular expression starting at `i` (ends at the line for a regex). */
+function pastLiteral(text: string, i: number): number {
+  const q = text[i];
+  let j = i + 1;
+  while (j < text.length && text[j] !== q && !(q === "/" && text[j] === "\n")) j += text[j] === "\\" ? 2 : 1;
+  return Math.min(j + 1, text.length);
+}
+
+const opensLiteral = (text: string, i: number) => {
+  const ch = text[i];
+  return ch === '"' || ch === "'" || ch === "`" || (ch === "/" && text[i + 1] !== "/" && text[i + 1] !== "*" && regexAt(text, i));
+};
 
 /**
  * The SPL2 without comments, split into commands at each `|` outside quotes and regular
@@ -34,41 +69,52 @@ const MAX_NAME = 200;
  */
 function commands(spl2: string): string[] {
   const out: string[] = [];
-  let cur = "";
+  let cur: string[] = [];
+  let start = 0;
   let i = 0;
-  // A "/" starts a regular expression where a value is expected (after "(", ",", "=", an operator or the start).
-  const regexStart = () => /(^|[(,=!<>&|]|\b(?:AND|OR|NOT|IN|in|and|or|not))\s*$/.test(cur);
+  // Pieces of text are gathered by slicing, not character by character.
+  const take = (to: number) => { if (to > start) cur.push(spl2.slice(start, to)); };
   while (i < spl2.length) {
     const ch = spl2[i];
-    const next = spl2[i + 1];
-    if (ch === "/" && next === "/") {
+    if (ch === "/" && spl2[i + 1] === "/") {
+      take(i);
       while (i < spl2.length && spl2[i] !== "\n") i++;
+      start = i;
       continue;
     }
-    if (ch === "/" && next === "*") {
+    if (ch === "/" && spl2[i + 1] === "*") {
+      take(i);
       const end = spl2.indexOf("*/", i + 2);
       i = end < 0 ? spl2.length : end + 2;
-      cur += " ";
+      cur.push(" ");
+      start = i;
       continue;
     }
-    if (ch === '"' || ch === "'" || ch === "`" || (ch === "/" && regexStart())) {
-      let j = i + 1;
-      while (j < spl2.length && spl2[j] !== ch) j += spl2[j] === "\\" ? 2 : 1;
-      cur += spl2.slice(i, j + 1);
-      i = j + 1;
+    if (opensLiteral(spl2, i)) {
+      i = pastLiteral(spl2, i);
       continue;
     }
     if (ch === "|") {
-      out.push(cur);
-      cur = "";
-      i++;
+      take(i);
+      out.push(cur.join(""));
+      cur = [];
+      start = ++i;
       continue;
     }
-    cur += ch;
     i++;
   }
-  out.push(cur);
-  return out.map((c) => c.replace(/^[\s[(,]+/, "").replace(/[\s\];,]+$/, "")).filter(Boolean);
+  take(spl2.length);
+  out.push(cur.join(""));
+  return out.map(trimCommand).filter(Boolean);
+}
+
+/** Without the brackets, commas, semicolons and spaces around it (a branch's `[` and `]`, a function's `{` and `}`). */
+function trimCommand(c: string): string {
+  let a = 0;
+  let b = c.length;
+  while (a < b && (isSpace(c[a]) || c[a] === "[" || c[a] === "(" || c[a] === "," || c[a] === "{")) a++;
+  while (b > a && (isSpace(c[b - 1]) || c[b - 1] === "]" || c[b - 1] === ";" || c[b - 1] === "," || c[b - 1] === "}")) b--;
+  return c.slice(a, b);
 }
 
 /** Split at commas outside quotes, regular expressions and brackets. */
@@ -78,10 +124,8 @@ function topLevel(text: string): string[] {
   let start = 0;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
-    if (ch === '"' || ch === "'" || ch === "`") {
-      let j = i + 1;
-      while (j < text.length && text[j] !== ch) j += text[j] === "\\" ? 2 : 1;
-      i = j;
+    if (opensLiteral(text, i)) {
+      i = pastLiteral(text, i) - 1;
     } else if (ch === "(" || ch === "[" || ch === "{") depth++;
     else if (ch === ")" || ch === "]" || ch === "}") depth--;
     else if (ch === "," && depth === 0) {
@@ -93,87 +137,88 @@ function topLevel(text: string): string[] {
   return parts;
 }
 
-// Calls whose arguments are conditions or inputs, not the name set (their string literals are patterns or values).
-const PREDICATE = /\b(?:match|like|searchmatch|cidrmatch|in|mvfind|len|isnull|isnotnull)\s*\(/gi;
-// Calls that make a name from their input: what they give is not known before data arrives.
-const MAKES = /\b(?:replace|substr|lower|upper|trim|ltrim|rtrim|concat|mvindex|mvjoin|json_extract|spath|tostring|urldecode|split)\s*\(/gi;
-// A comparison, either side a field, a number or a string: a condition, not a result.
-const OPERAND = String.raw`(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[\w.:]+)`;
-const COMPARISON = new RegExp(`${OPERAND}\\s*(?:==|!=|<=|>=|<|>|=)\\s*${OPERAND}`, "g");
-const STRING = /"((?:[^"\\]|\\.)*)"/g;
-// Words that leave the name unchanged or pick among literals.
-const KEEPS = new Set(["if", "case", "coalesce", "true", "false", "null", "nullif", "validate", "and", "or", "not"]);
-
-/** The text without the calls `calls` finds (arguments and all), each replaced with `by`. */
-function withoutCalls(expr: string, calls: RegExp, by: string): string {
-  let out = "";
-  let i = 0;
-  calls.lastIndex = 0;
-  for (let m = calls.exec(expr); m; m = calls.exec(expr)) {
-    if (m.index < i) continue;
-    out += expr.slice(i, m.index) + by;
-    let depth = 1;
-    let j = m.index + m[0].length;
-    let quote = "";
-    while (j < expr.length && depth) {
-      const ch = expr[j];
-      if (quote) { if (ch === "\\") j++; else if (ch === quote) quote = ""; }
-      else if (ch === '"' || ch === "'") quote = ch;
-      else if (ch === "(") depth++;
-      else if (ch === ")") depth--;
-      j++;
-    }
-    i = j;
-    calls.lastIndex = j;
+/** The index of the bracket that closes the one at `open`, or -1. */
+function closing(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const ch = text[i];
+    if (opensLiteral(text, i)) i = pastLiteral(text, i) - 1;
+    else if (ch === "(") depth++;
+    else if (ch === ")" && --depth === 0) return i;
   }
-  return out + expr.slice(i);
+  return -1;
 }
 
-const withoutPredicates = (expr: string) =>
-  withoutCalls(withoutCalls(expr, PREDICATE, " "), MAKES, " made_from_event ").replace(COMPARISON, " ");
+const STRING_ONLY = /^"((?:[^"\\]|\\.)*)"$/s;
+const CALL = /^([A-Za-z_]\w*)\s*\(/;
 
-/** The names one `<field> = <expr>` assignment can set, and whether one comes from the event. */
-function fromExpression(field: MetadataField, expr: string): { to: string[]; fromEvent: boolean; keeps: boolean } {
-  // A string joined to something ("net_" + region) is only part of a name: it is made from the event.
-  const values = withoutPredicates(expr)
-    .replace(/"(?:[^"\\]|\\.)*"\s*[+.]|[+.]\s*"(?:[^"\\]|\\.)*"/g, " made_from_event ");
-  const literals = [...values.matchAll(STRING)].map((m) => m[1].replace(/\\(.)/g, "$1").trim()).filter(Boolean);
-  const rest = values.replace(STRING, " ").replace(/'(?:[^'\\]|\\.)*'/g, (q) => ` ${q.slice(1, -1)} `);
-  const all = rest.match(/[A-Za-z_][\w.:]*/g) ?? [];
-  const words = all.filter((w) => !KEEPS.has(w.toLowerCase()) && w.toLowerCase() !== field);
-  const keeps = all.some((w) => w.toLowerCase() === field);
-  return { to: literals, fromEvent: words.length > 0, keeps };
+interface Found { to: string[]; fromEvent: boolean; keeps: boolean }
+
+/**
+ * What one expression assigned to `field` can give: a name in quotes, the field itself (the
+ * event keeps its name), null (no name), or the results of if/case/coalesce/nullif. Anything
+ * else (another field, a function, a joined string) comes from the event.
+ */
+function analyse(field: MetadataField, expr: string, found: Found, depth = 0): void {
+  let e = expr.trim();
+  // Brackets around the whole of it: (expr).
+  for (let n = 0; e.startsWith("(") && n < MAX_DEPTH && closing(e, 0) === e.length - 1; n++) e = e.slice(1, -1).trim();
+  if (!e) return;
+  const s = STRING_ONLY.exec(e);
+  if (s) {
+    const name = s[1].replace(/\\(.)/g, "$1").trim();
+    if (name && name.length <= MAX_NAME && !UNSAFE_NAME.test(name) && !found.to.includes(name) && found.to.length < MAX_TARGETS) found.to.push(name);
+    return;
+  }
+  const bare = e.replace(/^(['`])(.*)\1$/s, "$2").toLowerCase();
+  if (bare === field) { found.keeps = true; return; }
+  if (/^null\s*\(\s*\)$/i.test(e)) return;
+  const call = CALL.exec(e);
+  if (call && depth < MAX_DEPTH && closing(e, call[0].length - 1) === e.length - 1) {
+    const fn = call[1].toLowerCase();
+    const args = topLevel(e.slice(call[0].length, -1));
+    let results: string[] | undefined;
+    if (fn === "if") results = args.length === 3 ? args.slice(1) : undefined;
+    else if (fn === "case") results = args.length % 2 === 0 ? args.filter((_, i) => i % 2 === 1) : undefined;
+    else if (fn === "coalesce") results = args;
+    else if (fn === "nullif") results = args.slice(0, 1);
+    if (results) {
+      for (const r of results) analyse(field, r, found, depth + 1);
+      return;
+    }
+  }
+  found.fromEvent = true;
 }
 
 const FIELD = new Set<string>(METADATA_FIELDS);
-const ASSIGN = /^\s*(['`]?)(sourcetype|index|host)\1\s*:?=(?!=)\s*([\s\S]+)$/i;
-const RENAME = /\bas\s+(['"`]?)(sourcetype|index|host)\1\s*$/i;
+const ASSIGN = /^\s*(['`]?)(sourcetype|index|host)\1\s*:?=(?!=)/i;
+const AS_FIELD = /\sas\s+(['"`]?)(sourcetype|index|host)\1$/i;
+const trimEnd = (t: string) => { let b = t.length; while (b > 0 && isSpace(t[b - 1])) b--; return t.slice(0, b); };
 
 /** What the SPL2 does to the sourcetype, index and host, or undefined when it sets none of them. */
 export function metadataChanges(spl2: string | undefined): MetadataChanges | undefined {
   if (!spl2 || !/sourcetype|index|host/i.test(spl2)) return undefined;
-  const found = new Map<MetadataField, { to: string[]; fromEvent: boolean; keeps: boolean }>();
+  const found = new Map<MetadataField, Found>();
   const of = (f: MetadataField) => found.get(f) ?? found.set(f, { to: [], fromEvent: false, keeps: false }).get(f)!;
   for (const cmd of commands(spl2)) {
-    const head = /^(eval|rename)\s+/i.exec(cmd);
+    const head = /^(eval|rename|select)\s+/i.exec(cmd);
     if (!head) continue;
-    const body = cmd.slice(head[0].length);
-    for (const arg of topLevel(body)) {
-      if (head[1].toLowerCase() === "rename") {
-        const r = RENAME.exec(arg);
-        if (r && FIELD.has(r[2].toLowerCase())) of(r[2].toLowerCase() as MetadataField).fromEvent = true;
+    const kind = head[1].toLowerCase();
+    for (const arg of topLevel(cmd.slice(head[0].length))) {
+      if (kind === "eval") {
+        const m = ASSIGN.exec(arg);
+        if (m) analyse(m[2].toLowerCase() as MetadataField, arg.slice(m[0].length), of(m[2].toLowerCase() as MetadataField));
         continue;
       }
-      const m = ASSIGN.exec(arg);
-      if (!m) continue;
-      const field = m[2].toLowerCase() as MetadataField;
-      const r = fromExpression(field, m[3]);
-      const c = of(field);
-      for (const name of r.to) {
-        if (name.length <= MAX_NAME && !/[\n\r]/.test(name) && !c.to.includes(name) && c.to.length < MAX_TARGETS) c.to.push(name);
-      }
-      if (r.fromEvent) c.fromEvent = true;
-      if (r.keeps) c.keeps = true;
+      // rename x AS index: the value of another field. select <expr> AS index: what the expression gives.
+      // Only the end is tested: a pattern run over long text from every place would be slow.
+      const end = trimEnd(arg);
+      const tail = end.slice(-40);
+      const as = AS_FIELD.exec(tail);
+      if (!as || !FIELD.has(as[2].toLowerCase())) continue;
+      const f = as[2].toLowerCase() as MetadataField;
+      if (kind === "rename") of(f).fromEvent = true;
+      else analyse(f, end.slice(0, end.length - tail.length + as.index), of(f));
     }
   }
   const out: MetadataChanges = {};
