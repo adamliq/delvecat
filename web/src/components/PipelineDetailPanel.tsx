@@ -4,6 +4,7 @@ import type { Catalog } from "../lib/catalog";
 import { ruleTests, type PipelineDetail } from "../lib/ingestPipelines";
 import { matchPartition, parsePartition, PartitionError, type PartitionField, type PartitionMatch } from "../lib/partition";
 import { entityPath } from "../lib/routes";
+import type { SourcetypeChanges } from "../lib/spl2Sourcetype";
 
 const LABEL = { sourcetype: "sourcetype", host: "host", index: "index" } as const;
 const FIELD_PLURAL: Record<PartitionField, string> = { sourcetype: "sourcetypes", host: "hosts", index: "indexes", source: "sources" };
@@ -70,7 +71,7 @@ const ok = (s: number) => s === 0 || (s >= 200 && s < 300);
 
 /** What the imported pipeline detail export says about a pipeline: SPL2, source, destination. */
 export function PipelineDetailPanel({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
-  const props = (entity.properties ?? {}) as { pipelineDetail?: PipelineDetail; overviewImportedBy?: string; overviewImportedAt?: string };
+  const props = (entity.properties ?? {}) as { pipelineDetail?: PipelineDetail; overviewImportedBy?: string; overviewImportedAt?: string; sourcetypeChanges?: SourcetypeChanges };
   const d = props.pipelineDetail;
   if (entity.type !== "dmPipeline" || !d || typeof d !== "object") return null;
   // Its preview partition, when it tests a field the catalog has, says what it reads; else its source rules do.
@@ -85,6 +86,11 @@ export function PipelineDetailPanel({ catalog, entity }: { catalog: Catalog; ent
     return [field, (own.length ? own : of).filter((e) => test(e.name))] as const;
   });
   const feeds = (d.linked ?? []).find((l) => l.type === "feeds");
+  const setsSourcetype = new Map<string, Entity>();
+  for (const l of d.linked ?? []) {
+    const e = l.type === "writes" ? catalog.byId.get(l.to) : undefined;
+    if (e?.type === "sourcetype") setsSourcetype.set(e.name, e);
+  }
   const dest = feeds && catalog.byId.get(feeds.to);
   return (
     <section className="pipeline-detail">
@@ -118,6 +124,18 @@ export function PipelineDetailPanel({ catalog, entity }: { catalog: Catalog; ent
             <dd>
               {dest ? <Link to={entityPath(dest.id)}>{d.destination.name}</Link> : <code>{d.destination.name}</code>}
               {d.destination.namespace && <span className="muted"> · namespace {d.destination.namespace}</span>}
+            </dd>
+          </div>
+        )}
+        {props.sourcetypeChanges && (
+          <div className="fact-pair">
+            <dt>Sets sourcetype</dt>
+            <dd>
+              {props.sourcetypeChanges.to.map((name) => {
+                const st = setsSourcetype.get(name);
+                return <div key={name}>{st ? <Link to={entityPath(st.id)}>{name}</Link> : <><code>{name}</code> <span className="muted small">(not in the catalog)</span></>}</div>;
+              })}
+              {props.sourcetypeChanges.fromEvent && <div className="muted small">{props.sourcetypeChanges.to.length ? "It can also take a name from the event, which cannot be listed." : "It takes the name from the event, so it cannot be listed."}</div>}
             </dd>
           </div>
         )}
