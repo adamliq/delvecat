@@ -11,7 +11,7 @@ import { CloudAllowlistPanel } from "../components/CloudAllowlistPanel";
 import { ImportProgress } from "../components/ImportProgress";
 import { DEFAULT_EXCHANGE_INDEX } from "../lib/transfer";
 import { SchedulePanel } from "../components/SchedulePanel";
-import { CoverageReport } from "../components/CoverageReport";
+import { LastBuild } from "../components/LastBuild";
 import { SectionNav } from "../components/SectionNav";
 import { ImportsOverview, type ImportSummary } from "../components/ImportsOverview";
 import { onTabKeys } from "../lib/tabKeys";
@@ -396,7 +396,6 @@ export function BuildPage() {
                       </div>
                     );
                   })()}
-                  {bundle?.ingestionReport?.length ? <CoverageReport bundle={bundle} open={false} /> : null}
                 </>
               )}
               {shown.state === "failed" && shown.reason === "smaller" && (
@@ -427,6 +426,12 @@ export function BuildPage() {
         </div>
 
       </section>
+      {bundle && (
+        <section className="card" id="build-last">
+          <h2>Last catalog build</h2>
+          <LastBuild bundle={bundle} status={shown} />
+        </section>
+      )}
 
       {allowed && (
         <section className="card build-form" id="build-options">

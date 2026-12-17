@@ -649,7 +649,7 @@ const SECTIONS: Section[] = [
         <h3 className="help-term">The catalog is empty or out of date</h3>
         <div className="help-def">Someone with <code>delvecat_publisher</code> builds it with <em>Build</em>; the footer says when it was generated.</div>
         <h3 className="help-term">Something you expect is missing</h3>
-        <div className="help-def">The catalog holds what the builder could see. Check the parts that were read on <L to="/">Home</L> ("What this catalog covers"), and whether the builder's roles see that app or index.</div>
+        <div className="help-def">The catalog holds what the builder could see. Check the parts that were read on <L to="/">Home</L> ("Last catalog build"), and whether the builder's roles see that app or index.</div>
         <h3 className="help-term">A part was skipped or failed</h3>
         <div className="help-def">Home lists each part with why. Products that are not installed are skipped; a failed part is usually a permission or a timeout (raise the search time limit).</div>
         <h3 className="help-term">The page is from an older version after an upgrade</h3>

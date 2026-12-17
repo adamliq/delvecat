@@ -197,6 +197,13 @@ export interface CatalogBundle {
   entities: Entity[];
   edges: Edge[];
   ingestionReport?: ConnectorReport[];
+  /**
+   * How long the build took, in seconds: for a merged catalog, the builds merged and the merge together (builds: how many builds that is).
+   */
+  build?: {
+    durationSecs: number;
+    builds?: number;
+  };
   changes?: ChangeSummary;
   /**
    * Changes of earlier builds (up to 9), newest first; details trimmed to 300 objects each. Left out of redacted catalogs.

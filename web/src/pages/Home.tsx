@@ -3,7 +3,7 @@ import { stackRoles } from "../lib/servers";
 import { Link } from "react-router-dom";
 import { deploymentNeighbours, tierLabel } from "../lib/tiers";
 import type { CatalogBundle, Entity, EntityType } from "../generated/catalog";
-import { CoverageReport } from "../components/CoverageReport";
+import { LastBuild } from "../components/LastBuild";
 import { BROWSER_USAGE_NOTE, BrowserUsagePanel } from "../components/BrowserUsagePanel";
 import { PropValue } from "../components/PropValue";
 import { HecSummary } from "../components/HecSummary";
@@ -346,9 +346,9 @@ export function Home() {
       )}
 
       {report.length > 0 && (
-        <section>
-          <h2>What this catalog covers</h2>
-          <CoverageReport bundle={bundle} />
+        <section id="last-build">
+          <h2>Last catalog build</h2>
+          <LastBuild bundle={bundle} />
         </section>
       )}
     </div>

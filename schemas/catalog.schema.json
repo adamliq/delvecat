@@ -91,6 +91,16 @@
         "$ref": "#/$defs/ConnectorReport"
       }
     },
+    "build": {
+      "description": "How long the build took, in seconds: for a merged catalog, the builds merged and the merge together (builds: how many builds that is).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["durationSecs"],
+      "properties": {
+        "durationSecs": { "type": "number", "minimum": 0 },
+        "builds": { "type": "integer", "minimum": 1 }
+      }
+    },
     "changes": {
       "$ref": "#/$defs/ChangeSummary"
     },

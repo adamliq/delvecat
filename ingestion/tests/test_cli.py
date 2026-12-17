@@ -110,3 +110,21 @@ def test_a_token_with_a_character_no_token_has_is_refused_without_showing_it(
         err = capsys.readouterr().err
         assert env in err and "token" in err
         assert SECRET[:24] not in err and SECRET[24:] not in err
+
+
+def test_build_and_merge_record_time_taken(tmp_path):
+    one, two = tmp_path / "a.json", tmp_path / "b.json"
+    assert build(one) == 0
+    assert (
+        main(["build", "--fixtures", str(RECORDED), "--instance", "acme-2", "--out", str(two)]) == 0
+    )
+    b1 = json.loads(one.read_text())
+    b2 = json.loads(two.read_text())
+    assert b1["build"]["durationSecs"] >= 0 and "builds" not in b1["build"]
+    merged = tmp_path / "m.json"
+    assert main(["merge", str(one), str(two), "--out", str(merged)]) == 0
+    m = json.loads(merged.read_text())
+    # both builds and the merge, added up
+    assert m["build"]["builds"] == 2
+    assert m["build"]["durationSecs"] >= b1["build"]["durationSecs"] + b2["build"]["durationSecs"]
+    assert main(["validate", str(merged)]) == 0

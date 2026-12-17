@@ -7,6 +7,7 @@ import json
 import os
 import socket
 import sys
+import time
 from collections.abc import Collection
 from pathlib import Path
 from typing import Any
@@ -132,6 +133,7 @@ class _NoSplunk:
 
 
 def _build(args: argparse.Namespace) -> int:
+    started = time.monotonic()
     # A bundle can come from a Splunk instance, only from SOAR / UBA servers, or only from
     # the rsyslog files of the machine the build runs on (a syslog server).
     splunk_source = bool(args.fixtures or args.url)
@@ -339,6 +341,7 @@ def _build(args: argparse.Namespace) -> int:
         apply_governance(bundle)  # access facts are useful even without classifications
     if (code := _redact_into(bundle, args, redacted_ids)) is not None:
         return code
+    bundle["build"] = {"durationSecs": round(time.monotonic() - started, 2)}
     problems = validate(bundle)
     if problems:
         print("bundle failed validation:", *problems[:50], sep="\n  ", file=sys.stderr)
@@ -453,6 +456,7 @@ def _redact(args: argparse.Namespace) -> int:
 
 
 def _merge(args: argparse.Namespace) -> int:
+    started = time.monotonic()
     try:
         inputs = [(path, load_bundle(Path(path))) for path in args.bundles]
         previous = (
@@ -469,6 +473,14 @@ def _merge(args: argparse.Namespace) -> int:
         return 2
     if args.annotations and (code := _annotate_into(bundle, args)) is not None:
         return code
+    # The builds merged (those that say how long they took) and the merge itself.
+    timed = [b["build"] for _, b in inputs if isinstance(b.get("build"), dict)]
+    bundle["build"] = {
+        "durationSecs": round(
+            time.monotonic() - started + sum(t.get("durationSecs", 0) for t in timed), 2
+        ),
+        "builds": sum(t.get("builds", 1) for t in timed) or 1,
+    }
     if (code := _redact_into(bundle, args, redacted_ids)) is not None:
         return code
     problems = validate(bundle)
@@ -538,8 +550,6 @@ def _validate(args: argparse.Namespace) -> int:
 
 
 def _synth(args: argparse.Namespace) -> int:
-    import time
-
     from .synth import build
 
     print(f"synthetic catalog, scale {args.scale}, seed {args.seed}")

@@ -633,7 +633,15 @@ th[aria-sort] .th-arrow { color: var(--text); }
 button.tile { font: inherit; color: inherit; text-align: left; cursor: pointer; }
 
 .parts-reset { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-.coverage-report > summary { cursor: pointer; margin-bottom: 8px; }
+.last-build-outcome { margin: 0 0 8px; }
+.last-build-outcome.outcome-succeeded { color: var(--sev-ok); }
+.last-build-outcome.outcome-partial { color: var(--warn); }
+.last-build-outcome.outcome-partsFailed { color: var(--danger); }
+.last-build-facts { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0 0 8px; }
+.last-build-facts > div { display: flex; gap: 6px; }
+.last-build-facts dt { color: var(--muted); }
+.last-build-facts dd { margin: 0; }
+.last-build-items > summary { cursor: pointer; margin-bottom: 8px; }
 
 /* --- SQL console: highlighted editor, suggestions, results, chart --- */
 :root { --tok-keyword: #1d4ed8; --tok-function: #7c3aed; --tok-string: #b45309; --tok-number: #047857; --tok-table: #0e7490; --tok-column: #374151; --tok-comment: #6b7280; }

@@ -203,6 +203,7 @@ class DelveCatBuild(GeneratingCommand):
                 f"{'importhosts' if hosts else 'importnew'} adds the new stacks sent to an "
                 "index: name it with importindex. Nothing was built."
             )
+        began = time.monotonic()
         status = {
             "_key": "build",
             "state": "running",
@@ -410,6 +411,8 @@ class DelveCatBuild(GeneratingCommand):
                     import_new=import_new,
                 )
             bundle["ingestionReport"] = [*bundle.get("ingestionReport", []), *refreshed]
+            # How long this build has taken so far (the Build page's last build shows it).
+            bundle["build"] = {"durationSecs": round(time.monotonic() - began, 2)}
             progress("publishing")
             check()  # stop here if an import took over meanwhile
             pointer = publish_bundle(

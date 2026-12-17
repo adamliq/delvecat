@@ -79,3 +79,45 @@ export function coverageSummary(rows: PartRow[]): string {
   if (n("failed")) parts.push(`${n("failed")} failed`);
   return parts.join(", ");
 }
+
+export type BuildOutcome = "succeeded" | "partial" | "partsFailed";
+
+export const OUTCOME_WORDS: Record<BuildOutcome, string> = {
+  succeeded: "Succeeded",
+  partial: "Succeeded, some parts only partly read",
+  partsFailed: "Finished, some parts failed",
+};
+
+/** The last build in brief: how it ended, how long it took, what it found. */
+export interface BuildSummary {
+  outcome: BuildOutcome;
+  /** When the catalog was built. */
+  at: string;
+  /** Seconds the whole build took, when known. */
+  seconds?: number;
+  /** Builds merged into this catalog (more than 1: the time is theirs and the merge's). */
+  builds: number;
+  /** True when ``seconds`` adds up the parts' times (no time recorded for the whole build). */
+  partsTime: boolean;
+  parts: number;
+  counts: Record<PartRow["status"], number>;
+  objects: number;
+}
+
+export function buildSummary(bundle: Pick<CatalogBundle, "generatedAt" | "ingestionReport" | "build" | "entities">, rows = partRows(bundle.ingestionReport ?? [])): BuildSummary {
+  const counts = { ok: 0, partial: 0, skipped: 0, failed: 0 };
+  for (const r of rows) counts[r.status]++;
+  const timed = rows.filter((r) => typeof r.seconds === "number");
+  const whole = bundle.build?.durationSecs;
+  return {
+    // Skipped parts are usually products not installed or not visible: not a failure.
+    outcome: counts.failed ? "partsFailed" : counts.partial ? "partial" : "succeeded",
+    at: bundle.generatedAt,
+    seconds: typeof whole === "number" ? whole : timed.length ? timed.reduce((a, r) => a + (r.seconds ?? 0), 0) : undefined,
+    builds: bundle.build?.builds ?? 1,
+    partsTime: typeof whole !== "number" && timed.length > 0,
+    parts: rows.length,
+    counts,
+    objects: bundle.entities.length,
+  };
+}
