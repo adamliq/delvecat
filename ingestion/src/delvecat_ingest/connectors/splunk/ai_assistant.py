@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ...hidden_text import has_hidden_chars
 from ...model import ExtractResult
 from .common import Ctx, add_global, ref
 
@@ -23,11 +24,8 @@ _MAX_NAME = 200
 _SCHEDULE = re.compile(r"^[0-9*/,\- ]{1,64}$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2})?$")
 _VERSION = re.compile(r"^v?\d+(?:\.\d+){0,3}[A-Za-z0-9.+-]{0,20}$")
-# Names not kept: an email, a URL, anything naming a credential, odd characters.
-_UNSAFE = re.compile(
-    r"@|://|key|secret|password|passwd|token|bearer|[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]",
-    re.IGNORECASE,
-)
+# Names not kept: an email, a URL, anything naming a credential (and hidden characters).
+_UNSAFE = re.compile(r"@|://|key|secret|password|passwd|token|bearer", re.IGNORECASE)
 # The kinds of context source the endpoint names, in words.
 _KINDS = {"modular_inputs": "modular input", "saved_searches": "saved search"}
 
@@ -41,7 +39,13 @@ def _dict(v: Any) -> dict[str, Any]:
 
 
 def _name(v: Any) -> str | None:
-    if not isinstance(v, str) or not v.strip() or len(v) > _MAX_NAME or _UNSAFE.search(v):
+    if (
+        not isinstance(v, str)
+        or not v.strip()
+        or len(v) > _MAX_NAME
+        or _UNSAFE.search(v)
+        or has_hidden_chars(v)
+    ):
         return None
     return v.strip()
 

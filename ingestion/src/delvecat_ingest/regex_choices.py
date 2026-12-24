@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import re
 
+from .hidden_text import has_hidden_chars
+
 MAX_REGEX = 4096
 # The most values one FORMAT is expanded to (choices of several groups multiply).
 MAX_VALUES = 50
@@ -164,8 +166,6 @@ def group_choices(regex: str, n: int) -> list[str] | None:
 
 # Matching that ignores case: (?i), (?i:...), (?si) ... let other spellings of the choices through.
 _IGNORE_CASE = re.compile(r"\(\?[a-zA-Z]*i[a-zA-Z]*[:)]")
-# A value with a control, zero-width or direction-changing character is not listed.
-_UNSAFE = re.compile("[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
 MAX_VALUE = 200
 
 
@@ -184,7 +184,9 @@ def format_values(regex: str | None, value: str) -> tuple[list[str], bool]:
         if len(picks) > MAX_VALUES:
             return [], True
     values = [_GROUP_REF.sub(lambda m, p=p: p[int(m.group(1))], value).strip() for p in picks]
-    kept = [v for v in values if v and len(v) <= MAX_VALUE and not _UNSAFE.search(v)]
+    kept = [
+        v for v in values if v and len(v) <= MAX_VALUE and not has_hidden_chars(v)
+    ]  # nor one a reader cannot see
     # Some values left out, or other spellings possible: say that others come from the event.
     from_event = len(kept) < len([v for v in values if v]) or bool(_IGNORE_CASE.search(regex or ""))
     return list(dict.fromkeys(kept)), from_event
