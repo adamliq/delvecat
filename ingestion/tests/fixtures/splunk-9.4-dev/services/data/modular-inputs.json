@@ -150,9 +150,22 @@
    "updated": "2026-11-06T07:30:00+00:00",
    "id": "https://localhost:8089/servicesNS/nobody/Splunk_TA_stream/data/modular-inputs/streamfwd",
    "links": {}
+  },
+  {
+   "name": "saia_field_summary",
+   "acl": {
+    "app": "Splunk_AI_Assistant_Cloud",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "title": "AI Assistant field summary",
+    "description": "Summarizes fields for the AI Assistant"
+   },
+   "updated": "2026-11-06T07:30:00+00:00"
   }
  ],
  "paging": {
-  "total": 12
+  "total": 13
  }
 }

@@ -1,0 +1,20 @@
+{
+ "entry": [
+  {
+   "name": "default",
+   "acl": {
+    "app": "Splunk_AI_Assistant_Cloud",
+    "owner": "nobody",
+    "sharing": "app"
+   },
+   "content": {
+    "interval": "3600",
+    "disabled": false
+   },
+   "updated": "2026-11-06T07:30:00+00:00"
+  }
+ ],
+ "paging": {
+  "total": 1
+ }
+}

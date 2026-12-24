@@ -11,6 +11,7 @@ from ...transport import EndpointForbidden, EndpointNotFound, SearchTimeout, Tra
 from . import (
     access,
     acs_allowlists,
+    ai_assistant,
     capabilities,
     data,
     data_management,
@@ -41,6 +42,7 @@ EXTRACTORS: dict[str, Extractor] = {
     "authGroups": access.extract_auth_groups,
     "authTokens": access.extract_auth_tokens,
     "restExposure": rest_exposure.extract_rest_exposure,
+    "aiAssistant": ai_assistant.extract_ai_assistant,
     "indexes": data.extract_indexes,
     "sourcetypes": knowledge.extract_sourcetype_definitions,
     "inventory": data.extract_inventory,

@@ -138,6 +138,7 @@ ENTITY_TYPES = frozenset(
         "rsyslogConfig",
         "rsyslogDestination",
         "ipAllowlistSubnet",
+        "aiAssistant",
     }
 )
 

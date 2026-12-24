@@ -24,6 +24,7 @@ GLOBAL_TYPES = frozenset(
         "splunkServer",
         "field",
         "fieldFilter",
+        "aiAssistant",
         "fieldDefinition",
         "capability",
         "authStrategy",

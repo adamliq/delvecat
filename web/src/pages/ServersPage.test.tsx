@@ -163,7 +163,7 @@ describe("servers page", () => {
     expect(titlesOf(html).indexOf("Inputs")).toBeLessThan(titlesOf(html).indexOf("HEC"));
     expect(html).toContain("File monitor (3)");
     expect(html).toContain("Windows event log (1)");
-    expect(html).toContain("25 (21 kinds), 5 disabled");
+    expect(html).toContain("26 (22 kinds), 5 disabled");
     expect(html.indexOf("Modular inputs (")).toBeGreaterThan(html.indexOf("Windows event log (1)")); // add-ons last
     const uf = servers(demo).find((r) => r.name === "uf-linux-01")!;
     const sent = serverInputs(demo, uf).flatMap(([, xs]) => xs);
@@ -207,7 +207,7 @@ describe("servers page", () => {
     const j = JSON.parse(x.json);
     expect(j.name).toBe("9306d2af8296");
     expect(j.groups.HEC.Status).toBe("on, port 8088");
-    expect(j.groups.Apps.Apps).toBe("47, 4 disabled");
+    expect(j.groups.Apps.Apps).toBe("48, 4 disabled");
     expect(x.csv.split("\n")[0]).toBe('"Group","Fact","Value"');
     expect(x.csv).toContain('"License","License used today","4.7 GB of 5.0 GB (94%)"');
   });
@@ -370,7 +370,7 @@ describe("what a Splunk admin looks for on a server", () => {
     const g = glance(stg("f20554d281a6"));
     const v = (group: string) => g.find((x) => x.group === group && x.count)?.value;
     expect(v("Indexes")).toBe(20);
-    expect(v("Apps")).toBe(34);
+    expect(v("Apps")).toBe(35);
     expect(v("HEC")).toBe(3);
   });
 });

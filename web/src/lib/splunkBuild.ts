@@ -41,6 +41,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "capabilities", label: "Capabilities (what roles may do)", needs: ["roles"] },
       { id: "authTokens", label: "Authentication tokens (never their values)" },
       { id: "restExposure", label: "REST definitions (restmap.conf) and Splunk Web exposure rules (web.conf expose)" },
+      { id: "aiAssistant", label: "Splunk AI Assistant settings (versions, features switched on, context sources)" },
     ],
   },
   {

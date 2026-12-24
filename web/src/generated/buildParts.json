@@ -58,6 +58,24 @@
     }
    ]
   },
+  "aiAssistant": {
+   "instanceFacts": [],
+   "links": [
+    "aiAssistant uses input",
+    "aiAssistant uses savedSearch",
+    "app contains aiAssistant"
+   ],
+   "measures": [],
+   "objects": [
+    "aiAssistant"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/config"
+    }
+   ]
+  },
   "alertActions": {
    "instanceFacts": [],
    "links": [
@@ -1295,6 +1313,10 @@
     {
      "kind": "rest",
      "name": "/services/{owner}/{app}/data/inputs/mscs_azure_resource"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/data/inputs/saia_field_summary"
     },
     {
      "kind": "rest",

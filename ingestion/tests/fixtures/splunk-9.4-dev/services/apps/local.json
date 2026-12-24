@@ -2340,6 +2340,58 @@
    },
    "name": "DA-ESS-UEBA",
    "updated": "1970-01-01T00:00:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": false,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "author": "",
+    "check_for_updates": true,
+    "configured": false,
+    "core": false,
+    "description": "Splunk AI Assistant for SPL.",
+    "disabled": false,
+    "eai:acl": null,
+    "label": "Splunk AI Assistant",
+    "managed_by_deployment_client": false,
+    "show_in_nav": true,
+    "state_change_requires_restart": false,
+    "version": "2.4.1",
+    "visible": true
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/apps/local/Splunk_AI_Assistant_Cloud",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/apps/local/Splunk_AI_Assistant_Cloud/_reload",
+    "alternate": "/servicesNS/nobody/system/apps/local/Splunk_AI_Assistant_Cloud",
+    "disable": "/servicesNS/nobody/system/apps/local/Splunk_AI_Assistant_Cloud/disable",
+    "edit": "/servicesNS/nobody/system/apps/local/Splunk_AI_Assistant_Cloud",
+    "list": "/servicesNS/nobody/system/apps/local/Splunk_AI_Assistant_Cloud",
+    "package": "/servicesNS/nobody/system/apps/local/Splunk_AI_Assistant_Cloud/package",
+    "remove": "/servicesNS/nobody/system/apps/local/Splunk_AI_Assistant_Cloud"
+   },
+   "name": "Splunk_AI_Assistant_Cloud",
+   "updated": "1970-01-01T00:00:00+00:00"
   }
  ],
  "generator": {

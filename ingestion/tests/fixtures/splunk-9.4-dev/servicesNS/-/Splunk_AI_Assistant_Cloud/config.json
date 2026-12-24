@@ -1,0 +1,23 @@
+{
+ "metadata_refresh": {
+  "version_info": {"versions": {"Service": "v2.4.3", "App": "2.4.1"}},
+  "feature_settings": {
+   "customization": {
+    "enabled": true,
+    "context_source_states": {
+     "modular_inputs": {
+      "saia_field_summary/default": true,
+      "saia_macros_dms_modinput/default": true,
+      "saia_knowledge_object_summary/default": true
+     },
+     "saved_searches": {"Splunk AI Assistant - Search Logs": false}
+    },
+    "context_source_schedules": {"search_logs": null}
+   },
+   "external_llm_available": {"enabled": false}
+  },
+  "last_updated": "2026-12-17T06:18:30.954Z",
+  "orchestrator_enabled": true,
+  "mcp_tool_enabled": false
+ }
+}

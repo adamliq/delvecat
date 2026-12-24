@@ -264,6 +264,7 @@ const ACRONYMS: Record<string, string> = {
   id: "ID", ids: "IDs", url: "URL", uri: "URI", mb: "MB", gb: "GB", hec: "HEC", spl: "SPL",
   spl2: "SPL2", ssl: "SSL", tls: "TLS", kv: "KV", api: "API", aws: "AWS", es: "ES", ip: "IP",
   sql: "SQL", dm: "DM", db: "DB", ui: "UI", http: "HTTP", tcp: "TCP", udp: "UDP", csv: "CSV", json: "JSON",
+  llm: "LLM", mcp: "MCP",
 };
 
 /** A Splunk setting name, kept verbatim: UPPER_CASE, dotted, dashed or "::"-scoped. */
