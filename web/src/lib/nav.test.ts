@@ -20,6 +20,8 @@ describe("menu bar", () => {
     expect(menuOf("/build")).toBe("admin");
     expect(menuOf("/")).toBeUndefined();
     expect(ALL_PAGES.map((p) => p.label)).toEqual(expect.arrayContaining(["User guide", "Test library", "Health report"]));
+    // Menu labels are the pages' own headings (and so their tab titles).
+    expect(ALL_PAGES.find((p) => p.to === "/compare")?.label).toBe("Compare schemas");
     expect(menuOf("/test-library")).toBe("quality");
     expect(menuOf("/help")).toBe("help");
   });

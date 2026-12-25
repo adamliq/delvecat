@@ -15,6 +15,7 @@ import { CHECK_TITLES } from "../lib/findings";
 import { downloadText, seriesOfDays, toCsv } from "../lib/health";
 import { plural, typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
+import { useFlow } from "../lib/useFlow";
 import { deploymentTier, deploymentTierText, forwardingPlace, forwardingTierText, receiveForward, receiveForwardText } from "../lib/serverTiers";
 import {
   accessStats, appStats, appUpdateText, deploymentServing, exposure, indexStats, licenceDaily, outputText, outputsOf,
@@ -902,6 +903,21 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-server="${CSS.escape(row.key)}"]`)?.focus());
   };
   const main = row.objects.find((e) => e.type === "forwarder" || e.type === "splunkServer") ?? row.objects[0];
+  // "Open lineage" goes to an object of the server that has a Lineage tab: the forwarder or
+  // splunkServer object usually has none (the entity page would then show its Overview), while
+  // its host and deployment client objects do. The same test as the entity page's; until the
+  // flow index is ready, hosts and deployment clients are taken to have lineage.
+  const flow = useFlow(catalog);
+  const hasLineage = (e: Entity) => Boolean(e.lineage) || (flow ? Boolean(flow.up.count(e.id) || flow.down.count(e.id)) : e.type === "host" || e.type === "deploymentClient");
+  const lineageRank = (e: Entity) => (e.type === "host" ? 0 : e.type === "deploymentClient" ? 1 : e.type === "forwarder" || e.type === "splunkServer" ? 2 : 3);
+  const withLineage = [...row.objects].sort((x, y) => lineageRank(x) - lineageRank(y)).find(hasLineage);
+  // The text search finds a finding by the name of the object it is on (often the short host
+  // name), not by the row's display name (often the full domain name). A stack's own object
+  // is named after the stack, which would match every finding in it, so the server's own
+  // objects come first; with none, the short host name (findings about the server name it).
+  const ownCheck = row.checks.find((c) => c.on.type !== "instance")?.on;
+  const findQ = ownCheck ? ownCheck.displayName || ownCheck.name
+    : /^\d+(\.\d+){3}$/.test(row.name) ? row.name : row.name.split(".")[0];
   const [params] = useSearchParams();
   /** The address of a section page (and a group on it). */
   const pageHref = (name: string, grp?: string) => {
@@ -1030,8 +1046,9 @@ export function ServerPanel({ row, all, compareWith, ctx, maximised, group, sect
         )}
         <p className="server-panel-links small">
           {[
-            main && <Link key="lineage" to={`${entityPath(main.id)}?tab=lineage`}>Open lineage</Link>,
-            row.checks.length > 0 && <Link key="findings" to={`/findings?q=${encodeURIComponent(row.name)}`}>Show its findings</Link>,
+            withLineage ? <Link key="lineage" to={`${entityPath(withLineage.id)}?tab=lineage`}>Open lineage</Link>
+              : main && <Link key="lineage" to={entityPath(main.id)}>Open its page</Link>,
+            row.checks.length > 0 && <Link key="findings" to={`/findings?q=${encodeURIComponent(findQ)}`}>Show its findings</Link>,
             <button key="json" type="button" className="link-btn" onClick={() => download("json")}>Download JSON</button>,
             <button key="csv" type="button" className="link-btn" onClick={() => download("csv")}>Download CSV</button>,
           ].filter(Boolean).map((x) => <span key={(x as ReactElement).key} className="sep-item">{x}</span>)}

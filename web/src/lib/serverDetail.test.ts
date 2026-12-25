@@ -37,7 +37,13 @@ describe("what a server's stacks say", () => {
 
   it("searches: scheduler totals, those needing attention and the heaviest", () => {
     const s = searchStats(demo, sh);
-    expect(s.scheduled.length).toBe(11); // with the AI Assistant's (disabled) search-log search
+    // Enabled scheduled searches and scheduled views, as the Scheduler page counts them: the
+    // AI Assistant's disabled search-log search is left out, the storefront's scheduled view
+    // (whose one run failed) is in.
+    expect(s.scheduled.length).toBe(10);
+    expect(s.scheduled.some((e) => e.type === "scheduledView")).toBe(true);
+    expect(s.scheduled.some((e) => e.disabled)).toBe(false);
+    expect(s.failed).toBe(1);
     expect(s.correlation.length).toBe(7);
     expect(s.runs).toBeGreaterThan(0);
     expect(s.problems.length).toBeGreaterThan(0);

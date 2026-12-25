@@ -70,9 +70,14 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
   const { nodes, edges, hiddenFields } = useMemo(() => {
     let hiddenFields = 0;
     const fieldsOf = new Map(sourcetypes.map((s) => [s.id, schemaFields(catalog, s)]));
+    // A sourcetype on two stacks would be two nodes of one name (to the eye and to a screen
+    // reader): where a name repeats, its label says which stack.
+    const seen = new Set<string>(), twice = new Set<string>();
+    for (const s of sourcetypes) { const n = s.displayName ?? s.name; (seen.has(n) ? twice : seen).add(n); }
     const nodes: Node[] = sourcetypes.map((s) => {
       const model = dataModelsOf(catalog, s).find((m) => slots.has(m.name));
-      return { id: s.id, kind: "st", st: s, label: s.displayName ?? s.name, r: 6 + Math.sqrt(fieldsOf.get(s.id)!.length) * 1.6, colorSlot: model ? slots.get(model.name) : undefined };
+      const name = s.displayName ?? s.name;
+      return { id: s.id, kind: "st", st: s, label: twice.has(name) ? `${name} (${s.instance})` : name, r: 6 + Math.sqrt(fieldsOf.get(s.id)!.length) * 1.6, colorSlot: model ? slots.get(model.name) : undefined };
     });
     const edges: Edge[] = [];
     if (mode === "fields") {

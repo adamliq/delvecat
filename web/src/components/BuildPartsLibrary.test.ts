@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { partReports, stepResult, stepWords, type Step } from "./BuildPartsLibrary";
+import { partReports, resultText, stepResult, stepWords, type Step } from "./BuildPartsLibrary";
 import { ALL_PARTS } from "../lib/splunkBuild";
 import manifest from "../generated/buildParts.json";
 
@@ -36,5 +36,13 @@ describe("stepResult", () => {
   });
   it("is not in this build when its part is not", () => {
     expect(stepResult(rest, [], { status: "", objects: 0, note: "" }).status).toBe("");
+  });
+});
+
+describe("resultText", () => {
+  it("says in words what the In this catalog cell shows, for the CSV", () => {
+    expect(resultText({ status: "ok", objects: 1, note: "" })).toBe("Read: 1 object");
+    expect(resultText({ status: "partial", objects: 0, note: "403 on configs" })).toBe("Partly read (403 on configs)");
+    expect(resultText({ status: "", objects: 0, note: "" })).toBe("Not in this build");
   });
 });

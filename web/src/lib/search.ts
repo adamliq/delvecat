@@ -6,6 +6,7 @@ import type { Entity } from "../generated/catalog";
 import { effectiveDescription } from "./annotate";
 import { dataModelColumns } from "./dataModels";
 import { lookupColumns } from "./lookups";
+import { OBSERVED_TYPES, typeLabel } from "./labels";
 
 /** Field names an object holds: a lookup's or collection's, or a data model's. */
 const columnsOf = (e: Entity): string[] =>
@@ -62,7 +63,9 @@ export const FACETS = {
   term: (e: Entity) => e.annotations?.glossaryTerms ?? [],
   sharing: (e: Entity) => (e.sharing ? [e.sharing] : []),
   status: (e: Entity) => [e.disabled ? "disabled" : "enabled"],
-  documented: (e: Entity) => [effectiveDescription(e) ? "yes" : "no"],
+  // Hosts and sources seen in the data are not configured objects: Home leaves them out of
+  // its description share, so this filter does too.
+  documented: (e: Entity) => (OBSERVED_TYPES.has(e.type) ? [] : [effectiveDescription(e) ? "yes" : "no"]),
   health: (e: Entity) => (e.health ? [e.health.status] : []),
   sensitivity: (e: Entity) => {
     const cs = ((e.governance as { classifications?: { sensitive: boolean; derived: boolean }[] } | undefined)?.classifications ?? []).filter((c) => c.sensitive);
@@ -405,9 +408,19 @@ function tally(c: Map<string, number>, vs: string[]) {
   else if (vs.length > 1) for (const v of new Set(vs)) c.set(v, (c.get(v) ?? 0) + 1);
 }
 
+/** Positions of the filters that, ticked, show hidden built-in settings (SearchPage): those
+ * count them too. */
+const revealingFacets = (names: Facet[]): number[] =>
+  names.flatMap((f, i) => (f === "type" || f === "origin" ? [i] : []));
+
 /** Results in another order than by name or relevance (already in that order). */
 function sortResults(results: Entity[], sort: Sort) {
-  if (sort === "type") results.sort((a, b) => compare(a.type, b.type) || compare(a.name, b.name));
+  // By the type's label, as shown (and as the table's Type column sorts), not its id.
+  if (sort === "type") {
+    const labels = new Map<string, string>();
+    const tl = (t: Entity["type"]) => labels.get(t) ?? labels.set(t, typeLabel(t)).get(t)!;
+    results.sort((a, b) => compare(tl(a.type), tl(b.type)) || compare(a.name, b.name));
+  }
   if (sort === "updated") results.sort((a, b) => compare(b.updatedAt ?? "", a.updatedAt ?? ""));
   if (sort === "problems") results.sort(byProblems);
   if (sort === "used") results.sort(byUsed);
@@ -636,6 +649,7 @@ export class EntitySearch {
     }
     const before = this.prerequisite?.(hurry);
     const fns = this.facetNames.map((f) => this.facets[f]);
+    const revealing = revealingFacets(this.facetNames);
     const byType = new Map<string, Map<string, number>[]>();
     const results: Entity[] = [];
     const hiddenList: Entity[] = [];
@@ -651,10 +665,11 @@ export class EntitySearch {
           const end = Math.min(this.entities.length, i + INDEX_BATCH * 4);
           for (; i < end; i++) {
             const e = this.entities[i];
-            if (hide?.(e)) { hiddenList.push(e); continue; }
-            results.push(e);
             let tallies = byType.get(e.type);
             if (!tallies) byType.set(e.type, (tallies = fns.map(() => new Map())));
+            // Hidden, still counted by type and origin: ticking either shows it (as in query()).
+            if (hide?.(e)) { hiddenList.push(e); for (const k of revealing) tally(tallies[k], fns[k](e)); continue; }
+            results.push(e);
             for (let k = 0; k < fns.length; k++) tally(tallies[k], fns[k](e));
           }
         } while (i < this.entities.length && (hurry ? performance.now() < until : deadline && deadline.timeRemaining() > 8));
@@ -742,6 +757,7 @@ export class EntitySearch {
     const fns = names.map((f) => this.facets[f]);
     const tallies = names.map(() => new Map<string, number>());
     const at = new Map(names.map((f, i) => [f, i]));
+    const revealing = revealingFacets(names);
     const results: Entity[] = [];
     const hiddenList: Entity[] = [];
     let hidden = 0;
@@ -761,6 +777,10 @@ export class EntitySearch {
       }
       if (isHidden) {
         if (fails === 0) { hidden++; if (everything) hiddenList.push(e); }
+        // Ticking a setting type or an origin shows the built-in settings (SearchPage), so
+        // those two filters count them, else the count beside a value would be short of what
+        // ticking it lists. Every hidden object has a setting type: no other value changes.
+        for (const i of revealing) if (fails === 0 || (fails === 1 && failed === names[i])) tally(tallies[i], fns[i](e));
       } else if (fails === 0) {
         results.push(e);
         for (let i = 0; i < fns.length; i++) tally(tallies[i], fns[i](e));

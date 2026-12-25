@@ -25,6 +25,7 @@ const PAGE = 50;
 const SHOW_ALL_MAX = 2000;
 const BIG_STEP = 1000;
 const FACET_PREVIEW = 8;
+const SORTS: Sort[] = ["relevance", "name", "type", "updated", "problems", "used"];
 /** Opened, a long list of values is drawn this many at a time (find reaches every one). */
 const FACET_STEP = 200;
 
@@ -161,14 +162,20 @@ const FACET_FIND = 20;
 /** More than this many folded filters get a box to find one by name. */
 const MORE_FIND = 8;
 
-/** With no results: how many each filter (or the search words) would give if dropped, those
- * that give some, most first. At most `max` are tried, so a large catalog stays quick. */
+/** With no results: how many each filter (or the search words, or the next-steps text) would
+ * give if dropped, every other one still in force; those that give some, most first. At most
+ * `max` are tried, so a large catalog stays quick. */
 export function relaxations(
-  count: (q: string, filters: Filters) => number, q: string, filters: Filters, max = 6,
-): { drop: "q" | Facet; n: number }[] {
-  const tries: ("q" | Facet)[] = [...(q ? ["q" as const] : []), ...(Object.keys(filters) as Facet[]).filter((f) => filters[f]?.length)];
+  count: (q: string, filters: Filters, texts: TextFilters) => number, q: string, filters: Filters, max = 6, texts: TextFilters = {},
+): { drop: "q" | "steps" | Facet; n: number }[] {
+  const tries: ("q" | "steps" | Facet)[] = [...(q ? ["q" as const] : []), ...(texts.steps ? ["steps" as const] : []), ...(Object.keys(filters) as Facet[]).filter((f) => filters[f]?.length)];
   return tries.slice(0, max)
-    .map((drop) => ({ drop, n: drop === "q" ? count("", filters) : count(q, Object.fromEntries(Object.entries(filters).filter(([f]) => f !== drop))) }))
+    .map((drop) => ({
+      drop,
+      n: drop === "q" ? count("", filters, texts)
+        : drop === "steps" ? count(q, filters, {})
+          : count(q, Object.fromEntries(Object.entries(filters).filter(([f]) => f !== drop)), texts),
+    }))
     .filter((r) => r.n > 0)
     .sort((a, b) => b.n - a.n);
 }
@@ -318,7 +325,8 @@ function ResultTable({ results, instances, matches, also }: { results: Entity[];
         ...(many ? [{ label: "Stack", className: "rt-inst", value: (e: Entity) => [e, ...(also?.get(e.id) ?? [])].map((x) => instances[x.instance] ?? x.instance).join(", ") }] : []),
         { label: "App", className: "rt-app", value: (e) => e.app ?? "" },
         { label: "Owner", value: (e) => owners(e).join(", ") || e.owner || "" },
-        { label: "Health", className: "rt-nowrap", value: (e) => e.health?.status ?? "", render: (e) => (e.health ? <StatusLabel status={e.health.status} /> : <span className="muted">—</span>) },
+        // Sorted by severity (critical first), not by the words' alphabetical order.
+        { label: "Health", className: "rt-nowrap", value: (e) => (e.health ? STATUS_RANK[e.health.status] : undefined), csv: (e) => e.health?.status ?? "", render: (e) => (e.health ? <StatusLabel status={e.health.status} /> : <span className="muted">—</span>) },
         { label: "Updated", className: "rt-nowrap", value: (e) => e.updatedAt ?? "", render: (e) => (e.updatedAt ? new Date(e.updatedAt).toLocaleDateString() : "—") },
         ...(described ? [{ label: "Description", className: "rt-desc", value: (e: Entity) => effectiveDescription(e) ?? "", render: (e: Entity) => <span className="clamp-2"><Highlight text={effectiveDescription(e) ?? ""} terms={terms(e)} /></span> }] : []),
         ...(snippets ? [{
@@ -350,8 +358,11 @@ export function SearchPage() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [moreFind, setMoreFind] = useState("");
   const mobileFilters = useRef<HTMLDetailsElement>(null);
-  const q = params.get("q") ?? "";
-  const sort = (params.get("sort") as Sort) || "relevance";
+  // Padding is not part of the search: "  " browses everything.
+  const q = (params.get("q") ?? "").trim();
+  // An unknown sort, or Name with no search words (relevance is by name then), is the default.
+  const rawSort = params.get("sort");
+  const sort: Sort = rawSort && SORTS.includes(rawSort as Sort) && !(rawSort === "name" && !q) ? (rawSort as Sort) : "relevance";
   const filters: Filters = useMemo(() => {
     const f: Filters = {};
     for (const name of FACET_NAMES) {
@@ -370,7 +381,8 @@ export function SearchPage() {
 
   // Built-in time ranges, chart types and settings stay out unless asked for: a type or
   // origin filter, or "show built-in settings".
-  const showSettings = params.has("settings") || Boolean(filters.origin?.length) || (filters.type ?? []).some((t) => SETTING_TYPES.has(t));
+  const showsSettings = (f: Filters) => params.has("settings") || Boolean(f.origin?.length) || (f.type ?? []).some((t) => SETTING_TYPES.has(t));
+  const showSettings = showsSettings(filters);
   const indexReady = useSearchReady(search); // search again once full-text search is ready
   // One pass: the results, their counts, and how many built-in settings were left out.
   const hide = showSettings ? undefined : isBuiltinSetting;
@@ -400,7 +412,9 @@ export function SearchPage() {
   const activeCount = Object.values(filters).reduce((n, v) => n + (v?.length ?? 0), 0) + (texts.steps ? 1 : 0);
   // Nothing found: which one filter, or the search words, to drop for some results.
   const relax = useMemo(
-    () => (counting || results.length || !activeCount ? [] : relaxations((q2, f2) => search.query(q2, f2, sort, hide).results.length, q, filters)),
+    () => (counting || results.length || !activeCount ? [] : relaxations(
+      // Counted as that page would list them: built-in settings hidden unless its filters show them.
+      (q2, f2, t2) => search.query(q2, f2, sort, showsSettings(f2) ? undefined : isBuiltinSetting, t2).results.length, q, filters, 6, texts)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [results, counting],
   );
@@ -567,7 +581,7 @@ export function SearchPage() {
               <select value={sort} onChange={(e) => update((next) => next.set("sort", e.target.value))}>
                 <option value="relevance">{q ? "Relevance" : "Name"}</option>
                 {/* Without a query, relevance already sorts by name: one "Name", not two. */}
-                {(q || sort === "name") && <option value="name">Name</option>}
+                {q && <option value="name">Name</option>}
                 <option value="type">Type</option>
                 <option value="updated">Recently updated in Splunk</option>
                 <option value="problems">Problems first</option>
@@ -578,13 +592,12 @@ export function SearchPage() {
         </div>
         {counting ? (
           <p className="muted" role="status">Counting {catalog.entities.length.toLocaleString()} objects for the filters…</p>
-        ) : view === "table" ? (
-          <ResultTable results={combined ? combined.map((r) => r.entity) : results} also={combined ? new Map(combined.map((r) => [r.entity.id, r.also])) : undefined} instances={names.instances} matches={matches} />
         ) : results.length === 0 ? (
           <div className="empty-results" role="status">
             <p className="muted">
               No objects match{q ? <> “{q}”</> : null}{activeCount ? " with these filters" : ""}.
-              {activeCount > 0 && <>{" "}<button type="button" className="link-btn" onClick={clearAll}>Clear all filters</button></>}
+              {/* Filters only: the search words stay, as with "Clear filters" above. */}
+              {activeCount > 0 && <>{" "}<button type="button" className="link-btn" onClick={clearFilters}>Clear all filters</button></>}
               {hiddenSettings > 0 && <>{" "}<button type="button" className="link-btn" onClick={() => update((n) => n.set("settings", "1"))}>Show built-in settings</button></>}
             </p>
             {relax.length > 0 && (
@@ -592,7 +605,7 @@ export function SearchPage() {
                 <p className="muted small">Remove one to see results:</p>
                 <ul className="relax-list">
                   {relax.map(({ drop, n }) => {
-                    const what = drop === "q" ? `the search “${q}”` : `${facetTitle(names, drop)}: ${(filters[drop] ?? []).map((v) => valueLabel(names, drop, v)).join(", ")}`;
+                    const what = drop === "q" ? `the search “${q}”` : drop === "steps" ? `Next steps contain: “${texts.steps}”` : `${facetTitle(names, drop)}: ${(filters[drop] ?? []).map((v) => valueLabel(names, drop, v)).join(", ")}`;
                     return (
                       <li key={drop}>
                         <button type="button" className="btn btn-small" onClick={() => update((next) => next.delete(drop))}>
@@ -607,6 +620,8 @@ export function SearchPage() {
             )}
             {!activeCount && q && <p className="muted small">Check the spelling, try fewer or shorter words, or <Link to="/search">browse everything</Link>.</p>}
           </div>
+        ) : view === "table" ? (
+          <ResultTable results={combined ? combined.map((r) => r.entity) : results} also={combined ? new Map(combined.map((r) => [r.entity.id, r.also])) : undefined} instances={names.instances} matches={matches} />
         ) : (
           <ul className="entity-list">
             {rows.slice(0, limit).map((r) => <EntityRow key={r.entity.id} entity={r.entity} alsoIn={r.also} match={matches.get(r.entity.id)} />)}

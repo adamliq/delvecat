@@ -16,7 +16,7 @@ export function TypeBadge({ entity }: { entity: Pick<Entity, "type"> }) {
 
 /** Owners, tags, classifications and glossary terms as linked chips. */
 /** Short kind names before compact chips, so a domain, a product and a tag read apart. */
-const COMPACT_KIND: Record<string, string> = { domain: "Domain", product: "Product", classification: "Classification", term: "Term" };
+const COMPACT_KIND: Record<string, string> = { domain: "Domain", product: "Data product", classification: "Classification", term: "Term" };
 
 export function AnnotationChips({ entity, compact = false, hideDomain = false, hideProduct }: { entity: Entity; compact?: boolean; hideDomain?: boolean; hideProduct?: string }) {
   const a = entity.annotations;

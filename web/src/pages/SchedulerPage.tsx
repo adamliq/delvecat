@@ -19,7 +19,7 @@ function SearchLink({ r }: { r: SchedRow }) {
 }
 
 /** Searches starting in each minute of the hour: 60 bars, the average as a dashed line. */
-function MinuteChart({ load }: { load: StackLoad }) {
+function MinuteChart({ load, stackName }: { load: StackLoad; stackName: string }) {
   const W = 720, H = 200;
   const pad = { l: 34, r: 8, t: 12, b: 26 };
   const plotW = W - pad.l - pad.r, plotH = H - pad.t - pad.b;
@@ -33,8 +33,8 @@ function MinuteChart({ load }: { load: StackLoad }) {
   const ticks = nice <= 2 ? [0, nice] : [0, nice / 2, nice];
   const busiest = load.busiest[0];
   const label = total
-    ? `Searches starting in each minute of the hour on ${load.stack}: ${total} starts in all, ${avg.toFixed(1)} a minute on average; the busiest minute is ${mm(busiest.minute)} with ${busiest.count}${load.busiest.length > 1 ? `, then ${load.busiest.slice(1, 3).map((b) => `${mm(b.minute)} with ${b.count}`).join(" and ")}` : ""}.`
-    : `No search on ${load.stack} has a schedule that could be read.`;
+    ? `Searches starting in each minute of the hour on ${stackName}: ${total} starts in all, ${avg.toFixed(1)} a minute on average; the busiest minute is ${mm(busiest.minute)} with ${busiest.count}${load.busiest.length > 1 ? `, then ${load.busiest.slice(1, 3).map((b) => `${mm(b.minute)} with ${b.count}`).join(" and ")}` : ""}.`
+    : `No search on ${stackName} has a schedule that could be read.`;
   return (
     <figure className="sched-chart">
       {/* On a narrow screen the chart keeps a readable size and scrolls sideways. */}
@@ -102,7 +102,7 @@ function StackSection({ load, multiStack, stackName }: { load: StackLoad; multiS
 
       <section>
         <h2>Starts by minute of the hour</h2>
-        <MinuteChart load={load} />
+        <MinuteChart load={load} stackName={stackName} />
         {load.unreadable > 0 && <p className="muted small">{load.unreadable} search{load.unreadable === 1 ? "'s schedule" : "es' schedules"} could not be read and {load.unreadable === 1 ? "is" : "are"} left out of the chart.</p>}
       </section>
 
@@ -191,7 +191,7 @@ function StackSection({ load, multiStack, stackName }: { load: StackLoad; multiS
               { label: "Search", value: nameOf, render: (r) => <SearchLink r={r} /> },
               { label: "Average run", value: (r) => r.avgRuntimeSecs, render: (r) => secondsText(r.avgRuntimeSecs!), className: "num" },
               { label: "Longest run", value: (r) => r.maxRuntimeSecs, render: (r) => (r.maxRuntimeSecs !== undefined ? secondsText(r.maxRuntimeSecs) : "—"), className: "num" },
-              { label: "Runs a day", value: (r) => r.perDay, render: (r) => (r.perDay! >= 1 ? Math.round(r.perDay!).toLocaleString() : r.perDay!.toFixed(2)), className: "num" },
+              { label: "Runs a day", value: (r) => r.perDay, csv: (r) => Math.round(r.perDay! * 1000) / 1000, render: (r) => (r.perDay! >= 1 ? Math.round(r.perDay!).toLocaleString() : r.perDay!.toFixed(2)), className: "num" },
               { label: "Search time a day", value: (r) => r.dailySecs, render: (r) => secondsText(r.dailySecs!), className: "num" },
             ]}
           />

@@ -166,6 +166,10 @@ export function GovernancePage() {
   }, [catalog, roles, accessOf, userFilter]);
   // The user of ?user=, which may not be in this catalog (another stack chosen, or gone since).
   const selectedUser = userFilter ? byId.get(userFilter) : undefined;
+  // The same user can be on several stacks: each choice says which.
+  const userLabel = (u: Entity) => catalog.bundle.instances.length > 1
+    ? `${u.displayName ?? u.name} (${catalog.bundle.instances.find((i) => i.id === u.instance)?.name ?? u.instance})`
+    : u.displayName ?? u.name;
   const taxonomy = catalog.bundle.classifications ?? [];
 
   if (!stores.length) {
@@ -280,14 +284,14 @@ export function GovernancePage() {
             Roles of user
             <select value={userFilter} onChange={(e) => { const next = new URLSearchParams(params); if (e.target.value) next.set("user", e.target.value); else next.delete("user"); setParams(next); }}>
               <option value="">Every role</option>
-              {byLabel(users, (u) => u.displayName ?? u.name).map((u) => <option key={u.id} value={u.id}>{u.displayName ?? u.name}</option>)}
+              {byLabel(users, userLabel).map((u) => <option key={u.id} value={u.id}>{userLabel(u)}</option>)}
               {userFilter && !users.some((u) => u.id === userFilter) && (
-                <option value={userFilter}>{selectedUser ? selectedUser.displayName ?? selectedUser.name : `${userFilter} (not in this catalog)`}</option>
+                <option value={userFilter}>{selectedUser ? userLabel(selectedUser) : `${userFilter} (not in this catalog)`}</option>
               )}
             </select>
           </label>
           {userFilter && (selectedUser
-            ? <p className="small">{selectedUser.displayName ?? selectedUser.name} reaches {sensitiveAccess(selectedUser, catalog).filter((a) => reachableIds.has(a.id)).length} of these data stores through {plural(matrixRoles.length, "role")} (imported roles included in the access).</p>
+            ? <p className="small">{userLabel(selectedUser)} reaches {sensitiveAccess(selectedUser, catalog).filter((a) => reachableIds.has(a.id)).length} of these data stores through {plural(matrixRoles.length, "role")} (imported roles included in the access).</p>
             : <p className="small">User <code>{userFilter}</code> is not in this catalog. Choose <em>Every role</em> or another user.</p>)}
           <p className="muted small">✓ search: the role can search the index (including access inherited from imported roles). ◐ filtered: a search filter limits which events it sees. ✓ read: read permission on a lookup or collection.</p>
           <div className="table-wrap">

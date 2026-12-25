@@ -1,24 +1,50 @@
 /** Roles (rows) by indexes (columns): who can search what, and whether a role grants it
  * itself or gets it from a role it imports (lib/accessMatrix.ts). Symbols as well as shades,
  * so the cells read without colour. */
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { byLabel } from "../lib/alpha";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
 import { accessMatrix, filterMatrix, type Cell } from "../lib/accessMatrix";
 import { entityPath } from "../lib/routes";
+import { flag, useUrlState } from "../lib/urlState";
 
 const MAX = 60;
+/** Typing pause after which the search goes into the address. */
+const SEARCH_WAIT_MS = 300;
 const SYMBOL: Record<Cell, string> = { direct: "●", inherited: "○", denied: "×" };
 const WORDS: Record<Cell, string> = { direct: "grants it itself", inherited: "gets it from a role it imports", denied: "denied (srchIndexesDisallowed)" };
 
 export function AccessMatrix({ catalog, onPick }: { catalog: Catalog; onPick?: (id: string) => void }) {
   const stacks = useMemo(() => [...new Set(catalog.ofType("role").map((e) => e.instance))].sort(), [catalog]);
-  const [picked, setStack] = useState(stacks[0] ?? "");
-  // A stack chosen in another catalog (the scope changed): the first of this one.
+  // Stack, search and internal indexes are kept in the address (astack, aq, ainternal), so Back
+  // from the graph a role opened returns to the same matrix, and Copy link shares it.
+  const [params, set] = useUrlState();
+  const picked = params.get("astack") ?? "";
+  // A stack chosen in another catalog (the scope changed), or none: the first of this one.
   const stack = stacks.includes(picked) ? picked : stacks[0] ?? "";
-  const [internal, setInternal] = useState(false);
-  const [q, setQ] = useState("");
+  const setStack = (s: string) => set({ astack: s === stacks[0] ? null : s });
+  const internal = flag(params, "ainternal");
+  const setInternal = (on: boolean) => set({ ainternal: on });
+  // The box keeps what is typed itself and writes it to the address after a pause (or on
+  // leaving the box); a change made elsewhere (Back) replaces the text.
+  const urlQ = params.get("aq") ?? "";
+  const [q, setQ] = useState(urlQ);
+  const sent = useRef(urlQ);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    if (urlQ === sent.current) return;
+    sent.current = urlQ;
+    clearTimeout(timer.current);
+    setQ(urlQ);
+  }, [urlQ]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const sendQ = (v: string) => {
+    clearTimeout(timer.current);
+    if (v === sent.current) return;
+    sent.current = v;
+    set({ aq: v });
+  };
   // The cell last tapped or clicked, said in words under the table: on touch there is no hover title.
   const [said, setSaid] = useState<{ key: string; text: string } | null>(null);
   const m = useMemo(() => accessMatrix(catalog, stack || undefined), [catalog, stack]);
@@ -36,7 +62,9 @@ export function AccessMatrix({ catalog, onPick }: { catalog: Catalog; onPick?: (
             <select value={stack} onChange={(e) => setStack(e.target.value)}>{byLabel(stacks, name).map((s) => <option key={s} value={s}>{name(s)}</option>)}</select>
           </label>
         )}
-        <input type="search" placeholder="Role or index…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Show roles or indexes whose name contains" />
+        <input type="search" placeholder="Role or index…" value={q} aria-label="Show roles or indexes whose name contains"
+          onChange={(e) => { const v = e.target.value; setQ(v); clearTimeout(timer.current); timer.current = setTimeout(() => sendQ(v), SEARCH_WAIT_MS); }}
+          onKeyDown={(e) => { if (e.key === "Enter") sendQ(q); }} onBlur={() => sendQ(q)} />
         <label className="sort"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Internal indexes (_…)</label>
         <span className="muted small" role="status">
           {roles.length.toLocaleString()} roles × {indexes.length.toLocaleString()} indexes

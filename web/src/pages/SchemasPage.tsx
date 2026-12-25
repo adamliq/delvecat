@@ -18,7 +18,7 @@ import { columnsSource, lookupColumns, schemaLookups } from "../lib/lookups";
 import { typeLabel } from "../lib/labels";
 import { StatusLabel } from "../components/StatusLabel";
 import { SearchBox } from "../components/SearchBox";
-import { numParam } from "../lib/params";
+import { numParam, oneOf } from "../lib/params";
 import { useHistoryParams } from "../lib/urlState";
 import type { Catalog } from "../lib/catalog";
 
@@ -71,7 +71,8 @@ export function SchemasPage() {
   [all, q, models, owner, minCim]);
   const rowSourcetypes = useMemo(() => rows.map((r) => r.st), [rows]);
   const defaultMode: NetworkMode = rows.length > NETWORK_DEFAULT_MAX ? "matrix" : "fields";
-  const mode = (params.get("mode") as NetworkMode) || defaultMode;
+  // An unknown mode (an old or mistyped link) shows the default one.
+  const mode = oneOf<NetworkMode>(params.get("mode"), ["matrix", "fields", "overlap"], defaultMode);
   const lookups = useMemo(() => schemaLookups(catalog).map((e) => {
     const p = (e.properties ?? {}) as { kind?: string };
     return {
@@ -143,10 +144,10 @@ export function SchemasPage() {
               { label: "Data models", value: (r) => r.cim.models.map((m) => m.name).join(", "), render: (r) => (
                 <>{r.cim.models.map((m: Entity, i: number) => <span key={m.id}>{i > 0 && ", "}<Link to={entityPath(m.id)}>{m.name}</Link></span>)}{!r.cim.models.length && <span className="muted">not mapped</span>}</>
               ) },
-              { label: "CIM coverage", value: (r) => r.cim.pct ?? -1, render: (r) => (r.cim.pct === undefined ? <span className="muted">n/a</span> : <Meter value={r.cim.pct} max={100} label={`${r.cim.pct}%`} name={`CIM coverage of ${r.st.name}`} />) },
+              { label: "CIM coverage", value: (r) => r.cim.pct ?? -1, csv: (r) => r.cim.pct, render: (r) => (r.cim.pct === undefined ? <span className="muted">n/a</span> : <Meter value={r.cim.pct} max={100} label={`${r.cim.pct}%`} name={`CIM coverage of ${r.st.name}`} />) },
               { label: "Sensitive fields", value: (r) => r.sensitive },
               { label: "Owner", value: (r) => r.owners.join(", "), render: (r) => r.owners.join(", ") || <span className="muted">—</span> },
-              { label: "Health", value: (r) => ({ critical: 0, warning: 1, ok: 2 })[healthStatus(r.st)], render: (r) => <StatusLabel status={healthStatus(r.st)} /> },
+              { label: "Health", value: (r) => ({ critical: 0, warning: 1, ok: 2 })[healthStatus(r.st)], csv: (r) => ({ critical: "Critical", warning: "Warning", ok: "OK" })[healthStatus(r.st)], render: (r) => <StatusLabel status={healthStatus(r.st)} /> },
             ]}
           />
         )}

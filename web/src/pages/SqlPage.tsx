@@ -122,7 +122,8 @@ export default function SqlPage() {
   );
 
   const run = useCallback(async (text: string) => {
-    if (db.status !== "ready") return;
+    // Nothing to run (Ctrl+Enter in an empty editor): keep the last result and the address.
+    if (db.status !== "ready" || !text.trim()) return;
     const current = startRun();
     lastRun.current = text;
     // Replaced: the editor holds the query, so back would not bring an older one into it.
@@ -224,7 +225,7 @@ export default function SqlPage() {
         <div className="sql-main">
           <SqlEditor ref={editor} value={sql} onChange={setSql} onRun={() => run(sql)} tables={tables} errorLine={error?.line} />
           <div className="sql-actions">
-            <button className="btn btn-primary" onClick={() => run(sql)} disabled={db.status !== "ready" || running}>Run</button>
+            <button className="btn btn-primary" onClick={() => run(sql)} disabled={db.status !== "ready" || running || !sql.trim()}>Run</button>
             {(running || filling) && db.status === "ready" && (
               <button className="btn" onClick={() => { setFilling(null); void db.stop(); }} title="Stop the query; tables already loaded stay">Stop</button>
             )}
@@ -370,7 +371,7 @@ export default function SqlPage() {
                     {history.map((h) => (
                       <li key={h.sql}>
                         <button type="button" className="link-btn" onClick={() => load(h.sql)} title={h.sql}><code>{h.sql.replace(/\s+/g, " ").slice(0, 90)}</code></button>
-                        <div className="muted small">{when(h.at)}{h.rows !== undefined ? ` · ${h.rows.toLocaleString()} rows` : ""}</div>
+                        <div className="muted small">{when(h.at)}{h.rows !== undefined ? ` · ${h.rows.toLocaleString()} row${h.rows === 1 ? "" : "s"}` : ""}</div>
                       </li>
                     ))}
                   </ul>

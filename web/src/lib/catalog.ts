@@ -557,8 +557,10 @@ async function sha256Hex(data: ArrayBuffer): Promise<string | null> {
 }
 
 /** Shards read at once: enough to keep the network busy, few enough that a catalog of
- * hundreds of shards does not hold them all in memory (and in flight) together. */
-export const SHARD_CONCURRENCY = 3;
+ * hundreds of shards does not hold them all in memory (and in flight) together. Six is the
+ * browsers' connection limit per host over HTTP/1.1: with three, a hundred small shards
+ * waited on each other's round trips. */
+export const SHARD_CONCURRENCY = 6;
 
 /** Inline a manifest's shards. `read` returns a shard's bytes given its relative path. They
  * are read a few at a time, and no more once ``signal`` is aborted. */

@@ -141,3 +141,10 @@ export function glossaryRows(catalog: Catalog): TermRow[] {
   }
   return rows;
 }
+
+/** Orders glossary terms by owner, A to Z, with the unowned ones last. (A "~" fallback does
+ * not do it: Intl.Collator puts punctuation before letters.) */
+export function compareOwners(a: string | undefined, b: string | undefined, collator: Intl.Collator): number {
+  if (!a !== !b) return a ? -1 : 1;
+  return a && b ? collator.compare(a, b) : 0;
+}

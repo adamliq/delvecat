@@ -8,7 +8,7 @@ import { parseSource } from "../lib/annotate";
 import { useCatalog } from "../lib/CatalogContext";
 import type { Catalog } from "../lib/catalog";
 import { fieldName } from "../lib/fieldLineage";
-import { glossaryRows, sourcetypeNamed, termFields, termUsage } from "../lib/glossaryFields";
+import { compareOwners, glossaryRows, sourcetypeNamed, termFields, termUsage } from "../lib/glossaryFields";
 import { effectiveClassifications } from "../lib/governance";
 import { entityPath, glossaryPath, searchPath } from "../lib/routes";
 import { fieldType, nullRate } from "../lib/schema";
@@ -38,6 +38,16 @@ export function GlossaryPage() {
     const def = findTerm(glossary, term);
     const names = [def?.term ?? term, ...(def?.synonyms ?? [])].map((n) => n.toLowerCase());
     const entities = [...new Set(names.flatMap((n) => used.get(n) ?? []))];
+    // A mistyped or old link: neither defined nor used, so not "used on objects".
+    if (!def && !entities.length) {
+      return (
+        <div className="stack">
+          <h1>Not found</h1>
+          <p>No glossary term named <code>{term}</code> is defined or used in this bundle.</p>
+          <p><Link to={glossaryPath()}>← All terms</Link></p>
+        </div>
+      );
+    }
     // The term as written on the objects (the Browse filter matches it exactly), synonyms too.
     const labels = entities.length <= OBJECT_LIMIT ? [] : [...new Set(entities.flatMap((e) => (e.annotations?.glossaryTerms ?? []).filter((t) => names.includes(t.toLowerCase()))))];
     const src = catalog.bundle.annotationSource;
@@ -84,7 +94,7 @@ export function GlossaryPage() {
     .filter(({ t, objects, tf }) => (!unusedOnly || (!objects && !tf.fields.length))
       && (!text || `${t.term} ${(t.synonyms ?? []).join(" ")} ${t.description ?? ""} ${t.owner ?? ""}`.toLowerCase().includes(text)))
     .sort((a, b) => (sort === "used" ? b.objects + b.tf.fields.length - (a.objects + a.tf.fields.length) : 0)
-      || (sort === "owner" ? collator.compare(a.t.owner ?? "~", b.t.owner ?? "~") : 0)
+      || (sort === "owner" ? compareOwners(a.t.owner, b.t.owner, collator) : 0)
       || collator.compare(a.t.term, b.t.term));
 
   return (

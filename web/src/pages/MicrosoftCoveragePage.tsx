@@ -258,6 +258,20 @@ function DataSeen({ r, builtAt }: { r: MsLogRow; builtAt: string }) {
   );
 }
 
+/** What DataSeen and HubData show first, as text for the CSV (their sort value is a raw number, or -1). */
+function dataText(r: { perDay?: number; events?: number; latest?: string }): string {
+  if (r.events === undefined && !r.latest) return "";
+  return r.perDay !== undefined ? `${fmt(r.perDay)} a day` : `${(r.events ?? 0).toLocaleString()} events`;
+}
+
+/** What Searches shows, as text for the CSV (its sort value is a count, negative when blocked). */
+function searchesText(r: MsLogRow): string {
+  if (!isCollecting(r.state) && r.needing.length > 0) return `${r.needing.length} detection${r.needing.length === 1 ? " needs" : "s need"} it`;
+  if (!r.sourcetypes.length) return "";
+  if (!r.searches.length) return `No search reads it${r.needing.length ? `; ${r.needing.length} detection${r.needing.length === 1 ? " names" : "s name"} it` : ""}`;
+  return `${r.searches.length} search${r.searches.length === 1 ? "" : "es"}${r.detections ? `, ${r.detections} detection${r.detections === 1 ? "" : "s"}` : ""}`;
+}
+
 function Searches({ r, coverage }: { r: MsLogRow; coverage: string }) {
   const blocked = !isCollecting(r.state) && r.needing.length > 0;
   if (blocked) {
@@ -404,7 +418,7 @@ function EventHubTable({ rows, builtAt, imported, hl }: { rows: HubRow[]; builtA
               <div className="muted small">namespace {r.namespace}</div>
             </span>
           ) },
-          { label: "Status", className: "ms-hc-status", value: (r) => SEVERITY_ORDER[hubLabel(r).tone] * 10 - r.issues.length, render: (r) => {
+          { label: "Status", className: "ms-hc-status", value: (r) => SEVERITY_ORDER[hubLabel(r).tone] * 10 - r.issues.length, csv: (r) => hubLabel(r).label, render: (r) => {
             const s = hubLabel(r);
             return <Sev tone={s.tone} label={s.label} />;
           } },
@@ -433,7 +447,7 @@ function EventHubTable({ rows, builtAt, imported, hl }: { rows: HubRow[]; builtA
           { label: "Lands in", className: "ms-hc-lands", value: (r) => [...r.indexes, ...r.sourcetypes].join(" "), render: (r) => r.indexes.length
             ? <span className="small"><span className="chips">{r.sourcetypes.map((x) => <code key={x} className="chip"><Brk text={x} /></code>)}</span><div className="muted">index {r.indexes.join(", ")}</div></span>
             : <span className="muted cell-empty">—</span> },
-          ...(measured ? [{ label: "Data", className: "ms-hc-data ms-data-col", value: (r: HubRow) => r.perDay ?? r.events ?? -1, render: (r: HubRow) => <HubData r={r} builtAt={builtAt} /> }] : []),
+          ...(measured ? [{ label: "Data", className: "ms-hc-data ms-data-col", value: (r: HubRow) => r.perDay ?? r.events ?? -1, csv: dataText, render: (r: HubRow) => <HubData r={r} builtAt={builtAt} /> }] : []),
           { label: "What to do", className: "ms-hc-todo ms-todo-col", value: (r) => [...r.issues.map((i) => i.message), HUB_STATE[r.state].fix].join(" "), noSort: true,
             render: (r) => {
               const fix = HUB_STATE[r.state].fix || undefined;
@@ -489,11 +503,11 @@ function LogGroup({ group, rows, builtAt, coverage, hl }: { group: MsGroup; rows
         initialSort={{ column: 1, dir: "ascending" }}
         columns={[
           { label: "Log", className: "ms-c-log ms-name-col", value: (r) => r.log.name, render: (r) => <><strong>{r.log.name}</strong> <PriorityChip p={r.log.priority} /><div className="muted small">{r.log.why}</div></> },
-          { label: "Status", className: "ms-c-status", value: (r) => STATE_ORDER[r.state] * 10 - MS_PRIORITY[r.log.priority].weight, render: (r) => <><StateLabel state={r.state} /><Parts parts={r.parts} /></> },
+          { label: "Status", className: "ms-c-status", value: (r) => STATE_ORDER[r.state] * 10 - MS_PRIORITY[r.log.priority].weight, csv: (r) => MS_STATE[r.state].label, render: (r) => <><StateLabel state={r.state} /><Parts parts={r.parts} /></> },
           { label: "Collected through", className: "ms-c-via", value: (r) => [...r.inputs.map((i) => i.name), ...r.categories.map((c) => c.name)].join("; "), render: (r) => <Via r={r} />, noSort: true },
           { label: "Lands in", className: "ms-c-lands", value: (r) => [...r.sourcetypes, ...r.indexes].join(" "), render: (r) => <Landing r={r} /> },
-          ...(measured ? [{ label: "Data", className: "ms-c-data ms-data-col", value: (r: MsLogRow) => r.perDay ?? r.events ?? -1, render: (r: MsLogRow) => <DataSeen r={r} builtAt={builtAt} /> }] : []),
-          { label: "Used by", className: "ms-c-used ms-used-col", title: "Searches and detections that read it, or detections that need it", value: (r) => (isCollecting(r.state) ? r.searches.length : -r.needing.length), render: (r) => <Searches r={r} coverage={coverage} /> },
+          ...(measured ? [{ label: "Data", className: "ms-c-data ms-data-col", value: (r: MsLogRow) => r.perDay ?? r.events ?? -1, csv: dataText, render: (r: MsLogRow) => <DataSeen r={r} builtAt={builtAt} /> }] : []),
+          { label: "Used by", className: "ms-c-used ms-used-col", title: "Searches and detections that read it, or detections that need it", value: (r) => (isCollecting(r.state) ? r.searches.length : -r.needing.length), csv: searchesText, render: (r) => <Searches r={r} coverage={coverage} /> },
           { label: "What to do", className: "ms-c-todo ms-todo-col", noSort: true, value: (r) => [...r.issues.map((i) => i.message), r.fix].join(" "),
             render: (r) => <IssueList issues={r.issues.map((i) => ({ label: MS_ISSUE[i.issue], tone: i.tone, message: i.message }))} fix={all ? undefined : r.fix || undefined} fixKey={r.fix ? keys.get(r.fix) : undefined} /> },
         ]}

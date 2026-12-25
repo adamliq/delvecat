@@ -55,6 +55,24 @@ describe("schemas", () => {
     expect(sim.map((s) => [s.entity.name, s.shared, Math.round(s.score * 100)])).toEqual([["web", ["dest_port", "src_ip"], 40]]);
   });
 
+  it("lists a schema on several stacks once, preferring the object's own stack", () => {
+    // web on stack j shares more with fw than web on fw's own stack i; dns is on j and k only.
+    const on = (inst: string, type: EntityType, name: string) => ent(type, name, { id: `${inst}:${type}:${name}`, instance: inst });
+    const webJ = on("j", "sourcetype", "web"), dnsJ = on("j", "sourcetype", "dns"), dnsK = on("k", "sourcetype", "dns");
+    const fJ = (st: Entity, n: string) => on(st.instance!, "field", `${st.name}/${n}`);
+    const webJF = ["src_ip", "dest_port", "action"].map((n) => fJ(webJ, n));
+    const dnsJF = [fJ(dnsJ, "src_ip")], dnsKF = [fJ(dnsK, "src_ip"), fJ(dnsK, "dest_port")];
+    const multi = new Catalog({
+      ...bundle,
+      instances: [...bundle.instances, { id: "j", name: "j", kind: "splunkEnterprise" }, { id: "k", name: "k", kind: "splunkEnterprise" }],
+      entities: [...bundle.entities, webJ, dnsJ, dnsK, ...webJF, ...dnsJF, ...dnsKF],
+      edges: [...bundle.edges, ...webJF.map((f) => E(webJ, "contains", f)), ...dnsJF.map((f) => E(dnsJ, "contains", f)), ...dnsKF.map((f) => E(dnsK, "contains", f))],
+    });
+    const sim = similarSchemas(multi, fw);
+    // web on i (40%) is kept over web on j (75%), and so comes after dns on k (50%): best first.
+    expect(sim.map((s) => [s.entity.id, Math.round(s.score * 100)])).toEqual([["k:sourcetype:dns", 50], ["i:sourcetype:web", 40]]);
+  });
+
   it("links glossary terms to fields by name", () => {
     expect(termsOfField(c, fwF[0])).toEqual(["Source address"]);
     expect(fieldsOfTerm(c, bundle.glossary![0]).map((f) => f.name).sort()).toEqual(["fw/src_ip", "web/src_ip"]);

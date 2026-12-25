@@ -211,6 +211,11 @@ summary { cursor: pointer; color: var(--accent); }
 .card-details .facts dt { font-size: 0.85em; }
 .card-details .facts dd { margin: 0 0 6px; }
 .card-details .facts.nested { margin-top: 2px; padding-left: 10px; border-left: 2px solid var(--border); }
+/* Phones: nested label/value lists stack too, as the top-level ones do. Two columns at each
+   level halved the width again until deep values sat in 0px cells and widened the page. */
+@media (max-width: 560px) {
+  .facts.nested { grid-template-columns: minmax(0, 1fr); gap: 0; padding-left: 10px; border-left: 2px solid var(--border); }
+}
 
 /* Phase 2: navigation, facets, tabs, annotations */
 .nav { display: flex; gap: 14px; }
@@ -485,6 +490,9 @@ p.status-label { white-space: normal; }
 .similar-card { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); min-width: 0; }
 .similar-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; min-width: 0; }
 .similar-top a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The name and its stack tag: the name still shortens with an ellipsis, the tag stays whole. */
+.similar-name { display: flex; align-items: baseline; min-width: 0; }
+.similar-name .stack-tag { flex: none; }
 .similar-shared { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .similar-card .btn { justify-self: start; text-decoration: none; }
 
@@ -515,6 +523,16 @@ span.seg { display: flex; align-items: center; padding-left: 8px; border-radius:
 .seg-chip-same > span[aria-hidden] { background: var(--status-good); }
 .seg-chip-differs > span[aria-hidden] { background: var(--status-warning); color: #0b0b0b; }
 .seg-chip-onlyB > span[aria-hidden] { background: var(--viz-b); }
+/* Figures on the swatches must reach 4.5:1 (they are small). The A key takes the deeper blue
+   of "Only in A" (white was 4.4:1 on the lighter one); the green of "Same" takes dark ink in
+   both themes (white was 3.4:1); dark mode's light violet B takes dark ink (white was 3.1:1). */
+.cmp-a { background: #1f66c2; }
+/* span.seg is named so these beat span.seg's own white (the yellow "Differs" segment too). */
+span.seg.seg-same, span.seg.seg-differs, .seg-swatch.seg-same, .seg-chip-same > span[aria-hidden] { color: #0b0b0b; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cmp-b, :root:not([data-theme="light"]) .seg-onlyB, :root:not([data-theme="light"]) .seg-chip-onlyB > span[aria-hidden] { color: #0b0b0b; }
+}
+:root[data-theme="dark"] .cmp-b, :root[data-theme="dark"] .seg-onlyB, :root[data-theme="dark"] .seg-chip-onlyB > span[aria-hidden] { color: #0b0b0b; }
 
 /* Schema network (3 categorical slots, all-pairs validated; others neutral) */
 :root { --viz-slot-1: #2a78d6; --viz-slot-2: #eb6834; --viz-slot-3: #1baf7a; --viz-neutral: #6b7380; }
@@ -907,6 +925,10 @@ a.spl-link:hover { text-decoration-style: solid; }
   /* Build, Admin and Splunk (or Load catalog) go into the Menu: the page starts sooner. */
   .topbar .open-buttons { display: none; }
   .topbar.menu-open .open-buttons { display: flex; flex-wrap: wrap; gap: 8px; order: 12; flex-basis: 100%; }
+  /* In the sheet these buttons sit at the left edge: a panel anchored to the right of its
+     button ran off the left of the screen. The minimum width keeps it as wide as on a
+     desktop where there is room (else it shrinks to the button's width). */
+  .topbar .open-buttons .menu-panel.menu-right { left: 0; right: auto; min-width: min(320px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
   /* Open, the sheet scrolls on its own (it sticks to the top and is often taller than the
      screen: its end was out of reach until the very end of the page). */
   .topbar.menu-open { max-height: 100vh; max-height: 100dvh; overflow-y: auto; overscroll-behavior: contain; }
@@ -944,6 +966,8 @@ a.spl-link:hover { text-decoration-style: solid; }
 
 .theme-pick { float: right; display: inline-flex; gap: 6px; align-items: center; }
 .theme-pick select { width: auto; padding: 2px 6px; font-size: 0.85rem; }
+/* Narrow: floated, it squeezes the footer text into a column that splits words. */
+@media (max-width: 480px) { .theme-pick { float: none; display: flex; margin-bottom: 6px; } }
 .link-cloud { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; overflow-wrap: anywhere; }
 .recent-list { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .back-link { margin: 0 0 4px; }
@@ -1109,6 +1133,8 @@ main.content:focus { outline: none; }
 .topo-cell.warn { background: rgba(201, 138, 0, 0.14); }
 .topo-cell.critical { background: rgba(209, 67, 67, 0.14); }
 .topo-cell.idle { background: rgba(127, 127, 127, 0.1); }
+/* The grey of an idle cell took the accent link just under 4.5:1 in light mode. */
+.topo-cell.idle a { color: var(--accent-strong, var(--accent)); }
 .topo-key { padding: 0 4px; border-radius: 3px; }
 .topo-key.warn { background: rgba(201, 138, 0, 0.14); }
 .topo-key.critical { background: rgba(209, 67, 67, 0.14); }
@@ -1882,6 +1908,11 @@ button.chip { min-height: 24px; }
 td.findings-object { max-width: 13rem; }
 td.findings-check { min-width: 8rem; }
 td.findings-detail { min-width: 18rem; }
+/* Long app names (SplunkEnterpriseSecuritySuite) and paths in a finding's text break rather
+ * than widen the table: all the columns fit at 1280px. */
+td.findings-app { overflow-wrap: anywhere; }
+@media (min-width: 601px) { td.findings-app { min-width: 7.5rem; max-width: 9rem; } }
+td.findings-detail { overflow-wrap: anywhere; }
 .rest-exposure-page td.rx-kv { max-width: 10rem; overflow-wrap: anywhere; }
 /* Schemas: the search box fits its placeholder */
 .schema-filters form[role="search"] input { min-width: 22rem; }
@@ -2176,6 +2207,11 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .server-compare-table thead th { position: sticky; top: -20px; z-index: 1; background: var(--surface); }
 .server-compare-table th[scope="row"], .server-compare-table thead th:first-child { font-weight: normal; color: var(--muted); width: 13rem; }
 .server-compare-table td { overflow-wrap: anywhere; }
+/* On a phone a 13rem fact column leaves the two servers a sliver each. */
+@media (max-width: 480px) {
+  .server-compare-table th[scope="row"], .server-compare-table thead th:first-child { width: 34%; }
+  .server-compare-table th { overflow-wrap: anywhere; }
+}
 /* Known on one server only: a quiet mark, not the tint of a real difference. */
 .server-compare-missing > th[scope="row"] { border-left: 3px solid var(--border); }
 .server-compare-group th { padding-top: 14px; text-align: left; font-size: 0.95rem; }
@@ -2505,8 +2541,11 @@ td.sched-reasons > ul { min-width: 16rem; }
   /* All the tabs in sight: they wrap rather than scroll off the side. */
   .ms-page .topo-tabs { flex-wrap: wrap; overflow: visible; mask-image: none; -webkit-mask-image: none; }
   .ms-page .topo-tabs .tab.active { background: var(--accent-soft); }
-  .ms-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  /* minmax(0, ...): a long tenant id in the picker must not widen its column past half the page. */
+  .ms-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .ms-filters select { width: 100%; min-width: 0; }
+  /* .filters label's 180px minimum kept each 1fr track from shrinking: the page scrolled sideways. */
+  .ms-filters label { min-width: 0; }
   .ms-filters .ms-name-tenants { grid-column: 1 / -1; padding: 0; }
   /* A row's shared fix may be cards away: show it in full instead of "see A above". */
   .ms-see-ptr { display: none; }

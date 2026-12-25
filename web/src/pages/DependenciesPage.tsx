@@ -73,13 +73,21 @@ function KindLabel({ kind }: { kind: LoopKind }) {
   return <span className={`status-label ${TONE_CLASS[k.tone]}`}>{icon && <span aria-hidden="true">{icon} </span>}{k.label}</span>;
 }
 
+/** The stacks of some objects, each once, in order. */
+const stacksOf = (es: Entity[]) => [...new Set(es.map((e) => e.instance))];
+
 /** An arrow seen, "then" heard. */
 const Then = () => <><span className="muted" aria-hidden="true"> → </span><span className="visually-hidden"> then </span></>;
 
 function Chain({ items, ring }: { items: Entity[]; ring?: boolean }) {
+  // A chain across stacks (notable on acme, then on acme-cloud) says where each step is: a
+  // member on another stack than the first, or whose name comes twice, carries its stack.
+  const seen = new Set<string>(), twice = new Set<string>();
+  for (const e of items) (seen.has(nameOf(e)) ? twice : seen).add(nameOf(e));
+  const tagged = (e: Entity) => twice.has(nameOf(e)) || e.instance !== items[0]?.instance;
   return (
     <span className="dep-chain">
-      {items.map((e, i) => <Fragment key={e.id + i}>{i > 0 && <Then />}<Obj e={e} type={false} stack={false} /></Fragment>)}
+      {items.map((e, i) => <Fragment key={e.id + i}>{i > 0 && <Then />}<Obj e={e} type={false} stack={tagged(e)} /></Fragment>)}
       {ring && items.length > 1 && <><Then /><span className="muted">{nameOf(items[0])}</span></>}
     </span>
   );
@@ -130,8 +138,9 @@ function LoopsView() {
                 { label: "The loop", noSort: true, value: (l) => l.members.map((e) => e.name).join(" → "),
                   render: (l) => <>{l.size === 1 ? <><Obj e={l.members[0]} stack={false} /> <span className="muted small">refers to itself</span></> : <Chain items={l.members.slice(0, 12)} ring={l.members.length <= 12} />}
                     {l.members.length > 12 && <span className="muted small"> and {l.size - 12} more</span>}</> },
-                { label: "Stack", value: (l) => l.members[0].instance, render: (l) => <StackTag instance={l.members[0].instance} /> },
-                { label: "Graph", noSort: true, value: () => "", render: (l) => <GraphLink e={l.members[0]} /> },
+                // A loop can span stacks: each of them.
+                { label: "Stack", value: (l) => stacksOf(l.members).join(" "), render: (l) => <>{stacksOf(l.members).map((s) => <StackTag key={s} instance={s} />)}</> },
+                { label: "Graph", noSort: true, noCsv: true, value: () => "", render: (l) => <GraphLink e={l.members[0]} /> },
               ]}
             />
           )}
@@ -220,11 +229,11 @@ function IslandsView() {
           limit={50}
           columns={[
             { label: "Objects", className: "num", value: (x) => x.size },
-            { label: "Made of", value: (x) => x.types.map(([t, n]) => `${n} ${tn(t)}`).join(", "), render: (x) => <span className="small">{x.types.map(([t, n]) => `${n} ${n === 1 ? tn(t) : pluralTypeLabel(t as EntityType)}`).join(", ")}</span> },
+            { label: "Made of", value: (x) => x.types.map(([t, n]) => `${n} ${n === 1 ? tn(t) : pluralTypeLabel(t as EntityType)}`).join(", "), render: (x) => <span className="small">{x.types.map(([t, n]) => `${n} ${n === 1 ? tn(t) : pluralTypeLabel(t as EntityType)}`).join(", ")}</span> },
             { label: "Some of them", noSort: true, value: (x) => x.members.map((e) => e.name).join("; "),
               render: (x) => <span className="small">{x.members.slice(0, 4).map((e, i) => <Fragment key={e.id}>{i > 0 && ", "}<Obj e={e} type={false} stack={false} /></Fragment>)}{x.size > 4 && <span className="muted"> and {x.size - 4} more</span>}</span> },
             { label: "Stack", value: (x) => x.members[0].instance, render: (x) => <StackTag instance={x.members[0].instance} /> },
-            { label: "Graph", noSort: true, value: () => "", render: (x) => <GraphLink e={x.members[0]} /> },
+            { label: "Graph", noSort: true, noCsv: true, value: () => "", render: (x) => <GraphLink e={x.members[0]} /> },
           ]}
         />
       )}
@@ -256,7 +265,7 @@ function DuplicatesView() {
             rowKey={(g) => g.members.map((e) => e.id).join("|")}
             limit={50}
             columns={[
-              { label: "Alike", className: "nowrap", value: (g) => g.similarity, render: (g) => <>{g.identical ? <strong>Same SPL</strong> : `${Math.floor(g.similarity * 100)}%`}{g.members.length > 2 && <span className="muted small"><br />{g.members.length} searches</span>}</> },
+              { label: "Alike", className: "nowrap", value: (g) => g.similarity, csv: (g) => (g.identical ? "Same SPL" : `${Math.floor(g.similarity * 100)}%`), render: (g) => <>{g.identical ? <strong>Same SPL</strong> : `${Math.floor(g.similarity * 100)}%`}{g.members.length > 2 && <span className="muted small"><br />{g.members.length} searches</span>}</> },
               { label: "Searches", noSort: true, value: (g) => g.members.map((e) => `${e.name} (${e.app ?? ""})`).join("; "),
                 render: (g) => (
                   <ul className="plain-list small dep-members">
@@ -357,7 +366,8 @@ function CommonView() {
               {r.down.length ? <SharedTable label="Depend on both" rows={r.down} a={a} b={b} /> : <p className="muted small">Nothing within six links.</p>}
             </>
           )}
-          {!apart && <p className="small"><Link to={`/graph?start=${encodeURIComponent(a.id)}`}>See how they are connected in the object graph</Link> <span className="muted">(select it, then “How is it connected to…”)</span></p>}
+          {/* On different stacks the link is offered only when they do share something. */}
+          {(!apart || r.up.length > 0 || r.down.length > 0) && <p className="small"><Link to={`/graph?start=${encodeURIComponent(a.id)}`}>See how they are connected in the object graph</Link> <span className="muted">(select it, then “How is it connected to…”)</span></p>}
         </div>
       )}
     </ViewBody>

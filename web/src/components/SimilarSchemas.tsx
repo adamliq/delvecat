@@ -5,6 +5,7 @@ import { typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 import { similarSchemas } from "../lib/schema";
 import { Meter } from "./Meter";
+import { StackTag } from "./StackTag";
 
 /** Sourcetypes and lookups whose field names overlap most with this one's. */
 export function SimilarSchemas({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
@@ -17,7 +18,7 @@ export function SimilarSchemas({ catalog, entity }: { catalog: Catalog; entity: 
           {similar.map((r) => (
             <div key={r.entity.id} className="similar-card">
               <div className="similar-top">
-                <Link to={`${entityPath(r.entity.id)}?tab=fields`}>{r.entity.displayName ?? r.entity.name}</Link>
+                <span className="similar-name"><Link to={`${entityPath(r.entity.id)}?tab=fields`}>{r.entity.displayName ?? r.entity.name}</Link>{r.entity.instance !== entity.instance && <StackTag instance={r.entity.instance} />}</span>
                 <span className="muted small">{Math.round(r.score * 100)}% overlap</span>
               </div>
               {r.entity.type !== "sourcetype" && <span className="muted small">{typeLabel(r.entity.type)}</span>}

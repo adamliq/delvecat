@@ -27,7 +27,7 @@ export const MENUS: NavMenu[] = [
       { to: "/domains", label: "Domains", hint: "Business domains and data products" },
       { to: "/glossary", label: "Glossary", hint: "Business terms and the fields they name" },
       { to: "/schemas", label: "Schemas", hint: "Fields of sourcetypes, lookups, collections", groupStart: true },
-      { to: "/compare", label: "Compare fields", hint: "Two or more schemas side by side" },
+      { to: "/compare", label: "Compare schemas", hint: "Two or more schemas side by side" },
       { to: "/properties", label: "Properties", hint: "Structured properties and who is missing them" },
       { to: "/graph", label: "Object graph", hint: "Every object and link, one hop at a time" },
       { to: "/dependencies", label: "Dependency analysis", hint: "Loops, what most relies on, near-duplicates",

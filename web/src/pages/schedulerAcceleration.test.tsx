@@ -37,7 +37,7 @@ describe("Data model acceleration page", () => {
 describe("Scheduler load page", () => {
   it("draws the minute chart with a summary and a table, and links searches", () => {
     const html = page("/scheduler?stack=acme", <SchedulerPage />);
-    expect(html).toMatch(/role="img" aria-label="Searches starting in each minute of the hour on acme: \d+ starts/);
+    expect(html).toMatch(/role="img" aria-label="Searches starting in each minute of the hour on Acme search head: \d+ starts/); // the stack by its name, as the page shows it
     expect(html).toContain("Show as a table");
     expect(html).toContain("Busiest minute");
     expect(html).toContain("Skipped and failed runs");

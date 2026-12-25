@@ -5,6 +5,8 @@ import type { SqlValue } from "../lib/sql";
 export interface ChartSpec {
   kind: "bar" | "line";
   labelColumn: number;
+  /** The text columns the labels join: more than one when the first alone repeats labels. */
+  labelColumns: number[];
   valueColumn: number;
   points: { label: string; value: number }[];
   truncated: boolean;
@@ -18,20 +20,25 @@ const isNumber = (v: SqlValue) => typeof v === "number" && Number.isFinite(v);
 /** A single label column and a single numeric column, or undefined if the result is not one. */
 export function chartSpec(columns: string[], rows: SqlValue[][]): ChartSpec | undefined {
   if (rows.length < 2 || columns.length < 2) return undefined;
-  const numeric = columns.map((_, j) => rows.every((r) => r[j] === null || isNumber(r[j])) && rows.some((r) => isNumber(r[j])));
+  // A column of only 0 and 1 is a flag (disabled, compatible): as bar lengths it means nothing.
+  const numeric = columns.map((_, j) => rows.every((r) => r[j] === null || isNumber(r[j])) && rows.some((r) => isNumber(r[j]))
+    && !rows.every((r) => r[j] === null || r[j] === 0 || r[j] === 1));
   const text = columns.map((_, j) => rows.every((r) => r[j] === null || typeof r[j] === "string"));
   const labelColumn = text.findIndex(Boolean);
   const valueColumn = numeric.findIndex(Boolean);
   if (labelColumn < 0 || valueColumn < 0) return undefined;
-  const all = rows
-    .filter((r) => isNumber(r[valueColumn]))
-    .map((r) => ({ label: String(r[labelColumn] ?? "—"), value: r[valueColumn] as number }));
+  const kept = rows.filter((r) => isNumber(r[valueColumn]));
+  // When the first text column repeats (one row per instance or type), join every text column,
+  // so that each bar can be told apart.
+  let labelColumns = [labelColumn];
+  if (new Set(kept.map((r) => r[labelColumn])).size < kept.length) labelColumns = text.flatMap((t, j) => (t ? [j] : []));
+  const all = kept.map((r) => ({ label: labelColumns.map((j) => r[j] ?? "—").join(" · "), value: r[valueColumn] as number }));
   const dated = all.length >= 3 && all.every((p) => DATE.test(p.label));
   if (dated) {
     const points = [...all].sort((a, b) => a.label.localeCompare(b.label));
-    return { kind: "line", labelColumn, valueColumn, points, truncated: false };
+    return { kind: "line", labelColumn, labelColumns, valueColumn, points, truncated: false };
   }
-  return { kind: "bar", labelColumn, valueColumn, points: all.slice(0, MAX_BARS), truncated: all.length > MAX_BARS };
+  return { kind: "bar", labelColumn, labelColumns, valueColumn, points: all.slice(0, MAX_BARS), truncated: all.length > MAX_BARS };
 }
 
 const fmt = (n: number) => (Math.abs(n) >= 1000 ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : n.toLocaleString(undefined, { maximumFractionDigits: 2 }));
@@ -74,7 +81,7 @@ export function SqlChart({ spec, columns }: { spec: ChartSpec; columns: string[]
   return (
     <figure className="sql-chart">
       <figcaption>
-        <strong>{title}</strong> <span className="muted small">by {columns[spec.labelColumn]}{spec.truncated ? ` · first ${MAX_BARS}; the table has them all` : ""}</span>
+        <strong>{title}</strong> <span className="muted small">by {spec.labelColumns.map((j) => columns[j]).join(" · ")}{spec.truncated ? ` · first ${MAX_BARS}; the table has them all` : ""}</span>
       </figcaption>
       {spec.kind === "bar" ? <Bars spec={spec} hover={hover} setHover={setHover} /> : <Line spec={spec} hover={hover} setHover={setHover} />}
     </figure>

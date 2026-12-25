@@ -33,13 +33,17 @@ export function ComparePage() {
   // Thousands of schemas: a box that finds one rather than a select of every one.
   const bigList = options.length > SELECT_MAX;
   const pairs = useMemo(() => (bigList ? options.map((o): [string, string] => [o.id, optionLabel(o)]) : []), [options, bigList]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Each stack has its own copy of a data model: name the stack when there are several.
+  const modelLabel = (m: Entity) => `${m.displayName ?? m.name}${catalog.bundle.instances.length > 1 ? ` (${m.instance})` : ""}`;
   const optionGroups = (list: Entity[]) =>
     ([["Sourcetypes", list.filter((o) => o.type === "sourcetype")], ["Lookups and KV Store collections", list.filter((o) => o.type !== "sourcetype")]] as [string, Entity[]][])
       .filter(([, xs]) => xs.length > 0)
       .map(([g, xs]) => <optgroup key={g} label={g}>{xs.map((o) => <option key={o.id} value={o.id}>{optionLabel(o)}</option>)}</optgroup>);
   // Only schemas the pickers offer (not an index or a data model); B defaults to one other than A.
   const a: Entity | undefined = optionById.get(params.get("a") ?? "") ?? options[0];
-  const b: Entity | undefined = optionById.get(params.get("b") ?? "") ?? options.find((o) => o !== a) ?? options[0];
+  // An address naming the same schema twice gets another B: a schema compared with itself says nothing.
+  const asked = optionById.get(params.get("b") ?? "");
+  const b: Entity | undefined = (asked !== a ? asked : undefined) ?? options.find((o) => o !== a) ?? options[0];
   const showParam = params.get("show");
   const filter = ORDER.find((s) => s === showParam) ?? null;
   const many = params.get("mode") === "many";
@@ -51,6 +55,9 @@ export function ComparePage() {
     const next = new URLSearchParams(params);
     if (v === null) next.delete(k);
     else next.set(k, v);
+    // Choosing for one side the schema the other side shows swaps them.
+    if (k === "a" && v && v === b?.id && a) next.set("b", a.id);
+    if (k === "b" && v && v === a?.id && b) next.set("a", b.id);
     if (!next.get("a") && a) next.set("a", a.id);
     if (!next.get("b") && b) next.set("b", b.id);
     setParams(next);
@@ -93,7 +100,7 @@ export function ComparePage() {
           <label className="sort">Add
             {/* Keyed on the list: once one is added, the box is empty again. */}
             <ManyPicker key={ids.join()} value="" ariaLabel="Add a sourcetype, lookup or data model"
-              options={[...pairs, ...models.map((m): [string, string] => [m.id, `${m.displayName ?? m.name} (data model)`])].filter(([id]) => !ids.includes(id))}
+              options={[...pairs, ...models.map((m): [string, string] => [m.id, `${modelLabel(m)} (data model)`])].filter(([id]) => !ids.includes(id))}
               onChange={(v) => v && ids.length < MAX_SCHEMAS && setMany([...ids.filter((x) => x !== v), v])} />
           </label>
         ) : (
@@ -103,7 +110,7 @@ export function ComparePage() {
             {optionGroups(options.filter((o) => !ids.includes(o.id)))}
             {models.length > 0 && (
               <optgroup label="Data models">
-                {models.filter((m) => !ids.includes(m.id)).map((m) => <option key={m.id} value={m.id}>{m.displayName ?? m.name}</option>)}
+                {models.filter((m) => !ids.includes(m.id)).map((m) => <option key={m.id} value={m.id}>{modelLabel(m)}</option>)}
               </optgroup>
             )}
           </select>

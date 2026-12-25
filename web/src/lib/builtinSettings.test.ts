@@ -21,7 +21,10 @@ describe("built-in settings and catalog indexes", () => {
     const s = new EntitySearch(bundle.entities, FACETS);
     const shown = s.query("", {}, "name", isBuiltinSetting);
     expect(shown.results.map((e) => e.name)).toEqual(["business_hours", "s"]);
-    expect(shown.facets.type.get("timeRange")).toBe(1);
+    // Ticking Time Ranges shows the built-in one again, so its count includes it; the other
+    // filters leave it out.
+    expect(shown.facets.type.get("timeRange")).toBe(2);
+    expect(shown.facets.instance.get("i")).toBe(2);
     expect(s.query("", {}, "name").results).toHaveLength(3);
   });
 

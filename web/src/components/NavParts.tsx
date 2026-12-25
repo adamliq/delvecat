@@ -7,7 +7,7 @@ import { typeLabel } from "../lib/labels";
 import { ALL_PAGES, type NavItem } from "../lib/nav";
 import { recentIds } from "../lib/recent";
 import { entityPath, searchPath } from "../lib/routes";
-import { chooseTheme, THEME_COMMANDS } from "../lib/theme";
+import { chooseTheme, matchThemeCommands } from "../lib/theme";
 import { isPaletteKey, isSearchKey, paletteKeyLabel } from "../lib/keys";
 
 /** An entry of a Menu that is an action (a button), not a page. */
@@ -227,7 +227,8 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
   return (
     <form className="search-box" role="search" onSubmit={(e) => {
       e.preventDefault();
-      go(sel >= 0 && sel < all ? suggestions[sel].to : searchPath({ q }));
+      // Padding is not part of the search; only spaces browse everything.
+      go(sel >= 0 && sel < all ? suggestions[sel].to : searchPath({ q: q.trim() }));
     }}>
       <input
         ref={input}
@@ -256,7 +257,7 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
           ))}
           {waiting && <li role="presentation" className="suggest-wait">No name matches yet; other fields are still being indexed.</li>}
           <li id={optionId(all)} role="option" aria-selected={sel === all} className={`suggest-all${sel === all ? " selected" : ""}`}
-            onMouseDown={(ev) => { ev.preventDefault(); go(searchPath({ q })); }}>All results for “{q}” →</li>
+            onMouseDown={(ev) => { ev.preventDefault(); go(searchPath({ q: q.trim() })); }}>All results for “{q.trim()}” →</li>
         </ul>
       )}
     </form>
@@ -316,7 +317,7 @@ export function CommandPalette({ open, setOpen, search, byId }: {
       .map((p) => ({ key: `page:${p.to}`, to: p.to, label: p.label, kind: "Page" }));
     // Settings as commands: only once something is typed, so pages stay first.
     const commands: PaletteRow[] = t.length >= 2
-      ? THEME_COMMANDS.filter((c) => c.words.split(" ").some((w) => w.startsWith(t)) || c.label.toLowerCase().includes(t))
+      ? matchThemeCommands(t)
         .map((c) => ({ key: `theme:${c.choice}`, label: c.label, kind: "Setting", run: () => chooseTheme(c.choice) }))
       : [];
     const objects: Entity[] = t.length >= 2 && search
@@ -381,7 +382,7 @@ export function CommandPalette({ open, setOpen, search, byId }: {
         ) : (
           <p className="muted palette-empty">Nothing matches.</p>
         )}
-        <p className="muted small palette-foot">{q.trim() ? "Pages, then matching objects." : "Pages, then the objects you viewed last."} <Link to={searchPath({ q })} onClick={() => setOpen(false)}>Search everything</Link> · Esc to close</p>
+        <p className="muted small palette-foot">{q.trim() ? "Pages, then matching objects." : "Pages, then the objects you viewed last."} <Link to={searchPath({ q: q.trim() })} onClick={() => setOpen(false)}>Search everything</Link> · Esc to close</p>
       </div>
     </div>
   );

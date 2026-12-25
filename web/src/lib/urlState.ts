@@ -12,7 +12,7 @@ function changedKeys(a: URLSearchParams, b: URLSearchParams): string[] {
 /** Within this many milliseconds, further changes to the same keys (typing, dragging a
  * slider) replace the entry the first change made, so back skips the keystrokes. */
 export const COALESCE_MS = 1500;
-let lastChange: { keys: string; path: string; at: number } | undefined;
+let lastChange: { keys: string; path: string; at: number; to: string } | undefined;
 
 /**
  * How a change of the query goes into history: "none" when nothing changes; "replace" when
@@ -22,8 +22,11 @@ let lastChange: { keys: string; path: string; at: number } | undefined;
 export function historyMode(prev: URLSearchParams, next: URLSearchParams, path = "", now = Date.now()): "none" | "replace" | "push" {
   const keys = changedKeys(prev, next).join(",");
   if (!keys) return "none";
-  const same = lastChange && lastChange.keys === keys && lastChange.path === path && now - lastChange.at < COALESCE_MS;
-  lastChange = { keys, path, at: now };
+  // Only while still on the entry that change made: after back, forward or any other move,
+  // replacing would wipe out the entry the user went back to.
+  const same = lastChange && lastChange.keys === keys && lastChange.path === path && now - lastChange.at < COALESCE_MS
+    && prev.toString() === lastChange.to;
+  lastChange = { keys, path, at: now, to: next.toString() };
   return same ? "replace" : "push";
 }
 /** For tests. */

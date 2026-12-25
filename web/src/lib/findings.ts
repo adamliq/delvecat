@@ -245,6 +245,7 @@ export interface FindingFilters {
   check?: string;
   /** Object type group (Searches, Data, ...). */
   area?: string;
+  /** An app, or NO_OWNER for objects in none. */
   app?: string;
   /** An owner (annotated team, else Splunk owner), or NO_OWNER: the older, combined filter. */
   owner?: string;
@@ -285,7 +286,7 @@ export function filterFindings<T extends Finding>(all: T[], f: FindingFilters): 
       (!f.status || x.status === f.status) &&
       (!f.check || x.check === f.check) &&
       (!f.area || typeGroup(x.entity.type) === f.area) &&
-      (!f.app || (x.entity.app ?? "") === f.app) &&
+      (!f.app || (x.entity.app ?? "") === (f.app === NO_OWNER ? "" : f.app)) &&
       (!f.instance || x.entity.instance === f.instance) &&
       (!f.owner || (f.owner === NO_OWNER ? !findingOwners(x.entity).length : findingOwners(x.entity).includes(f.owner))) &&
       (!f.splunkOwner || splunkOwner(x.entity) === (f.splunkOwner === NO_OWNER ? "" : f.splunkOwner)) &&

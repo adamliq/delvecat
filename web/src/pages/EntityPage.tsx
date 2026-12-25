@@ -155,7 +155,10 @@ export function NotFound({ catalog, id }: { catalog: Catalog; id: string }) {
 type Tab = "overview" | "fields" | "fieldsUsed" | "quality" | "lineage" | "relationships" | "annotations" | "raw";
 
 export function EntityPage() {
-  const { id = "" } = useParams();
+  // The route is /entity/* (a splat), so an id pasted with a raw "/" in it opens too.
+  // A route naming the part "id" (as the tests do) still works.
+  const { "*": splat, id: named } = useParams();
+  const id = splat ?? named ?? "";
   const [params, setSearchParams] = useHistoryParams();
   const { catalog } = useCatalog();
   const entity = catalog.byId.get(id);

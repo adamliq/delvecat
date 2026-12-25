@@ -146,6 +146,16 @@ export function DomainsPage() {
   const assets = idx.assets(name);
   const own = idx.own.get(name) ?? [];
   const inDomain = products.filter((p) => tree.has(p.domain ?? ""));
+  // A mistyped or old link: neither defined nor used, so not "used on objects".
+  if (!domain && !assets.length && !children.length && !inDomain.length) {
+    return (
+      <div className="stack">
+        <h1>Not found</h1>
+        <p>No domain named <code>{name}</code> is defined or used in this bundle.</p>
+        <p><Link to={domainPath()}>← All domains</Link></p>
+      </div>
+    );
+  }
   return (
     <div className="stack">
       <div>

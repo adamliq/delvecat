@@ -17,6 +17,13 @@ describe("history of the address (R-38)", () => {
     expect(historyMode(q("q=web"), q("q=web0"), "/p", 400 + COALESCE_MS + 1)).toBe("push");
     expect(historyMode(q("q=web0"), q("q=web01"), "/other", 400 + COALESCE_MS + 2)).toBe("push");
   });
+  it("pushes after back, so the entry gone back to is kept", () => {
+    expect(historyMode(q(""), q("product=a"), "/search", 0)).toBe("push");
+    // Back to "", then another value of the same filter at once: a new entry, not a replace.
+    expect(historyMode(q(""), q("product=b"), "/search", 300)).toBe("push");
+    // Still on the entry that change made: a run of changes coalesces as before.
+    expect(historyMode(q("product=b"), q("product=c"), "/search", 600)).toBe("replace");
+  });
   it("counts repeated keys", () => {
     expect(historyMode(q("x=1"), q("x=1&x=2"), "/p", 0)).toBe("push");
   });

@@ -374,3 +374,40 @@ describe("data model datasets", () => {
     expect(names).toContain("Acme_Web.Requests");
   });
 });
+
+describe("Browse audit fixes (F2)", () => {
+  it("sorts by type by the label shown, not the type id", () => {
+    // Ids: adaptiveResponseAction < addOnAccount; labels: "Add-on Account" < "Alert Action".
+    const s = new EntitySearch([ent("adaptiveResponseAction", "x"), ent("addOnAccount", "y")]);
+    expect(s.query("", {}, "type").results.map((e) => e.type)).toEqual(["addOnAccount", "adaptiveResponseAction"]);
+  });
+
+  it("counts hidden built-in settings beside the type and origin values that show them", async () => {
+    const builtin = ent("timeRange", "last_24h", { builtin: true });
+    const custom = ent("timeRange", "my_range");
+    const idx = ent("index", "main");
+    const origin = (e: Entity) => [(e.properties as { builtin?: boolean }).builtin ? "built-in" : "custom"];
+    for (const ahead of [false, true]) {
+      const s = new EntitySearch([builtin, custom, idx], { origin });
+      if (ahead) await s.browseInBackground(isBuiltinSetting);
+      const r = s.query("", {}, "relevance", isBuiltinSetting);
+      expect(r.results).toHaveLength(2);
+      expect(r.hidden).toBe(1);
+      // Ticking Time Ranges or built-in shows the built-in one: the counts say so.
+      expect(r.facets.type.get("timeRange")).toBe(2);
+      expect(r.facets.origin.get("built-in")).toBe(1);
+      // Other filters still leave it out.
+      expect(r.facets.instance.get("i")).toBe(2);
+      // With a type ticked, the hidden one counts for the other types it could add.
+      const t = s.query("", { type: ["index"] }, "relevance", isBuiltinSetting);
+      expect(t.facets.type.get("timeRange")).toBe(2);
+      expect(t.facets.origin.get("built-in")).toBeUndefined();
+    }
+  });
+
+  it("leaves hosts and sources out of the description filter, as Home's share does", () => {
+    expect(FACETS.documented(ent("host", "web01"))).toEqual([]);
+    expect(FACETS.documented(ent("source", "/var/log/x"))).toEqual([]);
+    expect(FACETS.documented(ent("index", "main"))).toEqual(["no"]);
+  });
+});

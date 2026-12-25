@@ -7,8 +7,17 @@ export interface Column<T> {
   label: string;
   /** A tooltip on the header: what the column counts when the label alone is not enough. */
   title?: string;
-  /** The value sorted on and written to CSV. */
+  /** The value sorted on, and written to CSV unless ``csv`` is given. */
   value: (row: T) => string | number | boolean | null | undefined;
+  /**
+   * What the CSV holds, when the sort value is a key a reader cannot use (a severity rank, a
+   * part number standing for its name): the CSV should say what the cell shows.
+   */
+  csv?: (row: T) => string | number | boolean | null | undefined;
+  /** The CSV header, when it must say more than the label (e.g. the unit of raw numbers). */
+  csvLabel?: string;
+  /** Left out of the CSV (e.g. a column of links, which would export as empty cells). */
+  noCsv?: boolean;
   /** What the cell shows (defaults to the value). */
   render?: (row: T) => ReactNode;
   /** Not sortable (e.g. a chart). */
@@ -29,6 +38,18 @@ function compare(a: unknown, b: unknown): number {
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (typeof a === "boolean" && typeof b === "boolean") return Number(a) - Number(b);
   return collator.compare(String(a), String(b));
+}
+
+/** The CSV header and row maker for these columns. Exported for tests. */
+export function csvColumns<T>(columns: Column<T>[]): { header: string[]; row: (r: T) => (string | number | undefined)[] } {
+  const cols = columns.filter((c) => !c.noCsv);
+  return {
+    header: cols.map((c) => c.csvLabel ?? c.label),
+    row: (r) => cols.map((c) => {
+      const v = (c.csv ?? c.value)(r);
+      return typeof v === "boolean" ? (v ? "yes" : "no") : (v ?? undefined);
+    }),
+  };
 }
 
 /** Sort rows by a column; empty values stay last. Each row's value is read once. Exported for tests. */
@@ -175,10 +196,8 @@ export function DataTable<T>({
   const [exporting, setExporting] = useState(false);
   const exportCsv = () => {
     setExporting(true);
-    downloadCsvRows(csvName!, columns.map((c) => c.label), sorted, (r) => columns.map((c) => {
-      const v = c.value(r);
-      return typeof v === "boolean" ? (v ? "yes" : "no") : (v ?? undefined) as string | number | undefined;
-    })).finally(() => setExporting(false));
+    const csv = csvColumns(columns);
+    downloadCsvRows(csvName!, csv.header, sorted, csv.row).finally(() => setExporting(false));
   };
   // A column whose values are all numbers is right-aligned, header and cells alike, unless the
   // caller set a class.

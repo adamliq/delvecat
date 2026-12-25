@@ -10,6 +10,8 @@ import { DataFlowPage } from "../pages/DataFlowPage";
 import { DataSizePage } from "../pages/DataSizePage";
 import { SchemasPage } from "../pages/SchemasPage";
 import { findMatches } from "./EntityPicker";
+import { AccessMatrix } from "./AccessMatrix";
+import { dataFlow, overviewIndexes } from "../lib/dataFlow";
 
 const demo = new Catalog(demoBundle());
 
@@ -42,6 +44,37 @@ describe("pages with a bad value in the address", () => {
     expect(html).toContain('id="dataflow-tab-indexes" type="button" role="tab" aria-selected="true"');
     expect(html).toContain('role="tabpanel" aria-labelledby="dataflow-tab-indexes"');
     expect(html).toContain("dataflow-table");
+  });
+});
+
+describe("graph pages keep their filters in the address", () => {
+  const indexes = (n: number) => `${n.toLocaleString()} of`;
+  it("Schemas: an unknown network mode is the default one", () => {
+    expect(page("/schemas?mode=bogus", <SchemasPage />)).toBe(page("/schemas", <SchemasPage />));
+  });
+  it("Data flow: the overview's problem chips each list their own kind", () => {
+    const { unread, empty } = overviewIndexes(dataFlow(demo));
+    const u = page("/dataflow?view=indexes&problems=unread", <DataFlowPage />);
+    expect(u).toContain(indexes(unread.length));
+    expect(u).toContain("nobody reads it");
+    expect(page("/dataflow?view=indexes&problems=empty", <DataFlowPage />)).toContain(indexes(empty.length));
+  });
+  it("Data flow: a Used box lists the indexes that kind of reader reads", () => {
+    const own = overviewIndexes(dataFlow(demo)).own.filter((i) => i.readers.has("dashboards"));
+    const html = page("/dataflow?view=indexes&reader=dashboards", <DataFlowPage />);
+    expect(html).toContain(indexes(own.length));
+    expect(html).toContain("Read by");
+  });
+  it("Data flow: the forwarding tables scroll in their own box", () => {
+    const html = page("/dataflow?view=forwarding", <DataFlowPage />);
+    expect(html.match(/<div class="table-wrap"><table class="mini-table">/g)?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(html).not.toMatch(/<\/h2><table class="mini-table">/);
+  });
+  it("Role × index access: stack, search and internal indexes come from the address", () => {
+    const html = page("/graph?view=access&astack=acme-stg&aq=web&ainternal=1", <AccessMatrix catalog={demo} />);
+    expect(html).toContain('value="web"');
+    expect(html).toMatch(/<option value="acme-stg" selected="">/);
+    expect(html).toMatch(/type="checkbox" checked=""/);
   });
 });
 

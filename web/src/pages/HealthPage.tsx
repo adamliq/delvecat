@@ -14,7 +14,7 @@ import { checkTitle } from "../lib/findings";
 import { dailySeries, downloadCsvRows, downloadText, isBuiltin, isUnused, measuredAt, toCsv } from "../lib/health";
 import {
   SECTIONS, ago, alertSeries, builtinApps, checkCounts, CLEANUP_TYPES, DEPENDENT_EDGES, filterItems, focusFilters, groupRows, hasPrevious, previousBuildAt,
-  findingsByName, NONE, withAcks, objectRows, ownerOf, problemSeries, reclaimableMB, resolvedOn, sizeText, thresholdText, type Filters, type Item,
+  findingsByName, NONE, withAcks, objectRows, ownerOf, problemSeries, reclaimableMB, resolvedOn, sizeText, thresholdText, withThisBuild, type Filters, type Item,
 } from "../lib/healthView";
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import { riskMap } from "../lib/risk";
@@ -285,8 +285,10 @@ export function HealthPage() {
   const prevAt = previousBuildAt(bundle);
   const resolved = useMemo(() => resolvedOn(catalog, stack), [catalog, stack]);
   // Builds count the trend for every stack together: with one chosen, it is not that stack's.
-  const trend = whole.healthHistory ?? [];
   const trendOfAll = whole !== bundle || (!!stack && bundle.instances.length > 1);
+  // This build's point counted as the tiles are (with the checks added as the catalog loads),
+  // when the findings here are the whole catalog's.
+  const trend = useMemo(() => (trendOfAll ? whole.healthHistory ?? [] : withThisBuild(whole.healthHistory ?? [], whole.generatedAt, all)), [whole, trendOfAll, all]);
   const unusedCustom = useMemo(() => catalog.entities.filter((e) => isUnused(e) && !isBuiltin(e) && (!stack || e.instance === stack)).length, [catalog, stack]);
   const atRisk = useMemo(() => {
     const risk = riskMap(catalog);
@@ -320,7 +322,7 @@ export function HealthPage() {
   if (!report) {
     return (
       <div className="stack">
-        <h1>Health</h1>
+        <h1>Health report</h1>
         <p className="muted">This bundle has no usage or health data. Build it without <code>--no-usage</code> to include it.</p>
       </div>
     );
@@ -369,7 +371,7 @@ export function HealthPage() {
     <div className="stack" data-sections="">
       <div>
         <div className="title-row">
-          <h1>Health</h1>
+          <h1>Health report</h1>
           <button type="button" className="btn btn-small" onClick={() => window.print()} title="Print or save as PDF: every finding on this page, with how to fix it">Print report</button>
         </div>
         <p className="lede">Data freshness, volume, ingestion and scheduler problems, tokens, storage, and objects nobody uses.</p>
@@ -460,9 +462,11 @@ export function HealthPage() {
         <span className="muted small results-count" role="status" tabIndex={-1} ref={countRef}>{list.length.toLocaleString()} finding{list.length === 1 ? "" : "s"}{active ? " match" : ""} on {listObjects.toLocaleString()} object{listObjects === 1 ? "" : "s"}</span>
         <Link className="btn btn-small" to={`/findings${(() => {
           const q = new URLSearchParams();
-          const add = (k: string, v?: string) => { if (v && v !== NONE) q.set(k, v); };
+          const add = (k: string, v?: string) => { if (v) q.set(k, v); };
           add("status", filters.status); add("section", filters.section); add("check", filters.check); add("instance", filters.instance);
-          add("app", filters.app); add("owner", filters.owner); add("q", filters.text);
+          // Health's owner is the Splunk owner: Findings' "owner" is the team, else the Splunk owner.
+          // "No owner" and "No app" are passed on too (Findings reads NONE's "(none)" the same way).
+          add("app", filters.app); add("splunkOwner", filters.owner); add("q", filters.text);
           if (filters.onlyNew) q.set("new", "1");
           if (filters.showHandled) q.set("acked", "1");
           const t = q.toString(); return t ? `?${t}` : "";

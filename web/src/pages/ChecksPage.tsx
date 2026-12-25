@@ -128,7 +128,9 @@ export function ChecksPage() {
         {() => <div className="small"><p>{r.why}</p><p><strong>Fix:</strong> {r.fix}</p>{r.investigate && <p className="muted">Each finding's “How to fix” has a search to look into it for that object.</p>}</div>}
       </LazyDetails>
     ) : <span className="muted">—</span>) },
-    { label: "In this catalog", value: (r) => r.nowCritical * 1e7 + r.nowWarning, render: (r) => (r.nowCritical + r.nowWarning
+    { label: "In this catalog", value: (r) => r.nowCritical * 1e7 + r.nowWarning, csv: (r) => (r.nowCritical + r.nowWarning
+      ? [r.nowCritical ? `${r.nowCritical} critical` : "", r.nowWarning ? `${r.nowWarning} warning${r.nowWarning === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ")
+      : measured ? "None" : "Not measured"), render: (r) => (r.nowCritical + r.nowWarning
       ? <Link to={`/findings?check=${encodeURIComponent(r.id)}`}>
           {r.nowCritical ? <span className="status-critical">{r.nowCritical.toLocaleString()} critical</span> : null}
           {r.nowCritical && r.nowWarning ? ", " : ""}

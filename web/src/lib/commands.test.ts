@@ -52,3 +52,14 @@ describe("commands on several stacks", () => {
     expect(customCommand(cat, a, "whois")).toBe(whois);
   });
 });
+
+describe("writing commands", () => {
+  it("marks a writing command risky only when an unscheduled search runs it", () => {
+    const adhoc = ent("savedSearch", "adhoc", { lineage: { commands: ["outputlookup"] } });
+    const planned = ent("savedSearch", "planned", { lineage: { commands: ["collect"] }, properties: { isScheduled: true } });
+    const cat = new Catalog({ ...bundle, entities: [adhoc, planned] });
+    const rows = Object.fromEntries(commandInventory(cat).map((r) => [r.name, r]));
+    expect(rows.outputlookup.risk).toBe("overwrites or appends to a lookup (risky outside scheduled searches)");
+    expect(rows.collect.risk).toBeUndefined();
+  });
+});

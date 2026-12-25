@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { byLabel } from "../lib/alpha";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
@@ -16,6 +16,7 @@ import { useHistoryParams } from "../lib/urlState";
 export function StacksPage() {
   const { catalog } = useCatalog();
   const [params, setParams] = useHistoryParams();
+  const listHeading = useRef<HTMLHeadingElement>(null);
   // Splunk stacks only: SOAR and UBA have no knowledge objects.
   const stacks = splunkStacks(catalog.bundle);
   const own = stacks.find((i) => !i.imported) ?? stacks[0];
@@ -115,7 +116,7 @@ export function StacksPage() {
       </div>
 
       <section>
-        <h2>{label[show]} <span className="muted">({shown.length.toLocaleString()})</span></h2>
+        <h2 ref={listHeading}>{label[show]} <span className="muted">({shown.length.toLocaleString()})</span></h2>
         <DataTable rows={shown} rowKey={(r) => r.key} csvName={`delvecat-stacks-${a}-${b}-${show}.csv`} limit={200}
           empty={show === "different" ? "No knowledge object differs between these stacks." : "None."}
           columns={[
@@ -123,7 +124,8 @@ export function StacksPage() {
             { label: "Type", value: (r) => typeLabel(r.type) },
             { label: "App", value: (r) => r.app ?? "" },
             { label: "Status", value: status },
-            { label: "Open", value: () => "", noSort: true, render: (r) => <>{link(r.a, a)}{r.a && r.b ? " · " : ""}{link(r.b, b)}</> },
+            // In the CSV, which stacks have the object (the cell's links name them).
+            { label: "Open", csvLabel: "On", value: (r) => [r.a && name(a), r.b && name(b)].filter(Boolean).join(", "), noSort: true, render: (r) => <>{link(r.a, a)}{r.a && r.b ? " · " : ""}{link(r.b, b)}</> },
           ]} />
       </section>
 
@@ -137,7 +139,11 @@ export function StacksPage() {
           <tbody>
             {types.map((t) => (
               <tr key={t}>
-                <td><button type="button" className="link-btn" onClick={() => set("type", t)}>{typeLabel(t)}</button></td>
+                <td><button type="button" className="link-btn" onClick={() => {
+                  set("type", t);
+                  // The list it filters is above, out of view: go to it, or nothing seems to happen.
+                  requestAnimationFrame(() => listHeading.current?.scrollIntoView({ block: "start" }));
+                }}>{typeLabel(t)}</button></td>
                 {STATES.map((s) => { const n = byType.get(t)?.[s] ?? 0; return <td key={s} className="num">{n ? n.toLocaleString() : <span className="cell-empty" aria-label="none">—</span>}</td>; })}
               </tr>
             ))}

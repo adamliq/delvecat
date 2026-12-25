@@ -90,7 +90,8 @@ export function schedRow(e: Entity): SchedRow {
       window: typeof s.window === "string" ? s.window : undefined,
       ...(reasons && typeof reasons === "object" ? { skipReasons: reasons as Record<string, number> } : {}),
     } : {}),
-    ...(avg !== undefined && perDay !== undefined ? { dailySecs: avg * perDay } : {}),
+    // Rounded to the millisecond: the product carries float noise (9.504000000000001) into the CSV.
+    ...(avg !== undefined && perDay !== undefined ? { dailySecs: Math.round(avg * perDay * 1000) / 1000 } : {}),
   };
 }
 

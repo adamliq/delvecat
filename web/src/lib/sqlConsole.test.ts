@@ -99,6 +99,14 @@ describe("chart detection", () => {
     expect(chartSpec(["a", "b"], [["x", "y"], ["z", "w"]])).toBeUndefined();
     expect(chartSpec(["a", "n"], [["x", 1]])).toBeUndefined();
   });
+  it("does not draw 0/1 flags as bars, and joins text columns when labels repeat", () => {
+    expect(chartSpec(["detection", "disabled"], [["a", 0], ["b", 1], ["c", 1]])).toBeUndefined();
+    expect(chartSpec(["name", "disabled", "n"], [["a", 0, 5], ["b", 1, 7]])).toMatchObject({ valueColumn: 2 });
+    const spec = chartSpec(["name", "instance", "size_mb"], [["main", "idx1", 3], ["main", "idx2", 4], ["web", "idx1", 1]])!;
+    expect(spec.labelColumns).toEqual([0, 1]);
+    expect(spec.points.map((p) => p.label)).toEqual(["main · idx1", "main · idx2", "web · idx1"]);
+    expect(chartSpec(["type", "n"], [["index", 3], ["macro", 9]])?.labelColumns).toEqual([0]);
+  });
   it("scales a line from 0, or from below its lowest value with a zero line", () => {
     expect(lineScale([1, 7, 3])).toEqual({ min: 0, max: 10, ticks: [0, 5, 10] });
     expect(lineScale([-30, 7, 3])).toEqual({ min: -50, max: 10, ticks: [-50, 0, 10] });

@@ -1,9 +1,11 @@
-import { lazy, Suspense, type ComponentType } from "react";
+import { lazy, Suspense } from "react";
 import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { CatalogLoader } from "./components/CatalogLoader";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { useCatalogState } from "./lib/CatalogContext";
+import { loadAttack } from "./lib/coverage";
+import { page } from "./lib/lazyPage";
 import { IN_SPLUNK } from "./lib/splunkSource";
 import { EntityPage } from "./pages/EntityPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
@@ -13,10 +15,6 @@ import { WelcomePage } from "./pages/WelcomePage";
 
 // SQLite (about 1 MB) loads only when the console is opened.
 const SqlPage = lazy(() => import("./pages/SqlPage"));
-/** A page loaded when first opened, so the first screen loads only what it needs. */
-function page<K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) {
-  return lazy(() => load().then((m) => ({ default: m[name] })));
-}
 const BuildPage = page(() => import("./pages/BuildPage"), "BuildPage");
 const CoveragePage = page(() => import("./pages/CoveragePage"), "CoveragePage");
 const MicrosoftCoveragePage = page(() => import("./pages/MicrosoftCoveragePage"), "MicrosoftCoveragePage");
@@ -47,6 +45,30 @@ const SchemasPage = page(() => import("./pages/SchemasPage"), "SchemasPage");
 const AccelerationPage = page(() => import("./pages/AccelerationPage"), "AccelerationPage");
 const SchedulerPage = page(() => import("./pages/SchedulerPage"), "SchedulerPage");
 
+/** The lazily loaded page of each route, by the path's first part. */
+const PAGE_OF: Record<string, { preload: () => Promise<unknown> }> = {
+  "/build": BuildPage, "/coverage": CoveragePage, "/microsoft-coverage": MicrosoftCoveragePage,
+  "/products": DataProductPage, "/domains": DomainsPage, "/glossary": GlossaryPage,
+  "/governance": GovernancePage, "/rest-exposure": RestExposurePage, "/health": HealthPage,
+  "/commands": CommandPage, "/changes": ChangesPage, "/testing": TestingPage, "/help": HelpPage,
+  "/findings": FindingsPage, "/build-parts": BuildPartsPage, "/test-library": ChecksPage,
+  "/checks": ChecksPage, "/compare": ComparePage, "/stacks": StacksPage,
+  "/deployment": DeploymentPage, "/servers": ServersPage, "/dataflow": DataFlowPage,
+  "/datasize": DataSizePage, "/graph": ObjectGraphPage, "/dependencies": DependenciesPage,
+  "/insights": InsightsPage, "/properties": PropertiesPage, "/schemas": SchemasPage,
+  "/acceleration": AccelerationPage, "/scheduler": SchedulerPage,
+};
+
+/** Start downloading the page a URL opens (and, for Coverage, its ATT&CK data) while the
+ * catalog loads: otherwise the page's code is asked for only once the catalog is ready. */
+function preloadFor(hash: string) {
+  const path = hash.replace(/^#/, "").split(/[?#]/)[0];
+  const first = `/${path.split("/")[1] ?? ""}`;
+  PAGE_OF[first]?.preload().catch(() => {}); // a failed load shows on the page itself
+  if (first === "/coverage") loadAttack().catch(() => {});
+}
+if (typeof window !== "undefined") preloadFor(window.location.hash);
+
 function Body() {
   const { state } = useCatalogState();
   const { pathname } = useLocation();
@@ -61,7 +83,8 @@ function Body() {
     <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/search" element={<SearchPage />} />
-      <Route path="/entity/:id" element={<EntityPage />} />
+      {/* A splat, so an id typed or pasted with a raw "/" in it (app/name ids) opens too. */}
+      <Route path="/entity/*" element={<EntityPage />} />
       <Route path="/glossary" element={<GlossaryPage />} />
       <Route path="/domains" element={<DomainsPage />} />
       <Route path="/domains/:name" element={<DomainsPage />} />

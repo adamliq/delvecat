@@ -155,11 +155,15 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
     return stacks ? { mb, stacks, quota: quota || undefined } : undefined;
   }, [catalog]);
   const listed = here.children ?? [];
+  // Shares are of what the parts add up to. At Everything that is more than the total shown
+  // when stacks share a cluster (the total counts it once, each stack keeps its own copy), so
+  // shares of the total would add up to over 100%.
+  const shareBase = here.kind === "root" ? listed.reduce((t, c) => t + c.value, 0) : here.value;
   // One part nearly the whole: the map shows little else, so say so and offer bars.
   const biggest = kids.reduce<SizeNode | undefined>((b, k) => (!b || k.value > b.value ? k : b), undefined);
-  const skewed = !!biggest && here.value > 0 && biggest.value / here.value > SKEW;
+  const skewed = !!biggest && shareBase > 0 && biggest.value / shareBase > SKEW;
   const ranked = rankedPick ?? skewed;
-  const tiny = (here.children ?? []).filter((c) => c.value > 0 && c.value / (here.value || 1) < 0.001).length;
+  const tiny = (here.children ?? []).filter((c) => c.value > 0 && c.value / (shareBase || 1) < 0.001).length;
 
   return (
     <div className="size-view" ref={view}>
@@ -237,7 +241,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
           </span>
           );
         })}
-        <span className="muted small"> · {valueText(sum.sharedCopies ? sum.value : here.value, measure)}{sum.sharedCopies ? ` (${sum.sharedCopies.toLocaleString()} ${sum.sharedCopies === 1 ? "copy" : "copies"} on a shared cluster counted once)` : ""}</span>
+        <span className="muted small"> · {valueText(here.value, measure)}{sum.sharedCopies ? ` (${sum.sharedCopies.toLocaleString()} ${sum.sharedCopies === 1 ? "copy" : "copies"} on a shared cluster counted once)` : ""}</span>
       </nav>
 
       {!kids.length ? (
@@ -247,21 +251,21 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
           <div ref={wrap} className="size-map" onMouseLeave={() => setHover(undefined)}>
             {(skewed || ranked) && (
               <p className="size-skew small" role="note">
-                {skewed && <><strong>{biggest!.name}</strong> holds {pct(biggest!.value / here.value)} of this, so the map would be one block{ranked ? ": ranked bars instead" : ""}. </>}
+                {skewed && <><strong>{biggest!.name}</strong> holds {pct(biggest!.value / shareBase)} of this, so the map would be one block{ranked ? ": ranked bars instead" : ""}. </>}
                 <button type="button" className="link-btn" aria-pressed={ranked} onClick={() => setRanked(!ranked)}>{ranked ? "Show the map" : "Show ranked bars (log scale)"}</button>
               </p>
             )}
-            {ranked ? <RankedBars parts={here.children ?? []} total={here.value} measure={measure} onPick={zoom} selected={sel.id} /> : <>
+            {ranked ? <RankedBars parts={here.children ?? []} total={shareBase} measure={measure} onPick={zoom} selected={sel.id} /> : <>
             <svg className="size-svg" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${here.name}: ${kids.length} parts by ${about.label.toLowerCase()}`}>
-              {tiles.map((t) => <TileView key={t.node.id} t={t} measure={measure} total={here.value} selected={sel.id === t.node.id}
+              {tiles.map((t) => <TileView key={t.node.id} t={t} measure={measure} total={shareBase} selected={sel.id === t.node.id}
                 by={colourBy} dim={!!lit && !lit.has(t.node.id)} q={q}
                 onPick={zoom} onHover={onHover} />)}
             </svg>
             {tiny > 0 && <p className="muted small size-tiny">{tiny.toLocaleString()} more {tiny === 1 ? "part is" : "parts are"} under 0.1% each, too small to see here{skewed ? "" : <>: <button type="button" className="link-btn" onClick={() => setRanked(true)}>rank them</button></>}.</p>}
             </>}
-            <Tip bind={tip} W={W} H={H} measure={measure} total={here.value} />
+            <Tip bind={tip} W={W} H={H} measure={measure} total={shareBase} />
           </div>
-          <Panel n={sel} measure={measure} total={sel.id === here.id ? 0 : here.value} zoom={zoom} />
+          <Panel n={sel} measure={measure} total={sel.id === here.id ? 0 : shareBase} zoom={zoom} />
         </div>
       )}
 
@@ -309,13 +313,13 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
         </section>
       </div>
 
-      {listed.length > 0 && <SizeTable listed={listed} here={here} measure={measure} label={about.label} zoom={zoom} />}
+      {listed.length > 0 && <SizeTable listed={listed} here={here} base={shareBase} measure={measure} label={about.label} zoom={zoom} />}
     </div>
   );
 }
 
 /** Every part here, largest first, fifty at a time. */
-const SizeTable = memo(function SizeTable({ listed, here, measure, label, zoom }: { listed: SizeNode[]; here: SizeNode; measure: Measure; label: string; zoom: (n: SizeNode) => void }) {
+const SizeTable = memo(function SizeTable({ listed, here, base, measure, label, zoom }: { listed: SizeNode[]; here: SizeNode; base: number; measure: Measure; label: string; zoom: (n: SizeNode) => void }) {
   const [rows, setRows] = useState(50);
   useEffect(() => setRows(50), [here]);
   const about = { label };
@@ -330,7 +334,7 @@ const SizeTable = memo(function SizeTable({ listed, here, measure, label, zoom }
               <tr key={k.id}>
                 <th scope="row">{k.children?.length ? <button type="button" className="link-btn" onClick={() => zoom(k)}>{k.name}</button> : k.entity ? <Link to={entityPath(k.entity.id)}>{k.name}</Link> : k.name}</th>
                 <td className="num">{k.estimated ? "≈ " : ""}{valueText(k.value, measure)}</td>
-                <td className="num">{pct(k.value / (here.value || 1))}</td>
+                <td className="num">{pct(k.value / (base || 1))}</td>
                 <td>{k.kind === "index" && k.index?.full !== undefined ? <span className="size-full"><span className="meter"><span className="meter-fill" style={{ width: `${Math.min(100, k.index.full * 100)}%` }} /></span>{pct(k.index.full)}</span> : <span className="muted">—</span>}</td>
                 <td>{k.kind === "index" ? (k.index?.internal ? <span className="muted">internal</span> : k.unread ? "nobody" : "yes") : <span className="muted">—</span>}</td>
                 <td>{k.series ? <Sparkline series={k.series} width={120} height={26} label={`${k.name}, events a day`} /> : <span className="muted">—</span>}</td>

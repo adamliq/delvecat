@@ -104,11 +104,11 @@ export function FindingsPage() {
   const choices = useMemo(() => {
     const uniq = (xs: Iterable<string>) => [...new Set(xs)].sort((a, b) => inOrder(a, b));
     const checks = new Set<string>(), types = new Set<string>(), apps = new Set<string>(), owners = new Set<string>(), teams = new Set<string>();
-    let ownerless = false, teamless = false;
+    let ownerless = false, teamless = false, appless = false;
     for (const x of all) {
       checks.add(x.check);
       types.add(typeGroup(x.entity.type));
-      if (x.entity.app) apps.add(x.entity.app);
+      if (x.entity.app) apps.add(x.entity.app); else appless = true;
       const o = splunkOwner(x.entity);
       if (!o) ownerless = true; else owners.add(o);
       const t = findingTeams(x.entity);
@@ -118,7 +118,7 @@ export function FindingsPage() {
     return {
       checks: [...checks].sort((a, b) => inOrder(checkTitle(a), checkTitle(b))),
       types: uniq(types),
-      apps: uniq(apps),
+      apps: [...uniq(apps).map((x): [string, string] => [x, x]), ...(appless ? [[NO_OWNER, "No app"] as [string, string]] : [])],
       owners: [...uniq(owners).map((o): [string, string] => [o, o]), ...(ownerless ? [[NO_OWNER, "No owner"] as [string, string]] : [])],
       teams: teams.size ? [...uniq(teams).map((o): [string, string] => [o, o]), ...(teamless ? [[NO_OWNER, "No team"] as [string, string]] : [])] : [],
     };
@@ -138,7 +138,7 @@ export function FindingsPage() {
   const columns: Column<Item>[] = useMemo(() => {
     const instanceName = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
     return [
-      { label: "Severity", value: (x) => (x.status === "critical" ? 0 : 1), render: (x) => <StatusLabel status={x.status} /> },
+      { label: "Severity", value: (x) => (x.status === "critical" ? 0 : 1), csv: (x) => (x.status === "critical" ? "Critical" : "Warning"), render: (x) => <StatusLabel status={x.status} /> },
       { label: "Finding", className: "findings-check", value: (x) => checkTitle(x.check), render: (x) => (
         // The finding's name opens it on the Health page (one link, not a repeated "on the Health page").
         <><Link to={`/health?check=${encodeURIComponent(x.check)}&object=${encodeURIComponent(x.entity.id)}`} title="Open this finding on the Health page">{checkTitle(x.check)}<span className="visually-hidden"> on the Health page</span></Link>{x.isNew && <> <NewBadge /></>}</>
@@ -162,7 +162,7 @@ export function FindingsPage() {
       // ISO times sort oldest first: the findings left longest.
       ...(hasSince ? [{ label: "First seen", value: (x: Item) => x.since ?? "", render: (x: Item) => (x.since
         ? <span title={new Date(x.since).toLocaleString()}>{ago(x.since)}</span> : <span className="muted">—</span>) }] : []),
-      { label: "App", value: (x) => x.entity.app ?? "" },
+      { label: "App", className: "findings-app", value: (x) => x.entity.app ?? "" },
       { label: "Splunk owner", value: (x) => splunkOwner(x.entity) },
       { label: "Owning team", value: (x) => findingTeams(x.entity).join(", "), csvOnly: !hasTeams },
       ...(multiStack ? [{ label: "Stack", value: (x: Item) => instanceName(x.entity.instance) }] : []),
@@ -218,7 +218,7 @@ export function FindingsPage() {
           { kind: "select", key: "type", label: "Object type", value: f.area, options: choices.types.map((x) => [x, x]), allLabel: "All types", onChange: (v) => set("type", v) },
           { kind: "select", key: "splunkOwner", label: "Splunk owner", value: f.splunkOwner, options: choices.owners, allLabel: "Any Splunk owner", onChange: (v) => set("splunkOwner", v) },
           ...(choices.teams.length ? [{ kind: "select" as const, key: "team", label: "Owning team", value: f.team, options: choices.teams, allLabel: "Any team", onChange: (v: string) => set("team", v) }] : []),
-          { kind: "select", key: "app", label: "App", value: f.app, options: choices.apps.map((x) => [x, x]), allLabel: "All apps", onChange: (v) => set("app", v) },
+          { kind: "select", key: "app", label: "App", value: f.app, options: choices.apps, allLabel: "All apps", onChange: (v) => set("app", v) },
           ...(multiStack
             ? [{ kind: "select" as const, key: "instance", label: "Stack", value: f.instance, options: catalog.bundle.instances.map((i): [string, string] => [i.id, i.name ?? i.id]), allLabel: "All stacks", onChange: (v: string) => set("instance", v) }]
             : []),

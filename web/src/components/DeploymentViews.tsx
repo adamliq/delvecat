@@ -61,7 +61,10 @@ export function TierDiagram({ servers, open }: { servers: TopoServer[]; open: (s
         const p = pos.get(s.id)!;
         return (
           <g key={s.id} className="topo-diagram-node" transform={`translate(${p.x},${p.y})`} onClick={() => open(s)} role="button" tabIndex={0}
-            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && open(s)}>
+            onKeyDown={(e) => {
+              // Space would also scroll the page, as it does for anything that is not a real button.
+              if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(s); }
+            }}>
             <title>{`${serverLabel(s)}: ${s.silent.length} clients not phoning home, ${s.failedInstalls} failed installs. Open its server classes.`}</title>
             <rect width={boxW} height={p.h} rx={8} className={s.failedInstalls ? "critical" : s.silent.length ? "warn" : ""} />
             <text x={12} y={22} className="topo-diagram-name">{short(s.nodes.length > 1 ? "Cluster" : s.name, 28)}</text>
@@ -219,12 +222,15 @@ export function HostPath({ catalog, servers, hostId, setHostId }: { catalog: Cat
   const chosen = hostId ? catalog.byId.get(hostId) : undefined;
   const host = chosen?.type === "deploymentClient" ? chosen : undefined;
   const clients = useMemo(() => servers.flatMap((s) => s.clients), [servers]);
+  // A machine that is a client of two deployment servers is listed once for each: the server
+  // tells them apart.
+  const serverOf = useMemo(() => new Map(servers.flatMap((s) => s.clients.map((c): [string, string] => [c.id, serverLabel(s)]))), [servers]);
   const path = host ? hostPath(catalog, servers, host) : undefined;
   const failed = host ? failedApps(host) : [];
   return (
     <div>
       <div className="topo-toolbar">
-        <EntityPicker pool={clients} chosen={host} onChoose={setHostId} label="Find a host"
+        <EntityPicker pool={clients} chosen={host} onChoose={setHostId} label="Find a host" detail={(e) => serverOf.get(e.id)}
           placeholder={`Find a host (${clients.length.toLocaleString()})`} noMatch="No host matches." />
       </div>
       {path && host && (

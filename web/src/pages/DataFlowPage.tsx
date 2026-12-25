@@ -18,7 +18,7 @@ import { BloomGraph } from "../components/BloomGraph";
 import { FLOW_MODEL } from "../lib/flowGraph";
 import { forwarding } from "../lib/forwarding";
 import { ResponsiveDiagram } from "../components/ResponsiveDiagram";
-import { flag, useUrlState } from "../lib/urlState";
+import { flag, useUrlState, type ParamValue } from "../lib/urlState";
 import { FilterBar } from "../components/FilterBar";
 import { useNarrow } from "../components/NavParts";
 import { EntityPicker } from "../components/EntityPicker";
@@ -58,8 +58,16 @@ const pipeTitle = (ps: PipelineRoute[]) => {
   return only && only !== "Pipeline" ? plural(ps.length, `${only} pipeline`) : plural(ps.length, "processor pipeline");
 };
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+/** Names that occur more than once in a list (the same name on two stacks). */
+const repeated = (names: string[]) => { const seen = new Set<string>(), twice = new Set<string>(); for (const n of names) (seen.has(n) ? twice : seen).add(n); return twice; };
 
 const PROBLEM_LABEL = { unread: "nobody reads it", empty: "read, no data", unhealthy: "health check", hecMismatch: "HEC count far above index count" } as const;
+type ProblemKind = keyof typeof PROBLEM_LABEL;
+/** The index list's problem filter: "1" any problem, a kind (the overview's chips) only that
+ * one, anything else none. */
+const problemParam = (p: string | null): ProblemKind | "any" | undefined =>
+  p === "1" ? "any" : p && p in PROBLEM_LABEL ? (p as ProblemKind) : undefined;
+const USE_KINDS = Object.keys(USE_LABEL) as UseKind[];
 
 /** Data flow: collected, routed, stored, used. */
 export function DataFlowPage() {
@@ -102,8 +110,8 @@ export function DataFlowPage() {
       </StatTiles>
       <div className="chips topo-summary">
         {fwd.hops.length > 0 && <button type="button" className="chip" onClick={() => set({ view: "forwarding" })}>{fwd.tiers ? plural(fwd.tiers, "forwarding tier") : "no intermediate forwarders"}</button>}
-        {unread.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: true })}>{plural(unread.length, "index", "indexes")} nobody reads</button>}
-        {empty.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: true })}>{plural(empty.length, "index", "indexes")} read but empty</button>}
+        {unread.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: "unread", reader: null, q: null, internal: null })}>{plural(unread.length, "index", "indexes")} nobody reads</button>}
+        {empty.length > 0 && <button type="button" className="chip chip-warn" onClick={() => set({ view: "indexes", problems: "empty", reader: null, q: null, internal: null })}>{plural(empty.length, "index", "indexes")} read but empty</button>}
       </div>
     </>
   );
@@ -117,10 +125,10 @@ export function DataFlowPage() {
         <details className="dataflow-overview">
           <summary className="btn btn-small">Totals and overview: collected, routed, stored, used</summary>
           {summary}
-          <Pipeline model={model} tiers={fwd.hops.length ? fwd.tiers : undefined} intermediates={fwd.intermediates.length} go={(v) => set({ view: v })} />
+          <Pipeline model={model} tiers={fwd.hops.length ? fwd.tiers : undefined} intermediates={fwd.intermediates.length} go={(v, extra) => set({ view: v, ...extra })} />
         </details>
       ) : (
-        <Pipeline model={model} tiers={fwd.hops.length ? fwd.tiers : undefined} intermediates={fwd.intermediates.length} go={(v) => set({ view: v })} />
+        <Pipeline model={model} tiers={fwd.hops.length ? fwd.tiers : undefined} intermediates={fwd.intermediates.length} go={(v, extra) => set({ view: v, ...extra })} />
       )}
       <div className="tabs topo-tabs" role="tablist" aria-label="Views" onKeyDown={onTabKeys}>
         {VIEWS.map(([id, label]) => (
@@ -129,7 +137,9 @@ export function DataFlowPage() {
       </div>
       <div id="dataflow-panel" role="tabpanel" aria-labelledby={`dataflow-tab-${view}`}>
       {view === "indexes" && <IndexTable model={model} q={params.get("q") ?? ""} setQ={(v) => set({ q: v })} internal={flag(params, "internal")} setInternal={(on) => set({ internal: on })}
-        onlyProblems={flag(params, "problems")} setOnlyProblems={(on) => set({ problems: on })} clearAll={() => set({ q: null, problems: null, internal: null })} open={(id) => set({ view: "trace", sel: id })} />}
+        problem={problemParam(params.get("problems"))} setOnlyProblems={(on) => set({ problems: on })}
+        reader={USE_KINDS.find((k) => k === params.get("reader"))} clearReader={() => set({ reader: null })}
+        clearAll={() => set({ q: null, problems: null, internal: null, reader: null })} open={(id) => set({ view: "trace", sel: id })} />}
       {view === "flow" && <FlowTab model={model} />}
       {view === "graph" && <>
         <p className="small muted">How much goes where reads better as widths: <button type="button" className="link-btn" onClick={() => set({ view: "flow" })}>see the volumes as a Sankey</button>.</p>
@@ -147,11 +157,15 @@ export function DataFlowPage() {
 
 /** Four stages left to right: collected, routed, stored, used; widths of nothing, counts and
  * volumes in the boxes. */
-function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; tiers?: number; intermediates: number; go: (view: string) => void }) {
-  const act = (view: string, what: string) => ({
+function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; tiers?: number; intermediates: number; go: (view: string, extra?: Record<string, ParamValue>) => void }) {
+  const act = (view: string, what: string, extra?: Record<string, ParamValue>) => ({
     className: "topo-diagram-node", role: "button", tabIndex: 0, "aria-label": what,
-    onClick: () => go(view), onKeyDown: (e: React.KeyboardEvent) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go(view)),
+    onClick: () => go(view, extra), onKeyDown: (e: React.KeyboardEvent) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go(view, extra)),
   });
+  // A Used box lists the indexes that kind of reader reads, counted as the box counts them
+  // (internal ones left out); the Stored box opens the whole list.
+  const readBy = (k: UseKind) => ({ reader: k, problems: null, q: null, internal: null });
+  const allIndexes = { reader: null, problems: null };
   const collect = new Map<CollectKind, { n: Set<string>; perDay: number }>();
   const use = new Map<UseKind, { n: Set<string>; indexes: number }>();
   const own = model.indexes.filter((i) => !i.internal && !i.copyOf);
@@ -179,6 +193,7 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
   const fits = Math.max(1, Math.floor((H - 30 - gap - 84) / 18));
   const top = own.slice(0, own.length > fits ? fits - 1 : fits);
   const more = own.length - top.length;
+  const topRepeats = repeated(top.map((i) => i.index.name));
   const storeH = Math.min(H - 30 - gap, 84 + (top.length + (more ? 1 : 0)) * 18);
   const storeY = 30 + (H - 30 - gap - storeH) / 2;
   const routeBoxes = [
@@ -193,15 +208,15 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
   const maxIn = Math.max(0, ...collectRows.map(([, c]) => c.perDay));
   const maxUse = Math.max(0, ...useRows.map(([, u]) => u.n.size));
   const width = (v: number, max: number) => (max > 0 ? 1 + 9 * (v / max) : 1.5);
-  const item = (view: string, what: string, title: string, sub: string) => (
-    <li key={`${view}:${title}`}><button type="button" className="btn btn-small" aria-label={what} onClick={() => go(view)}><strong>{title}</strong> <span className="muted">{sub}</span></button></li>
+  const item = (view: string, what: string, title: string, sub: string, extra?: Record<string, ParamValue>) => (
+    <li key={`${view}:${title}`}><button type="button" className="btn btn-small" aria-label={what} onClick={() => go(view, extra)}><strong>{title}</strong> <span className="muted">{sub}</span></button></li>
   );
   const list = (
     <ol className="dataflow-list" aria-label="Data flow: collected, routed, stored, used">
       <li><h2>Collected</h2><ul>{collectRows.map(([k, c]) => item("flow", `${COLLECT_LABEL[k]}: show the flows`, COLLECT_LABEL[k], `${c.n.size ? plural(c.n.size, ...COLLECT_NOUN[k]) + " · " : ""}${perDay(c.perDay)}`))}</ul></li>
       <li><h2>Forwarded and routed</h2><ul>{routeBoxes.map((b) => item(b.view, `${b.title}: open ${b.view}`, b.title, b.sub))}</ul></li>
-      <li><h2>Stored</h2><ul>{item("indexes", "Indexes: open the list", plural(own.length, "index", "indexes"), `${perDay(own.reduce((t, i) => t + i.perDay, 0))}${unread.length ? ` · ${unread.length} nobody reads` : ""}`)}</ul></li>
-      <li><h2>Used</h2><ul>{useRows.map(([k, u]) => item("indexes", `${USE_LABEL[k]}: see the indexes read`, USE_LABEL[k], `${u.n.size.toLocaleString()} · read ${plural(u.indexes, "index", "indexes")}`))}</ul></li>
+      <li><h2>Stored</h2><ul>{item("indexes", "Indexes: open the list", plural(own.length, "index", "indexes"), `${perDay(own.reduce((t, i) => t + i.perDay, 0))}${unread.length ? ` · ${unread.length} nobody reads` : ""}`, allIndexes)}</ul></li>
+      <li><h2>Used</h2><ul>{useRows.map(([k, u]) => item("indexes", `${USE_LABEL[k]}: see the indexes read`, USE_LABEL[k], `${u.n.size.toLocaleString()} · read ${plural(u.indexes, "index", "indexes")}`, readBy(k)))}</ul></li>
     </ol>
   );
   return (
@@ -228,18 +243,21 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
           <text x={10} y={37} className="topo-diagram-sub">{short(b.sub, 40)}{b.sub.length > 40 && <title>{b.sub}</title>}</text>
         </g>
       ))}
-      <g {...act("indexes", "Indexes: open the list")} transform={`translate(${colX[2]},${storeY})`}>
+      <g {...act("indexes", "Indexes: open the list", allIndexes)} transform={`translate(${colX[2]},${storeY})`}>
         <rect width={boxW} height={storeH} rx={8} className={unread.length ? "warn" : ""} />
         <text x={10} y={22} className="topo-diagram-name">{plural(own.length, "index", "indexes")}</text>
         <text x={10} y={42} className="topo-diagram-sub">{short(`${perDay(own.reduce((t, i) => t + i.perDay, 0))} · not internal`, 40)}<title>Events a day into the indexes, internal ones (_internal, _audit...) left out</title></text>
         {unread.length > 0 && <text x={10} y={60} className="topo-diagram-sub"><tspan className="warn-text">{unread.length} nobody reads</tspan></text>}
-        {top.map((i, n) => (
-          <text key={i.index.id} x={10} y={84 + n * 18} className="topo-diagram-sub">{short(i.index.name, 22)} · {perDay(i.perDay)}</text>
-        ))}
+        {top.map((i, n) => {
+          // The whole line is cut to fit the box. The subtitle already says these are averages,
+          // and a name listed twice (one per stack) says which stack.
+          const line = `${topRepeats.has(i.index.name) ? `${i.index.name} (${i.index.instance})` : i.index.name} · ${perDay(i.perDay).replace(" on average", "")}`;
+          return <text key={i.index.id} x={10} y={84 + n * 18} className="topo-diagram-sub">{short(line, 36)}{line.length > 36 && <title>{line}</title>}</text>;
+        })}
         {more > 0 && <text x={10} y={84 + top.length * 18} className="topo-diagram-sub">and {plural(more, "more index", "more indexes")}</text>}
       </g>
       {useRows.map(([k, u], i) => (
-        <g key={k} {...act("indexes", `${USE_LABEL[k]}: see the indexes read`)} transform={`translate(${colX[3]},${30 + i * (rowH + gap)})`}>
+        <g key={k} {...act("indexes", `${USE_LABEL[k]}: see the indexes read`, readBy(k))} transform={`translate(${colX[3]},${30 + i * (rowH + gap)})`}>
           <rect width={boxW} height={rowH} rx={6} />
           <text x={10} y={19} className="topo-diagram-name small">{USE_LABEL[k]}</text>
           <text x={10} y={37} className="topo-diagram-sub">{u.n.size.toLocaleString()} · read {plural(u.indexes, "index", "indexes")}</text>
@@ -256,13 +274,14 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
 
 const ROWS = 300;
 
-function IndexTable({ model, q, setQ, internal, setInternal, onlyProblems, setOnlyProblems, clearAll, open }: {
+function IndexTable({ model, q, setQ, internal, setInternal, problem, setOnlyProblems, reader, clearReader, clearAll, open }: {
   model: DataFlowModel; q: string; setQ: (q: string) => void; internal: boolean; setInternal: (on: boolean) => void;
-  onlyProblems: boolean; setOnlyProblems: (on: boolean) => void; clearAll: () => void; open: (id: string) => void;
+  problem?: ProblemKind | "any"; setOnlyProblems: (on: boolean) => void; reader?: UseKind; clearReader: () => void; clearAll: () => void; open: (id: string) => void;
 }) {
   const needle = q.trim().toLowerCase();
   const rows = model.indexes.filter((i) => !i.copyOf &&
-    (internal || !i.internal) && (!onlyProblems || i.problems.length) &&
+    (internal || !i.internal) && (!problem || (problem === "any" ? i.problems.length : i.problems.includes(problem))) &&
+    (!reader || i.readers.has(reader)) &&
     (!needle || i.index.name.toLowerCase().includes(needle) || i.sourcetypes.some((s) => s.st.name.toLowerCase().includes(needle))));
   return (
     <div>
@@ -270,13 +289,14 @@ function IndexTable({ model, q, setQ, internal, setInternal, onlyProblems, setOn
         label="Filter indexes"
         count={{ shown: rows.length, total: model.indexes.filter((i) => !i.copyOf && (internal || !i.internal)).length, noun: "index", nouns: "indexes" }}
         chips={[
-          ...(onlyProblems ? [{ key: "problems", label: "Only", value: "with problems", onRemove: () => setOnlyProblems(false) }] : []),
+          ...(problem ? [{ key: "problems", label: "Only", value: problem === "any" ? "with problems" : PROBLEM_LABEL[problem], onRemove: () => setOnlyProblems(false) }] : []),
+          ...(reader ? [{ key: "reader", label: "Read by", value: USE_LABEL[reader], onRemove: clearReader }] : []),
           ...(internal ? [{ key: "internal", label: "Including", value: "internal indexes", onRemove: () => setInternal(false) }] : []),
         ]}
         onClearAll={clearAll}
         fields={[{ kind: "search", key: "q", label: "Index or sourcetype", value: q, placeholder: "name contains…", onChange: setQ }]}
         extra={<>
-          <label className="sort fb-check"><input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Only problems</label>
+          <label className="sort fb-check"><input type="checkbox" checked={!!problem} onChange={(e) => setOnlyProblems(e.target.checked)} /> Only problems</label>
           <label className="sort fb-check"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Internal indexes</label>
         </>}
       />
@@ -419,13 +439,17 @@ function TraceTab({ model, sel, setSel }: { model: DataFlowModel; sel?: string; 
   const col = (title: string, groups: { label: string; items: Entity[] }[]) => (
     <div>
       <h3>{title}</h3>
-      {groups.map((g) => (
-        <div key={g.label} className="dataflow-trace-group">
-          <strong className="small">{g.label} <span className="muted">({g.items.length})</span></strong>
-          <ul>{g.items.slice(0, 15).map((x) => <li key={x.id}><Link to={entityPath(x.id)}>{short(x.displayName ?? x.name, 44)}</Link></li>)}</ul>
-          {g.items.length > 15 && <p className="small muted">and {g.items.length - 15} more</p>}
-        </div>
-      ))}
+      {groups.map((g) => {
+        // A name listed twice (a dashboard on two stacks) says which stack each is on.
+        const shown = g.items.slice(0, 15), twice = repeated(shown.map((x) => x.displayName ?? x.name));
+        return (
+          <div key={g.label} className="dataflow-trace-group">
+            <strong className="small">{g.label} <span className="muted">({g.items.length})</span></strong>
+            <ul>{shown.map((x) => <li key={x.id}><Link to={entityPath(x.id)}>{short(x.displayName ?? x.name, 44)}</Link>{twice.has(x.displayName ?? x.name) && <StackTag instance={x.instance} />}</li>)}</ul>
+            {g.items.length > 15 && <p className="small muted">and {g.items.length - 15} more</p>}
+          </div>
+        );
+      })}
       {!groups.length && <p className="muted small">Nothing known</p>}
     </div>
   );
@@ -435,7 +459,7 @@ function TraceTab({ model, sel, setSel }: { model: DataFlowModel; sel?: string; 
       <div className="topo-toolbar">
         <EntityPicker pool={pool} chosen={chosen} onChoose={setSel} nameOf={nameOnly}
           detail={(e) => (catalog.bundle.instances.length > 1 ? `${typeLabel(e.type)} · ${catalog.bundle.instances.find((i) => i.id === e.instance)?.name ?? e.instance}` : typeLabel(e.type))}
-          placeholder="Find an index, sourcetype or host" label="Find an index, sourcetype or host" />
+          placeholder="Find an index, sourcetype or host" label="Find an index, sourcetype or host" noMatch="No index, sourcetype or host has that in its name." />
       </div>
       {chosen && t && (
         <div className="dataflow-trace">

@@ -1150,7 +1150,7 @@ export function BloomGraph({ model, catalog, start, setStart, headingLevel = 3, 
         <SearchBox find={findStart} placeholder={model.searchHint ?? "Start from…"}
           label="Find an object to start from" listLabel="Objects to start from"
           onPick={(m) => { setStart(m.id); begin(m); }}
-          render={(m) => <>{m.displayName ?? m.name} <span className="muted small">{typeName(m)}</span></>} />
+          render={(m) => <>{m.displayName ?? m.name} <span className="muted small">{typeName(m)}</span><StackTag instance={m.instance} /></>} />
         <button type="button" className="btn btn-small" onClick={fit}>Fit</button>
         {!phone && <>
         <button type="button" className="btn btn-small" onClick={() => first && begin(first)}>Start again</button>

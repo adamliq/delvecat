@@ -41,11 +41,16 @@ export function RestExposurePage() {
   const all = useMemo(() => exposureRows(bundle), [bundle]);
   const rows = useMemo(() => filterRows(all, f), [all, f.stack, f.app, f.method, f.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const opts = useMemo(() => choices(all), [all]);
+  // Definitions and rules in the filtered combined rows: the Match filter (and Method, for
+  // definitions, which have no methods of their own) only applies to them through those rows.
+  const shown = useMemo(() => new Set(rows.flatMap((r) => [r.restId, r.webId]).filter(Boolean) as string[]), [rows]);
   const defs = useMemo(() => bundle.entities.filter((e) => e.type === REST_TYPE
-    && (!f.stack || e.instance === f.stack) && (!f.app || e.app === f.app)), [bundle, f.stack, f.app]);
+    && (!f.stack || e.instance === f.stack) && (!f.app || e.app === f.app)
+    && (!(f.status || f.method) || shown.has(e.id))), [bundle, f.stack, f.app, f.status, f.method, shown]);
   const rules = useMemo(() => bundle.entities.filter((e) => e.type === WEB_TYPE
     && (!f.stack || e.instance === f.stack) && (!f.app || e.app === f.app)
-    && (!f.method || list(p(e).methodsNormalised).includes(f.method))), [bundle, f.stack, f.app, f.method]);
+    && (!f.method || list(p(e).methodsNormalised).includes(f.method))
+    && (!f.status || shown.has(e.id))), [bundle, f.stack, f.app, f.method, f.status, shown]);
   const n = counts(rows);
   // One stack with REST data: its name in every row says nothing (the collection result names it).
   const multiStack = new Set([...coverage.map((c) => c.stack), ...all.map((r) => r.stack)]).size > 1;

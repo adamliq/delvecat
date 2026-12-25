@@ -37,7 +37,7 @@ function CommandInventory({ catalog }: { catalog: Catalog }) {
   return (
     <section>
       <h2>Commands</h2>
-      <p className="muted small">Every command the catalog's searches run (saved searches, detections, dashboards, ad-hoc searches), built-in and custom. ! marks commands that delete data, run programs or a search per result, or send data out.</p>
+      <p className="muted small">Every command the catalog's searches run (saved searches, detections, dashboards, ad-hoc searches), built-in and custom. ! marks commands that delete data, run programs or a search per result, or send data out, and those that write into an index or lookup outside scheduled searches.</p>
       <DataTable
         rows={rows}
         rowKey={(r) => r.name}

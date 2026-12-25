@@ -66,3 +66,14 @@ export const THEME_COMMANDS: { choice: ThemeChoice; label: string; words: string
   { choice: "dark", label: "Theme: dark", words: "theme dark colours colors mode night" },
   { choice: "auto", label: "Theme: automatic", words: "theme automatic auto system colours colors mode" },
 ];
+
+/** The theme commands matching what is typed (lower case). Each typed word has to start one
+ *  of a command's words, so "theme light" (the label's own words) finds "Theme: light". */
+export function matchThemeCommands(t: string): typeof THEME_COMMANDS {
+  const qs = t.split(/\s+/).filter(Boolean);
+  if (!qs.length) return [];
+  return THEME_COMMANDS.filter((c) => {
+    const words = c.words.split(" ");
+    return qs.every((q) => words.some((w) => w.startsWith(q))) || c.label.toLowerCase().includes(t);
+  });
+}

@@ -65,7 +65,9 @@ export function ServersPage() {
         (!f.role || r.roles.includes(f.role)) &&
         (!f.version || r.version === f.version) &&
         (!f.stack || r.stacks.includes(f.stack)) &&
-        (!f.health || (f.health === "problems" ? r.health === "critical" || r.health === "warning" : r.health === f.health)) &&
+        (!f.health || (f.health === "problems" ? r.health === "critical" || r.health === "warning"
+          // A server with no finding has no health set by the build: it is OK too.
+          : f.health === "ok" ? !r.health || r.health === "ok" : r.health === f.health)) &&
         (f.seen !== "stale" || staleKeys.has(r.key)),
     );
   }, [all, filters, findText, staleKeys]);
@@ -224,7 +226,7 @@ export function ServersPage() {
               <option value="problems">Critical or warning</option>
               <option value="critical">Critical</option>
               <option value="warning">Warning</option>
-              <option value="ok">OK</option>
+              <option value="ok">OK (no findings)</option>
             </select>
           </label>
         </div>

@@ -898,6 +898,21 @@ export function previousBuildAt(bundle: CatalogBundle): string | undefined {
   return h.length > 1 ? h[h.length - 2].at : undefined;
 }
 
+type TrendPoint = NonNullable<CatalogBundle["healthHistory"]>[number];
+/** The trend with its point for this build counted from `items`, the findings the page shows.
+ * The build counted only its own checks; the web adds more as the catalog loads (Azure
+ * diagnostics, Microsoft coverage), so the build's point said fewer than the tiles above it.
+ * Acknowledged findings are counted too, as the build counted every finding. Only the point
+ * written at `generatedAt` is changed: earlier builds are kept as they were. */
+export function withThisBuild(trend: TrendPoint[], generatedAt: string, items: readonly Item[]): TrendPoint[] {
+  const last = trend.at(-1);
+  if (!last || last.at !== generatedAt) return trend;
+  const critical = new Set<string>(), warning = new Set<string>();
+  for (const x of items) (x.status === "critical" ? critical : warning).add(x.entity.id);
+  for (const id of critical) warning.delete(id);
+  return [...trend.slice(0, -1), { ...last, critical: critical.size, warning: warning.size, findings: items.length }];
+}
+
 /** The findings filters a Health tile or summary row shows: these, on the stack chosen (the
  * tiles count that stack's findings), every other filter cleared. */
 export const focusFilters = (current: Filters, patch: Partial<Filters>): Filters => ({ instance: current.instance, ...patch });
@@ -953,7 +968,8 @@ const haystacks = new WeakMap<Item, string>();
 const haystack = (x: Item): string => {
   let h = haystacks.get(x);
   if (h === undefined) {
-    h = `${x.entity.displayName ?? x.entity.name} ${x.entity.app ?? ""} ${x.message} ${checkTitle(x.check)}`.toLowerCase();
+    // With the Splunk owner and the owning teams: the filter says it finds owners.
+    h = `${x.entity.displayName ?? x.entity.name} ${x.entity.app ?? ""} ${x.message} ${checkTitle(x.check)} ${ownerOf(x.entity)} ${(x.entity.annotations?.owners ?? []).join(" ")}`.toLowerCase();
     haystacks.set(x, h);
   }
   return h;

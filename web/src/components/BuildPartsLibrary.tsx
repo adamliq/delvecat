@@ -27,6 +27,8 @@ interface PartMade {
   measures: string[];
   instanceFacts: string[];
 }
+const ORDINALS = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+
 /** What each part reads and makes, worked out by the ingestion from its test fixtures
  * (delvecat_ingest.parts_manifest). */
 const MADE = (manifest as unknown as { parts: Record<string, PartMade> }).parts;
@@ -96,6 +98,13 @@ function Makes({ m }: { m: PartMade | undefined }) {
       {m.instanceFacts.length > 0 && <div>Facts about the Splunk instance (version, roles…)</div>}
     </div>
   );
+}
+
+/** What ResultCell shows, as text for the CSV. Exported for tests. */
+export function resultText(r: Result): string {
+  if (!r.status) return "Not in this build";
+  const objects = r.objects ? `: ${r.objects.toLocaleString()} object${r.objects === 1 ? "" : "s"}` : "";
+  return `${STATUS_TEXT[r.status] ?? r.status}${objects}${r.note ? ` (${r.note})` : ""}`;
 }
 
 function ResultCell({ r }: { r: Result }) {
@@ -188,9 +197,15 @@ export function BuildPartsLibrary({ q }: { q: string }) {
     : steps.filter((s) => !text || stepText(s.step).toLowerCase().includes(text) || partHay(s.part).includes(text));
 
   const read = parts.filter((p) => p.result.status === "ok" || p.result.status === "partial").length;
-  const nRest = steps.filter((s) => s.step.kind === "rest").length;
+  // The IP allow list part makes a short-lived token and removes it: those steps write, so
+  // they are not counted among the endpoints read, and the intro says so.
+  const writes = steps.filter((s) => s.step.method);
+  const nRest = steps.filter((s) => s.step.kind === "rest" && !s.step.method).length;
   const nFiles = steps.filter((s) => s.step.kind === "file").length;
-  const nSearches = steps.length - nRest - nFiles;
+  const nSearches = steps.length - nRest - nFiles - writes.length;
+  // The example of a step number is one this library has (a later step, when a part has one).
+  const example = steps.find((s) => !s.no.endsWith(".1")) ?? steps[0];
+  const nth = example ? Number(example.no.split(".")[1]) : 0;
 
   const partColumns: Column<PartRow>[] = [
     { label: "No.", value: (r) => r.no, className: "checks-no" },
@@ -202,16 +217,16 @@ export function BuildPartsLibrary({ q }: { q: string }) {
     { label: "What it makes", value: (r) => makesText(r.made), render: (r) => <Makes m={r.made} /> },
     { label: "Needs", value: (r) => r.needs, render: (r) => r.needs ? <span className="small">{r.needs} (selected with it)</span> : <span className="muted">—</span> },
     { label: "Selected by default", value: (r) => (r.byDefault ? "Yes" : "No") },
-    { label: "In this catalog", value: (r) => (RANK[r.result.status] ?? 0) * 1e7 + r.result.objects, render: (r) => <ResultCell r={r.result} /> },
+    { label: "In this catalog", value: (r) => (RANK[r.result.status] ?? 0) * 1e7 + r.result.objects, csv: (r) => resultText(r.result), render: (r) => <ResultCell r={r.result} /> },
   ];
   const stepColumns: Column<StepRow>[] = [
-    { label: "No.", value: (r) => r.order, render: (r) => r.no, className: "checks-no" },
-    { label: "Part", value: (r) => r.part.no, render: (r) => <><strong>{r.part.label}</strong><div className="muted small"><code>{r.part.id}</code> · {r.part.group}</div></> },
+    { label: "No.", value: (r) => r.order, csv: (r) => r.no, render: (r) => r.no, className: "checks-no" },
+    { label: "Part", value: (r) => r.part.no, csv: (r) => r.part.label, render: (r) => <><strong>{r.part.label}</strong><div className="muted small"><code>{r.part.id}</code> · {r.part.group}</div></> },
     { label: "Kind", value: (r) => (r.step.kind === "rest" && !r.step.download ? "REST endpoint" : kindText(r.step)), render: (r) => (
       <span className={`step-kind step-${r.step.kind}`}>{kindText(r.step)}</span>
     ) },
     { label: "Reads", value: (r) => stepText(r.step), render: (r) => <StepCell s={r.step} /> },
-    { label: "In this catalog", value: (r) => (RANK[r.result.status] ?? 0), render: (r) => <ResultCell r={r.result} /> },
+    { label: "In this catalog", value: (r) => (RANK[r.result.status] ?? 0), csv: (r) => resultText(r.result), render: (r) => <ResultCell r={r.result} /> },
   ];
 
   return (
@@ -222,9 +237,15 @@ export function BuildPartsLibrary({ q }: { q: string }) {
           Everything a build can collect from Splunk, as the Build page lists it (in its order), step by step: each of the{" "}
           {nRest.toLocaleString()} REST endpoints read, {nSearches.toLocaleString()} searches run (with their SPL and time range)
           and {nFiles.toLocaleString()} local {nFiles === 1 ? "file" : "files"} read, and how it went in the build of this catalog ({read.toLocaleString()} of{" "}
-          {parts.length.toLocaleString()} parts were read). What each part makes from them is under Each part. Step 12.3 is part 12&apos;s third step; type it in Contains to find it.
-          In endpoints, <code>{"{owner}"}</code> and <code>{"{app}"}</code> stand for every user and app and <code>{"{name}"}</code> for
-          each object named. Read-only throughout.
+          {parts.length.toLocaleString()} parts were read). What each part makes from them is under Each part.
+          {example && <> Step {example.no} is part {example.part.no}&apos;s {ORDINALS[nth] ? `${ORDINALS[nth]} step` : `step ${nth}`}; type it in Contains to find it.</>}
+          {" "}In endpoints, <code>{"{owner}"}</code> and <code>{"{app}"}</code> stand for every user and app and <code>{"{name}"}</code> for
+          each object named.{" "}
+          {writes.length
+            ? <>Read-only, except {writes.length === 1 ? "the step" : `the ${writes.length} steps`} marked{" "}
+              {[...new Set(writes.map((s) => s.step.method))].join(" or ")} ({writes.map((s) => s.no).join(", ")}, in part {[...new Set(writes.map((s) => s.part.no))].join(", ")}),
+              {" "}which make a short-lived token and remove it.</>
+            : <>Read-only throughout.</>}
         </p>
         <div className="seg" role="group" aria-label="Show">
           <button type="button" aria-pressed={view === "steps"} className={view === "steps" ? "active" : ""} onClick={() => setView("steps")}>Each step</button>
@@ -238,7 +259,7 @@ export function BuildPartsLibrary({ q }: { q: string }) {
           columns={stepColumns}
           rowKey={(r) => r.no}
           limit={300}
-          csvName="delvecat-test-library-steps.csv"
+          csvName="delvecat-build-steps.csv"
           empty={<p className="muted">No step matches “{q}”.</p>}
         />
       ) : (
@@ -248,7 +269,7 @@ export function BuildPartsLibrary({ q }: { q: string }) {
           columns={partColumns}
           rowKey={(r) => r.id}
           limit={200}
-          csvName="delvecat-test-library-parts.csv"
+          csvName="delvecat-build-parts.csv"
           empty={<p className="muted">No part matches “{q}”.</p>}
         />
       )}

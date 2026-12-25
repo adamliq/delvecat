@@ -72,6 +72,10 @@ export function commandInventory(catalog: Catalog): CommandRow[] {
       } else if (c && r.custom && r.custom.id !== c.id) {
         r.risk ??= customRisk(c);
       }
+      // A writing command is risky where an unscheduled search runs it (as on the search's own page).
+      if (!r.risk && WRITING_COMMANDS[name] && !(e.properties as { isScheduled?: boolean } | undefined)?.isScheduled) {
+        r.risk = `${WRITING_COMMANDS[name]} (risky outside scheduled searches)`;
+      }
       r.stacks.add(e.instance);
       r.searches++;
       if (!e.disabled) r.enabled++;

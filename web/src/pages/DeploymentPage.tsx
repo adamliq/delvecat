@@ -43,6 +43,9 @@ export function DeploymentPage() {
     );
   }
   const all = (f: (s: TopoServer) => number) => servers.reduce((n, s) => n + f(s), 0);
+  // A machine that is a client of two deployment servers is one client: its memberships share
+  // its name (the client GUID), as on the Servers page.
+  const machines = (f: (s: TopoServer) => Entity[]) => new Set(servers.flatMap((s) => f(s).map((c) => c.name))).size;
   // By name: each server holds its own copy of an app.
   const apps = new Set(servers.flatMap((s) => [...s.classes.flatMap((c) => c.apps.map((a) => a.app.name)), ...s.unserved.map((a) => a.name)])).size;
   return (
@@ -54,8 +57,8 @@ export function DeploymentPage() {
         {servers.some((s) => s.nodes.length > 1) && <span className="chip">{plural(servers.filter((s) => s.nodes.length > 1).length, "cluster")}</span>}
         <span className="chip">{plural(all((s) => s.classes.length), "server class", "server classes")}</span>
         <span className="chip">{plural(apps, "app")}</span>
-        <span className="chip">{plural(all((s) => s.clients.length), "client")}</span>
-        {all((s) => s.silent.length) > 0 && <span className="chip chip-warn">{plural(all((s) => s.silent.length), "client")} not phoning home</span>}
+        <span className="chip">{plural(machines((s) => s.clients), "client")}</span>
+        {machines((s) => s.silent) > 0 && <span className="chip chip-warn">{plural(machines((s) => s.silent), "client")} not phoning home</span>}
         {all((s) => s.failedInstalls) > 0 && <span className="chip chip-warn">{plural(all((s) => s.failedInstalls), "failed install")}</span>}
         {all((s) => s.unserved.length) > 0 && <span className="chip">{plural(all((s) => s.unserved.length), "app")} no class deploys</span>}
       </div>

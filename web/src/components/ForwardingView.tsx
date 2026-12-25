@@ -120,19 +120,24 @@ export function ForwardingView({ f }: { f: Forwarding }) {
       {routed.length > 0 && <p className="small">Also configured for events transforms route there (not a forwarding tier): {[...new Set(routed.map((h) => `${f.nodes.get(h.from)?.name ?? h.from} → ${f.nodes.get(h.to)?.name ?? h.to}`))].slice(0, 8).join("; ")}{routed.length > 8 ? "…" : ""}.</p>}
 
       <h2>Routes</h2>
+      {/* Wide tables scroll in their own box, not the whole page (phones). */}
+      <div className="table-wrap">
       <table className="mini-table">
         <thead><tr><th>Route</th><th className="num">Forwarders</th></tr></thead>
         <tbody>{f.routes.slice(0, 50).map((r, i) => (
           <tr key={i}><td>{describeRoute(f, r)}{r.sources.length <= 3 && <div className="small muted">{r.sources.map((s) => s.name).join(", ")}</div>}</td><td className="num">{r.sources.length.toLocaleString()}</td></tr>
         ))}</tbody>
       </table>
+      </div>
 
       {f.intermediates.length > 0 && <>
         <h2>Intermediate forwarders</h2>
+        <div className="table-wrap">
         <table className="mini-table">
           <thead><tr><th>Forwarder</th><th>Tier</th><th className="num">Sending to it</th><th>Sends to</th><th>TLS and acknowledgement</th></tr></thead>
           <tbody>{f.intermediates.map((n) => <IntermediateRow key={n.key} f={f} n={n} />)}</tbody>
         </table>
+        </div>
       </>}
     </div>
   );

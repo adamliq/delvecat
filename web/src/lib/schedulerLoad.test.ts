@@ -44,6 +44,13 @@ describe("scheduler load", () => {
     expect(load).toMatchObject({ hasRuns: true, runs: 10, skipped: 2, failed: 1, window: "-24h" });
   });
 
+  it("rounds run time a day, so the CSV has no float noise", () => {
+    // 0.099 * 96 is 9.504000000000001 in floating point.
+    const r = schedRow(search("x", "*/15 * * * *", {}, { total: 10, avgRuntimeSecs: 0.099 }));
+    expect(r.perDay).toBe(96);
+    expect(r.dailySecs).toBe(9.504);
+  });
+
   it("leaves out disabled and unscheduled searches", () => {
     expect(isScheduledSearch(search("on", "* * * * *"))).toBe(true);
     expect(isScheduledSearch({ ...search("off", "* * * * *"), disabled: true } as Entity)).toBe(false);

@@ -169,11 +169,16 @@ export function Home() {
   // fields); with one stack chosen, that stack's.
   const gov = counts;
   const unhealthy = { length: counts.unhealthy };
-  const coverage: [string, number, string][] = [
-    ["have a description", described, searchPath({ documented: "no" })],
-    ["have an owner", owned, "/insights"],
-    ["are classified", classified, "/governance"],
+  // Built-in settings shown too, so the list holds every configured object the tile counts.
+  const undescribed = searchPath({ documented: "no", settings: "1" });
+  // Each tile says where it goes: only the first lists the objects that lack it.
+  const coverage: [string, number, string, string][] = [
+    ["have a description", described, undescribed, "Show the objects that lack it"],
+    ["have an owner", owned, "/insights", "Ownership on the Insights page"],
+    ["are classified", classified, "/governance", "Classifications on the Governance page"],
   ];
+  // A share above zero never reads 0%.
+  const share = (n: number) => { const p = Math.round((n / total) * 100); return `${n > 0 && p === 0 ? "<1" : p}%`; };
   const history = bundle.healthHistory ?? [];
   const glance: { num: string | undefined; of?: string; label: string; to: string; title?: string; tone?: "critical" | "warning"; trend?: number[]; note?: string }[] = [
     ...(healthReport ? [
@@ -228,7 +233,7 @@ export function Home() {
               {tierLabel(catalog, i) && <div className="small">{tierLabel(catalog, i)}</div>}
               <DeploymentTiers bundle={bundle} id={i.id} />
               <p className="small stack-counts">
-                <Link to={searchPath({ instance: i.id })}>{(perInstance.get(i.id)?.objects ?? 0).toLocaleString()} objects</Link>{counts.observed > 0 && <span className="muted small"> (hosts and sources included)</span>}
+                <Link to={searchPath({ instance: i.id, settings: "1" })}>{(perInstance.get(i.id)?.objects ?? 0).toLocaleString()} objects</Link>{counts.observed > 0 && <span className="muted small"> (hosts and sources included)</span>}
                 <InstanceFindings counts={healthReport ? perInstance.get(i.id) : undefined} id={i.id} />
               </p>
               <p className="small muted">
@@ -283,12 +288,12 @@ export function Home() {
       <section>
         <h2>Documentation</h2>
         <StatTiles label="Documentation">
-          {coverage.map(([label, n, to]) => (
-            <StatTile key={label} value={`${Math.round((n / total) * 100)}%`} label={label} note={`${n.toLocaleString()} of ${total.toLocaleString()} configured objects`} to={to} title="Show the objects that lack it" />
+          {coverage.map(([label, n, to, title]) => (
+            <StatTile key={label} value={share(n)} label={label} note={`${n.toLocaleString()} of ${total.toLocaleString()} configured objects`} to={to} title={title} />
           ))}
         </StatTiles>
         <p className="small">
-          <Link to={searchPath({ documented: "no" })}>Find objects without a description</Link> ·{" "}
+          <Link to={undescribed}>Find objects without a description</Link> ·{" "}
           <Link to="/glossary">Glossary ({(bundle.glossary ?? []).length} terms)</Link>
         </p>
       </section>

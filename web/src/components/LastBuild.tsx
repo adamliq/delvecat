@@ -19,6 +19,9 @@ export function LastBuild({ bundle, status }: { bundle: CatalogBundle; status?: 
   if (!rows.length) return <p className="muted">This catalog does not record what its build ran.</p>;
   const s = buildSummary(bundle, rows);
   const multi = new Set(rows.map((r) => r.instance).filter(Boolean)).size > 1;
+  // Stack names, as the instance cards show them (the id stays in the tooltip).
+  const names = new Map(bundle.instances.map((i) => [i.id, i.name]));
+  const stackName = (r: Row) => (r.instance ? names.get(r.instance) ?? r.instance : "");
   // A newer build that failed (or was not published) left this catalog in place.
   const newerFailed = status?.state === "failed" && (!status.finishedAt || status.finishedAt > bundle.generatedAt) ? status : null;
   const by = status?.state === "done" && status.user ? status.user : undefined;
@@ -66,10 +69,10 @@ export function LastBuild({ bundle, status }: { bundle: CatalogBundle; status?: 
           { label: "#", value: (r) => r.n },
           { label: "Area", value: (r) => r.area },
           { label: "Item", value: (r) => r.part, render: (r) => <span title={r.connector}>{r.part}</span> },
-          ...(multi ? [{ label: "Instance", value: (r: Row) => r.instance ?? "" }] : []),
-          { label: "Status", value: (r) => ORDER[r.status], render: (r) => <span className={`status status-${r.status}`}>{STATUS_WORDS[r.status]}</span> },
+          ...(multi ? [{ label: "Instance", value: stackName, render: (r: Row) => <span title={r.instance}>{stackName(r)}</span> }] : []),
+          { label: "Status", value: (r) => ORDER[r.status], csv: (r) => STATUS_WORDS[r.status], render: (r) => <span className={`status status-${r.status}`}>{STATUS_WORDS[r.status]}</span> },
           { label: "Results", title: "Objects (or other counts) the item found", value: (r) => r.objects, render: (r) => (r.objects === undefined ? "—" : r.objects.toLocaleString()) },
-          { label: "Time", value: (r) => r.seconds, render: (r) => (r.seconds === undefined ? "—" : fmtDuration(r.seconds)) },
+          { label: "Time", value: (r) => r.seconds, csvLabel: "Time (s)", render: (r) => (r.seconds === undefined ? "—" : fmtDuration(r.seconds)) },
           { label: "Notes", value: (r) => r.reason ?? "" },
         ]}
       />

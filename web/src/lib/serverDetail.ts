@@ -7,6 +7,7 @@
 import type { Catalog } from "./catalog";
 import type { ChangeSummary, Entity } from "../generated/catalog";
 import type { DailySeries } from "./health";
+import { isScheduledSearch } from "./schedulerLoad";
 import { num, observed, props, str, type ServerRow } from "./servers";
 
 /** Objects of one type that belong to the stacks built on the server (a deployment server's
@@ -131,7 +132,9 @@ export interface SearchStats {
 export const HEAVY_SECS = 5;
 
 export function searchStats(catalog: Catalog, row: ServerRow): SearchStats {
-  const scheduled = ofBuilt(catalog, row, "savedSearch").filter((e) => props(e).isScheduled === true);
+  // The same searches the Scheduler page counts: enabled scheduled searches and scheduled
+  // views (a scheduled dashboard export runs, and can fail, like a search).
+  const scheduled = [...ofBuilt(catalog, row, "savedSearch"), ...ofBuilt(catalog, row, "scheduledView")].filter(isScheduledSearch);
   const correlation = ofBuilt(catalog, row, "correlationSearch");
   let runs = 0, skipped = 0, failed = 0;
   let window: string | undefined;

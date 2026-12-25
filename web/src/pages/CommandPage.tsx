@@ -28,10 +28,12 @@ export function CommandPage() {
         <p className="lede">
           {custom.size ? <>Custom search command{custom.size > 1 ? ` on ${custom.size} stacks` : ""}: {[...custom.values()].map((c, i) => (
             <span key={c.id}>{i > 0 && ", "}<Link to={entityPath(c.id)}>{c.app ?? c.name}{multi ? ` (${stackName(c.instance)})` : ""}</Link></span>
-          ))}.</> : <>Built-in Splunk command.</>}{" "}
+          ))}.</> : searches.length || RISKY_COMMANDS[name] || WRITING_COMMANDS[name] ? <>Built-in Splunk command.</>
+            // A typed or old link: nothing in the catalog says what this name is.
+            : <>No search or custom command in the catalog has this name.</>}{" "}
           Run by {searches.length.toLocaleString()} search{searches.length === 1 ? "" : "es"}{multi && stacks.size ? ` on ${stacks.size} stack${stacks.size === 1 ? "" : "s"}` : ""}.
         </p>
-        {risk && <p className="notice"><strong>! Risky:</strong> it {risk}. Check that the searches below are still wanted and that only the right roles can edit them.</p>}
+        {risk && <p className="notice"><strong>! Risky:</strong> it {risk}.{searches.length > 0 && " Check that the searches below are still wanted and that only the right roles can edit them."}</p>}
       </div>
       {searches.length === 0 ? (
         <p className="muted">No search in the catalog runs this command.</p>
@@ -51,7 +53,7 @@ export function CommandPage() {
           ]}
         />
       )}
-      <p className="small"><Link to={searchPath({ command: name })}>Open these in Browse</Link> to filter them further.</p>
+      {searches.length > 0 && <p className="small"><Link to={searchPath({ command: name })}>Open these in Browse</Link> to filter them further.</p>}
       {name === "rest" && <RestEndpoints />}
     </div>
   );

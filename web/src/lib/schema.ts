@@ -181,9 +181,27 @@ export function similarSchemas(catalog: Catalog, st: Entity, limit = 6) {
     .filter((o) => o.id !== st.id && !(o.type === st.type && o.name === st.name))
     .map((o) => ({ entity: o, ...similarity(mine, names(catalog, o)) }))
     .filter((r) => r.shared.length)
-    .sort((a, b) => b.score - a.score || b.shared.length - a.shared.length)
+    .sort(bestFirst)
+    .reduce(onePerName(st.instance), [])
+    // Sorted again: the own stack's copy can score lower than the copy whose place it took.
+    .sort(bestFirst)
     .slice(0, limit);
 }
+
+type Similar = { entity: Entity; shared: string[]; score: number };
+const bestFirst = (a: Similar, b: Similar) => b.score - a.score || b.shared.length - a.shared.length;
+/** One entry per sourcetype or lookup name (the same one on several stacks would fill the list
+ * with copies): the one on the object's own stack, else the best scoring (they come best first). */
+const onePerName = (instance: string | undefined) => {
+  const at = new Map<string, number>();
+  return (out: Similar[], r: Similar) => {
+    const key = `${r.entity.type}|${r.entity.name}`;
+    const i = at.get(key);
+    if (i === undefined) { at.set(key, out.length); out.push(r); }
+    else if (r.entity.instance === instance && out[i].entity.instance !== instance) out[i] = r;
+    return out;
+  };
+};
 
 export type CompareStatus = "same" | "differs" | "onlyA" | "onlyB";
 

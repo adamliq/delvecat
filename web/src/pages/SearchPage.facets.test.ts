@@ -22,3 +22,11 @@ describe("relaxations", () => {
     expect(r2).toEqual([{ drop: "health", n: 7 }, { drop: "q", n: 4 }]);
   });
 });
+
+describe("relaxations with the next-steps text", () => {
+  it("keeps the text in force when dropping another filter, and offers dropping it", () => {
+    // Results only without the text: dropping the type alone gives none.
+    const count = (_q: string, f: Record<string, string[] | undefined>, t: { steps?: string }) => (t.steps ? 0 : f.type ? 2 : 9);
+    expect(relaxations(count, "", { type: ["index"] }, 6, { steps: "ping" })).toEqual([{ drop: "steps", n: 2 }]);
+  });
+});

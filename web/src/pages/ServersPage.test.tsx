@@ -128,6 +128,40 @@ describe("servers page", () => {
     expect(html).not.toContain("server-panel server-panel-max");
   });
 
+  it("lists the servers without findings under Health: OK", () => {
+    const all = servers(demo);
+    const ok = all.filter((r) => !r.health || r.health === "ok").length;
+    expect(ok).toBeGreaterThan(0);
+    expect(page("/servers?health=ok")).toContain(`${ok} of ${all.length} servers shown`);
+  });
+
+  it("links to a lineage view and to findings the search finds", () => {
+    const rows = servers(demo);
+    const idx = rows.find((r) => r.name === "acme-idx02.acme.example")!;
+    const html = page(`/servers?sel=${encodeURIComponent(idx.key)}`);
+    // The findings are on the object named by the short host name, not the full domain name.
+    expect(html).toContain(`href="/findings?q=${encodeURIComponent(idx.checks[0].on.name)}"`);
+    expect(html).not.toContain("q=acme-idx02.acme.example");
+    // A finding on the stack's own object does not make the link search for the stack's name
+    // (which every finding in the stack matches): the server's own objects come first.
+    const shRow = rows.find((r) => r.name === "9306d2af8296")!;
+    expect(shRow.checks[0].on.type).toBe("instance");
+    expect(page(`/servers?sel=${encodeURIComponent(shRow.key)}`)).toContain(`href="/findings?q=9306d2af8296"`);
+    // Only stack findings: the short host name, which those findings' messages name.
+    const idx1 = rows.find((r) => r.name === "acme-idx01.acme.example")!;
+    expect(idx1.checks.every((c) => c.on.type === "instance")).toBe(true);
+    expect(page(`/servers?sel=${encodeURIComponent(idx1.key)}`)).toContain(`href="/findings?q=acme-idx01"`);
+    // The search head's host object has a Lineage tab; its splunkServer object has none.
+    const sh = rows.find((r) => r.name === "9306d2af8296")!;
+    const host = sh.objects.find((e) => e.type === "host")!;
+    expect(page(`/servers?sel=${encodeURIComponent(sh.key)}`)).toMatch(new RegExp(`href="/entity/${encodeURIComponent(host.id)}\\?tab=lineage"[^>]*>Open lineage<`));
+    // A server with neither a host nor a deployment client object: its page, not a missing tab.
+    const cloud = rows.find((r) => r.objects.length > 0 && r.objects.every((e) => e.type !== "host" && e.type !== "deploymentClient" && !e.lineage))!;
+    const html2 = page(`/servers?sel=${encodeURIComponent(cloud.key)}`);
+    expect(html2).toContain("Open its page");
+    expect(html2).not.toContain("Open lineage");
+  });
+
   it("maximises the panel over the page, with the facts in columns", () => {
     const key = servers(demo).find((r) => r.name === "uf-linux-01")!.key;
     const html = page(`/servers?sel=${encodeURIComponent(key)}&panel=max`);
@@ -283,7 +317,7 @@ describe("servers page", () => {
     expect(g.find((x) => x.label.startsWith("HEC queue"))).toMatchObject({ label: "HEC queue peak", value: "92%", tone: "warning" });
     expect(g.find((x) => x.label.startsWith("HEC errors"))!.label).toMatch(/^HEC errors( in [^(]+)? \(1,830 to a disabled token\)$/);
     // Few runs: a count, not coloured.
-    expect(g.find((x) => x.group === "Searches" && !x.count)).toMatchObject({ value: 2, label: "of 13 scheduled runs skipped", tone: undefined });
+    expect(g.find((x) => x.group === "Searches" && !x.count)).toMatchObject({ value: 2, label: "of 14 scheduled runs skipped", tone: undefined });
     expect(g.some((x) => x.label === "auth tokens expired")).toBe(true);
     expect(g.find((x) => x.group === "License")).toMatchObject({ value: "94%", tone: "warning" });
     expect(g.every((x) => typeof x.value === "string" || x.value > 0)).toBe(true);
