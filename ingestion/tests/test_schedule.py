@@ -38,7 +38,7 @@ USER_KEY = "user-session-key-0123456789abcdef"
 @pytest.mark.parametrize("case", CASES["build"], ids=lambda c: c["search"][:60])
 def test_the_build_search_is_the_one_the_build_page_makes(case):
     # The Build page's buildSearch makes the same searches (web/src/lib/schedule.test.ts).
-    assert build_search(case["options"], case.get("sendIndex")) == case["search"]
+    assert build_search(case["options"], case.get("sendIndex"), case.get("send")) == case["search"]
 
 
 @pytest.mark.parametrize("case", CASES["import"], ids=lambda c: c["search"])

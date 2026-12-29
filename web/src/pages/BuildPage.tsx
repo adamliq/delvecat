@@ -9,7 +9,7 @@ import { AzureSubscriptionsPanel, AzureTenantsPanel } from "../components/AzureT
 import { IngestPipelinesPanel } from "../components/IngestPipelinesPanel";
 import { CloudAllowlistPanel } from "../components/CloudAllowlistPanel";
 import { ImportProgress } from "../components/ImportProgress";
-import { DEFAULT_EXCHANGE_INDEX } from "../lib/transfer";
+import { exchangeIndex } from "../lib/transfer";
 import { SchedulePanel } from "../components/SchedulePanel";
 import { ImportSchedulePanel } from "../components/ImportSchedulePanel";
 import { waitingWords, type ImportCheck } from "../lib/importSchedule";
@@ -265,7 +265,16 @@ export function BuildPage() {
   // ?section= (links from other pages, e.g. "import the diagnostic settings"): open on that panel.
   const section = params.get("section");
   useEffect(() => {
-    if (tab === "imports" && section && /^build-[a-z-]+$/.test(section)) requestAnimationFrame(() => jumpTo(document.getElementById(section)));
+    if (!section || !/^build-[a-z-]+$/.test(section)) return;
+    if (tab === "imports") { requestAnimationFrame(() => jumpTo(document.getElementById(section))); return; }
+    // The Build tab's panels (the scheduled import, from Home) appear once Splunk answers:
+    // look again for a few seconds, then give up quietly.
+    let tries = 0;
+    const timer = setInterval(() => {
+      const el = document.getElementById(section);
+      if (el || ++tries >= 20) { clearInterval(timer); if (el) jumpTo(el); }
+    }, 250);
+    return () => clearInterval(timer);
   }, [tab, section]);
   const [summaries, setSummaries] = useState<Record<string, ImportSummary | null>>({});
   const reportFor = useCallback((id: string) => (s: ImportSummary | null) => setSummaries((m) => (m[id] === s ? m : { ...m, [id]: s })), []);
@@ -279,6 +288,11 @@ export function BuildPage() {
   // version): counted here so the Imports overview does not read as if nothing waits.
   const [waitingNames, setWaitingNames] = useState<string[]>([]);
   const onCheck = useCallback((c: ImportCheck | null) => setWaitingNames(c?.needsDecision ?? []), []);
+  // The index the scheduled import checks (while it runs), and those stacks here came from:
+  // Options, the scheduled import and Look for catalogs start from the same one.
+  const [checkedIndex, setCheckedIndex] = useState<string | undefined>(undefined);
+  const importedIndexes = useMemo(() => (bundle?.instances ?? []).map((i) => i.imported?.index), [bundle]);
+  const sharedIndex = exchangeIndex({ schedule: checkedIndex, build: opts.importIndex, imported: importedIndexes });
   // Less those imported since the check (from the Imports tab): the next check would not
   // list them again either.
   const waitingStacks = useMemo(() => {
@@ -502,6 +516,9 @@ export function BuildPage() {
                 </label>
               ))}
             </div>
+            <span className="muted small">
+              A master with slaves sending to it, step by step: <Link to="/help#master-slave">Setting up a master and slaves</Link> (Help).
+            </span>
           </fieldset>
           <div className="field">
             <label htmlFor="build-host">Host name</label>
@@ -607,7 +624,7 @@ export function BuildPage() {
             <input
               id="build-import-index"
               value={opts.importIndex ?? ""}
-              placeholder={`e.g. ${DEFAULT_EXCHANGE_INDEX}`}
+              placeholder={`e.g. ${sharedIndex}`}
               list="delvecat-exchange-index"
               onChange={(e) => edit({ importIndex: e.target.value.trim() })}
               disabled={running}
@@ -616,7 +633,13 @@ export function BuildPage() {
             <span className="muted small">
               Leave empty to skip. Stacks imported from that index (Export and import, From an index) take their newest copy, sent by the same host.
             </span>
-            <datalist id="delvecat-exchange-index"><option value={DEFAULT_EXCHANGE_INDEX} /></datalist>
+            <datalist id="delvecat-exchange-index"><option value={sharedIndex} /></datalist>
+            {checkedIndex && opts.importIndex && !badImportIndex && opts.importIndex !== checkedIndex && (
+              <span className="notice small">
+                The scheduled import checks index <code>{checkedIndex}</code>: builds and checks each leave the stacks imported from
+                the other index alone. Use the same index in both, unless two are meant.
+              </span>
+            )}
             {badImportIndex && (
               <span className="error">Not an index name (letters, digits, _ and -, up to 80 characters)</span>
             )}
@@ -741,6 +764,7 @@ export function BuildPage() {
           options={opts}
           role={roleKnown ? (opts.delvecatRole ?? "") : undefined}
           lastRun={lastBuildAt(status)}
+          imported={others.map((i) => ({ id: i.id, name: i.name ?? i.id }))}
           blocked={
             opts.parts.length === 0
               ? "Select at least one part above first."
@@ -754,7 +778,8 @@ export function BuildPage() {
       {/* For the master other stacks send their catalogs to: import them between builds. */}
       {allowed && (
         <ImportSchedulePanel role={roleKnown ? (opts.delvecatRole ?? "") : undefined}
-          onImported={() => { void refresh(); reload(); }} onCheck={onCheck} />
+          onImported={() => { void refresh(); reload(); }} onCheck={onCheck} onIndex={setCheckedIndex}
+          buildIndex={opts.importIndex} importedIndexes={importedIndexes} bundle={bundle} />
       )}
 
       </div>
@@ -773,7 +798,7 @@ export function BuildPage() {
         { id: "build-cloud-allowlist", title: "Splunk Cloud IP allowlists", summary: summaries["build-cloud-allowlist"] },
       ]} />
 
-      <TransferPanel bundle={bundle} canImport={!!allowed} inSplunk onImported={() => { void refresh(); reload(); }} />
+      <TransferPanel bundle={bundle} canImport={!!allowed} inSplunk defaultIndex={sharedIndex} onImported={() => { void refresh(); reload(); }} />
 
       <AzureDiagnosticsPanel entities={entities} canImport={!!allowed} onSummary={onDiag} />
       <AzureTenantsPanel entities={entities} canImport={!!allowed} onSummary={onTenants} />

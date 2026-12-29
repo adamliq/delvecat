@@ -1,6 +1,7 @@
 import { APP, splunkdUrl } from "./splunkSource";
 import { formKey, redactOption, withNeeds, type BuildOptions } from "./splunkBuild";
 import type { ImportOptions } from "./importSchedule";
+import type { SendOptions } from "./sending";
 
 /** The scheduled report the app ships (disabled) for building on a schedule. */
 export const SCHEDULE_NAME = "Licoryx Delvecat - scheduled build";
@@ -150,7 +151,7 @@ export function buildScheduleOptions(o: BuildOptions): BuildScheduleOptions {
 /** What the Build page asks the app's schedule endpoint for: one of its own two reports on
  * (when, and with which options) or off (its search and time stay as saved). */
 export type ScheduleRequest =
-  | { report: "build"; enabled: true; cron: string; options: BuildScheduleOptions; sendIndex?: string }
+  | { report: "build"; enabled: true; cron: string; options: BuildScheduleOptions; sendIndex?: string; send?: SendOptions }
   | { report: "import"; enabled: true; cron: string; options: ImportOptions }
   | { report: "build" | "import"; enabled: false };
 

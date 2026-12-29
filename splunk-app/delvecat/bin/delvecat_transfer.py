@@ -12,6 +12,10 @@ instance, and keeps it out of builds and checks that add new stacks from an inde
 {"action": "ignore", "instance": "<id>", "host": "<host>"} keeps a stack not imported yet
 out of them, and {"action": "unignore", "instance": "<id>"} lets them take it again (an
 import of it does too).
+{"action": "verifySent"} looks in the index for the copy this stack noted it sent last
+(read-only, with your session); {"action": "checkMaster", "url": "https://master:8089",
+"token": "...", "verify": true} reads what the main stack's scheduled import last said of
+this stack's copies (its small indexImport document only).
 mode "combine" keeps this stack's instances and takes the imported ones (an instance in
 both is replaced); "replace" publishes the imported catalog alone. Only catalog
 publishers and admins may call it. The other stack is only read; the token is used
@@ -40,6 +44,7 @@ from delvecat_ingest.exchange import (  # noqa: E402
     offers,
 )
 from delvecat_ingest.publish import Busy, holder, read_status  # noqa: E402
+from delvecat_ingest.sending import master_view, read_last_sent, verify_sent  # noqa: E402
 from delvecat_ingest.transfer import (  # noqa: E402
     TransferError,
     decline,
@@ -116,6 +121,29 @@ class TransferHandler(PersistentServerConnectionApplication):
                     with contextlib.suppress(Exception):  # only to explain an empty list
                         reply["indexEvents"] = index_events(local, index)
                 return _reply(200, reply)
+            # What this stack sent last, looked for in the index and asked of the main stack:
+            # read-only, and not held up by a build.
+            if body.get("action") == "verifySent":
+                last = read_last_sent(local, APP, COLLECTION)
+                return _reply(200, {"lastSent": last, "verify": verify_sent(local, last)})
+            if body.get("action") == "checkMaster":
+                last = read_last_sent(local, APP, COLLECTION)
+                if not last or not last.get("instances"):
+                    raise TransferError("No copy sent from here is noted yet: send one first.")
+                target = parse_target(str(body.get("url") or ""))
+                remote = HttpTransport(
+                    target.url,
+                    str(body.get("token") or ""),
+                    verify=body.get("verify", True) is not False,
+                    trust_env=False,
+                    timeout=60,
+                    allowed_writes=(),
+                )
+                try:
+                    view = master_view(remote, last["instances"], APP, COLLECTION)
+                finally:
+                    remote.close()
+                return _reply(200, {"lastSent": last, "master": view})
             # Only the app's list of stacks kept out is written, not the catalog: not held
             # up by a build.
             if body.get("action") in ("ignore", "unignore"):

@@ -12,11 +12,12 @@ from pathlib import Path
 import pytest
 
 from delvecat_ingest import exchange
-from delvecat_ingest.exchange import CHECK, export_rows, import_offer, import_updates, offers
+from delvecat_ingest.exchange import CHECK, import_offer, import_updates, offers
 from delvecat_ingest.inapp import build_here
 from delvecat_ingest.publish import publish_bundle, read_published, save_doc
 from delvecat_ingest.transport import FixtureTransport, SearchError
 
+from .exchange_copies import export_rows
 from .test_app_commands import ago, app  # noqa: F401 - the fixture loads the app's scripts
 from .test_exchange import FakeIndex, Local
 from .test_publish import FakeKV, read_back, transport
@@ -184,19 +185,55 @@ def test_a_build_starting_meanwhile_keeps_its_turn(hub, es, monkeypatch):
 
 
 def test_a_catalog_published_meanwhile_is_not_lost_under_this_one(hub, es, monkeypatch):
+    """Published again while the check made its catalog: made again from the one published
+    now, with the copy read already (the index is not read again), and published."""
     kv, index = with_es_imported(hub, es)
     index.send(export_rows(es, now=T2), "es-sh")
     real = exchange.rebuild
+    calls = []
+    # Published again as it was (es still imported), with this stack's name changed.
+    published = read_back(kv)
+    renamed = [
+        {**i, "name": "Main, again"} if i["id"] == "hub" else i for i in published["instances"]
+    ]
+    republished = {**published, "instances": renamed}
 
     def published_meanwhile(*args, **kwargs):
-        publish_bundle(hub, transport(kv), log=lambda _m: None, force=True)
+        calls.append(1)
+        if len(calls) == 1:
+            publish_bundle(republished, transport(kv), log=lambda _m: None, force=True)
         return real(*args, **kwargs)
 
     monkeypatch.setattr(exchange, "rebuild", published_meanwhile)
     result = import_updates(Local(kv, index), INDEX, "scheduled import")
-    assert result["state"] == "skipped" and "published again meanwhile" in result["message"]
-    assert {i["id"] for i in read_back(kv)["instances"]} == {"hub"}  # the other one stays
+    assert result["state"] == "imported" and result["refreshed"] == ["ES search head"]
+    # One fetch by the import from the Build page, one by the check.
+    assert len(calls) == 2 and index.searches.count("exchange fetch") == 2
+    after = read_back(kv)
+    # The catalog published meanwhile is the one imported into (hub's new name stays).
+    assert {i["id"]: i["name"] for i in after["instances"]}["hub"] == "Main, again"
+    assert marks(after)["es"]["sentAt"] == "2026-11-21T03:00:00Z"
     assert "build" not in kv.docs  # the claim was given back (there was no build status)
+
+
+def test_a_catalog_published_meanwhile_twice_waits_for_the_next_check(hub, es, monkeypatch):
+    kv, index = with_es_imported(hub, es)
+    index.send(export_rows(es, now=T2), "es-sh")
+    real = exchange.rebuild
+
+    published = read_back(kv)
+
+    def published_meanwhile(*args, **kwargs):
+        publish_bundle(published, transport(kv), log=lambda _m: None, force=True)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(exchange, "rebuild", published_meanwhile)
+    result = import_updates(Local(kv, index), INDEX, "scheduled import")
+    assert result["state"] == "skipped" and "published again meanwhile, twice" in result["message"]
+    # The catalog published meanwhile stays: es as it was imported before.
+    assert marks(read_back(kv))["es"]["sentAt"] == "2026-11-20T03:00:00Z"
+    assert index.searches.count("exchange fetch") == 2  # the Build page's, and the check's
+    assert "build" not in kv.docs
 
 
 def test_an_index_that_cannot_be_searched_is_a_failure_not_nothing_new(hub, es):

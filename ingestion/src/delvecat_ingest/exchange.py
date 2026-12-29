@@ -65,8 +65,22 @@ from .publish import (
     read_status,
     save_doc,
 )
+from .sending import GENERATOR as GENERATOR_NAME
+from .sending import (
+    VERSION_GAP,
+    app_version,
+    content_sha,
+    generator,
+    generator_of,
+    provenance,
+    provenance_of,
+    sha_of,
+    version_gap,
+    version_words,
+)
 from .transfer import (
     TransferError,
+    _source,
     check_catalog,
     check_versions,
     combine,
@@ -160,6 +174,18 @@ def export_rows(
     """The events that send ``bundle``'s own instances (or ``instances``, imported ones
     too, to relay them): a manifest, then the compressed catalog in parts. For
     ``| collect``: fields only; the commands returning them add ``_time``."""
+    return export_copy(bundle, instances, now=now, part_chars=part_chars, sender=sender)[0]
+
+
+def export_copy(
+    bundle: dict[str, Any],
+    instances: set[str] | None = None,
+    *,
+    now: datetime | None = None,
+    part_chars: int = PART_CHARS,
+    sender: str | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """export_rows, and the manifest they carry (for the sender to note what it sent)."""
     every = {i["id"] for i in bundle.get("instances", [])}
     chosen = own_instances(bundle) if instances is None else set(instances)
     if unknown := chosen - every:
@@ -170,6 +196,9 @@ def export_rows(
             "name the instances to send."
         )
     part = without_instances(bundle, every - chosen)
+    # Of the instances relayed (imported here): where they came from, before that is
+    # stripped below, so the main stack judges their age by when their own stack sent them.
+    relayed = provenance(bundle, chosen, ", ".join(sorted(own_instances(bundle))) or "a relay")
     # What this stack noted about its own imports is its business, not the receiver's, and
     # so is its own history (the changes since its last build and before, its health
     # trend): the main stack works those out for itself, and the changes alone can be as
@@ -197,6 +226,11 @@ def export_rows(
         "chars": sum(len(p) for p in pieces),
         "objects": len(part["entities"]),
         "relationships": len(part["edges"]),
+        # The same for two builds that saw the same Splunk: the sender sends again only when
+        # it changed (or for its keep-alive), and the main stack does not read it again.
+        "contentSha": content_sha(part),
+        **({"generator": made_by} if (made_by := generator()) else {}),
+        **({"provenance": relayed} if relayed else {}),
         **({"sender": sender} if sender else {}),
     }
     ids = ",".join(sorted(chosen))
@@ -209,7 +243,7 @@ def export_rows(
     # them in this order, the small ones first. Empty ones are left out of the event.
     rows: list[dict[str, Any]] = [_row("manifest", generation, instance=ids, manifest=packed)]
     rows += [_row("part", generation, part=n, data=piece) for n, piece in enumerate(pieces, 1)]
-    return rows
+    return rows, manifest
 
 
 def _row(kind: str, generation: str, instance=None, part=None, manifest=None, data=None) -> dict:
@@ -247,6 +281,7 @@ def _manifest(row: dict[str, Any]) -> dict[str, Any] | None:
         and isinstance(i.get("id"), str)
         and 0 < len(i["id"]) <= MAX_NAME
         and isinstance(i.get("name") or "", str)
+        and isinstance(i.get("kind") or "", str)
         for i in m["instances"]
     ):
         return None
@@ -255,7 +290,27 @@ def _manifest(row: dict[str, Any]) -> dict[str, Any] | None:
     if isinstance(m.get("bytes"), bool) or not isinstance(m.get("bytes"), int) or m["bytes"] < 0:
         return None
     # Names are shown on the Build page and in reports: long ones are cut, not refused.
-    m["instances"] = [{**i, "name": (i.get("name") or "")[:MAX_NAME]} for i in m["instances"]]
+    # So are kinds; nothing else a sender adds to an instance is kept.
+    m["instances"] = [
+        {
+            "id": i["id"],
+            "name": (i.get("name") or "")[:MAX_NAME],
+            **({"kind": i["kind"][:MAX_NAME]} if i.get("kind") else {}),
+        }
+        for i in m["instances"]
+    ]
+    # What older senders do not write, or a sender writes wrong, is left out, not refused:
+    # the copy itself is checked against its sha256 all the same.
+    ids = {i["id"] for i in m["instances"]}
+    for key, value in (
+        ("contentSha", sha_of(m.get("contentSha"))),
+        ("generator", generator_of(m.get("generator"))),
+        ("provenance", provenance_of(m.get("provenance"), ids) or None),
+    ):
+        if value is None:
+            m.pop(key, None)
+        else:
+            m[key] = value
     # When the main stack indexed it: set by _manifests from the event, never by the sender.
     m["indexedAt"] = _iso(row.get("delvecat_indexed"))
     return m
@@ -328,7 +383,10 @@ def _offer(
     return {
         "generation": m["generation"],
         "host": host,
-        "instances": [{"id": i["id"], "name": i.get("name") or i["id"]} for i in m["instances"]],
+        "instances": [
+            {"id": i["id"], "name": i.get("name") or i["id"], "kind": i.get("kind") or ""}
+            for i in m["instances"]
+        ],
         "generatedAt": m.get("generatedAt"),
         "sentAt": m.get("sentAt"),
         "indexedAt": m.get("indexedAt"),
@@ -344,11 +402,18 @@ def _offer(
         # A copy from a newer Licoryx Delvecat that this one cannot read: listed, not taken.
         "readable": supported_version(m.get("schemaVersion")),
         "complete": complete,
+        # Checked in _manifest: the content's own sha (the same copy re-sent, see _split),
+        # which version sent it, and where relayed stacks came from.
+        **{k: m[k] for k in ("contentSha", "generator", "provenance") if m.get(k)},
     }
 
 
 def _manifests(
-    transport: Any, index: str, earliest: str, generation: str | None = None
+    transport: Any,
+    index: str,
+    earliest: str,
+    generation: str | None = None,
+    stats: dict[str, Any] | None = None,
 ) -> list[tuple[dict[str, Any], str]]:
     """The manifests in ``index`` (of one copy only, given ``generation``), each once per
     host, as (manifest, host): of each stack, the newest few copies each host sent (newest
@@ -372,6 +437,11 @@ def _manifests(
     )
     seen: set[tuple[str, str]] = set()
     out = []
+    if stats is not None:
+        # The newest index time of a manifest seen: a later check that finds none indexed
+        # since has nothing new to look at (see import_updates).
+        times = [_count(r.get("delvecat_indexed")) for r in rows]
+        stats["indexed"] = max((t for t in times if t is not None), default=0)
     for r in rows:
         m = _manifest(r)
         host = str(r.get("host") or "")
@@ -434,17 +504,21 @@ def offers(
     index: str = DEFAULT_INDEX,
     earliest: str = LOOK_BACK,
     limits: Limits = DEFAULT_LIMITS,
+    stats: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """The newest complete copy of each stack sent to ``index`` by each host that this
     version can read, newest first, with what is known about a newer copy still incomplete
     or from a newer version. Per host: a copy of a stack from somewhere else neither hides
     nor replaces the one from the host it came from. A copy larger than ``limits`` is
-    listed (tooLarge) but never importable."""
+    listed (tooLarge) but never importable. Each says, as ``sendGap``, the seconds between the
+    two newest copies of that stack from that host, when there are two: how often it sends,
+    for the page to compare with how long the index keeps them. ``stats``: given, it gets
+    the newest index time of a manifest (``indexed``)."""
     check_index(index)
     # Copies are told apart by host too: the same copy sent again from another host is
     # listed as that host's, and neither hides the first nor mixes its parts in.
     by_stack: dict[tuple[tuple[str, ...], str], list[tuple[dict[str, Any], str]]] = {}
-    for m, host in _manifests(transport, index, earliest):
+    for m, host in _manifests(transport, index, earliest, stats=stats):
         key = (tuple(sorted(i["id"] for i in m["instances"])), host)
         by_stack.setdefault(key, []).append((m, host))
     for copies in by_stack.values():
@@ -474,6 +548,7 @@ def offers(
         depth += 1
     out = []
     for copies in by_stack.values():
+        gap = _gap(copies)
         listed = [
             _offer(m, h, *have.get((m["generation"], h), (0, 0)), limits)
             for n, (m, h) in enumerate(copies)
@@ -488,11 +563,11 @@ def offers(
             # Only a copy this version cannot read: listed as before (readable false).
             unread = complete[0] if complete else None
             if unread is not None:
-                out.append({**unread, "importable": True})
+                out.append({**unread, "importable": True, **gap})
             else:
-                out.append({**newest, "importable": False})
+                out.append({**newest, "importable": False, **gap})
             continue
-        entry = {**best, "importable": True}
+        entry = {**best, "importable": True, **gap}
         if newest is not best and not newest["complete"]:
             entry["newerIncomplete"] = {
                 k: newest[k] for k in ("generation", "host", "sentAt", "parts", "received")
@@ -508,6 +583,16 @@ def offers(
             }
         out.append(entry)
     return sorted(out, key=_when, reverse=True)
+
+
+def _gap(copies: list[tuple[dict[str, Any], str]]) -> dict[str, int]:
+    """``{"sendGap": seconds}`` between the two newest of ``copies`` (newest first)."""
+    if len(copies) < 2:
+        return {}
+    newest, before = _stamp_time(_when(copies[0][0])), _stamp_time(_when(copies[1][0]))
+    if newest is None or before is None or newest <= before:
+        return {}
+    return {"sendGap": int((newest - before).total_seconds())}
 
 
 def index_events(transport: Any, index: str) -> int | None:
@@ -614,6 +699,87 @@ def _check_ids(bundle: dict[str, Any], generation: str, own_ids: Any = ()) -> No
             )
 
 
+def _confine(bundle: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """``bundle`` with only what is of its own instances: the report lines of its instances
+    (a line naming none is its first instance's, as a merge reads it), the data products'
+    assets among its objects, and the open references from its objects. A copy holding
+    report lines of the main stack's instance, or adding the main stack's objects to its
+    data products, would otherwise put them in the catalog as if this stack had said them.
+    Returns what was left out, in words (empty when nothing was)."""
+    ids = {str(i["id"]) for i in bundle["instances"]}
+    main = str(bundle["instances"][0]["id"])
+    objects = {str(e.get("id")) for e in bundle["entities"]}
+    for record in bundle.get("folded") or []:
+        objects.update(
+            str(s.get("id")) for s in (record or {}).get("stubs") or [] if isinstance(s, dict)
+        )
+    instance_of = {str(e.get("id")): e.get("instance") for e in bundle["entities"]}
+    out = dict(bundle)
+    lines, dropped_lines = [], 0
+    for r in bundle.get("ingestionReport") or []:
+        if not isinstance(r, dict):
+            dropped_lines += 1
+            continue
+        inst = r.get("instance") or main
+        if str(inst) in ids:
+            lines.append({**r, "instance": inst})
+        else:
+            dropped_lines += 1
+    if "ingestionReport" in bundle:
+        out["ingestionReport"] = lines
+    dropped_assets = 0
+    if isinstance(bundle.get("dataProducts"), list):
+        products = []
+        for prod in bundle["dataProducts"]:
+            assets = prod.get("assets") if isinstance(prod, dict) else None
+            if not isinstance(assets, list):
+                products.append(prod)
+                continue
+            mine = [a for a in assets if str(a) in objects]
+            dropped_assets += len(assets) - len(mine)
+            products.append({**prod, "assets": mine})
+        out["dataProducts"] = products
+    dropped_refs = 0
+    if isinstance(bundle.get("references"), list):
+        refs = [
+            r
+            for r in bundle["references"]
+            if isinstance(r, dict) and str(_source(r, instance_of)) in ids
+        ]
+        dropped_refs = len(bundle["references"]) - len(refs)
+        out["references"] = refs
+    said = [
+        f"{n} {what}{'' if n == 1 else 's'}"
+        for n, what in (
+            (dropped_lines, "report line"),
+            (dropped_assets, "data product asset"),
+            (dropped_refs, "open reference"),
+        )
+        if n
+    ]
+    return out, said
+
+
+def _matches_manifest(bundle: dict[str, Any], offer: dict[str, Any]) -> bool:
+    """Whether the instances of a copy are those its manifest lists, by id, name and kind:
+    the names the Build page and the reports show before a copy is first imported come from
+    the manifest, so a copy must not say one name there and hold another."""
+
+    def listed(i: dict[str, Any]) -> tuple[str, str, str]:
+        name = str(i.get("name") or i["id"])[:MAX_NAME]
+        return (str(i["id"]), name, str(i.get("kind") or "")[:MAX_NAME])
+
+    try:
+        got = sorted(listed(i) for i in bundle["instances"])
+        said = sorted(listed(i) for i in offer["instances"])
+    except (KeyError, TypeError, AttributeError):
+        return False
+    # An offer listed by an older version of this code has no kinds: ids and names only.
+    if not any("kind" in i for i in offer["instances"]):
+        got = [(i, n, "") for i, n, _k in got]
+    return got == said
+
+
 def fetch(
     transport: Any,
     index: str,
@@ -621,11 +787,15 @@ def fetch(
     earliest: str = LOOK_BACK,
     limits: Limits = DEFAULT_LIMITS,
     own_ids: Any = (),
+    *,
+    notes: list[str] | None = None,
+    fetched: Fetcher | None = None,
 ) -> dict[str, Any]:
     """The catalog of one complete copy, checked (every part, the sha256, its size, each
-    object's instance; none of ``own_ids``, this stack's instances). Its parts are taken
-    from the host that sent its manifest only (compared here, not in the search: a host
-    name is whatever the sender says, so it is kept out of the SPL)."""
+    object's instance, its instances' names and kinds as its manifest lists them; none of
+    ``own_ids``, this stack's instances), with only what is of its own instances (see
+    _confine; what was left out is said in ``notes``). Its parts are read by ``fetched``
+    (see Fetcher), from the host that sent its manifest only."""
     check_index(index)
     generation = str(offer.get("generation") or "")
     if not GENERATION.match(generation):
@@ -634,21 +804,135 @@ def fetch(
     size = offer.get("bytes")
     if count > limits.parts or (isinstance(size, int) and size > limits.packed):
         raise _too_large_error(generation, limits)
-    rows = _search(
-        transport,
-        "exchange fetch",
-        f'search index="{index}" {KIND}=part {GEN}="{generation}" '
-        f"| dedup {PART} host | fields host {PART} {DATA} | fields - _raw",
-        earliest,
-    )
-    sender = str(offer.get("host") or "")
-    pieces: dict[int, str] = {}
-    for r in rows:
-        if sender and str(r.get("host") or "") != sender:
-            continue
-        n = _number(r.get(PART))
-        if n is not None and isinstance(r.get(DATA), (str, type(None))):
-            pieces.setdefault(n, str(r.get(DATA) or ""))
+    if fetched is None:
+        fetched = Fetcher(transport, index, earliest)
+    kept_as = (*_copy_key(offer), str(offer.get("sha256")))
+    packed = fetched.packed.get(kept_as)
+    if packed is None:
+        packed = _packed(fetched.pieces(offer), offer, index, generation, count, size)
+        fetched.packed[kept_as] = packed
+    return _catalog_of(packed, offer, generation, limits, own_ids, notes)
+
+
+def _copy_key(offer: dict[str, Any]) -> tuple[str, str]:
+    return (str(offer.get("generation") or ""), str(offer.get("host") or ""))
+
+
+# Parts one fetch search returns at most, across the copies it reads (each part is 64 KB as
+# sent): a check taking many small copies reads them in a few searches, not one each, and
+# no search holds more than about this many parts in memory. A copy larger than this is
+# read by a search of its own.
+FETCH_PARTS = 1024
+_clock = time.monotonic  # (tests replace it)
+
+
+class Fetcher:
+    """Reads the parts of the copies a check or a build takes, several copies per search
+    (see FETCH_PARTS), and keeps what each copy's parts hold once checked (its compressed
+    bytes, a fraction of the catalog): a check that has to make its catalog again, as the
+    catalog was published meanwhile, does not read the index again. ``budget``: seconds a
+    check may spend reading copies; once spent, the copies not read yet wait for the next
+    check (see out_of_time)."""
+
+    def __init__(
+        self,
+        transport: Any,
+        index: str,
+        earliest: str = LOOK_BACK,
+        *,
+        batch_parts: int | None = None,
+        budget: float | None = None,
+    ) -> None:
+        self._transport, self._index, self._earliest = transport, check_index(index), earliest
+        self._batch = max(1, int(FETCH_PARTS if batch_parts is None else batch_parts))
+        self._queue: list[dict[str, Any]] = []
+        self._rows: dict[tuple[str, str], dict[int, str]] = {}
+        # (generation, host, sha256) -> the copy's compressed bytes, checked.
+        self.packed: dict[tuple[str, str, str], bytes] = {}
+        self.searches = 0
+        self._deadline = None if not budget else _clock() + budget
+        self.budget = budget
+
+    def expect(self, offers: Any) -> None:
+        """The copies about to be taken, in order: read together with the first asked for."""
+        queued = {_copy_key(o) for o in self._queue}
+        for o in offers:
+            key = _copy_key(o)
+            if GENERATION.match(key[0]) and key not in queued and not self.has(o):
+                self._queue.append(o)
+                queued.add(key)
+
+    def out_of_time(self, offer: dict[str, Any]) -> bool:
+        """Whether the budget is spent and ``offer`` would have to be read (one read already
+        is taken all the same). A copy whose parts an earlier batched search brought in is
+        not waiting on the index any more, so it is taken all the same too: leaving it would
+        make the next check search for it again."""
+        if self._deadline is None or self.has(offer) or _copy_key(offer) in self._rows:
+            return False
+        return _clock() >= self._deadline
+
+    def has(self, offer: dict[str, Any]) -> bool:
+        """Whether ``offer`` was read and checked already."""
+        return (*_copy_key(offer), str(offer.get("sha256"))) in self.packed
+
+    def pieces(self, offer: dict[str, Any]) -> dict[int, str]:
+        """The parts of ``offer`` sent by its host, by number. Its parts are taken from the
+        host that sent its manifest only (compared here, not in the search: a host name is
+        whatever the sender says, so it is kept out of the SPL)."""
+        key = _copy_key(offer)
+        if key not in self._rows:
+            batch = [offer]
+            total = int(offer.get("parts") or 0)
+            for o in self._queue:
+                k = _copy_key(o)
+                if k == key or k in self._rows or self.has(o) or k in {_copy_key(b) for b in batch}:
+                    continue
+                if total + int(o.get("parts") or 0) > self._batch:
+                    continue
+                batch.append(o)
+                total += int(o.get("parts") or 0)
+            self._read(batch)
+        self._queue = [o for o in self._queue if _copy_key(o) != key]
+        return self._rows.pop(key, {})
+
+    def _read(self, batch: list[dict[str, Any]]) -> None:
+        wanted = {_copy_key(o) for o in batch}
+        generations = sorted({g for g, _h in wanted})
+        named = ", ".join(f'"{g}"' for g in generations)  # each checked: x<time>-<hex>
+        self.searches += 1
+        rows = _search(
+            self._transport,
+            "exchange fetch",
+            f'search index="{self._index}" {KIND}=part {GEN} IN ({named}) '
+            f"| dedup {GEN} {PART} host | fields host {GEN} {PART} {DATA} | fields - _raw",
+            self._earliest,
+        )
+        got: dict[tuple[str, str], dict[int, str]] = {k: {} for k in wanted}
+        only = generations[0] if len(generations) == 1 else None
+        for r in rows:
+            gen = str(r.get(GEN) or only or "")
+            host = str(r.get("host") or "")
+            # A copy whose offer names no host takes the parts of any (as before hosts were
+            # told apart); otherwise only those of its own host.
+            pieces = got.get((gen, host)) if (gen, host) in got else got.get((gen, ""))
+            if pieces is None:
+                continue
+            n = _number(r.get(PART))
+            if n is not None and isinstance(r.get(DATA), (str, type(None))):
+                pieces.setdefault(n, str(r.get(DATA) or ""))
+        self._rows.update(got)
+
+
+def _packed(
+    pieces: dict[int, str],
+    offer: dict[str, Any],
+    index: str,
+    generation: str,
+    count: int,
+    size: Any,
+) -> bytes:
+    """The compressed catalog a copy's parts hold, checked against its manifest: every
+    part, its size and its checksum."""
     if missing := [n for n in range(1, count + 1) if n not in pieces]:
         raise Incomplete(
             f"The copy {generation} is incomplete: {len(missing)} of {count} parts are not in "
@@ -667,6 +951,18 @@ def fetch(
         raise ExchangeError(f"The copy {generation} is damaged: not the size its manifest says.")
     if hashlib.sha256(packed).hexdigest() != offer.get("sha256"):
         raise ExchangeError(f"The copy {generation} is damaged: its checksum does not match.")
+    return packed
+
+
+def _catalog_of(
+    packed: bytes,
+    offer: dict[str, Any],
+    generation: str,
+    limits: Limits,
+    own_ids: Any,
+    notes: list[str] | None,
+) -> dict[str, Any]:
+    """The catalog of a copy's compressed bytes, checked (see fetch)."""
     bundle = _unpack(packed, generation, limits)
     if not isinstance(bundle, dict):
         raise ExchangeError(f"The copy {generation} is not a catalog.")
@@ -688,7 +984,18 @@ def fetch(
         raise ExchangeError(f"The copy {generation} is damaged (instances without ids).") from None
     if got != sorted(i["id"] for i in offer["instances"]):
         raise ExchangeError(f"The copy {generation} holds other instances than its manifest says.")
+    if not _matches_manifest(bundle, offer):
+        raise ExchangeError(
+            f"The copy {generation} names its instances otherwise than its manifest does "
+            "(their names or kinds)."
+        )
     _check_ids(bundle, generation, own_ids)
+    bundle, left_out = _confine(bundle)
+    if left_out and notes is not None:
+        listed = (
+            ", ".join(left_out[:-1]) + " and " + left_out[-1] if len(left_out) > 1 else left_out[0]
+        )
+        notes.append(f"left out {listed} not of its own instances")
     return bundle
 
 
@@ -701,6 +1008,25 @@ def _marker(index: str, offer: dict[str, Any]) -> dict[str, Any]:
         "host": offer["host"],
         "generation": offer["generation"],
         **({"sentAt": sent} if sent else {}),
+        # The same content sent again is then not read again (see _split).
+        **({"contentSha": offer["contentSha"]} if offer.get("contentSha") else {}),
+        **({"generator": offer["generator"]} if offer.get("generator") else {}),
+        # Each relayed stack's own origin (transfer.mark_imported sets it per instance).
+        **(
+            {"origins": {p["id"]: _origin(p) for p in offer["provenance"]}}
+            if offer.get("provenance")
+            else {}
+        ),
+    }
+
+
+def _origin(p: dict[str, Any]) -> dict[str, Any]:
+    """A relayed stack's provenance as its mark keeps it: the relays it came through, and
+    the host and time its own stack sent it (its age is judged from that)."""
+    return {
+        "via": p["via"],
+        **({"host": p["originHost"]} if p.get("originHost") else {}),
+        **({"sentAt": p["originSentAt"]} if p.get("originSentAt") else {}),
     }
 
 
@@ -738,7 +1064,8 @@ def import_offer(
             f"{', '.join(sorted(clash))} is this stack's own catalog (it was sent from here): "
             "there is nothing to import."
         )
-    bundle = fetch(local, index, offer, own_ids=own)
+    notes: list[str] = []
+    bundle = fetch(local, index, offer, own_ids=own, notes=notes)
     summary = import_catalog(
         local,
         bundle,
@@ -751,6 +1078,10 @@ def import_offer(
     )
     summary["host"] = offer["host"]
     summary["copy"] = offer["generation"]
+    if version := (offer.get("generator") or {}).get("version"):
+        summary["senderVersion"] = version
+    if notes:
+        summary["leftOut"] = notes
     return summary
 
 
@@ -776,13 +1107,15 @@ def _refreshed(
     ids: set[str],
     own_ids: Any = (),
     limits: Limits = DEFAULT_LIMITS,
+    notes: list[str] | None = None,
+    fetched: Fetcher | None = None,
 ) -> dict[str, Any]:
     """``kept`` with the stacks ``ids`` replaced by their copy in ``offer``. Any other stack
     the copy holds is left out: it was not imported from that host, or not at all."""
     # This stack's own instance is looked for only in what is taken (below): a host that
     # relays may also send the copy of this stack it imported from here, and that part is
     # left out anyway.
-    fresh = fetch(transport, index, offer, limits=limits)
+    fresh = fetch(transport, index, offer, limits=limits, notes=notes, fetched=fetched)
     # Checked here, for this copy alone: the merge with this stack's part, after every copy
     # was taken, refuses it too, and would fail the whole build.
     if fresh.get("redaction"):
@@ -841,15 +1174,21 @@ def _take(
     limits: Limits,
     skip: dict[tuple[str, str], str],
     refusals: list[dict[str, Any]] | None,
+    notes: list[str] | None = None,
+    fetched: Fetcher | None = None,
 ) -> tuple[dict[str, Any], str | None]:
     """``kept`` with ``offer`` taken for ``ids``, or as it was and why not. A copy refused
     before (``skip``) is not read again; one refused now is noted in ``refusals``, unless
-    it may still arrive whole or the index could not be searched (that may pass)."""
+    it may still arrive whole or the index could not be searched (that may pass). What was
+    left out of a copy taken is said in ``notes``."""
     copy = (offer["generation"], offer["host"])
     if copy in skip:
         return kept, f"{skip[copy]} (not read again until {offer['host']} sends another copy)"
     try:
-        return _refreshed(transport, kept, index, user, offer, set(ids), own_ids, limits), None
+        fresh = _refreshed(
+            transport, kept, index, user, offer, set(ids), own_ids, limits, notes, fetched
+        )
+        return fresh, None
     except Exception as exc:  # noqa: BLE001 - one bad copy must not fail the whole build
         # Not a copy still arriving, nor a search that failed: those may pass.
         known = isinstance(exc, TransferError) and not isinstance(exc, Incomplete)
@@ -857,6 +1196,150 @@ def _take(
             note = {"generation": copy[0], "host": copy[1], "reason": _why(exc)[:300]}
             refusals.append({**note, "expanded": limits.expanded})
         return kept, _why(exc)
+
+
+def _split(
+    ids: list[str], offer: dict[str, Any], mark: dict[str, dict[str, Any]]
+) -> tuple[list[str], list[str], list[str]]:
+    """Of the stacks ``ids``, imported with ``mark``: those that hold ``offer`` already,
+    those that hold a newer copy, and those to refresh with it."""
+    current = [i for i in ids if mark[i].get("generation") == offer["generation"]]
+    # A copy older than the one held: the newer one lost parts here since (a peer down, or
+    # parts aged out). Taking it would go back, and the next run forward again, each time
+    # publishing changes that are not.
+    held_at = {i: _held_sent(mark[i]) for i in ids}
+    older = [i for i in ids if i not in current and held_at[i] and _when(offer) < held_at[i]]
+    stale = [i for i in ids if i not in current and i not in older]
+    return current, older, stale
+
+
+def _unchanged(
+    stale: list[str], offer: dict[str, Any], mark: dict[str, dict[str, Any]]
+) -> tuple[list[str], list[str]]:
+    """Of the stacks ``stale`` (see _split): those whose held copy has the same content as
+    ``offer`` (its sender built again and nothing changed), which need not be read, and
+    the rest."""
+    sha = offer.get("contentSha")
+    same = [i for i in stale if sha and mark[i].get("contentSha") == sha]
+    return same, [i for i in stale if i not in same]
+
+
+# How old the last note that a stack is alive (sentAt, or confirmedAt) may be before the
+# scheduled import publishes its re-sent copy's date: it publishes only for that, so not
+# at each re-send, but well before the stale warning (7 days, health.IMPORT_STALE_DAYS).
+CONFIRM_AFTER = 2 * 86400  # seconds
+
+
+def _noted(mark: dict[str, Any]) -> datetime | None:
+    """When a stack was last known alive: its copy sent, or the same content sent again."""
+    times = [t for t in (_stamp_time(_held_sent(mark)), _stamp_time(mark.get("confirmedAt"))) if t]
+    return max(times) if times else None
+
+
+def _confirm_due(mark: dict[str, Any], offer: dict[str, Any]) -> bool:
+    """Whether the re-sent ``offer`` is worth publishing for (see CONFIRM_AFTER)."""
+    noted, sent = _noted(mark), _stamp_time(_when(offer))
+    if sent is None:
+        return False
+    return noted is None or (sent - noted).total_seconds() >= CONFIRM_AFTER
+
+
+def _confirmed(kept: dict[str, Any], ids: list[str], offer: dict[str, Any]) -> dict[str, Any]:
+    """``kept`` with the stacks ``ids`` noted alive as of ``offer`` (re-sent unchanged)."""
+    when, chosen = _when(offer), set(ids)
+    if not when:
+        return kept
+    # A relayed stack's own stack sends it again unchanged too, and the relay passes on when
+    # (provenance): without it the stack would look as old as its first copy, though alive.
+    origins = {p["id"]: p.get("originSentAt") for p in offer.get("provenance") or []}
+
+    def noted(i: dict[str, Any]) -> dict[str, Any]:
+        mark = i.get("imported")
+        if i.get("id") not in chosen or not isinstance(mark, dict):
+            return i
+        later = _stamp_time(when)
+        before = _stamp_time(mark.get("confirmedAt"))
+        if later is not None and (before is None or before < later):
+            mark = {**mark, "confirmedAt": when}
+        origin = mark.get("origin")
+        # Never later than the relay sent its copy: a relay passes on what it was sent.
+        sent = min(str(origins.get(i["id"]) or ""), when)
+        made = _stamp_time(sent) if sent else None
+        if isinstance(origin, dict) and made is not None:
+            held = _stamp_time(origin.get("sentAt"))
+            if held is None or held < made:
+                mark = {**mark, "origin": {**origin, "sentAt": sent}}
+        return i if mark is i.get("imported") else {**i, "imported": mark}
+
+    return {**kept, "instances": [noted(i) for i in kept.get("instances", [])]}
+
+
+def _confirmations(kept: dict[str, Any], fresh: dict[str, Any]) -> list[str]:
+    """The stacks of ``fresh`` (``kept`` after a refresh) noted alive again by a re-sent copy
+    long enough after the last note to publish it (see CONFIRM_AFTER), holding the same copy."""
+    before = {i["id"]: i.get("imported") or {} for i in kept.get("instances", [])}
+    out = []
+    for i in fresh.get("instances", []):
+        old, new = before.get(i["id"]), i.get("imported") or {}
+        if old is None or old.get("generation") != new.get("generation"):
+            continue
+        later, noted = _stamp_time(new.get("confirmedAt")), _noted(old)
+        if later is not None and (
+            noted is None or (later - noted).total_seconds() >= CONFIRM_AFTER
+        ):
+            out.append(i["id"])
+    return sorted(out)
+
+
+def _version_report(offer: dict[str, Any], names: str, own: str | None) -> dict[str, Any] | None:
+    """A line for the report when the copy came from a Licoryx Delvecat many releases apart
+    from this one: what one leaves out or writes otherwise the other may show as missing."""
+    theirs = (offer.get("generator") or {}).get("version")
+    ours = app_version()
+    gap = version_gap(theirs, ours)
+    if gap is None or gap < VERSION_GAP:
+        return None
+    return _report(
+        "skipped",
+        f"{names}: {version_words(theirs, ours)}: versions this far apart may not show "
+        "everything the same; upgrade the older one",
+        own,
+    )
+
+
+def _age(sent: Any, now: datetime | None = None) -> str | None:
+    """How long ago ``sent`` was, in words ("9 days", "5 hours"), or None."""
+    then = _stamp_time(sent)
+    if then is None:
+        return None
+    seconds = ((now or datetime.now(UTC)) - then).total_seconds()
+    if seconds < 0:
+        return None
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if seconds >= size:
+            n = int(seconds // size)
+            return f"{n} {unit}{'' if n == 1 else 's'}"
+    return "less than a minute"
+
+
+def _ago(sent: list[str], now: datetime | None) -> str:
+    """`` (N days ago)`` of the oldest of ``sent``, or nothing when it cannot be told."""
+    ages = [a for a in (_age(t, now) for t in sorted(sent)[:1]) if a]
+    return f" ({ages[0]} ago)" if ages else ""
+
+
+def _kept_words(held: list[str | None], now: datetime | None) -> str:
+    """What is kept meanwhile, with how old it is: a copy kept for long may be one whose
+    sender stopped, or whose copies aged out of the index (its retention is shorter than
+    how often it sends)."""
+    sent = sorted({t for t in held if t})
+    if not sent:
+        return "kept the last one"
+    return f"kept the copy sent {', '.join(sent)}{_ago(sent, now)}"
+
+
+def _spent(fetched: Fetcher) -> str:
+    return f"this check's time budget of {int(fetched.budget or 0):,} seconds is spent"
 
 
 def refresh(
@@ -877,6 +1360,8 @@ def refresh(
     skip: dict[tuple[str, str], str] | None = None,
     refusals: list[dict[str, Any]] | None = None,
     waiting: list[tuple[dict[str, Any], list[str]]] | None = None,
+    fetched: Fetcher | None = None,
+    now: datetime | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """For a build with ``importindex``: replace the stacks imported from ``index`` with
     their newest complete copy sent by the same host. Of a copy that holds other stacks
@@ -900,8 +1385,13 @@ def refresh(
     whole catalog. ``skip``: copies (generation, host) not to read again, and why (see
     refused()); ``refusals``: where to note the copies that could not be taken, for that.
     ``waiting``: where to note the reports of new stacks left for a person (sent by several
-    hosts, or from a newer version), with their names, for a check to say so."""
+    hosts, or from a newer version), with their names, for a check to say so.
+
+    ``fetched``: what reads the copies (see Fetcher): several per search, kept for a check
+    that makes its catalog again, and with a time budget, past which the copies not read
+    yet are reported "pending" for the next check. ``now``: for how old a kept copy is."""
     check_index(index)
+    fetched = fetched if fetched is not None else Fetcher(transport, index)
     hosts = {h.casefold() for h in new_hosts if h}
     # None: from any host.
     allowed: set[str] | None = hosts or None
@@ -941,6 +1431,9 @@ def refresh(
     def names(ids: list[str]) -> str:
         return ", ".join(name[i] for i in ids)
 
+    def kept_copy(ids: list[str]) -> str:
+        return _kept_words([_held_sent(mark[i]) for i in ids], now)
+
     # What to say and do, copy by copy: each once, however many stacks it holds, in the
     # order of the stacks.
     plan: dict[tuple[str, ...], dict[str, Any]] = {}
@@ -968,6 +1461,16 @@ def refresh(
         elif not other:
             plan.setdefault(("none",), {"ids": []})["ids"].append(inst["id"])
 
+    # The copies to read, so that several are read by one search (see Fetcher).
+    if take:
+        fetched.expect(
+            step["offer"]
+            for key, step in plan.items()
+            if key[0] == "take"
+            and (step["offer"]["generation"], step["offer"]["host"]) not in skip
+            # Not a copy whose content this stack holds already: it is not read.
+            and _unchanged(_split(step["ids"], step["offer"], mark)[2], step["offer"], mark)[1]
+        )
     reports: list[dict[str, Any]] = []
     for key, step in plan.items():
         ids = step["ids"]
@@ -999,20 +1502,16 @@ def refresh(
             reports.append(_report("failed", message, own))
             continue
         if key[0] == "incomplete":
-            message = f"{names(ids)}: the newest copy is still incomplete; kept the last one"
+            message = f"{names(ids)}: the newest copy is still incomplete; {kept_copy(ids)}"
             reports.append(_report("skipped", message, own))
             continue
         if key[0] == "none":
-            reports.append(_report("skipped", f"{names(ids)}: no copy in index {index}", own))
+            message = f"{names(ids)}: no copy in index {index}; {kept_copy(ids)}"
+            reports.append(_report("skipped", message, own))
             continue
         offer = step["offer"]
-        current = [i for i in ids if mark[i].get("generation") == offer["generation"]]
-        # A copy older than the one held: the newer one lost parts here since (a peer
-        # down, or parts aged out). Taking it would go back, and the next run forward
-        # again, each time publishing changes that are not.
+        current, older, stale = _split(ids, offer, mark)
         held_at = {i: _held_sent(mark[i]) for i in ids}
-        older = [i for i in ids if i not in current and held_at[i] and _when(offer) < held_at[i]]
-        stale = [i for i in ids if i not in current and i not in older]
         if current:
             message = f"{names(current)}: up to date (copy sent {offer.get('sentAt')})"
             reports.append(_report("ok", message, own))
@@ -1020,7 +1519,7 @@ def refresh(
             held = sorted({str(held_at[i]) for i in older})
             message = (
                 f"{names(older)}: skipped: the newest copy is not complete here; kept the "
-                f"copy sent {', '.join(held)}"
+                f"copy sent {', '.join(held)}{_ago(held, now)}"
             )
             reports.append(_report("skipped", message, own))
         if unread := offer.get("newerUnreadable"):
@@ -1029,21 +1528,46 @@ def refresh(
                 "Licoryx Delvecat: upgrade the app here to take it"
             )
             reports.append(_report("skipped", message, own))
+        if line := _version_report(offer, names(ids), own):
+            reports.append(line)
+        # Built again and sent with nothing changed: not read, only noted (see _confirmed).
+        same, stale = _unchanged(stale, offer, mark)
+        if same:
+            held = sorted({str(held_at[i]) for i in same if held_at[i]})
+            message = (
+                f"{names(same)}: unchanged (re-sent {offer.get('sentAt')}); kept the copy "
+                f"sent {', '.join(held) or 'before'}"
+            )
+            if not take and any(_confirm_due(mark[i], offer) for i in same):
+                reports.append(_report("pending", f"{message}, to note", own))
+            else:
+                if take:
+                    kept = _confirmed(kept, same, offer)
+                reports.append(_report("ok", message, own))
         if not stale:
             continue
         if not take and (offer["generation"], offer["host"]) not in skip:
             message = f"{names(stale)}: a newer copy, sent {offer.get('sentAt')}, to take"
             reports.append(_report("pending", message, own))
             continue
+        if fetched.out_of_time(offer):
+            message = (
+                f"{names(stale)}: a newer copy, sent {offer.get('sentAt')}, to take: pending: "
+                f"next check ({_spent(fetched)})"
+            )
+            reports.append(_report("pending", message, own))
+            continue
+        notes: list[str] = []
         kept, failed = _take(
-            transport, kept, index, user, offer, stale, own_ids, limits, skip, refusals
-        )
+            transport, kept, index, user, offer, stale, own_ids, limits, skip, refusals,
+            notes, fetched,
+        )  # fmt: skip
         if failed:
             reports.append(_report("failed", f"{names(stale)}: {failed}; kept the last copy", own))
             continue
         message = (
             f"{names(stale)}: refreshed with the copy sent {offer.get('sentAt')} "
-            f"({offer.get('objects')} objects)"
+            f"({offer.get('objects')} objects)" + "".join(f"; {n}" for n in notes)
         )
         reports.append(_report("ok", message, own))
     if adding:
@@ -1051,7 +1575,7 @@ def refresh(
         kept, added = _add_new(
             transport, kept, index, user, found, allowed, present, own, take=take,
             own_ids=own_ids, limits=limits, declined=declined or {}, skip=skip,
-            refusals=refusals, waiting=waiting,
+            refusals=refusals, waiting=waiting, fetched=fetched,
         )  # fmt: skip
         reports.extend(added)
     return kept, reports
@@ -1083,9 +1607,11 @@ def _add_new(
     skip: dict[tuple[str, str], str] | None = None,
     refusals: list[dict[str, Any]] | None = None,
     waiting: list[tuple[dict[str, Any], list[str]]] | None = None,
+    fetched: Fetcher | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """``kept`` with the stacks not in it yet that an allowed host (any, with ``allowed``
     None) sent (see refresh)."""
+    fetched = fetched if fetched is not None else Fetcher(transport, index)
     reports: list[dict[str, Any]] = []
     declined = declined or {}
     skip = skip or {}
@@ -1125,6 +1651,12 @@ def _add_new(
     def names(ids: list[str]) -> str:
         return ", ".join(label[i] for i in ids)
 
+    if take:
+        fetched.expect(
+            step["offer"]
+            for key, step in plan.items()
+            if key[0] == "take" and (step["offer"]["generation"], step["offer"]["host"]) not in skip
+        )
     for key, step in plan.items():
         ids = step["ids"]
         if key[0] == "declined":
@@ -1170,9 +1702,18 @@ def _add_new(
             message = f"{names(ids)}: new, sent by {offer['host']}, to add"
             reports.append(_report("pending", message, own))
             continue
+        if fetched.out_of_time(offer):
+            message = (
+                f"{names(ids)}: new, sent by {offer['host']}, to add: pending: next check "
+                f"({_spent(fetched)})"
+            )
+            reports.append(_report("pending", message, own))
+            continue
+        notes: list[str] = []
         kept, failed = _take(
-            transport, kept, index, user, offer, ids, own_ids, limits, skip, refusals
-        )
+            transport, kept, index, user, offer, ids, own_ids, limits, skip, refusals,
+            notes, fetched,
+        )  # fmt: skip
         if failed:
             message = f"{names(ids)}: new, sent by {offer['host']}: {failed}; not added"
             reports.append(_report("failed", message, own))
@@ -1182,6 +1723,7 @@ def _add_new(
             + (" (an allowed host)" if allowed is not None else "")
             + f", copy sent "
             f"{offer.get('sentAt')} ({offer.get('objects')} objects)"
+            + "".join(f"; {n}" for n in notes)
         )
         reports.append(_report("ok", message, own))
     return kept, reports
@@ -1199,8 +1741,12 @@ CHECK_REPORTS = ("exchange.refresh", "splunkbase.imported")
 LEFT_OUT = "imports.kept"
 # The step a check's claim names, by which a build knows to wait for it (see wait_for_check).
 CHECK_STEP = "importing catalog updates from index"
-# How long a build waits for a check that is writing the catalog before it gives up.
-CHECK_WAIT = 600  # seconds
+# How long a build waits for a check that is writing the catalog: as long as the check
+# goes on (its claim's update time or progress changes) up to CHECK_WAIT_MAX in all, but
+# no more than CHECK_WAIT without a sign of it. A large catalog takes long to write, and a
+# build that gave up would be lost until its next run; a check that died stops updating.
+CHECK_WAIT = 600  # seconds without a sign of the check
+CHECK_WAIT_MAX = 3600  # seconds in all
 CHECK_POLL = 2  # seconds between looks while it waits
 _sleep = time.sleep  # (tests replace it)
 
@@ -1213,6 +1759,12 @@ def checking(status: dict[str, Any] | None) -> bool:
     )
 
 
+def _sign(status: dict[str, Any] | None) -> Any:
+    """What changes in a check's claim while it writes (see wait_for_check)."""
+    status = status or {}
+    return (status.get("sid"), status.get("updatedAt"), json.dumps(status.get("progress")))
+
+
 def wait_for_check(
     transport: Any,
     status: dict[str, Any] | None,
@@ -1220,16 +1772,27 @@ def wait_for_check(
     collection: str = "delvecat_catalog",
     *,
     wait: float = CHECK_WAIT,
+    most: float = CHECK_WAIT_MAX,
     sleep: Any = None,
 ) -> dict[str, Any] | None:
     """For a build about to start: while a check holds the catalog to write what it took
     (it takes it only for that, after it has read the index), wait for it rather than fail,
-    so that a scheduled build is not lost to a check that happened to be publishing. Up to
-    ``wait`` seconds; returns the status as it is then, for the build to claim or refuse."""
-    end = time.monotonic() + wait
-    while checking(status) and holder(transport, status) and time.monotonic() < end:
+    so that a scheduled build is not lost to a check that happened to be publishing. While
+    the check's claim keeps changing (its update time or its progress), up to ``most``
+    seconds in all; ``wait`` seconds after it last changed. Returns the status as it is
+    then, for the build to claim or refuse."""
+    start = _clock()
+    quiet_until = start + wait
+    sign = _sign(status)
+    while checking(status) and holder(transport, status):
+        now = _clock()
+        if now >= quiet_until or now >= start + most:
+            break
         (sleep or _sleep)(CHECK_POLL)
         status = read_status(transport, app, collection)
+        if _sign(status) != sign:
+            sign = _sign(status)
+            quiet_until = _clock() + wait
     return status
 
 
@@ -1441,14 +2004,21 @@ def senders_of(doc: Any) -> list[dict[str, Any]]:
         for key in ("generation", "heldGeneration"):
             if generation := _copy_of(s.get(key)):
                 entry[key] = generation
-        for key in ("sentAt", "newestSentAt", "heldSentAt"):
+        for key in ("sentAt", "newestSentAt", "heldSentAt", "heldConfirmedAt"):
             if at := _stamp_of(s.get(key)):
                 entry[key] = at
         if incomplete := _incomplete_of(s.get("newerIncomplete")):
             entry["newerIncomplete"] = incomplete
-        for key in ("missing", "newerUnreadable", "tooLarge"):
+        if version := generator_of({"name": GENERATOR_NAME, "version": s.get("senderVersion")}):
+            entry["senderVersion"] = version["version"]
+        if isinstance(s.get("via"), str) and s["via"]:
+            entry["via"] = s["via"][:MAX_NAME]
+        for key in ("missing", "newerUnreadable", "tooLarge", "unchanged"):
             if s.get(key) is True:
                 entry[key] = True
+        gap = s.get("sendGap")
+        if isinstance(gap, int) and not isinstance(gap, bool) and 0 < gap < 100_000_000:
+            entry["sendGap"] = gap
         out.append(entry)
     return out
 
@@ -1507,6 +2077,8 @@ def _senders(
             entry["newerUnreadable"] = True
         if o.get("tooLarge") or o.get("newerTooLarge"):
             entry["tooLarge"] = True
+        if o.get("sendGap"):
+            entry["sendGap"] = o["sendGap"]
         sent = [
             str(c.get("sentAt"))
             for c in (o, o.get("newerIncomplete"), o.get("newerUnreadable"), o.get("newerTooLarge"))
@@ -1516,6 +2088,16 @@ def _senders(
             entry["newestSentAt"] = max(sent)
         if held := next((marks[i] for i in ids if marks.get(i, {}).get("host") == host), None):
             entry.update(heldGeneration=held.get("generation"), heldSentAt=held.get("sentAt"))
+            if held.get("confirmedAt"):
+                entry["heldConfirmedAt"] = held["confirmedAt"]
+            # Its newest copy is the one held, sent again: not one waiting to be taken.
+            sha = o.get("contentSha")
+            if sha and held.get("contentSha") == sha and held.get("generation") != o["generation"]:
+                entry["unchanged"] = True
+        if version := (o.get("generator") or {}).get("version"):
+            entry["senderVersion"] = version
+        if via := sorted({p["via"] for p in o.get("provenance") or []}):
+            entry["via"] = "; ".join(via)[:MAX_NAME]
         out.append(entry)
     for sid, mark in marks.items():
         host = str(mark.get("host") or "")
@@ -1536,6 +2118,83 @@ def _senders(
     return senders_of({"senders": out[:MAX_SENDERS]})
 
 
+# How long a check may spend reading copies by default (| delvecatimport budget=): the
+# scheduled import runs every 15 minutes, and what it took must still be written.
+CHECK_BUDGET = 600  # seconds
+# Lengths kept in the check's document of what it says (from names and messages that
+# come from the copies, so of any length).
+MAX_MESSAGE = 2000
+MAX_REPORT = 1000
+# A check that found nothing new looks again at the index whole at least this often, even
+# when no manifest was indexed since (see _quick): copies age out, senders stop.
+FULL_EVERY = 6 * 3600  # seconds
+# How far before the check's start its watermark is put at most: an event indexed just
+# before a search may not be found by it yet.
+INDEX_MARGIN = 60  # seconds
+
+
+def _options_of(index: str, adding: bool, hosts: list[str], limits: Limits) -> list[Any]:
+    """What a check was asked, as its watermark records it: one asked otherwise looks again."""
+    return [index, adding, sorted(h.casefold() for h in hosts), limits.parts, limits.expanded]
+
+
+def _watermark(doc: Any, options: list[Any], now: float) -> int | None:
+    """The newest index time of a manifest the last check saw, when it can stand for "nothing
+    new since": that check looked at the index whole, with the same options, less than
+    FULL_EVERY ago, and left nothing to wait for (no copy pending, still arriving, refused,
+    left for a person, or from a newer Licoryx Delvecat). Otherwise None: the index is
+    looked at whole."""
+    if not isinstance(doc, dict) or doc.get("state") not in ("nothing", "imported"):
+        return None
+    mark = doc.get("watermark")
+    if not isinstance(mark, dict) or mark.get("options") != options:
+        return None
+    indexed, at = mark.get("indexed"), _stamp_time(mark.get("at"))
+    if isinstance(indexed, bool) or not isinstance(indexed, int) or indexed < 1 or at is None:
+        return None
+    age = now - at.timestamp()
+    if not 0 <= age < FULL_EVERY:
+        return None
+    reports = doc.get("reports")
+    if not isinstance(reports, list) or any(
+        not isinstance(r, dict) or r.get("status") not in ("ok", "skipped") for r in reports
+    ):
+        return None
+    if doc.get("refused") or doc.get("needsDecision"):
+        return None
+    # A newer copy this version cannot read waits on this app, not on the index: once the app
+    # here is upgraded the index has nothing new, so only a full look would take it.
+    if any("newerIncomplete" in s or s.get("newerUnreadable") for s in senders_of(doc)):
+        return None
+    return indexed
+
+
+def _indexed_since(transport: Any, index: str, watermark: int) -> bool:
+    """Whether a manifest was indexed in ``index`` after ``watermark`` (seconds since 1970):
+    a search of the events indexed since then only, which reads none of the parts."""
+    rows = _search(
+        transport,
+        "exchange probe",
+        f'search index="{index}" {KIND}=manifest _index_earliest={int(watermark)} '
+        f"| where _indextime>{int(watermark)} | head 1 | eval delvecat_indexed=_indextime "
+        "| fields delvecat_indexed | fields - _raw",
+        LOOK_BACK,
+    )
+    return bool(rows)
+
+
+def _last_reports(doc: Any) -> list[dict[str, Any]]:
+    """The last check's report lines, for a check that found nothing indexed since."""
+    items = doc.get("reports") if isinstance(doc, dict) else None
+    return [
+        {"status": r["status"], "message": r["message"][:MAX_REPORT]}
+        for r in (items if isinstance(items, list) else [])[:50]
+        if isinstance(r, dict)
+        and r.get("status") in ("ok", "skipped")
+        and isinstance(r.get("message"), str)
+    ]
+
+
 def import_updates(
     local: Any,
     index: str,
@@ -1548,6 +2207,7 @@ def import_updates(
     collection: str = "delvecat_catalog",
     now: datetime | None = None,
     limits: Limits = DEFAULT_LIMITS,
+    budget: float | None = None,
 ) -> dict[str, Any]:
     """Look in ``index`` for newer copies of the stacks imported from it (from the same host
     only), and with ``import_new`` (or ``new_hosts``, which imply it) for new stacks, as a
@@ -1557,8 +2217,19 @@ def import_updates(
 
     The index is read and the new catalog made before the catalog is held, so a build or an
     import is held up only while it is written; it is published only if nobody published
-    meanwhile. Not run (skipped) while a build or an import holds the catalog. Returns what
-    happened, as saved in the app's ``indexImport`` document for the Build page.
+    meanwhile. When somebody did, the catalog is made again once from the one published
+    now, with the copies read already (the index is not read again). Not run (skipped)
+    while a build or an import holds the catalog. Returns what happened, as saved in the
+    app's ``indexImport`` document for the Build page.
+
+    ``budget``: seconds the check may spend reading copies (several per search, see
+    Fetcher); the copies not read by then are reported pending, and the next check takes
+    them. What was taken is published all the same.
+
+    A check that last found nothing new, or imported everything there was, keeps the newest
+    index time of a manifest it saw (its watermark): the next one first looks for manifests
+    indexed since, and when there are none, says nothing new without reading the index
+    whole (see _watermark for when it does all the same).
 
     A copy it could not take is noted there (``refused``) and not read again while it is
     that host's newest: the next check would only fail the same way, reading it whole
@@ -1570,6 +2241,7 @@ def import_updates(
     check_index(index)
     hosts = [h for h in new_hosts if h]
     adding = bool(import_new) or bool(hosts)
+    started = time.time()
     result: dict[str, Any] = {
         "_key": CHECK,
         "sid": sid,
@@ -1579,11 +2251,15 @@ def import_updates(
         "importHosts": hosts or None,
         "startedAt": _stamp(),
     }
+    options = _options_of(index, adding, hosts, limits)
+    fetched = Fetcher(local, index, budget=budget)
 
     # The copies refused before (kept while still the newest of their host), and now.
     earlier: list[dict[str, Any]] = []
     refusals: list[dict[str, Any]] = []
     found: list[dict[str, Any]] | None = None
+    # The newest index time of a manifest, when the index was looked at whole this time.
+    stats: dict[str, Any] = {}
     # The last check's record and senders, carried on (see track_record), and the reports of
     # new stacks that wait for a person this time.
     prior: dict[str, Any] = {}
@@ -1591,16 +2267,31 @@ def import_updates(
     waiting: list[tuple[dict[str, Any], list[str]]] = []
     read_last = False
 
+    def look(limits: Limits) -> list[dict[str, Any]] | None:
+        stats.clear()
+        try:
+            return offers(local, index, limits=limits, stats=stats)
+        except Exception:  # noqa: BLE001 - refresh() searches again, and says why it could not
+            stats.clear()
+            return None
+
     def done(state: str, message: str, reports: Any = (), **more: Any) -> dict[str, Any]:
-        result.update(state=state, message=message, finishedAt=_stamp(), **more)
+        # What a check says can hold names and messages from the copies: kept short.
+        for key in ("added", "refreshed", "confirmed"):
+            if key in more:
+                more[key] = [str(n)[:MAX_NAME] for n in more[key]][:MAX_SENDERS]
+        result.update(state=state, message=message[:MAX_MESSAGE], finishedAt=_stamp(), **more)
         # Saved as "decide", not "skipped": no later check takes these, a person must.
         decide = {id(r) for r, _ in waiting}
         result["reports"] = [
-            {"status": "decide" if id(r) in decide else r["status"], "message": r["message"]}
+            {
+                "status": "decide" if id(r) in decide else r["status"],
+                "message": str(r["message"])[:MAX_REPORT],
+            }
             for r in reports
         ][:50]
         if names := list(dict.fromkeys(n for _, ns in waiting for n in ns))[:50]:
-            result["needsDecision"] = names
+            result["needsDecision"] = [str(n)[:MAX_NAME] for n in names]
         listed = None if found is None else {(o["generation"], o["host"]) for o in found}
         still = [r for r in earlier if listed is None or (r["generation"], r["host"]) in listed]
         if still or refusals:
@@ -1611,6 +2302,12 @@ def import_updates(
             result["senders"] = _senders(found, seen, index, sent_before, result["finishedAt"])
         elif sent_before:  # the index was not read this time: what the last check saw
             result["senders"] = sent_before
+        if found is not None and stats.get("indexed") and "watermark" not in result:
+            result["watermark"] = {
+                "indexed": min(int(stats["indexed"]), int(started) - INDEX_MARGIN),
+                "at": result["startedAt"],
+                "options": options,
+            }
         result.update(_next_record(prior, result))
         # Not saved when the last check's document could not be read: saving would replace
         # its record (last import, streaks, runs, senders) with this check alone.
@@ -1623,6 +2320,8 @@ def import_updates(
         # "nothing new": say why. Nor is a new stack that waits for a person.
         if failed := [r for r in reports if r["status"] == "failed"]:
             return done("failed", f"nothing imported: {failed[0]['message']}", reports)
+        if pending := [r for r in reports if r["status"] == "pending"]:
+            return done("nothing", f"nothing imported yet: {pending[0]['message']}", reports)
         message = f"nothing new in index {index}"
         if names := list(dict.fromkeys(n for _, ns in waiting for n in ns)):
             many = len(names) != 1
@@ -1646,12 +2345,23 @@ def import_updates(
         if who := holder(local, read_status(local, app, collection)):
             return done("skipped", f"not checked: {who}")
         declined = read_declined(local, app, collection) if adding else {}
+        # A stack ignored, or no longer, changes what a check adds without a new copy.
+        options.append(sorted(declined))
         # Read before the catalog, so that a catalog published since is noticed.
         generation = published_generation(local, app, collection)
         # Most checks find nothing new: then the catalog (it can be large) is not read.
         seen = _seen(last, generation)
+        if seen is not None and (mark := _watermark(last, options, started)) is not None:
+            try:
+                new = _indexed_since(local, index, mark)
+            except Exception:  # noqa: BLE001 - the index is looked at whole instead
+                new = True
+            if not new:
+                result["watermark"] = last["watermark"]
+                result["quick"] = True
+                return nothing(_last_reports(last))
         if seen is not None:
-            found = _offers_or_none(local, index, limits)
+            found = look(limits)
         if seen is not None and found is not None:
             stub = {"instances": seen["instances"], "entities": [], "edges": []}
             _, reports = refresh(
@@ -1663,119 +2373,28 @@ def import_updates(
                 # A copy refused before is not "nothing new": say so, as the full check does.
                 return nothing(reports)
             waiting.clear()  # the full check below notes them again
-        try:
-            current = read_published(local, app, collection, strict=True)
-        except Unreadable as exc:
-            return done("skipped", f"not checked: {exc} (it may be being replaced)")
-        if current is None:
-            return done("skipped", "not checked: no catalog is published here yet; build one")
-        own = own_instances(current)
-        if not own:
-            return done(
-                "skipped",
-                "not checked: the catalog published here has no instance built here; build "
-                "this stack first",
-            )
-        if why := imports_refused(current, current):
-            return done("skipped", f"not checked: {why}")
-        if seen := _seen_of(current, generation):
-            result["seen"] = seen
-        first = sorted(own)[0]
-        imported = imported_instances(current, own)
-        every = {i["id"] for i in current["instances"]}
-        kept = (
-            without_instances(current, every - imported)
-            if imported
-            else {"instances": [], "entities": [], "edges": []}
-        )
-        # The same refresh as a build's: newest complete copy, same host only; new stacks
-        # only when asked, never this stack's own nor one imported already.
-        if found is None:
-            found = _offers_or_none(local, index, limits)
-        fresh, reports = refresh(
-            local, kept, index, user, first, new_hosts=hosts, own_ids=own,
-            import_new=adding, found=found, limits=limits, declined=declined, skip=skip,
-            refusals=refusals, waiting=waiting,
-        )  # fmt: skip
-        before, after = _imported_marks(kept), _imported_marks(fresh)
-        added = sorted(set(after) - set(before))
-        renewed = sorted(i for i in before if after.get(i) != before[i])
-        if not added and not renewed:
-            return nothing(reports)
-        reports.append(versions_report(check_versions(local, fresh), first))
-        # This stack's part as published, less the lines this check writes again.
-        mine = without_instances(current, imported) if imported else current
-        back = tuple(f"{i.get('name') or i['id']}: " for i in fresh["instances"])
-        mine = {
-            **mine,
-            "ingestionReport": [
-                r
-                for r in mine.get("ingestionReport", [])
-                if r.get("connector") not in CHECK_REPORTS
-                and not (
-                    r.get("connector") == LEFT_OUT and str(r.get("message", "")).startswith(back)
-                )
-            ],
-        }
-        # Compared with the whole catalog published: this stack's objects keep their versions
-        # and first-seen dates, and the history of changes goes on, as after a build.
-        bundle, left_out = rebuild(current, mine, set(), lambda _none: (fresh, []), now=now)
-        reports.extend(left_out)  # a stack that could not be combined with this stack's part
-        bundle["ingestionReport"] = [*bundle.get("ingestionReport", []), *reports]
-        if current.get("build"):
-            bundle["build"] = current["build"]  # the last build's time: this was no build
-        name = {i["id"]: i.get("name") or i["id"] for i in fresh["instances"]}
-        # Not those left out of the catalog after all (see rebuild).
-        published = {i["id"] for i in bundle["instances"]}
-        added = [i for i in added if i in published]
-        renewed = [i for i in renewed if i in published]
-        if not added and not renewed:
-            why = left_out[0]["message"] if left_out else "nothing could be combined"
-            return done("failed", f"nothing imported: {why}", reports)
-        taken = {"added": [name[i] for i in added], "refreshed": [name[i] for i in renewed]}
-        claim = Claim(local, user, f"{CHECK_STEP} {index}", app=app, collection=collection)
-        try:
-            claim.take()
-        except Busy as exc:
-            return done("skipped", f"updates found but not imported: {exc}", reports, **taken)
-        try:
-            if published_generation(local, app, collection) != generation:
-                return done(
-                    "skipped",
-                    "updates found but not imported: the catalog was published again "
-                    "meanwhile; the next check takes them",
-                    reports,
-                    **taken,
-                )
-            try:
-                pointer = publish_bundle(
-                    bundle,
-                    local,
-                    app,
-                    collection,
-                    extra={"publishedBy": user, "importedFrom": f"index {index}"},
-                    log=lambda _m: None,
-                    hold=claim,
-                )
-            except Busy as exc:
-                # A build took the catalog between the claim and the switch: its turn.
-                return done("skipped", f"updates found but not imported: {exc}", reports, **taken)
-        finally:
-            claim.release()
-        if seen := _seen_of(bundle, pointer.get("generation")):
-            result["seen"] = seen
-        said = [
-            f"added {', '.join(taken['added'])}" if added else "",
-            f"refreshed {', '.join(taken['refreshed'])}" if renewed else "",
-        ]
-        return done(
-            "imported",
-            f"{' and '.join(s for s in said if s)} from index {index}",
-            reports,
-            generation=pointer.get("generation"),
-            entities=pointer.get("entities"),
-            **taken,
-        )
+
+        def found_now() -> list[dict[str, Any]] | None:
+            nonlocal found
+            if found is None:
+                found = look(limits)
+            return found
+
+        # Made again once when the catalog was published meanwhile (see above).
+        for attempt in (1, 2):
+            if attempt == 2:
+                generation = published_generation(local, app, collection)
+                refusals.clear()
+                waiting.clear()
+            outcome = _check_once(
+                local, index, user, generation, found_now, result, done, nothing, app, collection,
+                hosts=hosts, adding=adding, limits=limits, declined=declined, skip=skip,
+                refusals=refusals, waiting=waiting, fetched=fetched, now=now,
+                last_try=attempt == 2,
+            )  # fmt: skip
+            if outcome is not None:
+                return outcome
+        return result  # not reached: the second try always ends
     except Exception as exc:
         if "state" not in result:  # not when saving the result itself failed
             with contextlib.suppress(Exception):  # report the original error, not this one
@@ -1788,3 +2407,152 @@ def import_updates(
         with contextlib.suppress(Exception):
             exc.failures_in_row = streak  # type: ignore[attr-defined]
         raise
+
+
+def _check_once(
+    local: Any,
+    index: str,
+    user: str,
+    generation: Any,
+    found_now: Any,
+    result: dict[str, Any],
+    done: Any,
+    nothing: Any,
+    app: str,
+    collection: str,
+    *,
+    hosts: list[str],
+    adding: bool,
+    limits: Limits,
+    declined: dict[str, dict[str, Any]],
+    skip: dict[tuple[str, str], str],
+    refusals: list[dict[str, Any]],
+    waiting: list[tuple[dict[str, Any], list[str]]],
+    fetched: Fetcher,
+    now: datetime | None,
+    last_try: bool,
+) -> dict[str, Any] | None:
+    """One go of import_updates from the catalog published as ``generation``: what it
+    returns, or None when that catalog was replaced before this one could be published
+    and this was not the ``last_try`` (the caller goes again)."""
+    try:
+        current = read_published(local, app, collection, strict=True)
+    except Unreadable as exc:
+        return done("skipped", f"not checked: {exc} (it may be being replaced)")
+    if current is None:
+        return done("skipped", "not checked: no catalog is published here yet; build one")
+    own = own_instances(current)
+    if not own:
+        return done(
+            "skipped",
+            "not checked: the catalog published here has no instance built here; build "
+            "this stack first",
+        )
+    if why := imports_refused(current, current):
+        return done("skipped", f"not checked: {why}")
+    if seen := _seen_of(current, generation):
+        result["seen"] = seen
+    first = sorted(own)[0]
+    imported = imported_instances(current, own)
+    every = {i["id"] for i in current["instances"]}
+    kept = (
+        without_instances(current, every - imported)
+        if imported
+        else {"instances": [], "entities": [], "edges": []}
+    )
+    # The same refresh as a build's: newest complete copy, same host only; new stacks
+    # only when asked, never this stack's own nor one imported already. The index is
+    # looked at (found_now) only once there is a catalog to import into.
+    fresh, reports = refresh(
+        local, kept, index, user, first, new_hosts=hosts, own_ids=own,
+        import_new=adding, found=found_now(), limits=limits, declined=declined, skip=skip,
+        refusals=refusals, waiting=waiting, fetched=fetched, now=now,
+    )  # fmt: skip
+    before, after = _imported_marks(kept), _imported_marks(fresh)
+    added = sorted(set(after) - set(before))
+    renewed = sorted(i for i in before if after.get(i) != before[i])
+    # Stacks whose sender re-sent the same content, published only now and then (see
+    # CONFIRM_AFTER): so that they do not look stale while nothing in them changes.
+    confirmed = [i for i in _confirmations(kept, fresh) if i not in renewed]
+    if not added and not renewed and not confirmed:
+        return nothing(reports)
+    reports.append(versions_report(check_versions(local, fresh), first))
+    # This stack's part as published, less the lines this check writes again.
+    mine = without_instances(current, imported) if imported else current
+    back = tuple(f"{i.get('name') or i['id']}: " for i in fresh["instances"])
+    mine = {
+        **mine,
+        "ingestionReport": [
+            r
+            for r in mine.get("ingestionReport", [])
+            if r.get("connector") not in CHECK_REPORTS
+            and not (r.get("connector") == LEFT_OUT and str(r.get("message", "")).startswith(back))
+        ],
+    }
+    # Compared with the whole catalog published: this stack's objects keep their versions
+    # and first-seen dates, and the history of changes goes on, as after a build.
+    bundle, left_out = rebuild(current, mine, set(), lambda _none: (fresh, []), now=now)
+    reports.extend(left_out)  # a stack that could not be combined with this stack's part
+    bundle["ingestionReport"] = [*bundle.get("ingestionReport", []), *reports]
+    if current.get("build"):
+        bundle["build"] = current["build"]  # the last build's time: this was no build
+    name = {i["id"]: i.get("name") or i["id"] for i in fresh["instances"]}
+    # Not those left out of the catalog after all (see rebuild).
+    published = {i["id"] for i in bundle["instances"]}
+    added = [i for i in added if i in published]
+    renewed = [i for i in renewed if i in published]
+    confirmed = [i for i in confirmed if i in published]
+    if not added and not renewed and not confirmed:
+        why = left_out[0]["message"] if left_out else "nothing could be combined"
+        return done("failed", f"nothing imported: {why}", reports)
+    taken = {"added": [name[i] for i in added], "refreshed": [name[i] for i in renewed]}
+    if confirmed:
+        taken["confirmed"] = [name[i] for i in confirmed]
+    claim = Claim(local, user, f"{CHECK_STEP} {index}", app=app, collection=collection)
+    try:
+        claim.take()
+    except Busy as exc:
+        return done("skipped", f"updates found but not imported: {exc}", reports, **taken)
+    try:
+        if published_generation(local, app, collection) != generation:
+            if not last_try:
+                return None  # made again from the catalog published now
+            return done(
+                "skipped",
+                "updates found but not imported: the catalog was published again "
+                "meanwhile, twice; the next check takes them",
+                reports,
+                **taken,
+            )
+        try:
+            pointer = publish_bundle(
+                bundle,
+                local,
+                app,
+                collection,
+                extra={"publishedBy": user, "importedFrom": f"index {index}"},
+                log=lambda _m: None,
+                hold=claim,
+            )
+        except Busy as exc:
+            # A build took the catalog between the claim and the switch: its turn.
+            return done("skipped", f"updates found but not imported: {exc}", reports, **taken)
+    finally:
+        claim.release()
+    if seen := _seen_of(bundle, pointer.get("generation")):
+        result["seen"] = seen
+    said = [
+        f"added {', '.join(taken['added'])}" if added else "",
+        f"refreshed {', '.join(taken['refreshed'])}" if renewed else "",
+        f"noted that {', '.join(taken['confirmed'])} sent the same catalog again"
+        if confirmed
+        else "",
+    ]
+    return done(
+        "imported",
+        f"{' and '.join(s for s in said if s)} from index {index}",
+        reports,
+        generation=pointer.get("generation"),
+        entities=pointer.get("entities"),
+        **taken,
+    )

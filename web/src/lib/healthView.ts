@@ -41,6 +41,7 @@ export const SECTIONS: Section[] = [
   { id: "rba", title: "Risk-based alerting", checks: ["riskNoObject", "riskNoScore", "riskFieldNotOutput", "riskNotSurfaced", "riskModelUnaccelerated", "riskRetentionShort", "riskRuleSilent", "riskRuleNoisy", "riskFactorNoSource", "riskFactorTypeUnused", "riskFactorOverlap"], empty: "Every risk rule names objects it outputs, makes risk at a sensible rate and reaches an incident rule; the risk data and risk factors fit." },
   { id: "es", title: "Enterprise Security", checks: ["notableTitleOther", "descriptionCopied", "suppressionExpired", "suppressesWholeDetection", "linksToMissingPage", "drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime", "artifactFieldNotOutput"], empty: "No suppression or drilldown problems." },
   { id: "soar", title: "SOAR automation", checks: ["soarLabelNoPlaybook", "soarMissingRef", "soarAssetDisabled", "soarAppMissing", "soarPlaybookFailing", "soarPlaybookIdle", "soarLabelIdle", "soarAssetUnused", "soarPython2", "soarPlaybookContradiction"], empty: "Every label detections send to has an active playbook, every playbook finds the assets, apps, sub-playbooks and custom functions it names, and playbooks run without failing." },
+  { id: "imports", title: "Imported stacks", checks: ["importStale"], empty: "Every imported stack's copy is recent." },
   { id: "apps", title: "Apps and Splunkbase", checks: ["appUpdate", "appArchived", "splunkbaseStale"], empty: "Every app found on Splunkbase is current and maintained." },
   { id: "rsyslog", title: "Syslog (rsyslog)", checks: ["rsyslogNotRead", "rsyslogHostSegment", "rsyslogRuleShadowed", "rsyslogNoStop", "rsyslogRegex", "rsyslogTemplateMissing", "rsyslogFilterInvalid", "rsyslogPathFromMessage", "rsyslogFileMode"], empty: "Every rsyslog file is read by an input with the right host, and no rule, regex, template or file mode looks wrong (only when the optional rsyslog part read a configuration)." },
   { id: "other", title: "Other", checks: [], empty: "Nothing else." },
@@ -476,6 +477,11 @@ export const REMEDIES: Record<string, Remedy> = {
   appArchived: {
     why: "The app is archived on Splunkbase: nobody maintains it, so it gets no fixes or security updates and may not work with future Splunk versions.",
     fix: "Find its successor (its Splunkbase page often names one) or a supported alternative, and plan the move: what uses it is on its Lineage and Relationships tabs.",
+  },
+  importStale: {
+    why: "An imported stack changes here only when a newer copy of it is taken: this one is days old, so what the catalog shows of it (its objects, findings and usage) may no longer be true there.",
+    fix: "From an index: check that the sending stack's scheduled build still runs with Then send, that its forwarding carries the index here, and that builds (Refresh stacks imported from index) or the scheduled import refresh from it. From a file or another stack: import it again.",
+    page: () => ["/build?tab=imports&section=build-transfer", "Open the imported stacks"],
   },
   splunkbaseStale: {
     why: "The Splunkbase Version Catalog app refreshes its catalogue once a day; it has not for days, so releases published since are missing and the version findings may be out of date.",
@@ -1134,6 +1140,7 @@ export const DEFAULT_THRESHOLDS: Record<string, number> = {
   alertNoisyPerDay: 24,
   riskNoisyPerDay: 1000,
   splunkbaseStaleDays: 3,
+  importStaleDays: 7,
   inactiveUserDays: 90,
   futureCriticalSecs: 86400,
   summaryBehindHours: 6,

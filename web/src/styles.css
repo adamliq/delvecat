@@ -1013,7 +1013,7 @@ h1.spl-title { font-size: 1.35rem; overflow-wrap: anywhere; }
 .schedule-form label, .import-schedule-form label { display: flex; flex-direction: column; gap: 4px; }
 .time-inputs { display: inline-flex; align-items: center; gap: 4px; }
 .time-inputs input { width: 4.5em; }
-.schedule-actions { display: flex; gap: 8px; }
+.schedule-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 /* Keep the bar on one line: names and buttons never wrap; the search box gives way first. */
 .topbar .brand, .topbar .btn, .topbar .stack-pick select { white-space: nowrap; flex-shrink: 0; }
 .topbar .nav { flex-shrink: 0; }
@@ -2702,3 +2702,7 @@ button.subtree-toggle:hover { color: var(--text); }
 .more-group > .facets > .facet { padding: 10px 0; border-top: 1px solid var(--border); }
 .more-group > .facets > .facet:first-child { border-top: 0; padding-top: 2px; }
 .import-schedule-form > p { flex-basis: 100%; margin: 0; }
+
+/* Home, At a glance: imported stacks and the scheduled import (ExchangeStatus). */
+.exchange-status { margin-top: 0.75rem; }
+.exchange-status li + li { margin-top: 0.25rem; }

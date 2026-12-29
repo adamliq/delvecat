@@ -32,8 +32,10 @@ from delvecat_ingest.exchange import (  # noqa: E402
     INDEX_NAME,
     MAX_EXPANDED,
     MAX_PARTS,
+    ExchangeError,
     Limits,
-    export_rows,
+    export_copy,
+    own_instances,
     parse_hosts,
     wait_for_check,
 )
@@ -49,6 +51,16 @@ from delvecat_ingest.publish import (  # noqa: E402
     save_doc,
 )
 from delvecat_ingest.rsyslog import RSYSLOG_PATHS  # noqa: E402
+from delvecat_ingest.sending import (  # noqa: E402
+    KEEP_ALIVE_DAYS,
+    MAX_KEEP_ALIVE,
+    collect_index,
+    read_last_sent,
+    save_last_sent,
+    sent_arrived,
+    sent_record,
+    unchanged_since,
+)
 from delvecat_ingest.transfer import (  # noqa: E402
     check_versions,
     imports_kept,
@@ -171,6 +183,17 @@ class DelveCatBuild(GeneratingCommand):
     # Return this stack's catalog as events for | collect (to send it to a main stack
     # through an index) instead of the one-row summary.
     send = Option(require=False, validate=validators.Boolean(), default=False)
+    # With send: imported stacks to send on too (comma-separated ids), for a stack that
+    # relays others that cannot reach the main stack themselves.
+    relay = Option(require=False, validate=validators.Match("relay", r"^[A-Za-z0-9_., -]*$"))
+    # With send: send even when nothing changed since the last copy sent to that index;
+    # otherwise an unchanged catalog is sent again only after keepalive days.
+    force = Option(require=False, validate=validators.Boolean(), default=False)
+    keepalive = Option(
+        require=False,
+        validate=validators.Integer(minimum=1, maximum=MAX_KEEP_ALIVE),
+        default=KEEP_ALIVE_DAYS,
+    )
     # Seconds a single search may run before it is cancelled; 0 for no limit.
     # With parts naming acsAllowlists: the Splunk Cloud stack ACS knows this one by, when
     # neither tenantinfo nor the host name gives it.
@@ -248,6 +271,8 @@ class DelveCatBuild(GeneratingCommand):
                 "importNew": import_new,
                 "importHosts": hosts or None,
                 "send": bool(self.send),
+                "relay": self._relay() or None,
+                "force": bool(self.force),
             },
         }
         self._claim(transport, status)
@@ -471,8 +496,14 @@ class DelveCatBuild(GeneratingCommand):
                                 "message": f"IP allow lists read but not kept: {str(exc)[:300]}",
                             }
                         )
+            sending, sent = None, None
+            if self.send and not self.dryrun:
+                progress("sending the catalog")
+                sending, sent = self._plan_send(transport, bundle, who, info, problems)
             with lock:
                 stop.set()
+                if sent is not None:
+                    status["sent"] = sent
                 status.update(
                     state="done",
                     step="done",
@@ -513,9 +544,11 @@ class DelveCatBuild(GeneratingCommand):
         finally:
             stop.set()
         if self.send and not self.dryrun:
-            # This stack's own part of what was just published, for | collect.
+            # This stack's own part of what was just published (and the stacks it relays),
+            # for | collect; nothing when it is the same as the copy sent last (see
+            # _plan_send), so collect writes nothing and the main stack reads nothing again.
             now = time.time()
-            for row in export_rows(bundle):
+            for row in sending or []:
                 yield {"_time": now, **row}
             return
         yield {
@@ -528,6 +561,77 @@ class DelveCatBuild(GeneratingCommand):
             "dry_run": int(bool(self.dryrun)),
             "problems": len(status["problems"]),
         }
+
+    def _relay(self):
+        return sorted({i.strip() for i in (self.relay or "").split(",") if i.strip()})
+
+    def _plan_send(self, transport, bundle, who, info, problems):
+        """(The rows to send, what to say of it in the build status.) No rows when the copy
+        would be the one sent last (unless force, or that one is keepalive days old). What
+        is sent is noted in the app's lastSent document. A problem is added to ``problems``,
+        not raised: the catalog is published already."""
+        relay = self._relay()
+        imported = {i["id"] for i in bundle["instances"]} - own_instances(bundle)
+        chosen = own_instances(bundle) | set(relay)
+        sent = {"index": collect_index(getattr(info, "search", "")), "relay": relay or None}
+        try:
+            if unknown := set(relay) - imported:
+                raise ExchangeError(
+                    f"relay names {', '.join(sorted(unknown))}, which is not a stack imported "
+                    "here: only imported stacks are relayed"
+                )
+            rows, manifest = export_copy(bundle, chosen)
+            last = None
+            with contextlib.suppress(Exception):  # not known: send
+                last = read_last_sent(transport, APP, COLLECTION)
+            since = (
+                None
+                if self.force
+                else unchanged_since(last, manifest, sent["index"], None, int(self.keepalive))
+            )
+            # lastSent is noted before | collect writes the rows: a collect that failed
+            # would otherwise hold back every send until the keep-alive. Where the index can
+            # be searched here, the copy noted must be in it; elsewhere it is trusted.
+            if since and sent_arrived(transport, last) is False:
+                since = None
+                sent["resent"] = (
+                    f"the copy sent {last['sentAt']} is not whole in index {sent['index']}: "
+                    "sent again"
+                )
+            if since:
+                # Noted only: the copy sent then is the one the main stack holds.
+                with contextlib.suppress(Exception):
+                    save_last_sent(
+                        transport,
+                        {
+                            **last,
+                            "unchangedAt": manifest["sentAt"],
+                            "unchangedRuns": int(last.get("unchangedRuns") or 0) + 1,
+                        },
+                        APP,
+                        COLLECTION,
+                    )
+                return [], {**sent, "unchanged": True, "lastSentAt": since}
+            record = sent_record(manifest, sent["index"], who, relay=relay)
+            try:
+                save_last_sent(transport, record, APP, COLLECTION)
+            except Exception as exc:  # noqa: BLE001 - sent all the same; said in the status
+                problems.append(
+                    {
+                        "connector": "exchange.send",
+                        "status": "failed",
+                        "message": f"sent, but not noted here: {str(exc)[:300]}",
+                    }
+                )
+            return rows, {
+                **sent,
+                **{k: record[k] for k in ("generation", "parts", "bytes", "sentAt")},
+                **({"forced": True} if self.force else {}),
+            }
+        except Exception as exc:  # noqa: BLE001 - the catalog is published: say so
+            message = f"not sent: {str(exc)[:300]}"
+            problems.append({"connector": "exchange.send", "status": "failed", "message": message})
+            return [], {**sent, "failed": message}
 
     def _claim(self, transport, status):
         """One at a time: refuse while another build runs, or an import or a publish from

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { deploymentNeighbours, tierLabel } from "../lib/tiers";
 import type { CatalogBundle, Entity, EntityType } from "../generated/catalog";
 import { LastBuild } from "../components/LastBuild";
+import { ExchangeStatus } from "../components/ExchangeStatus";
 import { BROWSER_USAGE_NOTE, BrowserUsagePanel } from "../components/BrowserUsagePanel";
 import { PropValue } from "../components/PropValue";
 import { HecSummary } from "../components/HecSummary";
@@ -261,6 +262,7 @@ export function Home() {
             <StatTile key={t.label} value={t.num} of={t.of} label={t.label} note={t.note} trend={t.trend} severity={t.tone} severityWord to={t.to} title={t.title} />
           ))}
         </StatTiles>
+        <ExchangeStatus instances={bundle.instances} />
       </section>
 
       <section>

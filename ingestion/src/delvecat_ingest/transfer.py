@@ -30,6 +30,7 @@ from .bundle import (
 )
 from .compat import UTC
 from .governance import apply_governance
+from .health import imported_stack_checks
 from .integrity import integrity_problems
 from .merge import MergeError, fold, merge_bundles, unfold
 from .publish import (
@@ -348,6 +349,8 @@ def rebuild(
         return bundle, reports
     if adjust is not None:
         reports.extend(adjust(kept))
+    # Each kept stack's copy, as old as it is now (builds and the scheduled import alike).
+    imported_stack_checks(kept, now)
     # This stack first, as an import combines them.
     try:
         return _merge([("this stack", bundle), ("imported stacks", kept)], now, previous), reports
@@ -524,12 +527,21 @@ def mark_imported(
     bundle: dict[str, Any], source: str, user: str, marker: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     """Mark the instances as imported, so a build on this stack keeps them (and only them),
-    with what the catalog defines for the whole catalog (taken out with them)."""
+    with what the catalog defines for the whole catalog (taken out with them). A marker's
+    ``origins`` (instance id: where a relayed stack came from) go to those instances only."""
     at = datetime.now(UTC).isoformat(timespec="seconds")
-    note = {"from": source[:200], "at": at, "by": user, **(marker or {})}
+    extra = dict(marker or {})
+    origins = extra.pop("origins", None)
+    origins = origins if isinstance(origins, dict) else {}
+    note = {"from": source[:200], "at": at, "by": user, **extra}
     if defines := defined_by(bundle):
         note["defines"] = defines
-    return {**bundle, "instances": [{**i, "imported": note} for i in bundle["instances"]]}
+
+    def marked(i: dict[str, Any]) -> dict[str, Any]:
+        origin = origins.get(i.get("id"))
+        return {**i, "imported": {**note, "origin": origin} if origin else note}
+
+    return {**bundle, "instances": [marked(i) for i in bundle["instances"]]}
 
 
 def fetch_remote(

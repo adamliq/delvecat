@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { buildScheduleOptions, DAYS, describe, fromCron, isAppSearch, readSchedule, saveSchedule, toCron, type Schedule, type When } from "../lib/schedule";
+import { buildScheduleOptions, DAYS, describe, fromCron, IMPORT_SCHEDULE_NAME, isAppSearch, readSchedule, saveSchedule, toCron, type Schedule, type When } from "../lib/schedule";
 import { limitsOf, limitsProblem, type BuildOptions, type CopyLimits, type DelvecatRole } from "../lib/splunkBuild";
 import { CopyLimitsFields } from "./CopyLimitsFields";
 import { DEFAULT_EXCHANGE_INDEX, isIndexName } from "../lib/transfer";
-import { intervalWords, overdue } from "../lib/importSchedule";
+import { cronProblem, describeImport, intervalWords, overdue, sameMinute } from "../lib/importSchedule";
+import { KEEP_ALIVE_DAYS, MAX_KEEP_ALIVE, relayProblem, sendOptionsOf, type LastSent as Sent, type SendOptions } from "../lib/sending";
+import { LastSent } from "./LastSent";
+
+const PROBLEM_ID = "build-schedule-problem";
 
 /** The index a scheduled search sends the catalog to (``send=true | collect index=``). */
 export const sentTo = (search: string): string | undefined => / send=true \| collect index=([A-Za-z0-9_][A-Za-z0-9_-]*)\s*$/.exec(search)?.[1];
@@ -26,8 +30,12 @@ export function roleNotice(role: DelvecatRole | "" | undefined, current: Pick<Sc
 /** Build on a schedule: the app's own scheduled report of | delvecatbuild, with the parts
  * and options chosen above (not saved while ``blocked`` says why not). The app's schedule
  * endpoint writes the search from these options. */
-export function SchedulePanel({ options, blocked, role, lastRun, initial }: {
+export function SchedulePanel({ options, blocked, role, lastRun, initial, initialImport, imported, initialLastSent }: {
   options: BuildOptions;
+  /** The stacks imported here, which a scheduled build can relay (send on too). */
+  imported?: { id: string; name: string }[];
+  /** What was sent last, before Splunk answers (tests). */
+  initialLastSent?: Sent | null;
   blocked?: string;
   /** When the last build finished, from the build status (undefined: none, unknown, or one is
    * running): a schedule that is on and has not built for a few intervals is flagged. */
@@ -36,9 +44,13 @@ export function SchedulePanel({ options, blocked, role, lastRun, initial }: {
   role?: DelvecatRole | "";
   /** What it starts with before Splunk answers (tests). */
   initial?: Schedule | null;
+  /** The scheduled import as it starts (tests), for the same-minute notice. */
+  initialImport?: Schedule | null;
 }) {
   // undefined while loading (or when it could not be read); null when the report is not in the app.
   const [current, setCurrent] = useState<Schedule | null | undefined>(initial);
+  // The scheduled import: a build in the same minute makes one of them skip or wait.
+  const [imports, setImports] = useState<Schedule | null>(initialImport ?? null);
   const [when, setWhen] = useState<When>(fromCron(initial?.cron || "17 2 * * *"));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -52,14 +64,18 @@ export function SchedulePanel({ options, blocked, role, lastRun, initial }: {
   // The size limits for copies the build reads from the index, as saved (so saving again
   // keeps those set by hand).
   const [limits, setLimits] = useState<CopyLimits>(limitsOf(initial?.search));
+  // How it sends (relay, send even when unchanged, keep-alive), as saved.
+  const [sendOpts, setSendOpts] = useState<SendOptions>(sendOptionsOf(initial?.search));
 
   // A failure to read it keeps what is shown (the form, after a save) and says why.
   const load = () =>
-    readSchedule()
-      .then((s) => {
+    Promise.all([readSchedule(), readSchedule(undefined, IMPORT_SCHEDULE_NAME).catch(() => null)])
+      .then(([s, imp]) => {
         setCurrent(s);
+        setImports(imp);
         if (s?.cron) setWhen(fromCron(s.cron));
         setLimits(limitsOf(s?.search));
+        setSendOpts(sendOptionsOf(s?.search));
         const to = s ? sentTo(s.search) : undefined;
         if (to) setSendIndex(to);
         if (!touched.current) setSend(!!to);
@@ -74,7 +90,7 @@ export function SchedulePanel({ options, blocked, role, lastRun, initial }: {
 
   if (current === undefined) {
     return error ? (
-      <section className="card">
+      <section className="card" id="build-schedule">
         <h2>Schedule</h2>
         <p className="error">{error}</p>
       </section>
@@ -82,7 +98,7 @@ export function SchedulePanel({ options, blocked, role, lastRun, initial }: {
   }
   if (current === null) {
     return (
-      <section className="card">
+      <section className="card" id="build-schedule">
         <h2>Schedule</h2>
         <p className="muted">The scheduled build report is not in this app (it ships with version 0.31 and later).</p>
       </section>
@@ -92,6 +108,17 @@ export function SchedulePanel({ options, blocked, role, lastRun, initial }: {
   // The limits matter only to a build that reads the index (Then refresh from an index).
   const importing = !!options.importIndex?.trim();
   const limitsBad = importing ? limitsProblem(limits) : "";
+  // As the scheduled import does: a cron Splunk would refuse is caught before saving.
+  const cronIssue = when.frequency === "custom" ? cronProblem(cron) : "";
+  const clash = !!imports?.enabled && !!cron && !cronIssue && sameMinute(cron, imports.cron);
+  const keepAlive = sendOpts.keepAliveDays ?? KEEP_ALIVE_DAYS;
+  const sendBad = send ? relayProblem(sendOpts.relay) || (Number.isInteger(keepAlive) && keepAlive >= 1 && keepAlive <= MAX_KEEP_ALIVE ? "" : `Send again after 1 to ${MAX_KEEP_ALIVE} days.`) : "";
+  const relayed = new Set((sendOpts.relay ?? "").split(",").map((x) => x.trim()).filter(Boolean));
+  const setRelayed = (id: string, on: boolean) => {
+    const next = new Set(relayed);
+    if (on) next.add(id); else next.delete(id);
+    setSendOpts({ ...sendOpts, relay: [...next].sort().join(",") || undefined });
+  };
   const save = async (enabled: boolean) => {
     setBusy(true);
     setError(null);
@@ -99,7 +126,7 @@ export function SchedulePanel({ options, blocked, role, lastRun, initial }: {
     try {
       // Turning off keeps the search and time saved before; the endpoint writes the search.
       await saveSchedule(enabled
-        ? { report: "build", enabled, cron, options: { ...buildScheduleOptions(options), ...(importing ? limits : {}) }, ...(send ? { sendIndex } : {}) }
+        ? { report: "build", enabled, cron, options: { ...buildScheduleOptions(options), ...(importing ? limits : {}) }, ...(send ? { sendIndex, send: sendOpts } : {}) }
         : { report: "build", enabled });
       setMessage(enabled
         ? `Scheduled: the catalog will be built ${describe(cron)} (Splunk's clock)${send ? `, then sent to index ${sendIndex}` : ""}.`
@@ -116,7 +143,7 @@ export function SchedulePanel({ options, blocked, role, lastRun, initial }: {
   const late = current.enabled ? overdue(current.cron, lastRun, Date.now(), current.updated) : null;
 
   return (
-    <section className="card schedule">
+    <section className="card schedule" id="build-schedule">
       <h2>Schedule</h2>
       <p>
         {current.enabled
@@ -132,7 +159,8 @@ export function SchedulePanel({ options, blocked, role, lastRun, initial }: {
       )}
       <p className="muted small">
         A scheduled build runs the parts and options selected below, as the app's own report "{SCHEDULE_TITLE}", and publishes
-        like a build started here (it is not published if it is much smaller than the current catalog).
+        like a build started here (it is not published if it is much smaller than the current catalog). Sending to a master:
+        {" "}<a href="#/help#master-slave">Setting up a master and slaves</a> (Help).
       </p>
       {notice === "slaveOff" && (
         <p className="notice small">
@@ -190,7 +218,8 @@ export function SchedulePanel({ options, blocked, role, lastRun, initial }: {
             </label>
           ) : (
             <label>Cron expression
-              <input type="text" value={when.cron} onChange={(e) => setWhen({ ...when, cron: e.target.value })} placeholder="17 2 * * *" />
+              <input type="text" value={when.cron} onChange={(e) => setWhen({ ...when, cron: e.target.value })} placeholder="17 2 * * *" spellCheck={false}
+                {...(cronIssue ? { "aria-invalid": true, "aria-describedby": PROBLEM_ID } : { "aria-invalid": false })} />
             </label>
           )}
           <label className="sort schedule-send">
@@ -207,10 +236,45 @@ export function SchedulePanel({ options, blocked, role, lastRun, initial }: {
               Splunk&apos;s system user.
             </p>
           )}
+          {send && (
+            <fieldset className="schedule-send-options">
+              <legend className="small">How it sends</legend>
+              <label className="sort small">
+                <input type="checkbox" checked={!sendOpts.force} onChange={(e) => setSendOpts({ ...sendOpts, force: e.target.checked ? undefined : true })} />
+                Only when the catalog changed, and at least every
+                <input type="number" min={1} max={MAX_KEEP_ALIVE} value={keepAlive} disabled={!!sendOpts.force} aria-label="Days between sends of an unchanged catalog"
+                  onChange={(e) => setSendOpts({ ...sendOpts, keepAliveDays: Number(e.target.value) === KEEP_ALIVE_DAYS ? undefined : Number(e.target.value) })} />
+                days
+              </label>
+              <p className="muted small">
+                A build that finds nothing changed sends nothing, so the master does not read and publish its catalog again; it
+                still sends every few days, so the master sees this stack is alive (and its copies do not age out of the index).
+              </p>
+              {(imported?.length ?? 0) > 0 && (
+                <div className="small">
+                  Relay too (stacks imported here that cannot reach the master themselves):
+                  {imported!.map((i) => (
+                    <label key={i.id} className="sort">
+                      <input type="checkbox" checked={relayed.has(i.id)} onChange={(e) => setRelayed(i.id, e.target.checked)} /> {i.name}
+                    </label>
+                  ))}
+                  <p className="muted">The master is told where each came from, and judges its age by when its own stack sent it.</p>
+                </div>
+              )}
+            </fieldset>
+          )}
+          {sendBad && <p className="error small" role="alert">{sendBad}</p>}
           {importing && <CopyLimitsFields value={limits} onChange={setLimits} />}
           {limitsBad && <p className="error small" role="alert">{limitsBad}</p>}
+          {cronIssue && <p className="error small" id={PROBLEM_ID} role="alert">{cronIssue}</p>}
+          {clash && (
+            <p className="notice small">
+              The scheduled import ({describeImport(imports!.cron)}) can start in the same minute: it would be skipped while the
+              build runs, or the build would wait for it to finish writing. Choose another time.
+            </p>
+          )}
           <div className="schedule-actions">
-            <button type="submit" className="btn" disabled={busy || !cron || (send && !isIndexName(sendIndex)) || !!blocked || !!limitsBad}>{current.enabled ? "Update the schedule" : "Turn on"}</button>
+            <button type="submit" className="btn" disabled={busy || !cron || !!cronIssue || (send && !isIndexName(sendIndex)) || !!blocked || !!limitsBad || !!sendBad}>{current.enabled ? "Update the schedule" : "Turn on"}</button>
             {current.enabled && <button type="button" className="btn btn-small" disabled={busy} onClick={() => void save(false)}>Turn off</button>}
             {blocked && <span className="muted small">{blocked}</span>}
           </div>
@@ -220,6 +284,9 @@ export function SchedulePanel({ options, blocked, role, lastRun, initial }: {
       )}
       {message && <p className="ok" role="status">{message}</p>}
       {error && <p className="error">{error}</p>}
+      {(role === "slave" || send || initialLastSent) && (
+        <LastSent index={sendIndex} relay={send ? sendOpts.relay : undefined} canSend={current.canWrite && isIndexName(sendIndex)} initial={initialLastSent} />
+      )}
     </section>
   );
 }

@@ -3,11 +3,12 @@ import { describe as group, expect, it } from "vitest";
 import { buildScheduleOptions, describe, fromCron, IMPORT_SCHEDULE_NAME, isAppSearch, readSchedule, saveSchedule, toCron, type BuildScheduleOptions } from "./schedule";
 import { buildSearch, type BuildOptions } from "./splunkBuild";
 import { importSearch, type ImportOptions } from "./importSchedule";
+import { sendSuffix, type SendOptions } from "./sending";
 
 // The searches the app's schedule endpoint (delvecat_ingest.schedule) writes for these
 // options; ingestion/tests/test_schedule.py checks the endpoint against the same file.
 const CASES = JSON.parse(readFileSync(new URL("../../../ingestion/tests/fixtures/schedule_searches.json", import.meta.url), "utf8")) as {
-  build: { options: BuildScheduleOptions; sendIndex?: string; search: string }[];
+  build: { options: BuildScheduleOptions; sendIndex?: string; send?: SendOptions; search: string }[];
   import: { options: ImportOptions; search: string }[];
 };
 const asBuildOptions = ({ role, ...o }: BuildScheduleOptions): BuildOptions => ({ instance: "", instanceName: "", ...o, delvecatRole: role ?? "" });
@@ -69,7 +70,7 @@ group("scheduled builds", () => {
   it("makes the searches the endpoint writes, from the options it sends", () => {
     for (const c of CASES.build) {
       const o = asBuildOptions(c.options);
-      expect(buildSearch(o) + (c.sendIndex ? ` send=true | collect index=${c.sendIndex}` : "")).toBe(c.search);
+      expect(buildSearch(o) + (c.sendIndex ? sendSuffix(c.sendIndex, c.send) : "")).toBe(c.search);
       expect(buildScheduleOptions(o)).toEqual({ ...c.options, searchTimeout: Math.round(c.options.searchTimeout) });
       expect(isAppSearch(c.search)).toBe(true);
     }

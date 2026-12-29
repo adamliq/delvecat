@@ -468,14 +468,22 @@ def publish_bundle(
 
     if hold is not None:
         hold.take()
-    for n, chunk in enumerate(parts):
-        doc = {"_key": f"{generation}-{n}", "generation": generation, "part": n, "data": chunk}
-        _post(transport, f"{data}/batch_save", [doc], f"part {n + 1} of {len(parts)}")
+    for first, last in _batches([len(p) for p in parts]):
+        docs = [
+            {"_key": f"{generation}-{n}", "generation": generation, "part": n, "data": parts[n]}
+            for n in range(first, last)
+        ]
+        label = (
+            f"part {last} of {len(parts)}"
+            if last - first == 1
+            else (f"parts {first + 1}-{last} of {len(parts)}")
+        )
+        _post(transport, f"{data}/batch_save", docs, label)
         if hold is not None:
             hold.keep_alive()
             # An import's claim says how far it is (a build's hold has its own status).
             if advance := getattr(hold, "advance", None):
-                advance(n + 1, len(parts), f"writing the catalog (part {n + 1} of {len(parts)})")
+                advance(last, len(parts), f"writing the catalog (part {last} of {len(parts)})")
     if hold is not None:
         hold.confirm()
     # The switch: one write, after every part is stored.
@@ -483,6 +491,26 @@ def publish_bundle(
     _delete_older(transport, app, collection, generation, current, now, log)
     log(f"published to {app}/{collection}")
     return pointer
+
+
+# Parts written by one batch_save: several, to make fewer requests of a large catalog,
+# well within what the KV store takes in one (by default 50 MB and 1,000 documents).
+BATCH_CHARS = 16 * 1024 * 1024
+BATCH_DOCS = 100
+
+
+def _batches(sizes: list[int]) -> list[tuple[int, int]]:
+    """(first, end) of the parts each batch_save writes: up to BATCH_DOCS parts and
+    BATCH_CHARS characters, at least one part."""
+    out, first, chars = [], 0, 0
+    for n, size in enumerate(sizes):
+        if n > first and (n - first >= BATCH_DOCS or chars + size > BATCH_CHARS):
+            out.append((first, n))
+            first, chars = n, 0
+        chars += size
+    if sizes:
+        out.append((first, len(sizes)))
+    return out
 
 
 def _delete_older(

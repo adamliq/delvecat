@@ -5,9 +5,10 @@ publisher could write their search text, they could run any search with the syst
 user's rights. So publishers never write the search: they send the options the Build page
 offers (on or off, when, and the build or import options), this module checks each one and
 writes the search itself, always ``| delvecatbuild ...`` (optionally sending the catalog on
-with ``send=true | collect index=...``) or ``| delvecatimport ...``. The searches it writes
-are the ones the Build page wrote before (web/src/lib/splunkBuild.ts ``buildSearch`` and
-importSchedule.ts ``importSearch``); tests keep the two the same.
+with ``send=true | collect index=...``, and how: relay, force, keepalive) or
+``| delvecatimport ...``. The searches it writes are the ones the Build page wrote before
+(web/src/lib/splunkBuild.ts ``buildSearch`` and importSchedule.ts ``importSearch``); tests
+keep the two the same.
 
 Only these two reports are ever written, and only their schedule, search and on/off.
 """
@@ -21,6 +22,7 @@ from urllib.parse import quote
 from .connectors.splunk.acs_allowlists import valid_stack
 from .exchange import HOST_NAME, INDEX_NAME, MAX_EXPANDED, MAX_PARTS
 from .rsyslog import MAX_FILES, RSYSLOG_PATH
+from .sending import KEEP_ALIVE_DAYS, MAX_KEEP_ALIVE
 
 BUILD_REPORT = "Licoryx Delvecat - scheduled build"
 IMPORT_REPORT = "Licoryx Delvecat - scheduled import"
@@ -144,9 +146,10 @@ def _cron_field(field: str, top: int) -> bool:
     return True
 
 
-def build_search(options: Any, send_index: Any = None) -> str:
+def build_search(options: Any, send_index: Any = None, send: Any = None) -> str:
     """``| delvecatbuild`` with these options (the Build page's), each checked; with
-    ``send_index``, then sent to that index (``send=true | collect index=``)."""
+    ``send_index``, then sent to that index (``send=true | collect index=``), as ``send``
+    says (see send_args)."""
     from .inapp import NEEDS, PARTS, REMOVED_PARTS
 
     if not isinstance(options, dict):
@@ -247,8 +250,40 @@ def build_search(options: Any, send_index: Any = None) -> str:
     if send_index is not None and send_index != "":
         if not isinstance(send_index, str) or not INDEX_NAME.match(send_index):
             raise ScheduleError("The index to send to is not an index name.")
-        search += f" send=true | collect index={send_index}"
+        search += (
+            "".join(f" {a}" for a in send_args(send)) + f" send=true | collect index={send_index}"
+        )
+    elif send not in (None, {}):
+        raise ScheduleError("The sending options need an index to send to.")
     return search
+
+
+def send_args(send: Any) -> list[str]:
+    """How a scheduled build sends, from ``{"relay": "a,b", "force": bool, "keepAliveDays":
+    n}``, checked: the imported stacks it relays too (by id), whether it sends even when
+    nothing changed, and how many days it may go without sending an unchanged catalog
+    (written only when not the default)."""
+    if send is None:
+        return []
+    if not isinstance(send, dict):
+        raise ScheduleError("send must be an object.")
+    if unknown := set(send) - {"relay", "force", "keepAliveDays"}:
+        raise ScheduleError(f"Not a sending option: {sorted(unknown)[0][:40]}.")
+    args = []
+    relay = _names(send.get("relay"), "relay")
+    if bad := [i for i in relay if not INSTANCE.match(i)]:
+        raise ScheduleError(f"Not instance ids: {', '.join(bad[:5])}.")
+    if relay:
+        args.append(f"relay={spl_quote(','.join(relay))}")
+    if _bool(send.get("force"), "force"):
+        args.append("force=true")
+    days = send.get("keepAliveDays")
+    if days is not None:
+        if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= MAX_KEEP_ALIVE:
+            raise ScheduleError(f"keepAliveDays must be a whole number from 1 to {MAX_KEEP_ALIVE}.")
+        if days != KEEP_ALIVE_DAYS:
+            args.append(f"keepalive={days}")
+    return args
 
 
 # The size limits for copies read from the index, as | delvecatbuild and | delvecatimport
@@ -314,10 +349,10 @@ def schedule_fields(body: Any) -> tuple[str, dict[str, str]]:
         return REPORTS[which], {"disabled": "1"}
     cron = check_cron(body.get("cron"))
     if which == "build":
-        search = build_search(body.get("options"), body.get("sendIndex"))
+        search = build_search(body.get("options"), body.get("sendIndex"), body.get("send"))
     else:
-        if body.get("sendIndex") not in (None, ""):
-            raise ScheduleError("sendIndex is for the scheduled build only.")
+        if body.get("sendIndex") not in (None, "") or body.get("send") is not None:
+            raise ScheduleError("sendIndex and send are for the scheduled build only.")
         search = import_search(body.get("options"))
     return REPORTS[which], {
         "search": search,

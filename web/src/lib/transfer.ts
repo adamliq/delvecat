@@ -23,6 +23,21 @@ export interface ImportSummary {
   source: string;
   /** The imported stacks' apps compared with this stack's Splunkbase catalogue. */
   splunkbase?: { apps: number; deploymentApps: number; updatesAvailable: number; archived: number };
+  /** Of a copy from an index: what it said of other stacks, left out (see exchange._confine). */
+  leftOut?: string[];
+}
+
+/** The notes of what was left out of an imported copy, as the server words them: text only,
+ * a few and short, as they come from another stack's copy. */
+export function leftOutOf(summary: unknown): string[] {
+  const raw = summary && typeof summary === "object" ? (summary as { leftOut?: unknown }).leftOut : undefined;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((n): n is string => typeof n === "string" && n.trim() !== "").slice(0, 10).map((n) => n.trim().slice(0, 300));
+}
+
+/** One sentence per note, for the import message: "Left out 1 report line ... instances." */
+export function leftOutWords(notes: string[]): string {
+  return notes.map((n) => ` ${n.charAt(0).toUpperCase()}${n.slice(1)}.`).join("");
 }
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -133,13 +148,21 @@ export function setStaleImportDays(days: number): void {
  * import or builds refresh from; a stack imported from it is old because its sender sent
  * nothing newer, so it says that, not "import it again". */
 export function staleBadge(
-  imported: { at?: string; sentAt?: string; index?: string; host?: string } | undefined,
+  imported: { at?: string; sentAt?: string; confirmedAt?: string; index?: string; host?: string; origin?: { sentAt?: string; via?: string } } | undefined,
   threshold: number,
   refreshIndex?: string,
   now = Date.now(),
 ): { days: number; text: string; title: string } | null {
-  const days = importAgeDays(imported?.sentAt ?? imported?.at, now);
+  const days = importAgeDays(copyTime(imported), now);
   if (days === undefined || days <= threshold) return null;
+  if (imported?.origin?.sentAt) {
+    const via = imported.origin.via || "another stack";
+    return {
+      days,
+      text: `Made ${days} days ago, relayed through ${via}`,
+      title: `This stack is relayed through ${via}: its own stack sent the catalog shown over ${threshold} days ago. Check that its own scheduled build still sends, and that the relay still takes it.`,
+    };
+  }
   if (refreshIndex && imported?.index === refreshIndex) {
     return {
       days,
@@ -148,6 +171,15 @@ export function staleBadge(
     };
   }
   return { days, text: `Not refreshed for ${days} days`, title: `Imported stacks change only when imported again; the copy of this one was sent over ${threshold} days ago` };
+}
+
+/** When what is shown of an imported stack was made (as the app's health check reads it):
+ * for a stack relayed by another, when its own stack sent it; else when its copy was sent,
+ * or sent again unchanged (it is alive, its catalog the same); else when it was imported. */
+export function copyTime(imported: { at?: string; sentAt?: string; confirmedAt?: string; origin?: { sentAt?: string } } | undefined): string | undefined {
+  if (imported?.origin?.sentAt) return imported.origin.sentAt;
+  const sent = [imported?.sentAt, imported?.confirmedAt].filter((t): t is string => !!t && !Number.isNaN(Date.parse(t)));
+  return sent.sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? imported?.at;
 }
 
 /** Publish this stack's catalog without an imported stack. The app also keeps it out of
@@ -174,6 +206,11 @@ export async function ignoreStack(instance: string, host: string, fetchFn: Fetch
 /** Let them add it again (an import of it does that too). */
 export async function unignoreStack(instance: string, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<void> {
   await post({ action: "unignore", instance }, fetchFn);
+}
+
+/** A request to the app's transfer endpoint (publishers and admins), its JSON answer. */
+export async function postTransfer(body: unknown, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<unknown> {
+  return post(body, fetchFn);
 }
 
 async function post(body: unknown, fetchFn: Fetch): Promise<unknown> {
@@ -240,6 +277,32 @@ export const DEFAULT_EXCHANGE_INDEX = "delvecat_exchange";
 const INDEX_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$/;
 export const isIndexName = (s: string) => INDEX_NAME.test(s);
 
+/**
+ * The exchange index to start a form with when nothing was chosen there yet: the one the
+ * scheduled import checks (when it is on), else the one builds refresh from (Options), else
+ * the one most stacks here were imported from, else the default. Three places name it (Options,
+ * the scheduled import, Look for catalogs) and they should not quietly differ.
+ */
+export function exchangeIndex(from: { schedule?: string; build?: string; imported?: (string | undefined)[] }): string {
+  for (const s of [from.schedule, from.build]) if (s && isIndexName(s.trim())) return s.trim();
+  const counts = new Map<string, number>();
+  for (const i of from.imported ?? []) if (i && isIndexName(i)) counts.set(i, (counts.get(i) ?? 0) + 1);
+  // The most used; on a tie the first by name, so the answer does not depend on order.
+  const best = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+  return best?.[0] ?? DEFAULT_EXCHANGE_INDEX;
+}
+
+/** How long the shared index must stay the same before the From an index tab follows it. */
+export const FOLLOW_MS = 800;
+
+/** Whether the From an index tab follows the index the page now shares (``next``): only a
+ * name Splunk takes, other than the one shown, and only until someone types one there; it
+ * looks in it again when it had looked in the old one. */
+export function followIndex(next: string | undefined, now: { index: string; typed: boolean; looked: boolean }): { follow: boolean; look: boolean } {
+  const follow = !now.typed && !!next && isIndexName(next) && next !== now.index;
+  return { follow, look: follow && now.looked };
+}
+
 /** A catalog another stack sent to the index: its newest complete copy from one host. */
 export interface IndexOffer {
   generation: string;
@@ -266,6 +329,13 @@ export interface IndexOffer {
   newerUnreadable?: { generation: string; host: string; sentAt?: string; schemaVersion?: string };
   /** A newer copy too large to read here. */
   newerTooLarge?: { generation: string; host: string; sentAt?: string; parts: number; bytes?: number };
+  /** The sha256 of its content without what changes on every build: a copy sent again
+   * unchanged has the same one. */
+  contentSha?: string;
+  /** The Licoryx Delvecat that sent it. */
+  generator?: { name: string; version: string };
+  /** Of each stack relayed through another: the relays, and when its own stack sent it. */
+  provenance?: { id: string; via: string; originHost?: string; originSentAt?: string }[];
 }
 
 /** What other stacks sent to ``index`` (read with your own session), and, when there is
@@ -327,7 +397,7 @@ export function scheduledImportNew(search: string | undefined): boolean {
   return /\bimportnew=("?)(true|t|1|yes|y)\1(?=\s|\||$)/i.test(search ?? "") || scheduledImportHosts(search).length > 0;
 }
 
-export type OfferState = "own" | "current" | "resent" | "newer" | "older" | "new" | "declined" | "incomplete" | "unreadable" | "tooLarge";
+export type OfferState = "own" | "current" | "resent" | "unchanged" | "newer" | "older" | "new" | "declined" | "incomplete" | "unreadable" | "tooLarge";
 
 const time = (iso?: string) => Date.parse(iso ?? "") || 0;
 
@@ -347,6 +417,9 @@ export function offerState(offer: IndexOffer, bundle: Pick<CatalogBundle, "insta
   if (here.every((i) => i.imported?.generation === offer.generation)) {
     return here.every((i) => (i.imported?.host ?? "") === offer.host) ? "current" : "resent";
   }
+  // Built again there with nothing changed: the same content as the copy imported, from the
+  // same host (builds and checks do not read it again).
+  if (offer.contentSha && here.every((i) => i.imported?.contentSha === offer.contentSha && (i.imported?.host ?? "") === offer.host)) return "unchanged";
   const since = Math.min(...here.map((i) => time(i.imported?.sentAt ?? i.imported?.at)));
   return time(offer.sentAt) > since ? "newer" : "older";
 }

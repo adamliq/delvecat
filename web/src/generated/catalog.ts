@@ -333,6 +333,29 @@ export interface Instance {
      */
     sentAt?: string;
     /**
+     * The sha256 of that copy's content without what changes on every build (index imports): the same content sent again is not read again.
+     */
+    contentSha?: string;
+    /**
+     * When the host last sent the same content again (index imports): its stack is alive, though nothing in it changed since sentAt.
+     */
+    confirmedAt?: string;
+    /**
+     * The Licoryx Delvecat that sent the copy (index imports).
+     */
+    generator?: {
+      name?: string;
+      version?: string;
+    };
+    /**
+     * For a stack relayed by another (index imports): the stacks it came through and when its own stack sent it, from which its age is judged.
+     */
+    origin?: {
+      via?: string;
+      host?: string;
+      sentAt?: string;
+    };
+    /**
      * What the imported catalog defined for the whole catalog, by name: taking this instance out takes out what no instance left brought and no object left uses.
      */
     defines?: {

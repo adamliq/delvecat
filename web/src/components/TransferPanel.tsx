@@ -2,18 +2,21 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { CatalogBundle } from "../generated/catalog";
 import {
-  bytesToBase64, DEFAULT_EXCHANGE_INDEX, emptyIndexText, exportCatalog, importAgeDays, importCatalog, importedFromOtherHost, isIndexName, lookInIndex, newOffers, offerState,
+  bytesToBase64, DEFAULT_EXCHANGE_INDEX, emptyIndexText, exportCatalog, importAgeDays, importCatalog, followIndex, FOLLOW_MS, importedFromOtherHost, isIndexName, leftOutOf, leftOutWords, lookInIndex, newOffers, offerState,
   ignoreStack, removeImported, scheduledImportHosts, scheduledImportIndex, scheduledImportNew, setStaleImportDays, staleBadge, staleImportDays, unignoreStack, type DeclinedStack, type ImportMode, type ImportSummary, type IndexOffer, type OfferState,
 } from "../lib/transfer";
 import { IMPORT_SCHEDULE_NAME, readSchedule } from "../lib/schedule";
 import { importOptions } from "../lib/importSchedule";
 import { readBuildStatus } from "../lib/splunkBuild";
 import { ImportProgress } from "./ImportProgress";
+import { ExchangeAccess } from "./ExchangeAccess";
+import { readAppVersion, VERSION_GAP, versionGap, versionWords } from "../lib/sending";
 
 const STATE_WORDS: Record<OfferState, string> = {
   own: "Sent from this stack",
   current: "Imported (this copy)",
   resent: "The copy imported, sent again by another host",
+  unchanged: "The same catalog as the one imported, sent again (nothing changed there)",
   newer: "Newer than the copy imported",
   older: "Older than the copy imported",
   new: "Not imported yet",
@@ -28,14 +31,18 @@ const when = (iso?: string) => (iso ? new Date(iso).toLocaleString(undefined, { 
 const mb = (n?: number) => (n === undefined ? "—" : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
 /** Export this stack's catalog, or import another stack's (a file, or read directly). */
-export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
+export function TransferPanel({ bundle, canImport, inSplunk, onImported, defaultIndex }: {
   bundle: CatalogBundle | null;
   canImport: boolean;
   inSplunk: boolean;
   onImported: () => void;
+  /** The index to look in until one is typed: the one the scheduled import or builds use. */
+  defaultIndex?: string;
 }) {
   const [from, setFrom] = useState<"stack" | "file" | "index">("stack");
-  const [index, setIndex] = useState(DEFAULT_EXCHANGE_INDEX);
+  const [index, setIndex] = useState(defaultIndex || DEFAULT_EXCHANGE_INDEX);
+  // Once someone types an index, the page's own choice no longer replaces it.
+  const indexTyped = useRef(false);
   const [found, setFound] = useState<{ index: string; offers: IndexOffer[]; indexEvents?: number | null; declined: DeclinedStack[] } | null>(null);
   // The index scheduled builds refresh imported stacks from (undefined: none, or unknown).
   const [refreshIndex, setRefreshIndex] = useState<string | undefined>(undefined);
@@ -50,6 +57,9 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
   const [refreshBy, setRefreshBy] = useState<"import" | "build">("build");
   const [bulk, setBulk] = useState<{ done: number; of: number } | null>(null);
   const [looking, setLooking] = useState(false);
+  // This app's version, to say when a copy came from another one.
+  const [ownVersion, setOwnVersion] = useState<string | undefined>();
+  useEffect(() => { if (inSplunk) void readAppVersion().then(setOwnVersion); }, [inSplunk]);
   const [mode, setMode] = useState<ImportMode>("combine");
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
@@ -94,6 +104,20 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
     if (from === "index" && inSplunk && canImport && !found && isIndexName(index)) void look();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, inSplunk, canImport]);
+
+  // The page learns the index the scheduled import or builds use after it opens: follow it
+  // until one is typed (looking again when the index tab already looked in the old one).
+  // Followed once it has stayed the same a moment: it can be the Options field as it is
+  // typed, and each name followed is a search of that index.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const next = followIndex(defaultIndex, { index, typed: indexTyped.current, looked: from === "index" && inSplunk && canImport && !!found });
+      if (next.follow) setIndex(defaultIndex!);
+      if (next.look) void look(defaultIndex);
+    }, FOLLOW_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultIndex]);
 
   // Whether scheduled builds refresh the stacks imported from an index, and add new ones.
   useEffect(() => {
@@ -196,14 +220,19 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
     setError(null);
     setDone(null);
     let last: ImportSummary | null = null;
+    // Each copy's own notes of what it left out, named by its stacks: the message shows the
+    // last summary only.
+    const notes: string[] = [];
     try {
       for (const [n, offer] of list.entries()) {
         setBulk({ done: n, of: list.length });
         setImporting(offerKey(offer));
         watch({ stage: `copy ${n + 1} of ${list.length}: reading it from the index` });
         last = await importCatalog({ source: "index", index: name, generation: offer.generation, host: offer.host, mode: "combine" });
+        const names = offer.instances.map((i) => i.name).join(", ") || offer.host;
+        notes.push(...leftOutOf(last).map((note) => `${names}: ${note}`));
       }
-      setDone(last);
+      setDone(last && { ...last, leftOut: notes });
       onImported();
       await look(name);
     } catch (err) {
@@ -353,7 +382,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
               <label>
                 <span>Index</span>
                 <span className="index-look">
-                  <input type="text" value={index} onChange={(e) => setIndex(e.target.value.trim())} spellCheck={false} aria-invalid={!isIndexName(index)} />
+                  <input type="text" value={index} onChange={(e) => { indexTyped.current = true; setIndex(e.target.value.trim()); }} spellCheck={false} aria-invalid={!isIndexName(index)} />
                   <button type="button" className="btn" disabled={looking || busy !== null || !isIndexName(index)} onClick={() => void look()}>
                     {looking ? "Looking…" : "Look for catalogs"}
                   </button>
@@ -362,7 +391,14 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
                   Where other stacks send their catalogs: <code>| delvecatexport | collect index={index || DEFAULT_EXCHANGE_INDEX}</code> there, or
                   their scheduled build (Schedule, <em>Then send</em>), with their forwarding carrying the index here. Read with your own session.
                 </span>
+                {scheduleKnown && refreshIndex && isIndexName(index) && index !== refreshIndex && (
+                  <span className="notice small">
+                    {refreshBy === "import" ? "The scheduled import checks" : "Scheduled builds refresh from"} index <code>{refreshIndex}</code>: stacks
+                    imported from <code>{index}</code> are not refreshed by {refreshBy === "import" ? "it" : "them"}.
+                  </span>
+                )}
               </label>
+              {isIndexName(index) && <ExchangeAccess index={index} bundle={bundle} canRead={inSplunk} />}
               {found && found.index === index && (found.offers.length === 0 ? (
                 <p className="muted">{emptyIndexText(found.index, found.indexEvents)}</p>
               ) : (
@@ -377,7 +413,17 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
                         return (
                           <tr key={offerKey(o)}>
                             <td>{o.instances.map((i) => i.name).join(", ")}{o.instances.some((i) => i.name !== i.id) && <div className="muted small">{o.instances.map((i) => i.id).join(", ")}</div>}</td>
-                            <td><code>{o.host || "?"}</code></td>
+                            <td>
+                              <code>{o.host || "?"}</code>
+                              {o.generator?.version && (
+                                <div className={(versionGap(o.generator.version, ownVersion) ?? 0) >= VERSION_GAP ? "error small" : "muted small"}>{versionWords(o.generator.version, ownVersion)}</div>
+                              )}
+                              {o.provenance?.map((p) => (
+                                <div key={p.id} className="muted small">
+                                  {o.instances.find((i) => i.id === p.id)?.name ?? p.id}: relayed through {p.via}{p.originSentAt && <>, made {when(p.originSentAt)}</>}{p.originHost && <> on <code>{p.originHost}</code></>}
+                                </div>
+                              ))}
+                            </td>
                             <td>{when(o.generatedAt)}</td>
                             <td>{when(o.sentAt)}</td>
                             <td>{o.objects?.toLocaleString() ?? "—"}</td>
@@ -471,6 +517,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
           Imported from {done.source}: {done.before.toLocaleString()} → {done.after.toLocaleString()} objects, now {done.instances.map((i) => i.name).join(", ")}.
           {done.replacedInstances?.length ? ` Replaced the earlier copy of ${done.replacedInstances.join(", ")}.` : ""}
           {done.splunkbase && ` Its apps compared with Splunkbase here: ${done.splunkbase.updatesAvailable.toLocaleString()} with a newer version, ${done.splunkbase.archived.toLocaleString()} archived.`}
+          {leftOutWords(leftOutOf(done))}
         </p>
       )}
     </section>

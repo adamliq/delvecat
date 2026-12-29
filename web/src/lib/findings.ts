@@ -165,6 +165,7 @@ export const CHECK_TITLES: Record<string, string> = {
   appUpdate: "Newer version on Splunkbase",
   appArchived: "Archived on Splunkbase",
   splunkbaseStale: "Splunkbase catalogue not refreshed",
+  importStale: "Imported stack not refreshed",
   rsyslogRuleShadowed: "rsyslog rule that never gets its messages",
   rsyslogRegex: "rsyslog regex that matches more than meant",
   rsyslogPathFromMessage: "rsyslog file name taken from the message",

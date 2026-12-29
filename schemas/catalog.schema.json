@@ -468,6 +468,24 @@
             "host": {"type": "string", "description": "The host that sent it (index imports): refreshes take copies from this host only."},
             "generation": {"type": "string", "description": "Which sent copy was imported (index imports)."},
             "sentAt": {"type": "string", "format": "date-time", "description": "When that copy was sent (index imports)."},
+            "contentSha": {"type": "string", "description": "The sha256 of that copy's content without what changes on every build (index imports): the same content sent again is not read again."},
+            "confirmedAt": {"type": "string", "format": "date-time", "description": "When the host last sent the same content again (index imports): its stack is alive, though nothing in it changed since sentAt."},
+            "generator": {
+              "description": "The Licoryx Delvecat that sent the copy (index imports).",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {"name": {"type": "string"}, "version": {"type": "string"}}
+            },
+            "origin": {
+              "description": "For a stack relayed by another (index imports): the stacks it came through and when its own stack sent it, from which its age is judged.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "via": {"type": "string"},
+                "host": {"type": "string"},
+                "sentAt": {"type": "string", "format": "date-time"}
+              }
+            },
             "defines": {
               "description": "What the imported catalog defined for the whole catalog, by name: taking this instance out takes out what no instance left brought and no object left uses.",
               "type": "object",

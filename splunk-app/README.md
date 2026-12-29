@@ -284,7 +284,8 @@ one. The same from a search:
   already in the saved search are kept. The panel flags a saved
   search it did not write. On a *Slave* it ticks *Then send* when the schedule is
   first turned on and says when the master will not hear from it; on a *Master*
-  it warns when *Then send* is ticked.
+  it warns when *Then send* is ticked. A cron expression typed by hand is checked
+  before it is saved.
 - **Not in Splunk**: annotations from a repository, the public redaction
   profile (it needs a secret salt), other instances. Use the command line for
   those.
@@ -550,7 +551,16 @@ run on a schedule.
 1. **The index**: create `delvecat_exchange` (or another name) on the master's
    indexers, and on each sending stack's search head too (`collect` writes only to an
    index it knows). Keep it short-lived (14 to 30 days: the import looks back 30), and
-   let only `delvecat_publisher` and admins search it: it holds catalog metadata.
+   let only `delvecat_publisher` and admins search it: it holds catalog metadata, and
+   anyone who can search it can read every catalog sent there, whatever the app's own
+   permissions. The import panels (*From an index*, *Scheduled import*) list the roles
+   whose indexes cover it, as the last build read them (*Check the roles now* reads them
+   again with your session, read only), and warn of any beyond admin, sc_admin,
+   `delvecat_publisher` and splunk-system-role. Another way to keep roles granted `*` out:
+   name it with a leading underscore (`_delvecat_exchange`, in indexes.conf), which `*`
+   does not cover. The list is of the roles on the search head you look from: another
+   search head that searches the same indexers applies its own roles, so check those
+   there too.
 2. **Forwarding**: each sending stack's forwarding must carry that index to the
    master's indexers (for separate stacks, route this index there in its outputs).
    Search heads that share indexers with the master need nothing more.
@@ -561,11 +571,31 @@ run on a schedule.
    index*, sends it after each scheduled build (`| delvecatbuild ... send=true |
    collect index=delvecat_exchange`, run like the build as Splunk's system user;
    between two Splunk 10.4 stacks, one forwarding to the other, the copy was on the
-   master 20 s after the scheduled run). Sent: the stack's own part, not the
-   stacks it imported (`instances="a,b"` names others, to relay stacks behind it),
+   master 20 s after the scheduled run). A scheduled build sends only when its
+   catalog changed (the manifest's `contentSha`, which leaves out build times), and
+   at least every 3 days (`keepalive=1..29`) so the master sees the stack is alive;
+   `force=true` sends every time. What changed includes when data last arrived and the
+   health checks' ages ("last data 3 hours ago"), so a stack whose data keeps arriving
+   usually still sends after each build: it is quiet stacks (test, lab, a stack whose
+   apps and data seldom change) that send less. Where the index can be searched on the
+   sending stack, a build that would send nothing first checks that the copy noted last
+   is in it whole, and sends again when it is not (the `collect` after it failed or was
+   cancelled); where the index is only forwarded, the send noted is trusted, so use
+   *Check with the master* after changing the forwarding. Each send is noted in the app's KV store
+   (`lastSent`): the Build page's *Sent last* shows it, *Verify it is in the index*
+   counts its parts there (read-only), *Check with the master* reads the master's
+   last scheduled import with a token used for that request only (never stored),
+   and *Send now* runs `| delvecatexport | collect index=...` as you. Sent: the
+   stack's own part, not the stacks it imported (`relay="a,b"` adds imported stacks,
+   with where each came from, so the master judges their age by when their own
+   stack sent them; `instances="a,b"` on `delvecatexport` names others),
    compressed, in parts of 64 KB with a manifest, as sourcetype `stash`: not counted
    against the license. About 120 bytes per object: 10 MB for 89,000 objects, 37 MB
    for 300,000.
+   Each copy says which Licoryx Delvecat sent it; the master reports copies from a
+   version 10 or more releases apart. A copy with the same content as the one it
+   holds is not read again: the master notes it, and publishes that the stack is
+   alive about every two days.
 4. **Importing** (on the master): Build, *Export and import*, *Import*, *From an
    index*, *Look for catalogs* lists the newest complete copy of each stack from each
    host that sent one, with when it was built and sent; *Import* takes it and records
@@ -595,17 +625,38 @@ run on a schedule.
    was taken; otherwise the run says "nothing new". While a build or an import holds
    the catalog the run is skipped and says so; the index is read and the new catalog
    made before the catalog is held, and it is not published if someone published
-   meanwhile, so it holds builds up only while it writes: a build that starts then
-   waits for it (10 minutes at most) instead of failing. Each run keeps its result in
+   meanwhile (it is then made again once from the catalog published now, with the
+   copies read already), so it holds builds up only while it writes: a build that
+   starts then waits for it instead of failing, as long as the check goes on (its
+   progress or update time changes; an hour at most), and 10 minutes after it last
+   moved. Copies are read several per search (about 1,024 parts at most each), within
+   a time budget (`budget=600` seconds by default, `0` for none): the copies not read
+   by then are reported `pending: next check`, and what was read is imported; the
+   report has `dispatch.max_time = 3600` only to stop one that hangs. Each run keeps its result in
    the `indexImport` document of the app's collection (the panel's *Last check*), with
    what it saw of the catalog (this stack's ids and the imported stacks' marks): while
    that catalog is still the one published, the next run looks in the index only and
    reads the whole catalog only when there is something to take, so frequent checks
-   of a large catalog stay cheap. It returns one row: status (`imported`, `nothing`,
+   of a large catalog stay cheap. After a check that found nothing new (or took all
+   there was), the next one first searches only for manifests indexed since the newest
+   it saw (`watermark`, put a minute before that check started at the latest); when
+   there are none it says "nothing new" without searching the index whole. It searches
+   it whole at least every 6 hours, when its options change, and while a copy is
+   pending, still arriving, refused or waiting for a person. It returns one row: status (`imported`, `nothing`,
    `skipped` or `failed`), message, how many stacks it added and refreshed, the failed
    (`failures_in_row`) and skipped (`skipped_in_row`) checks in a row, and the new
    stacks that wait for a person (`decide`). *Check now* runs it once as you. Keep its
-   minute away from the scheduled build's (the panel warns when they meet).
+   minute away from the scheduled build's (both schedule panels warn when they meet).
+   Home (*At a glance*) says when the last check failed (critical from 3 in a row) or
+   the report has not run for 3 of its intervals, and when an imported stack's copy is
+   older than the Imports tab's days (7 by default); builds and scheduled imports that
+   publish put an *Imported stack not refreshed* finding on such a stack (copy sent over
+   7 days ago), naming the host and index.
+   Until it is first saved the panel starts from the index named in *Refresh stacks
+   imported from index* (Options), or else the one most stacks were imported from;
+   *From an index* starts from the one the scheduled import checks, and the Build page
+   says when Options and the scheduled import name different indexes. The app's Help
+   has the same setup as a checklist (*Setting up a master and slaves*).
 
    The document also keeps, from one check to the next: the last import
    (`lastImported`: when, the stacks added and refreshed, the catalog published), the
@@ -643,7 +694,15 @@ manifest says, every object must be of the instance it says (its id starts with 
 instance), none may be of this stack, and it must not be redacted. A copy that fails
 is reported for its stacks and the last good copy kept; a stack kept from before that
 cannot be combined with this stack's new build is left out of that build and reported
-(`imports.kept`). A held copy is never replaced by an older one: when the newest copy
+(`imports.kept`). A copy brings only what is of its own stacks: report lines of other
+instances, data product assets that are not its objects and open references from
+objects not its own are left out (the report says how many), and its stacks must have
+the names and kinds its manifest lists (the names the Build page shows before the
+first import). When a stack has no copy in the index, or only an incomplete one, the
+report says how old the copy kept is (a long-kept copy may mean the index's retention
+is shorter than how often that stack sends: the *Scheduled import* panel reads the
+index's `frozenTimePeriodInSecs`, read only, and warns when it is shorter than twice
+the time between a sender's copies, or longer than the 30 days imports look back). A held copy is never replaced by an older one: when the newest copy
 loses parts after it was taken, the run says "the newest copy is not complete here"
 and keeps it. When the newest copy is from a newer Licoryx Delvecat, the newest one
 this version reads is used and the report says to upgrade. Copies are ordered by

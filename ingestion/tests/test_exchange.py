@@ -22,7 +22,6 @@ from delvecat_ingest.exchange import (
     MANIFEST,
     PART,
     ExchangeError,
-    export_rows,
     fetch,
     import_offer,
     offers,
@@ -33,6 +32,7 @@ from delvecat_ingest.publish import publish_bundle
 from delvecat_ingest.transfer import combine, mark_imported
 from delvecat_ingest.transport import FixtureTransport, SearchError
 
+from .exchange_copies import export_rows
 from .test_publish import FakeKV, read_back, transport
 
 FIXTURE = Path(__file__).parent / "fixtures" / "splunk-9.4-dev"
@@ -123,16 +123,26 @@ class FakeIndex:
                 {GEN: g, "host": h, "parts": str(len(p)), "top": str(max(p))}
                 for (g, h), p in seen.items()
             ]
-        if name == "exchange fetch":  # newest first, | dedup part host
+        if name == "exchange fetch":  # newest first, | dedup generation part host
             assert "host=" not in spl  # the sender's host name stays out of the SPL
-            gen = re.search(r'delvecat_generation="([^"]+)"', spl)[1]
+            assert gens, "parts are read only for the copies named"
+            assert f"dedup {GEN} {PART} host" in spl
             out, seen_parts = [], set()
             for e in reversed(self.events):
-                key = (str(e.get(PART)), e["host"])
-                if e.get(KIND) == "part" and e[GEN] == gen and key not in seen_parts:
+                key = (e.get(GEN), str(e.get(PART)), e["host"])
+                if e.get(KIND) == "part" and e[GEN] in gens and key not in seen_parts:
                     seen_parts.add(key)
-                    out.append({"host": e["host"], PART: e[PART], DATA: e[DATA]})
+                    out.append({"host": e["host"], GEN: e[GEN], PART: e[PART], DATA: e[DATA]})
             return out
+        if name == "exchange probe":  # manifests indexed after the watermark, one at most
+            since = int(re.search(r"_index_earliest=(\d+) ", spl)[1])
+            after = int(re.search(r"where _indextime>(\d+) ", spl)[1])
+            assert since == after and "head 1" in spl
+            return [
+                {"delvecat_indexed": str(e["_indextime"])}
+                for e in self.events
+                if e.get(KIND) == "manifest" and e.get("_indextime", 0) > after
+            ][:1]
         raise AssertionError(name)
 
 
@@ -898,11 +908,11 @@ def test_a_newest_copy_that_loses_parts_does_not_take_the_one_before_back(es):
     # Its first part ages out (or a peer is down): the copy before it is the newest whole.
     lost = [e for e in index.events if e[GEN] == newer[0][GEN] and e.get(PART) == "1"]
     index.events = [e for e in index.events if e not in lost]
-    same, reports = refresh(index, kept, INDEX, "scheduled build", "main")
+    same, reports = refresh(index, kept, INDEX, "scheduled build", "main", now=T4)
     assert same is kept and [r["status"] for r in reports] == ["skipped"]
     assert reports[0]["message"] == (
         "ES search head: skipped: the newest copy is not complete here; kept the copy sent "
-        "2026-11-21T03:00:00Z"
+        "2026-11-21T03:00:00Z (2 days ago)"
     )
     # Nor in a check: nothing to take.
     _, reports = refresh(index, kept, INDEX, "s", "main", take=False)

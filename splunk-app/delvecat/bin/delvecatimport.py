@@ -4,7 +4,7 @@ building this Splunk. For a main stack ("This Delvecat: Master") that other stac
 their catalogs to: the app's scheduled import runs it between builds.
 
     | delvecatimport index=delvecat_exchange [importnew=true] [importhosts="es-sh01,..."]
-          [maxparts=8192] [maxsize=1500]
+          [maxparts=8192] [maxsize=1500] [budget=600]
 
 It runs as the person (or the scheduled report) that starts it, with their session (no
 token), reads the index named and the app's published catalog, and writes nothing but the
@@ -30,6 +30,7 @@ from splunklib.searchcommands import (  # noqa: E402
 )
 
 from delvecat_ingest.exchange import (  # noqa: E402
+    CHECK_BUDGET,
     HOST_LIST,
     INDEX_NAME,
     MAX_EXPANDED,
@@ -69,6 +70,12 @@ class DelveCatImport(GeneratingCommand):
     searchtimeout = Option(
         require=False, validate=validators.Integer(minimum=0, maximum=86400), default=300
     )
+    # Seconds the check may spend reading copies (0 for no limit): the copies not read by
+    # then are taken by the next check, and what was read is imported, so that a check of
+    # many stacks does not run past the next one of the schedule.
+    budget = Option(
+        require=False, validate=validators.Integer(minimum=0, maximum=86400), default=CHECK_BUDGET
+    )
 
     def generate(self):
         info = self._metadata.searchinfo
@@ -102,6 +109,7 @@ class DelveCatImport(GeneratingCommand):
                 app=APP,
                 collection=COLLECTION,
                 limits=Limits(int(self.maxparts), int(self.maxsize) * 1_000_000),
+                budget=int(self.budget) or None,
             )
         except Exception as exc:  # noqa: BLE001 - said in the row and as the search's error
             # Still a row: the scheduled report alerts on failures_in_row, and a check that

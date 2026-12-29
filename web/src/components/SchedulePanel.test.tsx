@@ -52,4 +52,20 @@ describe("SchedulePanel", () => {
     expect(render("", on)).not.toContain("not one this page writes");
     expect(render("", { ...off, search: "| makeresults" })).not.toContain("not one this page writes");
   });
+
+  it("sends only when the catalog changed, relays what is ticked, and shows the last send", () => {
+    const relaying: Schedule = { ...on, search: `${on.search} relay="es" keepalive=5 send=true | collect index=hub_x` };
+    const last = { generation: "x20261120T030000Z-0123456789ab", sentAt: "2026-11-20T03:00:00Z", index: "hub_x", instances: ["hub"], parts: 2, unchangedAt: "2026-11-21T03:00:00Z", unchangedRuns: 2 };
+    const html = renderToStaticMarkup(
+      <SchedulePanel options={options} role="slave" initial={relaying} imported={[{ id: "es", name: "ES stack" }, { id: "soc", name: "SOC" }]} initialLastSent={last} />,
+    );
+    expect(html).toContain("How it sends");
+    expect(html).toMatch(/value="5"/);
+    expect(html).toMatch(/<input type="checkbox" checked=""[^>]*\/> ES stack/);
+    expect(html).not.toMatch(/<input type="checkbox" checked=""[^>]*\/> SOC/);
+    expect(html).toContain("Sent last");
+    expect(html).toContain("found nothing changed and sent nothing (2 builds in a row)");
+    expect(html).toContain("Verify it is in the index");
+    expect(render("", on)).not.toContain("How it sends");
+  });
 });

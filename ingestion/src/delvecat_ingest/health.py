@@ -22,7 +22,7 @@ from datetime import datetime
 from statistics import median
 from typing import Any
 
-from .compat import parse_iso
+from .compat import UTC, parse_iso
 from .connectors.splunk.capabilities import risk_of
 from .connectors.splunk.data import OLD_TLS, allowed_tls
 from .cron import runs_per_day
@@ -74,6 +74,7 @@ RETENTION_KEPT_CRITICAL_RATIO = 0.1  # ... critical when it keeps under this sha
 TRUNCATED_CRITICAL_RATIO = 0.01  # share of a sourcetype's events cut before truncation is critical
 ALERT_NOISY_PER_DAY = 24  # an alert firing more than hourly on average is hard to act on
 SPLUNKBASE_STALE_DAYS = 3  # the Splunkbase catalogue refreshes daily: older means it stopped
+IMPORT_STALE_DAYS = 7  # an imported stack's copy this old (the web's default stale badge too)
 SUMMARY_SOURCETYPES = ("stash", "stash_new", "stash_hec")  # summary data: delay by design
 INACTIVE_USER_DAYS = 90  # a user with high-risk capabilities not seen for this long
 FUTURE_CRITICAL_SECS = 86400  # events stamped this far ahead: a wrong time zone or clock
@@ -123,6 +124,7 @@ def thresholds() -> dict[str, float]:
         "alertNoisyPerDay": ALERT_NOISY_PER_DAY,
         "riskNoisyPerDay": RISK_NOISY_PER_DAY,
         "splunkbaseStaleDays": SPLUNKBASE_STALE_DAYS,
+        "importStaleDays": IMPORT_STALE_DAYS,
         "inactiveUserDays": INACTIVE_USER_DAYS,
         "futureCriticalSecs": FUTURE_CRITICAL_SECS,
         "summaryBehindHours": SUMMARY_BEHIND_HOURS,
@@ -4303,6 +4305,98 @@ def evaluate_health(
             e["health"] = {"status": worst, "checks": checks}
         else:
             e.pop("health", None)
+
+
+IMPORT_STALE = "importStale"
+
+
+def _copy_time(mark: dict[str, Any]) -> datetime | None:
+    """When what is shown of an imported stack was made: for a stack relayed by another,
+    when its own stack sent it (``origin``); else when its copy was sent, or sent again
+    unchanged (``confirmedAt``: the stack is alive, its catalog the same); else when it was
+    imported."""
+
+    def aware(ts: Any) -> datetime | None:
+        t = _parse(ts)
+        return t.replace(tzinfo=UTC) if t is not None and t.tzinfo is None else t
+
+    origin = mark.get("origin") if isinstance(mark.get("origin"), dict) else {}
+    if t := aware(origin.get("sentAt")):
+        return t
+    times = [t for t in (aware(mark.get("sentAt")), aware(mark.get("confirmedAt"))) if t]
+    return max(times) if times else aware(mark.get("at"))
+
+
+def imported_stack_checks(bundle: dict[str, Any], as_of: datetime | None = None) -> int:
+    """Flag each imported stack whose copy is older than ``IMPORT_STALE_DAYS``, on its
+    "Splunk platform" object (type instance): an imported stack changes only when a newer
+    copy is taken, so nothing else says that what is shown of it may be out of date.
+    Measured from when the copy was sent (``sentAt``, index imports), else from when it
+    was imported (``at``): a refresh that takes the same old copy again does not make it
+    new. Called on the imported stacks a build or a scheduled import keeps, so the finding
+    is as current as the last of those; the Imports tab measures it live. A stack with no
+    platform object (that part did not run there) gets none. Returns how many were flagged."""
+    as_of = as_of or datetime.now().astimezone()
+    # Changed objects are copies in a list of its own: the bundle's objects can be those of
+    # the catalog it was made from (rebuild keeps them), whose findings the merge compares
+    # with (a finding put there too would look old, and one cleared would never be resolved).
+    entities = list(bundle.get("entities", []))
+    platform = {e.get("instance"): n for n, e in enumerate(entities) if e.get("type") == "instance"}
+    flagged = 0
+    for inst in bundle.get("instances", []):
+        mark = inst.get("imported")
+        n = platform.get(inst.get("id"))
+        if not isinstance(mark, dict) or n is None:
+            continue
+        e = entities[n]
+        health = e.get("health") or {"status": "ok", "checks": []}
+        old = next((c for c in health.get("checks", []) if c.get("check") == IMPORT_STALE), None)
+        # Worked out again each time: the copy may have been refreshed since.
+        checks = [c for c in health.get("checks", []) if c.get("check") != IMPORT_STALE]
+        t = _copy_time(mark)
+        age = (as_of - t).total_seconds() / 3600 if t else None
+        if age is not None and age > IMPORT_STALE_DAYS * 24:
+            index, host = str(mark.get("index") or ""), str(mark.get("host") or "")
+            origin = mark.get("origin") if isinstance(mark.get("origin"), dict) else {}
+            if origin.get("sentAt"):
+                # Relayed: the relay may send every day; what counts is when it was made.
+                own_host = f" ({origin['host']})" if origin.get("host") else ""
+                via = origin.get("via") or "another stack"
+                message = (
+                    f"Its catalog was sent by its own stack{own_host} {_fmt_age(age)} ago and "
+                    f"relayed here through {via}: what is shown of this stack may be out of "
+                    "date. Check that its own "
+                    "scheduled build still sends, and that the relay still takes it"
+                )
+            elif index:
+                message = (
+                    f"Its catalog is the copy {host or 'its host'} sent to index {index} "
+                    f"{_fmt_age(age)} ago, and no newer one was taken since: what is shown of "
+                    f"this stack may be out of date. Check that {host or 'its host'}'s "
+                    f"scheduled build still runs and sends to {index}, that its forwarding "
+                    "carries the index here, and that builds or the scheduled import "
+                    "refresh from it"
+                )
+            else:
+                source = str(mark.get("from") or "").strip()
+                message = (
+                    f"Imported {_fmt_age(age)} ago{f' ({source})' if source else ''} and not "
+                    "since: what is shown of this stack may be out of date. Import it again "
+                    "(Build, Imports), or send it through an index to have it refreshed"
+                )
+            c = {"check": IMPORT_STALE, "status": "warning", "message": message}
+            if old and old.get("since"):
+                c["since"] = old["since"]  # the merge carries it on otherwise
+            checks.append(c)
+            flagged += 1
+        if checks:
+            status = max((c["status"] for c in checks), key=SEVERITY.get, default="ok")
+            entities[n] = {**e, "health": {**health, "status": status, "checks": checks}}
+        elif "health" in e:
+            entities[n] = {k: v for k, v in e.items() if k != "health"}
+    if "entities" in bundle:
+        bundle["entities"] = entities
+    return flagged
 
 
 # --- cleanup --------------------------------------------------------------------------

@@ -104,6 +104,12 @@ export function importOptions(search: string | undefined): ImportOptions {
   return { index, importNew, importHosts: hosts.join(", "), ...limitsOf(s) };
 }
 
+/** Whether the scheduled import is still as the app ships it (off, with the shipped search):
+ * nobody chose its index yet, so the panel may start from the one used elsewhere. */
+export function neverSaved(s: { enabled: boolean; search?: string }): boolean {
+  return !s.enabled && (s.search ?? "").trim().replace(/\s+/g, " ") === importSearch(DEFAULT_IMPORT_OPTIONS);
+}
+
 /** The values a cron field can take (minute 0-59, hour 0-23), or null when it is not one
  * of the simple forms (*, a number, a list, a range, a step). */
 function cronValues(field: string, max: number): Set<number> | null {
@@ -223,6 +229,17 @@ export interface ImportSender {
   missing?: boolean;
   newerUnreadable?: boolean;
   tooLarge?: boolean;
+  /** Seconds between the two newest copies this host sent of this stack: how often it sends. */
+  sendGap?: number;
+  /** Its newest copy has the same content as the one taken here (built again, nothing
+   * changed): not one waiting to be taken. */
+  unchanged?: boolean;
+  /** When the same content was last noted here as sent again. */
+  heldConfirmedAt?: string;
+  /** The Licoryx Delvecat version that sent its newest copy. */
+  senderVersion?: string;
+  /** The stacks a relayed copy came through. */
+  via?: string;
 }
 
 /** The last check, as | delvecatimport keeps it. */
@@ -295,6 +312,10 @@ export async function readImportCheck(fetchFn: Fetch = (u, i) => fetch(u, i)): P
             ? { generation: n.generation, parts: count(n.parts) ?? 0, received: count(n.received) ?? 0, sentAt: text(n.sentAt), firstSeenAt: text(n.firstSeenAt) }
             : undefined,
           missing: s.missing === true || undefined, newerUnreadable: s.newerUnreadable === true || undefined, tooLarge: s.tooLarge === true || undefined,
+          sendGap: typeof s.sendGap === "number" && Number.isInteger(s.sendGap) && s.sendGap > 0 && s.sendGap < 100_000_000 ? s.sendGap : undefined,
+          unchanged: s.unchanged === true || undefined, heldConfirmedAt: text(s.heldConfirmedAt),
+          senderVersion: typeof s.senderVersion === "string" && /^[0-9][0-9A-Za-z.+-]{0,39}$/.test(s.senderVersion) ? s.senderVersion : undefined,
+          via: text(s.via)?.slice(0, 200),
         };
       })
     : undefined;
@@ -338,6 +359,23 @@ export function checkSummary(c: Pick<ImportCheck, "state" | "needsDecision">): s
   return runSummary(c.state, c.needsDecision?.length ?? 0);
 }
 
+/** What a screen reader is told once Check now has finished (the panel's live region): the
+ * result in the words of the Last check box, or that the record read is not of this check
+ * (``sid``, the search Check now started), so an older result is not read out as its own. */
+export function checkDoneWords(c: Pick<ImportCheck, "state" | "needsDecision" | "message" | "sid"> | null, sid?: string): string {
+  if (!c) return "Check done, but its result could not be read.";
+  if (sid && c.sid && c.sid !== sid) return "Check done, but the last check recorded is an earlier one: see Splunk's Jobs for this one.";
+  const words = c.message.trim();
+  return `Check done: ${checkSummary(c)}${words ? `. ${words.charAt(0).toUpperCase()}${words.slice(1)}` : ""}`;
+}
+
+/** What the live region says when Check now did not see its search finish: it stopped
+ * following it (``stopped``, why), or the search failed. The check may still be running,
+ * so "Check done" would be wrong; the reason is what the person needs to hear. */
+export function checkStoppedWords(stopped: { why: string; failed: boolean }): string {
+  return `${stopped.failed ? "The check failed" : "Check now stopped following the check"}: ${stopped.why}`;
+}
+
 /** The same for one of the recent runs, which keeps only how many stacks waited. */
 export function runSummary(state: ImportCheck["state"], waiting: number): string {
   if (state === "imported") return "Imported";
@@ -373,6 +411,6 @@ export function senderState(s: ImportSender, now = Date.now(), quietDays = stale
   if (quiet !== undefined && quiet >= quietDays) return { state: "quiet", days: quiet };
   if (s.newerUnreadable) return { state: "unreadable" };
   if (!s.heldGeneration) return { state: "notImported" };
-  if (s.generation && s.generation !== s.heldGeneration) return { state: "waiting" };
+  if (s.generation && s.generation !== s.heldGeneration && !s.unchanged) return { state: "waiting" };
   return { state: "current" };
 }

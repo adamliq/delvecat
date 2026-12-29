@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  checkDoneWords,
+  checkStoppedWords,
   checkSummary,
   cronProblem,
   DEFAULT_IMPORT_CRON,
@@ -13,6 +15,7 @@ import {
   importSearch,
   importWhen,
   intervalWords,
+  neverSaved,
   overdue,
   readImportCheck,
   runSummary,
@@ -26,9 +29,13 @@ import {
 } from "../lib/importSchedule";
 import { describe as describeBuild, IMPORT_SCHEDULE_NAME, isAppSearch, readSchedule, saveSchedule, type Schedule } from "../lib/schedule";
 import { jobState, startSearch, type DelvecatRole } from "../lib/splunkBuild";
-import { DEFAULT_EXCHANGE_INDEX } from "../lib/transfer";
+import { DEFAULT_EXCHANGE_INDEX, exchangeIndex, isIndexName } from "../lib/transfer";
 import { CopyLimitsFields } from "./CopyLimitsFields";
+import { RetentionNote } from "./RetentionNote";
+import { ExchangeAccess } from "./ExchangeAccess";
+import type { CatalogBundle } from "../generated/catalog";
 import { nextRunLabel } from "./SchedulePanel";
+import { readAppVersion, VERSION_GAP, versionGap, versionWords } from "../lib/sending";
 
 const POLL_MS = 2000;
 // Check now stops following its search after this many failed looks in a row, or this long.
@@ -81,25 +88,44 @@ function senderText(s: ImportSender, now: number): { text: string; tone: "ok" | 
   }
   if (state === "quiet") return { text: `No copy sent for ${days} days`, tone: "warning", hint: "Check that the sender's scheduled build still runs and sends (Then send), and its forwarding." };
   if (state === "missing") return { text: `${SENDER_WORDS.missing}${days !== undefined ? ` (the copy taken was sent ${days} days ago)` : ""}`, tone: "warning", hint: "The sender stopped sending, or its copies aged out of the index." };
-  if (state === "current") return { text: SENDER_WORDS.current, tone: "ok" };
+  if (state === "current") {
+    return s.unchanged
+      ? { text: "Current: it sent the same catalog again (nothing changed there), so it was not read again", tone: "ok" }
+      : { text: SENDER_WORDS.current, tone: "ok" };
+  }
   return { text: SENDER_WORDS[state], tone: "muted" };
 }
 
-export function ImportSchedulePanel({ role, onImported, onCheck, initial }: {
+export function ImportSchedulePanel({ role, onImported, onCheck, onIndex, buildIndex, importedIndexes, bundle, initial }: {
   /** This Delvecat's role; undefined until the Build page knows it ("" for neither). */
   role: DelvecatRole | "" | undefined;
   onImported: () => void;
   /** Told the last check once it is read (the Build page counts the stacks that wait). */
   onCheck?: (c: ImportCheck | null) => void;
+  /** Told the index the scheduled import checks while checks run (undefined otherwise), so
+   * the Build page starts Look for catalogs and its Options from the same one. */
+  onIndex?: (index: string | undefined) => void;
+  /** The index builds refresh imported stacks from (Options), if any. */
+  buildIndex?: string;
+  /** The indexes the stacks in the catalog were imported from. */
+  importedIndexes?: (string | undefined)[];
   /** What it starts with before Splunk answers (tests). */
   initial?: { current: Schedule | null; build?: Schedule | null; last?: ImportCheck | null };
+  /** The catalog, for the roles that can search the index (as the last build read them). */
+  bundle?: Pick<CatalogBundle, "instances" | "entities"> | null;
 }) {
   // undefined while loading (or when it could not be read); null when the report is not in the app.
   const [current, setCurrent] = useState<Schedule | null | undefined>(initial?.current);
   const [build, setBuild] = useState<Schedule | null>(initial?.build ?? null);
   const [last, setLast] = useState<ImportCheck | null>(initial?.last ?? null);
   const [timing, setWhen] = useState<ImportWhen>(importWhen(initial?.current?.cron || DEFAULT_IMPORT_CRON));
-  const [opts, setOpts] = useState<ImportOptions>(initial?.current ? importOptions(initial.current.search) : DEFAULT_IMPORT_OPTIONS);
+  // Never saved: start from the index named elsewhere on the page, not always the default.
+  const startIndex = exchangeIndex({ build: buildIndex, imported: importedIndexes });
+  const startFrom = (s: Schedule): ImportOptions => (neverSaved(s) ? { ...importOptions(s.search), index: startIndex } : importOptions(s.search));
+  const [opts, setOpts] = useState<ImportOptions>(initial?.current ? startFrom(initial.current) : DEFAULT_IMPORT_OPTIONS);
+  // Once someone types an index, what the page learns later does not replace it.
+  const indexTouched = useRef(false);
+  const [announce, setAnnounce] = useState("");
   const [busy, setBusy] = useState<"save" | "run" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -109,7 +135,7 @@ export function ImportSchedulePanel({ role, onImported, onCheck, initial }: {
   // Held in a ref: a new callback each render must not read the check again.
   const told = useRef(onCheck);
   told.current = onCheck;
-  const loadLast = useCallback(() => readImportCheck().then((c) => { if (live.current) setLast(c); }).catch(() => undefined), []);
+  const loadLast = useCallback(() => readImportCheck().then((c) => { if (live.current) setLast(c); return c; }).catch(() => undefined), []);
   // Told only while checks run (on, and This Delvecat a master): what an old check found
   // otherwise stays, as no check comes to clear it.
   const counting = checksRun(role, current);
@@ -126,6 +152,17 @@ export function ImportSchedulePanel({ role, onImported, onCheck, initial }: {
       })
       .catch((e: Error) => setError(e.message)), []);
   useEffect(() => { void load(); void loadLast(); }, [load, loadLast]);
+  // To say which version each sender runs next to this one.
+  const [ownVersion, setOwnVersion] = useState<string | undefined>();
+  useEffect(() => { void readAppVersion().then((v) => { if (live.current) setOwnVersion(v); }); }, []);
+  // The build options and the catalog can be read after the report: prefill again then.
+  useEffect(() => {
+    if (current && neverSaved(current) && !indexTouched.current) setOpts((o) => (o.index === startIndex ? o : { ...o, index: startIndex }));
+  }, [current, startIndex]);
+  const toldIndex = useRef(onIndex);
+  toldIndex.current = onIndex;
+  const checkedIndex = counting && current ? importOptions(current.search).index : undefined;
+  useEffect(() => { toldIndex.current?.(checkedIndex); }, [checkedIndex]);
 
   if (current === undefined) {
     // Only a master is told: the panel is not for the others.
@@ -158,6 +195,12 @@ export function ImportSchedulePanel({ role, onImported, onCheck, initial }: {
   const described = (bad: boolean) => (bad ? { "aria-invalid": true, "aria-describedby": PROBLEM_ID } : { "aria-invalid": false });
   const search = importSearch(opts);
   const clash = !!build?.enabled && sameMinute(build.cron, cron);
+  // Builds that refresh from one index and checks of another leave each other's stacks alone.
+  const differs = master && !!buildIndex && isIndexName(buildIndex) && !indexBad && buildIndex !== opts.index.trim() ? buildIndex : "";
+  // A report turned off with the shipped index reads as never saved: say that the index was
+  // filled in here, so that Turn on saving another one is not a surprise.
+  const reportIndex = importOptions(current.search).index;
+  const prefilled = master && neverSaved(current) && !indexBad && opts.index.trim() !== reportIndex ? reportIndex : "";
   const save = async (enabled: boolean) => {
     setBusy("save");
     setError(null);
@@ -181,25 +224,34 @@ export function ImportSchedulePanel({ role, onImported, onCheck, initial }: {
     setBusy("run");
     setError(null);
     setMessage(null);
+    setAnnounce("");
     try {
       const sid = await startSearch(search, "the import", undefined);
       const until = Date.now() + POLL_LIMIT_MS;
+      let stopped: { why: string; failed: boolean } | null = null;
       for (let failures = 0; ; ) {
         await new Promise((r) => setTimeout(r, POLL_MS));
         if (!live.current) return;
         const job = await jobState(sid).catch(() => undefined);
         if (job === null || (job && (job.isDone || job.isFailed))) {
-          if (job?.messages.length) setError(job.messages.join("; "));
+          if (job?.messages.length) stopped = { why: job.messages.join("; "), failed: true };
+          else if (job?.isFailed) stopped = { why: `Search ${sid} failed: see it in Splunk's Jobs.`, failed: true };
+          if (stopped) setError(stopped.why);
           break;
         }
         failures = job ? 0 : failures + 1;
         // Splunk not answering about the search: stop waiting here, it may still finish.
         if (failures >= POLL_FAILURES || Date.now() > until) {
-          setError(`Could not follow the check (search ${sid}). See the search in Splunk's Jobs; the last check below is reloaded.`);
+          stopped = { why: `Could not follow the check (search ${sid}). See the search in Splunk's Jobs; the last check below is reloaded.`, failed: false };
+          setError(stopped.why);
           break;
         }
       }
-      await loadLast();
+      const c = await loadLast();
+      // The live region said "Checking the index"; without this it would go quiet and the
+      // result, shown in the Last check box, never be read out. When the search was not
+      // seen to finish, the reason is read out instead (the error line is not announced).
+      if (live.current) setAnnounce(stopped ? checkStoppedWords(stopped) : c === undefined ? "Check done, but its result could not be read." : checkDoneWords(c, sid));
       onImported();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -248,13 +300,14 @@ export function ImportSchedulePanel({ role, onImported, onCheck, initial }: {
             from it (from the same host only) and imports it, without building this Splunk: its own part stays as it is. The catalog
             is published only when a copy was taken. While a build or an import runs, the check is skipped and says so; a build that starts while it writes waits for it. It runs as
             the app&apos;s own report &quot;{IMPORT_SCHEDULE_NAME}&quot;, as Splunk&apos;s system user, which must be able to search
-            the index.
+            the index. Step by step: <Link to="/help#master-slave">Setting up a master and slaves</Link> (Help).
           </p>
+          {isIndexName(opts.index.trim()) && <ExchangeAccess index={opts.index.trim()} bundle={bundle} />}
           {current.canWrite ? (
             <form className="import-schedule-form" onSubmit={(e) => { e.preventDefault(); void save(true); }}>
               <label>Index
                 <input type="text" value={opts.index} list="delvecat-import-index" {...described(indexBad)}
-                  onChange={(e) => setOpts({ ...opts, index: e.target.value.trim() })} spellCheck={false} placeholder={DEFAULT_EXCHANGE_INDEX} />
+                  onChange={(e) => { indexTouched.current = true; setOpts({ ...opts, index: e.target.value.trim() }); }} spellCheck={false} placeholder={DEFAULT_EXCHANGE_INDEX} />
                 <datalist id="delvecat-import-index"><option value={DEFAULT_EXCHANGE_INDEX} /></datalist>
               </label>
               <label>How often
@@ -296,6 +349,19 @@ export function ImportSchedulePanel({ role, onImported, onCheck, initial }: {
                 </>
               )}
               <CopyLimitsFields value={opts} onChange={(l) => setOpts({ ...opts, ...l })} />
+              {prefilled && (
+                <p className="muted small">
+                  Index filled in from the one this Delvecat uses elsewhere; the report itself names <code>{prefilled}</code>.
+                  Turn on saves <code>{opts.index.trim()}</code>.
+                </p>
+              )}
+              {differs && (
+                <p className="notice small">
+                  Builds refresh the stacks imported from index <code>{differs}</code> (Options: <em>Refresh stacks imported from
+                  index</em>), but this checks <code>{opts.index.trim()}</code>: each leaves the stacks imported from the other
+                  alone. Use the same index in both, unless two are meant.
+                </p>
+              )}
               {problem && <p className="error small" id={PROBLEM_ID} role="alert">{problem}</p>}
               {clash && (
                 <p className="notice small">
@@ -362,7 +428,15 @@ export function ImportSchedulePanel({ role, onImported, onCheck, initial }: {
                     const t = senderText(x, now);
                     return (
                       <tr key={`${x.host}|${x.ids.join(",")}`}>
-                        <td>{x.stack}</td>
+                        <td>
+                          {x.stack}
+                          {x.via && <div className="muted">relayed through {x.via}</div>}
+                          {x.senderVersion && (
+                            <div className={(versionGap(x.senderVersion, ownVersion) ?? 0) >= VERSION_GAP ? "error" : "muted"}>
+                              {versionWords(x.senderVersion, ownVersion)}
+                            </div>
+                          )}
+                        </td>
                         <td><code>{x.host || "?"}</code></td>
                         <td>{when(x.newestSentAt) || "—"}</td>
                         <td>{x.heldGeneration ? when(x.heldSentAt) || "yes" : "—"}</td>
@@ -377,6 +451,7 @@ export function ImportSchedulePanel({ role, onImported, onCheck, initial }: {
               <p className="muted">As the last check saw index <code>{last.index ?? saved.index}</code>.</p>
             </details>
           )}
+          <RetentionNote index={last.index ?? saved.index} gaps={(last.senders ?? []).map((x) => x.sendGap)} />
           {(last.runs?.length ?? 0) > 1 && (
             <details className="small">
               <summary>Recent checks ({last.runs!.length})</summary>
@@ -398,7 +473,8 @@ export function ImportSchedulePanel({ role, onImported, onCheck, initial }: {
           )}
         </div>
       )}
-      <p className="visually-hidden" aria-live="polite">{message ?? (busy === "run" ? "Checking the index" : "")}</p>
+      {/* Check now's progress and result (the saved message is announced by its own status line). */}
+      <p className="visually-hidden" aria-live="polite">{busy === "run" ? "Checking the index" : announce}</p>
       {message && <p className="ok" role="status">{message}</p>}
       {error && <p className="error">{error}</p>}
     </section>

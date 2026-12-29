@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle } from "../generated/catalog";
-import { bytesToBase64, emptyIndexText, exportName, gzipBundle, ignoreStack, importCatalog, importedFromOtherHost, isIndexName, jsonPieces, listIndexOffers, lookInIndex, newOffers, offerState, scheduledImportHosts, scheduledImportIndex, scheduledImportNew, sendSearch, unignoreStack, type IndexOffer } from "./transfer";
+import { bytesToBase64, emptyIndexText, exportName, gzipBundle, ignoreStack, importCatalog, importedFromOtherHost, isIndexName, jsonPieces, leftOutOf, leftOutWords, listIndexOffers, lookInIndex, newOffers, offerState, scheduledImportHosts, scheduledImportIndex, scheduledImportNew, sendSearch, unignoreStack, type IndexOffer } from "./transfer";
 import { sentTo } from "../components/SchedulePanel";
 import { buildSearch } from "./splunkBuild";
 
@@ -183,5 +183,16 @@ describe("catalogs through an index", () => {
       return new Response(JSON.stringify({ host: "es-sh", before: 1, after: 2 }), { status: 200 });
     });
     expect(sent).toEqual({ source: "index", index: "delvecat_exchange", generation: offer().generation, host: "es-sh", mode: "combine" });
+  });
+
+  it("says what the server left out of an imported copy, text only", () => {
+    const summary = { leftOut: ["left out 1 report line not of its own instances", 7, "", { x: 1 }, "x".repeat(400)] };
+    const notes = leftOutOf(summary);
+    expect(notes).toHaveLength(2);
+    expect(notes[1]).toHaveLength(300);
+    expect(leftOutOf({})).toEqual([]);
+    expect(leftOutOf(null)).toEqual([]);
+    expect(leftOutWords([notes[0]])).toBe(" Left out 1 report line not of its own instances.");
+    expect(leftOutWords(["ES search head: left out 1 open reference not of its own instances"])).toBe(" ES search head: left out 1 open reference not of its own instances.");
   });
 });

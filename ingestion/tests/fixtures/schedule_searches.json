@@ -107,6 +107,36 @@
     "maxSizeMb": 1500
    },
    "search": "| delvecatbuild parts=\"apps\" searchtimeout=300 redact=none importindex=delvecat_exchange importnew=true maxparts=20000"
+  },
+  {
+   "options": {
+    "parts": [
+     "apps"
+    ],
+    "searchTimeout": 300,
+    "redact": "none"
+   },
+   "sendIndex": "hub_x",
+   "send": {
+    "relay": "es-shc, idx_2,es-shc",
+    "force": true,
+    "keepAliveDays": 7
+   },
+   "search": "| delvecatbuild parts=\"apps\" searchtimeout=300 redact=none relay=\"es-shc,idx_2\" force=true keepalive=7 send=true | collect index=hub_x"
+  },
+  {
+   "options": {
+    "parts": [
+     "apps"
+    ],
+    "searchTimeout": 300,
+    "redact": "none"
+   },
+   "sendIndex": "hub_x",
+   "send": {
+    "keepAliveDays": 3
+   },
+   "search": "| delvecatbuild parts=\"apps\" searchtimeout=300 redact=none send=true | collect index=hub_x"
   }
  ],
  "import": [
