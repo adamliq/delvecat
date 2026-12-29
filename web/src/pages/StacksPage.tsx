@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, type ReactNode } from "react";
 import { byLabel } from "../lib/alpha";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
@@ -11,6 +11,22 @@ import { typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 import { wholeCatalog } from "../lib/stacks";
 import { useHistoryParams } from "../lib/urlState";
+import { onTabKeys } from "../lib/tabKeys";
+import { versionMatrix } from "../lib/appVersionMatrix";
+import { AppVersionMatrix } from "../components/AppVersionMatrix";
+
+/** The page's two views: knowledge objects compared by fingerprint, and app versions. */
+function StacksTabs({ view, pick }: { view: "objects" | "apps"; pick: (v: "objects" | "apps") => void }) {
+  const tabs = [["objects", "Knowledge objects"], ["apps", "Apps"]] as const;
+  return (
+    <div className="tabs" role="tablist" aria-label="Views" onKeyDown={onTabKeys}>
+      {tabs.map(([id, label]) => (
+        <button key={id} id={`stacks-tab-${id}`} type="button" role="tab" aria-selected={view === id} aria-controls="stacks-panel"
+          tabIndex={view === id ? 0 : -1} className={view === id ? "tab active" : "tab"} onClick={() => pick(id)}>{label}</button>
+      ))}
+    </div>
+  );
+}
 
 /** Knowledge objects of two stacks compared by the fingerprint of their settings. */
 export function StacksPage() {
@@ -34,18 +50,43 @@ export function StacksPage() {
   const counts = useMemo(() => countByType(ofType).total, [ofType]);
   const shown = useMemo(() => ofType.filter((r) => r.state === show), [ofType, show]);
   const fingerprinted = useMemo(() => (a && b ? hasFingerprints(catalog.bundle, [a, b]) : true), [catalog, a, b]);
+  // App versions need two places to compare: two stacks, or a stack and a deployment server.
+  const appColumns = useMemo(() => versionMatrix(catalog).columns.length, [catalog]);
+  const view = params.get("view") === "apps" && appColumns >= 2 ? "apps" : "objects";
+  const pick = (v: "objects" | "apps") => {
+    const next = new URLSearchParams(params);
+    if (v === "apps") next.set("view", "apps");
+    else next.delete("view");
+    setParams(next);
+  };
+  const tabs = appColumns >= 2 ? <StacksTabs view={view} pick={pick} /> : null;
+  // The Knowledge objects view is the tab panel the tabs point to (when there are tabs).
+  const objectsPanel = (children: ReactNode) =>
+    tabs ? <div id="stacks-panel" role="tabpanel" aria-labelledby="stacks-tab-objects">{children}</div> : <>{children}</>;
+
+  if (view === "apps") {
+    return (
+      <div className="page stacks-page">
+        <h1>Stacks</h1>
+        <p className="lede">Which version of each app runs on each stack and deployment server, and where it differs, is behind Splunkbase or is not listed for the stack&apos;s Splunk version.</p>
+        {tabs}
+        <div id="stacks-panel" role="tabpanel" aria-labelledby="stacks-tab-apps"><AppVersionMatrix catalog={catalog} /></div>
+      </div>
+    );
+  }
 
   if (stacks.length < 2) {
     return (
       <div className="page stacks-page">
         <h1>Stacks</h1>
-        <p>
+        {tabs}
+        {objectsPanel(<p>
           This catalog has {stacks.length ? "one Splunk stack" : "no Splunk stack"}.{" "}
           {IN_SPLUNK
             ? <>Import another (<Link to="/build?tab=imports">Build, Imports</Link>, Export and import)</>
             : <>Combine its catalog with another stack&apos;s (<code>delvecat-ingest merge</code>) and open the result with <em>Load catalog</em></>}{" "}
           to see which of their knowledge objects are the same, which differ, and which are on one only.
-        </p>
+        </p>)}
       </div>
     );
   }
@@ -74,6 +115,8 @@ export function StacksPage() {
         those the catalog does not keep, such as a search&apos;s alert threshold or display settings), made when each catalog
         was built. Enabled or not, sharing and roles are compared apart.
       </p>
+      {tabs}
+      {objectsPanel(<>
       <div className="filters stacks-pick">
         <label>Stack A{" "}
           <select value={a} onChange={(e) => set("a", e.target.value)}>
@@ -157,6 +200,7 @@ export function StacksPage() {
           left out of a build) show as on one only.
         </p>
       </section>
+      </>)}
     </div>
   );
 }

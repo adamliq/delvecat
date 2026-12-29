@@ -4,6 +4,7 @@ import type { Catalog } from "../lib/catalog";
 import { detectionsOf, isDetection } from "../lib/coverage";
 import { playbookStarters } from "../lib/soar";
 import { StackTag } from "./StackTag";
+import { StoryDetections } from "./StoryDetections";
 import { typeLabel } from "../lib/labels";
 import { entityPath } from "../lib/routes";
 
@@ -32,6 +33,8 @@ export function detectionsFor(catalog: Catalog, e: Entity): { title: string; not
 }
 
 export function SecurityLinksPanel({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
+  // A story's detections with whether each can fire, and what stops the others.
+  if (entity.type === "analyticStory") return <StoryDetections catalog={catalog} story={entity} />;
   const d = detectionsFor(catalog, entity);
   if (!d) return null;
   const items = d.sorted ? d.items : [...d.items].sort((a, b) => (a.displayName ?? a.name).localeCompare(b.displayName ?? b.name));

@@ -38,6 +38,7 @@ Useful options:
 | `--rsyslog-config PATH[=AS]` | an rsyslog file to read instead, from this machine's disk (repeatable; implies `--rsyslog`). A `*` in the file name reads every match in rsyslog's order. `=AS` records a copied file under the path it has on the syslog server: `remote.conf=/etc/rsyslog.d/remote.conf`. Without `--url` or `--fixtures` the build reads only these files. With them, the files count as that Splunk instance's machine's own: for copies from another syslog server, build from the files alone and combine the two catalogs |
 | `--server-name NAME` | in a build with only rsyslog files: the syslog server's name as Splunk and deployment clients know it (default: this machine's host name) |
 | `--record DIR` | save every response as replayable fixtures (secrets and emails removed) |
+| `--support-table FILE` | Splunk end-of-support dates (JSON, the shape of the shipped `splunk_support.json`: `asOf`, then `enterprise` and `universalForwarder` mapping major.minor to YYYY-MM-DD) laid over the shipped table, version by version; also `DELVECAT_SUPPORT_TABLE`. The `versionEndOfSupport` check warns within 180 days of a release's end of support (`supportEndsWarningDays`) and is critical after it, on the platform object, Splunk servers, forwarders and deployment clients (not Splunk Cloud stacks). The health report carries the table used |
 | `--no-usage` | skip the usage and health searches over `_audit` and `_internal` |
 | `--usage-window` / `--health-window` | time ranges for usage (default `-30d`) and scheduler/parsing checks (`-7d`) |
 | `--search-concurrency N` | usage and health searches run at once (default 2; 1 runs them one after another). The catalog is the same either way; Splunk queues searches past the role's search quota |
@@ -892,7 +893,9 @@ second-tier server (same GUID as its `server/info`, else the same host name) and
 
 Deployment apps read from the apps folder record their version and label (`app.conf`),
 and each app records how many server classes deploy it and how many clients have it; an
-app in no server class and on no client is flagged (`deploymentAppUnused`).
+app in no server class and on no client is flagged (`deploymentAppUnused`). Each server
+class records how many clients it matches (`clientCount`, when the clients were read); one
+that matches none is flagged (`serverClassNoClients`).
 
 Every server class also records the settings each of its apps gets (`appSettings`:
 `restartSplunkd`, `stateOnClient`, from the class:app stanza, the class, or `[global]`),

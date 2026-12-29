@@ -10,6 +10,8 @@ import { PropValue } from "../components/PropValue";
 import { HecSummary } from "../components/HecSummary";
 import { effectiveDescription } from "../lib/annotate";
 import { detectionStatus, detectionsOf } from "../lib/coverage";
+import { automationGapSteps, HOME_GAP_MAX } from "../lib/automationGap";
+import { useSliced } from "../lib/sliced";
 import { useCountedInSlices } from "../lib/useAfterPaint";
 import { isCollecting, microsoftCoverage, msScore } from "../lib/microsoftCoverage";
 import { StatTile, StatTiles } from "../components/StatTile";
@@ -21,6 +23,7 @@ import { useCatalog } from "../lib/CatalogContext";
 import { OBSERVED_TYPES, PRODUCT_LABELS, pluralTypeLabel, TYPE_GROUPS, typeGroup, typeLabel } from "../lib/labels";
 import { entityPath, searchPath } from "../lib/routes";
 import { recentIds } from "../lib/recent";
+import { FollowedPanel } from "../components/FollowedPanel";
 import { isBuiltinSetting } from "../lib/search";
 import { isSoarObject, productOf } from "../lib/soar";
 import { wholeCatalog } from "../lib/stacks";
@@ -154,6 +157,11 @@ export function Home() {
     () => flowLater(catalog), // the lineage index each detection's check walks
   );
   const risk = useRiskMap(catalog); // worked out after the page appears
+  // Enabled detections that reach no automated response (Coverage's Automation gap), a slice at
+  // a time, once the detections are counted, and only on catalogs small enough that a chain walk
+  // per detection is light work for the landing page (larger ones: worked out on Coverage).
+  const gapLight = detections ? detections.n > 0 && detections.n <= HOME_GAP_MAX : undefined;
+  const gap = useSliced(function* () { return gapLight ? yield* automationGapSteps(catalog) : []; }, [catalog, gapLight]);
   // Microsoft cloud log coverage, when any Microsoft add-on input is catalogued.
   const ms = useMemo(() => {
     if (!catalog.ofType("input").some((e) => (e.properties as { microsoft?: unknown } | undefined)?.microsoft)) return undefined;
@@ -192,6 +200,8 @@ export function Home() {
       : atRisk ? [{ num: atRisk.toLocaleString(), label: "at risk from upstream problems", to: searchPath({ risk: ["critical", "warning"] }), tone: "warning" as const }] : []),
     ...(!detections ? [{ num: undefined, label: "detections can fire", note: "working it out", to: "/coverage" }]
       : detections.n ? [{ num: detections.firing.toLocaleString(), of: detections.n.toLocaleString(), label: "detections can fire", note: "ATT&CK and CIM coverage", to: "/coverage", tone: detections.firing < detections.n ? "warning" as const : undefined, title: "ATT&CK and CIM coverage" }] : []),
+    ...(gap?.length ? [{ num: gap.length.toLocaleString(), label: "detections with no automated response", note: gap[0].count ? `busiest: ${gap[0].d.entity.displayName ?? gap[0].d.entity.name}` : "no playbook, automation rule or response action", to: "/coverage?at=automation", title: "Automation gap on the Coverage page" }]
+      : gapLight === false && detections && detections.n > 0 ? [{ num: undefined, label: "detections with no automated response", note: "worked out on the Coverage page", to: "/coverage?at=automation", title: "Automation gap on the Coverage page" }] : []),
     ...(ms ? [{ num: `${ms.collected}`, of: `${ms.n}`, label: "Microsoft cloud logs collected", note: `${ms.partly ? `${ms.partly} partly; ` : ""}coverage score ${ms.score}%`,
       // The same split and tone as the page's own tiles; critical gaps open on them.
       to: ms.score < 50 ? "/microsoft-coverage?state=missing" : "/microsoft-coverage", tone: ms.score < 50 ? "critical" as const : ms.score < 80 ? "warning" as const : undefined, title: "Microsoft cloud log coverage" }] : []),
@@ -270,6 +280,8 @@ export function Home() {
         <BrowserUsagePanel />
         <p className="muted small">{BROWSER_USAGE_NOTE} <Link to="/help#limits">Tested sizes and limits</Link></p>
       </section>
+
+      <FollowedPanel catalog={catalog} />
 
       {recent.length > 0 && (
         <section>

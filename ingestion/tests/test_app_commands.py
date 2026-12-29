@@ -528,3 +528,22 @@ def test_a_build_with_importnew_adds_new_stacks_from_any_host(app, monkeypatch, 
     assert {i["id"] for i in catalog["instances"]} == {"hub", "es"}
     options = kv.docs["build"]["options"]
     assert options["importNew"] is True and options["importHosts"] is None
+
+
+def test_a_broken_support_table_stops_the_build_before_splunk_is_read(app, monkeypatch, tmp_path):
+    from delvecat_ingest import support
+
+    bad = tmp_path / "site.json"
+    bad.write_text("{not json")
+    monkeypatch.setenv(support.ENV, str(bad))
+    mod, kv = app("delvecatbuild"), FakeKV()
+    stack = Stack(kv)
+    read = []
+    monkeypatch.setattr(stack, "get", lambda path, params=None: read.append(path))
+    try:
+        with pytest.raises(ValueError, match="support table .* cannot be read"):
+            build(mod, stack, monkeypatch, replacesmaller=True)
+    finally:
+        support.configure(None)
+    assert not [p for p in read if not p.startswith(DATA)]
+    assert "current" not in kv.docs

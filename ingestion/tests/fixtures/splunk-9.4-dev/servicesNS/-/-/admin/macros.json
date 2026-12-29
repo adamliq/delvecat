@@ -354,6 +354,270 @@
   },
   {
    "acl": {
+    "app": "DA-ESS-ContentUpdate",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "global"
+   },
+   "author": "nobody",
+   "content": {
+    "definition": "search NOT Authentication.src=\"scanner-*\"",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "DA-ESS-ContentUpdate",
+    "eai:userName": "nobody"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/brute_force_access_behavior_detected_filter",
+   "links": {
+    "_reload": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/brute_force_access_behavior_detected_filter/_reload",
+    "alternate": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/brute_force_access_behavior_detected_filter",
+    "disable": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/brute_force_access_behavior_detected_filter/disable",
+    "edit": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/brute_force_access_behavior_detected_filter",
+    "list": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/brute_force_access_behavior_detected_filter",
+    "move": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/brute_force_access_behavior_detected_filter/move",
+    "remove": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/brute_force_access_behavior_detected_filter"
+   },
+   "name": "brute_force_access_behavior_detected_filter",
+   "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "DA-ESS-ContentUpdate",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "global"
+   },
+   "author": "nobody",
+   "content": {
+    "definition": "search *",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "DA-ESS-ContentUpdate",
+    "eai:userName": "nobody"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/rare_outbound_port_traffic_filter",
+   "links": {
+    "_reload": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/rare_outbound_port_traffic_filter/_reload",
+    "alternate": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/rare_outbound_port_traffic_filter",
+    "disable": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/rare_outbound_port_traffic_filter/disable",
+    "edit": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/rare_outbound_port_traffic_filter",
+    "list": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/rare_outbound_port_traffic_filter",
+    "move": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/rare_outbound_port_traffic_filter/move",
+    "remove": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/rare_outbound_port_traffic_filter"
+   },
+   "name": "rare_outbound_port_traffic_filter",
+   "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "DA-ESS-ContentUpdate",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "global"
+   },
+   "author": "nobody",
+   "content": {
+    "definition": "search *",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "DA-ESS-ContentUpdate",
+    "eai:userName": "nobody"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/admin_logon_outside_hours_filter",
+   "links": {
+    "_reload": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/admin_logon_outside_hours_filter/_reload",
+    "alternate": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/admin_logon_outside_hours_filter",
+    "disable": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/admin_logon_outside_hours_filter/disable",
+    "edit": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/admin_logon_outside_hours_filter",
+    "list": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/admin_logon_outside_hours_filter",
+    "move": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/admin_logon_outside_hours_filter/move",
+    "remove": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/admin_logon_outside_hours_filter"
+   },
+   "name": "admin_logon_outside_hours_filter",
+   "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "DA-ESS-ContentUpdate",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "global"
+   },
+   "author": "nobody",
+   "content": {
+    "definition": "search *",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "DA-ESS-ContentUpdate",
+    "eai:userName": "nobody"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_user_added_to_admin_group_filter",
+   "links": {
+    "_reload": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_user_added_to_admin_group_filter/_reload",
+    "alternate": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_user_added_to_admin_group_filter",
+    "disable": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_user_added_to_admin_group_filter/disable",
+    "edit": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_user_added_to_admin_group_filter",
+    "list": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_user_added_to_admin_group_filter",
+    "move": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_user_added_to_admin_group_filter/move",
+    "remove": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_user_added_to_admin_group_filter"
+   },
+   "name": "windows_user_added_to_admin_group_filter",
+   "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "DA-ESS-ContentUpdate",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "global"
+   },
+   "author": "nobody",
+   "content": {
+    "definition": "search *",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "DA-ESS-ContentUpdate",
+    "eai:userName": "nobody"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_scheduled_task_created_filter",
+   "links": {
+    "_reload": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_scheduled_task_created_filter/_reload",
+    "alternate": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_scheduled_task_created_filter",
+    "disable": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_scheduled_task_created_filter/disable",
+    "edit": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_scheduled_task_created_filter",
+    "list": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_scheduled_task_created_filter",
+    "move": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_scheduled_task_created_filter/move",
+    "remove": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_scheduled_task_created_filter"
+   },
+   "name": "windows_scheduled_task_created_filter",
+   "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
+    "app": "DA-ESS-ContentUpdate",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "global"
+   },
+   "author": "nobody",
+   "content": {
+    "definition": "where false()",
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "DA-ESS-ContentUpdate",
+    "eai:userName": "nobody"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_service_created_filter",
+   "links": {
+    "_reload": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_service_created_filter/_reload",
+    "alternate": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_service_created_filter",
+    "disable": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_service_created_filter/disable",
+    "edit": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_service_created_filter",
+    "list": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_service_created_filter",
+    "move": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_service_created_filter/move",
+    "remove": "/servicesNS/nobody/DA-ESS-ContentUpdate/admin/macros/windows_service_created_filter"
+   },
+   "name": "windows_service_created_filter",
+   "updated": "2026-11-06T07:33:05+00:00"
+  },
+  {
+   "acl": {
     "app": "search",
     "can_change_perms": true,
     "can_list": true,

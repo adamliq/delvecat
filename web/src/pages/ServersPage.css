@@ -86,3 +86,13 @@
 /* Servers: the list catching up with a filter (tens of thousands of servers). */
 .servers-list-head h2.is-updating { opacity: 0.6; }
 .servers-list-head h2.is-updating::after { content: " · updating…"; font-size: 0.8em; font-weight: normal; }
+/* Versions by Splunk's support state (the word beside the bar says it too). */
+.version-fill.support-past, .version-key.support-past { background: var(--status-critical); }
+.version-fill.support-soon, .version-key.support-soon { background: var(--status-warning); }
+.version-fill.support-ok, .version-key.support-ok { background: var(--status-good); }
+.version-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; }
+/* Forced colours: the support keys keep their own colours inside a border (the word beside each bar says the state). */
+@media (forced-colors: active) {
+  .version-key { forced-color-adjust: none; border: 1px solid CanvasText; }
+}
+.version-support-key { margin: 8px 0 0; }

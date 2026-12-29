@@ -44,3 +44,7 @@
 .topo-hostpath h3 { font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 6px; }
 .topo-hostpath ul { margin: 0; padding-left: 16px; }
 @media (max-width: 900px) { .topo-hostpath { grid-template-columns: 1fr; } }
+/* Fleet tab */
+.fleet-view section { margin-top: 18px; }
+.fleet-summary { list-style: none; padding: 0; margin: 8px 0 0; }
+.fleet-view code { overflow-wrap: anywhere; }

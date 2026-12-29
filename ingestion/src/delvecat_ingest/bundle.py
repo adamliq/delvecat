@@ -44,6 +44,7 @@ from .model import edge as make_edge
 from .resolve import Resolver
 from .risk import risk_table
 from .rsyslog_links import link_rsyslog
+from .support import report_table
 from .tiers import TIER_PROPERTIES
 
 # Bookkeeping and human annotations never count as a change to the Splunk object, nor
@@ -260,6 +261,39 @@ def change_history(previous: dict[str, Any] | None) -> list[dict[str, Any]]:
     return [last, *(previous.get("changeHistory") or [])][:HISTORY_BUILDS]
 
 
+def removed_record(old: dict[str, Any]) -> dict[str, Any]:
+    """A removed object as Changes lists it: its id, type and name, and what the Platform
+    and Schemas views of Changes group it by, which the object no longer holds: a
+    server's roles, a deployment client's server classes and host name, whether a field
+    came from a sample of events (``sampled``) rather than from configuration and whether
+    it was classified as sensitive, and an index's or sourcetype's domain and data
+    products."""
+    rec: dict[str, Any] = {"id": old["id"], "type": old["type"], "name": old["name"]}
+    p = old.get("properties") or {}
+    if old["type"] == "splunkServer" and isinstance(p.get("roles"), list):
+        rec["roles"] = sorted(str(r) for r in p["roles"])
+    elif old["type"] == "deploymentClient":
+        if isinstance(p.get("serverClasses"), list):
+            rec["serverClasses"] = sorted(str(c) for c in p["serverClasses"])
+        # Its host name, as the client is shown (its name is its GUID); a public catalog
+        # drops it, as it drops a live client's (redaction).
+        if isinstance(old.get("displayName"), str) and old["displayName"]:
+            rec["displayName"] = old["displayName"]
+    elif old["type"] == "field":
+        rec["sampled"] = p.get("definedIn") != "configuration"
+        classes = (old.get("governance") or {}).get("classifications") or []
+        if any(isinstance(c, dict) and c.get("sensitive") for c in classes):
+            rec["sensitive"] = True  # Schemas: a renamed sensitive field is no spread
+    elif old["type"] in ("index", "sourcetype"):
+        # What a followed domain or data product (Home, Followed) knew it by.
+        ann = old.get("annotations") or {}
+        if isinstance(ann.get("domain"), str) and ann["domain"]:
+            rec["domain"] = ann["domain"]
+        if isinstance(ann.get("dataProducts"), list) and ann["dataProducts"]:
+            rec["dataProducts"] = sorted(str(x) for x in ann["dataProducts"])
+    return rec
+
+
 def apply_versions(
     entities: list[dict[str, Any]], generated_at: str, previous: dict[str, Any] | None
 ) -> dict[str, Any] | None:
@@ -283,9 +317,7 @@ def apply_versions(
     if previous is None:
         return None
     ids = {e["id"] for e in entities}
-    removed = [
-        {"id": i, "type": o["type"], "name": o["name"]} for i, o in prev.items() if i not in ids
-    ]
+    removed = [removed_record(o) for i, o in prev.items() if i not in ids]
     # Ad-hoc searches come and go with what people type: not changes to the deployment.
     churn = {e["id"] for e in entities if e["type"] in CHURN_TYPES}
     # Types the previous catalog had none of were not collected then (an upgrade added
@@ -556,6 +588,8 @@ def assemble(
                 },
                 "message": f"as of {result.as_of or generated}",
                 "thresholds": thresholds(),
+                # The Splunk support dates the versionEndOfSupport check used.
+                "supportTable": report_table(),
             }
         )
 

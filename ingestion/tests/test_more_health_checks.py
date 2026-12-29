@@ -300,6 +300,7 @@ def test_the_build_records_the_platform():
         "scriptErrors",
         "fileErrors",
         "addOnErrors",
+        "versionEndOfSupport",  # 9.4 ends 2026-12-16, within 180 days of the recording
     }
     assert obs["kvStoreEngine"] == "wiredTiger"
     assert inst["usage"]["defaultCertHosts"] == ["acme-idx01", "acme-sh01"]
@@ -655,7 +656,7 @@ def test_every_splunk_server_the_stack_reaches():
     }
     assert servers["9306d2af8296"]["properties"]["thisServer"] is True
     # Down as a search peer, and a yellow health report.
-    assert ids(idx1) == set()
+    assert ids(idx1) == {"versionEndOfSupport"}  # only its release's support ending soon
     assert checks(servers["acme-idx02"])[("serverDown", "critical")].startswith(
         "Not working as the stack that reached it expects (as a search peer: Down)"
     )

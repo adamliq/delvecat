@@ -136,7 +136,67 @@ def detection_properties(c: dict[str, Any]) -> dict[str, Any]:
         "createsNotable": as_bool(c.get("action.notable", False)),
         **risk_properties(c),
         "recommendedActions": split_list(c.get("action.notable.param.recommended_actions")),
+        **escu_notes(c, ann),
+        "throttle": throttle_of(c),
     }
+
+
+# ESCU's notes on a detection are prose of a paragraph or two: kept up to this length.
+_ESCU_TEXT_MAX = 2000
+
+
+def _escu_text(*values: Any) -> str | None:
+    """The first non-empty value, with email addresses and credential-like values
+    replaced (scrub_text), and cut to _ESCU_TEXT_MAX characters. URLs are kept here; the
+    public redaction profile drops them."""
+    for v in values:
+        if isinstance(v, str) and v.strip():
+            out = scrub_text(" ".join(v.split()))
+            return out if len(out) <= _ESCU_TEXT_MAX else out[:_ESCU_TEXT_MAX].rstrip() + " …"
+    return None
+
+
+def _escu_number(*values: Any) -> int | float | None:
+    for v in values:
+        n = _score(v)
+        if n is not None:
+            return n
+    return None
+
+
+def escu_notes(c: dict[str, Any], ann: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What ESCU says about switching a detection on: how to implement it, its known false
+    positives, its confidence and impact, and the technologies that provide its data. From
+    ``action.escu.*`` or the same keys in the ES annotations; only those present are kept."""
+    ann = ann if isinstance(ann, dict) else {}
+    techs = [
+        t
+        for t in _items(_json(c.get("action.escu.providing_technologies")))
+        + _items(ann.get("providing_technologies"))
+        if isinstance(t, str) and t.strip()
+    ]
+    out = {
+        "howToImplement": _escu_text(
+            c.get("action.escu.how_to_implement"), ann.get("how_to_implement")
+        ),
+        "knownFalsePositives": _escu_text(
+            c.get("action.escu.known_false_positives"), ann.get("known_false_positives")
+        ),
+        "escuConfidence": _escu_number(c.get("action.escu.confidence"), ann.get("confidence")),
+        "escuImpact": _escu_number(c.get("action.escu.impact"), ann.get("impact")),
+        "providingTechnologies": list(dict.fromkeys(t.strip() for t in techs)) or None,
+    }
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def throttle_of(c: dict[str, Any]) -> dict[str, Any] | None:
+    """Alert throttling (``alert.suppress``): how long after a firing it stays quiet, and the
+    result fields a repeat must match to be held back (field names only)."""
+    if not as_bool(c.get("alert.suppress", False)):
+        return None
+    period = str(c.get("alert.suppress.period") or "").strip() or None
+    fields = [f for f in split_list(c.get("alert.suppress.fields")) if f]
+    return {"period": period, "fields": fields}
 
 
 _NEXT_STEP_ACTION = re.compile(r"\[\[action\|([^\]|]+)\]\]")

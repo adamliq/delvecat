@@ -20,12 +20,16 @@ export function listChange(r: DiffRow): { added: unknown[]; removed: unknown[] }
   const was = new Set(a.map(String)), now = new Set(b.map(String));
   return { added: b.filter((x) => !was.has(String(x))), removed: a.filter((x) => !now.has(String(x))) };
 }
+/** A removed object as a build lists it; servers, deployment clients and fields also keep
+ * what the Platform and Schemas views group them by. */
+export interface RemovedRecord { id: string; type: string; name: string; roles?: string[]; serverClasses?: string[]; displayName?: string; sampled?: boolean; sensitive?: boolean; domain?: string; dataProducts?: string[] }
+
 export interface BuildChanges {
   generatedAt: string;
   previousGeneratedAt: string;
   added: string[];
   modified: string[];
-  removed: { id: string; type: string; name: string }[];
+  removed: RemovedRecord[];
   details: Record<string, DiffRow[]>;
   /** Relationships gained and lost (counted by type, some listed). */
   relationships?: Relationships;
@@ -138,7 +142,7 @@ export function combineChanges(builds: BuildChanges[], to: number, from: number)
   const steps = builds.slice(to, from).reverse();
   type Track = { first: "added" | "modified" | "removed"; last: "added" | "modified" | "removed"; rows: Map<string, DiffRow>; partial: boolean; readded: boolean };
   const track = new Map<string, Track>();
-  const removedInfo = new Map<string, { id: string; type: string; name: string }>();
+  const removedInfo = new Map<string, RemovedRecord>();
   const note = (id: string, kind: Track["first"], step: BuildChanges) => {
     let t = track.get(id);
     if (!t) track.set(id, (t = { first: kind, last: kind, rows: new Map(), partial: false, readded: false }));

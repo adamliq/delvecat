@@ -27,8 +27,8 @@ export const SECTIONS: Section[] = [
   { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "sourcetypeUnmapped", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "scriptErrors", "fileErrors", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub", "azureToMain", "msLogGap", "addOnErrors"], empty: "Every index, sourcetype and input looks healthy." },
   { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "fewerRuns", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertVolumeChange", "alertWentSilent", "lookbackBeyondData", "ownerCannotSearch", "ownerTimeWindowShort", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "lookups", title: "Lookups", checks: ["lookupErrors", "lookupMissingFile", "automaticLookupMissing"], empty: "No scheduled run failed on a lookup, and every lookup's file, collection and definition is there." },
-  { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2", "serverDown", "clusterFactorsNotMet", "peerVersionSkew", "serverHealth", "searchHeadIndexes"], empty: "splunkd reports itself healthy, the license and KV store are fine, and nothing asks for Python 2." },
-  { id: "forwarders", title: "Forwarders and deployment", checks: ["outputInsecure", "inputSslWeak", "outputDropsEvents", "inputSkipsData", "winEventAdLookup", "silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
+  { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2", "serverDown", "clusterFactorsNotMet", "peerVersionSkew", "serverHealth", "searchHeadIndexes", "versionEndOfSupport"], empty: "splunkd reports itself healthy, the license and KV store are fine, and nothing asks for Python 2." },
+  { id: "forwarders", title: "Forwarders and deployment", checks: ["outputInsecure", "inputSslWeak", "outputDropsEvents", "inputSkipsData", "winEventAdLookup", "silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "serverClassNoClients", "scriptMissing"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
   { id: "federated", title: "Federated search", checks: ["federatedUnreachable", "federatedNoProvider", "catalogDatasetUnhealthy"], empty: "Every federated provider is reachable, every federated index has one, and every catalogued dataset is found." },
   { id: "pipelines", title: "Edge and Ingest Processor", checks: ["pipelineNotApplied", "pipelineNotRunning"], empty: "Every pipeline is applied and running." },
@@ -39,7 +39,7 @@ export const SECTIONS: Section[] = [
   { id: "ownership", title: "Owners no longer here", checks: ["orphaned"], empty: "Every object's owner still exists." },
   { id: "commands", title: "Risky commands and REST endpoints", checks: ["riskyCommand", "sensitiveRestEndpoint", "secretInSearch"], empty: "No search runs a command that deletes data, runs programs or sends data out, or reads a sensitive REST endpoint." },
   { id: "rba", title: "Risk-based alerting", checks: ["riskNoObject", "riskNoScore", "riskFieldNotOutput", "riskNotSurfaced", "riskModelUnaccelerated", "riskRetentionShort", "riskRuleSilent", "riskRuleNoisy", "riskFactorNoSource", "riskFactorTypeUnused", "riskFactorOverlap"], empty: "Every risk rule names objects it outputs, makes risk at a sensible rate and reaches an incident rule; the risk data and risk factors fit." },
-  { id: "es", title: "Enterprise Security", checks: ["notableTitleOther", "descriptionCopied", "suppressionExpired", "suppressesWholeDetection", "linksToMissingPage", "drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime", "artifactFieldNotOutput"], empty: "No suppression or drilldown problems." },
+  { id: "es", title: "Enterprise Security", checks: ["notableTitleOther", "descriptionCopied", "filterDropsAll", "noisyUntuned", "suppressionExpired", "suppressesWholeDetection", "linksToMissingPage", "drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime", "artifactFieldNotOutput"], empty: "No suppression or drilldown problems." },
   { id: "soar", title: "SOAR automation", checks: ["soarLabelNoPlaybook", "soarMissingRef", "soarAssetDisabled", "soarAppMissing", "soarPlaybookFailing", "soarPlaybookIdle", "soarLabelIdle", "soarAssetUnused", "soarPython2", "soarPlaybookContradiction"], empty: "Every label detections send to has an active playbook, every playbook finds the assets, apps, sub-playbooks and custom functions it names, and playbooks run without failing." },
   { id: "imports", title: "Imported stacks", checks: ["importStale"], empty: "Every imported stack's copy is recent." },
   { id: "apps", title: "Apps and Splunkbase", checks: ["appUpdate", "appArchived", "splunkbaseStale"], empty: "Every app found on Splunkbase is current and maintained." },
@@ -230,6 +230,16 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "The input runs a script the app does not contain, so it fails on every client it reaches and collects nothing.",
     fix: "Add the script to the app's bin folder on the deployment server and reload it, or disable or remove the input.",
     spl: (e) => `index=_internal sourcetype=splunkd component=ExecProcessor ${q(String((e.properties as Record<string, unknown> | undefined)?.scriptMissing ?? e.name).split("/").pop() ?? "")} | stats count latest(_time) as last by host`,
+  },
+  versionEndOfSupport: {
+    why: "Splunk supports each Splunk Enterprise and Universal Forwarder release for a fixed time (24 months from its first release). After that there are no fixes or security updates, and Splunk Support may ask for an upgrade before working a case.",
+    fix: "Upgrade to a supported release: indexers and the cluster manager before search heads, forwarders last (a forwarder may not be newer than the indexers it sends to). The dates come from the support table this build used (see Help); a site can replace it with its own.",
+    spl: () => `| rest splunk_server=* /services/server/info | table splunk_server version product_type server_roles`,
+  },
+  serverClassNoClients: {
+    why: "The server class's allow and deny lists match no deployment client, so the apps it deploys reach no machine. A rename of hosts, or a copied class, often leaves this behind, and the data its apps should collect is not collected.",
+    fix: "Fix the class's whitelist, blacklist and machine type filter so it matches the machines it is meant for (Forwarder management shows which clients match), or remove the class, then reload the deployment server.",
+    spl: (e) => `| rest splunk_server=local /services/deployment/server/serverclasses/${encodeURIComponent(e.name)} | table title whitelist.* blacklist.* machineTypesFilter`,
   },
   deploymentAppUnused: {
     why: "The app is on the deployment server but in no server class and on no forwarder: it is left over, or a server class was removed by mistake.",
@@ -677,6 +687,16 @@ export const REMEDIES: Record<string, Remedy> = {
   descriptionCopied: {
     why: "A description copied from another detection says what that one does: triage, tuning and coverage reviews then rely on the wrong text.",
     fix: "Write a description of what this detection looks for and why it matters, or remove whichever of the two is the leftover copy.",
+  },
+  filterDropsAll: {
+    why: "ESCU detections end in their own _filter macro. One defined as search NOT *, where false() or search 1=0 drops every result, so the enabled detection runs and costs search time but can never make a finding, and nothing says so.",
+    fix: "Put the macro back to search * and add the exclusions that were meant (search NOT user=svc_scanner, or a lookup of known good values). To stop the detection, disable it instead.",
+    spl: () => `| rest splunk_server=local /servicesNS/-/-/admin/macros search=${q("title=*_filter")} | table title eai:acl.app definition`,
+  },
+  noisyUntuned: {
+    why: "The detection fires (or makes risk events) more than anyone can act on, and its ESCU filter macro is still search * as shipped: nobody has added the exclusions ESCU expects each site to make.",
+    fix: "Look at what fires it most (the top values of its results), and exclude the known good ones in its _filter macro, with a lookup when the list will grow. Throttle per entity if repeats are the noise.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search=${q(`title=${e.name}`)} | table title search`,
   },
   riskNoObject: {
     why: "The search's risk action is on but names no risk object (the field holding the user or system at risk), so its risk events belong to nobody: no risk score builds up and no risk incident rule fires from them.",
@@ -1198,6 +1218,8 @@ export const DEFAULT_THRESHOLDS: Record<string, number> = {
   windowOverlapFactor: 3,
   dispatchTtlLongSecs: 86400,
   dispatchTtlMinRunsPerDay: 24,
+  supportEndsWarningDays: 180,
+  deploymentServerMaxClients: 25000,
 };
 
 const hours = (h: number) => (h % 24 === 0 && h >= 48 ? `${h / 24} days` : h === 1 ? "1 hour" : `${h} hours`);

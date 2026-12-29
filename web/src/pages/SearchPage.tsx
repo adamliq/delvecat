@@ -61,6 +61,8 @@ export const FACET_TITLES: Record<string, string> = {
   drilldown: "Drilldown",
   drilldownName: "Drilldown name",
   detectionType: "Detection type",
+  filterMacro: "Filter macro",
+  analyticStory: "Analytic story",
   runFrom: "Ad-hoc search run from",
   inputType: "Input type",
   authMethod: "Authentication method",
@@ -140,7 +142,7 @@ export const CORE_FACETS = new Set<string>(["type", "product", "instance", "app"
  * properties (p.…) are Governance; a filter not named here is under Other, last. */
 const MORE_GROUPS: [string, string[]][] = [
   ["Data quality and usage", ["issue", "missing", "quality", "risk", "usage"]],
-  ["Detections and searches", ["command", "detectionType", "drilldown", "drilldownName", "rbaRole", "riskObject", "riskScore", "runFrom", "searchRole", "threatObject"]],
+  ["Detections and searches", ["analyticStory", "command", "detectionType", "drilldown", "drilldownName", "filterMacro", "rbaRole", "riskObject", "riskScore", "runFrom", "searchRole", "threatObject"]],
   ["Governance", ["classification", "dataProduct", "sensitivity", "sharing", "status", "tag", "term"]],
   ["Microsoft and Azure", ["azureResource", "azureStatus", "azureSubscription", "microsoftAddOn", "microsoftService"]],
   ["Platform and data", ["allowlistFeature", "allowlistFrom", "authMethod", "capability", "field", "inputType", "origin", "serverRole"]],

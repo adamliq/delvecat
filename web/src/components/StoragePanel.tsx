@@ -3,6 +3,7 @@ import { perDayOf } from "../lib/perDay";
 import { useCatalog } from "../lib/CatalogContext";
 import { measuredAt } from "../lib/health";
 import { fmtMB, retentionText, storageOf, storeText, tierNames } from "../lib/storage";
+import { durationText, type ReadCost } from "../lib/searchCost";
 import { Meter } from "./Meter";
 import { StatTile, StatTiles } from "./StatTile";
 
@@ -24,7 +25,7 @@ function SettingNames({ p }: { p: Record<string, unknown> }) {
 }
 
 /** An index's key facts, first on its page: what it takes in, holds and keeps, and from what. */
-export function IndexKeyFacts({ entity, sourcetypes, hosts }: { entity: Entity; sourcetypes: number; hosts: number }) {
+export function IndexKeyFacts({ entity, sourcetypes, hosts, readCost }: { entity: Entity; sourcetypes: number; hosts: number; readCost?: ReadCost }) {
   const p = (entity.properties ?? {}) as Record<string, unknown>;
   const obs = (p.observed ?? {}) as Record<string, unknown>;
   // Events a day as every page counts them: the average of the last seven days, empty days
@@ -49,6 +50,7 @@ export function IndexKeyFacts({ entity, sourcetypes, hosts }: { entity: Entity; 
       {days !== undefined && <StatTile value={days.toLocaleString()} label="days kept" note="then frozen" />}
       <StatTile value={sourcetypes.toLocaleString()} label={sourcetypes === 1 ? "sourcetype" : "sourcetypes"} />
       <StatTile value={hosts.toLocaleString()} label={hosts === 1 ? "host" : "hosts"} />
+      {readCost && readCost.perDay > 0 && <StatTile value={`≈ ${durationText(readCost.perDay)}`} label="read cost a day" note={`search time of the ${readCost.searches.toLocaleString()} ${readCost.searches === 1 ? "search" : "searches"} reading it, split among the indexes each reads`} />}
     </StatTiles>
   );
 }

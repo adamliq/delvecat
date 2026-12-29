@@ -7,6 +7,9 @@ import { flag, useUrlState } from "../lib/urlState";
 import { oneOf } from "../lib/params";
 import { SHOWBACK_BY, showback, type ShowbackBy } from "../lib/showback";
 import { ShowbackTable } from "../components/Showback";
+import { SearchCostView } from "../components/SearchCost";
+import { COST_BY, costBy, type CostBy } from "../lib/searchCost";
+import { onTabKeys } from "../lib/tabKeys";
 import "./DataSizePage.css";
 
 const GROUP_IDS = SHOWBACK_BY.map((b) => b.id);
@@ -29,10 +32,29 @@ export function DataSizePage() {
   const group = params.get("group") && (GROUP_IDS as string[]).includes(params.get("group")!) ? (params.get("group") as ShowbackBy) : undefined;
   const internal = flag(params, "internal");
   const rows = useMemo(() => (group && model ? showback(catalog, model.indexes, group, { internal }) : []), [catalog, model, group, internal]);
+  // Search cost (?tab=cost): who pays for reading, by ?charge= (owner team by default).
+  const tab = params.get("tab") === "cost" ? "cost" : "size";
+  const charge = oneOf(params.get("charge"), COST_BY.map((b) => b.id), "owner") as CostBy;
+  // Search time beside the showback, for the groups both have.
+  const searchTime = useMemo(() => {
+    if (!group) return undefined;
+    // A search with no owner team is Unassigned here (the showback has no app rows).
+    const m = new Map<string, { secs: number; estimated: boolean }>();
+    for (const r of costBy(catalog, group, { appFallback: false })) m.set(r.name, { secs: r.saved, estimated: r.estimated });
+    return m;
+  }, [catalog, group]);
+  const tabs: [string, string][] = [["size", "Size"], ["cost", "Search cost"]];
   return (
     <div className="datasize-page">
       <h1>Data size</h1>
-      <p className="lede">How much data each stack, index and sourcetype holds on disk and takes in a day, how full each index is against its size cap, and where data is frozen before its retention. From the index settings and counts the build reads; nothing new is collected.</p>
+      <p className="lede">How much data each stack, index and sourcetype holds on disk and takes in a day, how full each index is against its size cap, and where data is frozen before its retention; and on Search cost, whose searches spend the search time reading it. From the index settings, counts and audit log the build reads.</p>
+      <div className="tabs topo-tabs" role="tablist" aria-label="Views" onKeyDown={onTabKeys}>
+        {tabs.map(([id, label]) => (
+          <button key={id} id={`datasize-tab-${id}`} type="button" role="tab" aria-selected={tab === id} aria-controls="datasize-panel" tabIndex={tab === id ? 0 : -1} className={tab === id ? "tab active" : "tab"} onClick={() => set({ tab: id === "size" ? undefined : id })}>{label}</button>
+        ))}
+      </div>
+      <div id="datasize-panel" role="tabpanel" aria-labelledby={`datasize-tab-${tab}`}>
+      {tab === "cost" ? <SearchCostView catalog={catalog} by={charge} setBy={(b) => set({ charge: b === "owner" ? undefined : b })} /> : <>
       <div className="topo-toolbar">
         <label className="sort">
           Group by
@@ -49,13 +71,15 @@ export function DataSizePage() {
             what no annotation assigns is “Unassigned”. An index with several {group === "owner" ? "owners" : group === "product" ? "data products" : "domains"} is split evenly among them.
             {internal ? "" : " Internal indexes are left out."}
           </p>
-          <ShowbackTable rows={rows} by={group} />
+          <ShowbackTable rows={rows} by={group} searchTime={searchTime} />
         </section>
       ) : !ready ? <p className="muted" role="status">Working out sizes for {count.toLocaleString()} indexes…</p> : !flows.length ? <p className="muted">No indexes in this catalog.</p> : (
         <DataSizeView catalog={catalog} flows={flows} focus={params.get("in") ?? undefined} setFocus={(id) => set({ in: id })}
           measure={measure} setMeasure={(m) => set({ by: m === "disk" ? undefined : m })}
           internal={internal} setInternal={(on) => set({ internal: on, in: undefined })} />
       )}
+      </>}
+      </div>
     </div>
   );
 }

@@ -29,6 +29,7 @@ from .connectors.splunk.data import OLD_TLS, allowed_tls
 from .cron import runs_per_day
 from .drilldown import evaluate_drilldowns
 from .es8 import evaluate_es8
+from .fleet import fleet_checks
 from .lineage import (
     KNOWLEDGE_TYPES,
     MacroLibrary,
@@ -43,6 +44,7 @@ from .resolve import Resolver
 from .rsyslog import CHECKS as RSYSLOG_CHECKS
 from .soar_health import evaluate_soar
 from .spl import analyze
+from .support import support_checks
 
 STALE_WARNING_HOURS = 24
 STALE_CRITICAL_HOURS = 24 * 7
@@ -97,6 +99,8 @@ DATA_GAP_REGULAR_RATIO = 0.8  # ... "hourly": data in at least this share of its
 WINDOW_OVERLAP_FACTOR = 3  # a time range this many times the interval searches it again
 DISPATCH_TTL_LONG_SECS = 86400  # results kept longer than this ...
 DISPATCH_TTL_MIN_RUNS_PER_DAY = 24  # ... by a search that runs at least this often
+SUPPORT_ENDS_WARNING_DAYS = 180  # a release whose Splunk support ends this soon: plan the upgrade
+DEPLOYMENT_SERVER_CLIENTS_WARNING = 25000  # clients on one deployment server (Fleet tab)
 
 HISTORY_POINTS = 60  # builds kept in the health trend
 
@@ -150,6 +154,8 @@ def thresholds() -> dict[str, float]:
         "windowOverlapFactor": WINDOW_OVERLAP_FACTOR,
         "dispatchTtlLongSecs": DISPATCH_TTL_LONG_SECS,
         "dispatchTtlMinRunsPerDay": DISPATCH_TTL_MIN_RUNS_PER_DAY,
+        "supportEndsWarningDays": SUPPORT_ENDS_WARNING_DAYS,
+        "deploymentServerMaxClients": DEPLOYMENT_SERVER_CLIENTS_WARNING,
     }
 
 
@@ -806,7 +812,19 @@ def apply_usage(
     for row in adhoc:
         runs, last, app = row["runs"], row.get("lastUsed"), row.get("app")
         if row.get("dashboard") and (d := dashboards.get((app, row["dashboard"]))):
-            _merge_usage(d.setdefault("usage", {}), {"panelSearchRuns": runs, "lastUsed": last})
+            _merge_usage(
+                d.setdefault("usage", {}),
+                {
+                    "panelSearchRuns": runs,
+                    "lastUsed": last,
+                    # Search time of its panels (by dashboard, never by user).
+                    "panelRuntimeSecs": row.get("runtimeSecs"),
+                    # The window it covers, to turn it into search time a day.
+                    "runtimeWindow": row.get("runtimeWindow")
+                    if row.get("runtimeSecs") is not None
+                    else None,
+                },
+            )
         a = analyze(row["search"], macros.resolver(app, None))
         add_command_refs(a, commands)
         for _, target_type, name, pattern in federated_refs(a.refs):
@@ -4569,6 +4587,9 @@ def _health_context(
     drill_found = evaluate_drilldowns(entities, edges or [])
     es8_found = evaluate_es8(entities, edges or [])
     meta_found = detection_metadata_checks(entities)
+    from .tuning import evaluate_tuning  # it builds on this module
+
+    tuning_found = evaluate_tuning(entities, edges or [], as_of, rba_found)
     soar_found = evaluate_soar(entities, edges or [])
     from .rsyslog_links import rsyslog_link_checks  # it builds on this module
 
@@ -4811,7 +4832,17 @@ def _health_context(
         with_roles=with_roles,
         with_users=with_users,
         written_by=written_by,
-        found=(rba_found, drill_found, es8_found, meta_found, soar_found, rsyslog_found),
+        found=(
+            rba_found,
+            drill_found,
+            es8_found,
+            meta_found,
+            tuning_found,
+            soar_found,
+            rsyslog_found,
+            support_checks(entities, instances, as_of, SUPPORT_ENDS_WARNING_DAYS),
+            fleet_checks(entities),
+        ),
     )
 
 

@@ -301,7 +301,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <input ref={fileInput} type="file" accept="application/json,.json" multiple hidden onChange={onPick} />
         <input ref={folderInput} type="file" hidden onChange={onPick} />
       </header>
-      <CommandPalette open={paletteOpen} setOpen={setPaletteOpen} search={ready?.search} byId={ready?.catalog.byId} />
+      <CommandPalette open={paletteOpen} setOpen={setPaletteOpen} search={ready?.search} byId={ready?.catalog.byId} catalog={ready?.catalog} />
       <main className="content" id="main" ref={main} tabIndex={-1} inert={sheet || paletteOpen}>
         <BundleBanner />
         <ScopeBanner scope={scope} instances={allInstances} onShowAll={() => setScope("")} />

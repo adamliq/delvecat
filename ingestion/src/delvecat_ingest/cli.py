@@ -12,7 +12,7 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, support
 from .annotations import AnnotationError, apply_annotations, load_annotations
 from .bundle import assemble, load_bundle, validate, write_bundle
 from .compat import parse_iso
@@ -134,6 +134,13 @@ class _NoSplunk:
 
 def _build(args: argparse.Namespace) -> int:
     started = time.monotonic()
+    if getattr(args, "support_table", None) or os.environ.get(support.ENV):
+        try:
+            support.configure(getattr(args, "support_table", None))
+            support.table()  # read now: a bad file stops the build before Splunk is read
+        except ValueError as err:
+            print(f"error: {err}", file=sys.stderr)
+            return 2
     # A bundle can come from a Splunk instance, only from SOAR / UBA servers, or only from
     # the rsyslog files of the machine the build runs on (a syslog server).
     splunk_source = bool(args.fixtures or args.url)
@@ -613,6 +620,133 @@ def _csv_safe(v: object) -> str:
     return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
 
 
+def _read_bundle(path: Path) -> dict[str, Any]:
+    """A bundle file (also gzip-compressed, catalog.json.gz), manifest or directory."""
+    if path.suffix == ".gz" and path.is_file():
+        import gzip
+
+        from .bundle import expand_bundle
+
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            return expand_bundle(json.load(f))
+    return load_bundle(path)
+
+
+def _write_report(args: argparse.Namespace, text: str) -> None:
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+    else:
+        sys.stdout.write(text)
+
+
+def _report_input(path: str, what: str) -> Any:
+    """A bundle (what="bundle") or a JSON file read for changes or findings; None, with the
+    error said, when it is missing or not readable (the caller exits 2, a bad argument,
+    which a --fail-on gate tells apart from 1, findings found)."""
+    try:
+        if what == "bundle":
+            return _read_bundle(Path(path))
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, EOFError) as exc:
+        print(f"error: cannot read the {what} {path}: {exc}", file=sys.stderr)
+        return None
+
+
+def _changes(args: argparse.Namespace) -> int:
+    """What changed between two builds kept in a bundle (offline: the bundle only)."""
+    from . import report
+
+    bundle = _report_input(args.bundle, "bundle")
+    if not isinstance(bundle, dict):
+        if bundle is not None:
+            print(f"error: {args.bundle} is not a catalog bundle", file=sys.stderr)
+        return 2
+    try:
+        c = report.change_rows(bundle, args.from_, args.to)
+    except report.ReportError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    rows = c["rows"]
+    if args.change:
+        kinds = set(args.change.split(","))
+        rows = [r for r in rows if r["change"] in kinds]
+    if args.type:
+        types = set(args.type.split(","))
+        rows = [r for r in rows if r.get("type") in types]
+    if args.format == "json":
+        text = json.dumps({**c, "rows": rows}, indent=2, ensure_ascii=False) + "\n"
+    elif args.format == "csv":
+        text = report.to_csv(rows, report.CHANGE_COLUMNS)
+    else:
+        n = c["builds"]
+        title = f"Changes from {c['from']} to {c['to']} ({n} build{'s' if n != 1 else ''})"
+        text = report.to_markdown(rows, report.CHANGE_COLUMNS, title)
+    _write_report(args, text)
+    return 0
+
+
+def _findings(args: argparse.Namespace) -> int:
+    """Open findings in a bundle (offline), with a --fail-on gate for CI."""
+    from . import report
+
+    bundle = _report_input(args.bundle, "bundle")
+    if not isinstance(bundle, dict):
+        if bundle is not None:
+            print(f"error: {args.bundle} is not a catalog bundle", file=sys.stderr)
+        return 2
+    acks = None
+    if args.acks:
+        raw = _report_input(args.acks, "acknowledgements file")
+        if raw is None:
+            return 2
+        acks = (
+            raw
+            if isinstance(raw, list)
+            else (raw.get("acks") or [])
+            if isinstance(raw, dict)
+            else None
+        )
+        if not isinstance(acks, list) or not all(isinstance(a, dict) for a in acks):
+            print(f"error: {args.acks} holds no list of acknowledgements", file=sys.stderr)
+            return 2
+    params = {
+        k: v
+        for k, v in {
+            "severity": args.severity,
+            "owner": args.owner,
+            "app": args.app,
+            "instance": args.instance,
+            "check": args.check,
+            "type": args.type,
+            "since": args.since,
+            "acknowledged": "0" if args.hide_handled else None,
+        }.items()
+        if v
+    }
+    try:
+        f = report.finding_rows(bundle, params, acks)
+    except report.ReportError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    rows = f["rows"]
+    if args.format == "json":
+        text = json.dumps(f, indent=2, ensure_ascii=False) + "\n"
+    elif args.format == "csv":
+        text = report.to_csv(rows, report.FINDING_COLUMNS)
+    else:
+        text = report.to_markdown(rows, report.FINDING_COLUMNS, f"Findings ({len(rows):,})")
+    _write_report(args, text)
+    if args.fail_on:
+        n = report.open_at_least(rows, args.fail_on)
+        if n:
+            print(
+                f"{n:,} open finding{'s' if n != 1 else ''} at {args.fail_on} or worse",
+                file=sys.stderr,
+            )
+            return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="delvecat-ingest")
     parser.add_argument("--version", action="version", version=__version__)
@@ -849,6 +983,12 @@ def main(argv: list[str] | None = None) -> int:
         help="write --out as a directory: catalog.json manifest + per-type shards",
     )
     b.add_argument("--generated-at", help="fixed ISO timestamp for reproducible builds")
+    b.add_argument(
+        "--support-table",
+        metavar="FILE",
+        help="Splunk end-of-support dates (JSON, the shape of the shipped "
+        "splunk_support.json) laid over the shipped table; also DELVECAT_SUPPORT_TABLE",
+    )
     b.add_argument("--pretty", action="store_true")
     b.add_argument("--strict", action="store_true", help="exit 3 if any extractor failed")
     b.add_argument("--out", required=True)
@@ -947,6 +1087,47 @@ def main(argv: list[str] | None = None) -> int:
     rx.add_argument("--out", help="write the JSON evidence here (default: standard output)")
     rx.add_argument("--csv", help="also write the relationship rows as CSV here")
     rx.set_defaults(func=cmd_rest_exposure_package)
+
+    ch = sub.add_parser("changes", help="what changed between builds kept in a bundle (offline)")
+    ch.add_argument("bundle", help="bundle file (.json or .json.gz), manifest or directory")
+    ch.add_argument(
+        "--from",
+        dest="from_",
+        help="the older build: builds back from the latest (1: the latest build's changes, "
+        "the default) or a generatedAt",
+    )
+    ch.add_argument("--to", help="the newer build, the same way (default 0: the latest)")
+    ch.add_argument("--change", help="only these: added, modified, removed (comma-separated)")
+    ch.add_argument("--type", help="only these object types (comma-separated)")
+    ch.add_argument("--format", choices=("json", "csv", "md"), default="json")
+    ch.add_argument("--out", help="write here (default: standard output)")
+    ch.set_defaults(func=_changes)
+
+    fd = sub.add_parser("findings", help="open health findings in a bundle (offline)")
+    fd.add_argument("bundle", help="bundle file (.json or .json.gz), manifest or directory")
+    fd.add_argument("--severity", choices=("warning", "critical"), help="at least this")
+    fd.add_argument("--owner", help="the Splunk owner or an owner team")
+    fd.add_argument("--app")
+    fd.add_argument("--instance")
+    fd.add_argument("--check", help="check ids (comma-separated)")
+    fd.add_argument("--type", help="object types (comma-separated)")
+    fd.add_argument("--since", help="first seen at or after this ISO date or date-time")
+    fd.add_argument(
+        "--acks", help="an export of the app's delvecat_acks collection (JSON list), for ack state"
+    )
+    fd.add_argument(
+        "--hide-handled",
+        action="store_true",
+        help="leave out findings an acknowledgement handles (accepted, or snoozed and not ended)",
+    )
+    fd.add_argument("--format", choices=("json", "csv", "md"), default="json")
+    fd.add_argument("--out", help="write here (default: standard output)")
+    fd.add_argument(
+        "--fail-on",
+        choices=("warning", "critical"),
+        help="exit 1 when an open finding (not accepted or snoozed) is at this severity or worse",
+    )
+    fd.set_defaults(func=_findings)
 
     lst = sub.add_parser("extractors", help="list available extractors")
     lst.set_defaults(func=lambda _: print("\n".join(splunk.EXTRACTORS)) or 0)

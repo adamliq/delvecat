@@ -11,6 +11,8 @@ import { domainPath, entityPath, searchPath } from "../lib/routes";
 import { safeHref } from "../lib/safeHref";
 import { useFlow } from "../lib/useFlow";
 import { ShowbackTotals } from "../components/Showback";
+import { FollowButton } from "../components/FollowButton";
+import { productFollowId } from "../lib/follow";
 
 /** Assets listed per type before "See all". */
 const ASSET_LIMIT = 100;
@@ -61,6 +63,7 @@ export function DataProductPage() {
       <div>
         <span className="badge">Data product</span>
         <h1>{product.name}</h1>
+        <p className="small"><FollowButton id={productFollowId(product.name)} what="data product" /> <span className="muted">Home shows what changed in its indexes and sourcetypes since you last looked.</span></p>
         {product.domain && <p className="small">Domain: <Link to={domainPath(product.domain)}>{product.domain}</Link></p>}
         {product.description && <p className="lede">{product.description}</p>}
         {product.owners?.length ? <p className="small">Owners: {product.owners.join(", ")}</p> : null}

@@ -12,6 +12,7 @@ import { dataModelColumns } from "./dataModels";
 import { schemaFields } from "./schema";
 import { fieldName } from "./fieldLineage";
 import { EntitySearch, FACETS, isBuiltinSetting } from "./search";
+import { filterFacet } from "./tuning";
 import { productOf, soarFacets } from "./soar";
 import { isVendor } from "./insights";
 import { roleCapabilities, userCapabilities } from "./capabilities";
@@ -89,6 +90,8 @@ function ready(bundle: CatalogBundle, origin: string, built?: Catalog, parentSea
   const serverRoles = stackServerRoles(bundle.instances, catalog);
   const search = new EntitySearch(bundle.entities, {
     ...propertyFacets(propertyDefs(bundle)),
+    // A detection's filter macro as its Tuning block works it out (from lineage on an older catalog).
+    filterMacro: (e) => filterFacet(e, catalog),
     // Roles and users by what they may do (their own and inherited capabilities).
     capability: (e) => {
       if (e.type === "user") return [...userCapabilities(catalog, e).keys()];

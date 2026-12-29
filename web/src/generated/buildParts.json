@@ -1933,7 +1933,10 @@
    "links": [
     "app contains adhocSearch"
    ],
-   "measures": [],
+   "measures": [
+    "adhocRuntimeSecs (of app)",
+    "runtimeWindow (of app)"
+   ],
    "objects": [
     "adhocSearch"
    ],
@@ -1943,7 +1946,7 @@
      "kind": "search",
      "latest": "now",
      "name": "usage_adhoc_searches",
-     "spl": "index=_audit action=search info=completed (savedsearch_name=\"\" OR NOT savedsearch_name=*) | eval search=if(match(_raw, \"(?s)^.*?, search='(.*)'(, [a-z_]+=[^],']*)*] *$\"), replace(_raw, \"(?s)^.*?, search='(.*)'(, [a-z_]+=[^],']*)*] *$\", \"\\1\"), search) | where NOT like(search, \"%delvecat-ingest%\") | stats count as runs dc(user) as users max(_time) as last by app, provenance, search | sort 0 - runs | head 5000"
+     "spl": "index=_audit action=search info=completed (savedsearch_name=\"\" OR NOT savedsearch_name=*) | eval search=if(match(_raw, \"(?s)^.*?, search='(.*)'(, [a-z_]+=[^],']*)*] *$\"), replace(_raw, \"(?s)^.*?, search='(.*)'(, [a-z_]+=[^],']*)*] *$\", \"\\1\"), search) | where NOT like(search, \"%delvecat-ingest%\") | stats count as runs dc(user) as users max(_time) as last sum(total_run_time) as runtime by app, provenance, search | sort 0 - runs | head 5000"
     }
    ]
   },
@@ -2100,6 +2103,7 @@
     "lastUsed (of correlationSearch or savedSearch or scheduledView)",
     "runs (of correlationSearch or savedSearch or scheduledView)",
     "runtimeSecs (of correlationSearch or savedSearch or scheduledView)",
+    "runtimeWindow (of correlationSearch or savedSearch or scheduledView)",
     "users (of correlationSearch or savedSearch or scheduledView)"
    ],
    "objects": [],

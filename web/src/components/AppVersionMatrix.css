@@ -1,0 +1,11 @@
+/* The Stacks page's Apps tab (AppVersionMatrix.tsx): loads with it. */
+.app-versions-filters { align-items: center; }
+.app-versions-wrap { max-height: 70vh; overflow: auto; }
+.app-versions-table th[scope="row"] { text-align: left; white-space: nowrap; position: sticky; left: 0; background: var(--surface); }
+.app-versions-table thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.app-cell { text-align: center; white-space: nowrap; }
+.app-cell.warn, .app-key.warn { background: rgba(201, 138, 0, 0.14); }
+.app-cell.critical, .app-key.critical { background: rgba(209, 67, 67, 0.14); }
+.app-cell.idle, .app-key.idle { background: rgba(127, 127, 127, 0.1); }
+.app-key { padding: 0 4px; border-radius: 3px; }
+.app-cell-flags { font-weight: 600; }

@@ -529,7 +529,22 @@ export interface Entity {
       counts: number[];
     };
     lastUsed?: string;
+    /**
+     * Search time of its runs in runtimeWindow (saved searches and ad-hoc search objects), in seconds.
+     */
     runtimeSecs?: number | null;
+    /**
+     * Splunk relative time runtimeSecs, panelRuntimeSecs or adhocRuntimeSecs cover, e.g. -30d.
+     */
+    runtimeWindow?: string;
+    /**
+     * Dashboards: search time of their panel searches in runtimeWindow, in seconds.
+     */
+    panelRuntimeSecs?: number;
+    /**
+     * Apps: search time of the ad-hoc and dashboard searches run in the app in runtimeWindow, in seconds (by app, never by user).
+     */
+    adhocRuntimeSecs?: number;
     /**
      * Scheduler outcomes in the health window; daily has runs and skipped-or-failed runs per day from start.
      */
@@ -689,6 +704,19 @@ export interface ConnectorReport {
     [k: string]: number;
   };
   /**
+   * Health only: the Splunk support lifecycle table the versionEndOfSupport check used: end-of-support dates (YYYY-MM-DD) by major.minor release, how current it is, and whether a site file replaced the shipped one.
+   */
+  supportTable?: {
+    asOf?: string;
+    origin?: "shipped" | "override";
+    enterprise?: {
+      [k: string]: string;
+    };
+    universalForwarder?: {
+      [k: string]: string;
+    };
+  };
+  /**
    * Instance the report is about (set when bundles are merged).
    */
   instance?: string;
@@ -743,6 +771,34 @@ export interface RemovedEntity {
   id: string;
   type: EntityType;
   name: string;
+  /**
+   * A removed Splunk server's server roles, as the previous build read them (Changes, Platform).
+   */
+  roles?: string[];
+  /**
+   * A removed deployment client's server classes, as the previous build read them (Changes, Platform).
+   */
+  serverClasses?: string[];
+  /**
+   * A removed deployment client's host name (its name is its GUID); a public catalog drops it (Changes, Platform).
+   */
+  displayName?: string;
+  /**
+   * A removed field: true when it came from a sample of events, false when from configuration (Changes, Schemas).
+   */
+  sampled?: boolean;
+  /**
+   * A removed field was classified as sensitive (Changes, Schemas). Absent when it was not.
+   */
+  sensitive?: boolean;
+  /**
+   * A removed index's or sourcetype's domain, as the previous build had it (Home, Followed).
+   */
+  domain?: string;
+  /**
+   * The data products a removed index or sourcetype was in, as the previous build had them (Home, Followed).
+   */
+  dataProducts?: string[];
 }
 export interface Shard {
   path: string;

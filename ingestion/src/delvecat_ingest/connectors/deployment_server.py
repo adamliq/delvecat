@@ -800,7 +800,11 @@ def _mark_use(ctx: Ctx, out: ExtractResult) -> None:
     kind = lambda i: i.split(":")[1]  # noqa: E731
     classes: dict[str, set[str]] = {}
     clients: dict[str, set[str]] = {}
+    members: dict[str, set[str]] = {}
     for x in out.edges:
+        if x["type"] == "memberOf" and kind(x["to"]) == "serverClass":
+            members.setdefault(x["to"], set()).add(x["from"])
+            continue
         if (
             x["type"] != "deploys"
             or kind(x["from"]) == "deploymentApp"
@@ -816,3 +820,6 @@ def _mark_use(ctx: Ctx, out: ExtractResult) -> None:
             p = e.setdefault("properties", {})
             p["serverClassCount"] = len(classes.get(e["id"], ()))
             p["clientCount"] = len(clients.get(e["id"], ()))
+        elif e["type"] == "serverClass" and e["instance"] == ctx.instance:
+            # The clients it matches (for the check on server classes that match none).
+            e.setdefault("properties", {})["clientCount"] = len(members.get(e["id"], ()))

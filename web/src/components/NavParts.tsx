@@ -6,6 +6,8 @@ import { useSearchReady, type EntitySearch } from "../lib/search";
 import { typeLabel } from "../lib/labels";
 import { ALL_PAGES, type NavItem } from "../lib/nav";
 import { recentIds } from "../lib/recent";
+import type { Catalog } from "../lib/catalog";
+import { followedIds, followTarget } from "../lib/follow";
 import { entityPath, searchPath } from "../lib/routes";
 import { chooseTheme, matchThemeCommands } from "../lib/theme";
 import { isPaletteKey, isSearchKey, paletteKeyLabel } from "../lib/keys";
@@ -267,7 +269,18 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
 /** Ctrl+K (or ⌘K): jump to any page or object by name; recently viewed objects first. A
  * dialog: Layout puts the page behind it out of reach while it is open, Escape closes it
  * wherever focus is, and focus goes back to where it was. */
-interface PaletteRow { key: string; label: string; kind: string; to?: string; run?: () => void; stack?: string }
+export interface PaletteRow { key: string; label: string; kind: string; to?: string; run?: () => void; stack?: string }
+
+/** A followed item as a Go to row ("Followed" before its kind), or nothing when it is gone
+ * (an object, a domain or a data product no longer in the catalog). @internal exported for tests */
+export function paletteFollowRow(id: string, catalog: Catalog): PaletteRow | undefined {
+  const t = followTarget(catalog, id);
+  if (t.missing) return undefined;
+  if (t.kind === "domain") return { key: `follow:${id}`, to: t.to, label: t.label, kind: "Followed · Domain" };
+  if (t.kind === "product") return { key: `follow:${id}`, to: t.to, label: t.label, kind: "Followed · Data product" };
+  const e = t.entity!;
+  return { key: e.id, to: t.to, label: e.displayName ?? e.name, kind: `Followed · ${typeLabel(e.type)}`, stack: e.instance };
+}
 
 /** The stack after each object row whose type and name another row shares (main on acme and
  * on acme-stg), so the options read apart. */
@@ -277,8 +290,8 @@ function tagRepeats(rows: PaletteRow[]): PaletteRow[] {
   return rows.map((r) => (r.stack !== undefined && (seen.get(`${r.kind}|${r.label}`) ?? 0) < 2 ? { ...r, stack: undefined } : r));
 }
 
-export function CommandPalette({ open, setOpen, search, byId }: {
-  open: boolean; setOpen: (open: boolean) => void; search?: EntitySearch; byId?: Map<string, Entity>;
+export function CommandPalette({ open, setOpen, search, byId, catalog }: {
+  open: boolean; setOpen: (open: boolean) => void; search?: EntitySearch; byId?: Map<string, Entity>; catalog?: Catalog;
 }) {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
@@ -323,10 +336,14 @@ export function CommandPalette({ open, setOpen, search, byId }: {
     const objects: Entity[] = t.length >= 2 && search
       ? search.suggest(t, 12)
       : recentIds().map((id) => byId?.get(id)).filter((e): e is Entity => !!e).slice(0, 8);
-    return tagRepeats([...commands, ...pages.slice(0, t ? 6 : 4), ...objects.map((e) => ({ key: e.id, to: entityPath(e.id), label: name(e), kind: typeLabel(e.type), stack: e.instance }))]);
+    // Nothing typed: what is followed, then the objects viewed last. Typed: followed items
+    // whose name matches.
+    const followed: PaletteRow[] = catalog ? followedIds().map((id) => paletteFollowRow(id, catalog)).filter((r): r is PaletteRow => !!r && (!t || r.label.toLowerCase().includes(t))).slice(0, t ? 4 : 6) : [];
+    const followedKeys = new Set(followed.map((r) => r.key));
+    return tagRepeats([...commands, ...pages.slice(0, t ? 6 : 4), ...followed, ...objects.filter((e) => !followedKeys.has(e.id)).map((e) => ({ key: e.id, to: entityPath(e.id), label: name(e), kind: typeLabel(e.type), stack: e.instance }))]);
   };
   // Worked out again each time it opens: the objects viewed since then come first.
-  const rows = useMemo(() => rowsFor(typed), [typed, search, byId, indexReady, open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => rowsFor(typed), [typed, search, byId, catalog, indexReady, open]); // eslint-disable-line react-hooks/exhaustive-deps
   // The choice stays on a row when the rows get fewer (more typed, the index ready).
   const cur = clampIndex(sel, rows.length);
   const dialog = useRef<HTMLDivElement>(null);
@@ -382,7 +399,7 @@ export function CommandPalette({ open, setOpen, search, byId }: {
         ) : (
           <p className="muted palette-empty">Nothing matches.</p>
         )}
-        <p className="muted small palette-foot">{q.trim() ? "Pages, then matching objects." : "Pages, then the objects you viewed last."} <Link to={searchPath({ q: q.trim() })} onClick={() => setOpen(false)}>Search everything</Link> · Esc to close</p>
+        <p className="muted small palette-foot">{q.trim() ? "Pages, then matching objects." : "Pages, what you follow, then the objects you viewed last."} <Link to={searchPath({ q: q.trim() })} onClick={() => setOpen(false)}>Search everything</Link> · Esc to close</p>
       </div>
     </div>
   );

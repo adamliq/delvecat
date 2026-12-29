@@ -11,6 +11,7 @@ import { entityPath, searchPath } from "../lib/routes";
 import { plural, prop, typeLabel } from "../lib/labels";
 import { AppMatrix, FlowView, HostPath, TierDiagram, TopoTree } from "../components/DeploymentViews";
 import { useUrlState } from "../lib/urlState";
+import { FleetView } from "../components/FleetView";
 import { oneOf } from "../lib/params";
 import "./DeploymentPage.css";
 
@@ -22,6 +23,7 @@ const VIEWS = [
   ["tree", "Tree"],
   ["host", "Host"],
   ["graph", "Graph"],
+  ["fleet", "Fleet"],
 ] as const;
 const VIEW_IDS = VIEWS.map(([id]) => id);
 
@@ -52,7 +54,7 @@ export function DeploymentPage() {
   return (
     <div className="deployment-page">
       <h1>Deployment topology</h1>
-      <p className="lede">The deployment servers by tier (select one for its server classes), then: apps by server (versions and drift), server classes, flows from server to index, a tree to browse, and one host's path. Servers of one tier serving the same classes and app versions are shown as one cluster: Splunk does not record clusters, so this is inferred.</p>
+      <p className="lede">The deployment servers by tier (select one for its server classes), then: apps by server (versions and drift), server classes, flows from server to index, a tree to browse, one host's path, and the fleet's hygiene (empty server classes, clients in no class, machines on two servers, unmanaged forwarders, clients per server). Servers of one tier serving the same classes and app versions are shown as one cluster: Splunk does not record clusters, so this is inferred.</p>
       <div className="chips topo-summary">
         <span className="chip">{plural(all((s) => s.nodes.length), "deployment server")}</span>
         {servers.some((s) => s.nodes.length > 1) && <span className="chip">{plural(servers.filter((s) => s.nodes.length > 1).length, "cluster")}</span>}
@@ -72,6 +74,7 @@ export function DeploymentPage() {
       </div>
       <div id="deployment-panel" role="tabpanel" aria-labelledby={`deployment-tab-${view}`}>
       {view === "matrix" && <AppMatrix servers={servers} />}
+      {view === "fleet" && <FleetView catalog={catalog} />}
       {view === "flow" && <FlowView servers={servers} />}
       {view === "tree" && <TopoTree servers={servers} />}
       {view === "graph" && <h2 className="visually-hidden">Graph</h2>}

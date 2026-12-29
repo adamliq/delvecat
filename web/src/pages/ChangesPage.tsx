@@ -18,6 +18,10 @@ import { changeWords, DiffTable, keyLabel } from "../components/DiffTable";
 import { StackTag } from "../components/StackTag";
 import { impact } from "../lib/lineage";
 import { inOrder } from "../lib/order";
+import { ChangesPlatform } from "../components/ChangesPlatform";
+import { ChangesSchemas } from "../components/ChangesSchemas";
+import { oneOf } from "../lib/params";
+import { onTabKeys } from "../lib/tabKeys";
 import "./ChangesPage.css";
 
 export { DiffTable };
@@ -97,6 +101,14 @@ function rangeView(catalog: Catalog, builds: BuildChanges[], to: number, from: n
   return { changes, rels, relCounts, added, modified, removed, byType, types, caps, capByName };
 }
 
+/** The views of a range: every object, platform changes summed up, field drift. */
+const TABS = [
+  ["objects", "Objects"],
+  ["platform", "Platform"],
+  ["schemas", "Schemas"],
+] as const;
+const TAB_IDS = TABS.map(([id]) => id);
+
 /** Everything that changed between two builds (by default the previous one and this one):
  * added, modified (with what changed) and removed objects, by type. */
 export function ChangesPage() {
@@ -105,6 +117,7 @@ export function ChangesPage() {
   const points = useMemo(() => buildPoints(builds), [builds]);
   const [params, setParams] = useUrlState();
   const type = params.get("type") ?? "";
+  const tab = oneOf(params.get("tab"), TAB_IDS, "objects");
   const setType = (v: string) => setParams({ type: v || null });
   const last = Math.max(0, points.length - 1);
   const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(lo, v), hi);
@@ -176,6 +189,16 @@ export function ChangesPage() {
       )}
       {to > 0 && <p className="muted small">Objects added or modified then may have changed or gone since; links open them as they are now.</p>}
       {changes.steps > 1 && <p className="muted small">Over several builds: an object added and removed again in between is left out; a setting changed more than once shows its first value and its last. Up to {builds.length} builds are kept.</p>}
+      <div className="tabs topo-tabs changes-tabs print-hide" role="tablist" aria-label="Views" onKeyDown={onTabKeys}>
+        {TABS.map(([id, label]) => (
+          <button key={id} id={`changes-tab-${id}`} type="button" role="tab" aria-selected={tab === id} aria-controls="changes-panel" tabIndex={tab === id ? 0 : -1} className={tab === id ? "tab active" : "tab"}
+            onClick={() => setParams({ tab: id === "objects" ? null : id })}>{label}</button>
+        ))}
+      </div>
+      <div id="changes-panel" role="tabpanel" aria-labelledby={`changes-tab-${tab}`} className="stack">
+      {tab === "platform" && <ChangesPlatform catalog={catalog} changes={changes} title={`Between the build of ${when(from)} and the one of ${when(to)}${changes.steps > 1 ? `, over ${changes.steps} builds` : ""}.`} latest={to === 0} />}
+      {tab === "schemas" && <ChangesSchemas catalog={catalog} changes={changes} latest={to === 0} />}
+      {tab === "objects" && <>
       <div className="tiles" ref={balanceTiles}>
         <div className="tile static"><span className="tile-num">{added.length.toLocaleString()}</span><span className="tile-label">added</span></div>
         <div className="tile static"><span className="tile-num">{modified.length.toLocaleString()}</span><span className="tile-label">modified</span></div>
@@ -234,7 +257,7 @@ export function ChangesPage() {
       {rels && relCounts.length > 0 && (
         <section aria-labelledby="rels-h">
           <h2 id="rels-h">Relationships</h2>
-          <p className="muted small">Relationships gained and lost, e.g. a role that can now search an index. Not ad-hoc searches&apos; or field-level ones. Each build lists up to 500 of each.</p>
+          <p className="muted small">Relationships gained and lost, e.g. a role that can now search an index. Not ad-hoc searches&apos; or field-level ones (field changes are on the <em>Schemas</em> tab). Each build lists up to 500 of each.</p>
           <div className="table-wrap">
             <table className="mini-table changes-by-type" aria-labelledby="rels-h">
               <thead><tr><th scope="col">Relationship</th><th scope="col" className="num">Gained</th><th scope="col" className="num">Lost</th></tr></thead>
@@ -306,6 +329,8 @@ export function ChangesPage() {
             ...(multi ? [{ label: "Stack", value: (r: { id: string }) => catalog.bundle.instances.find((i) => i.id === r.id.split(":")[0])?.name ?? r.id.split(":")[0] }] : []),
           ]} />
       </section>
+      </>}
+      </div>
     </div>
   );
 }

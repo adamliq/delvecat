@@ -6,3 +6,7 @@
 .changes-by-type { width: auto; min-width: min(100%, 520px); }
 .changes-caps th[scope=row] { font-weight: 600; }
 .changes-caps th[scope=row], .changes-by-type th[scope=row], .changes-caps thead th, .changes-by-type thead th:first-child { text-align: left; }
+.print-only { display: none; }
+@media print { .print-only { display: block; } .changes-range { display: none; } }
+.changes-tabs { margin-top: 4px; }
+.schema-mark { white-space: nowrap; }

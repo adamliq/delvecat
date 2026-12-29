@@ -821,6 +821,10 @@ export interface ChainTemplate {
   /** Relationship types followed as well, from the stored source to its target (a detection
    * triggers an alert action: control, not data). */
   also?: string[];
+  /** Which objects of the end types count as ends (all of them when not given). */
+  end?: (e: Entity) => boolean;
+  /** Which objects of the start types the chain starts from (all of them when not given). */
+  start?: (e: Entity) => boolean;
   about: string;
 }
 
@@ -870,12 +874,12 @@ function* buildChains(catalog: Catalog, t: ChainTemplate, maxDepth: number, maxL
   const role = new Uint8Array(g.n);
   const via = new Set(t.via), to = new Set(t.to), also = new Set(t.also ?? []);
   for (let u = 0; u < g.n; u++) {
-    const ty = catalog.entityOfNumber(u)?.type ?? "";
-    role[u] = to.has(ty) ? 2 : via.has(ty) ? 1 : 0;
+    const ent = catalog.entityOfNumber(u), ty = ent?.type ?? "";
+    role[u] = to.has(ty) && (!t.end || (ent && t.end(ent))) ? 2 : via.has(ty) ? 1 : 0;
     if (u % STEP === STEP - 1) yield;
   }
   const rows: ChainRow[] = [];
-  const starts = t.from.flatMap((ty) => catalog.ofType(ty));
+  const starts = t.from.flatMap((ty) => catalog.ofType(ty)).filter((e) => !t.start || t.start(e));
   // Where each object was reached from, for the current start only (a stamp per start).
   const prev = new Int32Array(g.n), seen = new Int32Array(g.n);
   let stampNow = 0, work = 0;

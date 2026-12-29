@@ -1,0 +1,3 @@
+/* Story detections on an analytic story's page: the enable-ready state's mark. */
+.status-label.status-info::before { background: var(--accent); }
+.story-detections li { padding: 3px 0; }

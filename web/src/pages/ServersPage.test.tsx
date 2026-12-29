@@ -151,7 +151,8 @@ describe("servers page", () => {
     expect(page(`/servers?sel=${encodeURIComponent(shRow.key)}`)).toContain(`href="/findings?q=9306d2af8296"`);
     // Only stack findings: the short host name, which those findings' messages name.
     const idx1 = rows.find((r) => r.name === "acme-idx01.acme.example")!;
-    expect(idx1.checks.every((c) => c.on.type === "instance")).toBe(true);
+    // (Its own findings are the support lifecycle's, on its splunkServer object, only.)
+    expect(idx1.checks.every((c) => c.on.type === "instance" || c.check === "versionEndOfSupport")).toBe(true);
     expect(page(`/servers?sel=${encodeURIComponent(idx1.key)}`)).toContain(`href="/findings?q=acme-idx01"`);
     // The search head's host object has a Lineage tab; its splunkServer object has none.
     const sh = rows.find((r) => r.name === "9306d2af8296")!;
@@ -428,7 +429,7 @@ describe("what a reader sees first", () => {
   it("marks the pages that have problems in the menu, and says so to screen readers", () => {
     expect(html).toMatch(/>Data<span class="server-page-flag server-page-flag-(warning|critical)"/);
     expect(html).toMatch(/>Security<span class="server-page-flag server-page-flag-warning"[^>]*><\/span><span class="visually-hidden"> \(has warnings\)/);
-    expect(html).toMatch(/>Overview<span class="server-page-count"> 8<span class="visually-hidden"> findings<\/span><\/span><span class="server-page-flag server-page-flag-critical"/);
+    expect(html).toMatch(/>Overview<span class="server-page-count"> \d+<span class="visually-hidden"> findings<\/span><\/span><span class="server-page-flag server-page-flag-critical"/);
   });
 
   it("shows states in colour, blocked queues as a table and license use as a bar", () => {

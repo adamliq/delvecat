@@ -23,3 +23,8 @@
 .attack-count { font-weight: 700; font-variant-numeric: tabular-nums; }
 .attack-chip.cell-covered { border-left: 3px solid var(--status-good); }
 .attack-chip.cell-weak { border-left: 3px solid var(--status-warning); }
+/* Enable next: techniques enabling the ready detections would cover (?gain=1), in blue. */
+.cell-swatch.cell-gain { border-left: 4px solid var(--accent); }
+.attack-cell.cell-gain { border-left-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.attack-chip.cell-gain { border-left: 3px solid var(--accent); }
+.attack-gain { font-weight: 700; color: var(--accent); }

@@ -33,6 +33,8 @@ const BLOCKING_CHECKS: Record<string, "critical" | "any"> = {
   notRunning: "any",
   failed: "critical",
   lookupErrors: "critical",
+  // Its ESCU filter macro drops every result (search NOT *, where false()).
+  filterDropsAll: "critical",
 };
 
 export interface DetectionStatus {

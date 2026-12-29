@@ -6,6 +6,7 @@ import { alertSeries, problemSeries } from "../lib/healthSeries";
 import { usagePercentile } from "../lib/insights";
 import { pluralTypeLabel } from "../lib/labels";
 import { Meter } from "./Meter";
+import { durationText, windowDays } from "../lib/searchCost";
 import { StatusLabel } from "./StatusLabel";
 import { Sparkline } from "./Sparkline";
 
@@ -29,6 +30,13 @@ export function UsagePanel({ entity }: { entity: Entity }) {
   if (u?.panelSearchRuns) facts.push(["Panel searches", u.panelSearchRuns.toLocaleString()]);
   if (u?.searches) facts.push(["Searches run", u.searches.toLocaleString()]);
   if (u?.adhocSearches) facts.push(["Referenced by ad-hoc searches", u.adhocSearches.toLocaleString()]);
+  // Search time a day from _audit: an ad-hoc search's own, a dashboard's panels', an app's
+  // ad-hoc and panel searches' (never by user). Saved searches show theirs on Data size.
+  const rt = u as { runtimeSecs?: number | null; panelRuntimeSecs?: number; adhocRuntimeSecs?: number; runtimeWindow?: string } | undefined;
+  const perDay = (secs: number) => `${durationText(secs / windowDays(rt?.runtimeWindow))} a day`;
+  if (entity.type === "adhocSearch" && typeof rt?.runtimeSecs === "number" && rt.runtimeSecs > 0) facts.push(["Search time", perDay(rt.runtimeSecs)]);
+  if (typeof rt?.panelRuntimeSecs === "number" && rt.panelRuntimeSecs > 0) facts.push(["Panel search time", perDay(rt.panelRuntimeSecs)]);
+  if (typeof rt?.adhocRuntimeSecs === "number" && rt.adhocRuntimeSecs > 0) facts.push(["Ad-hoc and panel search time", perDay(rt.adhocRuntimeSecs)]);
   // HTTP Event Collector tokens (inputs of kind "http"): what they received, and what was refused.
   const hec = u as Record<string, unknown> | undefined;
   if (typeof hec?.hecEvents === "number") {

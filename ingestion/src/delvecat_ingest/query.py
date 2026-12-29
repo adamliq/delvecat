@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections import deque
 from typing import Any
 
+from . import report
 from .risk import FROM_NEEDS_TO, TO_NEEDS_FROM
 
 MAX_LIMIT = 1000
@@ -57,7 +58,19 @@ class CatalogIndex:
                 self.depends_on.setdefault(dep, []).append(on)
                 self.depended_by.setdefault(on, []).append(dep)
 
-    def query(self, params: dict[str, str]) -> dict[str, Any]:
+    def query(
+        self, params: dict[str, str], acks: list[dict[str, Any]] | None = None
+    ) -> dict[str, Any]:
+        """``acks``: the app's delvecat_acks records, for ?findings (read by the caller)."""
+        try:
+            if params.get("builds") == "1":
+                return {"builds": report.build_list(self.bundle)}
+            if params.get("changes") == "1":
+                return self._changes(params)
+            if params.get("findings") == "1":
+                return self._findings(params, acks)
+        except report.ReportError as exc:
+            raise QueryError(str(exc)) from None
         full = params.get("fields") == "full"
         show = (lambda e: e) if full else summary
         if params.get("id"):
@@ -83,6 +96,45 @@ class CatalogIndex:
         if not 1 <= limit <= MAX_LIMIT or offset < 0:
             raise QueryError(f"limit must be 1 to {MAX_LIMIT}, offset 0 or more.")
         return limit, offset
+
+    def _changes(self, params: dict[str, str]) -> dict[str, Any]:
+        """What changed between two kept builds (from: builds back or a generatedAt; to:
+        the same, default the latest), one row per object, a page at a time."""
+        limit, offset = self._page(params)
+        c = report.change_rows(self.bundle, params.get("from"), params.get("to"))
+        rows = c.pop("rows")
+        kinds = set(filter(None, params.get("change", "").split(",")))
+        types = set(filter(None, params.get("type", "").split(",")))
+        rows = [
+            r
+            for r in rows
+            if (not kinds or r["change"] in kinds) and (not types or r.get("type") in types)
+        ]
+        return {
+            **c,
+            "total": len(rows),
+            "offset": offset,
+            "limit": limit,
+            "results": rows[offset : offset + limit],
+        }
+
+    def _findings(
+        self, params: dict[str, str], acks: list[dict[str, Any]] | None
+    ) -> dict[str, Any]:
+        """Open findings with their check, first-seen time, advice key and acknowledgement,
+        a page at a time, and the ones this build resolved (filtered the same way)."""
+        limit, offset = self._page(params)
+        f = report.finding_rows(self.bundle, params, acks)
+        rows, resolved = f["rows"], f["resolved"]
+        return {
+            "total": len(rows),
+            "offset": offset,
+            "limit": limit,
+            "acknowledgements": acks is not None,
+            "results": rows[offset : offset + limit],
+            "resolvedTotal": len(resolved),
+            "resolved": resolved[:limit],
+        }
 
     def _list(self, params: dict[str, str], show: Any) -> dict[str, Any]:
         limit, offset = self._page(params)

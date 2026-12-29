@@ -11,6 +11,8 @@ import { Meter } from "../components/Meter";
 import { domainPath, productPath, searchPath } from "../lib/routes";
 import { safeHref } from "../lib/safeHref";
 import { ShowbackTotals } from "../components/Showback";
+import { FollowButton } from "../components/FollowButton";
+import { domainFollowId } from "../lib/follow";
 import "./DomainsPage.css";
 
 const ASSET_LIMIT = 100;
@@ -164,6 +166,7 @@ export function DomainsPage() {
       <div>
         <span className="badge">Domain</span>
         <h1>{name}</h1>
+        <p className="small"><FollowButton id={domainFollowId(name)} what="domain" /> <span className="muted">Home shows what changed in its indexes and sourcetypes since you last looked.</span></p>
         {domain?.parent && <p className="small">Part of <Link to={domainPath(domain.parent)}>{domain.parent}</Link></p>}
         {domain?.description ? <p className="lede">{domain.description}</p> : !domain && <p className="muted">This domain is used on objects but not defined in the annotations.</p>}
         {domain?.owners?.length ? <p className="small">Owners: {domain.owners.join(", ")}</p> : null}

@@ -777,10 +777,23 @@
               "type": "string"
             },
             "runtimeSecs": {
+              "description": "Search time of its runs in runtimeWindow (saved searches and ad-hoc search objects), in seconds.",
               "type": [
                 "number",
                 "null"
               ]
+            },
+            "runtimeWindow": {
+              "description": "Splunk relative time runtimeSecs, panelRuntimeSecs or adhocRuntimeSecs cover, e.g. -30d.",
+              "type": "string"
+            },
+            "panelRuntimeSecs": {
+              "description": "Dashboards: search time of their panel searches in runtimeWindow, in seconds.",
+              "type": "number"
+            },
+            "adhocRuntimeSecs": {
+              "description": "Apps: search time of the ad-hoc and dashboard searches run in the app in runtimeWindow, in seconds (by app, never by user).",
+              "type": "number"
             },
             "scheduler": {
               "description": "Scheduler outcomes in the health window; daily has runs and skipped-or-failed runs per day from start.",
@@ -1071,6 +1084,17 @@
             "type": "number"
           }
         },
+        "supportTable": {
+          "description": "Health only: the Splunk support lifecycle table the versionEndOfSupport check used: end-of-support dates (YYYY-MM-DD) by major.minor release, how current it is, and whether a site file replaced the shipped one.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "asOf": { "type": "string" },
+            "origin": { "type": "string", "enum": ["shipped", "override"] },
+            "enterprise": { "type": "object", "additionalProperties": { "type": "string" } },
+            "universalForwarder": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        },
         "instance": {
           "description": "Instance the report is about (set when bundles are merged).",
           "type": "string"
@@ -1210,6 +1234,37 @@
         },
         "name": {
           "type": "string"
+        },
+        "roles": {
+          "description": "A removed Splunk server's server roles, as the previous build read them (Changes, Platform).",
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "serverClasses": {
+          "description": "A removed deployment client's server classes, as the previous build read them (Changes, Platform).",
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "displayName": {
+          "description": "A removed deployment client's host name (its name is its GUID); a public catalog drops it (Changes, Platform).",
+          "type": "string"
+        },
+        "sampled": {
+          "description": "A removed field: true when it came from a sample of events, false when from configuration (Changes, Schemas).",
+          "type": "boolean"
+        },
+        "sensitive": {
+          "description": "A removed field was classified as sensitive (Changes, Schemas). Absent when it was not.",
+          "type": "boolean"
+        },
+        "domain": {
+          "description": "A removed index's or sourcetype's domain, as the previous build had it (Home, Followed).",
+          "type": "string"
+        },
+        "dataProducts": {
+          "description": "The data products a removed index or sourcetype was in, as the previous build had them (Home, Followed).",
+          "type": "array",
+          "items": {"type": "string"}
         }
       }
     },

@@ -25,6 +25,8 @@ demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA,
 	$(INGEST) build --fixtures $(FIXTURE) --instance acme --instance-name "Acme search head" \
 		--fields --max-field-sourcetypes 10 --products dbConnect,stream,enterpriseSecurity,soar,exposureAnalytics,splunkbase \
 		--strict --out $(PARTS)/search-head.json
+	# Made-up search time and workload pools, so Data size, Search cost has figures to show.
+	$(VARIANTS) costs $(PARTS)/search-head.json $(PARTS)/search-head.json
 	$(INGEST) build --fixtures $(FIXTURE) --instance acme-ds --instance-name "Acme deployment server" \
 		--only serverInfo,apps --no-usage --products deploymentServer \
 		--deployment-apps-dir ../deploy/deployment-apps --strict --out $(PARTS)/deployment-server.json
@@ -46,7 +48,9 @@ demo:  ## build the demo catalog (search heads + Deployment Server + SOAR + UBA,
 	# The search head a week before, so Changes has something to show. (A public catalog
 	# lists what changed, not how, and keeps no earlier history: see redaction.py.)
 	$(VARIANTS) earlier $(PARTS)/search-head.json $(PARTS)/sh-7d.json --days 7
-	$(INGEST) merge $(PARTS)/sh-7d.json $(OTHER_PARTS) $(REDACT) \
+	# The deployment server a week before too (Changes, Platform: clients upgraded and moved).
+	$(VARIANTS) earlier-ds $(PARTS)/deployment-server.json $(PARTS)/ds-7d.json --days 7
+	$(INGEST) merge $(PARTS)/sh-7d.json $(subst $(PARTS)/deployment-server.json,$(PARTS)/ds-7d.json,$(OTHER_PARTS)) $(REDACT) \
 		--generated-at `uv run -q python tools/demo_variants.py when $(PARTS)/search-head.json --days 7` --out $(PARTS)/merged-7d.json
 	$(INGEST) merge $(PARTS)/search-head.json $(OTHER_PARTS) --previous $(PARTS)/merged-7d.json \
 		--annotations ../annotations --annotation-repo $(ANNOTATION_REPO) \

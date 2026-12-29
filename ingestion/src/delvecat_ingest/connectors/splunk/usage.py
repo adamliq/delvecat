@@ -56,6 +56,8 @@ def extract_saved_search_runs(ctx: Ctx, out: ExtractResult) -> int:
                     "users": to_int(r.get("users")),
                     "lastUsed": epoch_to_iso(r.get("last")),
                     "runtimeSecs": _float(r.get("runtime")),
+                    # The window the runtime is summed over, for a figure a day (showback).
+                    "runtimeWindow": ctx.options.usage_window,
                 },
             }
         )
@@ -72,12 +74,19 @@ def extract_adhoc_searches(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
         f'(savedsearch_name="" OR NOT savedsearch_name=*) '
         f"{AUDIT_SEARCH_TEXT} | where NOT like(search, {MARKER_LIKE}) "
         "| stats count as runs dc(user) as users max(_time) as last "
+        "sum(total_run_time) as runtime "
         f"by app, provenance, search | sort 0 - runs | head {limit}",
         earliest=ctx.options.usage_window,
     )
     objects: dict[tuple[str, str], dict[str, Any]] = {}
+    # Search time by app (ad-hoc searches and dashboard panels): never by user, as the
+    # people who ran ad-hoc searches are not kept.
+    app_runtime: dict[str, float] = defaultdict(float)
     for r in rows:
         prov = r.get("provenance") or ""
+        runtime = _float(r.get("runtime"))
+        if runtime is not None:
+            app_runtime[r.get("app") or "search"] += runtime
         row = {
             "app": r.get("app"),
             # As typed: only analysed here (apply_usage), never written to the catalog. The
@@ -86,6 +95,8 @@ def extract_adhoc_searches(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
             "runs": to_int(r.get("runs")) or 0,
             "lastUsed": epoch_to_iso(r.get("last")),
             "dashboard": prov.split(":", 2)[2] if prov.startswith("UI:Dashboard:") else None,
+            "runtimeSecs": runtime,
+            "runtimeWindow": ctx.options.usage_window if runtime is not None else None,
         }
         out.adhoc_searches.append(row)
         if row["dashboard"] or not _is_adhoc_object(row["search"], prov):
@@ -99,8 +110,19 @@ def extract_adhoc_searches(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
         # One object per app and text with its whitespace collapsed, as adhoc_name names it.
         key = (row["app"] or "search", " ".join(shown.split()))
         o = objects.setdefault(
-            key, {"runs": 0, "users": 0, "lastUsed": None, "from": set(), "search": "", "most": -1}
+            key,
+            {
+                "runs": 0,
+                "users": 0,
+                "lastUsed": None,
+                "from": set(),
+                "search": "",
+                "most": -1,
+                "runtime": None,
+            },
         )
+        if runtime is not None:
+            o["runtime"] = (o["runtime"] or 0.0) + runtime
         if row["runs"] > o["most"]:  # the text as it was most often typed
             o["search"], o["most"] = shown, row["runs"]
         o["runs"] += row["runs"]
@@ -123,7 +145,30 @@ def extract_adhoc_searches(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str
                 "runFrom": sorted(o["from"]),
                 "usageWindow": ctx.options.usage_window,
             },
-            usage={"runs": o["runs"], "users": o["users"], "lastUsed": o["lastUsed"]},
+            usage={
+                "runs": o["runs"],
+                "users": o["users"],
+                "lastUsed": o["lastUsed"],
+                **(
+                    {
+                        "runtimeSecs": round(o["runtime"], 3),
+                        "runtimeWindow": ctx.options.usage_window,
+                    }
+                    if o["runtime"] is not None
+                    else {}
+                ),
+            },
+        )
+    for app, secs in sorted(app_runtime.items()):
+        out.usage.append(
+            {
+                "types": ["app"],
+                "name": app,
+                "usage": {
+                    "adhocRuntimeSecs": round(secs, 3),
+                    "runtimeWindow": ctx.options.usage_window,
+                },
+            }
         )
     if limit and len(rows) >= limit:
         return len(rows), (

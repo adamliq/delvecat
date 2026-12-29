@@ -2,16 +2,19 @@
 one build or more than one stack (Changes, Stacks).
 
     uv run python tools/demo_variants.py earlier PART OUT --days 7
+    uv run python tools/demo_variants.py earlier-ds PART OUT --days 7
     uv run python tools/demo_variants.py staging PART OUT
     uv run python tools/demo_variants.py when PART --days 7
+    uv run python tools/demo_variants.py costs PART OUT
 
 ``earlier`` writes the search head as it might have looked ``--days`` before the part
-was built, ``staging`` a staging
+was built (``earlier-ds`` the deployment server part likewise), ``staging`` a staging
 stack's search head (built from the same fixtures under another instance id) with a few
 knowledge objects changed, and ``when`` prints the time ``--days`` before the part was
-built (for ``merge --generated-at``). Everything comes from the fixtures and made-up edits: no
-real data. Objects that are not there are named; a fixture change that removes one
-skips that edit.
+built (for ``merge --generated-at``); ``costs`` gives the searches and dashboards made-up
+search time and workload pools (Data size, Search cost). Everything comes from the
+fixtures and made-up edits: no real data. Objects that are not there are named; a
+fixture change that removes one skips that edit.
 """
 
 from __future__ import annotations
@@ -67,14 +70,51 @@ def _top(**values: Any) -> Edit:
     return edit
 
 
+def _field(name: str, **props: Any) -> Edit:
+    """A copied sourcetype field renamed: its name, display name and field property, with
+    other properties set (``observed=None`` drops the sample's measurements)."""
+
+    def edit(e: dict[str, Any]) -> None:
+        p = e.setdefault("properties", {})
+        for k, v in props.items():
+            if v is None:
+                p.pop(k, None)
+            else:
+                p[k] = v
+        st = p.get("sourcetype") or e["name"].rsplit("/", 1)[0]
+        e["name"], e["displayName"], p["field"] = f"{st}/{name}", name, name
+
+    return edit
+
+
+def _machine(name: str, **props: Any) -> Edit:
+    """A copied machine renamed (its name, and host name where it has one)."""
+
+    def edit(e: dict[str, Any]) -> None:
+        p = e.setdefault("properties", {})
+        e["name"] = name
+        e.pop("displayName", None)
+        if "hostname" in p:
+            p["hostname"] = f"{name}.acme.example" if "." in str(p["hostname"]) else name
+        p.update(props)
+
+    return edit
+
+
 # Per variant: objects to drop, objects to edit (id, edits, fingerprint groups) and
-# objects to add (copy of an id, new name, edits). Ids without the instance prefix.
+# objects to add (copy of an id, new name, edits), and objects copied under an id of their
+# own ("copy": copy of an id, new id, edits). Ids without the instance prefix.
 VARIANTS: dict[str, dict[str, Any]] = {
     "earlier": {
         "drop": [
             "savedSearch:acme_secops/Ops - Disk Full (copy)",
             "dashboard:acme_web/web_explorer",
             "macro:acme_web/web_status_buckets",
+            # Changes, Platform: a forwarder new this week.
+            "forwarder:uf-dmz-07",
+            # Changes, Schemas: classified fields new to a sourcetype that had none.
+            "field:WinEventLog:Security/user",
+            "field:WinEventLog:Security/src",
         ],
         "edit": [
             (
@@ -82,6 +122,14 @@ VARIANTS: dict[str, dict[str, Any]] = {
                 [_props(earliestTime="-24h", cronSchedule="0 * * * *")],
                 ("dispatch", "schedule"),
             ),
+            # Changes, Platform: forwarders and an indexer upgraded, an indexer joining the
+            # cluster (Cluster peer gained).
+            ("forwarder:uf-linux-01", [_props(version="9.2.1")], ()),
+            ("forwarder:web-01", [_props(version="9.2.1")], ()),
+            ("splunkServer:acme-idx02", [_props(version="9.2.1")], ()),
+            ("splunkServer:acme-idx01", [_props(roles=["indexer", "search_peer"])], ()),
+            # Changes, Schemas: a field sampled as text the week before.
+            ("field:access_combined/bytes", [_props(numeric=False)], ()),
             (
                 "savedSearch:acme_secops/Auth - Failures by Tag",
                 [_search("stats count", "stats count, dc(user) AS users")],
@@ -99,6 +147,71 @@ VARIANTS: dict[str, dict[str, Any]] = {
                 "savedSearch:acme_secops/Auth - Failures by Tag",
                 "Legacy - Nightly VPN Summary",
                 [_props(search="index=vpn sourcetype=vpn:session | stats count by user")],
+            ),
+        ],
+        "copy": [
+            # Changes, Platform: an indexer and a forwarder retired this week.
+            ("splunkServer:acme-idx01", "splunkServer:acme-idx00", [_machine("acme-idx00")]),
+            (
+                "forwarder:uf-linux-01",
+                "forwarder:uf-legacy-03",
+                [_machine("uf-legacy-03", sourceIp="10.20.9.33")],
+            ),
+            # Changes, Schemas: an add-on upgrade dropped fields searches still read (two
+            # sampled, one from configuration), and a sourcetype not sampled this week.
+            (
+                "field:access_combined/status",
+                "field:access_combined/product_id",
+                [_field("product_id", numeric=False)],
+            ),
+            (
+                "field:access_combined/status",
+                "field:access_combined/price",
+                [_field("price", numeric=True)],
+            ),
+            (
+                "field:access_combined/status",
+                "field:access_combined/action",
+                [_field("action", definedIn="configuration", numeric=None, observed=None)],
+            ),
+            (
+                "field:access_combined/status",
+                "field:audittrail/action",
+                [_field("action", sourcetype="audittrail", numeric=False)],
+            ),
+        ],
+    },
+    # The deployment server a week before (Changes, Platform): clients upgraded, one moved
+    # into a server class, one retired and one enrolled since.
+    "earlier-ds": {
+        "drop": ["deploymentClient:C1E3A5B7-9D2F-4A6C-8E0B-3F5A7C9E1B24"],
+        "edit": [
+            (
+                "deploymentClient:7D2F9A41-3C8E-4B6A-8E15-0A9C4D2B6E73",
+                [_props(serverClasses=["all_forwarders"], splunkVersion="9.2.1")],
+                (),
+            ),
+            (
+                "deploymentClient:CD93342B-03EB-4531-8E8B-E9D3D89DD71F",
+                [_props(splunkVersion="9.2.1")],
+                (),
+            ),
+        ],
+        "add": [],
+        "copy": [
+            (
+                "deploymentClient:CD93342B-03EB-4531-8E8B-E9D3D89DD71F",
+                "deploymentClient:0F1E2D3C-4B5A-4978-8695-A4B3C2D1E0F9",
+                [
+                    _machine(
+                        "0F1E2D3C-4B5A-4978-8695-A4B3C2D1E0F9",
+                        guid="0F1E2D3C-4B5A-4978-8695-A4B3C2D1E0F9",
+                    ),
+                    _top(displayName="uf-legacy-03"),
+                    _props(
+                        hostname="uf-legacy-03", dns="uf-legacy-03.acme.example", ip="10.20.9.33"
+                    ),
+                ],
             ),
         ],
     },
@@ -268,9 +381,84 @@ def vary(bundle: dict[str, Any], name: str) -> dict[str, Any]:
         _restamp(e, name + new_name, ("search",))
         bundle["entities"].append(e)
         changed.add(e["id"])
+    for short, new_short, edits in spec.get("copy", []):
+        src = by_id.get(full(short))
+        if src is None or full(new_short) in by_id:
+            continue
+        e = copy.deepcopy(src)
+        e["id"] = full(new_short)
+        for k in ("lineage", "usage", "health", "governance", "annotations"):
+            e.pop(k, None)
+        for edit in edits:
+            edit(e)
+        _restamp(e, name + new_short, ())
+        bundle["entities"].append(e)
+        changed.add(e["id"])
     bundle.pop("edgeTable", None)
     _rejudge(bundle, changed)
     return bundle
+
+
+def _hash(s: str) -> int:
+    return int(hashlib.sha256(s.encode()).hexdigest()[:8], 16)
+
+
+def _runs_per_day(cron: str) -> float:
+    """Roughly how often a cron schedule runs a day (for made-up run counts)."""
+    parts = (cron or "").split()
+    if len(parts) != 5:
+        return 1.0
+    minute, hour = parts[0], parts[1]
+    per_hour = 60 / int(minute[2:]) if minute.startswith("*/") and minute[2:].isdigit() else 1
+    if minute == "*":
+        per_hour = 60
+    hours = (
+        24 / int(hour[2:])
+        if hour.startswith("*/") and hour[2:].isdigit()
+        else 24
+        if hour == "*"
+        else 1
+    )
+    return per_hour * hours
+
+
+def costs(bundle: dict[str, Any], days: int = 30) -> None:
+    """Made-up search time for the demo (Data size, Search cost): the fixtures' searches run
+    in well under a second over the usage window, so every scheduled search gets runs from
+    its cron and a few seconds to a few minutes a run, detections and some reports a
+    workload pool, and the demo's own dashboards panel searches and their search time
+    (added to their app's ad-hoc and panel search time, as the build does). No real data."""
+    window = f"-{days}d"
+    apps = {e["name"]: e for e in bundle["entities"] if e["type"] == "app"}
+    for e in bundle["entities"]:
+        h = _hash(e["id"])
+        p = e.get("properties") or {}
+        if e["type"] in ("savedSearch", "correlationSearch", "scheduledView"):
+            if e.get("disabled") or not p.get("isScheduled"):
+                continue
+            u = e.setdefault("usage", {})
+            runs = max(
+                int(u.get("runs") or 0), int(days * _runs_per_day(str(p.get("cronSchedule") or "")))
+            )
+            per_run = 2 + h % 180 if e["type"] != "correlationSearch" else 5 + h % 60
+            u.update(runs=runs, runtimeSecs=round(runs * per_run, 2), runtimeWindow=window)
+            if e["type"] == "correlationSearch" or h % 3 == 0:
+                pool = "high_perf" if e["type"] == "correlationSearch" else "standard_perf"
+                e.setdefault("properties", {})["workloadPool"] = pool
+                _restamp(e, "costs", ("dispatch",))
+        elif (
+            e["type"] == "dashboard"
+            and str(e.get("app")).startswith("acme_")
+            and not e.get("disabled")
+        ):
+            u = e.setdefault("usage", {})
+            runs = int(u.get("panelSearchRuns") or 0) or 30 + h % 900
+            secs = round(runs * (1 + h % 25), 2)
+            u.update(panelSearchRuns=runs, panelRuntimeSecs=secs, runtimeWindow=window)
+            if (a := apps.get(str(e.get("app")))) is not None:
+                au = a.setdefault("usage", {})
+                au["adhocRuntimeSecs"] = round(float(au.get("adhocRuntimeSecs") or 0) + secs, 2)
+                au["runtimeWindow"] = window
 
 
 def _rejudge(bundle: dict[str, Any], changed: set[str]) -> None:
@@ -299,7 +487,7 @@ def _rejudge(bundle: dict[str, Any], changed: set[str]) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("kind", choices=("earlier", "staging", "when"))
+    ap.add_argument("kind", choices=("earlier", "earlier-ds", "staging", "when", "costs"))
     ap.add_argument("part", type=Path)
     ap.add_argument("out", type=Path, nargs="?")
     ap.add_argument("--days", type=int, default=7)
@@ -312,8 +500,10 @@ def main() -> None:
         return
     if args.out is None:
         ap.error("OUT is needed")
-    if args.kind == "earlier":
-        vary(bundle, "earlier")
+    if args.kind == "costs":
+        costs(bundle)
+    elif args.kind in ("earlier", "earlier-ds"):
+        vary(bundle, args.kind)
         bundle["generatedAt"] = when
     else:
         bundle = vary(_own_server(bundle), "staging")

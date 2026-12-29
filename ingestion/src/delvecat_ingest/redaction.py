@@ -660,6 +660,10 @@ def redact_bundle(
         if profile.urls == "drop" and isinstance(props.get("nextSteps"), str):
             # ES next steps often link internal runbooks and wikis.
             props["nextSteps"] = URL_TEXT.sub("<url>", props["nextSteps"])
+        for k in ("howToImplement", "knownFalsePositives"):
+            # ESCU notes on a detection can link internal wikis too.
+            if profile.urls == "drop" and isinstance(props.get(k), str):
+                props[k] = URL_TEXT.sub("<url>", props[k])
         if profile.users == "pseudonymize" and e["type"] == "authToken":
             for k in ("user", "issuedBy"):
                 if props.get(k):
@@ -926,6 +930,8 @@ def redact_bundle(
             if r["id"] not in redacted_ids:
                 r["id"] = new_id(r["id"])
                 r["name"] = _renamed(r["type"], r["name"], profile, rename)
+                if r.get("type") in HOST_TYPES and profile.hosts == "pseudonymize":
+                    r.pop("displayName", None)  # a host name, as the objects drop theirs
                 if r.get("type") in RSYSLOG_TYPES and profile.ips == "mask":
                     for k, v in r.items():
                         if k not in ("id", "name", "type", *_TIME_KEYS):

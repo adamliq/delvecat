@@ -13,6 +13,11 @@ import { jumpTo } from "../lib/motion";
 import { useUrlState } from "../lib/urlState";
 import { HEALTH_LABEL, HealthLabel, RoleTags, ServerPanel, when } from "./ServerPanel";
 import { Titled } from "../components/Titled";
+import { Link } from "react-router-dom";
+import {
+  cloudStacks, PRODUCT_LABEL, SUPPORT_LABEL, supportAsOf, supportOf, supportTable, supportText, supportWarningDays, versionStates, type Support, type SupportState,
+} from "../lib/supportLifecycle";
+import { fleetFlags } from "../lib/fleetHygiene";
 import "./ServersPage.css";
 
 /** A Docker container id as a server name. */
@@ -47,6 +52,24 @@ export function ServersPage() {
   // Kept the same between renders, so the server panel works its groups out once per server.
   const stackName = useCallback((id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id, [catalog]);
   const stacks = useMemo(() => [...new Set(all.flatMap((r) => r.stacks))].sort(), [all]);
+  // Splunk's support dates for each server's release (the build's table, else the shipped one).
+  const table = useMemo(() => supportTable(catalog), [catalog]);
+  const warnDays = useMemo(() => supportWarningDays(catalog), [catalog]);
+  const supportByKey = useMemo(() => {
+    const cloud = cloudStacks(catalog);
+    const m = new Map<string, Support>();
+    const asOf = supportAsOf(catalog);
+    for (const r of all) { const s = supportOf(r, table, asOf, warnDays, cloud); if (s) m.set(r.key, s); }
+    return m;
+  }, [all, catalog, table, warnDays]);
+  const supportCounts = useMemo(() => {
+    let past = 0, soon = 0;
+    for (const s of supportByKey.values()) { if (s.state === "past") past++; else if (s.state === "soon") soon++; }
+    return { past, soon };
+  }, [supportByKey]);
+  const versionSupport = useMemo(() => versionStates(all, (r) => supportByKey.get(r.key)), [all, supportByKey]);
+  // Fleet hygiene (deployment servers built here): how many flags the Deployment page's Fleet tab lists.
+  const fleet = useMemo(() => fleetFlags(catalog), [catalog]);
 
   const q = (params.get("q") ?? "").trim().toLowerCase();
   const role = params.get("role") ?? "";
@@ -54,9 +77,10 @@ export function ServersPage() {
   const stack = params.get("stack") ?? "";
   const health = params.get("health") ?? "";
   const seen = params.get("seen") ?? "";
+  const support = params.get("support") ?? "";
   // With tens of thousands of servers the list follows the filters a moment later, so typing and
   // clicking stay quick: the controls show the new value at once, the table when it is ready.
-  const filters = useDeferredValue(useMemo(() => ({ q, role, version, stack, health, seen }), [q, role, version, stack, health, seen]));
+  const filters = useDeferredValue(useMemo(() => ({ q, role, version, stack, health, seen, support }), [q, role, version, stack, health, seen, support]));
   // Each server's text for Find, lower-cased once, and which servers are stale (dates parsed once).
   const findText = useMemo(() => all.map((r) => [r.name, r.ip, r.os, ...r.roles, ...r.serverClasses].filter(Boolean).join("\n").toLowerCase()), [all]);
   const staleKeys = useMemo(() => new Set(all.filter((r) => isStale(r, builtAt)).map((r) => r.key)), [all, builtAt]);
@@ -71,17 +95,18 @@ export function ServersPage() {
         (!f.health || (f.health === "problems" ? r.health === "critical" || r.health === "warning"
           // A server with no finding has no health set by the build: it is OK too.
           : f.health === "ok" ? !r.health || r.health === "ok" : r.health === f.health)) &&
-        (f.seen !== "stale" || staleKeys.has(r.key)),
+        (f.seen !== "stale" || staleKeys.has(r.key)) &&
+        (!f.support || supportMatches(supportByKey.get(r.key)?.state, f.support)),
     );
-  }, [all, filters, findText, staleKeys]);
-  const updating = filters.q !== q || filters.role !== role || filters.version !== version || filters.stack !== stack || filters.health !== health || filters.seen !== seen;
+  }, [all, filters, findText, staleKeys, supportByKey]);
+  const updating = filters.q !== q || filters.role !== role || filters.version !== version || filters.stack !== stack || filters.health !== health || filters.seen !== seen || filters.support !== support;
   const selKey = params.get("sel");
   const selected = useMemo(() => all.find((r) => r.key === selKey), [all, selKey]);
   const problems = useMemo(() => all.filter((r) => r.health === "critical" || r.health === "warning").length, [all]);
   // The tile takes the colour of the worst finding among them: red when any is critical.
   const anyCritical = useMemo(() => all.some((r) => r.health === "critical"), [all]);
   const stale = staleKeys.size;
-  const filterCount = [q, role, version, stack, health, seen].filter(Boolean).length;
+  const filterCount = [q, role, version, stack, health, seen, support].filter(Boolean).length;
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   // Which columns show: those with a value in a row shown, unless the reader chose otherwise.
@@ -104,6 +129,16 @@ export function ServersPage() {
     { id: "health", label: "Health", value: (r) => (r.health ? HEALTH_LABEL[r.health] : ""), render: (r) => <HealthLabel row={r} /> },
     { id: "roles", label: "Roles", value: (r) => r.roles.join(", "), render: (r) => <RoleTags roles={r.roles} /> },
     { id: "version", label: "Version", value: (r) => r.version ?? "", render: (r) => !r.version ? EMPTY : <>{r.version}{r.otherVersions.length > 0 && <span className="muted" title={`Also reported: ${r.otherVersions.join(", ")}`}> *</span>}</> },
+    { id: "support", label: "Support ends", title: `Splunk's end of support for the release it runs (support table as of ${table.asOf ?? "unknown"})`,
+      value: (r) => supportByKey.get(r.key)?.ends ?? "",
+      render: (r) => {
+        const s = supportByKey.get(r.key);
+        if (!s?.ends) return EMPTY;
+        const title = `${PRODUCT_LABEL[s.product]} ${s.release}: ${SUPPORT_LABEL[s.state].toLowerCase()}`;
+        return s.state === "past" ? <Titled className="status-label status-critical nowrap" title={title}>{supportText(s)}</Titled>
+          : s.state === "soon" ? <Titled className="status-label status-warning nowrap" title={title}>{supportText(s)}</Titled>
+          : <Titled className="nowrap" title={title}>{s.ends}</Titled>;
+      } },
     { id: "os", label: "OS", value: (r) => r.os ?? "", render: (r) => orEmpty(r.os) },
     { id: "lastSeen", label: "Last seen", value: (r) => r.lastSeen ?? "", render: (r) => r.lastSeen ? (
       isStale(r, builtAt)
@@ -176,7 +211,7 @@ export function ServersPage() {
       </details>
 
       <StatTiles label="Servers at a glance" className="servers-tiles">
-        <StatTile value={all.length.toLocaleString()} label="servers" onClick={() => setParam({ health: null, seen: null, role: null, version: null, stack: null, q: null })} active={!filterCount} />
+        <StatTile value={all.length.toLocaleString()} label="servers" onClick={() => setParam({ health: null, seen: null, role: null, version: null, stack: null, q: null, support: null })} active={!filterCount} />
         <StatTile value={problems.toLocaleString()} label="with findings" severity={anyCritical ? "critical" : problems ? "warning" : undefined}
           onClick={() => setParam({ health: health === "problems" ? null : "problems" })} active={health === "problems"} />
         <StatTile value={stale.toLocaleString()} label="not seen in 24 h" note="before the last build" severity={stale ? "warning" : undefined}
@@ -184,6 +219,18 @@ export function ServersPage() {
         <StatTile value={versions.length.toLocaleString()} label={versions.length === 1 ? "version in use" : "versions in use"}
           note={mismatches.length ? plural(mismatches.length, "mismatch", "mismatches") : undefined} severity={mismatches.length ? "warning" : undefined}
           onClick={() => jumpTo(document.getElementById("server-versions"))} />
+        {supportByKey.size > 0 && (
+          <StatTile value={supportCounts.past.toLocaleString()} label="out of support"
+            note={`${supportCounts.soon.toLocaleString()} more within ${warnDays} days`}
+            severity={supportCounts.past ? "critical" : supportCounts.soon ? "warning" : undefined}
+            title={`Splunk's support dates as of ${table.asOf ?? "unknown"}${table.origin === "override" ? " (this site's own table)" : ""}`}
+            onClick={() => setParam({ support: support === "problems" ? null : "problems" })} active={support === "problems"} />
+        )}
+        {fleet.total > 0 && (
+          <StatTile value={fleet.total.toLocaleString()} label="fleet hygiene flags" to="/deployment?view=fleet"
+            note={[fleet.emptyClasses.length && plural(fleet.emptyClasses.length, "empty server class", "empty server classes"), fleet.unclassed.length && `${fleet.unclassed.length} in no class`, fleet.dualManaged.length && `${fleet.dualManaged.length} on two servers`, fleet.unmanaged.length && `${fleet.unmanaged.length} unmanaged`, fleet.overloaded.length && plural(fleet.overloaded.length, "overloaded deployment server")].filter(Boolean).join(", ")}
+            severity={fleet.emptyClasses.length || fleet.overloaded.length ? "warning" : undefined} />
+        )}
       </StatTiles>
 
       <button type="button" className="btn btn-small servers-filter-toggle" aria-expanded={filtersOpen} aria-controls="server-filters" onClick={() => setFiltersOpen(!filtersOpen)}>
@@ -222,6 +269,17 @@ export function ServersPage() {
               <select value={stack} onChange={(e) => setParam({ stack: e.target.value })}>
                 <option value="">All stacks</option>
                 {byLabel(stacks, stackName).map((s) => <option key={s} value={s}>{stackName(s)}</option>)}
+              </select>
+            </label>
+          )}
+          {supportByKey.size > 0 && (
+            <label className="filter-fit">Support
+              <select value={support} onChange={(e) => setParam({ support: e.target.value })}>
+                <option value="">Any</option>
+                <option value="problems">Out of support, or within {warnDays} days</option>
+                <option value="past">Out of support</option>
+                <option value="soon">Ends within {warnDays} days</option>
+                <option value="unknown">Release not in the table</option>
               </select>
             </label>
           )}
@@ -270,12 +328,12 @@ export function ServersPage() {
         <p className="muted small servers-scroll-hint">The table scrolls sideways for more columns; the name stays in view.</p>
         <DataTable rows={rows} rowKey={(r) => r.key} limit={300} label="Servers" scroll sortParam="sort"
           className="mini-table servers-table" rowClassName={(r) => (r.key === selected?.key ? "row-selected" : undefined)}
-          empty={<NoMatches noun="server" onClear={() => setParam({ health: null, seen: null, role: null, version: null, stack: null, q: null })} />}
+          empty={<NoMatches noun="server" onClear={() => setParam({ health: null, seen: null, role: null, version: null, stack: null, q: null, support: null })} />}
           columns={tableColumns} />
       </section>
 
       <VersionChart versions={versions} all={all} active={version} mismatches={mismatches} stackName={stackName}
-        onPick={pickVersion} />
+        onPick={pickVersion} support={versionSupport} asOf={table.asOf} override={table.origin === "override"} warnDays={warnDays} />
 
       {selected && (
         <ServerPanel row={selected} all={all} compareWith={all.find((r) => r.key === params.get("cmp") && r.key !== selected.key)}
@@ -288,9 +346,18 @@ export function ServersPage() {
   );
 }
 
-const VersionChart = memo(function VersionChart({ versions, all, active, mismatches, stackName, onPick }: {
+/** The support filter: one state, or "problems" (out of support or ending soon). */
+function supportMatches(state: SupportState | undefined, want: string): boolean {
+  if (want === "problems") return state === "past" || state === "soon";
+  return state === want;
+}
+
+const SUPPORT_WORD: Partial<Record<SupportState, string>> = { past: "out of support", soon: "support ends soon" };
+
+const VersionChart = memo(function VersionChart({ versions, all, active, mismatches, stackName, onPick, support, asOf, override, warnDays }: {
   versions: [string, number][]; all: ServerRow[]; active: string;
   mismatches: ReturnType<typeof versionMismatches>; stackName: (id: string) => string; onPick: (v: string) => void;
+  support: Map<string, SupportState>; asOf?: string; override?: boolean; warnDays: number;
 }) {
   // The roles on each version, in one pass over the servers.
   const rolesOf = useMemo(() => {
@@ -310,14 +377,22 @@ const VersionChart = memo(function VersionChart({ versions, all, active, mismatc
             <li key={v}>
               <button type="button" className={`version-bar${v === active ? " active" : ""}`} aria-pressed={v === active} title={vRoles} onClick={() => onPick(v)}>
                 <span className="version-name">{v}</span>
-                <span className="version-track" aria-hidden="true"><span className="version-fill" style={{ width: `${(n / max) * 100}%` }} /></span>
+                <span className="version-track" aria-hidden="true"><span className={`version-fill${support.get(v) ? ` support-${support.get(v)}` : ""}`} style={{ width: `${(n / max) * 100}%` }} /></span>
                 <span className="version-count">{plural(n, "server")}</span>
-                <span className="version-roles muted">{vRoles}</span>
+                <span className="version-roles muted">{SUPPORT_WORD[support.get(v)!] && <span className={`status-label status-${support.get(v) === "past" ? "critical" : "warning"}`}>{SUPPORT_WORD[support.get(v)!]}</span>}{SUPPORT_WORD[support.get(v)!] && vRoles ? " · " : ""}{vRoles}</span>
               </button>
             </li>
           );
         })}
       </ul>
+      {support.size > 0 && (
+        <p className="muted small version-support-key">
+          Bars by Splunk&apos;s support: <span className="version-key support-past" aria-hidden="true" /> out of support,{" "}
+          <span className="version-key support-soon" aria-hidden="true" /> support ends within {warnDays} days,{" "}
+          <span className="version-key support-ok" aria-hidden="true" /> supported; plain: a release the table does not list. Support table as of {asOf ?? "unknown"}
+          {override ? " (this site's own)" : ""}: <Link to="/help#support-lifecycle">where the dates come from</Link>. Splunk Cloud stacks are left out (Splunk upgrades them).
+        </p>
+      )}
       {mismatches.length > 0 && (
         <ul className="plain-list version-mismatches">
           {mismatches.map((m, i) => (

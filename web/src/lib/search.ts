@@ -7,6 +7,7 @@ import { effectiveDescription } from "./annotate";
 import { dataModelColumns } from "./dataModels";
 import { lookupColumns } from "./lookups";
 import { OBSERVED_TYPES, typeLabel } from "./labels";
+import { filterFacet } from "./tuning";
 
 /** Field names an object holds: a lookup's or collection's, or a data model's. */
 const columnsOf = (e: Entity): string[] =>
@@ -82,6 +83,12 @@ export const FACETS = {
     return objects.length ? [...new Set(objects.map((o) => o.type || "(no type)"))] : ["no risk object"];
   },
   threatObject: (e: Entity) => (riskOf(e).createsRisk ? [...new Set((riskOf(e).threatObjects ?? []).map((o) => o.type || "(no type)"))] : []),
+  // ESCU tuning: the state of a detection's filter macro (tuning.ts), and its analytic stories.
+  filterMacro: filterFacet,
+  analyticStory: (e: Entity) => {
+    const v = (e.properties as { analyticStories?: unknown } | undefined)?.analyticStories;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x) : [];
+  },
   detectionType: (e: Entity) => {
     const t = (e.properties as { detectionType?: string } | undefined)?.detectionType;
     return t ? [t === "eventBased" ? "Event-based" : t === "findingBased" ? "Finding-based" : t] : [];

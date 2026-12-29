@@ -18,6 +18,10 @@ import { oneOf } from "../lib/params";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { detectionRows, navigatorLayer } from "../lib/attackExport";
 import { downloadText, toCsv } from "../lib/health";
+import { enableNext, techniquesGained } from "../lib/enableNext";
+import { storyReadiness } from "../lib/storyReadiness";
+import { filterMacroOf, tunedWord } from "../lib/tuning";
+import { AutomationGapSection, EnableNextSection, StoryReadinessSection } from "../components/CoveragePlanning";
 import "./CoveragePage.css";
 
 /** One row per tactic: how many techniques have a working detection, a broken one, or none,
@@ -101,6 +105,12 @@ export function CoveragePage() {
   const stack = stacks.length > 1 && stacks.includes(params.get("stack") ?? "") ? params.get("stack")! : undefined;
   const cov = useMemo(() => (attack ? coverage(catalog, attack, stack) : null), [catalog, attack, stack]);
   const models = useMemo(() => (cov ? dataModelCoverage(catalog, cov.detections) : []), [catalog, cov]);
+  // Disabled detections only their switch stops, and readiness by analytic story.
+  const candidates = useMemo(() => (cov ? enableNext(catalog, cov) : []), [catalog, cov]);
+  const gained = useMemo(() => techniquesGained(candidates), [candidates]);
+  const stories = useMemo(() => (cov ? storyReadiness(catalog, cov.detections, stack) : []), [catalog, cov, stack]);
+  // ?gain=1: the matrix shows, in blue, what enabling those detections would cover.
+  const preview = params.get("gain") === "1";
   // The RBA and drilldown tiles link to Search, which looks at every saved search (a risk rule
   // need not carry ATT&CK annotations to be one): counted the same way, on the stack chosen.
   const rba = useMemo(() => {
@@ -123,7 +133,9 @@ export function CoveragePage() {
   // ?at=blocked (from Microsoft cloud logs): open on the detections that cannot fire.
   const at = params.get("at");
   useEffect(() => {
-    if (at === "blocked" && cov) jumpTo(document.getElementById("cov-blocked"));
+    // ?at=blocked (Microsoft cloud logs), ?at=enable, ?at=stories (a story's page), ?at=automation.
+    const target = { blocked: "cov-blocked", enable: "cov-enable-next", stories: "cov-stories", automation: "cov-automation" }[at ?? ""];
+    if (target && cov) jumpTo(document.getElementById(target));
   }, [at, cov]);
 
   // A technique opened in the side panel (?cell=); a technique asked for opens it too.
@@ -171,7 +183,7 @@ export function CoveragePage() {
     const layer = navigatorLayer(cov, attack, `Delvecat coverage${stack ? ` (${stackName(stack)})` : ""}`);
     downloadText(`delvecat-attack-layer${fileStack}.json`, JSON.stringify(layer, null, 2), "application/json");
   };
-  const downloadDetections = () => downloadText(`delvecat-detections${fileStack}.csv`, toCsv(detectionRows(cov.detections, stackName)));
+  const downloadDetections = () => downloadText(`delvecat-detections${fileStack}.csv`, toCsv(detectionRows(cov.detections, stackName, (d) => tunedWord(filterMacroOf(catalog, d.entity)))));
   const openCell = openId ? cov.columns.flatMap((c) => c.cells).find((c) => c.id === openId) : undefined;
   const openTactics = openCell ? cov.columns.filter((c) => c.cells.includes(openCell)).map((c) => c.tactic.name) : [];
 
@@ -189,6 +201,7 @@ export function CoveragePage() {
         <StatTile value={ready.length.toLocaleString()} label="can fire" />
         <StatTile value={broken.toLocaleString()} label="enabled but cannot fire" title="Broken references, no data, or Health findings that stop them" severity={broken ? "critical" : undefined} />
         <StatTile value={disabled.length.toLocaleString()} label="disabled" />
+        {candidates.length > 0 && <StatTile value={candidates.length.toLocaleString()} label="ready once enabled" title="Disabled detections that nothing else stops: Enable next" onClick={() => (at === "enable" ? jumpTo(document.getElementById("cov-enable-next")) : setParam({ at: "enable" }))} />}
         {muted.length > 0 && <StatTile value={muted.length.toLocaleString()} label="muted by a suppression" title="Enabled, but a suppression in force hides all of their findings" severity="warning" />}
         {conflict.length > 0 && <StatTile value={conflict.length.toLocaleString()} label="fired, though checks say they cannot" title="Their usage shows they fired or made risk events: the checks may be stale or wrong" severity="warning" />}
         <StatTile value={riskOnly.length.toLocaleString()} label="risk rules (risk only)" title="Detections that only create risk events: they make findings through an incident rule" to={searchPath({ rbaRole: "Risk rule (risk only)", instance: stack })} />
@@ -228,6 +241,8 @@ export function CoveragePage() {
         </section>
       )}
 
+      <EnableNextSection candidates={candidates} cov={cov} attack={attack} layerName={`Delvecat coverage${stack ? ` (${stackName(stack)})` : ""}`} fileStack={fileStack} cellTo={cellTo} />
+
       <section>
         <div className="results-bar">
           <h2>MITRE ATT&CK Enterprise {attack.version ? `v${attack.version}` : ""}</h2>
@@ -238,6 +253,12 @@ export function CoveragePage() {
                 <option value="">All stacks</option>
                 {byLabel(stacks, (id) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id).map((id) => <option key={id} value={id}>{catalog.bundle.instances.find((i) => i.id === id)?.name ?? id}</option>)}
               </select>
+            </label>
+          )}
+          {gained.size > 0 && (
+            <label className="sort" title="Techniques that enabling the Enable next detections would cover, in blue">
+              <input type="checkbox" checked={preview} onChange={(e) => setParam({ gain: e.target.checked ? "1" : null, show: e.target.checked && show === "summary" ? "all" : params.get("show") })} />
+              Show what enabling the ready ones would cover
             </label>
           )}
           <label className="sort">
@@ -254,6 +275,7 @@ export function CoveragePage() {
           {(["covered", "weak", "none"] as CellState[]).map((s) => (
             <li key={s}><span className={`cell-swatch cell-${s}`} aria-hidden>{CELL_ICON[s]}</span>{CELL_LABEL[s]}</li>
           ))}
+          {preview && <li><span className="cell-swatch cell-gain" aria-hidden>+</span>Covered once the ready ones are enabled ({gained.size})</li>}
         </ul>
         <p className="small coverage-exports">
           <button type="button" className="btn btn-small" onClick={downloadLayer} title="Open it in MITRE's ATT&CK Navigator (Open Existing Layer, Upload from local)">Download Navigator layer</button>{" "}
@@ -273,10 +295,11 @@ export function CoveragePage() {
                   </div>
                   {cells.filter(visible).map((c) => (
                     <Link key={c.id} to={cellTo(c.id)} aria-current={c.id === openId ? "true" : undefined}
-                      className={`attack-cell cell-${c.state}${c.id === highlight || c.id === openId ? " cell-highlight" : ""}`} title={cellTitle(c)}>
+                      className={`attack-cell cell-${c.state}${preview && gained.has(c.id) ? " cell-gain" : ""}${c.id === highlight || c.id === openId ? " cell-highlight" : ""}`} title={cellTitle(c) + (preview && gained.has(c.id) ? "\nCovered once the Enable next detections are switched on" : "")}>
                       <span className="attack-cell-name">{c.name}</span>
                       <span className="attack-cell-meta">
                         <span className="muted">{c.id}</span>
+                        {preview && gained.has(c.id) && <span className="attack-gain"><span aria-hidden>+</span><span className="visually-hidden">Covered once the ready ones are enabled</span></span>}
                         {c.detections.length > 0 && <span className="attack-count">{CELL_ICON[c.state]} {c.detections.length}</span>}
                         {c.state === "covered" && !c.direct && c.subtechniques > 0 && <span className="muted" title="Sub-techniques with a detection that can fire">{c.subsCovered.length}/{c.subtechniques} sub</span>}
                       </span>
@@ -291,6 +314,8 @@ export function CoveragePage() {
           <p className="muted small">Not in this ATT&CK version (renamed or retired): {cov.unknownTechniques.join(", ")}</p>
         )}
       </section>
+
+      {stories.length > 0 && <StoryReadinessSection rows={stories} fileStack={fileStack} />}
 
       {models.length > 0 && (
         <section>
@@ -309,6 +334,8 @@ export function CoveragePage() {
           />
         </section>
       )}
+
+      <AutomationGapSection catalog={catalog} stack={stack} fileStack={fileStack} />
 
       <p className="muted small">{attack.attribution}</p>
       {openCell && <TechniquePanel cell={openCell} tactics={openTactics} fixes={(d) => howToFix(catalog, d)} stackName={stackName} onClose={closeCell} />}

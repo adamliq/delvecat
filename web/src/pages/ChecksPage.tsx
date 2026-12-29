@@ -8,7 +8,7 @@ import { LazyDetails } from "../components/LazyDetails";
 import { StatTile, StatTiles } from "../components/StatTile";
 import type { EntityType } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
-import { CHECK_RULES, thresholdLabel, thresholdValue } from "../lib/checkRules";
+import { CHECK_LINKS, CHECK_RULES, thresholdLabel, thresholdValue } from "../lib/checkRules";
 import { CHECK_TITLES, checkTitle } from "../lib/findings";
 import { DEFAULT_THRESHOLDS, REMEDIES, SECTIONS, presentSections, sectionOf } from "../lib/healthView";
 import { typeLabel } from "../lib/labels";
@@ -117,7 +117,8 @@ export function ChecksPage() {
   const columns: Column<Row>[] = useMemo(() => [
     { label: "No.", value: (r) => r.no, className: "checks-no" },
     { label: "Check", value: (r) => r.title, render: (r) => (
-      <><strong>{r.title}</strong><div className="muted small"><code>{r.id}</code></div></>
+      <><strong>{r.title}</strong><div className="muted small"><code>{r.id}</code></div>
+        {CHECK_LINKS[r.id] && <div className="small"><Link to={CHECK_LINKS[r.id].to}>{CHECK_LINKS[r.id].label}</Link></div>}</>
     ) },
     { label: "Area", value: (r) => r.areaTitle },
     { label: "Applies to", value: (r) => r.appliesTo, render: (r) => r.appliesTo || <span className="muted">—</span> },

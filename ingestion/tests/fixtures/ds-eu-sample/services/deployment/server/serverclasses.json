@@ -121,6 +121,62 @@
    },
    "name": "eu_syslog_collectors",
    "updated": "1970-01-01T00:00:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "system",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "*"
+     ]
+    },
+    "removable": true,
+    "sharing": "system"
+   },
+   "author": "nobody",
+   "content": {
+    "blacklist-size": 0,
+    "currentDownloads": "0",
+    "eai:acl": null,
+    "excludeFromUpdate": "",
+    "issueReload": false,
+    "loadTime": 1793950385,
+    "machineTypesFilter": "windows-x64",
+    "packageTypesFilter": "",
+    "repositoryList": {},
+    "repositoryLocation": "$SPLUNK_HOME/etc/deployment-apps",
+    "restartIfNeeded": false,
+    "restartSplunkWeb": false,
+    "restartSplunkd": false,
+    "stateOnClient": "enabled",
+    "updaterRunningFilter": "",
+    "whitelist-size": 1,
+    "whitelist.0": "win-eu-*"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/system/deployment/server/serverclasses/eu_windows_hosts",
+   "links": {
+    "_reload": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_windows_hosts/_reload",
+    "alternate": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_windows_hosts",
+    "applications": "/servicesNS/nobody/system/deployment/serverclasses/eu_windows_hosts/applications",
+    "clients": "/servicesNS/nobody/system/deployment/serverclasses/eu_windows_hosts/clients",
+    "edit": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_windows_hosts",
+    "list": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_windows_hosts",
+    "reload": "/servicesNS/nobody/system/deployment/serverclasses/eu_windows_hosts/reload",
+    "remove": "/servicesNS/nobody/system/deployment/server/serverclasses/eu_windows_hosts"
+   },
+   "name": "eu_windows_hosts",
+   "updated": "1970-01-01T00:00:00+00:00"
   }
  ],
  "generator": {

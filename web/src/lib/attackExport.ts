@@ -77,15 +77,18 @@ export function navigatorLayer(cov: Coverage, attack: AttackData, name: string):
 }
 
 /** Every detection, one row each with its state, what stops it and what it maps to. */
-export function detectionRows(detections: DetectionStatus[], stackName: (id: string) => string): (string | number | undefined)[][] {
+export function detectionRows(detections: DetectionStatus[], stackName: (id: string) => string, tuned?: (d: DetectionStatus) => string): (string | number | undefined)[][] {
   const rows: (string | number | undefined)[][] = [[
     "Detection", "Stack", "App", "State", "Blockers", "Techniques", "Data models", "Last fired", "Times fired", "Risk events",
+    // Whether its ESCU filter macro was changed from search * (tuning.ts), when asked for.
+    ...(tuned ? ["Tuned"] : []),
   ]];
   for (const d of detections) {
     rows.push([
       d.entity.displayName ?? d.entity.name, stackName(d.entity.instance), d.entity.app ?? "", STATE_LABELS[d.state],
       d.blockers.map((b) => b.message).join("; "), d.techniques.join(" "), d.dataModels.join(" "),
       d.lastFired ?? "", d.fired ?? "", d.riskEvents ?? "",
+      ...(tuned ? [tuned(d)] : []),
     ]);
   }
   return rows;

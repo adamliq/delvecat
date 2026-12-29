@@ -28,7 +28,7 @@ from splunklib.searchcommands import (  # noqa: E402
     validators,
 )
 
-from delvecat_ingest import acs_store  # noqa: E402
+from delvecat_ingest import acs_store, support  # noqa: E402
 from delvecat_ingest.connectors.splunk.acs_allowlists import valid_stack  # noqa: E402
 from delvecat_ingest.exchange import (  # noqa: E402
     INDEX_NAME,
@@ -267,6 +267,17 @@ class DelveCatBuild(GeneratingCommand):
 
     def _build(self):
         info = self._metadata.searchinfo
+        # A site's own Splunk support dates (an air-gapped site's, newer than this version's):
+        # local/splunk_support.json beside the app's default/ folder, laid over the shipped table.
+        own = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "local",
+            "splunk_support.json",
+        )
+        support.configure(own if os.path.isfile(own) else None)
+        # Read it now (also a DELVECAT_SUPPORT_TABLE file): a broken one stops the build
+        # with its own error before Splunk is read, not late from inside the health checks.
+        support.table()
         # Run by the scheduler (the app's scheduled build report): it runs as Splunk's
         # system user, so say "scheduled build" rather than that account's name.
         scheduled = str(info.sid or "").startswith("scheduler_")

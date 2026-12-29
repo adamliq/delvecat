@@ -15,6 +15,7 @@ import { DataModelFeeders } from "../components/DataModelFeeders";
 import { DataSources } from "../components/DataSources";
 import { DetectionPanel } from "../components/DetectionPanel";
 import { SecurityLinksPanel } from "../components/SecurityLinksPanel";
+import { DetectionExtras } from "../components/DetectionExtras";
 import { DetectionValuePanel } from "../components/DetectionValuePanel";
 import { OwnsPanel } from "../components/OwnsPanel";
 import { IndexAccessPanel } from "../components/IndexAccessPanel";
@@ -33,6 +34,7 @@ import { BlastRadius, RiskBanner } from "../components/RiskPanel";
 import { StackTag } from "../components/StackTag";
 import { UsagePanel } from "../components/UsagePanel";
 import { IndexKeyFacts, StoragePanel } from "../components/StoragePanel";
+import { indexReadCost } from "../lib/searchCost";
 import { IndexTimePanel } from "../components/IndexTimePanel";
 import { isDetection } from "../lib/coverage";
 import { AnnotationChips, TypeBadge } from "../components/EntityBits";
@@ -74,6 +76,7 @@ import { sameMachine } from "../lib/sameMachine";
 import { serverKeyOf } from "../lib/servers";
 import { safeHref } from "../lib/safeHref";
 import { useHistoryParams } from "../lib/urlState";
+import { FollowButton } from "../components/FollowButton";
 
 /** Objects that are (a role of) a machine, with a row on the Servers page. */
 const MACHINE_TYPES = new Set(["host", "forwarder", "deploymentClient", "streamForwarder", "splunkServer", "platform"]);
@@ -287,6 +290,10 @@ export function EntityPage() {
             <CopyButton text={entity.id} label="Id" className="btn btn-small" />
             <CopyButton text={window.location.href} label="Link" className="btn btn-small" />
           </div>
+          <div className="action-group" role="group" aria-label="Follow">
+            <span className="action-group-label">Watch</span>
+            <FollowButton id={entity.id} what="object" />
+          </div>
           <div className="action-group" role="group" aria-label="Open in">
             <span className="action-group-label">Open in</span>
             <Link className="btn btn-small" to={`/graph?start=${encodeURIComponent(entity.id)}`} title="Every link of this object, on the Object graph page">Object graph</Link>
@@ -342,7 +349,7 @@ export function EntityPage() {
           {entity.type === "index" && (() => {
             let sourcetypes = 0, hosts = 0;
             catalog.eachEdgeOfType(entity.id, false, "feeds", (_x, o) => { if (o?.type === "sourcetype") sourcetypes++; else if (o?.type === "host") hosts++; });
-            return <div className="index-key-facts"><IndexKeyFacts entity={entity} sourcetypes={sourcetypes} hosts={hosts} /></div>;
+            return <div className="index-key-facts"><IndexKeyFacts entity={entity} sourcetypes={sourcetypes} hosts={hosts} readCost={indexReadCost(catalog, entity.id)} /></div>;
           })()}
           <dl className="facts">
             <dt>Product</dt>
@@ -387,6 +394,7 @@ export function EntityPage() {
 
           {isDetection(entity) && <DetectionPanel catalog={catalog} entity={entity} />}
           <SecurityLinksPanel catalog={catalog} entity={entity} />
+          <DetectionExtras catalog={catalog} entity={entity} />
           <DetectionValuePanel catalog={catalog} entity={entity} />
           {entity.type === "user" && <OwnsPanel catalog={catalog} entity={entity} />}
           <SoarPanel catalog={catalog} entity={entity} />

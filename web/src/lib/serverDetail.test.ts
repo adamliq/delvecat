@@ -44,7 +44,7 @@ describe("what a server's stacks say", () => {
     expect(s.scheduled.some((e) => e.type === "scheduledView")).toBe(true);
     expect(s.scheduled.some((e) => e.disabled)).toBe(false);
     expect(s.failed).toBe(1);
-    expect(s.correlation.length).toBe(7);
+    expect(s.correlation.length).toBe(10); // with the three Windows ESCU detections (two disabled)
     expect(s.runs).toBeGreaterThan(0);
     expect(s.problems.length).toBeGreaterThan(0);
     expect(s.heaviest.length).toBeLessThanOrEqual(5);
