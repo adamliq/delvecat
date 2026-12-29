@@ -126,6 +126,10 @@ def entity(
         "instance": instance,
     }
     out.update({k: v for k, v in extra.items() if v is not None and v != "" and v != []})
+    # A description is free text people write (a webhook URL or a token pasted in it):
+    # redacted as properties are.
+    if isinstance(out.get("description"), str):
+        out["description"] = redact(out["description"])
     # Splunk reports the Unix epoch for config objects with no real modification time.
     if str(out.get("updatedAt", "")).startswith("1970-01-01"):
         del out["updatedAt"]

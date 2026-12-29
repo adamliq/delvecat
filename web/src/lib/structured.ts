@@ -38,7 +38,10 @@ export function allowedDescription(d: PropertyDef, value: string | number | bool
   return undefined;
 }
 
-/** Applicable objects for a definition and how many have a value. */
+/**
+ * Applicable objects for a definition and how many have a value.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function coverage(entities: Entity[], d: PropertyDef) {
   const applicable = entities.filter((e) => applies(d, e));
   const filled = applicable.filter((e) => propertyValues(e)[d.id] !== undefined);

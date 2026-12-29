@@ -19,6 +19,7 @@ import json
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from .bulk import bulk
 from .bundle import (
@@ -91,6 +92,36 @@ def check_catalog(bundle: Any) -> None:
             + "; ".join(problems)
             + ". Export it again from a current Licoryx Delvecat."
         )
+
+
+MAX_WEB_URL = 2000
+
+
+def safe_web_url(url: Any) -> bool:
+    """Whether an instance's webUrl can be the address of its "Open in Splunk" links: an
+    http or https address with a host, no spaces or control characters, at most 2,000
+    characters."""
+    if not isinstance(url, str) or not 0 < len(url) <= MAX_WEB_URL:
+        return False
+    if any(ord(c) <= 32 or ord(c) == 127 for c in url):
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme.lower() in ("http", "https") and bool(parts.hostname)
+
+
+def drop_unsafe_web_urls(bundle: dict[str, Any]) -> list[str]:
+    """Leave out, in place, the webUrl of each instance that is no web address
+    (safe_web_url): an imported catalog's webUrl becomes the link every viewer follows
+    with the search text in it. Returns the names of the instances that lost it."""
+    dropped = []
+    for inst in bundle.get("instances") or []:
+        if isinstance(inst, dict) and "webUrl" in inst and not safe_web_url(inst["webUrl"]):
+            inst.pop("webUrl")
+            dropped.append(str(inst.get("name") or inst.get("id") or "?")[:200])
+    return dropped
 
 
 def decode_upload(text: str) -> bytes:
@@ -432,6 +463,7 @@ def import_catalog(
     instance records about its import (an index import: the index, host and copy).
     Refused (Busy) while a build or another import holds the catalog."""
     check_catalog(imported)
+    unsafe = drop_unsafe_web_urls(imported)
     imported = mark_imported(imported, source, user, marker)
     step = f"importing a catalog ({source[:200]})"
     with Claim(local, user, step, app=app, collection=collection) as held:
@@ -478,6 +510,13 @@ def import_catalog(
         )
     summary["generation"] = pointer.get("generation")
     summary["source"] = source
+    if unsafe:
+        # Said on the Build page (with what an index copy left out): those stacks'
+        # "Open in Splunk" links are not shown.
+        summary.setdefault("leftOut", []).append(
+            f"the web address of {', '.join(unsafe)}, which is not an http or https URL "
+            "(its Open in Splunk links are not shown)"
+        )
     # Imported by a person again: no longer kept out of builds that add new stacks.
     try:
         undecline(local, {i["id"] for i in imported["instances"]}, app, collection)

@@ -16,7 +16,12 @@ dependencies = [
 delvecat-ingest = "delvecat_ingest.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = [
+    "mypy>=1.13 ; python_full_version >= '3.10'",
+    "pytest>=8",
+    "pytest-xdist>=3.6",
+    "ruff>=0.6",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -34,3 +39,56 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# Type checking: CI runs `uv run mypy` on Python 3.13 (mypy no longer runs on, or checks
+# for, Python 3.9: the 3.9 test run covers that).
+[tool.mypy]
+files = ["src"]
+python_version = "3.10"
+
+# The libraries ship no type information and their stub packages are not dependencies.
+[[tool.mypy.overrides]]
+module = ["yaml", "yaml.*", "defusedxml", "defusedxml.*", "jsonschema", "jsonschema.*"]
+ignore_missing_imports = true
+
+# Baseline: modules that had type errors when checking began. New modules, and every
+# module not listed, must check clean. Remove a module from this list once its errors are
+# fixed (tests/test_type_baseline.py fails when a listed module checks clean or is gone).
+[[tool.mypy.overrides]]
+module = [
+  "delvecat_ingest.annotations",
+  "delvecat_ingest.classify",
+  "delvecat_ingest.connectivity",
+  "delvecat_ingest.connectors.db_connect",
+  "delvecat_ingest.connectors.deployment_server",
+  "delvecat_ingest.connectors.enterprise_security",
+  "delvecat_ingest.connectors.exposure_analytics",
+  "delvecat_ingest.connectors.soar",
+  "delvecat_ingest.connectors.splunk.data",
+  "delvecat_ingest.connectors.splunk.data_management",
+  "delvecat_ingest.connectors.splunk.knowledge",
+  "delvecat_ingest.connectors.splunk.outputs",
+  "delvecat_ingest.connectors.splunk.rsyslog_part",
+  "delvecat_ingest.connectors.splunk.security",
+  "delvecat_ingest.connectors.splunk.spl2",
+  "delvecat_ingest.connectors.splunk.usage",
+  "delvecat_ingest.connectors.splunk_cloud_acs",
+  "delvecat_ingest.connectors.splunkbase",
+  "delvecat_ingest.connectors.stream",
+  "delvecat_ingest.exchange",
+  "delvecat_ingest.fingerprint",
+  "delvecat_ingest.governance",
+  "delvecat_ingest.health",
+  "delvecat_ingest.merge",
+  "delvecat_ingest.publish",
+  "delvecat_ingest.query",
+  "delvecat_ingest.regex_choices",
+  "delvecat_ingest.rsyslog",
+  "delvecat_ingest.sending",
+  "delvecat_ingest.soar_links",
+  "delvecat_ingest.spl",
+  "delvecat_ingest.spl_fields",
+  "delvecat_ingest.structured",
+  "delvecat_ingest.tiers",
+]
+ignore_errors = true

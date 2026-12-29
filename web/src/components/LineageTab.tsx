@@ -1,4 +1,5 @@
 import { SourcetypeFieldLineage } from "./SourcetypeFieldLineage";
+import { ownedBy } from "../lib/ownership";
 import { byLabel } from "../lib/alpha";
 import { ColumnLineage } from "./ColumnLineage";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -158,6 +159,8 @@ export function UsedBy({ catalog, entity, onShow }: { catalog: Catalog; entity: 
   }
   const { direct, total, capped } = deps;
   const roles = defaultSearchRoles(catalog, entity);
+  // A user's scheduled searches and tokens depend on the account, though no data flows.
+  const owned = entity.type === "user" ? ownedBy(catalog, entity).reduce((n, g) => n + g.items.length, 0) : 0;
   const counts = new Map<EntityType, number>();
   [...direct, ...rely.map((r) => r.entity)].forEach((e) => counts.set(e.type, (counts.get(e.type) ?? 0) + 1));
   const more = total - direct.length;
@@ -166,7 +169,8 @@ export function UsedBy({ catalog, entity, onShow }: { catalog: Catalog; entity: 
       <h2>Used by</h2>
       {roles.length > 0 && <DefaultReaders catalog={catalog} entity={entity} roles={roles} />}
       {total === 0 && rely.length === 0 ? (
-        roles.length ? null : <p className="muted small">Nothing in the catalog depends on this object.</p>
+        roles.length ? null : owned ? <p className="muted small">Nothing reads from this user, but it owns {owned.toLocaleString()} object{owned === 1 ? "" : "s"}: see Owns below for what stops if the account is removed.</p>
+          : <p className="muted small">Nothing in the catalog depends on this object.</p>
       ) : (
         <p>
           {[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([t, n]) => `${n.toLocaleString()} ${n === 1 ? typeLabel(t) : pluralTypeLabel(t)}`).join(", ")}

@@ -1,0 +1,11 @@
+/* The rules only BuildPartsPage.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+/* Test library: build steps */
+.step-kind { display: inline-block; min-width: 4.2em; padding: 0 .4em; border-radius: 4px; font-size: .75rem; font-weight: 600; text-align: center; border: 1px solid var(--border); color: var(--muted); }
+.step-kind.step-search { border-style: dashed; }
+.step-kind.step-file { border-style: dotted; color: var(--accent); border-color: currentColor; }
+.step-name { overflow-wrap: anywhere; }
+.step-spl pre { max-width: 60ch; white-space: pre-wrap; word-break: break-word; margin: .25rem 0 0; font-size: .8rem; }
+.step-list { list-style: none; margin: 0; padding: 0; }
+.step-list li { margin: 0 0 .15rem; }

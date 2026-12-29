@@ -19,7 +19,8 @@ from typing import Any
 
 from .model import Ref, Target, fqn
 from .model import edge as make_edge
-from .spl import SplAnalysis, analyze
+from .resolve import sharing_rank
+from .spl import SplAnalysis, analyze, eval_macro_spl
 
 # Object types an SPL reference may point at; the resolver only matches visible ones.
 KNOWLEDGE_TYPES = frozenset(
@@ -61,7 +62,8 @@ class MacroLibrary:
 
     def visible(self, name: str, app: str | None, owner: str | None = None):
         candidates = self._by_name.get(name, [])
-        for e in candidates:
+        # The owner's private macro first, then the app's, as Splunk picks them.
+        for e in sorted(candidates, key=sharing_rank):
             if e.get("app") == app and (e.get("sharing") != "user" or e.get("owner") == owner):
                 return e
         for e in candidates:
@@ -78,7 +80,12 @@ class MacroLibrary:
             if e is None:
                 return None
             p = e.get("properties") or {}
-            return str(p.get("definition") or ""), list(p.get("args") or [])
+            # isEval: Splunk evaluates the definition (expand_macros reads its result).
+            return (
+                str(p.get("definition") or ""),
+                list(p.get("args") or []),
+                bool(p.get("isEval")),
+            )
 
         return resolve
 
@@ -106,6 +113,8 @@ def _spl_sources(e: dict[str, Any]) -> list[tuple[str, bool, str]]:
     if t == "dbOutput" and p.get("search"):
         return [(p["search"], False, "search")]
     if t == "macro":
+        if p.get("isEval"):  # what it reads is in the result of its expression
+            return [(eval_macro_spl(p.get("definition") or ""), True, "definition")]
         return [(p.get("definition") or "", True, "definition")]
     if t == "dataModel":
         return [

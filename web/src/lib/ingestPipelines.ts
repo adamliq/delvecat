@@ -360,7 +360,10 @@ export function planImport(drafts: PipelineDraft[], stored: IngestPipeline[]): {
   return { save: [...out.values()], remove: [...remove] };
 }
 
-/** The pipelines to save, given those already imported (see {@link planImport}). */
+/**
+ * The pipelines to save, given those already imported (see {@link planImport}).
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export const mergeImported = (drafts: PipelineDraft[], stored: IngestPipeline[]): PipelineDraft[] => planImport(drafts, stored).save;
 
 /** Read the pipeline overview (`{"items": [...]}`, a list, or one pipeline) or the detail export. */

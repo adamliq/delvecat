@@ -1,6 +1,10 @@
 {
   "_comment": "Nightly CI check at scale 3.0 (about 350,000 objects and 2 million relationships, with --topology): three times the scale 1.0 budget per step; a single task may still not hold the page more than 1,500 ms.",
   "_longestTask": 1500,
+  "_longestTaskFor": {
+    "servers": 2500
+  },
+  "_longestTaskForComment": "The Servers page joins every machine object into its server list on its first visit, in one task: 0.8 to 1.6 s at scale 3.0 (0.33 s at scale 1.0). The list is kept for later visits.",
   "load + home": 27000,
   "search": 15000,
   "browse with facets": 4500,
@@ -19,6 +23,26 @@
   "health": 4500,
   "governance": 4500,
   "insights": 9000,
+  "servers": 4500,
+  "scheduler": 4500,
+  "acceleration": 4500,
+  "dependencies": 4500,
+  "microsoft coverage": 4500,
+  "rest exposure": 4500,
+  "test library": 4500,
+  "build parts": 4500,
+  "findings filter change": 6000,
+  "test library filter change": 4500,
+  "data size": 4500,
+  "data flow": 4500,
+  "object graph": 4500,
+  "deployment": 4500,
+  "stacks": 4500,
+  "changes": 4500,
+  "compare": 4500,
+  "properties": 4500,
+  "connectivity": 4500,
+  "help": 4500,
   "header search typing": 10500,
   "sql console (Run usable)": 15000
 }

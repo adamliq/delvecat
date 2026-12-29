@@ -1,0 +1,14 @@
+/* The rules only HelpPage.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+.help-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 860px; }
+.help-section { scroll-margin-top: 72px; }
+.help-section h2 { margin-top: 8px; }
+.help-figure { margin: 12px 0 16px; }
+.help-figure img { display: block; width: 100%; height: auto; border-radius: 8px; }
+.help-figure figcaption { margin-top: 6px; font-size: 13px; color: var(--muted); }
+/* Each page or problem is a heading of its own (h3 under the section's h2), for screen reader navigation. */
+.help-defs .help-term { font-size: 1rem; font-weight: 600; margin: 14px 0 2px; }
+.help-defs .help-def { margin: 2px 0 0; }
+/* Links in running text are underlined, not told apart by colour alone. */
+.help-defs .help-def a, .help-term a { text-decoration: underline; }

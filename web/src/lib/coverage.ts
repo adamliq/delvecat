@@ -28,6 +28,7 @@ export const STATE_LABELS: Record<DetectionState, string> = {
  * (any: warning or critical). */
 const BLOCKING_CHECKS: Record<string, "critical" | "any"> = {
   blindSearch: "critical",
+  ownerCannotSearch: "critical",
   summariesOnlyUnaccelerated: "critical",
   notRunning: "any",
   failed: "critical",
@@ -308,5 +309,8 @@ export function loadAttack(): Promise<AttackData> {
   return attackPromise;
 }
 
-/** For tests. */
+/**
+ * For tests.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function resetAttackCache() { attackPromise = undefined; }

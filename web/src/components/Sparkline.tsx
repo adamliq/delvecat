@@ -1,10 +1,11 @@
 import { useState } from "react";
 import type { DailySeries } from "../lib/health";
 import { dayLabel } from "../lib/health";
+import { seriesDays, seriesSummary } from "../lib/chartSummary";
 
 /** Daily counts: one series, 2px line, hover a day for its value, latest value labelled.
  * One hover area for the whole chart (not one per day): tables show hundreds of these. */
-export function Sparkline({ series, width = 160, height = 36, label, unit = "events", showUnit = false, limit, limitLabel = "limit", valueNote, average = false }: {
+export function Sparkline({ series, width = 160, height = 36, label, unit = "events", showUnit = false, limit, limitLabel = "limit", valueNote, average = false, listDays = false }: {
   series: DailySeries; width?: number; height?: number; label?: string; unit?: string;
   /** Put the unit after the value shown beside the line. */
   showUnit?: boolean;
@@ -14,6 +15,8 @@ export function Sparkline({ series, width = 160, height = 36, label, unit = "eve
   valueNote?: string;
   /** Also show the average of the last 7 days (how event counts a day are given elsewhere). */
   average?: boolean;
+  /** Also read out every day's value (where one chart stands alone, not a row of many). */
+  listDays?: boolean;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const { counts, start } = series;
@@ -29,7 +32,8 @@ export function Sparkline({ series, width = 160, height = 36, label, unit = "eve
   return (
     <span className="spark">
       <svg width={width} height={height} role="img"
-        aria-label={`${label ?? "Daily events"}: ${counts.map((c, i) => `${dayLabel(start, i)} ${c}`).join(", ")}${limit !== undefined ? `; ${limitLabel} ${limit.toLocaleString()} ${unit}` : ""}`}
+        // A summary, not every day: a table row of these read as hundreds of dates and digits.
+        aria-label={`${label ?? "Daily events"}: ${seriesSummary(counts, start, unit)}${limit !== undefined ? `; ${limitLabel} ${limit.toLocaleString()} ${unit}` : ""}${listDays ? `. Each day: ${seriesDays(counts, start)}` : ""}`}
         onMouseMove={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
           const i = step ? Math.round((e.clientX - box.left - pad) / step) : 0;

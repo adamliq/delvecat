@@ -170,7 +170,10 @@ export const USAGE_GROUPS: { label: string; types: EntityType[]; measure: string
   { label: "Users", types: ["user"], measure: "searches run" },
 ] as { label: string; types: EntityType[]; measure: string }[];
 
-/** The most used objects of some types, highest first (objects with no use left out). */
+/**
+ * The most used objects of some types, highest first (objects with no use left out).
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function mostUsed(catalog: Catalog, types: EntityType[], limit = 10): { entity: Entity; score: number }[] {
   return mostUsedEach(catalog, [types], limit)[0];
 }

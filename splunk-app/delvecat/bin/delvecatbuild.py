@@ -17,7 +17,9 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
 
+import delvecat_log  # noqa: E402
 from splunklib.searchcommands import (  # noqa: E402
     Configuration,
     GeneratingCommand,
@@ -41,6 +43,7 @@ from delvecat_ingest.exchange import (  # noqa: E402
 )
 from delvecat_ingest.exchange import refresh as refresh_from_index  # noqa: E402
 from delvecat_ingest.inapp import PARTS, build_here, resolve_parts  # noqa: E402
+from delvecat_ingest.kvstore import KVStoreNotReady, check_kvstore  # noqa: E402
 from delvecat_ingest.publish import (  # noqa: E402
     PublishError,
     Unreadable,
@@ -205,6 +208,64 @@ class DelveCatBuild(GeneratingCommand):
     )
 
     def generate(self):
+        """The build (_build), and for a scheduled one that fails a row saying so, rather
+        than only an error: the scheduled build report alerts on failures_in_row, as the
+        scheduled import does, so a nightly build that keeps failing reaches someone who
+        does not open the Build page. Each run is also one line in delvecat.log."""
+        info = self._metadata.searchinfo
+        scheduled = str(info.sid or "").startswith("scheduler_")
+        who = "scheduled build" if scheduled else info.username
+        began = time.monotonic()
+        self._streak = None  # scheduled builds failed in a row, once the status is read
+        try:
+            rows = list(self._build())
+        except Superseded as exc:
+            delvecat_log.event("build", "superseded", sid=info.sid, user=who, message=str(exc))
+            raise
+        except Exception as exc:
+            kv = exc.status if isinstance(exc, KVStoreNotReady) else None
+            delvecat_log.event(
+                "build",
+                "failed",
+                delvecat_log.ERROR,
+                sid=info.sid,
+                user=who,
+                duration=round(time.monotonic() - began, 2),
+                kvstore=kv,
+                # The text the Build page shows too (the status keeps it).
+                message=str(exc)[:300],
+            )
+            if not isinstance(exc, (ValueError, KVStoreNotReady, MuchSmaller)):
+                delvecat_log.failure("build", exc, sid=info.sid)
+            if not scheduled:
+                raise
+            with contextlib.suppress(Exception):
+                self.write_error("%s", str(exc)[:2000] or type(exc).__name__)
+            row = {
+                "_time": time.time(),
+                "status": "failed",
+                # Not known when the status could not be read (the KV store down): one.
+                "failures_in_row": self._streak or 1,
+                "kvstore": kv or "",
+            }
+            if not self.send:
+                # With send=true the row goes on to | collect, into the index other stacks
+                # read: the error's text stays here.
+                row["message"] = str(exc)[:2000] or type(exc).__name__
+            yield row
+            return
+        delvecat_log.event(
+            "build",
+            "done",
+            sid=info.sid,
+            user=who,
+            duration=round(time.monotonic() - began, 2),
+            dry_run=int(bool(self.dryrun)) if self.dryrun else None,
+            send=int(bool(self.send)) if self.send else None,
+        )
+        yield from rows
+
+    def _build(self):
         info = self._metadata.searchinfo
         # Run by the scheduler (the app's scheduled build report): it runs as Splunk's
         # system user, so say "scheduled build" rather than that account's name.
@@ -245,6 +306,8 @@ class DelveCatBuild(GeneratingCommand):
                 f"{'importhosts' if hosts else 'importnew'} adds the new stacks sent to an "
                 "index: name it with importindex. Nothing was built."
             )
+        # A KV store turned off or not ready: said plainly, before anything is read or claimed.
+        check_kvstore(transport)
         began = time.monotonic()
         status = {
             "_key": "build",
@@ -504,6 +567,8 @@ class DelveCatBuild(GeneratingCommand):
                 stop.set()
                 if sent is not None:
                     status["sent"] = sent
+                if scheduled:
+                    status["scheduledFailuresInRow"] = 0
                 status.update(
                     state="done",
                     step="done",
@@ -530,6 +595,10 @@ class DelveCatBuild(GeneratingCommand):
         except Exception as exc:
             with lock:
                 stop.set()
+                if scheduled:
+                    status["scheduledFailuresInRow"] = self._streak = (
+                        int(status.get("scheduledFailuresInRow") or 0) + 1
+                    )
                 status.update(
                     state="failed",
                     finishedAt=_now(),
@@ -560,6 +629,8 @@ class DelveCatBuild(GeneratingCommand):
             "generation": status["generation"],
             "dry_run": int(bool(self.dryrun)),
             "problems": len(status["problems"]),
+            # The scheduled build report alerts on this (see generate).
+            "failures_in_row": 0,
         }
 
     def _relay(self):
@@ -645,6 +716,12 @@ class DelveCatBuild(GeneratingCommand):
                 f"cannot use the {COLLECTION} collection: "
                 f"you need the delvecat_publisher role ({exc})"
             ) from None
+        # Scheduled builds failed in a row so far, carried from build to build (a build by
+        # hand neither adds to it nor clears it: it runs as someone else, who may see more).
+        with contextlib.suppress(TypeError, ValueError):
+            status["scheduledFailuresInRow"] = max(
+                0, int((current or {}).get("scheduledFailuresInRow") or 0)
+            )
         if (current or {}).get("sid") != status["sid"]:
             # The scheduled import holds the catalog only while it writes what it took: wait
             # for it, so that a scheduled build starting then is not lost until its next run.

@@ -541,7 +541,7 @@ def assemble(
     link_inputs(entities, edges, instances)
     # The files rsyslog writes, to the inputs that read them (health checks follow).
     edges.extend(link_rsyslog(entities, edges, instances))
-    evaluate_health(entities, result.as_of or generated, since, edges, available)
+    evaluate_health(entities, result.as_of or generated, since, edges, available, instances)
     unused = mark_unused(entities, edges, available)
     if result.usage or result.adhoc_searches or any(k.startswith("health") for k in available):
         statuses = [e["health"]["status"] for e in entities if e.get("health")]

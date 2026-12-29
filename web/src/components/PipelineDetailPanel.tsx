@@ -48,7 +48,7 @@ function PartitionMatches({ part: { match: m, error } }: { part: { match?: Parti
           </div>
           {shown.length > 0 && (
             <div className="table-wrap">
-              <table className="mini-table">
+              <table className="mini-table"><caption className="visually-hidden">Combinations the catalog knows that its tests match</caption>
                 <thead><tr>{m.fields.map((f) => <th key={f}>{f}</th>)}<th /></tr></thead>
                 <tbody>
                   {shown.map((r, i) => (

@@ -63,6 +63,14 @@ describe("coverage", () => {
     expect(detectionStatus(cat, cat.byId.get(warnOnly.id)!).state).toBe("ready");
   });
 
+  it("counts an owner who may not search the detection's index as a blocker", () => {
+    const denied = det("denied", ["T1110"], { owner: "bob", health: { status: "critical", checks: [{ check: "ownerCannotSearch", status: "critical", message: "Its owner bob has no role that may search index auth" }] } } as Partial<Entity>);
+    const cat = new Catalog({ ...bundle, entities: [...entities, denied], edges: [...bundle.edges, { from: denied.id, to: "i:index:auth", type: "reads" }] });
+    const s = detectionStatus(cat, cat.byId.get(denied.id)!);
+    expect(s.state).toBe("failing");
+    expect(s.reasons?.map((r) => r.check)).toEqual(["ownerCannotSearch"]);
+  });
+
   it("rolls sub-techniques up and grades cells", () => {
     const cov = coverage(c, attack);
     const cells = Object.fromEntries(cov.columns.flatMap((col) => col.cells).map((x) => [x.id, [x.state, x.detections.length]]));

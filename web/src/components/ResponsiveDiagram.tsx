@@ -34,7 +34,7 @@ export function ResponsiveDiagram({ width, children, fallback, fallbackBelow = 6
         </>
       ) : (
         <div className={drawn && drawn > avail ? "responsive-diagram-scroll" : undefined} tabIndex={drawn && drawn > avail ? 0 : undefined}
-          aria-label={drawn && drawn > avail ? "Diagram, scrolls sideways" : undefined}>
+          role={drawn && drawn > avail ? "region" : undefined} aria-label={drawn && drawn > avail ? "Diagram, scrolls sideways" : undefined}>
           <div style={{ width: drawn ?? "100%" }}>{children}</div>
         </div>
       )}

@@ -805,3 +805,15 @@ export const CYPHER_EXAMPLES: { title: string; query: string }[] = [
   { title: "Correlation searches and the actions they trigger", query: "MATCH (c:correlationSearch)-[:triggers]->(a)\nRETURN c.name AS detection, collect(a.name) AS actions" },
   { title: "SOAR: detection → label → playbook → asset", query: "MATCH (d:correlationSearch)-[:triggers]->(l:soarLabel)-[:triggers]->(p:soarPlaybook)-[:uses]->(a:soarAsset)\nRETURN d.name AS detection, l.name AS label, p.name AS playbook, collect(DISTINCT a.name) AS assets\nORDER BY detection" },
 ];
+
+/** A value of a result cell as CSV text: objects by name, relationships by type, lists joined. */
+export function cypherCsvText(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (isNodeValue(v)) return (v as Entity).name;
+  if (isRelValue(v)) return v.type;
+  if (Array.isArray(v)) return v.map(cypherCsvText).join("; ");
+  return String(v);
+}
+
+/** One result row as CSV cells, for the shared CSV writer. */
+export const cypherCsvRow = (row: readonly unknown[]): string[] => row.map(cypherCsvText);

@@ -397,18 +397,24 @@ def _post(handler, body):
 
 def test_transfer_reads_another_stack_at_an_ipv6_address(app, monkeypatch, es):
     mod, kv = app("delvecat_transfer"), FakeKV()
-    monkeypatch.setattr(mod, "_roles", lambda *_a: {"delvecat_publisher"})
+    monkeypatch.setattr(mod, "_caller", lambda *_a: {"roles": {"delvecat_publisher"}})
     monkeypatch.setattr(mod, "_local", lambda *_a: transport(kv))
     other = FakeKV()
     publish_bundle(es, transport(other), log=lambda _m: None)
     seen = []
 
-    def remote(base, *_a, **_k):
-        seen.append(base)
-        httpx.URL(base)  # a valid URL
-        return transport(other)
+    from delvecat_ingest.connectivity import parse_target
 
-    monkeypatch.setattr(mod, "HttpTransport", remote)
+    def remote(url, *_a, **_k):
+        target = parse_target(url)  # as remote_transport does, without the network
+        seen.append(target.url)
+        httpx.URL(target.url)  # a valid URL
+        stack = transport(other)
+        stack.target = target
+        return stack
+
+    monkeypatch.setattr(mod, "remote_transport", remote)
+    monkeypatch.setattr(mod, "stack_ca", lambda *_a: None)
     handler = mod.TransferHandler(None, None)
     body = {"source": "stack", "url": "https://[fd00::5]:8089", "token": "t", "mode": "replace"}
     status, reply = _post(handler, body)
@@ -419,7 +425,7 @@ def test_transfer_reads_another_stack_at_an_ipv6_address(app, monkeypatch, es):
 
 def test_transfer_waits_for_a_live_build_only(app, monkeypatch, es):
     mod, kv = app("delvecat_transfer"), FakeKV()
-    monkeypatch.setattr(mod, "_roles", lambda *_a: {"delvecat_publisher"})
+    monkeypatch.setattr(mod, "_caller", lambda *_a: {"roles": {"delvecat_publisher"}})
     monkeypatch.setattr(mod, "_local", lambda *_a: transport(kv))
     handler = mod.TransferHandler(None, None)
     publish_bundle(es, transport(kv), log=lambda _m: None)

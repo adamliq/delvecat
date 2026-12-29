@@ -14,7 +14,7 @@ import { useCountedInSlices } from "../lib/useAfterPaint";
 import { isCollecting, microsoftCoverage, msScore } from "../lib/microsoftCoverage";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { flowLater } from "../lib/lineage";
-import { daysAgo } from "../lib/healthView";
+import { daysAgo } from "../lib/healthSeries";
 import { edgeCount } from "../lib/edgeStore";
 import { useRiskMap } from "../lib/risk";
 import { useCatalog } from "../lib/CatalogContext";

@@ -1,0 +1,27 @@
+/* The rules only MicrosoftCoveragePage.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+.ms-block-chips { display: flex; margin-top: 2px; }
+.ms-name-col { min-width: 13rem; }
+.ms-data-col { min-width: 7.5rem; }
+.ms-used-col { min-width: 6.5rem; }
+.ms-score-col { min-width: 9rem; }
+.ms-todo-col { min-width: 16rem; }
+.ms-reader-col { min-width: 10rem; }
+.ms-marked { margin: 8px 0 0; }
+.ms-todo > .ms-issue-text:first-child { margin-top: 0; }
+.ms-todo { display: flex; flex-direction: column; gap: 4px; }
+.ms-issue > summary { cursor: pointer; color: var(--text); }
+.ms-issue > summary::marker { color: var(--muted); }
+.ms-issue > summary:hover .status-label { text-decoration: underline; }
+.ms-issue-text { margin: 4px 0 2px; max-width: 60ch; }
+.ms-issue > .ms-issue-text { margin-left: 1.1rem; }
+.ms-issues > .ms-todo { margin: 4px 0 0 0.5rem; padding-left: 0.6rem; border-left: 1px solid var(--border); }
+.ms-todo > .ms-then { border-top: 1px solid var(--border); padding-top: 4px; }
+.ms-see { color: var(--muted); }
+.ms-see strong { color: var(--text); }
+.ms-fix-key { font-weight: 600; }
+.ms-retired li { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: baseline; }
+.ms-retired-why { display: block; max-width: 75ch; }
+.ms-filters { align-items: flex-end; }
+.ms-name-tenants { align-self: flex-end; padding-bottom: 8px; }

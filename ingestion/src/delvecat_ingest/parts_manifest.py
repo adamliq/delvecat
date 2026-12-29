@@ -176,6 +176,7 @@ def _makes(part: str) -> dict[str, list[str]]:
             acs_allowlists=True,
             acs_subnets=[],
             acs_transport=acs.acs,
+            search_concurrency=1,
         )
         needs = set(NEEDS.get(part, ()))
         made = _made(splunk.extract(t, "acme", opts, needs | {part}))
@@ -194,6 +195,8 @@ def manifest() -> dict[str, Any]:
         "acme",
         "Acme",
         progress=t.progress,
+        # One part at a time: each request is noted against the step that is running.
+        search_concurrency=1,
         parts=set(PARTS),
         acs_subnets=[],
         acs_transport=t.acs,

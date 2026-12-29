@@ -1,4 +1,5 @@
 import { StackTag } from "../components/StackTag";
+import { FILTER } from "../lib/filterLabels";
 import { byLabel } from "../lib/alpha";
 import { useMemo, type ReactNode } from "react";
 import { DataTable } from "../components/DataTable";
@@ -283,7 +284,7 @@ export function GovernancePage() {
           <label className="sort">
             Roles of user
             <select value={userFilter} onChange={(e) => { const next = new URLSearchParams(params); if (e.target.value) next.set("user", e.target.value); else next.delete("user"); setParams(next); }}>
-              <option value="">Every role</option>
+              <option value="">{FILTER.role.all}</option>
               {byLabel(users, userLabel).map((u) => <option key={u.id} value={u.id}>{userLabel(u)}</option>)}
               {userFilter && !users.some((u) => u.id === userFilter) && (
                 <option value={userFilter}>{selectedUser ? userLabel(selectedUser) : `${userFilter} (not in this catalog)`}</option>
@@ -295,7 +296,7 @@ export function GovernancePage() {
             : <p className="small">User <code>{userFilter}</code> is not in this catalog. Choose <em>Every role</em> or another user.</p>)}
           <p className="muted small">✓ search: the role can search the index (including access inherited from imported roles). ◐ filtered: a search filter limits which events it sees. ✓ read: read permission on a lookup or collection.</p>
           <div className="table-wrap">
-            <table className="mini-table matrix">
+            <table className="mini-table matrix"><caption className="visually-hidden">Roles by the sensitive data stores they reach</caption>
               <thead><tr><th>Role</th>{matrixStores.map((s) => <th key={s.id} title={s.id}>{s.displayName ?? s.name}</th>)}</tr></thead>
               <tbody>
                 {matrixRoles.map((r) => (

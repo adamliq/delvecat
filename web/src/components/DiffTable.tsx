@@ -21,10 +21,10 @@ export function changeWords(rows: DiffRow[]): string[] {
 }
 
 /** Before and after, key by key. */
-export function DiffTable({ rows }: { rows: DiffRow[] }) {
+export function DiffTable({ rows, label = "Settings before and after the change" }: { rows: DiffRow[]; label?: string }) {
   return (
     <div className="table-wrap">
-      <table className="mini-table diff-table">
+      <table className="mini-table diff-table"><caption className="visually-hidden">{label}</caption>
         <thead><tr><th>What</th><th>Before</th><th>After</th></tr></thead>
         <tbody>
           {rows.map((r) => {

@@ -12,6 +12,7 @@ import {
 import { entityPath } from "../lib/routes";
 import { onTabKeys } from "../lib/tabKeys";
 import { useHistoryParams } from "../lib/urlState";
+import "./RestExposurePage.css";
 
 const VIEWS = [["combined", "Combined"], ["rest", "REST definitions"], ["web", "Web rules"]] as const;
 type View = (typeof VIEWS)[number][0];

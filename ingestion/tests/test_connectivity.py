@@ -154,7 +154,7 @@ def test_requests_get_the_token_without_the_whitespace_around_it(monkeypatch):
     address = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 8089))]
     monkeypatch.setattr(connectivity.socket, "getaddrinfo", lambda *a, **k: address)
     monkeypatch.setattr(connectivity.socket, "create_connection", lambda *a, **k: Socket())
-    monkeypatch.setattr(connectivity, "_context", lambda verify: Context())
+    monkeypatch.setattr(connectivity, "_context", lambda *a, **k: Context())
     monkeypatch.setattr(connectivity, "_getter", getter)
     r = check_stack("https://sh2:8089", SECRET + "\r\n", verify=False)
     assert tokens == [SECRET]
@@ -191,7 +191,7 @@ def _rest_handler(monkeypatch, name="delvecat_connectivity"):
     module = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, name, module)  # gone again after the test
     spec.loader.exec_module(module)
-    monkeypatch.setattr(module, "_roles", lambda uri, key: {"admin"})
+    monkeypatch.setattr(module, "_caller", lambda uri, key: {"roles": {"admin"}})
     return module
 
 
@@ -211,11 +211,18 @@ def test_the_transfer_handler_never_answers_with_the_token(monkeypatch):
         # What the HTTP library says of a header it will not send: the value, quoted.
         raise httpx.LocalProtocolError(f"Illegal header value {req.headers['authorization']!r}")
 
+    from delvecat_ingest.connectivity import remote_transport
+
+    address = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 8089))]
+
     def remote(*args, **kwargs):
-        return HttpTransport(*args, **kwargs, backoff=0, http_transport=httpx.MockTransport(refuse))
+        kwargs.update(resolve=lambda *a, **k: address, inner=httpx.MockTransport(refuse))
+        return remote_transport(*args, **kwargs, backoff=0)
 
     monkeypatch.setattr(handler, "_local", lambda uri, key: Local())
-    monkeypatch.setattr(handler, "HttpTransport", remote)
+    monkeypatch.setattr(handler, "stack_ca", lambda uri, key: None)
+    monkeypatch.setattr(handler, "remote_transport", remote)
+    assert HttpTransport  # the transfer handler's own transport is not used for the stack
     for token, status in ((SECRET + "\r\n", 502), (SECRET[:24] + "\n" + SECRET[24:], 400)):
         body = {"source": "stack", "url": "https://sh2.example.com:8089", "token": token}
         request = json.dumps({"method": "POST", "payload": json.dumps(body)})
@@ -232,7 +239,8 @@ def test_the_rest_handler_answers_without_error_details(monkeypatch):
     body = {"url": f"https://127.0.0.1:{port}", "token": SECRET + "\r\n", "timeout": 3}
     request = json.dumps({"method": "POST", "payload": json.dumps(body)})
     reply = handler.ConnectivityHandler(None, None).handle(request)
-    assert reply["status"] == 200 and "refused" in reply["payload"]
+    # This server's own address is never connected to (the test cannot probe it).
+    assert reply["status"] == 200 and "loopback" in reply["payload"]
 
     def broken(*args, **kwargs):
         raise ValueError(f"Invalid header value b'Bearer {SECRET}\\r'")
@@ -271,9 +279,13 @@ def test_name_that_does_not_resolve():
 
 
 def test_port_that_refuses():
-    with socket.socket() as s:  # a free port nothing listens on
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    r = check_stack(f"https://127.0.0.1:{port}", "t", timeout=3)
+    address = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 8089))]
+
+    def refuse(*args, **kwargs):
+        raise ConnectionRefusedError(111, "Connection refused")
+
+    r = check_stack(
+        "https://sh2:8089", "t", timeout=3, resolve=lambda *a, **k: address, connect=refuse
+    )
     tcp = next(x for x in r["steps"] if x["step"] == "tcp")
     assert tcp["status"] == "failed" and "refused" in tcp["message"]

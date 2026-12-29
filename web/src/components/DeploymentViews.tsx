@@ -4,6 +4,7 @@
  * host's path. The models are in lib/deploymentViews.
  */
 import { useMemo, useState } from "react";
+import { useUrlFlag, useUrlText } from "../lib/urlText";
 import { byLabel } from "../lib/alpha";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
@@ -14,6 +15,7 @@ import { ResponsiveDiagram } from "./ResponsiveDiagram";
 import { appMatrix, buildFlow, cellState, hostPath, serverLabel, type CellState } from "../lib/deploymentViews";
 import { plural, prop } from "../lib/labels";
 import { EntityPicker } from "./EntityPicker";
+import { useRoving } from "../lib/roving";
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 // --- 1. Tier diagram ---------------------------------------------------------------------
@@ -45,6 +47,9 @@ export function TierDiagram({ servers, open }: { servers: TopoServer[]; open: (s
     }
   }
   const W = 20 + tiers.length * colW;
+  // One Tab stop for the diagram; arrow keys move between servers, Home and End to the ends.
+  const points = servers.map((s) => { const p = pos.get(s.id)!; return { id: s.id, x: p.x + boxW / 2, y: p.y + p.h / 2 }; });
+  const roving = useRoving(points.map((p) => p.id));
   return (
     <ResponsiveDiagram width={W}>
     <svg className="topo-diagram" viewBox={`0 0 ${W} ${height}`} role="group" aria-label="Deployment servers by tier">
@@ -60,10 +65,11 @@ export function TierDiagram({ servers, open }: { servers: TopoServer[]; open: (s
       {servers.map((s) => {
         const p = pos.get(s.id)!;
         return (
-          <g key={s.id} className="topo-diagram-node" transform={`translate(${p.x},${p.y})`} onClick={() => open(s)} role="button" tabIndex={0}
+          <g key={s.id} className="topo-diagram-node" transform={`translate(${p.x},${p.y})`} onClick={() => open(s)} role="button" {...roving.node(s.id)}
             onKeyDown={(e) => {
               // Space would also scroll the page, as it does for anything that is not a real button.
               if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(s); }
+              else roving.keyDown(e, s.id, points);
             }}>
             <title>{`${serverLabel(s)}: ${s.silent.length} clients not phoning home, ${s.failedInstalls} failed installs. Open its server classes.`}</title>
             <rect width={boxW} height={p.h} rx={8} className={s.failedInstalls ? "critical" : s.silent.length ? "warn" : ""} />
@@ -91,8 +97,9 @@ const ROWS = 400;
 /** Apps by deployment server: the version each serves, marked where it differs from the
  * top tier's (drift), with failed installs and apps no class deploys. */
 export function AppMatrix({ servers }: { servers: TopoServer[] }) {
-  const [q, setQ] = useState("");
-  const [onlyDiff, setOnlyDiff] = useState(false);
+  // In the address, so Back and a shared link keep them.
+  const [q, setQ] = useUrlText("appq");
+  const [onlyDiff, setOnlyDiff] = useUrlFlag("appdiff");
   const all = useMemo(() => appMatrix(servers), [servers]);
   const rows = all.filter((r) => (!q || r.name.toLowerCase().includes(q.toLowerCase())) && (!onlyDiff || r.differs));
   const unknown = useMemo(() => all.some((r) => [...r.cells.values()].some((c) => !c.version)), [all]);
@@ -104,7 +111,7 @@ export function AppMatrix({ servers }: { servers: TopoServer[] }) {
         <span className="muted small" role="status">{plural(rows.length, "app")}{rows.length !== all.length ? ` of ${all.length.toLocaleString()}` : ""}</span>
       </div>
       <div className="table-wrap topo-matrix-wrap">
-        <table className="mini-table topo-matrix">
+        <table className="mini-table topo-matrix"><caption className="visually-hidden">Apps by deployment server: the version each serves</caption>
           <thead><tr><th>App</th>{servers.map((s) => <th key={s.id} title={serverLabel(s)}>{s.nodes.length > 1 ? `Cluster (${s.nodes.length})` : s.name}<div className="muted small">{s.tier !== undefined ? `tier ${s.tier}` : ""}</div></th>)}</tr></thead>
           <tbody>
             {rows.slice(0, ROWS).map((r) => (
@@ -112,14 +119,14 @@ export function AppMatrix({ servers }: { servers: TopoServer[] }) {
                 <th scope="row">{r.name}</th>
                 {servers.map((s) => {
                   const c = r.cells.get(s.id);
-                  if (!c) return <td key={s.id} className="muted" aria-label="not on this server">·</td>;
+                  if (!c) return <td key={s.id} className="muted"><span aria-hidden="true">·</span><span className="visually-hidden">not on this server</span></td>;
                   const state = cellState(c, r.reference);
                   const what = state === "failed" ? `failed on ${c.failed}` : state === "drift" ? `differs from ${r.reference ?? "the top tier"}` : state === "unused" ? "no class deploys it" : "";
                   return (
                     <td key={s.id} className={`topo-cell ${STATE_CLASS[state]}`}>
                       <Link to={entityPath(c.entity.id)} title={[c.served ? `on ${plural(c.clients, "client")}` : "", what, c.version ? "" : "version not known"].filter(Boolean).join(", ")}>{c.version ?? "?"}</Link>
-                      {state === "drift" && <span className="warn-text" aria-label={what}> ≠</span>}
-                      <div className="small muted">{c.served ? c.clients.toLocaleString() : "unused"}{c.failed ? <span className="critical-text"> ✖{c.failed}</span> : null}</div>
+                      {state === "drift" && <span className="warn-text"><span aria-hidden="true"> ≠</span><span className="visually-hidden"> {what}</span></span>}
+                      <div className="small muted">{c.served ? c.clients.toLocaleString() : "unused"}{c.failed ? <span className="critical-text"> <span aria-hidden="true">✖{c.failed}</span><span className="visually-hidden">{c.failed} failed</span></span> : null}</div>
                     </td>
                   );
                 })}
@@ -167,7 +174,7 @@ export function FlowView({ servers }: { servers: TopoServer[] }) {
 
 /** Server → class → app → input, opened level by level, with a search. */
 export function TopoTree({ servers }: { servers: TopoServer[] }) {
-  const [q, setQ] = useState("");
+  const [q, setQ] = useUrlText("treeq");
   const m = (s: string) => !q || s.toLowerCase().includes(q.toLowerCase());
   return (
     <div>

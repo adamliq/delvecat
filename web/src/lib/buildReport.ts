@@ -70,7 +70,10 @@ export function partRows(reports: Report[]): PartRow[] {
   });
 }
 
-/** "54 parts read, 3 skipped, 1 failed". */
+/**
+ * "54 parts read, 3 skipped, 1 failed".
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function coverageSummary(rows: PartRow[]): string {
   const n = (s: PartRow["status"]) => rows.filter((r) => r.status === s).length;
   const parts = [`${n("ok")} read`];

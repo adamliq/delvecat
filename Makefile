@@ -99,8 +99,9 @@ APP_VERSION = $(shell sed -n 's/^version = //p' splunk-app/delvecat/default/app.
 APP_BUILD_NUMBER ?= $(shell git log -1 --format=%ct 2>/dev/null || date +%s)
 APP_BUILD = splunk-app/delvecat/appserver/static/build
 APP_STAGE = dist/stage
+# No __pycache__ folders either (Python makes them when the tests import bin/*.py).
 APP_TAR = COPYFILE_DISABLE=1 tar --exclude='local' --exclude='local.meta' --exclude='*.pyc' \
-	--exclude='.DS_Store' --owner=0 --group=0 --mode='u+rwX,go+rX,go-w' -czf
+	--exclude='__pycache__' --exclude='.DS_Store' --owner=0 --group=0 --mode='u+rwX,go+rX,go-w' -czf
 APP_LIB = splunk-app/delvecat/bin/lib
 # Splunk 10.4+ and Splunk Cloud run the command on Python 3.13 with the current SDK;
 # the legacy package (Splunk 9.x to 10.3) on Python 3.9, with the last SDK for it.
@@ -144,4 +145,8 @@ splunk-app: splunk-app-lib
 	cp dist/delvecat-$(APP_VERSION)-legacy.tgz dist/delvecat-$(APP_VERSION)-legacy.spl
 	# No demo catalog, test fixtures or anything made from them.
 	python3 -I ingestion/tools/check_package.py dist/delvecat-$(APP_VERSION).tgz dist/delvecat-$(APP_VERSION)-legacy.tgz
+	# Every bin/*.py imports with only the Python packages its package ships, on the Python
+	# that package asks for (uv fetches it when it is not installed).
+	cd ingestion && uv run --no-project --python 3.13 python -I tools/smoke_package.py ../dist/delvecat-$(APP_VERSION).tgz
+	cd ingestion && uv run --no-project --python 3.9 python -I tools/smoke_package.py ../dist/delvecat-$(APP_VERSION)-legacy.tgz
 	@ls -1 dist/delvecat-$(APP_VERSION)*.tgz dist/delvecat-$(APP_VERSION)*.spl

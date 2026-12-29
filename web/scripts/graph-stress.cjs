@@ -63,11 +63,12 @@ const MAXSTEPS = Number(MAX);
     // breadth: in drawing order (oldest first). Bundles count as nodes to open.
     const pick = await p.evaluate(({ tried, strategy }) => {
       const gs = [...document.querySelectorAll(".bloom-node")];
-      const c = gs.map((g, i) => ({ i, label: g.getAttribute("aria-label") || "", r: +(g.querySelector("circle,rect,path,polygon")?.getBoundingClientRect().width || 0) }))
+      // A bundle or group is described by the "Press plus to open" hint (aria-describedby).
+      const c = gs.map((g, i) => ({ i, label: g.getAttribute("aria-label") || "", opens: /-open$/.test(g.getAttribute("aria-describedby") || ""), r: +(g.querySelector("circle,rect,path,polygon")?.getBoundingClientRect().width || 0) }))
         .filter((x) => !/expanded/.test(x.label) && !tried.includes(x.label));
       if (strategy === "hub") c.sort((a, b) => b.r - a.r);
       // bundle: open bundles and groups first (to push to the cap), else hub order.
-      if (strategy === "bundle") c.sort((a, b) => (/Press plus to open/.test(b.label) - /Press plus to open/.test(a.label)) || b.r - a.r);
+      if (strategy === "bundle") c.sort((a, b) => (Number(b.opens) - Number(a.opens)) || b.r - a.r);
       return c[0] ?? null;
     }, { tried: [...tried], strategy: STRATEGY });
     if (!pick) { rows.push({ step, action: "nothing left to expand" }); break; }

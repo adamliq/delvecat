@@ -13,7 +13,8 @@ export function MiddleText({ text, max = 110 }: { text: string; max?: number }) 
   return (
     <>
       {whole ? <code>{text}</code>
-        : <code title={text} aria-label={text}>{text.slice(0, KEEP_START)}<span aria-hidden="true">…</span>{text.slice(-KEEP_END)}</code>}
+        // Screen readers ignore a name on <code>: they read the whole id from hidden text instead.
+        : <code title={text}><span aria-hidden="true">{text.slice(0, KEEP_START)}…{text.slice(-KEEP_END)}</span><span className="visually-hidden">{text}</span></code>}
       {" "}<button type="button" className="clamp-toggle link-btn small" aria-expanded={whole} onClick={() => setWhole(!whole)}>
         {whole ? "Shorten" : "Show whole"}
       </button>

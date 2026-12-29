@@ -23,7 +23,9 @@ import time
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
 
+import delvecat_log  # noqa: E402
 from splunklib.searchcommands import (  # noqa: E402
     Configuration,
     GeneratingCommand,
@@ -33,6 +35,7 @@ from splunklib.searchcommands import (  # noqa: E402
 )
 
 from delvecat_ingest.exchange import export_copy, own_instances  # noqa: E402
+from delvecat_ingest.kvstore import check_kvstore  # noqa: E402
 from delvecat_ingest.publish import Unreadable, read_published  # noqa: E402
 from delvecat_ingest.sending import collect_index, save_last_sent, sent_record  # noqa: E402
 from delvecat_ingest.transport import HttpTransport, publish_allowlist  # noqa: E402
@@ -49,6 +52,33 @@ class DelveCatExport(GeneratingCommand):
     relay = Option(require=False, validate=validators.Match("relay", r"^[A-Za-z0-9_., -]*$"))
 
     def generate(self):
+        """The rows (_rows), with one line in delvecat.log for the run."""
+        info = self._metadata.searchinfo
+        began = time.monotonic()
+        try:
+            rows = list(self._rows())
+        except Exception as exc:
+            delvecat_log.event(
+                "export",
+                "failed",
+                delvecat_log.ERROR,
+                sid=getattr(info, "sid", ""),
+                user=getattr(info, "username", ""),
+                duration=round(time.monotonic() - began, 2),
+                message=str(exc)[:300],
+            )
+            raise
+        delvecat_log.event(
+            "export",
+            "done",
+            sid=getattr(info, "sid", ""),
+            user=getattr(info, "username", ""),
+            duration=round(time.monotonic() - began, 2),
+            rows=len(rows),
+        )
+        yield from rows
+
+    def _rows(self):
         info = self._metadata.searchinfo
         host = urlparse(info.splunkd_uri).hostname or ""
         transport = HttpTransport(
@@ -59,6 +89,7 @@ class DelveCatExport(GeneratingCommand):
             trust_env=False,
             timeout=600,
         )  # read-only: no writes allowed
+        check_kvstore(transport, "Nothing was sent.")
         try:
             bundle = read_published(transport, APP, COLLECTION, strict=True)
         except Unreadable as exc:

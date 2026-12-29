@@ -3,13 +3,17 @@ import { parseJsonBytes, parseJsonBytesAsync, TooLargeJson } from "./bigJson";
 import { attachEdges, type EdgeChunk, type EdgeStore, edgeStoreOf, EdgeStoreBuilder, type EdgeTable, rebundle } from "./edgeStore";
 import { mapLimited, throwIfAborted } from "./limited";
 
+/** @internal Exported for its tests: production code does not call it (knip --production). */
 export type { EdgeTable } from "./edgeStore";
 
 export class BundleError extends Error {}
 
 type Stored = CatalogBundle & { edgeTable?: EdgeTable; modelVersion?: string };
 
-/** Expand an edge table into edges, appended to ``out`` (a loop: millions of items). */
+/**
+ * Expand an edge table into edges, appended to ``out`` (a loop: millions of items).
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function expandEdges(t: EdgeTable, out: Edge[] = []): Edge[] {
   if (t.rows.length % 4) throw new BundleError("The catalog's relationships are damaged (edgeTable).");
   expandRows(t, out, 0, t.rows.length);
@@ -25,7 +29,10 @@ function expandRows(t: EdgeTable, out: Edge[], start: number, end: number) {
   }
 }
 
-/** The compact stored form of edges (what Export writes). */
+/**
+ * The compact stored form of edges (what Export writes).
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function compactEdges(edges: Edge[]): EdgeTable {
   const ids = new Map<string, number>();
   const types = new Map<string, number>();
@@ -107,7 +114,9 @@ export function parseBundle(text: string): CatalogBundle {
 }
 
 /** The same from UTF-8 bytes, however large: a catalog of a million objects is more JSON
- * than a browser will hold in one string. */
+ * than a browser will hold in one string.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function parseBundleBytes(bytes: Uint8Array): CatalogBundle {
   let data: unknown;
   try {

@@ -997,7 +997,9 @@ const token = (property: string | undefined) => {
 };
 
 /** A path a destination could write, as the build's sample_path makes it: the sender's name
- * as "h0st", times and other properties as fixed words. */
+ * as "h0st", times and other properties as fixed words.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function samplePath(parts: TemplatePart[]): string {
   return parts.map((p) => (typeof p.text === "string" ? p.text : p.host ? "h0st" : token(p.property))).join("");
 }

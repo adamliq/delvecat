@@ -1,0 +1,11 @@
+/* The rules only RestExposurePage.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+.rest-exposure-page td.rx-reason { min-width: 11.5rem; }
+.rest-exposure-page td.rx-kv { max-width: 10rem; overflow-wrap: anywhere; }
+/* REST exposure filters fit a 320px screen. */
+.rx-filters .sort { flex-wrap: wrap; max-width: 100%; }
+.rx-filters label { white-space: nowrap; }
+.rx-filters select { min-width: 0; max-width: 100%; }
+/* Filters in the shared card on every page; the REST exposure filters clear the card above them. */
+.rx-filters.filter-bar { margin-top: 16px; }

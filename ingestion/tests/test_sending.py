@@ -574,7 +574,7 @@ def test_exchange_still_exports_rows(es):
 def test_the_endpoint_verifies_and_asks_the_master_keeping_no_token(app, monkeypatch, es):  # noqa: F811
     mod, kv = app("delvecat_transfer"), FakeKV()
     index = FakeIndex()
-    monkeypatch.setattr(mod, "_roles", lambda *_a: {"delvecat_publisher"})
+    monkeypatch.setattr(mod, "_caller", lambda *_a: {"roles": {"delvecat_publisher"}})
     monkeypatch.setattr(mod, "_local", lambda *_a: Local(kv, index))
     handler = mod.TransferHandler(None, None)
     status, body = _post(handler, {"action": "verifySent"})
@@ -588,14 +588,16 @@ def test_the_endpoint_verifies_and_asks_the_master_keeping_no_token(app, monkeyp
     assert status == 200 and body["verify"]["complete"] is True
     asked = []
 
-    def remote(base, token, **kwargs):
-        asked.append((base, token, kwargs["allowed_writes"]))
+    def remote(url, token, **kwargs):
+        asked.append((url, token))
         return Remote({"senders": [{"stack": "ES", "ids": ["es"], "host": "es-sh"}]})
 
-    monkeypatch.setattr(mod, "HttpTransport", remote)
+    # remote_transport checks and pins the address and is read-only (test_remote_targets).
+    monkeypatch.setattr(mod, "remote_transport", remote)
+    monkeypatch.setattr(mod, "stack_ca", lambda *_a: None)
     Remote.close = lambda self: None
     body = {"action": "checkMaster", "url": "https://m:8089", "token": "secret-t"}
     status, reply = _post(handler, body)
     assert status == 200 and reply["master"]["senders"][0]["host"] == "es-sh"
-    assert asked == [("https://m:8089", "secret-t", ())]  # read-only
+    assert asked == [("https://m:8089", "secret-t")]
     assert "secret-t" not in json.dumps(reply) and "secret-t" not in json.dumps(kv.docs)

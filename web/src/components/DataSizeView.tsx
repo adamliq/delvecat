@@ -1,5 +1,6 @@
 import { StackTag } from "./StackTag";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useUrlText } from "../lib/urlText";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
 import { observed } from "../lib/servers";
@@ -9,9 +10,11 @@ import {
   type Measure, type SizeNode, type Tile,
 } from "../lib/dataSize";
 import { entityPath } from "../lib/routes";
+import { workingDetectionsFed } from "../lib/detectionValue";
 import { Sparkline } from "./Sparkline";
 import { CapBars, StackedTrend } from "./SizeCharts";
 import { StatTile, StatTiles } from "./StatTile";
+import { cutAtWord } from "../lib/cutText";
 
 const HEAD = 18; // the header strip of a tile holding smaller tiles
 
@@ -19,13 +22,16 @@ const pct = (v: number) => (v > 0 && v < 0.001 ? "under 0.1%" : `${v >= 0.995 ? 
 const days = (d: number) => (d >= 730 ? `${(d / 365).toFixed(1)} years` : d >= 1.5 ? `${Math.round(d).toLocaleString()} days` : ((h) => `${h} hour${h === 1 ? "" : "s"}`)(Math.max(1, Math.round(d * 24))));
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 
-export type ColourBy = "cap" | "read";
+export type ColourBy = "cap" | "read" | "detect";
+/** How many detections that can fire read a tile's index or sourcetype (the Detections colour). */
+type FedOf = (id: string) => number;
 
-/** Tile fill and ink: by how full its index is, or by whether anyone reads it; a stack or
- * "other" is neutral. */
-const tone = (n: SizeNode, by: ColourBy) => {
+/** Tile fill and ink: by how full its index is, by whether anyone reads it, or by whether
+ * detections read it; a stack or "other" is neutral. */
+const tone = (n: SizeNode, by: ColourBy, fed?: FedOf) => {
   if (n.kind === "other") return "size-other";
   if (n.kind !== "index" && n.kind !== "sourcetype") return "size-none";
+  if (by === "detect") return n.index?.internal || !n.entity || !fed ? "size-none" : fed(n.entity.id) ? "size-read" : "size-unread";
   if (by === "read") return n.index?.internal ? "size-none" : n.unread ? "size-unread" : "size-read";
   const s = fullStep(n.index);
   return s === undefined ? "size-none" : `size-${s}`;
@@ -41,7 +47,9 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
   internal: boolean; setInternal: (on: boolean) => void;
 }) {
   const [colourBy, setColourBy] = useState<ColourBy>("cap");
-  const [mark, setMark] = useState("");
+  // Detections that can fire, per index or sourcetype id: found once per catalog, when first asked.
+  const fedOf = useCallback((id: string) => workingDetectionsFed(catalog, id), [catalog]);
+  const [mark, setMark] = useUrlText("find"); // in the address: Back and a shared link keep it
   // Ranked bars or the map: bars by default when one part holds nearly everything (the map
   // would be one block), until the reader picks.
   const [rankedPick, setRanked] = useState<boolean | undefined>();
@@ -193,6 +201,7 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
         <div className="seg" role="group" aria-label="Colour by">
           <button type="button" aria-pressed={colourBy === "cap"} className={colourBy === "cap" ? "active" : ""} onClick={() => setColourBy("cap")}>Cap used</button>
           <button type="button" aria-pressed={colourBy === "read"} className={colourBy === "read" ? "active" : ""} onClick={() => setColourBy("read")}>Read or not</button>
+          <button type="button" aria-pressed={colourBy === "detect"} className={colourBy === "detect" ? "active" : ""} onClick={() => setColourBy("detect")} title="Whether a detection that can fire reads the data">Detections fed</button>
         </div>
         <span className="size-find">
           <input type="search" className="size-mark" placeholder="Find or highlight…" value={mark} onChange={(e) => setMark(e.target.value)} aria-label="Find an index or sourcetype, and highlight the tiles holding it" />
@@ -207,11 +216,16 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
         </span>
         <label className="small"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Include internal indexes</label>
       </div>
-      <div className="size-legend small" role="group" aria-label={colourBy === "cap" ? "Colour: share of the size cap used" : "Colour: whether anyone reads the index"}>
+      <div className="size-legend small" role="group" aria-label={colourBy === "cap" ? "Colour: share of the size cap used" : colourBy === "detect" ? "Colour: whether detections read it" : "Colour: whether anyone reads the index"}>
         {colourBy === "cap" ? (
           <>
             <span className="muted">Share of size cap used:</span>
             {FULL_STEPS.map((s, i) => <span key={s} className="bloom-legend-item"><span className={`size-swatch size-${i}`} aria-hidden="true" />{s}</span>)}
+          </>
+        ) : colourBy === "detect" ? (
+          <>
+            <span className="bloom-legend-item"><span className="size-swatch size-read" aria-hidden="true" />feeds a detection that can fire</span>
+            <span className="bloom-legend-item"><span className="size-swatch size-unread" aria-hidden="true" />feeds no working detection</span>
           </>
         ) : (
           <>
@@ -258,14 +272,14 @@ export function DataSizeView({ catalog, flows, focus, setFocus, measure, setMeas
             {ranked ? <RankedBars parts={here.children ?? []} total={shareBase} measure={measure} onPick={zoom} selected={sel.id} /> : <>
             <svg className="size-svg" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${here.name}: ${kids.length} parts by ${about.label.toLowerCase()}`}>
               {tiles.map((t) => <TileView key={t.node.id} t={t} measure={measure} total={shareBase} selected={sel.id === t.node.id}
-                by={colourBy} dim={!!lit && !lit.has(t.node.id)} q={q}
+                by={colourBy} fed={colourBy === "detect" ? fedOf : undefined} dim={!!lit && !lit.has(t.node.id)} q={q}
                 onPick={zoom} onHover={onHover} />)}
             </svg>
             {tiny > 0 && <p className="muted small size-tiny">{tiny.toLocaleString()} more {tiny === 1 ? "part is" : "parts are"} under 0.1% each, too small to see here{skewed ? "" : <>: <button type="button" className="link-btn" onClick={() => setRanked(true)}>rank them</button></>}.</p>}
             </>}
             <Tip bind={tip} W={W} H={H} measure={measure} total={shareBase} />
           </div>
-          <Panel n={sel} measure={measure} total={sel.id === here.id ? 0 : shareBase} zoom={zoom} />
+          <Panel n={sel} measure={measure} total={sel.id === here.id ? 0 : shareBase} zoom={zoom} fed={sel.entity && (sel.kind === "index" || sel.kind === "sourcetype") ? fedOf(sel.entity.id) : undefined} />
         </div>
       )}
 
@@ -400,8 +414,8 @@ function RankedBars({ parts, total, measure, onPick, selected }: { parts: SizeNo
   );
 }
 
-const TileView = memo(function TileView({ t, measure, total, selected, by, dim, q, onPick, onHover }: {
-  t: Tile; measure: Measure; total: number; selected: boolean; by: ColourBy; dim: boolean; q: string;
+const TileView = memo(function TileView({ t, measure, total, selected, by, fed, dim, q, onPick, onHover }: {
+  t: Tile; measure: Measure; total: number; selected: boolean; by: ColourBy; fed?: FedOf; dim: boolean; q: string;
   onPick: (n: SizeNode) => void; onHover: (n: SizeNode | undefined, x: number, y: number) => void;
 }) {
   const { node: n, x, y, w, h } = t;
@@ -409,41 +423,50 @@ const TileView = memo(function TileView({ t, measure, total, selected, by, dim, 
   const inner = useMemo(() => (nested ? squarify(topWithOther(n.children!, 30, n.id), x + 2, y + HEAD, w - 4, h - HEAD - 2) : []), [nested, n, x, y, w, h]);
   const label = w > 46 && h > 16;
   const value = w > 70 && h > (nested ? 0 : 34);
-  const name = n.name.length * 6.6 > w - 10 ? `${n.name.slice(0, Math.max(1, Math.floor((w - 16) / 6.6)))}…` : n.name;
+  // Cut between words: what the tile shows is the start of its accessible name.
+  const name = n.name.length * 6.6 > w - 10 ? cutAtWord(n.name, Math.max(2, Math.floor((w - 16) / 6.6) + 1)) : n.name;
   const desc = `${n.name}: ${n.estimated ? "about " : ""}${valueText(n.value, measure)}, ${pct(n.value / (total || 1))}${n.kind === "index" && n.index?.full !== undefined ? `, ${pct(n.index.full)} of its size cap` : ""}${n.kind === "index" && n.unread ? ", nobody reads it" : ""}${n.children?.length ? ". Open to see its parts" : ""}`;
   const move = (e: React.MouseEvent) => {
     const r = (e.currentTarget as SVGGElement).ownerSVGElement!.getBoundingClientRect();
     onHover(n, e.clientX - r.left, e.clientY - r.top);
   };
   return (
+    <>
     <g className={`size-tile ${selected ? "selected" : ""} ${dim ? "dim" : ""}`} role="button" tabIndex={0} aria-label={desc}
       onClick={() => onPick(n)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(n); } }}
       onMouseMove={move} onMouseLeave={() => onHover(undefined, 0, 0)}>
-      <rect x={x + 1} y={y + 1} width={Math.max(0, w - 2)} height={Math.max(0, h - 2)} rx={4} className={`size-rect ${nested ? "size-none" : tone(n, by)}`} />
+      <rect x={x + 1} y={y + 1} width={Math.max(0, w - 2)} height={Math.max(0, h - 2)} rx={4} className={`size-rect ${nested ? "size-none" : tone(n, by, fed)}`} />
       {inner.map((c) => (
-        <rect key={c.node.id} x={c.x + 1} y={c.y + 1} width={Math.max(0, c.w - 2)} height={Math.max(0, c.h - 2)} rx={3} className={`size-rect size-inner ${c.node.kind === "other" ? "size-other-inner" : tone(c.node, by)} ${q && !dim && !lowerName(n).includes(q) && !lowerName(c.node).includes(q) ? "dim" : ""}`} />
+        <rect key={c.node.id} x={c.x + 1} y={c.y + 1} width={Math.max(0, c.w - 2)} height={Math.max(0, c.h - 2)} rx={3} className={`size-rect size-inner ${c.node.kind === "other" ? "size-other-inner" : tone(c.node, by, fed)} ${q && !dim && !lowerName(n).includes(q) && !lowerName(c.node).includes(q) ? "dim" : ""}`} />
       ))}
-      {/* Each part inside says what it is, where it has room: no unnamed blocks. */}
-      {inner.filter((c) => c.w > 54 && c.h > 20).map((c) => {
-        const other = c.node.kind === "other";
-        const cls = other ? "size-ink-none" : ink(tone(c.node, by));
-        const room = Math.max(1, Math.floor((c.w - 14) / 6.2));
-        const nm = c.node.name.length > room ? `${c.node.name.slice(0, Math.max(1, room - 1))}…` : c.node.name;
-        return (
-          <g key={`${c.node.id}-t`} className="size-inner-label" aria-hidden="true">
-            <text x={c.x + 7} y={c.y + 16} className={`size-value ${cls}`}>{nm}</text>
-            {c.h > 38 && c.w > 70 && <text x={c.x + 7} y={c.y + 30} className={`size-value ${cls}`}>{c.node.estimated ? "≈ " : ""}{valueText(c.node.value, measure)}</text>}
-          </g>
-        );
-      })}
-      {label && <text x={x + 7} y={y + 14} className={`size-label ${nested ? "size-ink-none" : ink(tone(n, by))}`}>{name}</text>}
-      {label && value && !nested && <text x={x + 7} y={y + 29} className={`size-value ${ink(tone(n, by))}`}>{n.estimated ? "≈ " : ""}{valueText(n.value, measure)}</text>}
+      {label && <text x={x + 7} y={y + 14} className={`size-label ${nested ? "size-ink-none" : ink(tone(n, by, fed))}`}>{name}</text>}
+      {label && value && !nested && <text x={x + 7} y={y + 29} className={`size-value ${ink(tone(n, by, fed))}`}>{n.estimated ? "≈ " : ""}{valueText(n.value, measure)}</text>}
       {selected && <rect x={x + 2.5} y={y + 2.5} width={Math.max(0, w - 5)} height={Math.max(0, h - 5)} rx={3} className="size-focus" />}
     </g>
+    {/* Each part inside says what it is, where it has room: no unnamed blocks. Drawn beside the
+        tile's button, not in it: the button's name is the tile's own (what speech input says),
+        and the parts' names are not part of it. Clicks pass through to the tile. */}
+    {inner.some((c) => c.w > 54 && c.h > 20) && (
+      <g className={`size-inner-labels${dim ? " dim" : ""}`} aria-hidden="true">
+        {inner.filter((c) => c.w > 54 && c.h > 20).map((c) => {
+          const other = c.node.kind === "other";
+          const cls = other ? "size-ink-none" : ink(tone(c.node, by, fed));
+          const room = Math.max(1, Math.floor((c.w - 14) / 6.2));
+          const nm = c.node.name.length > room ? `${c.node.name.slice(0, Math.max(1, room - 1))}…` : c.node.name;
+          return (
+            <g key={`${c.node.id}-t`} className="size-inner-label">
+              <text x={c.x + 7} y={c.y + 16} className={`size-value ${cls}`}>{nm}</text>
+              {c.h > 38 && c.w > 70 && <text x={c.x + 7} y={c.y + 30} className={`size-value ${cls}`}>{c.node.estimated ? "≈ " : ""}{valueText(c.node.value, measure)}</text>}
+            </g>
+          );
+        })}
+      </g>
+    )}
+    </>
   );
 });
 
-function Panel({ n, measure, total, zoom }: { n: SizeNode; measure: Measure; total: number; zoom: (n: SizeNode) => void }) {
+function Panel({ n, measure, total, zoom, fed }: { n: SizeNode; measure: Measure; total: number; zoom: (n: SizeNode) => void; fed?: number }) {
   const f = n.index;
   const kind = n.kind === "stack" ? "Stack" : n.kind === "index" ? "Index" : n.kind === "sourcetype" ? "Sourcetype, in this index" : n.kind === "other" ? "Smaller items, together" : "Everything shown";
   return (
@@ -472,6 +495,9 @@ function Panel({ n, measure, total, zoom }: { n: SizeNode; measure: Measure; tot
       )}
       {n.series && (
         <div className="size-panel-trend"><span className="small muted">Events by day</span> <Sparkline series={n.series} width={150} height={32} label={`${n.name}, events a day`} /></div>
+      )}
+      {fed !== undefined && n.entity && (
+        <p className="small">{fed ? <>Feeds {fed.toLocaleString()} detection{fed === 1 ? "" : "s"} that can fire: <Link to={entityPath(n.entity.id)}>see what cutting it loses</Link>.</> : <span className="muted">Feeds no detection that can fire.</span>}</p>
       )}
       {n.kind === "index" && n.unread && <p className="small"><span className="badge badge-warn">nobody reads it</span> no search, dashboard, data model or other reader was found.</p>}
       {n.children?.length ? (

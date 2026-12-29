@@ -92,7 +92,10 @@ export function weightOf(e: Entity): number {
   return 0;
 }
 
-/** Neighbours in groups by type: a type with more than `max` of them is one bundle. */
+/**
+ * Neighbours in groups by type: a type with more than `max` of them is one bundle.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function bloom(catalog: Catalog, id: string, max = 12) {
   const all = flowNeighbours(catalog, id);
   const byType = new Map<string, { entity: Entity; link: GraphLink }[]>();

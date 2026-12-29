@@ -32,14 +32,12 @@ import {
   type TestMessage,
 } from "../lib/rsyslog";
 import { DataTable, type Column } from "./DataTable";
+import "./RsyslogPanel.css";
 
-/** Settings the panels show, left out of the page's list of other settings (by type: other
- * types use some of the same names). */
-const OWN_KEYS: Record<string, ReadonlySet<string>> = {
-  rsyslogConfig: new Set(["listeners", "globals", "globalLines", "rulesets", "templates", "rules", "lint", "notes", "includes", "unparsedLines", "legacyModes"]),
-  rsyslogDestination: new Set(["key", "config", "kind", "template", "pathTemplate", "pathParts", "globPath", "directory", "hostProperty", "hostSegment", "rules", "catchAll", "remote", "templateMissing", "lint", "notes", "protocol", "target", "port"]),
-};
-export const rsyslogOwnKeys = (type: string): ReadonlySet<string> | undefined => OWN_KEYS[type];
+// Kept in a small module of its own: the object page needs it for every object, the panels
+// (and the rsyslog parser they use) only on rsyslog pages.
+/** @internal Exported for its tests: production code does not call it (knip --production). */
+export { rsyslogOwnKeys } from "../lib/rsyslogKeys";
 
 /** Titles of what the parser notes (the findings are health checks, titled in findings.ts). */
 const NOTE_TITLES: Record<string, string> = {

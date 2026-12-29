@@ -176,11 +176,6 @@ const names = new Intl.Collator();
 const causeOrder = (a: RiskCause, b: RiskCause) =>
   a.depth - b.depth || (a.root === b.root ? 0 : names.compare(a.root.name, b.root.name) || (a.root.id < b.root.id ? -1 : a.root.id > b.root.id ? 1 : 0));
 
-/** The risk map from a catalog's riskTable (see the catalog schema). */
-export function fromTable(catalog: Catalog, table: { ids: string[]; rows: number[] }): Map<string, Risk> {
-  return finish(fromTableSteps(catalog, table));
-}
-
 function* fromTableSteps(catalog: Catalog, table: { ids: string[]; rows: number[] }): Generator<void, Map<string, Risk>> {
   const { ids, rows } = table;
   const own = new Map<string, Problem[]>();

@@ -234,6 +234,52 @@ def _redact_emails(props: dict[str, Any], mode: str) -> int:
     return n
 
 
+# How transfer.mark_imported and exchange name where an instance was imported from:
+# "stack sh2.corp:8089", "index delvecat_exchange, sent by sh2.corp", "file x.json".
+_IMPORTED_STACK = re.compile(r"^stack (\S+)$")
+_IMPORTED_SENT_BY = re.compile(r"^(index .*, sent by )(\S+)$")
+
+
+def _redact_imported(
+    note: dict[str, Any], profile: Profile, rename: Callable[[str, str], str]
+) -> dict[str, Any]:
+    """An imported instance's mark: who imported it, the host that sent it, the relays it
+    came through and where it came from name people and servers as the instance's own
+    properties do, so they are pseudonymised (or left out) the same way."""
+    note = dict(note)
+    if profile.users == "pseudonymize" and note.get("by"):
+        note["by"] = rename("user", str(note["by"]))
+    hosts = profile.hosts == "pseudonymize"
+    if hosts and note.get("host"):
+        note["host"] = rename("host", str(note["host"]))
+    if isinstance(note.get("origin"), dict):
+        origin = dict(note["origin"])
+        if hosts and origin.get("host"):
+            origin["host"] = rename("host", str(origin["host"]))
+        if hosts and origin.get("via"):
+            # sending.provenance joins the relays with ", " (";" too, for older marks): each
+            # one is renamed on its own, so it matches that relay's own pseudonym.
+            relays = re.split(r"[,;]", str(origin["via"]))
+            origin["via"] = ", ".join(rename("host", v.strip()) for v in relays if v.strip())
+        note["origin"] = origin
+    source = note.get("from")
+    if isinstance(source, str) and source:
+        if profile.urls == "drop":
+            # Its kind only: a stack's address, a sender or a file's name can each say
+            # whose network or desk it came from.
+            note["from"] = source.split(" ", 1)[0]
+        elif hosts or profile.sources == "pseudonymize":
+            if hosts and (m := _IMPORTED_STACK.match(source)):
+                note["from"] = "stack " + rename("host", m.group(1))
+            elif hosts and (m := _IMPORTED_SENT_BY.match(source)):
+                note["from"] = m.group(1) + rename("host", m.group(2))
+            elif source.startswith("file ") and profile.sources == "pseudonymize":
+                note["from"] = "file " + rename("source", source[5:])
+            elif not source.startswith(("file ", "index ")) and hosts:
+                note["from"] = source.split(" ", 1)[0]  # a form not known: its kind only
+    return note
+
+
 RSYSLOG_TYPES = ("rsyslogConfig", "rsyslogDestination")
 # A template property that extracts with a regex: %msg:R,ERE,1,DFLT:<regex>--end%.
 _RSYSLOG_REGEX_PROPERTY = re.compile(r"%([A-Za-z0-9$!._-]+):R.*?--end(?::[^%]*)?%", re.S)
@@ -866,6 +912,8 @@ def redact_bundle(
             for k in ("serverName", "host", "delvecatHostName"):
                 if props.get(k):
                     props[k] = rename("host", str(props[k]))
+        if isinstance(inst.get("imported"), dict):
+            inst["imported"] = _redact_imported(inst["imported"], profile, rename)
 
     for edge in bundle["edges"]:
         edge["from"] = id_map.get(edge["from"], edge["from"])

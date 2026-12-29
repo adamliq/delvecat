@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "lib"))
 sys.path.insert(0, HERE)
 
+import delvecat_log  # noqa: E402
 from delvecat_connectivity import _reply  # noqa: E402
 from splunk.persistconn.application import PersistentServerConnectionApplication  # noqa: E402
 
@@ -47,6 +48,10 @@ class CatalogHandler(PersistentServerConnectionApplication):
         PersistentServerConnectionApplication.__init__(self)
 
     def handle(self, in_string):
+        # Scripts may call it often: only the replies that are errors are logged.
+        return delvecat_log.handled("catalog", in_string, self._handle, quiet=True)
+
+    def _handle(self, in_string):
         try:
             request = json.loads(in_string)
         except ValueError:

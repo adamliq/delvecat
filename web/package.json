@@ -10,7 +10,8 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "gen:types": "json2ts -i ../schemas/catalog.schema.json -o src/generated/catalog.ts --bannerComment \"/* Generated from schemas/catalog.schema.json by npm run gen:types. Do not edit. */\" --additionalProperties false",
-    "lint": "oxlint src"
+    "lint": "oxlint src",
+    "knip": "knip"
   },
   "dependencies": {
     "@sqlite.org/sqlite-wasm": "3.54.1-build1",
@@ -24,7 +25,11 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.2.1",
+    "axe-core": "^4.14.1",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^27.4.0",
     "json-schema-to-typescript": "^16.0.0",
+    "knip": "^6.59.0",
     "oxlint": "^1.96.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.6",

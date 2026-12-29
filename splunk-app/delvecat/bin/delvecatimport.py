@@ -20,7 +20,9 @@ import time
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
 
+import delvecat_log  # noqa: E402
 from splunklib.searchcommands import (  # noqa: E402
     Configuration,
     GeneratingCommand,
@@ -39,6 +41,7 @@ from delvecat_ingest.exchange import (  # noqa: E402
     import_updates,
     parse_hosts,
 )
+from delvecat_ingest.kvstore import KVStoreNotReady, check_kvstore  # noqa: E402
 from delvecat_ingest.transport import HttpTransport, publish_allowlist  # noqa: E402
 
 APP = "delvecat"
@@ -98,7 +101,10 @@ class DelveCatImport(GeneratingCommand):
             allowed_writes=publish_allowlist(APP, COLLECTION),
             search_timeout=self.searchtimeout or None,
         )
+        began = time.monotonic()
         try:
+            # A KV store turned off or not ready: said plainly (the check's row says so).
+            check_kvstore(transport, "Nothing was imported.")
             result = import_updates(
                 transport,
                 self.index,
@@ -116,13 +122,30 @@ class DelveCatImport(GeneratingCommand):
             # fails the same way every time (the KV store refusing the catalog, say) would
             # otherwise never reach anyone. The error is shown with the search too.
             message = str(exc)[:2000] or type(exc).__name__
+            if not isinstance(exc, KVStoreNotReady):
+                delvecat_log.failure("import", exc, sid=info.sid)
             with contextlib.suppress(Exception):
                 self.write_error("%s", message)
             result = {
                 "state": "failed",
                 "message": message,
                 "failuresInRow": getattr(exc, "failures_in_row", None) or 1,
+                "kvstore": exc.status if isinstance(exc, KVStoreNotReady) else None,
             }
+        delvecat_log.event(
+            "import",
+            result["state"],
+            delvecat_log.ERROR if result["state"] == "failed" else delvecat_log.INFO,
+            sid=info.sid,
+            user=who,
+            index=self.index,
+            duration=round(time.monotonic() - began, 2),
+            added=len(result.get("added") or []),
+            refreshed=len(result.get("refreshed") or []),
+            failures_in_row=result.get("failuresInRow") or None,
+            kvstore=result.get("kvstore"),
+            message=result["message"][:300] if result["state"] == "failed" else None,
+        )
         yield {
             "_time": time.time(),
             "status": result["state"],
@@ -137,6 +160,9 @@ class DelveCatImport(GeneratingCommand):
             "failures_in_row": result.get("failuresInRow") or 0,
             "skipped_in_row": result.get("skippedInRow") or 0,
             "decide": len(result.get("needsDecision") or []),
+            # Set when the KV store stopped the check (the report alerts at once when it is
+            # turned off or failed: the streak cannot be read then).
+            "kvstore": result.get("kvstore") or "",
         }
 
 

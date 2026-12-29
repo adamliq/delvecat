@@ -46,7 +46,10 @@ export function resultRow(e: Entity, ctx: ExportContext): (string | number | und
   ];
 }
 
-/** Search results as CSV rows (header first): one row per object, one column per structured property. */
+/**
+ * Search results as CSV rows (header first): one row per object, one column per structured property.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function resultRows(entities: Entity[], ctx: ExportContext): (string | number | undefined)[][] {
   return [resultHeader(ctx), ...entities.map((e) => resultRow(e, ctx))];
 }

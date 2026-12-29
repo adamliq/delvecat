@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { DataTable, type Column } from "./DataTable";
+import { NoMatches } from "./NoMatches";
 import { useCatalog } from "../lib/CatalogContext";
 import { typeLabel } from "../lib/labels";
 import { DEFAULT_PARTS, PART_GROUPS } from "../lib/splunkBuild";
@@ -157,7 +158,7 @@ const stepText = (s: Step) => `${KIND_TEXT[s.kind] ?? s.kind} ${s.method ? `${s.
 /** Every part a build can collect, as the Build page lists them, numbered: each REST
  * endpoint and search it makes, what it makes from them, and how it went in this
  * catalog's build. */
-export function BuildPartsLibrary({ q }: { q: string }) {
+export function BuildPartsLibrary({ q, onClear }: { q: string; onClear?: () => void }) {
   const { catalog } = useCatalog();
   const [view, setView] = useState<"steps" | "parts">("steps");
   const parts: PartRow[] = useMemo(() => {
@@ -260,7 +261,7 @@ export function BuildPartsLibrary({ q }: { q: string }) {
           rowKey={(r) => r.no}
           limit={300}
           csvName="delvecat-build-steps.csv"
-          empty={<p className="muted">No step matches “{q}”.</p>}
+          empty={<NoMatches onClear={onClear}>No step matches “{q}”.</NoMatches>}
         />
       ) : (
         <DataTable
@@ -270,7 +271,7 @@ export function BuildPartsLibrary({ q }: { q: string }) {
           rowKey={(r) => r.id}
           limit={200}
           csvName="delvecat-build-parts.csv"
-          empty={<p className="muted">No part matches “{q}”.</p>}
+          empty={<NoMatches onClear={onClear}>No part matches “{q}”.</NoMatches>}
         />
       )}
     </section>

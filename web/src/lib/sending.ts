@@ -144,7 +144,10 @@ export function sendArgs(send: SendOptions | undefined): string[] {
   return out;
 }
 
-/** The end of a scheduled build's search that sends it to ``index``. */
+/**
+ * The end of a scheduled build's search that sends it to ``index``.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export const sendSuffix = (index: string, send?: SendOptions) => [...sendArgs(send).map((a) => ` ${a}`), ` send=true | collect index=${index}`].join("");
 
 /** How a saved build search sends, read back (for the form). */

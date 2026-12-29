@@ -12,6 +12,7 @@ import { latest } from "../lib/latest";
 import * as store from "../lib/sqlStore";
 import { sharedQueries, type SharedQuery } from "../lib/sharedQueries";
 import { useHistoryParams } from "../lib/urlState";
+import "./SqlPage.css";
 
 type DbState = { status: "loading" } | { status: "error"; message: string } | ({ status: "ready" } & CatalogDb);
 type Side = "examples" | "tables" | "history" | "saved";

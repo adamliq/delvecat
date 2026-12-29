@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import type { Catalog } from "../lib/catalog";
@@ -154,12 +154,14 @@ export function fieldsCount(catalog: Catalog, e: Entity): number {
 /** An object's fields table, built when the tab is shown (once per object). */
 export function FieldsTab({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
   const table = useMemo(() => fieldsTable(catalog, entity), [catalog, entity]);
+  // The line above the table says what it lists: it names the table for screen readers too.
+  const captionId = useId();
   if (!table) return null;
   return (
     <section>
-      <p className="muted small">{table.caption}</p>
+      <p className="muted small" id={captionId}>{table.caption}</p>
       <div className="table-wrap">
-        <table className="mini-table">
+        <table className="mini-table" aria-labelledby={captionId}>
           <thead><tr>{table.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
           <tbody>
             {table.rows.map((r) => (

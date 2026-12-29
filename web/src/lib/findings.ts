@@ -130,6 +130,11 @@ export const CHECK_TITLES: Record<string, string> = {
   hecIndexMissing: "HEC token sends to a missing index",
   hecDisabledInUse: "Disabled HEC token still used",
   alertNoisy: "Noisy alert",
+  alertVolumeChange: "Alert fired far more than usual",
+  alertWentSilent: "Steady alert stopped firing",
+  lookbackBeyondData: "Looks back further than its data is kept",
+  ownerCannotSearch: "Owner may not search what it reads",
+  ownerTimeWindowShort: "Time range longer than its owner may search",
   tokenExpired: "Token expired",
   tokenExpiring: "Token expiring soon",
   tokenNoExpiry: "Token never expires",
@@ -157,6 +162,7 @@ export const CHECK_TITLES: Record<string, string> = {
   lookupLarge: "Lookup file too large",
   riskyCommand: "Runs a risky command",
   sensitiveRestEndpoint: "Reads a sensitive REST endpoint",
+  secretInSearch: "Credential written in the search",
   fieldFilterOnBuilder: "Field filter limits the catalog build",
   riskyCapability: "Role grants high-risk capabilities",
   orphaned: "Owner no longer exists",
@@ -179,6 +185,7 @@ export const CHECK_TITLES: Record<string, string> = {
 
 export const checkTitle = (check: string): string => CHECK_TITLES[check] ?? check;
 
+/** @internal Exported for its tests: production code does not call it (knip --production). */
 export function findings(entities: Entity[]): Finding[] {
   const out: Finding[] = [];
   for (const entity of entities) {
@@ -190,7 +197,10 @@ export function findings(entities: Entity[]): Finding[] {
   return sortFindings(out);
 }
 
-/** How many findings there are, without listing and sorting them. */
+/**
+ * How many findings there are, without listing and sorting them.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function countFindings(entities: Entity[]): number {
   let n = 0;
   for (const entity of entities) for (const c of entity.health?.checks ?? []) if (c.status === "warning" || c.status === "critical") n += 1;

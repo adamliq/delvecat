@@ -82,7 +82,7 @@ export function SchemaTab({ catalog, entity }: { catalog: Catalog; entity: Entit
         </div>
         <p className="muted small">From sampled events and props.conf. Null rate is the share of sampled events without the field.</p>
         <div className="table-wrap">
-          <table className="mini-table schema-table">
+          <table className="mini-table schema-table"><caption className="visually-hidden">Fields</caption>
             <thead><tr><th>Field</th><th>Type</th><th>Null rate</th><th>Distinct values</th><th>Tags</th><th>Glossary term</th><th>Used by</th></tr></thead>
             <tbody>
               {shown.map(({ f, name, type, readers: n, sensitive, cim: inCim, distinct, terms }) => {

@@ -11,48 +11,59 @@ permissions:
   contents: read
 
 jobs:
+  # The main package (the Splunk app on Splunk 10.4 and later, and Splunk Cloud) runs on
+  # Python 3.13; the legacy package runs on Splunk 9.x's Python 3.9. Both are tested by
+  # name rather than with whatever Python uv finds. Lint, type checks and the demo catalog
+  # (which the web and smoke jobs download) run once, on 3.13.
   ingestion:
+    name: ingestion (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.13"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
     defaults:
       run:
         working-directory: ingestion
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      - run: uv sync --locked --python ${{ matrix.python }}
+      - if: matrix.python == '3.13'
+        run: uv run ruff check .
+      - if: matrix.python == '3.13'
+        run: uv run ruff format --check .
       - name: Lint the Splunk app's own scripts
+        if: matrix.python == '3.13'
         run: uv run ruff check ../splunk-app/delvecat/bin/*.py && uv run ruff format --check ../splunk-app/delvecat/bin/*.py
-      - run: uv run pytest -q
+      - name: Type check (modules in the pyproject.toml baseline excepted)
+        if: matrix.python == '3.13'
+        run: uv run mypy
+      # In parallel, one worker per CPU (pytest-xdist).
+      - run: uv run pytest -q -n auto
       - name: Build demo catalog (four instances, merged)
+        if: matrix.python == '3.13'
         working-directory: .
         run: make demo
-      - run: uv run delvecat-ingest validate ../web/public/catalog
+      - if: matrix.python == '3.13'
+        run: uv run delvecat-ingest validate ../web/public/catalog
       - name: Public redaction of the demo validates
+        if: matrix.python == '3.13'
         env:
           DELVECAT_REDACT_SALT: ci
         run: |
           uv run delvecat-ingest redact ../web/public/catalog --redact-profile public --out /tmp/public.json
           uv run delvecat-ingest validate /tmp/public.json
       - name: Annotations are valid and all match an object
+        if: matrix.python == '3.13'
         run: uv run delvecat-ingest lint-annotations ../annotations --bundle ../web/public/catalog
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.python == '3.13'
         with:
           name: demo-catalog
           path: web/public/catalog
-
-  # The Splunk app runs ingestion on Splunk 9.x's Python 3.9.
-  ingestion-python39:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ingestion
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked --python 3.9
-      - run: uv run --python 3.9 pytest -q
 
   web:
     # Some tests read the demo catalog the ingestion job builds (e.g. the build's riskTable
@@ -63,12 +74,12 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: demo-catalog
           path: web/public/catalog
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -79,6 +90,14 @@ jobs:
       - run: npm run typecheck
       - name: Lint (React hook rules)
         run: npm run lint
+      # Unused files, exports and dependencies (knip.json): code no page reaches, which
+      # tests could otherwise keep covering in its place.
+      - name: Dead code (knip)
+        run: npm run knip
+      # The same without the tests: an export only tests use, while production calls
+      # something else, is reported unless it is tagged @internal (exported for its tests).
+      - name: Code only tests reach (knip --production)
+        run: npm run knip -- --production
       - run: npm test
       - run: npm run build
 
@@ -91,12 +110,12 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: demo-catalog
           path: web/public/catalog
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -121,9 +140,9 @@ jobs:
       SYNTH_BUDGET: ${{ github.event_name == 'schedule' && '400' || '120' }}
       PERF_BUDGET: ${{ github.event_name == 'schedule' && 'scripts/perf-budget-scale3.json' || 'scripts/perf-budget.json' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm

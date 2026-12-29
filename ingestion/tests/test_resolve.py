@@ -51,3 +51,56 @@ def test_reverse_refs_and_unresolved():
         {"from": "i:sourcetype:acme:fw", "to": "i:fieldAlias:x", "type": "uses", "origin": "config"}
     ]
     assert [u.target.name for u in unresolved] == ["missing"]
+
+
+def test_index_and_sourcetype_names_match_in_any_case():
+    # Splunk compares index=, sourcetype=, source= and host= values without case.
+    r = Resolver(
+        [ent("index", "web"), ent("sourcetype", "access_combined"), ent("index", "_internal")]
+    )
+    assert [e["name"] for e in r.candidates(Target("index", "Web"))] == ["web"]
+    assert [e["name"] for e in r.candidates(Target("sourcetype", "Access_Combined"))] == [
+        "access_combined"
+    ]
+    # Wildcards too, and "*" still does not reach internal indexes.
+    assert [e["name"] for e in r.candidates(Target("index", "WE*", pattern=True))] == ["web"]
+    assert [e["name"] for e in r.candidates(Target("index", "*", pattern=True))] == ["web"]
+    assert [e["name"] for e in r.candidates(Target("index", "_INT*", pattern=True))] == [
+        "_internal"
+    ]
+    # The exact name wins when both spellings exist.
+    r = Resolver([ent("index", "web"), ent("index", "Web")])
+    assert [e["name"] for e in r.candidates(Target("index", "Web"))] == ["Web"]
+    # Other types keep their case: a lookup named Hosts is not hosts.
+    r = Resolver([ent("transform", "hosts")])
+    assert r.candidates(Target("transform", "Hosts")) == []
+
+
+def test_case_insensitive_wildcard_helper():
+    assert not splunk_wildcard_match("WEB*", "web_prod")
+    assert splunk_wildcard_match("WEB*", "web_prod", ignore_case=True)
+    assert not splunk_wildcard_match("*", "_audit", ignore_case=True)
+
+
+def test_private_object_of_the_owner_wins_over_the_app_one():
+    def ko(sharing, owner):
+        e = ent("lookup", "hosts", "app_a", sharing)
+        e["id"] += f"/{sharing}"
+        e["owner"] = owner
+        return e
+
+    # The app-shared one listed first: Splunk still runs the owner's private one.
+    entities = [ko("global", "nobody"), ko("app", "nobody"), ko("user", "jo")]
+    r = Resolver(entities)
+
+    def pick(owner):
+        t = Target("lookup", "hosts", "app_a", visible_only=True, owner=owner)
+        return [e["sharing"] for e in r.candidates(t)]
+
+    assert pick("jo") == ["user"]
+    assert pick("someone") == ["app"]  # not jo's private one
+    r = Resolver([ko("global", "nobody"), ko("user", "jo")])
+    assert [
+        e["sharing"]
+        for e in r.candidates(Target("lookup", "hosts", "app_a", visible_only=True, owner="x"))
+    ] == ["global"]

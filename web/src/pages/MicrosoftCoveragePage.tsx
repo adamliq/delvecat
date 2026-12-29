@@ -23,6 +23,7 @@ import {
   type MsCategory, type MsGroup, type MsLogRow, type MsPart, type MsPriority, type MsState, type MsSubscription, type MsTenantRow,
 } from "../lib/microsoftCoverage";
 import { HUB_ISSUE, HUB_STATE, eventHubCoverage, hubCounts, type HubRow } from "../lib/eventHubCoverage";
+import "./MicrosoftCoveragePage.css";
 
 const STATES = ["all", "collected", "partly", "notReaching", "missing", "issues"] as const;
 type StateFilter = (typeof STATES)[number];

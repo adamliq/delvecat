@@ -1,5 +1,6 @@
 /** A flow chart (Sankey) with a table view: columns of nodes, bands as wide as their value. */
 import type { Sankey } from "../lib/sankey";
+import "./SankeyChart.css";
 
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -50,7 +51,7 @@ export function SankeyChart({ flow, unit, format = (n) => Math.round(n).toLocale
       <details className="topo-flow-table">
         <summary className="small">As a table</summary>
         <div className="table-wrap">
-          <table className="mini-table">
+          <table className="mini-table"><caption className="visually-hidden">{`The flows as a table: from, to and ${unit}`}</caption>
             <thead><tr><th>From</th><th>To</th><th className="num">{unit[0].toUpperCase() + unit.slice(1)}</th></tr></thead>
             <tbody>{flow.links.map((l) => <tr key={`${l.from}>${l.to}`}><td>{label(l.from)}</td><td>{label(l.to)}</td><td className="num">{format(l.value)}</td></tr>)}</tbody>
           </table>

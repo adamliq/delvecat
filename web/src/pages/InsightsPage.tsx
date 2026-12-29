@@ -13,6 +13,7 @@ import { coverageBy, METRICS, mostUsedEach, USAGE_GROUPS, type Coverage, type Gr
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import type { EntityType } from "../generated/catalog";
 import { commandPath, domainPath, entityPath, searchPath } from "../lib/routes";
+import "./InsightsPage.css";
 
 const pct = ([ok, of]: [number, number]) => (of ? Math.round((100 * ok) / of) : undefined);
 
@@ -130,7 +131,7 @@ export function InsightsPage() {
           {vendor ? "" : " in custom apps"}. "Required properties" counts objects that some required structured property applies to.
         </p>
         <div className="table-wrap">
-          <table className="mini-table coverage-table">
+          <table className="mini-table coverage-table"><caption className="visually-hidden">{`Documentation coverage by ${by === "app" ? "app" : by === "domain" ? "domain" : by === "instance" ? "stack" : "type"}`}</caption>
             <thead>
               <tr><th>{by === "app" ? "App" : by === "domain" ? "Domain" : by === "instance" ? "Stack" : "Type"}</th><th>Objects</th>{METRICS.map((m) => <th key={m.key}>{m.label}</th>)}</tr>
             </thead>

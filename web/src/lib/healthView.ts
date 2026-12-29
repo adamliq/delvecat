@@ -8,7 +8,7 @@ import { isHandled, type Ack } from "./acks";
 import type { Catalog } from "./catalog";
 import { runSliced, sortSteps } from "./sliced";
 import { checkTitle } from "./findings";
-import type { DailySeries } from "./health";
+import { daysAgo } from "./healthSeries";
 import { stackOf, wholeCatalog } from "./stacks";
 import { inOrder, sortedBy } from "./order";
 import { tenantIdOf } from "./azureTenants";
@@ -25,7 +25,7 @@ export interface Section {
 /** Every check belongs to one section; a check not listed goes to "Other". */
 export const SECTIONS: Section[] = [
   { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "sourcetypeUnmapped", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "scriptErrors", "fileErrors", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub", "azureToMain", "msLogGap", "addOnErrors"], empty: "Every index, sourcetype and input looks healthy." },
-  { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "fewerRuns", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
+  { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "fewerRuns", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertVolumeChange", "alertWentSilent", "lookbackBeyondData", "ownerCannotSearch", "ownerTimeWindowShort", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "lookups", title: "Lookups", checks: ["lookupErrors", "lookupMissingFile", "automaticLookupMissing"], empty: "No scheduled run failed on a lookup, and every lookup's file, collection and definition is there." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2", "serverDown", "clusterFactorsNotMet", "peerVersionSkew", "serverHealth", "searchHeadIndexes"], empty: "splunkd reports itself healthy, the license and KV store are fine, and nothing asks for Python 2." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["outputInsecure", "inputSslWeak", "outputDropsEvents", "inputSkipsData", "winEventAdLookup", "silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "scriptMissing"], empty: "Every forwarder and client reported recently." },
@@ -37,7 +37,7 @@ export const SECTIONS: Section[] = [
   { id: "storage", title: "Storage, routing and acceleration", checks: ["diskIngestMismatch", "retentionBySize", "routeToMissingIndex", "summaryError", "summaryBehind", "summaryUnused", "summaryLeftBehind", "lookupLarge"], empty: "No storage, routing, acceleration or lookup size problems." },
   { id: "access", title: "Access: tokens, LDAP, field filters, capabilities", checks: ["tokenExpired", "tokenExpiring", "tokenNoExpiry", "tokenStale", "tokenNoOwner", "fieldFilterOnBuilder", "riskyCapability", "inactivePrivileged", "ldapTls", "authGroupRole", "authGroupNotFound", "soarWebhookOpen"], empty: "No token, LDAP, field filter, capability or SOAR webhook problems." },
   { id: "ownership", title: "Owners no longer here", checks: ["orphaned"], empty: "Every object's owner still exists." },
-  { id: "commands", title: "Risky commands and REST endpoints", checks: ["riskyCommand", "sensitiveRestEndpoint"], empty: "No search runs a command that deletes data, runs programs or sends data out, or reads a sensitive REST endpoint." },
+  { id: "commands", title: "Risky commands and REST endpoints", checks: ["riskyCommand", "sensitiveRestEndpoint", "secretInSearch"], empty: "No search runs a command that deletes data, runs programs or sends data out, or reads a sensitive REST endpoint." },
   { id: "rba", title: "Risk-based alerting", checks: ["riskNoObject", "riskNoScore", "riskFieldNotOutput", "riskNotSurfaced", "riskModelUnaccelerated", "riskRetentionShort", "riskRuleSilent", "riskRuleNoisy", "riskFactorNoSource", "riskFactorTypeUnused", "riskFactorOverlap"], empty: "Every risk rule names objects it outputs, makes risk at a sensible rate and reaches an incident rule; the risk data and risk factors fit." },
   { id: "es", title: "Enterprise Security", checks: ["notableTitleOther", "descriptionCopied", "suppressionExpired", "suppressesWholeDetection", "linksToMissingPage", "drilldownTokenNotOutput", "drilldownBroken", "drilldownNoTime", "artifactFieldNotOutput"], empty: "No suppression or drilldown problems." },
   { id: "soar", title: "SOAR automation", checks: ["soarLabelNoPlaybook", "soarMissingRef", "soarAssetDisabled", "soarAppMissing", "soarPlaybookFailing", "soarPlaybookIdle", "soarLabelIdle", "soarAssetUnused", "soarPython2", "soarPlaybookContradiction"], empty: "Every label detections send to has an active playbook, every playbook finds the assets, apps, sub-playbooks and custom functions it names, and playbooks run without failing." },
@@ -49,6 +49,14 @@ export const SECTIONS: Section[] = [
 
 const SECTION_OF = new Map(SECTIONS.flatMap((s) => s.checks.map((c) => [c, s.id] as const)));
 export const sectionOf = (check: string): string => SECTION_OF.get(check) ?? "other";
+
+/** The Area filter's options: the sections that appear in the list, in SECTIONS order.
+ * One pass over the list, so a big catalog is not scanned once per section on each filter change. */
+export function presentSections<T>(list: readonly T[], areaOf: (x: T) => string): [string, string][] {
+  const present = new Set<string>();
+  for (const x of list) present.add(areaOf(x));
+  return SECTIONS.filter((s) => present.has(s.id)).map((s): [string, string] => [s.id, s.title]);
+}
 
 // --- what to do --------------------------------------------------------------------------
 
@@ -65,7 +73,9 @@ export interface Remedy {
   page?: (e: Entity) => [string, string];
 }
 
-const q = (v: string) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+// Quote a value for SPL: escape backslashes and quotes so the value cannot end the string,
+// and drop backticks because Splunk expands `macros` even inside a quoted string.
+const q = (v: string) => `"${v.replace(/`/g, "").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 const searchName = (e: Entity) => q(e.name);
 const app = (e: Entity) => (e.app ? ` app=${q(e.app)}` : "");
 const props = (e: Entity) => (e.properties ?? {}) as Record<string, unknown>;
@@ -114,7 +124,7 @@ export const REMEDIES: Record<string, Remedy> = {
   coverageGap: {
     why: "Each run searches a shorter time than the gap to the next run, so events in between are never searched: an alert never sees them.",
     fix: "Make the time range at least as long as the schedule interval (for example every 15 minutes, earliest=-15m@m latest=@m), or run it more often.",
-    spl: (e) => `| rest /servicesNS/-/-/saved/searches splunk_server=local search="title=${e.name.replace(/"/g, "")}" | table title cron_schedule dispatch.earliest_time dispatch.latest_time`,
+    spl: (e) => `| rest /servicesNS/-/-/saved/searches splunk_server=local search=${q(`title=${e.name}`)} | table title cron_schedule dispatch.earliest_time dispatch.latest_time`,
   },
   lateData: {
     why: "Events reach the index later than this search's time range allows for: when it runs, they are not there yet, and the next run looks at a later window, so they are never searched.",
@@ -154,17 +164,41 @@ export const REMEDIES: Record<string, Remedy> = {
   notRunning: {
     why: "It is scheduled but the scheduler never ran it: whatever relies on it is not happening.",
     fix: "Check its owner still exists, the app is enabled, the cron schedule is valid, and the scheduler is enabled on this search head.",
-    spl: (e) => `| rest /servicesNS/-/-/saved/searches splunk_server=local search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app eai:acl.owner disabled is_scheduled cron_schedule next_scheduled_time`,
+    spl: (e) => `| rest /servicesNS/-/-/saved/searches splunk_server=local search=${q(`title=${e.name}`)} | table title eai:acl.app eai:acl.owner disabled is_scheduled cron_schedule next_scheduled_time`,
   },
   fewerRuns: {
     why: "It runs far less often than its schedule says: the gaps are time it is not watching, and results built on it (summaries, lookups, alerts) are older than they look.",
     fix: "Look at its skipped runs and skip reasons, whether it was disabled for a while, and whether its runs outlast the time between them. A schedule window or lower priority can make the scheduler drop runs when it is busy.",
-    spl: (e) => `index=_internal sourcetype=scheduler savedsearch_name="${e.name.replace(/"/g, "")}" earliest=-7d | timechart span=1h count by status`,
+    spl: (e) => `index=_internal sourcetype=scheduler savedsearch_name=${searchName(e)} earliest=-7d | timechart span=1h count by status`,
   },
   alertNoisy: {
     why: "An alert that fires many times a day trains people to ignore it; real problems get lost.",
     fix: "Tighten the condition, add throttling (suppression) per entity, or turn it into a report or a risk rule.",
     spl: (e) => `index=_audit action=alert_fired ss_name=${searchName(e)} | timechart span=1d count`,
+  },
+  alertVolumeChange: {
+    why: "The alert fired far more yesterday than on its usual day: a new data source, a broken exclusion or lookup, or real activity. Either way, the people who handle it got a flood.",
+    fix: "Compare yesterday's results with a usual day's: what new hosts, users or values fire it. Fix an exclusion that stopped matching, throttle per entity, or treat it as an incident if the activity is real.",
+    spl: (e) => `index=_audit action=alert_fired ss_name=${searchName(e)} earliest=-30d | timechart span=1d count`,
+  },
+  alertWentSilent: {
+    why: "The alert fired almost every day and then stopped. That can be good news, but more often its data stopped arriving, a field or sourcetype was renamed, a lookup emptied, or someone changed the search: it now stays quiet when it should fire.",
+    fix: "Check the data it reads still arrives with the same fields, that its lookups and macros are intact, and what changed in the search (its history in the catalog). Run it by hand over the last days.",
+    spl: (e) => `index=_internal sourcetype=scheduler savedsearch_name=${searchName(e)} earliest=-14d | timechart span=1d count by status`,
+  },
+  lookbackBeyondData: {
+    why: "The search's time range reaches further back than the index keeps (its retention) or holds (it is newer than that). Baselines, first-seen and rare-value searches then compare with much less history than they assume and fire on things that are not new.",
+    fix: "Shorten the search's earliest time to what the index keeps, raise the index's retention (frozenTimePeriodInSecs) and size, or build the baseline into a summary index or lookup that keeps the longer history.",
+    spl: () => `| rest /services/data/indexes splunk_server=* | eval retention_days=round(frozenTimePeriodInSecs/86400,1) | table splunk_server title retention_days minTime maxTotalDataSizeMB currentDBSizeMB`,
+  },
+  ownerCannotSearch: {
+    why: "Scheduled searches run with their owner's access. When none of the owner's roles may search an index the search reads, Splunk silently leaves that index out: no error, no results, and a detection never fires.",
+    fix: "Give one of the owner's roles access to the index (srchIndexesAllowed, and check srchIndexesDisallowed), or reassign the search to an owner or service account that may search it.",
+    spl: (e) => `| rest /services/authentication/users splunk_server=local | search title=${q(String(e.owner ?? ""))} | table title roles | mvexpand roles | join type=left roles [| rest /services/authorization/roles splunk_server=local | rename title as roles | table roles srchIndexesAllowed imported_srchIndexesAllowed srchIndexesDisallowed]`,
+  },
+  ownerTimeWindowShort: {
+    why: "Every role of the owner limits how far back a search may look (srchTimeWin), and the search asks for more. Splunk shortens its time range without saying so, so older events are never searched.",
+    fix: "Shorten the search's earliest time to fit, raise srchTimeWin on one of the owner's roles, or reassign the search to an owner whose role allows the range.",
   },
   silent: {
     why: "Nothing from this forwarder reaches the indexers: every source on it has stopped.",
@@ -388,6 +422,10 @@ export const REMEDIES: Record<string, Remedy> = {
     fix: "Check the search is still wanted, keep it private or limit who can read it, and table only the fields it needs. For stored credentials, read them in a script or alert action that holds list_storage_passwords, never in a search's results.",
     spl: () => `| rest /servicesNS/-/-/saved/searches splunk_server=local count=0 | search search="*| rest *" | table title eai:acl.app eai:acl.owner eai:acl.sharing search`,
   },
+  secretInSearch: {
+    why: "A password, token, key or session key is written into the search's text. Everyone who can read the search, its app's configuration or this catalog can read it, and it stays in the search history and audit log of every run.",
+    fix: "Change the credential, then take it out of the search: keep it in a stored credential (storage/passwords) read by an alert action or script, or pass it as a $token$. The catalog shows the search with the value masked.",
+  },
   blindSearch: {
     why: "A detection or scheduled search that names a data model, index, macro or lookup the stack does not have, or data that never arrives, runs without error and finds nothing: it stays quiet exactly when it should fire.",
     fix: "Install or share what it names (the add-on with the data model, the macro's app), fix the name, or onboard the data it expects. If the data is gone for good, retire the search.",
@@ -511,7 +549,7 @@ export const REMEDIES: Record<string, Remedy> = {
   parsingSettings: {
     why: "Without its own line breaking and timestamp rules Splunk works out where every event ends and what time it has, event by event: indexing is slower, and events can be merged, split or given the wrong time.",
     fix: "Set the parsing settings in props.conf for the sourcetype where it is parsed (indexers or heavy forwarders): SHOULD_LINEMERGE = false with a LINE_BREAKER, TIME_PREFIX, TIME_FORMAT, MAX_TIMESTAMP_LOOKAHEAD and TRUNCATE (and EVENT_BREAKER on universal forwarders). If they are set on the indexers and this catalog was built elsewhere, accept the finding.",
-    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/configs/conf-props search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app SHOULD_LINEMERGE LINE_BREAKER TIME_PREFIX TIME_FORMAT MAX_TIMESTAMP_LOOKAHEAD TRUNCATE`,
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/configs/conf-props search=${q(`title=${e.name}`)} | table title eai:acl.app SHOULD_LINEMERGE LINE_BREAKER TIME_PREFIX TIME_FORMAT MAX_TIMESTAMP_LOOKAHEAD TRUNCATE`,
   },
   truncated: {
     why: "Lines longer than the truncate limit (TRUNCATE, 10,000 bytes by default) are cut when they are indexed: the rest of each event is gone, with the fields at its end.",
@@ -540,7 +578,7 @@ export const REMEDIES: Record<string, Remedy> = {
   sourcetypeUnmapped: {
     why: "Data models, Enterprise Security and most detections find data by its CIM tags (via event types), not by sourcetype: untagged data is collected and paid for but invisible to them.",
     fix: "Install the vendor's CIM-compliant add-on (Splunkbase), or add an event type for the sourcetype and tag it for the data model it belongs to (authentication, network, web...). Check with the CIM Validator or | datamodel.",
-    spl: (e) => `| tstats count where index=* sourcetype=${q(e.name)} by index | append [| rest splunk_server=local /servicesNS/-/-/saved/eventtypes | search search=*${e.name.replace(/[*"]/g, "")}* | table title search tags]`,
+    spl: (e) => `| tstats count where index=* sourcetype=${q(e.name)} by index | append [| rest splunk_server=local /servicesNS/-/-/saved/eventtypes | search search=${q(`*${e.name.replace(/\*/g, "")}*`)} | table title search tags]`,
   },
   diskIngestMismatch: {
     why: "An index should hold about half of what it takes in a day times the days its events span (at most the days it keeps). Far more means data came in another way (restored or copied buckets, a retention made longer); far less means data is frozen early, or kept on indexers this build does not see.",
@@ -596,7 +634,7 @@ export const REMEDIES: Record<string, Remedy> = {
   indexUnread: {
     why: "The index takes data every day, but no search, dashboard, detection or data model reads it and no one searched it: its license and storage buy nothing.",
     fix: "Ask whoever owns the data whether it is needed. If not, stop the inputs that send it; if it must be kept (compliance), shorten its retention or move it to cheaper storage and accept the finding.",
-    spl: (e) => `index=_audit action=search info=completed search="*${e.name.replace(/"/g, "")}*" | stats count latest(_time) as last by user | eval last=strftime(last, "%F %T")`,
+    spl: (e) => `index=_audit action=search info=completed search=${q(`*${e.name}*`)} | stats count latest(_time) as last by user | eval last=strftime(last, "%F %T")`,
   },
   addOnErrors: {
     why: "A Microsoft add-on input that cannot sign in or lacks permission collects nothing; throttling, Event Hub checkpoint and network errors leave gaps. The data looks quiet rather than broken, so detections stay silent.",
@@ -623,18 +661,18 @@ export const REMEDIES: Record<string, Remedy> = {
   nullQueued: {
     why: "Every event of the sourcetype is sent to nullQueue at index time: it is still read, sent over the network and parsed, then thrown away.",
     fix: "Turn off the input (or stop sending it at the forwarder) instead of dropping it at the indexers. If only some events were meant to go, make the transform's REGEX match only those.",
-    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/configs/conf-props search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app TRANSFORMS-*`,
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/configs/conf-props search=${q(`title=${e.name}`)} | table title eai:acl.app TRANSFORMS-*`,
   },
   // --- scheduled searches: actions, time ranges, duplicates, cost, results
   alertNoAction: {
     why: "The alert has nothing to do when it fires (no email, webhook, script or other action) and its firings are not listed in Triggered Alerts: nobody learns it fired.",
     fix: "Give it an action (email, a ticket, a webhook, a risk or notable event) or turn on alert.track; if only the results matter, make it a report.",
-    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app eai:acl.owner actions alert.track alert_type alert_comparator alert_threshold`,
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search=${q(`title=${e.name}`)} | table title eai:acl.app eai:acl.owner actions alert.track alert_type alert_comparator alert_threshold`,
   },
   notableTitleOther: {
     why: "Analysts read the finding's title first: a title naming another detection sends them to the wrong runbook and the wrong tuning, and hides that this detection fired.",
     fix: "Change the finding title (action.notable.param.rule_title) to name this detection, keeping the $field$ tokens it needs.",
-    spl: (e) => `| rest /servicesNS/-/-/saved/searches splunk_server=local search="title=${e.name.replace(/"/g, "")}" | table title action.notable.param.rule_title description`,
+    spl: (e) => `| rest /servicesNS/-/-/saved/searches splunk_server=local search=${q(`title=${e.name}`)} | table title action.notable.param.rule_title description`,
   },
   descriptionCopied: {
     why: "A description copied from another detection says what that one does: triage, tuning and coverage reviews then rely on the wrong text.",
@@ -643,17 +681,17 @@ export const REMEDIES: Record<string, Remedy> = {
   riskNoObject: {
     why: "The search's risk action is on but names no risk object (the field holding the user or system at risk), so its risk events belong to nobody: no risk score builds up and no risk incident rule fires from them.",
     fix: "In the search's Risk Analysis action, add a risk object: the field (src, dest, user...), its type (system, user or other) and a score. Or turn the risk action off if the search should not create risk.",
-    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app action.risk action.risk.param._risk action.risk.param._risk_object action.risk.param._risk_score action.risk.param._risk_message`,
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search=${q(`title=${e.name}`)} | table title eai:acl.app action.risk action.risk.param._risk action.risk.param._risk_object action.risk.param._risk_score action.risk.param._risk_message`,
   },
   riskNoScore: {
     why: "A risk object has no score, or a score of 0: each risk event for it adds nothing to that user's or system's risk score, so risk incident rules never count it.",
     fix: "Give the risk object a score that reflects how much the finding matters (ES content often uses 10 to 100), or remove the risk object if it is only a threat object (then name it as a threat object).",
-    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app action.risk.param._risk action.risk.param._risk_score`,
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search=${q(`title=${e.name}`)} | table title eai:acl.app action.risk.param._risk action.risk.param._risk_score`,
   },
   riskFieldNotOutput: {
     why: "The risk action reads its risk and threat objects, and the $tokens$ of its risk message, from each result. A field the results do not have gives a risk event with an empty object, or a message with a gap, so the risk lands on nobody.",
     fix: "Make the search output the field (add it to the stats by clause, rename a data model field with drop_dm_object_name or rename), or change the risk action to name a field it does output.",
-    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title search action.risk.param._risk action.risk.param._risk_message`,
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search=${q(`title=${e.name}`)} | table title search action.risk.param._risk action.risk.param._risk_message`,
   },
   riskNotSurfaced: {
     why: "Risk events only help when an incident rule (such as Risk Threshold Exceeded) reads them and turns enough risk into a finding. With no enabled incident rule reading this risk, it builds up where no analyst sees it.",
@@ -698,22 +736,22 @@ export const REMEDIES: Record<string, Remedy> = {
   drilldownTokenNotOutput: {
     why: "ES fills a drilldown's $tokens$ from the finding, which holds the fields the search outputs. A token for a field it does not output stays empty, so the drilldown finds the wrong events or none, just when an analyst needs them.",
     fix: "Add the field to the search's output (the stats by clause, or drop_dm_object_name for data model fields), or change the drilldown to use a field the search does output.",
-    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title search action.notable.param.drilldown_searches action.notable.param.drilldown_search`,
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search=${q(`title=${e.name}`)} | table title search action.notable.param.drilldown_searches action.notable.param.drilldown_search`,
   },
   artifactFieldNotOutput: {
     why: "ES extracts a finding's artifacts (assets, identities and others) from the fields named in its artifact extraction, those the finding has. When the search outputs none of the fields of a kind, the investigation starts with no artifact of that kind: no asset, or no identity.",
     fix: "Add one of the kind's fields to the search's output, or change the artifact extraction to fields the search does output.",
-    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title action.notable.param.extract_artifacts`,
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search=${q(`title=${e.name}`)} | table title action.notable.param.extract_artifacts`,
   },
   drilldownBroken: {
     why: "A drilldown that names a missing or disabled index, macro, lookup or data model fails, or finds nothing, when an analyst opens it from a finding.",
     fix: "Create, enable or share what the drilldown names (a macro must be shared with the detection's app), or change the drilldown's SPL.",
-    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app action.notable.param.drilldown_searches action.notable.param.drilldown_search`,
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search=${q(`title=${e.name}`)} | table title eai:acl.app action.notable.param.drilldown_searches action.notable.param.drilldown_search`,
   },
   drilldownNoTime: {
     why: "With no earliest offset and no time in its SPL, a drilldown may search all time: slow, and it mixes old events with those behind the finding.",
     fix: "Set the drilldown's earliest and latest offsets ($info_min_time$ and $info_max_time$ keep it to the finding's window), or add earliest= to its SPL.",
-    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title action.notable.param.drilldown_searches action.notable.param.drilldown_earliest_offset action.notable.param.drilldown_latest_offset`,
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search=${q(`title=${e.name}`)} | table title action.notable.param.drilldown_searches action.notable.param.drilldown_earliest_offset action.notable.param.drilldown_latest_offset`,
   },
   clusterFactorsNotMet: {
     why: "Some buckets have fewer copies than the replication factor, or fewer searchable copies than the search factor: losing one more peer can lose data, and searches can come back incomplete while copies are rebuilt.",
@@ -780,7 +818,7 @@ export const REMEDIES: Record<string, Remedy> = {
   windowOverlap: {
     why: "Each run searches many times the time between runs: every event is searched over and over (costly), and an alert can fire again and again for the same events.",
     fix: "Make the time range match the schedule (every 15 minutes: earliest=-15m@m latest=@m). If a rolling window is meant (a count over the last day), throttle the alert on the fields that identify a finding, or summarise once and read the summary. A risk incident rule keeps its window: turn on throttling instead (in ES, Throttling with alert.suppress=1, alert.suppress.fields=risk_object, alert.suppress.period=24h, or its own window). A search that writes a summary index (summary indexing or collect) must cover each time span once: match the range to the schedule, or the summary counts events several times.",
-    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title cron_schedule dispatch.earliest_time dispatch.latest_time alert.suppress alert.suppress.fields alert.suppress.period action.summary_index action.summary_index._name`,
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search=${q(`title=${e.name}`)} | table title cron_schedule dispatch.earliest_time dispatch.latest_time alert.suppress alert.suppress.fields alert.suppress.period action.summary_index action.summary_index._name`,
   },
   duplicateScheduled: {
     why: "Two scheduled searches do the same work on the same schedule: twice the search load, and an alert fires twice.",
@@ -795,7 +833,7 @@ export const REMEDIES: Record<string, Remedy> = {
   resultsUnread: {
     why: "Every run writes results to a summary index or lookup (collect, summary indexing, outputlookup) that nothing reads: the search and the storage are spent for nothing.",
     fix: "Ask the owner whether anyone still uses the results. If not, disable the search, or remove the collect, outputlookup or summary indexing action.",
-    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search="title=${e.name.replace(/"/g, "")}" | table title eai:acl.app eai:acl.owner search action.summary_index action.summary_index._name`,
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search=${q(`title=${e.name}`)} | table title eai:acl.app eai:acl.owner search action.summary_index action.summary_index._name`,
   },
   usesDisabledSearch: {
     why: "A dashboard panel or a search loads a saved search that is disabled: it shows nothing, or old results, without saying so.",
@@ -1138,6 +1176,11 @@ export const DEFAULT_THRESHOLDS: Record<string, number> = {
   retentionKeptCriticalRatio: 0.1,
   truncatedCriticalRatio: 0.01,
   alertNoisyPerDay: 24,
+  alertSpikeRatio: 3,
+  alertSpikeMinFires: 10,
+  alertSilentDays: 2,
+  alertSilentRegularRatio: 0.8,
+  lookbackSlackSecs: 86400,
   riskNoisyPerDay: 1000,
   splunkbaseStaleDays: 3,
   importStaleDays: 7,
@@ -1180,17 +1223,8 @@ export function thresholdText(t: Record<string, number> | undefined): string {
 
 // --- series -----------------------------------------------------------------------------
 
-/** Skipped or failed scheduled runs per day. */
-export function problemSeries(e: Entity): DailySeries | null {
-  const d = (e.usage?.scheduler as { daily?: { start: string; problems: number[] } } | undefined)?.daily;
-  return d && Array.isArray(d.problems) && d.problems.length > 1 ? { start: d.start, counts: d.problems } : null;
-}
-
-/** Times an alert fired per day. */
-export function alertSeries(e: Entity): DailySeries | null {
-  const d = e.usage?.alertDaily;
-  return d && Array.isArray(d.counts) && d.counts.length > 1 ? { start: d.start, counts: d.counts } : null;
-}
+// problemSeries and alertSeries are in healthSeries.ts (the object page needs them).
+export { alertSeries, problemSeries } from "./healthSeries";
 
 // --- cleanup --------------------------------------------------------------------------
 
@@ -1210,13 +1244,8 @@ export function sizeText(mb: number): string {
   return `${Math.round(mb).toLocaleString()} MB`;
 }
 
-/** Calendar days from an ISO time to now in the reader's time zone: 0 the same day, 1 the
- * day before (however few hours ago), negative for a later day; NaN for no time. */
-export function daysAgo(iso: string, now: Date = new Date()): number {
-  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  // Rounded: a day with a change to or from summer time is 23 or 25 hours long.
-  return Math.round((day(now) - day(new Date(iso))) / 86400000);
-}
+// daysAgo is in healthSeries.ts (Home needs it), re-exported for the pages that use it here.
+export { daysAgo };
 
 /** "3 days ago", "today": how long since an ISO time, in calendar days. */
 export function ago(iso: string | undefined, now: Date = new Date()): string {

@@ -95,6 +95,9 @@ class Options:
     rsyslog_files: dict[str, str] = field(default_factory=dict)
     # Called with each step's name before it runs (the Splunk app shows build progress).
     progress: Callable[[str], None] | None = None
+    # The usage and health searches run this many at a time (1: one after another). Kept
+    # small: Splunk limits how many searches a user may run at once, and the rest wait.
+    search_concurrency: int = 2
     # Splunk Cloud IP allow lists read from ACS (off unless asked for: it makes a five-minute
     # token for the person building and deletes it). acs_stack: the ACS stack name, when it
     # is not the one found; acs_subnets: where the subnets read are handed over (never put

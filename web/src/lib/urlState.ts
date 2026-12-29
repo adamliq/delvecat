@@ -29,7 +29,10 @@ export function historyMode(prev: URLSearchParams, next: URLSearchParams, path =
   lastChange = { keys, path, at: now, to: next.toString() };
   return same ? "replace" : "push";
 }
-/** For tests. */
+/**
+ * For tests.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function resetHistoryMode() { lastChange = undefined; }
 
 /** The page the address is on (the router lives in the hash). */

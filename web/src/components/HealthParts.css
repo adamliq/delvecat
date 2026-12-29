@@ -1,0 +1,20 @@
+/* The rules only HealthParts.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+.health-trend { margin: 0; max-width: 720px; }
+.health-trend figcaption { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 4px; }
+.legend-item { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 0.85rem; }
+.sw-critical { background: var(--status-critical); }
+.sw-warning { background: var(--status-warning); }
+.health-trend .sw-warning { background: var(--trend-warning); }
+.check-bars { display: grid; gap: 2px; max-width: 760px; }
+.check-bar-label { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.check-bar-num { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.85rem; margin-left: 6px; line-height: 14px; }
+.remedy-spl { display: grid; gap: 6px; margin: 6px 0; }
+.remedy-spl code { display: block; white-space: pre-wrap; word-break: break-word; background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; font-size: 0.82rem; }
+.ack-state { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin-top: 4px; }
+.check-bars-more { justify-self: start; margin: 4px 6px; }
+.health-trend { margin-top: 8px; }
+.ack-compact { margin-top: 4px; font-size: 0.88rem; }
+.ack-compact > summary { cursor: pointer; color: var(--accent); }
+.ack-compact > .ack-form { margin-top: 4px; }

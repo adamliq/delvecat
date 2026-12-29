@@ -1,0 +1,100 @@
+/* The rules only BuildPage.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+.parts-all { padding-bottom: 6px; border-bottom: 1px solid var(--border); margin-bottom: 8px !important; }
+.parts-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 24px; }
+.parts-group-name { margin-top: 6px !important; }
+.parts-item { padding-left: 22px; font-size: 0.92rem; }
+.part-tag { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px;
+  font-size: 0.72rem; color: var(--muted); vertical-align: 1px; }
+.part-tag-slow { color: var(--warn); border-color: currentColor; }
+.part-tag-files { color: var(--accent); border-color: currentColor; }
+.parts-reset { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.transfer-mode { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; }
+.transfer-mode legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.transfer-mode .choice { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 500; }
+.transfer-mode .choice input { width: auto; max-width: none; margin: 0; flex: none; }
+.imported-list li { margin: 4px 0; }
+.schedule-form, .import-schedule-form { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; }
+.schedule-form label, .import-schedule-form label { display: flex; flex-direction: column; gap: 4px; }
+.schedule-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+/* Export and import: From an index; Schedule: then send. */
+.index-look { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.index-look input { flex: 1 1 220px; min-width: 0; width: auto; }
+.schedule-send { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.schedule-send input[type="text"] { width: 16em; max-width: 100%; }
+/* Build page: the build's progress and result where the button is. */
+.build-status:empty { display: none; }
+.build-status { margin-top: 12px; }
+.build-status-box { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 8px 12px; background: var(--bg); }
+.build-status-box.failed { border-left-color: var(--danger); }
+.build-status-box h3 { margin: 0 0 4px; font-size: 1rem; }
+.import-progress { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.import-progress progress { width: min(240px, 100%); height: 10px; accent-color: var(--accent); }
+.build-status-box h3:focus { outline: none; }
+.build-status-box h3:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.build-status-box p { margin: 4px 0; }
+.build-form .field select { height: auto; padding-top: 5px; padding-bottom: 5px; }
+.parts-details { margin: 4px 0 14px; }
+.parts-details > summary { cursor: pointer; padding: 6px 0; }
+.parts-details > summary .link-like { color: var(--accent); }
+.parts-details[open] > summary .link-like { display: none; }
+/* "Then send ... to index": the checkbox on the line of its words. */
+.schedule-form label.schedule-send, .import-schedule-form label.schedule-send { flex-direction: row; align-items: center; flex-wrap: wrap; }
+/* Build page: this Delvecat's role (tick boxes) and the top bar's identity. */
+.delvecat-role { border: 0; padding: 0; margin: 0; }
+.delvecat-role legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.role-ticks { display: flex; flex-direction: column; gap: 6px; }
+.build-form .role-ticks .tick { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 500; white-space: nowrap; }
+.build-form .role-ticks .tick input { width: auto; max-width: none; margin: 0; flex: none; }
+.build-form .role-ticks .tick .muted { white-space: normal; font-weight: 400; }
+/* Build page (design review): one Build now, a status card, options in two columns. */
+.build-problems { border-radius: 6px; padding: 8px 12px; margin: 8px 0; border: 1px solid var(--border); }
+.build-problems p { margin: 0 0 4px; }
+.build-problems ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.build-problems li { display: flex; gap: 6px; align-items: baseline; margin: 2px 0; }
+.build-problems .problem-mark { flex: none; width: 1.1em; text-align: center; }
+.build-problems li.is-failed .problem-mark { color: var(--status-critical); }
+.build-problems li.is-partial .problem-mark { color: var(--status-warning); }
+.build-problems.partial { border-color: var(--status-warning); background: color-mix(in srgb, var(--status-warning) 10%, var(--surface)); }
+.build-problems.partial > p { color: var(--warn-text, var(--text)); }
+.build-problems.failed { border-color: var(--status-critical); background: color-mix(in srgb, var(--status-critical) 8%, var(--surface)); }
+.build-problems.failed > p { color: var(--status-critical); }
+.build-form-foot { margin: 12px 0 0; }
+.build-grid { display: grid; grid-template-columns: 1fr; gap: 0 32px; }
+@media (min-width: 1000px) { .build-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.build-form .build-grid .field input, .build-form .build-grid .field select { max-width: none; }
+.build-form .build-grid .field .input-seconds { max-width: 8rem; }
+/* Schedule: the time in one field, sending on its own line, the action on the right. */
+.schedule-form .time-input, .import-schedule-form .time-input { width: 9em; height: 37px; padding: 0 8px; box-sizing: border-box; font: inherit; }
+.schedule-form label.schedule-send, .import-schedule-form label.schedule-send { flex-basis: 100%; }
+.schedule-form .schedule-actions, .import-schedule-form .schedule-actions { margin-left: auto; }
+@media (max-width: 600px) {
+  .testing-form > .seg.import-from { width: 100%; flex-direction: column; }
+  .seg.import-from button + button { border-left: 0; border-top: 1px solid var(--border); }
+}
+/* Build page: Azure diagnostic settings (AzureDiagnosticsPanel). */
+.azure-import { display: grid; gap: 6px; margin: 12px 0; }
+.azure-import textarea { width: 100%; box-sizing: border-box; font: 12px/1.45 var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); padding: 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--text); resize: vertical; }
+.azure-import .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.azure-table td { vertical-align: top; }
+.azure-table code { overflow-wrap: anywhere; }
+.azure-hubs > li + li { margin-top: 6px; }
+.azure-hubs ul { margin: 2px 0 0 14px; }
+.azure-diag details p { margin: 6px 0; }
+@media (max-width: 640px) {
+  /* Phone: each imported setting as a block instead of a wide row. */
+  .azure-settings thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .azure-settings tr, .azure-settings td { display: block; }
+  .azure-settings tr { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .azure-settings td { border: 0; padding: 2px 0; }
+}
+.rows-foot { margin-top: 6px; }
+.imports-overview { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 8px; }
+.imports-overview li { display: grid; gap: 2px; align-content: start; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; background: var(--surface); }
+.imports-overview li .link-btn { justify-self: start; font-weight: 600; text-align: left; }
+.imports-overview li.is-critical { border-left: 3px solid var(--status-critical); }
+.imports-overview li.is-warning { border-left: 3px solid var(--status-warning); }
+.imports-overview li.is-critical .imports-mark { color: var(--status-critical); }
+.imports-overview li.is-warning .imports-mark { color: var(--status-warning); }
+.import-schedule-form > p { flex-basis: 100%; margin: 0; }

@@ -7,6 +7,7 @@ import { useUrlState } from "../lib/urlState";
 import { AccessMatrix } from "../components/AccessMatrix";
 import { onTabKeys } from "../lib/tabKeys";
 import { useNarrow } from "../components/NavParts";
+import "./ObjectGraphPage.css";
 
 const VIEWS: [string, string][] = [["graph", "Graph"], ["access", "Role × index access"]];
 

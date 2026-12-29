@@ -1,6 +1,7 @@
 import { StackTag } from "./StackTag";
 import { memo, useState } from "react";
 import { dayLabel } from "../lib/health";
+import { stepDay } from "../lib/chartSummary";
 import type { SizeNode } from "../lib/dataSize";
 
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
@@ -15,6 +16,8 @@ export const StackedTrend = memo(function StackedTrend({ data: given, width, hei
   width: number; height?: number; onPick?: (id: string) => void;
 }) {
   const [hover, setHover] = useState<number | null>(null);
+  // What the arrow keys last chose, said in a polite live region (the hover box is only seen).
+  const [said, setSaid] = useState("");
   const all = given;
   let data = given;
   const otherAll = all.series.find((x) => x.id === "other");
@@ -45,7 +48,16 @@ export const StackedTrend = memo(function StackedTrend({ data: given, width, hei
   });
   const ticks = [0, nice / 2, nice];
   const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(w / 80))));
-  const label = `Events a day, ${dayLabel(data.start, 0)} to ${dayLabel(data.start, n - 1)}: ${data.series.map((s) => `${s.name} ${compact.format(s.counts.reduce((t, c) => t + c, 0) / n)} a day on average`).join("; ")}`;
+  const label = `Events a day, ${dayLabel(data.start, 0)} to ${dayLabel(data.start, n - 1)}: ${data.series.map((s) => `${s.name} ${compact.format(s.counts.reduce((t, c) => t + c, 0) / n)} a day on average`).join("; ")}. Left and right arrow keys step through the days`;
+  const dayText = (i: number) => `${dayLabel(data.start, i)}${i === n - 1 ? " (latest day, may be partial)" : ""}: ${[...data.series].reverse().map((s) => `${s.name} ${compact.format(s.counts[i])}`).join(", ")}; total ${compact.format(totals[i])}`;
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") { setHover(null); setSaid(""); return; }
+    const to = stepDay(e.key, hover, n);
+    if (to === undefined) return;
+    e.preventDefault();
+    setHover(to);
+    setSaid(dayText(to));
+  };
   return (
     <div className="size-trend">
       <ul className="size-trend-legend small" aria-label="Series">
@@ -63,7 +75,8 @@ export const StackedTrend = memo(function StackedTrend({ data: given, width, hei
         </p>
       )}
       <div className="size-trend-plot">
-        <svg width={w + pad.l + pad.r} height={height} role="img" aria-label={label}
+        <svg width={w + pad.l + pad.r} height={height} role="img" aria-label={label} tabIndex={0} className="size-trend-svg"
+          onKeyDown={onKey} onBlur={() => setHover(null)}
           onMouseMove={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             const i = n > 1 ? Math.round(((e.clientX - r.left - pad.l) / w) * (n - 1)) : 0;
@@ -97,6 +110,20 @@ export const StackedTrend = memo(function StackedTrend({ data: given, width, hei
           </div>
         )}
       </div>
+      <p className="visually-hidden" aria-live="polite">{said}</p>
+      {/* Every day's values, for keyboard and screen-reader use and to copy (as the Sankey has). */}
+      <details className="topo-flow-table size-trend-table">
+        <summary className="small">As a table</summary>
+        <div className="table-wrap">
+          <table className="mini-table">
+            <caption className="visually-hidden">Events a day by part</caption>
+            <thead><tr><th scope="col">Day</th>{data.series.map((s) => <th key={s.id} scope="col" className="num">{s.name}</th>)}<th scope="col" className="num">Total</th></tr></thead>
+            <tbody>{totals.map((t, i) => (
+              <tr key={i}><th scope="row">{dayLabel(data.start, i)}</th>{data.series.map((s) => <td key={s.id} className="num">{s.counts[i].toLocaleString()}</td>)}<td className="num">{t.toLocaleString()}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </details>
     </div>
   );
 });

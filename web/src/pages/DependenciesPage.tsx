@@ -16,6 +16,7 @@ import {
   BUSY_LINKS, CHAINS, LOOP_KIND, commonGroundSteps, findIslands, findLoops, followChains, nearDuplicates, reliance, topRelied,
   type Loop, type LoopKind, type Shared,
 } from "../lib/graphAnalysis";
+import "./DependenciesPage.css";
 
 type View = "loops" | "relied" | "islands" | "duplicates" | "common" | "chains";
 const VIEWS: [View, string][] = [
@@ -417,7 +418,7 @@ function ChainsView() {
             columns={[
               { label: "Starts at", value: (r) => r.start.name, render: (r) => <Obj e={r.start} type={false} /> },
               { label: "Ends reached", className: "num", value: (r) => r.ends, render: (r) => r.ends ? `${r.ends}${r.capped ? "+" : ""}` : <span className="muted">None{r.capped ? " found" : ""}</span> },
-              { label: "One way", noSort: true, value: (r) => r.example?.map((e) => e.name).join(" → ") ?? "", render: (r) => r.example ? <span className="small"><Chain items={r.example.slice(1)} /></span> : <span className="muted cell-empty" aria-label="none">—</span> },
+              { label: "One way", noSort: true, value: (r) => r.example?.map((e) => e.name).join(" → ") ?? "", render: (r) => r.example ? <span className="small"><Chain items={r.example.slice(1)} /></span> : <span className="muted cell-empty"><span aria-hidden="true">—</span><span className="visually-hidden">none</span></span> },
             ]}
           />
         </>

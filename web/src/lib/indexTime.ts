@@ -37,6 +37,3 @@ const LABELS: Record<string, string> = {
 };
 
 export const actionLabel = (a: string) => LABELS[a] ?? a;
-
-/** Rules that lose or move data: dropped, routed elsewhere, forwarded. */
-export const DATA_MOVING = new Set(["drop", "keep", "routeToIndex", "forwardTcp", "forwardSyslog", "forwardHttp", "indexAndForward"]);

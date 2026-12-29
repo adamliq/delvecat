@@ -635,5 +635,7 @@ def test_the_command_row_carries_the_streak_the_report_alerts_on(app, monkeypatc
     conf.read(Path(mod.__file__).parent.parent / "default" / "savedsearches.conf")
     report = conf["Licoryx Delvecat - scheduled import"]
     # An alert on the streak, not on each failure, that sends nothing by itself.
-    assert report["alert_condition"] == "search failures_in_row>=3"
+    assert report["alert_condition"] == (
+        'search failures_in_row>=3 OR kvstore="disabled" OR kvstore="failed"'
+    )
     assert report["alert.track"] == "1" and report["actions"] == "" and report["disabled"] == "1"

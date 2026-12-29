@@ -10,6 +10,7 @@ import { pluralTypeLabel, typeLabel } from "../lib/labels";
 import { domainPath, entityPath, searchPath } from "../lib/routes";
 import { safeHref } from "../lib/safeHref";
 import { useFlow } from "../lib/useFlow";
+import { ShowbackTotals } from "../components/Showback";
 
 /** Assets listed per type before "See all". */
 const ASSET_LIMIT = 100;
@@ -51,6 +52,7 @@ export function DataProductPage() {
   }, [assets]);
   const edges = useMemo(() => (product && flow ? boundary(catalog, product, flow) : undefined), [catalog, product, flow]);
   const r = useMemo(() => rollup(assets, risk), [assets, risk]);
+  const productNames = useMemo(() => new Set([name]), [name]);
   if (!product) {
     return <div className="stack"><h1>Not found</h1><p>No data product named <code>{name}</code> is in this bundle.</p></div>;
   }
@@ -67,6 +69,7 @@ export function DataProductPage() {
         ) : null}
       </div>
       <RollupTiles r={r} browse={searchPath({ dataProduct: product.name })} riskPending={!risk} />
+      <ShowbackTotals catalog={catalog} by="product" names={productNames} />
       <section aria-labelledby="product-boundary-h">
         <h2 id="product-boundary-h">Outside the product</h2>
         <div className="rel-grid">

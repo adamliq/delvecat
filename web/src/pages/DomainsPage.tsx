@@ -10,6 +10,8 @@ import { plural } from "../lib/labels";
 import { Meter } from "../components/Meter";
 import { domainPath, productPath, searchPath } from "../lib/routes";
 import { safeHref } from "../lib/safeHref";
+import { ShowbackTotals } from "../components/Showback";
+import "./DomainsPage.css";
 
 const ASSET_LIMIT = 100;
 const names = new Intl.Collator();
@@ -126,6 +128,7 @@ export function DomainsPage() {
           <>
             <DomainTree items={all} summaries={summaries} />
             <p className="muted small">{plural(idx.unassigned, "object has", "objects have")} no domain (configured objects and those only seen in the data). <Link to={searchPath({})}>Browse</Link> and filter by Domain to review them.</p>
+            <p className="small"><Link to="/datasize?group=domain">License and disk by domain</Link> · <Link to="/datasize?group=owner">by owner team</Link> · <Link to="/datasize?group=product">by data product</Link></p>
           </>
         )}
         {products.length > 0 && (
@@ -167,6 +170,7 @@ export function DomainsPage() {
         {domain?.links?.length ? <p className="small">{domain.links.map((l) => <a key={l.url} href={safeHref(l.url)} target="_blank" rel="noreferrer">{l.title ?? l.url} </a>)}</p> : null}
       </div>
       <RollupTiles r={summaries.get(name)?.r ?? rollup(assets, risk)} browse={searchPath({ domain: [...tree] })} riskPending={!risk} />
+      <ShowbackTotals catalog={catalog} by="domain" names={tree} />
       {children.length > 0 && (
         <section>
           <h2>Sub-domains</h2>

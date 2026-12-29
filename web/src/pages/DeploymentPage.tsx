@@ -12,6 +12,7 @@ import { plural, prop, typeLabel } from "../lib/labels";
 import { AppMatrix, FlowView, HostPath, TierDiagram, TopoTree } from "../components/DeploymentViews";
 import { useUrlState } from "../lib/urlState";
 import { oneOf } from "../lib/params";
+import "./DeploymentPage.css";
 
 /** The views below the tier diagram. */
 const VIEWS = [

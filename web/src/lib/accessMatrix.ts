@@ -36,6 +36,12 @@ export function indexMatches(pattern: string, name: string): boolean {
 }
 const anyMatch = (patterns: string[], name: string) => patterns.some((p) => indexMatches(p, name));
 
+/** Whether a role's own or imported srchIndexesDisallowed names an index. Splunk combines a
+ * user's roles and a disallow in any of them wins over an allow in another. */
+export function roleDenies(role: Entity, name: string): boolean {
+  return anyMatch([...list(role, "srchIndexesDisallowed"), ...list(role, "importedSrchIndexesDisallowed")], name);
+}
+
 /** The matrix for one stack (every stack when none is given). */
 export function accessMatrix(catalog: Catalog, instance?: string): AccessMatrix {
   const inStack = (e: Entity) => !instance || e.instance === instance;

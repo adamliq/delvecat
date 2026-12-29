@@ -161,8 +161,77 @@ def _unquote(v: str) -> str:
 
 # --- macro expansion ----------------------------------------------------------------------
 
-MacroResolver = Callable[[str], "tuple[str, list[str]] | None"]
-"""Given a macro name such as ``"rare_port_threshold(1)"``, return (definition, arg names)."""
+MacroResolver = Callable[[str], "tuple[str, list[str]] | tuple[str, list[str], bool] | None"]
+"""Given a macro name such as ``"rare_port_threshold(1)"``, return (definition, arg names),
+or (definition, arg names, is eval macro)."""
+
+_STRING_LITERAL = re.compile(r'^"(?:[^"\\]|\\.)*"$', re.S)
+_NUMBER = re.compile(r"^-?\d+(?:\.\d+)?$")
+_BRANCHING = re.compile(r"^(if|case)\s*\((.*)\)$", re.S | re.I)
+
+
+def _eval_text(expr: str) -> str | None:
+    """The text an eval expression gives when it is a constant: a string literal, string
+    literals joined with ``.``, or a number. None: only known when the search runs."""
+    expr = expr.strip()
+    if _NUMBER.match(expr):
+        return expr
+    parts = [p.strip() for p in split_top(expr, ".")]
+    if parts and all(_STRING_LITERAL.match(p) for p in parts):
+        return "".join(_unquote(p) for p in parts)
+    return None
+
+
+def _balanced(s: str) -> bool:
+    """Whether every ")" outside quotes closes a "(" of ``s`` itself."""
+    depth = 0
+    for _, c, _ in _scan(s, "("):
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
+def eval_macro_readings(expr: str) -> list[str] | None:
+    """What an eval macro (iseval=1) puts in the search: Splunk evaluates its definition
+    and pastes the result, so a quoted string gives its text, and ``if()`` or ``case()``
+    with constant branches give one of them (all are returned, as alternatives). None when
+    the result depends on something only known at run time."""
+    text = _eval_text(expr)
+    if text is not None:
+        return [text]
+    m = _BRANCHING.match(expr.strip())
+    if not m or not _balanced(m.group(2)):
+        return None  # e.g. if(...) . lower(x): the last ")" is not the if's own
+    args = split_top(m.group(2), ",")
+    # if(cond, then, else); case(cond1, value1, cond2, value2, ...)
+    values = args[1:3] if m.group(1).lower() == "if" else args[1::2]
+    if not values or (m.group(1).lower() == "if" and len(args) != 3):
+        return None
+    readings = [_eval_text(v) for v in values]
+    if any(r is None for r in readings):
+        return None
+    return list(dict.fromkeys(r for r in readings if r is not None))
+
+
+def eval_macro_spl(expr: str) -> str:
+    """The SPL that stands for an eval macro's result while analysing: its one reading,
+    its readings joined with OR when they are search terms (so each one's index= counts),
+    or a dynamic marker when it is not known before the search runs."""
+    readings = eval_macro_readings(expr)
+    if readings is None:
+        return " $dynamic$ "
+    if len(readings) == 1:
+        return readings[0]
+    if any(len(split_top(r, "|")) > 1 for r in readings):
+        # Different pipelines cannot be joined into one: read the first, the rest are
+        # only known when the search runs.
+        return f"{readings[0]} $dynamic$ "
+    return " OR ".join(f"( {r} )" for r in readings)
+
 
 _MACRO_CALL = re.compile(r"^\s*([\w.:-]+)\s*(?:\((.*)\))?\s*$", re.S)
 
@@ -250,9 +319,13 @@ def expand_macros(
             unresolved.append(full)
             out.append(unresolved_mark)
             continue
-        definition, arg_names = found
+        definition, arg_names = found[0], found[1]
+        is_eval = len(found) > 2 and bool(found[2])
         for arg_name, value in zip(arg_names, args):
             definition = definition.replace(f"${arg_name}$", _unquote(value))
+        if is_eval:
+            # Splunk evaluates an eval macro and pastes the result, not the expression.
+            definition = eval_macro_spl(definition)
         inner, _, inner_unresolved = expand_macros(
             definition, resolve, depth + 1, unresolved_mark=unresolved_mark
         )
@@ -489,9 +562,29 @@ def _command(name: str, args: str, out: SplAnalysis) -> None:
         if "." in path and "$" not in path:
             out.datasets.add(path)
 
+    def from_dataset(text: str) -> None:
+        """<kind>:<name>, as | from and | union name a dataset."""
+        m = _FROM_ARG.match(text)
+        if m:
+            kind, value = m.group(1).lower(), _unquote(m.group(2))
+            if kind == "datamodel":
+                model(value)
+            elif kind in ("lookup", "inputlookup"):
+                ref("reads", "lookup", value)
+            else:
+                ref("reads", "savedSearch", value)
+
     if name == "search":
         _search_terms(args, out)
-    elif name in ("tstats", "mstats", "metadata", "metasearch", "eventcount", "dbinspect"):
+    elif name in (
+        "tstats",
+        "mstats",
+        "mcatalog",  # | mcatalog values(metric_name) WHERE index=em_metrics
+        "metadata",
+        "metasearch",
+        "eventcount",
+        "dbinspect",
+    ):
         _search_terms(re.sub(r"(?i)\b(from|by|groupby)\b.*?(?=\bwhere\b|$)", " ", args), out)
         only = name == "tstats" and _SUMMARIES_ONLY.search(args)
         for m in _DATAMODEL_ARG.finditer(args):
@@ -520,19 +613,27 @@ def _command(name: str, args: str, out: SplAnalysis) -> None:
             name == "datamodel"
             and pos
             and "$" not in pos[0]
-            and any(p.lower() == "summariesonly" for p in pos[1:3])
+            # the mode word, or the summariesonly=true option of the search modes
+            and (
+                any(p.lower() == "summariesonly" for p in pos[1:3]) or _SUMMARIES_ONLY.search(args)
+            )
         ):
             out.summaries_only.add(pos[0].strip("\"'").split(".")[0])
     elif name == "from":
-        m = _FROM_ARG.match(args)
-        if m:
-            kind, value = m.group(1).lower(), _unquote(m.group(2))
-            if kind == "datamodel":
-                model(value)
-            elif kind in ("lookup", "inputlookup"):
-                ref("reads", "lookup", value)
-            else:
-                ref("reads", "savedSearch", value)
+        from_dataset(args)
+    elif name == "union":
+        # | union datamodel:X savedsearch:Y [search ...]: each named dataset as | from reads
+        # it (the subsearches are followed with the pipeline).
+        for t in _tokens(args):
+            from_dataset(t)
+    elif name == "sendalert":
+        # | sendalert <action> param.<name>=...: runs the alert action as a configured
+        # action.<name> does (knowledge._action_lineage), with what risk and notable write.
+        pos = _positional(args)
+        action = pos[0] if pos else None
+        ref("triggers", "adaptiveResponseAction", action)
+        if action in ("risk", "notable"):
+            ref("writes", "index", _options(args).get("param.index") or action)
     elif name == "lookup":
         pos = _positional(args)
         ref("uses", "lookup", pos[0] if pos else None)

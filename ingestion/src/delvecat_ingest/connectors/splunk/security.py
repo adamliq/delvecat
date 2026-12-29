@@ -269,9 +269,45 @@ _SECRETISH = re.compile(r"^(?=.*[\d\W_]).+$|^.{12,}$")
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
 
 
+# A Splunk session key or token sent the way splunkd takes it ("Authorization: Splunk
+# <key>"): only a long run of key characters with letters and digits, so "Splunk
+# Enterprise Security" is left alone.
+_SPLUNK_SCHEME = re.compile(r"\b(Splunk)\s+([A-Za-z0-9._~+/=^-]{16,})")
+
+
+# What a Splunk credential looks like on its own (no "Authorization:" before it): a HEC
+# token (a GUID), a JSON web token (eyJ...) or a session key (16 or more key characters
+# with no dots or hyphens). Product names, versions and URLs after "Splunk" (DB-Connect-3.18.0,
+# docs.splunk.com/...) have dots or hyphens between words, so they stay.
+_GUID = re.compile(r"[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}")
+_SESSION_KEY = re.compile(r"[A-Za-z0-9_~+/=^]{16,}")
+# "Authorization:" or "-H" (curl) just before the scheme word: what follows is a credential.
+_AUTH_BEFORE = re.compile(r"(?i)(?:authorization\s*[:=]\s*[\"']?|-H\s+[\"']?)$")
+
+
+def _after_auth(m: re.Match[str]) -> bool:
+    return bool(_AUTH_BEFORE.search(m.string[max(0, m.start() - 40) : m.start()]))
+
+
+def _splunk_scheme(m: re.Match[str]) -> str:
+    key = m.group(2)
+    if not (re.search(r"\d", key) and re.search(r"[A-Za-z]", key)):
+        return m.group(0)
+    if (
+        _after_auth(m)
+        or _GUID.fullmatch(key)
+        or (key.startswith("eyJ") and len(key) >= 32)
+        or _SESSION_KEY.fullmatch(key)
+    ):
+        return f"{m.group(1)} <redacted>"
+    return m.group(0)
+
+
 def _credential(m: re.Match[str]) -> str:
     word, sep, value = m.group(1), m.group(2), m.group(3)
     quoted = value[:1] in "\"'"
+    if value.strip("\"'") == "*":
+        return m.group(0)  # "password=*" is a filter on the field, with no secret in it
     if ":" in sep and not quoted and not _SECRETISH.match(value):
         return m.group(0)
     return f"{word}{sep}{_quoted(value)}"
@@ -286,9 +322,115 @@ def _quoted(value: str) -> str:
 def scrub_text(text: str) -> str:
     """Free text with email addresses and credential-like values (``password=...``,
     ``token: ...``, ``Bearer ...``) replaced."""
+    from ...redact import mask_webhooks
+
     out = sub_addresses(text, "<email>")
     out = _CREDENTIAL.sub(_credential, out)
-    return _BEARER.sub(lambda m: f"{m.group(1)} <redacted>", out)
+    out = _SPLUNK_SCHEME.sub(_splunk_scheme, out)
+    out = _BEARER.sub(lambda m: f"{m.group(1)} <redacted>", out)
+    # A chat webhook's secret is in its path (hooks.slack.com/services/T/B/secret).
+    return mask_webhooks(out) if "://" in out else out
+
+
+# Credential words whose literal values in SPL are flagged, not rewritten (literal_secrets).
+_LITERAL_WORD = (
+    r"password|passwd|pwd|secret|client[_-]?secret|token|auth[_-]?token|access[_-]?token|"
+    r"api[_-]?key|apikey|access[_-]?key"
+)
+# One "=" (not "==", "!=", "<=", ">=" or "=~"), then a quoted or bare value that is not a
+# function call (token=md5(x)).
+_LITERAL = re.compile(
+    rf"(?i)(?<![\w.])({_LITERAL_WORD})(\s*(?<![=!<>])=(?![=~])\s*)"
+    r"(\"[^\"]*\"|'[^']*'|[^\s\"',;()|\[\]]+)(?!\s*\()"
+)
+
+
+def literal_secret(value: str) -> bool:
+    """Whether a value written after ``password=`` (or token=, api_key=, ...) is a secret
+    typed into the text rather than a filter: no wildcard, no $token$ or %macro%, no
+    space, eight characters or more, with letters and digits. ``password=*``,
+    ``token=$tok$`` and ``api_key=user_key`` (another field) are filters."""
+    v = value.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+        v = v[1:-1]
+    if len(v) < 8 or any(c in v for c in "*$%<> "):
+        return False
+    return bool(re.search(r"\d", v) and re.search(r"[A-Za-z]", v))
+
+
+def literal_secrets(text: str, words: str | None = None) -> list[tuple[str, str, str]]:
+    """The literal secrets written in ``text`` (SPL), as (word, separator, value), in
+    order; ``words`` (a regex) narrows which credential words count."""
+    found = []
+    for m in _LITERAL.finditer(text or ""):
+        if words and not re.fullmatch(words, m.group(1), re.I):
+            continue
+        if literal_secret(m.group(3)):
+            found.append((m.group(1), m.group(2), m.group(3)))
+    return found
+
+
+def mask_literal_secrets(text: str, words: str) -> str:
+    """``text`` with the literal secrets after ``words`` (a regex of credential words)
+    replaced by <redacted>, in the quotes they had; filters (``token=*``) stay."""
+
+    def masked(m: re.Match[str]) -> str:
+        if not re.fullmatch(words, m.group(1), re.I) or not literal_secret(m.group(3)):
+            return m.group(0)
+        return f"{m.group(1)}{m.group(2)}{_quoted(m.group(3))}"
+
+    return _LITERAL.sub(masked, text)
+
+
+def scrub_spl(text: str) -> str:
+    """SPL people typed (ad-hoc and dashboard searches) as it may be shown: email
+    addresses, literal passwords, tokens and keys (``token=ab12cd34``), authorization
+    header values and chat webhook URLs replaced. Unlike scrub_text, which is for prose,
+    filters (``password=*``, ``token=$tok$``), macro calls, subsearches and function calls
+    stay as written, so the text still reads (and parses) as the search it was."""
+    from ...redact import mask_webhooks
+
+    out = mask_literal_secrets(mask_auth_headers(sub_addresses(text, "<email>")), _LITERAL_WORD)
+    # "password: <value>" typed as a search term, as scrub_text masks it in prose; a pipe, a
+    # bracket or a filter after the colon is left alone.
+    out = _COLON_SECRET.sub(
+        lambda m: (
+            f"{m.group(1)}{m.group(2)}{_quoted(m.group(3))}"
+            if literal_secret(m.group(3))
+            else m.group(0)
+        ),
+        out,
+    )
+    return mask_webhooks(out) if "://" in out else out
+
+
+_COLON_SECRET = re.compile(
+    rf"(?i)(?<![\w.])({_LITERAL_WORD})(\s*:\s*)(\"[^\"]*\"|'[^']*'|[^\s\"',;()|\[\]]+)"
+)
+
+
+def mask_auth_headers(text: str) -> str:
+    """``text`` with the credential of an HTTP authorization scheme (Bearer, Basic,
+    Splunk) replaced by <redacted>, when it looks like one (letters and digits)."""
+
+    def masked(m: re.Match[str]) -> str:
+        key = m.group(0).split(None, 1)[1]
+        if m.group(1).lower() == "basic":
+            # Basic credentials are base64 (no hyphens or dots, unlike "Basic
+            # authentication-required-v2"); after "Authorization:" a short one counts too.
+            if not re.fullmatch(r"[A-Za-z0-9+/]+=*", key):
+                return m.group(0)
+            if _after_auth(m) or (len(key) >= 16 and re.search(r"\d", key)):
+                return f"{m.group(1)} <redacted>"
+            return m.group(0)
+        if _after_auth(m) or (
+            len(key) >= 16 and re.search(r"\d", key) and re.search(r"[A-Za-z]", key)
+        ):
+            return f"{m.group(1)} <redacted>"
+        return m.group(0)
+
+    out = _BEARER.sub(masked, text)
+    return _SPLUNK_SCHEME.sub(_splunk_scheme, out)
 
 
 def next_steps_text(text: Any) -> str | None:

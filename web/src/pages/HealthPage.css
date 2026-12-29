@@ -1,0 +1,23 @@
+/* The rules only HealthPage.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+.finding-handled { opacity: 0.65; }
+.safe-hint { color: var(--text); }
+.safe-hint::before { content: "✓ "; color: var(--status-good); }
+.stack-tight { display: grid; gap: 2px; }
+/* Health: tiles and the findings by check side by side on wide windows, so the findings
+   themselves start nearer the top. */
+.health-top { display: grid; gap: 16px 32px; }
+@media (min-width: 1200px) { .health-top:has(.health-top-checks) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
+.health-top-checks h2 { margin-top: 0; }
+.health-thresholds > summary { cursor: pointer; color: var(--accent); width: fit-content; }
+.health-thresholds p { margin: 4px 0 0; }
+.results-count:focus { outline: none; }
+.results-count:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+/* A note that figures are older than they look (shared look with the server panel's). */
+.callout-warning { margin: 6px 0 10px; padding: 6px 10px; border-left: 3px solid var(--status-warning); border-radius: 4px;
+  background: color-mix(in srgb, var(--status-warning) 12%, transparent); }
+/* A finding's "How to fix" and "Acknowledge" on one line (they open below it). */
+.finding-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: flex-start; }
+.finding-actions > * { margin: 0; }
+.finding-actions > details[open] { flex-basis: 100%; }

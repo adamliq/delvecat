@@ -1,0 +1,39 @@
+/* The rules only SchemasPage.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+.schema-filters input[type="search"] { padding: 7px 10px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; min-width: min(100%, 260px); }
+.schema-filters input[type="range"] { width: 110px; }
+/* The network scales with the window between a readable minimum (narrow windows
+   scroll it sideways) and a maximum (wide windows do not blow its labels up). */
+.network-box { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow-x: auto; }
+.network-svg { display: block; width: 100%; min-width: 640px; max-width: 1100px; height: auto; margin: 0 auto; }
+/* Edges 3:1 against the surface: muted ink at 0.75 (was 0.3, 1.5:1). */
+.net-edge { stroke: var(--muted); stroke-opacity: 0.75; }
+.net-edge-lit { stroke-opacity: 0.85; stroke: var(--accent); }
+.net-edge-dim { stroke-opacity: 0.15; }
+.net-node { cursor: pointer; outline: none; transition: opacity 120ms; }
+.net-node:focus-visible .net-hit { stroke: var(--accent); stroke-width: 2; }
+.net-dim { opacity: 0.18; }
+.net-hit { fill: transparent; }
+.net-st { stroke: var(--surface); stroke-width: 2; }
+.net-other { fill: var(--viz-neutral); background: var(--viz-neutral); }
+.net-field { fill: var(--surface); stroke: var(--muted); stroke-width: 2; }
+.net-inconsistent { stroke: var(--status-warning); stroke-width: 2.5; }
+.net-glyph { font-size: 9px; font-weight: 700; fill: var(--text); pointer-events: none; }
+.net-selected .net-st, .net-selected .net-field { stroke: var(--accent); stroke-width: 3; }
+.net-label { font-size: 12px; fill: var(--text); font-weight: 550; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; pointer-events: none; }
+.net-label-field { font-weight: 400; fill: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
+.net-key-field { background: var(--surface); border: 1.5px solid var(--muted); }
+.net-inconsistent-key { border: 2.5px solid var(--status-warning); width: 14px; height: 14px; font-size: 9px; font-weight: 700; text-align: center; line-height: 9px; color: var(--text); }
+.network-detail { padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.network-detail h3 { margin: 0 0 4px; }
+/* Schema matrix (R-23): sourcetypes by shared field names. */
+.network-pending { display: grid; place-items: center; }
+.net-label-hover { font-weight: 600; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.schema-matrix-wrap { max-height: 70vh; }
+/* Schemas: the search box fits its placeholder */
+.schema-filters form[role="search"] input { min-width: 22rem; }
+@media (max-width: 700px) {
+  .schema-filters form[role="search"] { width: 100%; }
+  .schema-filters form[role="search"] input { min-width: 0; width: 100%; }
+}

@@ -1,0 +1,25 @@
+# Weekly update pull requests for what CI and the release run on: the GitHub Actions
+# (pinned to commit SHAs, with the version in a comment Dependabot keeps current), the web
+# app's npm packages and the ingestion package's uv lock file.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      dev-dependencies:
+        dependency-type: development
+  - package-ecosystem: uv
+    directory: /ingestion
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

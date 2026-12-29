@@ -347,7 +347,10 @@ export async function lookInIndex(index: string, fetchFn: Fetch = (u, i) => fetc
   return { offers: data.offers ?? [], declined, ...("indexEvents" in data ? { indexEvents: data.indexEvents ?? null } : {}) };
 }
 
-/** What other stacks sent to ``index`` (read with your own session). */
+/**
+ * What other stacks sent to ``index`` (read with your own session).
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export async function listIndexOffers(index: string, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<IndexOffer[]> {
   return (await lookInIndex(index, fetchFn)).offers;
 }
@@ -431,7 +434,10 @@ export function importedFromOtherHost(offer: IndexOffer, bundle: Pick<CatalogBun
   return other?.imported?.host;
 }
 
-/** The SPL that sends this stack's catalog: alone, or after each scheduled build. */
+/**
+ * The SPL that sends this stack's catalog: alone, or after each scheduled build.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function sendSearch(index: string, build?: string): string {
   return build ? `${build} send=true | collect index=${index}` : `| delvecatexport | collect index=${index}`;
 }

@@ -1,7 +1,7 @@
 import { onTabKeys } from "../lib/tabKeys";
 import { stageOf } from "../lib/flowGraph";
 import { inDeployment } from "../lib/deploymentGraph";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useSliced } from "../lib/sliced";
 import { LOOP_KIND, findLoops, loopsOf, nearDuplicates } from "../lib/graphAnalysis";
 import { TierPanel } from "../components/TierPanel";
@@ -15,6 +15,9 @@ import { DataModelFeeders } from "../components/DataModelFeeders";
 import { DataSources } from "../components/DataSources";
 import { DetectionPanel } from "../components/DetectionPanel";
 import { SecurityLinksPanel } from "../components/SecurityLinksPanel";
+import { DetectionValuePanel } from "../components/DetectionValuePanel";
+import { OwnsPanel } from "../components/OwnsPanel";
+import { IndexAccessPanel } from "../components/IndexAccessPanel";
 import { tenantIdOf } from "../lib/azureTenants";
 import { SoarPanel } from "../components/SoarPanel";
 import { isSoarObject, playbookState, productOf, STATELESS_TYPES } from "../lib/soar";
@@ -43,7 +46,6 @@ import { ClampText } from "../components/ClampText";
 import { MiddleText } from "../components/MiddleText";
 import { RawJson } from "../components/RawJson";
 import { DataModelSummary } from "../components/DataModelSummary";
-import { PipelineDetailPanel } from "../components/PipelineDetailPanel";
 import { CommandList } from "../components/CommandList";
 import { CapabilityPanel } from "../components/CapabilityPanel";
 import { DiffTable } from "../components/DiffTable";
@@ -56,7 +58,7 @@ import { useFlow } from "../lib/useFlow";
 import { effectiveDescription } from "../lib/annotate";
 import { PropContext, PropValue } from "../components/PropValue";
 import { DeployedBy } from "../components/DeployedBy";
-import { RsyslogConfigPanel, RsyslogDestinationPanel, rsyslogOwnKeys } from "../components/RsyslogPanel";
+import { rsyslogOwnKeys } from "../lib/rsyslogKeys";
 import { SectionNav } from "../components/SectionNav";
 import { SplCode } from "../components/SplCode";
 import { propLabel, SHOWN_ELSEWHERE } from "../lib/propertyFormat";
@@ -83,6 +85,12 @@ const STORAGE_KEYS = new Set([
   "retentionDays", "maxTotalDataSizeMB", "maxGlobalDataSizeMB", "frozenTimePeriodInSecs", "frozenAction",
   "homePath", "coldPath", "thawedPath", "coldToFrozenDir", "coldToFrozenScript", "remotePath", "maxDataSize",
 ]);
+// The rsyslog panels and the rsyslog parser they run load only on rsyslog pages.
+const RsyslogConfigPanel = lazy(() => import("../components/RsyslogPanel").then((m) => ({ default: m.RsyslogConfigPanel })));
+// The same for the Ingest Processor pipeline panel (and the pipeline parser it reads).
+const PipelineDetailPanel = lazy(() => import("../components/PipelineDetailPanel").then((m) => ({ default: m.PipelineDetailPanel })));
+const RsyslogDestinationPanel = lazy(() => import("../components/RsyslogPanel").then((m) => ({ default: m.RsyslogDestinationPanel })));
+
 const CODE: Record<string, string> = {
   search: "SPL",
   definition: "Definition",
@@ -369,13 +377,18 @@ export function EntityPage() {
           }} />}
 
           {entity.type === "input" && <DeployedBy catalog={catalog} entity={entity} />}
-          {entity.type === "rsyslogConfig" && <RsyslogConfigPanel catalog={catalog} entity={entity} />}
-          {entity.type === "rsyslogDestination" && <RsyslogDestinationPanel catalog={catalog} entity={entity} />}
+          {(entity.type === "rsyslogConfig" || entity.type === "rsyslogDestination") && (
+            <Suspense fallback={<p className="muted" role="status">Loading the rsyslog panel…</p>}>
+              {entity.type === "rsyslogConfig" ? <RsyslogConfigPanel catalog={catalog} entity={entity} /> : <RsyslogDestinationPanel catalog={catalog} entity={entity} />}
+            </Suspense>
+          )}
 
           <SplunkbasePanel entity={entity} />
 
           {isDetection(entity) && <DetectionPanel catalog={catalog} entity={entity} />}
           <SecurityLinksPanel catalog={catalog} entity={entity} />
+          <DetectionValuePanel catalog={catalog} entity={entity} />
+          {entity.type === "user" && <OwnsPanel catalog={catalog} entity={entity} />}
           <SoarPanel catalog={catalog} entity={entity} />
           <DataModelFeeders catalog={catalog} entity={entity} />
           <OnboardingChecklist catalog={catalog} entity={entity} />
@@ -391,6 +404,7 @@ export function EntityPage() {
           <OtherStacks catalog={catalog} entity={entity} />
 
           <GovernancePanel catalog={catalog} entity={entity} />
+          {entity.type === "index" && <IndexAccessPanel catalog={catalog} entity={entity} />}
 
           <UsagePanel entity={entity} />
           {entity.type === "index" && <StoragePanel entity={entity} />}
@@ -451,7 +465,11 @@ export function EntityPage() {
                 : <pre className="code">{v as string}</pre>}
             </section>
           ))}
-          <PipelineDetailPanel catalog={catalog} entity={entity} />
+          {entity.type === "dmPipeline" && (
+            <Suspense fallback={<p className="muted" role="status">Loading the pipeline…</p>}>
+              <PipelineDetailPanel catalog={catalog} entity={entity} />
+            </Suspense>
+          )}
           <CommandList catalog={catalog} entity={entity} />
           <CapabilityPanel catalog={catalog} entity={entity} />
           {Array.isArray(props.createdBy) && (

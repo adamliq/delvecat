@@ -174,7 +174,7 @@ export function ComparePage() {
           </div>
         </div>
         <div className="table-wrap table-scrolls">
-          <table className="mini-table">
+          <table className="mini-table"><caption className="visually-hidden">Fields compared</caption>
             <thead><tr><th>Field</th><th>Status</th><th>Type in A</th><th>Type in B</th><th>Null rate A / B</th><th>Glossary term</th></tr></thead>
             <tbody>
               {shown.length === 0 && <tr><td colSpan={6} className="muted">No fields in this group.</td></tr>}

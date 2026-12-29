@@ -5,6 +5,11 @@ import { MEASURES } from "../lib/dataSize";
 import { DataSizeView } from "../components/DataSizeView";
 import { flag, useUrlState } from "../lib/urlState";
 import { oneOf } from "../lib/params";
+import { SHOWBACK_BY, showback, type ShowbackBy } from "../lib/showback";
+import { ShowbackTable } from "../components/Showback";
+import "./DataSizePage.css";
+
+const GROUP_IDS = SHOWBACK_BY.map((b) => b.id);
 
 const MEASURE_IDS = MEASURES.map((m) => m.id);
 
@@ -20,14 +25,36 @@ export function DataSizePage() {
   const flows = model?.indexes ?? [];
   // An unknown measure (?by=foo) is the default one.
   const measure = oneOf(params.get("by"), MEASURE_IDS, "disk");
+  // Showback: totals by domain, owner team or data product instead of the map (?group=).
+  const group = params.get("group") && (GROUP_IDS as string[]).includes(params.get("group")!) ? (params.get("group") as ShowbackBy) : undefined;
+  const internal = flag(params, "internal");
+  const rows = useMemo(() => (group && model ? showback(catalog, model.indexes, group, { internal }) : []), [catalog, model, group, internal]);
   return (
     <div className="datasize-page">
       <h1>Data size</h1>
       <p className="lede">How much data each stack, index and sourcetype holds on disk and takes in a day, how full each index is against its size cap, and where data is frozen before its retention. From the index settings and counts the build reads; nothing new is collected.</p>
-      {!ready ? <p className="muted" role="status">Working out sizes for {count.toLocaleString()} indexes…</p> : !flows.length ? <p className="muted">No indexes in this catalog.</p> : (
+      <div className="topo-toolbar">
+        <label className="sort">
+          Group by
+          <select value={group ?? ""} onChange={(e) => set({ group: e.target.value || undefined })}>
+            <option value="">Stack and index (map)</option>
+            {SHOWBACK_BY.map((b) => <option key={b.id} value={b.id}>{b.label} (showback)</option>)}
+          </select>
+        </label>
+      </div>
+      {ready && group ? (
+        <section aria-label="Showback">
+          <p className="small muted">
+            License, disk and events by the {SHOWBACK_BY.find((b) => b.id === group)!.label.toLowerCase()} the annotations give each index. An index with none is split among its sourcetypes by their share of its events (≈ marks those estimates);
+            what no annotation assigns is “Unassigned”. An index with several {group === "owner" ? "owners" : group === "product" ? "data products" : "domains"} is split evenly among them.
+            {internal ? "" : " Internal indexes are left out."}
+          </p>
+          <ShowbackTable rows={rows} by={group} />
+        </section>
+      ) : !ready ? <p className="muted" role="status">Working out sizes for {count.toLocaleString()} indexes…</p> : !flows.length ? <p className="muted">No indexes in this catalog.</p> : (
         <DataSizeView catalog={catalog} flows={flows} focus={params.get("in") ?? undefined} setFocus={(id) => set({ in: id })}
           measure={measure} setMeasure={(m) => set({ by: m === "disk" ? undefined : m })}
-          internal={flag(params, "internal")} setInternal={(on) => set({ internal: on, in: undefined })} />
+          internal={internal} setInternal={(on) => set({ internal: on, in: undefined })} />
       )}
     </div>
   );

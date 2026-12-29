@@ -1,0 +1,10 @@
+/* The rules only SankeyChart.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+.topo-flow { width: 100%; height: auto; display: block; }
+.topo-flow-link { fill: none; stroke: var(--accent); stroke-opacity: 0.25; }
+.topo-flow-link:hover { stroke-opacity: 0.55; }
+.topo-flow-link.estimated { stroke: var(--muted); stroke-opacity: 0.18; }
+.topo-flow-link.estimated:hover { stroke-opacity: 0.4; }
+.topo-flow-node { fill: var(--accent); }
+.topo-flow-label { font-size: 11px; fill: var(--text, currentColor); }

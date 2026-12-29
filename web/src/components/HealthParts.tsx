@@ -7,7 +7,9 @@ import { ackLabel, type Ack, type AckState } from "../lib/acks";
 import { announce } from "../lib/announce";
 import { checkTitle } from "../lib/findings";
 import { remedy, searchLink, type CheckCount, type Item } from "../lib/healthView";
+import { safeHref } from "../lib/safeHref";
 import { trendPositions } from "../lib/trend";
+import "./HealthParts.css";
 
 type Point = NonNullable<CatalogBundle["healthHistory"]>[number];
 
@@ -181,7 +183,7 @@ function RemedyBody({ item, webUrl, inSplunk, prefix }: { item: Item; webUrl?: s
         <div className="remedy-spl">
           <code>{spl}</code>
           <div>
-            {link && <a className="btn btn-small" href={link} target="_blank" rel="noreferrer">Open in Splunk search</a>}{" "}
+            {link && <a className="btn btn-small" href={link} target="_blank" rel="noreferrer" title={webUrl ? `Opens the search on ${hostOf(webUrl)}` : undefined}>Open in Splunk search</a>}{" "}
             <button type="button" className="btn btn-small" onClick={() => void copy(spl, "Copy this search")}>{copied ? "Copied" : "Copy search"}</button>
             <CopyStatus text={status} />
           </div>
@@ -271,7 +273,18 @@ export function NewBadge() {
   return <span className="badge badge-new" title="Not in the previous build">new</span>;
 }
 
+/** The host a link goes to, for its title (where the search text is sent). */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
 /** The instance's Splunk Web, for search links. */
 export function webUrlOf(bundle: CatalogBundle, e: Entity): string | undefined {
-  return bundle.instances.find((i) => i.id === e.instance)?.webUrl ?? undefined;
+  // Through safeHref as every other catalog-sourced link: an imported catalog's webUrl is
+  // another stack's word, and it gets the search text.
+  return safeHref(bundle.instances.find((i) => i.id === e.instance)?.webUrl);
 }

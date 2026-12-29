@@ -1,11 +1,13 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { BuildPartsLibrary } from "../components/BuildPartsLibrary";
 import { FilterBar } from "../components/FilterBar";
+import "./BuildPartsPage.css";
 
 /** Build parts: everything the Build page can collect, step by step (Help menu). */
 export function BuildPartsPage() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
+  const setQ = (v: string) => setParams((p) => { const n = new URLSearchParams(p); if (v) n.set("q", v); else n.delete("q"); return n; }, { replace: true });
   return (
     <div className="stack">
       <div>
@@ -18,9 +20,10 @@ export function BuildPartsPage() {
       <FilterBar
         label="Filter build parts"
         fields={[{ kind: "search", key: "q", label: "Contains", value: q, placeholder: "number, part, endpoint or search",
-          onChange: (v) => setParams((p) => { const n = new URLSearchParams(p); if (v) n.set("q", v); else n.delete("q"); return n; }, { replace: true }) }]}
+          onChange: setQ }]}
+        onClearAll={() => setQ("")}
       />
-      <BuildPartsLibrary q={q} />
+      <BuildPartsLibrary q={q} onClear={() => setQ("")} />
     </div>
   );
 }

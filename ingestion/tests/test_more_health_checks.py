@@ -184,6 +184,27 @@ def test_idle_users_with_more_than_ordinary_rights():
     assert not checks(never)
 
 
+def test_idle_user_finding_names_the_detections_it_owns():
+    deleter = ent("role", "can_delete", properties={"capabilities": ["delete_by_keyword"]})
+    idle = ent("user", "idle", properties={"roles": ["can_delete"]})
+    idle["usage"] = {"unused": True}
+    owned = [
+        ent("correlationSearch", f"es/Rule {n}", owner="idle", properties={"isScheduled": True})
+        for n in (1, 2, 3, 4)
+    ]
+    off = ent("correlationSearch", "es/Off", owner="idle", disabled=True)
+    mitre = ent("savedSearch", "app/Mapped", owner="idle", properties={"mitreAttack": ["T1078"]})
+    plain = ent("savedSearch", "app/Report", owner="idle", properties={"isScheduled": True})
+    other = ent("correlationSearch", "es/Theirs", owner="someone")
+    evaluate_health(
+        [deleter, idle, *owned, off, mitre, plain, other], AS_OF, None, [], {"usageSavedSearches"}
+    )
+    msg = checks(idle)[("inactivePrivileged", "warning")]
+    assert "it owns 5 enabled detections (Mapped, Rule 1, Rule 2 and 2 more)" in msg
+    assert "stop running if the account is removed" in msg
+    assert "Off" not in msg and "Report" not in msg and "Theirs" not in msg
+
+
 # --- 6: events in the future ---------------------------------------------------------
 
 

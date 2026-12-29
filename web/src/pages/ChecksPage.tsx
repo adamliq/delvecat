@@ -1,4 +1,6 @@
 import { useMemo } from "react";
+import { FILTER } from "../lib/filterLabels";
+import { NoMatches } from "../components/NoMatches";
 import { Link } from "react-router-dom";
 import { DataTable, type Column } from "../components/DataTable";
 import { FilterBar } from "../components/FilterBar";
@@ -8,7 +10,7 @@ import type { EntityType } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
 import { CHECK_RULES, thresholdLabel, thresholdValue } from "../lib/checkRules";
 import { CHECK_TITLES, checkTitle } from "../lib/findings";
-import { DEFAULT_THRESHOLDS, REMEDIES, SECTIONS, sectionOf } from "../lib/healthView";
+import { DEFAULT_THRESHOLDS, REMEDIES, SECTIONS, presentSections, sectionOf } from "../lib/healthView";
 import { typeLabel } from "../lib/labels";
 import { useHistoryParams } from "../lib/urlState";
 
@@ -45,6 +47,7 @@ export function ChecksPage() {
       else next.delete(key);
       return next;
     });
+  const clearAll = () => setParams((p) => { const n = new URLSearchParams(p); for (const k of ["q", "area", "severity", "found"]) n.delete(k); return n; });
 
   // Thresholds as this catalog's build set them (the first stack's report), else the defaults.
   const thresholds = useMemo(() => {
@@ -92,6 +95,7 @@ export function ChecksPage() {
     }).sort((a, b) => SECTIONS.findIndex((s) => s.id === a.area) - SECTIONS.findIndex((s) => s.id === b.area) || a.title.localeCompare(b.title))
       .map((r, i) => ({ ...r, no: i + 1 }));
   }, [now, thresholds]);
+  const areaOptions = useMemo(() => presentSections(rows, (r) => r.area), [rows]);
 
   const f = { q: params.get("q") ?? "", area: params.get("area") ?? "", severity: params.get("severity") ?? "", found: params.get("found") ?? "" };
   const shown = useMemo(() => {
@@ -161,14 +165,14 @@ export function ChecksPage() {
       <FilterBar
         label="Filter checks"
         count={{ shown: shown.length, total: rows.length, noun: "check", nouns: "checks" }}
-        onClearAll={() => setParams((p) => { const n = new URLSearchParams(p); for (const k of ["q", "area", "severity", "found"]) n.delete(k); return n; })}
+        onClearAll={clearAll}
         fields={[
           { kind: "search", key: "q", label: "Contains", value: f.q, placeholder: "number, check, object type, condition or fix", onChange: (v) => set("q", v) },
-          { kind: "select", key: "area", label: "Area", value: f.area, allLabel: "Every area",
-            options: SECTIONS.filter((s) => rows.some((r) => r.area === s.id)).map((s): [string, string] => [s.id, s.title]), onChange: (v) => set("area", v) },
-          { kind: "select", ordered: true, key: "severity", label: "Severity", value: f.severity, allLabel: "Any",
+          { kind: "select", key: "area", label: FILTER.area.label, value: f.area, allLabel: FILTER.area.all,
+            options: areaOptions, onChange: (v) => set("area", v) },
+          { kind: "select", ordered: true, key: "severity", label: FILTER.severity.label, value: f.severity, allLabel: FILTER.severity.all,
             options: [["critical", "Can be critical"], ["warning", "Warnings only"]], onChange: (v) => set("severity", v) },
-          { kind: "select", ordered: true, key: "found", label: "In this catalog", value: f.found, allLabel: "Any",
+          { kind: "select", ordered: true, key: "found", label: "In this catalog", value: f.found, allLabel: "All checks",
             options: [["yes", "Flags something"], ["no", "Flags nothing"]], onChange: (v) => set("found", v) },
         ]}
       />
@@ -179,7 +183,9 @@ export function ChecksPage() {
         rowKey={(r) => r.id}
         limit={200}
         csvName="delvecat-test-library.csv"
-        empty={<p className="muted">No check matches these filters.</p>}
+        sortParam="sort"
+        count={false} // the filter bar above says how many
+        empty={<NoMatches noun="check" onClear={clearAll} />}
       />
     </div>
   );

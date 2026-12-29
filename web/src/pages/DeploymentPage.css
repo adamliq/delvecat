@@ -1,0 +1,46 @@
+/* The rules only DeploymentPage.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+.topo-layout { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
+.topo-layout.with-panel { grid-template-columns: minmax(0, 1fr) 340px; }
+.topo-band { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; background: var(--surface, transparent); }
+.topo-band-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; cursor: pointer; list-style: none; }
+.topo-band-head::-webkit-details-marker { display: none; }
+.topo-band-head::before { content: "▸"; color: var(--muted); }
+.topo-band[open] > .topo-band-head { margin-bottom: 10px; }
+.topo-band[open] > .topo-band-head::before { content: "▾"; }
+.topo-more { margin-top: 8px; }
+.topo-band-head h2 { margin: 0; font-size: 1.15em; }
+.topo-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 14px; }
+.topo-row { display: contents; }
+.topo-col-head { font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+.topo-stack { display: flex; flex-direction: column; gap: 6px; }
+.topo-unserved { margin: 10px 0 0; }
+.topo-panel { position: sticky; top: 72px; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; max-height: calc(100vh - 96px); overflow: auto; background: var(--bg, #fff); }
+.topo-panel-head { display: flex; justify-content: space-between; align-items: center; }
+.topo-panel h2 { margin: 6px 0; font-size: 1.1em; overflow-wrap: anywhere; }
+.topo-panel-list h3 { font-size: 0.95em; margin: 12px 0 4px; }
+.topo-panel-list ul { margin: 0; padding-left: 18px; }
+@media (max-width: 900px) {
+  .topo-layout.with-panel { grid-template-columns: 1fr; }
+  .topo-grid { grid-template-columns: 1fr; }
+  .topo-col-head { display: none; }
+  .topo-row { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+}
+.critical-text { fill: var(--danger); color: var(--danger); }
+.topo-matrix th[scope=row] { text-align: left; white-space: nowrap; font-weight: 500; }
+.topo-matrix thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.topo-cell.critical { background: rgba(209, 67, 67, 0.14); }
+.topo-cell.idle { background: rgba(127, 127, 127, 0.1); }
+/* The grey of an idle cell took the accent link just under 4.5:1 in light mode. */
+.topo-cell.idle a { color: var(--accent-strong, var(--accent)); }
+.topo-key.critical { background: rgba(209, 67, 67, 0.14); }
+.topo-key.idle { background: rgba(127, 127, 127, 0.1); }
+.topo-tree, .topo-tree ul { list-style: none; padding-left: 18px; margin: 2px 0; }
+.topo-tree { padding-left: 0; }
+.topo-tree summary { cursor: pointer; padding: 2px 0; }
+.topo-hostpath { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.topo-hostpath > div { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--surface); }
+.topo-hostpath h3 { font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 6px; }
+.topo-hostpath ul { margin: 0; padding-left: 16px; }
+@media (max-width: 900px) { .topo-hostpath { grid-template-columns: 1fr; } }

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useHistoryParams } from "../lib/urlState";
 import { downloadCsvRows } from "../lib/health";
 import { usePrinting } from "../lib/printing";
 
@@ -28,6 +29,26 @@ export interface Column<T> {
 }
 
 type Dir = "ascending" | "descending";
+type Sort = { column: number; dir: Dir };
+
+/** A sort as kept in the address: the column's label, with a leading "-" when descending.
+ * By label, not position, so a link still sorts the same column when columns are added or
+ * shown and hidden. Exported for tests. */
+export function sortToParam(sort: Sort | null, labels: readonly string[]): string {
+  if (!sort || labels[sort.column] === undefined) return "";
+  return `${sort.dir === "descending" ? "-" : ""}${labels[sort.column]}`;
+}
+export function sortFromParam(value: string | null, labels: readonly string[]): Sort | null {
+  if (!value) return null;
+  const desc = value.startsWith("-");
+  const column = labels.indexOf(desc ? value.slice(1) : value);
+  return column < 0 ? null : { column, dir: desc ? "descending" : "ascending" };
+}
+
+/** What an empty cell shows: a dash a reader can see is empty, marked so styles.css can drop
+ * the line from a card on a phone instead of printing a label with nothing after it. */
+const EMPTY_CELL = <span className="cell-empty">—</span>;
+const cellText = (v: unknown) => (v === null || v === undefined || v === "" ? EMPTY_CELL : String(v));
 
 // One collator for every comparison: localeCompare with options builds a new one each call,
 // which made sorting a column of 160,000 rows take over a second.
@@ -108,7 +129,7 @@ function nearestHeading(el: Element): HTMLElement | null {
   return null;
 }
 
-export function DataTable<T>({
+function TableImpl<T>({
   rows,
   columns,
   rowKey,
@@ -122,6 +143,7 @@ export function DataTable<T>({
   rowClassName,
   scroll,
   count = true,
+  sortState,
 }: {
   rows: T[];
   columns: Column<T>[];
@@ -143,6 +165,11 @@ export function DataTable<T>({
   scroll?: boolean;
   /** "12 rows" beside Download CSV; off where the text above already says how many. */
   count?: boolean;
+  /** Keep the sort in the address under this key (replacing the entry, so Back leaves the
+   * page rather than undoing sorts): the sort survives Back, a reload and a shared link. */
+  sortParam?: string;
+  /** The sort held by the caller (the address) instead of the table. */
+  sortState?: [Sort | null, (next: Sort) => void];
 }) {
   // Large tables show a page at a time: rendering thousands of rows can exhaust the browser.
   const [paged, setShown] = useState(limit);
@@ -155,15 +182,19 @@ export function DataTable<T>({
   // Printing shows every row (up to a cap), then the page goes back to its page size.
   const printing = usePrinting();
   const shown = printing ? Math.max(paged, Math.min(rows.length, printMax)) : paged;
-  const [sort, setSort] = useState<{ column: number; dir: Dir } | null>(
+  const [ownSort, setOwnSort] = useState<Sort | null>(
     initialSort ? { column: initialSort.column, dir: initialSort.dir ?? "ascending" } : null,
   );
+  const sort = sortState ? sortState[0] : ownSort;
   // Callers often build `columns` inline, so the sort is keyed on the rows, the sort and the
   // sorted column's label, not on the columns array: otherwise every parent render re-sorted.
   const columnsRef = useRef(columns);
   // A table without a label is named by the heading it sits under, so screen readers can tell
   // the tables of a page (and their sort buttons) apart.
   const tableRef = useRef<HTMLTableElement>(null);
+  // Ids for the column explanations: a title on the header reaches only mouse users, so the
+  // same words are hidden text the sort button (or the header) is described by.
+  const helpId = useId();
   useEffect(() => {
     const t = tableRef.current;
     if (!t || label) return;
@@ -191,8 +222,11 @@ export function DataTable<T>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rows, sort, sortLabel],
   );
-  const toggle = (i: number) =>
-    setSort((s) => (s?.column === i ? { column: i, dir: s.dir === "ascending" ? "descending" : "ascending" } : { column: i, dir: "ascending" }));
+  const toggle = (i: number) => {
+    const next: Sort = sort?.column === i ? { column: i, dir: sort.dir === "ascending" ? "descending" : "ascending" } : { column: i, dir: "ascending" };
+    if (sortState) sortState[1](next);
+    else setOwnSort(next);
+  };
   const [exporting, setExporting] = useState(false);
   const exportCsv = () => {
     setExporting(true);
@@ -218,10 +252,10 @@ export function DataTable<T>({
           <thead>
             <tr>
               {columns.map((c, i) => c.csvOnly ? null : (
-                <th key={i} className={cls[i]} title={c.title} aria-sort={sort?.column === i ? sort.dir : undefined}>
+                <th key={i} className={cls[i]} title={c.title} aria-sort={sort?.column === i ? sort.dir : undefined} aria-describedby={c.title && c.noSort ? `${helpId}-${i}` : undefined}>
                   {c.noSort ? c.label : (
                     <>
-                      <button type="button" className="th-sort" onClick={() => toggle(i)}>
+                      <button type="button" className="th-sort" onClick={() => toggle(i)} aria-describedby={c.title ? `${helpId}-${i}` : undefined}>
                         {c.label}
                         <span className="th-arrow" aria-hidden="true">{sort?.column === i ? (sort.dir === "ascending" ? "▲" : "▼") : "↕"}</span>
                       </button>
@@ -236,11 +270,15 @@ export function DataTable<T>({
           <tbody>
             {sorted.slice(0, shown).map((r) => (
               <tr key={rowKey(r)} className={rowClassName?.(r)}>
-                {columns.map((c, i) => c.csvOnly ? null : <td key={i} className={cls[i]} data-label={c.label}>{c.render ? c.render(r) : String(c.value(r) ?? "—")}</td>)}
+                {columns.map((c, i) => c.csvOnly ? null : <td key={i} className={cls[i]} data-label={c.label}>{c.render ? c.render(r) : cellText(c.value(r))}</td>)}
               </tr>
             ))}
+            {/* An empty list says so rather than showing a bare header row. */}
+            {!rows.length && <tr className="empty-row"><td colSpan={columns.filter((c) => !c.csvOnly).length}><span className="muted">Nothing to show.</span></td></tr>}
           </tbody>
         </table>
+        {/* Out of the header cells, so the words do not join every column name; referenced by id. */}
+        {columns.some((c) => c.title) && <div hidden>{columns.map((c, i) => (c.title && !c.csvOnly ? <span key={i} id={`${helpId}-${i}`}>{c.title}</span> : null))}</div>}
       </div>
       {rows.length > shown && (
         <p className="muted small table-more">
@@ -252,4 +290,27 @@ export function DataTable<T>({
       )}
     </div>
   );
+}
+
+type DataTableProps<T> = Parameters<typeof TableImpl<T>>[0];
+
+/** A table whose columns sort on click and whose rows download as CSV; with ``sortParam``,
+ * its sort is kept in the address. */
+export function DataTable<T>(props: DataTableProps<T>) {
+  return props.sortParam && !props.sortState ? <UrlSortedTable {...props} sortParam={props.sortParam} /> : <TableImpl {...props} />;
+}
+
+/** The sort read from and written to the address. Only for tables given a sortParam: the
+ * others need no router around them (tests render many without one). */
+function UrlSortedTable<T>({ sortParam, ...props }: DataTableProps<T> & { sortParam: string }) {
+  const [params, setParams] = useHistoryParams();
+  const labels = props.columns.map((c) => c.label);
+  const initial = props.initialSort ? { column: props.initialSort.column, dir: props.initialSort.dir ?? "ascending" } : null;
+  const sort = params.has(sortParam) ? sortFromParam(params.get(sortParam), labels) : initial;
+  const onSort = (next: Sort) => setParams((p) => {
+    const n = new URLSearchParams(p);
+    n.set(sortParam, sortToParam(next, labels));
+    return n;
+  }, { replace: true });
+  return <TableImpl {...props} sortState={[sort, onSort]} />;
 }

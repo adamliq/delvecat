@@ -549,7 +549,9 @@ function keepFirst(list: Entity[], e: Entity, max: number) {
 const SEARCH_TYPES = ["savedSearch", "correlationSearch"];
 
 /** A search's SPL as a set of word pairs: the same words in the same order, whatever the
- * spacing, quotes or case. */
+ * spacing, quotes or case.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function splShingles(spl: string): Set<string> {
   const words = spl.toLowerCase().match(/[\w.:*=<>!-]+|\|/g) ?? [];
   const out = new Set<string>();
@@ -558,6 +560,7 @@ export function splShingles(spl: string): Set<string> {
   return out;
 }
 
+/** @internal Exported for its tests: production code does not call it (knip --production). */
 export function jaccard(a: Set<string>, b: Set<string>): number {
   if (!a.size && !b.size) return 1;
   const [small, big] = a.size <= b.size ? [a, b] : [b, a];
@@ -762,7 +765,9 @@ function reachFrom(g: DepGraph, s: number, upward: boolean, maxDepth: number, ma
 }
 
 /** What two objects both depend on, and what depends on both (HugeGraph's "crosspoints"):
- * within ``maxDepth`` links, not going on through busy objects unless ``maxLinks`` allows. */
+ * within ``maxDepth`` links, not going on through busy objects unless ``maxLinks`` allows.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function commonGround(catalog: Catalog, aId: string, bId: string, maxDepth = 6, maxLinks = BUSY_LINKS, limit = 200): CommonGround {
   return finishWork(commonGroundSteps(catalog, aId, bId, maxDepth, maxLinks, limit));
 }

@@ -222,7 +222,9 @@ def extract_saved_searches(ctx: Ctx, out: ExtractResult) -> int:
         )
         if detection:
             ent["product"] = "enterpriseSecurity"
-        if "summary_index" in actions:
+        # As with the other actions, the action.summary_index=1 flag counts too: conf
+        # files and partial REST answers may not list the action in "actions".
+        if "summary_index" in actions or as_bool(c.get("action.summary_index", False)):
             target = c.get("action.summary_index._name") or "summary"
             out.refs.append(ref(ent["id"], "index", target, "writes"))
         _action_lineage(ctx, out, ent, c, actions)

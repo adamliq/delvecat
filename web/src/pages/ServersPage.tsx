@@ -1,5 +1,6 @@
 import { memo, useCallback, useDeferredValue, useMemo, useState } from "react";
 import { byLabel } from "../lib/alpha";
+import { NoMatches } from "../components/NoMatches";
 import { DataTable, type Column } from "../components/DataTable";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { useCatalog } from "../lib/CatalogContext";
@@ -11,6 +12,8 @@ import {
 import { jumpTo } from "../lib/motion";
 import { useUrlState } from "../lib/urlState";
 import { HEALTH_LABEL, HealthLabel, RoleTags, ServerPanel, when } from "./ServerPanel";
+import { Titled } from "../components/Titled";
+import "./ServersPage.css";
 
 /** A Docker container id as a server name. */
 const HEX_ID = /^[0-9a-f]{12}$/;
@@ -19,7 +22,7 @@ const HEX_ID = /^[0-9a-f]{12}$/;
 const TOP_ROLES = 5;
 
 /** An empty cell: a dash in the table, left out of a phone card. */
-const EMPTY = <span className="cell-empty" aria-label="none">—</span>;
+const EMPTY = <span className="cell-empty"><span aria-hidden="true">—</span><span className="visually-hidden">none</span></span>;
 const orEmpty = (v: number | string | undefined) => (v === undefined || v === "" ? EMPTY : typeof v === "number" ? v.toLocaleString() : v);
 
 
@@ -75,6 +78,8 @@ export function ServersPage() {
   const selKey = params.get("sel");
   const selected = useMemo(() => all.find((r) => r.key === selKey), [all, selKey]);
   const problems = useMemo(() => all.filter((r) => r.health === "critical" || r.health === "warning").length, [all]);
+  // The tile takes the colour of the worst finding among them: red when any is critical.
+  const anyCritical = useMemo(() => all.some((r) => r.health === "critical"), [all]);
   const stale = staleKeys.size;
   const filterCount = [q, role, version, stack, health, seen].filter(Boolean).length;
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -102,8 +107,8 @@ export function ServersPage() {
     { id: "os", label: "OS", value: (r) => r.os ?? "", render: (r) => orEmpty(r.os) },
     { id: "lastSeen", label: "Last seen", value: (r) => r.lastSeen ?? "", render: (r) => r.lastSeen ? (
       isStale(r, builtAt)
-        ? <span className="status-label status-warning nowrap" title={`${when(r.lastSeen)}: not seen in the 24 hours before the build`}>{ageText(r.lastSeen, builtAt)}</span>
-        : <span className="nowrap" title={when(r.lastSeen)}>{ageText(r.lastSeen, builtAt)}</span>
+        ? <Titled className="status-label status-warning nowrap" title={`${when(r.lastSeen)}: not seen in the 24 hours before the build`}>{ageText(r.lastSeen, builtAt)}</Titled>
+        : <Titled className="nowrap" title={when(r.lastSeen)}>{ageText(r.lastSeen, builtAt)}</Titled>
     ) : EMPTY },
     { id: "received", label: "Received (24 h)", value: (r) => r.kbReceived24h, render: (r) => (r.kbReceived24h === undefined ? EMPTY : <span className="nowrap">{kbText(r.kbReceived24h)}</span>), className: "num" },
     { id: "events", label: "Events seen", value: (r) => eventsSeen(r), render: (r) => orEmpty(eventsSeen(r)), className: "num" },
@@ -171,12 +176,12 @@ export function ServersPage() {
       </details>
 
       <StatTiles label="Servers at a glance" className="servers-tiles">
-        <StatTile value={all.length.toLocaleString()} label="Servers" onClick={() => setParam({ health: null, seen: null, role: null, version: null, stack: null, q: null })} active={!filterCount} />
-        <StatTile value={problems.toLocaleString()} label="With findings" severity={problems ? "warning" : undefined}
+        <StatTile value={all.length.toLocaleString()} label="servers" onClick={() => setParam({ health: null, seen: null, role: null, version: null, stack: null, q: null })} active={!filterCount} />
+        <StatTile value={problems.toLocaleString()} label="with findings" severity={anyCritical ? "critical" : problems ? "warning" : undefined}
           onClick={() => setParam({ health: health === "problems" ? null : "problems" })} active={health === "problems"} />
-        <StatTile value={stale.toLocaleString()} label="Not seen in 24 h" note="before the last build" severity={stale ? "warning" : undefined}
+        <StatTile value={stale.toLocaleString()} label="not seen in 24 h" note="before the last build" severity={stale ? "warning" : undefined}
           onClick={() => setParam({ seen: seen === "stale" ? null : "stale" })} active={seen === "stale"} />
-        <StatTile value={versions.length.toLocaleString()} label={versions.length === 1 ? "Version in use" : "Versions in use"}
+        <StatTile value={versions.length.toLocaleString()} label={versions.length === 1 ? "version in use" : "versions in use"}
           note={mismatches.length ? plural(mismatches.length, "mismatch", "mismatches") : undefined} severity={mismatches.length ? "warning" : undefined}
           onClick={() => jumpTo(document.getElementById("server-versions"))} />
       </StatTiles>
@@ -222,7 +227,7 @@ export function ServersPage() {
           )}
           <label className="filter-fit">Health
             <select value={health} onChange={(e) => setParam({ health: e.target.value })}>
-              <option value="">Any</option>
+              <option value="">All servers</option>
               <option value="problems">Critical or warning</option>
               <option value="critical">Critical</option>
               <option value="warning">Warning</option>
@@ -263,9 +268,9 @@ export function ServersPage() {
           </span>
         </div>
         <p className="muted small servers-scroll-hint">The table scrolls sideways for more columns; the name stays in view.</p>
-        <DataTable rows={rows} rowKey={(r) => r.key} limit={300} label="Servers" scroll
+        <DataTable rows={rows} rowKey={(r) => r.key} limit={300} label="Servers" scroll sortParam="sort"
           className="mini-table servers-table" rowClassName={(r) => (r.key === selected?.key ? "row-selected" : undefined)}
-          empty={<p className="muted">No server matches these filters.</p>}
+          empty={<NoMatches noun="server" onClear={() => setParam({ health: null, seen: null, role: null, version: null, stack: null, q: null })} />}
           columns={tableColumns} />
       </section>
 

@@ -61,7 +61,9 @@ export function StatTile({ value, of, unit, label, note, trend, severity, severi
   );
   if (to) return <Link to={to} className={cls} title={title}>{body}</Link>;
   if (onClick) return <button type="button" className={cls} title={title} aria-pressed={active} onClick={onClick}>{body}</button>;
-  return <div className={cls} title={title}>{body}</div>;
+  // A link or button gives its title to screen readers as a description; a plain figure does
+  // not, so its title follows as hidden text.
+  return <div className={cls} title={title}>{body}{title && <span className="visually-hidden"> ({title})</span>}</div>;
 }
 
 /** A row of tiles that wraps evenly; ``compact`` for many small counts (object types). */

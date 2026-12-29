@@ -34,7 +34,7 @@ export function QualityTab({ entity }: { entity: Entity }) {
         volume and fields detections read; add more with <code>qualityChecks</code> in an annotation file.
       </p>
       <div className="table-wrap">
-        <table className="mini-table">
+        <table className="mini-table"><caption className="visually-hidden">Quality checks</caption>
           <thead><tr><th>Status</th><th>Check</th><th>Field</th><th>Expectation</th><th>Result</th><th>Defined by</th></tr></thead>
           <tbody>
             {tests.map((t, i) => {

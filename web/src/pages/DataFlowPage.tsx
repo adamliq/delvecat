@@ -1,7 +1,8 @@
 import { StackTag } from "../components/StackTag";
 import { StatTile, StatTiles } from "../components/StatTile";
+import { NoMatches } from "../components/NoMatches";
 import { onTabKeys } from "../lib/tabKeys";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useDataFlow } from "../lib/useDataFlow";
 import { Link, Navigate } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
@@ -24,6 +25,9 @@ import { useNarrow } from "../components/NavParts";
 import { EntityPicker } from "../components/EntityPicker";
 import { plural, prop, typeLabel } from "../lib/labels";
 import { oneOf } from "../lib/params";
+import { useRoving } from "../lib/roving";
+import "./DataFlowPage.css";
+import { cutAtWord } from "../lib/cutText";
 
 const VIEWS = [
   ["indexes", "Indexes"],
@@ -57,7 +61,8 @@ const pipeTitle = (ps: PipelineRoute[]) => {
   const only = kinds.size === 1 ? [...kinds][0] : undefined;
   return only && only !== "Pipeline" ? plural(ps.length, `${only} pipeline`) : plural(ps.length, "processor pipeline");
 };
-const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+// Cut between words: a box's visible text is the start of its accessible name (speech input).
+const short = cutAtWord;
 /** Names that occur more than once in a list (the same name on two stacks). */
 const repeated = (names: string[]) => { const seen = new Set<string>(), twice = new Set<string>(); for (const n of names) (seen.has(n) ? twice : seen).add(n); return twice; };
 
@@ -158,9 +163,16 @@ export function DataFlowPage() {
 /** Four stages left to right: collected, routed, stored, used; widths of nothing, counts and
  * volumes in the boxes. */
 function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; tiers?: number; intermediates: number; go: (view: string, extra?: Record<string, ParamValue>) => void }) {
-  const act = (view: string, what: string, extra?: Record<string, ParamValue>) => ({
-    className: "topo-diagram-node", role: "button", tabIndex: 0, "aria-label": what,
-    onClick: () => go(view, extra), onKeyDown: (e: React.KeyboardEvent) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go(view, extra)),
+  // Each box is named by what it shows (its counts and volume), the action it takes is its
+  // description; the diagram is one Tab stop, arrow keys move between the boxes.
+  const hintId = useId();
+  const HINTS = ["show the flows", "open forwarding", "open routing", "open the list", "see the indexes read"] as const;
+  const act = (id: string, view: string, name: string, hint: (typeof HINTS)[number], extra?: Record<string, ParamValue>) => ({
+    className: "topo-diagram-node", role: "button", ...roving.node(id), "aria-label": name, "aria-describedby": `${hintId}-${HINTS.indexOf(hint)}`,
+    onClick: () => go(view, extra), onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(view, extra); }
+      else roving.keyDown(e, id, points);
+    },
   });
   // A Used box lists the indexes that kind of reader reads, counted as the box counts them
   // (internal ones left out); the Stored box opens the whole list.
@@ -204,12 +216,26 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
     ...(model.pipelines.length ? [{ view: "routing", title: pipeTitle(model.pipelines), sub: pipeText(model.pipelines) }] : []),
   ];
   const mid = (i: number) => 30 + i * (rowH + gap) + rowH / 2;
+  const routeY = (i: number) => H / 2 - (routeBoxes.length * (rowH + gap)) / 2 + i * (rowH + gap);
+  // Box centres, in reading order (column by column), for the arrow keys.
+  const points = [
+    ...collectRows.map(([k], i) => ({ id: `c:${k}`, x: colX[0] + boxW / 2, y: mid(i) })),
+    ...routeBoxes.map((_, i) => ({ id: `r:${i}`, x: colX[1] + boxW / 2, y: routeY(i) + rowH / 2 })),
+    { id: "s", x: colX[2] + boxW / 2, y: storeY + storeH / 2 },
+    ...useRows.map(([k], i) => ({ id: `u:${k}`, x: colX[3] + boxW / 2, y: mid(i) })),
+  ];
+  const roving = useRoving(points.map((p) => p.id));
+  // The stored box is named by every line it shows, in order (speech input says what it sees).
+  const storeSub = short(`${perDay(own.reduce((t, i) => t + i.perDay, 0))} · not internal`, 40);
+  const storeLines = top.map((i) => short(`${topRepeats.has(i.index.name) ? `${i.index.name} (${i.index.instance})` : i.index.name} · ${perDay(i.perDay).replace(" on average", "")}`, 36));
+  const storeName = [`${plural(own.length, "index", "indexes")}: ${storeSub}`, ...(unread.length ? [`${unread.length} nobody reads`] : []), ...storeLines, ...(more > 0 ? [`and ${plural(more, "more index", "more indexes")}`] : [])].join(". ");
   // Connector width carries the amount (R-58): daily volume in, objects using out.
   const maxIn = Math.max(0, ...collectRows.map(([, c]) => c.perDay));
   const maxUse = Math.max(0, ...useRows.map(([, u]) => u.n.size));
   const width = (v: number, max: number) => (max > 0 ? 1 + 9 * (v / max) : 1.5);
   const item = (view: string, what: string, title: string, sub: string, extra?: Record<string, ParamValue>) => (
-    <li key={`${view}:${title}`}><button type="button" className="btn btn-small" aria-label={what} onClick={() => go(view, extra)}><strong>{title}</strong> <span className="muted">{sub}</span></button></li>
+    // Named by what it shows; what it does follows as hidden text (an aria-label hid the counts).
+    <li key={`${view}:${title}`}><button type="button" className="btn btn-small" onClick={() => go(view, extra)}><strong>{title}</strong> <span className="muted">{sub}</span><span className="visually-hidden">: {what.slice(what.lastIndexOf(": ") + 2)}</span></button></li>
   );
   const list = (
     <ol className="dataflow-list" aria-label="Data flow: collected, routed, stored, used">
@@ -230,42 +256,44 @@ function Pipeline({ model, tiers, intermediates, go }: { model: DataFlowModel; t
       <path d={`M${colX[1] + boxW},${H / 2} L${colX[2] - 6},${H / 2}`} className="topo-diagram-arrow" markerEnd="url(#df-arrow)" />
       {useRows.map(([, u], i) => <path key={`u${i}`} d={`M${colX[2] + boxW},${H / 2} C${colX[2] + boxW + 20},${H / 2} ${colX[3] - 20},${mid(i)} ${colX[3] - 6},${mid(i)}`} className="topo-diagram-arrow dataflow-thin" style={{ strokeWidth: width(u.n.size, maxUse) }} />)}
       {collectRows.map(([k, c], i) => (
-        <g key={k} {...act("flow", `${COLLECT_LABEL[k]}: show the flows`)} transform={`translate(${colX[0]},${30 + i * (rowH + gap)})`}>
+        <g key={k} {...act(`c:${k}`, "flow", `${COLLECT_LABEL[k]}: ${c.n.size ? plural(c.n.size, ...COLLECT_NOUN[k]) + " · " : ""}${perDay(c.perDay)}`, "show the flows")} transform={`translate(${colX[0]},${30 + i * (rowH + gap)})`}>
           <rect width={boxW} height={rowH} rx={6} className={k === "unknown" ? "warn" : ""} />
-          <text x={10} y={19} className="topo-diagram-name small">{COLLECT_LABEL[k]}</text>
+          {/* The trailing spaces keep the lines apart as words in the box's text. */}
+          <text x={10} y={19} className="topo-diagram-name small">{COLLECT_LABEL[k]}{" "}</text>
           <text x={10} y={37} className="topo-diagram-sub">{c.n.size ? plural(c.n.size, ...COLLECT_NOUN[k]) + " · " : ""}{perDay(c.perDay)}</text>
         </g>
       ))}
       {routeBoxes.map((b, i) => (
-        <g key={i} {...act(b.view, `${b.title}: open ${b.view}`)} transform={`translate(${colX[1]},${H / 2 - (routeBoxes.length * (rowH + gap)) / 2 + i * (rowH + gap)})`}>
+        <g key={i} {...act(`r:${i}`, b.view, `${b.title}: ${short(b.sub, 40)}${b.sub.length > 40 ? `. In full: ${b.sub}` : ""}`, b.view === "forwarding" ? "open forwarding" : "open routing")} transform={`translate(${colX[1]},${routeY(i)})`}>
           <rect width={boxW} height={rowH} rx={6} />
-          <text x={10} y={19} className="topo-diagram-name small">{b.title}</text>
+          <text x={10} y={19} className="topo-diagram-name small">{b.title}{" "}</text>
           <text x={10} y={37} className="topo-diagram-sub">{short(b.sub, 40)}{b.sub.length > 40 && <title>{b.sub}</title>}</text>
         </g>
       ))}
-      <g {...act("indexes", "Indexes: open the list", allIndexes)} transform={`translate(${colX[2]},${storeY})`}>
+      <g {...act("s", "indexes", storeName, "open the list", allIndexes)} transform={`translate(${colX[2]},${storeY})`}>
         <rect width={boxW} height={storeH} rx={8} className={unread.length ? "warn" : ""} />
-        <text x={10} y={22} className="topo-diagram-name">{plural(own.length, "index", "indexes")}</text>
-        <text x={10} y={42} className="topo-diagram-sub">{short(`${perDay(own.reduce((t, i) => t + i.perDay, 0))} · not internal`, 40)}<title>Events a day into the indexes, internal ones (_internal, _audit...) left out</title></text>
-        {unread.length > 0 && <text x={10} y={60} className="topo-diagram-sub"><tspan className="warn-text">{unread.length} nobody reads</tspan></text>}
+        <text x={10} y={22} className="topo-diagram-name">{plural(own.length, "index", "indexes")}{" "}</text>
+        <text x={10} y={42} className="topo-diagram-sub">{storeSub}{" "}<title>Events a day into the indexes, internal ones (_internal, _audit...) left out</title></text>
+        {unread.length > 0 && <text x={10} y={60} className="topo-diagram-sub"><tspan className="warn-text">{unread.length} nobody reads</tspan>{" "}</text>}
         {top.map((i, n) => {
           // The whole line is cut to fit the box. The subtitle already says these are averages,
           // and a name listed twice (one per stack) says which stack.
           const line = `${topRepeats.has(i.index.name) ? `${i.index.name} (${i.index.instance})` : i.index.name} · ${perDay(i.perDay).replace(" on average", "")}`;
-          return <text key={i.index.id} x={10} y={84 + n * 18} className="topo-diagram-sub">{short(line, 36)}{line.length > 36 && <title>{line}</title>}</text>;
+          return <text key={i.index.id} x={10} y={84 + n * 18} className="topo-diagram-sub">{short(line, 36)}{" "}{line.length > 36 && <title>{line}</title>}</text>;
         })}
         {more > 0 && <text x={10} y={84 + top.length * 18} className="topo-diagram-sub">and {plural(more, "more index", "more indexes")}</text>}
       </g>
       {useRows.map(([k, u], i) => (
-        <g key={k} {...act("indexes", `${USE_LABEL[k]}: see the indexes read`, readBy(k))} transform={`translate(${colX[3]},${30 + i * (rowH + gap)})`}>
+        <g key={k} {...act(`u:${k}`, "indexes", `${USE_LABEL[k]}: ${u.n.size.toLocaleString()} · read ${plural(u.indexes, "index", "indexes")}`, "see the indexes read", readBy(k))} transform={`translate(${colX[3]},${30 + i * (rowH + gap)})`}>
           <rect width={boxW} height={rowH} rx={6} />
-          <text x={10} y={19} className="topo-diagram-name small">{USE_LABEL[k]}</text>
+          <text x={10} y={19} className="topo-diagram-name small">{USE_LABEL[k]}{" "}</text>
           <text x={10} y={37} className="topo-diagram-sub">{u.n.size.toLocaleString()} · read {plural(u.indexes, "index", "indexes")}</text>
         </g>
       ))}
     </svg>
     </ResponsiveDiagram>
     <p className="small muted dataflow-key">Line width: the daily volume each way of collecting sends in, and how many objects of each kind read the data.</p>
+    <div hidden>{HINTS.map((h, i) => <span key={h} id={`${hintId}-${i}`}>{h[0].toUpperCase() + h.slice(1)}</span>)}</div>
     </>
   );
 }
@@ -301,10 +329,11 @@ function IndexTable({ model, q, setQ, internal, setInternal, problem, setOnlyPro
         </>}
       />
       <div className="table-wrap table-scrolls topo-matrix-wrap">
-        <table className="mini-table dataflow-table">
+        <table className="mini-table dataflow-table"><caption className="visually-hidden">Indexes</caption>
           <thead><tr><th>Index</th><th>Events a day</th><th>Sourcetypes</th><th className="num">Hosts</th><th>Collected by</th><th>Read by</th><th>Retention</th></tr></thead>
           <tbody>
             {rows.slice(0, ROWS).map((i) => <IndexRow key={i.index.id} i={i} open={open} />)}
+            {!rows.length && <tr className="empty-row"><td colSpan={7}><NoMatches noun="index" onClear={clearAll} /></td></tr>}
           </tbody>
         </table>
       </div>
@@ -360,7 +389,7 @@ function RoutingTab({ model }: { model: DataFlowModel }) {
       <h2>Routing transforms</h2>
       {model.routing.length ? (
         <div className="table-wrap">
-          <table className="mini-table">
+          <table className="mini-table"><caption className="visually-hidden">Routing transforms</caption>
             <thead><tr><th>Transform</th><th>Applies to</th><th>Sends events to</th></tr></thead>
             <tbody>{model.routing.map((r) => (
               <tr key={r.transform.id}>
@@ -383,7 +412,7 @@ function RoutingTab({ model }: { model: DataFlowModel }) {
           Where it sends is the index its SPL2 sets, else the indexes of what it reads (an estimate).
         </p>
         <div className="table-wrap">
-          <table className="mini-table">
+          <table className="mini-table"><caption className="visually-hidden">Edge and Ingest Processor pipelines</caption>
             <thead><tr><th>Pipeline</th><th>Reads</th><th>Sends events to</th><th>State</th></tr></thead>
             <tbody>{model.pipelines.map((p) => (
               <tr key={p.pipeline.id}>
@@ -408,7 +437,7 @@ function RoutingTab({ model }: { model: DataFlowModel }) {
       <h2>Output groups</h2>
       {model.outputs.length ? (
         <div className="table-wrap">
-          <table className="mini-table">
+          <table className="mini-table"><caption className="visually-hidden">Output groups</caption>
             <thead><tr><th>Output group</th><th>Receivers</th><th>Settings</th><th className="num" title="Inputs that name this group (_TCP_ROUTING). Inputs that name none go to the default group.">Inputs naming it</th></tr></thead>
             <tbody>{model.outputs.map((o) => {
               let fed = 0;

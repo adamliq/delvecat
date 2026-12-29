@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import type { Entity } from "../generated/catalog";
 import { safeHref } from "../lib/safeHref";
+import { Titled } from "./Titled";
 
 /** What the Splunkbase Version Catalog app's catalogue says about an installed app
  * (properties.splunkbase, read by the build's "splunkbase" part). */
@@ -100,7 +101,7 @@ export function SplunkbasePanel({ entity }: { entity: Entity }) {
             {sb.lastChecked && (
               <>
                 <dt>Checked</dt>
-                <dd title={new Date(sb.lastChecked).toLocaleString()}>{day(sb.lastChecked)}</dd>
+                <dd><Titled title={new Date(sb.lastChecked).toLocaleString()}>{day(sb.lastChecked)}</Titled></dd>
               </>
             )}
           </dl>
@@ -113,7 +114,7 @@ export function SplunkbasePanel({ entity }: { entity: Entity }) {
           <Link to="/findings?check=appUpdate">{(cat.updatesAvailable ?? 0).toLocaleString()} with a newer version</Link>,{" "}
           <Link to="/findings?check=appArchived">{(cat.archived ?? 0).toLocaleString()} archived</Link>.
           {cat.lastChecked ? (
-            <span className="muted"> Last refreshed <span title={new Date(cat.lastChecked).toLocaleString()}>{day(cat.lastChecked)}</span>.</span>
+            <span className="muted"> Last refreshed <Titled title={new Date(cat.lastChecked).toLocaleString()}>{day(cat.lastChecked)}</Titled>.</span>
           ) : (
             <span className="muted"> Not refreshed yet: enable its input.</span>
           )}

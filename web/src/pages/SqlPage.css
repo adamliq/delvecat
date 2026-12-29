@@ -1,0 +1,55 @@
+/* The rules only SqlPage.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+/* SQL console */
+.sql-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
+.sql-main > * + * { margin-top: 12px; }
+.sql-editor {
+  width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--control-border); border-radius: 6px;
+  background: var(--surface); color: var(--text); resize: vertical; tab-size: 2; white-space: pre; overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; line-height: 1.45;
+}
+.sql-editor:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.sql-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.sql-actions .btn-primary:disabled { opacity: 0.5; cursor: wait; }
+.sql-results td { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sql-results th { white-space: nowrap; }
+.sql-schema h2 { margin-top: 0; }
+.sql-schema details { border-bottom: 1px solid var(--border); padding: 6px 0; }
+.sql-schema summary { cursor: pointer; }
+.sql-schema ul { margin: 6px 0; }
+@media (max-width: 800px) { .sql-layout { grid-template-columns: minmax(0, 1fr); } }
+.sql-editor-wrap { position: relative; }
+.sql-editor-box { position: relative; }
+.sql-highlight, .sql-editor-box .sql-editor {
+  margin: 0; padding: 10px; border: 1px solid var(--border); border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; line-height: 1.45;
+  white-space: pre; tab-size: 2; letter-spacing: normal; word-spacing: normal;
+}
+.sql-highlight { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: var(--surface); color: var(--text); }
+.sql-editor-box .sql-editor { position: relative; background: transparent; color: transparent; caret-color: var(--text); }
+.sql-editor-box .sql-editor::selection { background: var(--accent-soft); color: transparent; }
+.sql-editor.has-error { border-color: var(--danger); }
+.sql-suggest .sql-suggest-hint { cursor: default; border-top: 1px solid var(--border); margin-top: 2px; }
+.sql-suggest .sql-suggest-hint:hover { background: none; }
+.sql-error > div + div { margin-top: 4px; }
+.sql-results-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.sql-filter { max-width: 240px; }
+.sql-side-tabs { margin-bottom: 8px; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+.sql-side-tabs > * { white-space: nowrap; flex-shrink: 0; padding-left: 8px; padding-right: 8px; }
+.sql-examples-list input[type="search"] { width: 100%; margin-bottom: 6px; }
+.sql-examples-list li { padding: 3px 0; }
+.sql-example { text-align: left; }
+.sql-history li { padding: 4px 0; border-bottom: 1px solid var(--border); }
+.sql-history code { white-space: normal; overflow-wrap: anywhere; }
+.json-cell summary { cursor: pointer; list-style: none; }
+.json-cell pre { max-height: 320px; overflow: auto; background: var(--code-bg); padding: 6px; border-radius: 4px; }
+.sql-chart { margin: 0; }
+.sql-chart figcaption { margin-bottom: 6px; }
+.chart-value { fill: var(--text); font-size: 11px; }
+.chart-bar { fill: var(--accent); }
+.chart-hit { fill: transparent; }
+.chart-row.hover .chart-hit { fill: var(--accent-soft); }
+.chart-row.hover .chart-label { fill: var(--text); }
+.chart-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }

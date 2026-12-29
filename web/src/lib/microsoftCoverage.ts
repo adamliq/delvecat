@@ -400,7 +400,6 @@ const props = (e: Entity) => (e.properties ?? {}) as Record<string, unknown>;
 const msOf = (e: Entity) => (props(e).microsoft ?? {}) as { service?: string; addOn?: string; settings?: Record<string, unknown> };
 const SEARCH_TYPES = new Set(["savedSearch", "correlationSearch"]);
 const EVENT_HUB_ST = "mscs:azure:eventhub";
-const DAY = 86_400_000;
 /** No event for this long before the build: silent. */
 export const SILENT_HOURS = 24;
 
@@ -976,6 +975,3 @@ export function msReport(catalog: Catalog, stack = ""): (string | number | undef
   }
   return out;
 }
-
-/** Days between two ISO times, for "x days ago". */
-export const daysBetween = (from: string, to: string): number => Math.floor((Date.parse(to) - Date.parse(from)) / DAY);

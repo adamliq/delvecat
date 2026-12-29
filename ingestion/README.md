@@ -40,6 +40,7 @@ Useful options:
 | `--record DIR` | save every response as replayable fixtures (secrets and emails removed) |
 | `--no-usage` | skip the usage and health searches over `_audit` and `_internal` |
 | `--usage-window` / `--health-window` | time ranges for usage (default `-30d`) and scheduler/parsing checks (`-7d`) |
+| `--search-concurrency N` | usage and health searches run at once (default 2; 1 runs them one after another). The catalog is the same either way; Splunk queues searches past the role's search quota |
 | `--strict` | exit 3 if any extractor failed |
 
 ## Lineage
@@ -49,6 +50,21 @@ eventtypes, macros, data models and workflow actions (no extra Splunk calls).
 Objects that reference something missing or not shared get
 `entity.lineage.unresolved`; searches without an index get
 `entity.lineage.implicitIndex`.
+
+Names are matched as Splunk matches them: index, sourcetype, source and host
+values in any case (`index=Web` reads the index `web`, wildcards too, with `*`
+still not reaching `_` indexes); of macros, lookups and eventtypes of one name in
+the search's app, the owner's private one before the app's, then a globally
+shared one. Eval macros (`iseval = 1`) are read by their result: a quoted string
+(or strings joined with `.`), or each string branch of `if()` / `case()` as
+alternatives; an eval macro whose result is only known at run time makes the
+search dynamic, not `implicitIndex`. `| sendalert <action>` triggers the action
+and, for `risk` and `notable`, writes `param.index` (default `risk` / `notable`),
+as the configured `action.<name>` does; `| union datamodel:X savedsearch:Y`
+reads each dataset as `| from` does; `| mcatalog ... WHERE index=x` reads the
+index; `| datamodel M D flat summariesonly=true` counts for `summariesOnly`. A
+saved search with `action.summary_index = 1` writes its summary index even when
+`actions` does not list it.
 
 A Splunk user `owns` each knowledge object (an object in an app) whose owner it
 is, when the catalog has that user on the same stack; objects owned by `nobody`,
@@ -92,7 +108,17 @@ changes either. The same
 text in the same app is one object across builds; they are left out of "changes
 since the last build", since they come and go with what people type. The
 `public` redaction profile drops the SPL (`adhocSearches: drop`); the objects,
-counts and edges stay.
+counts and edges stay. With any profile the text loses email addresses and
+credential-like values (`password=...`, `token: ...`, `Bearer ...`, `Splunk <key>`,
+chat webhook URLs) before it is kept; `password=*` stays.
+
+Credentials written into text are masked in every catalog (`redact.py`): chat
+webhook URLs (Slack, Teams, Discord) become `<url>`; authorization header values
+(Bearer, Basic, Splunk) and literal values after `token=`, `api_key=`, `secret=` and
+the like (eight characters or more with letters and digits, no wildcard, `$token$` or
+`%macro%`) become `<redacted>`, in properties and descriptions alike. Passwords in
+saved-search SPL are not rewritten (`password=*` is a common detection filter): a
+literal one is the `secretInSearch` finding, whose message never quotes the value.
 
 Limits on collecting ad-hoc searches:
 
@@ -174,11 +200,14 @@ says a scheduled search's subsearch hit its limit reliably enough to judge from.
 
 | Check | On | When |
 |---|---|---|
-| `blindSearch` | scheduled search, detection | it names objects that are not on the stack (`lineage.unresolved`: a data model, macro, index, lookup), sourcetypes with no data (`lineage.noData`) or indexes with no events; critical for a detection. Indexes that may be federated are left out |
+| `blindSearch` | scheduled search, detection | it names objects that are not on the stack (`lineage.unresolved`: a data model, macro, index, lookup), sourcetypes with no data (`lineage.noData`) or indexes with no events; critical for a detection. Indexes that may be federated are left out. An index counts as empty only when the sourcetype inventory (`eventsByIndex`, from `tstats` across the search peers) saw no events in it either: a search head's own copy of indexes.conf counts 0 for indexes whose events are on the indexers, and on a search head without that inventory the count alone is not used (the same rule applies to "Empty, never searched" in the cleanup report) |
 | `summariesOnlyUnaccelerated` | scheduled search, detection | it reads a data model with `summariesonly=true` (`tstats`, or `\| datamodel ... summariesonly`, macros expanded; kept as `lineage.summariesOnly`) that is not accelerated and has no summary: it finds nothing |
 | `python2` | input, alert action, custom command | `python.version = python2` (kept as `pythonVersion`; commands: `pythonRequired`) |
 | `indexUnwritten` | index | no events (`totalEventCount` 0), yet inputs send to it or scheduled searches read it |
-| `inactivePrivileged` | user | no searches in the usage window, or none for 90 days, and a role with high-risk capabilities beyond what Splunk's own `user` role grants |
+| `lookbackBeyondData` | scheduled search, detection | its relative earliest time reaches more than a day past what an index it reads keeps (`retentionDays`) or holds (its oldest event): a baseline or first-seen search compares with less history than it assumes |
+| `ownerCannotSearch` | scheduled search, detection | none of the owner's roles may search an index it reads (`srchIndexesAllowed` and inherited ones, less `srchIndexesDisallowed`): scheduled runs use the owner's access and silently find nothing there; critical for a detection. Judged only where the owner and all their roles are in the catalog; with a wildcard index (`index=*`, or reads of every ordinary index of the stack, as a macro hiding `index=*` gives) only the indexes the search names |
+| `ownerTimeWindowShort` | scheduled search, detection | it looks back further than every role of its owner allows (`srchTimeWin`): Splunk shortens the range |
+| `inactivePrivileged` | user | no searches in the usage window, or none for 90 days, and a role with high-risk capabilities beyond what Splunk's own `user` role grants; names the enabled detections the user owns, which stop running if the account is removed |
 | `futureEvents` | sourcetype | events stamped more than 5 minutes ahead (`health_future_events`: `tstats` from `+5m` to `+10y`; `futureEvents`, `futureSecs`); critical a day or more ahead |
 | `splunkdHealth` | instance | features of splunkd's health report (`server/health/splunkd/details`) red (critical) or yellow; when no feature is named (or the details cannot be read: then `server/health/splunkd`, the overall colour), the report's overall colour; only the feature names and colours are kept, not its messages (they name paths and hosts) |
 | `license` | instance | license warnings or errors (`licenser/messages`, counted by category and severity, descriptions not kept), or 90% of the active license's daily quota used (`licenser/groups`, `licenser/pools`); critical for errors or over quota |
@@ -519,7 +548,11 @@ and `transform writes index` edges, and the sourcetype records a summary
 rules are recorded on the transform (`appliesTo`). A transform routing to an
 index this instance does not have gets a `routeToMissingIndex` warning: where the
 data is indexed, events for a missing index are discarded (or go to
-`lastChanceIndex`). On a search head, check against the indexers.
+`lastChanceIndex`). On a search head, check against the indexers. An instance that
+only forwards (an enabled default tcpout group and `indexAndForward` off: a heavy
+forwarder) is not judged by its own index list; the targets are looked up on the
+other indexing stacks of the catalog, and the warning is given only when none has
+them (and not at all when the catalog has no other indexing stack).
 
 ### Federated search
 
@@ -771,6 +804,11 @@ whether throttling suppressed it) and `_audit` `alert_fired` (tracked alerts,
 including ones with no actions); per alert the larger count is used, so nothing
 is counted twice. An alert with no record reads 0 ("never fired"). An alert
 firing more than 24 times a day on average gets an `alertNoisy` warning.
+Each alert is also measured against its own usual day (`usage.alertDaily`, at
+least 6 complete days): `alertVolumeChange` when yesterday had at least 10
+firings and more than 3 times the median day before, and `alertWentSilent` when
+an alert that fired on at least 80% of the days before did not fire at all on the
+last 2 complete days (its data, a lookup or the search may have changed).
 
 ### Custom search commands
 
@@ -1105,6 +1143,14 @@ The service account needs read access to configuration endpoints, and to
 
 ```bash
 uv run pytest                       # offline, from recorded fixtures
+uv run pytest -n auto               # the same, one worker per CPU (pytest-xdist), as CI runs it
+uv run --python 3.9 pytest -n auto  # on Splunk 9.x's Python (CI runs 3.9 and 3.13)
+uv run mypy                         # type check (Python 3.10 and later); see the baseline below
 # against the dev container (see ../deploy):
 DELVECAT_LIVE_URL=https://localhost:8089 DELVECAT_SPLUNK_TOKEN=$(cat ../deploy/.dev-token) uv run pytest -k live
 ```
+
+The type check skips the modules listed as its baseline in `pyproject.toml` (those that
+had type errors when checking began). Every other module, and every new one, must check
+clean. Fix a listed module's errors, then remove it from the list:
+`tests/test_type_baseline.py` fails while a listed module already checks clean.

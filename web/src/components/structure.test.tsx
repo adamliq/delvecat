@@ -14,6 +14,7 @@ vi.mock("react", async (importOriginal) => {
     useMemo: (f: () => unknown) => f(),
     useRef: (current: unknown) => ({ current }),
     useCallback: (f: unknown) => f,
+    useId: () => "id",
     useSyncExternalStore: (_s: unknown, get: () => unknown) => get(),
   };
 });
@@ -54,11 +55,13 @@ const ofType = (tree: ReactNode, type: string) => elements(tree).filter((e) => e
 describe("tables whose column labels repeat", () => {
   it("key their cells by position", () => {
     // SELECT a.name AS name, b.name AS name, e.type ...
-    const tree = DataTable<string[]>({
+    // DataTable hands a table without a sortParam to its inner table: call that one too.
+    const outer = DataTable<string[]>({
       rows: [["a", "b", "reads"]],
       rowKey: (r) => r.join(),
       columns: [0, 1, 2].map((j) => ({ label: j < 2 ? "name" : "type", value: (r: string[]) => r[j] })),
-    });
+    }) as ReactElement;
+    const tree = (outer.type as (p: unknown) => ReactNode)(outer.props);
     const heads = ofType(tree, "th").map((e) => e.key);
     const cells = ofType(tree, "td").map((e) => e.key);
     expect(new Set(heads).size).toBe(3);

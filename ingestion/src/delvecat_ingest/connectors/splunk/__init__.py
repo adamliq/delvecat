@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import re
+import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 from ...model import ExtractResult
 from ...transport import EndpointForbidden, EndpointNotFound, SearchTimeout, Transport
@@ -90,59 +92,140 @@ EXTRACTORS: dict[str, Extractor] = {
 
 
 def run_extractors(
-    ctx: Ctx, extractors: dict[str, Extractor], prefix: str, out: ExtractResult
+    ctx: Ctx,
+    extractors: dict[str, Extractor],
+    prefix: str,
+    out: ExtractResult,
+    concurrent: frozenset[str] | set[str] = frozenset(),
 ) -> None:
-    """Run each extractor, recording ok/skipped/failed without aborting the run."""
-    for name, fn in extractors.items():
-        connector = f"{prefix}.{name}"
-        if ctx.options.progress:
-            ctx.options.progress(connector)
-        started = time.monotonic()
-        before = len(out.reports)
+    """Run each extractor, recording ok/skipped/failed without aborting the run.
+
+    Consecutive extractors named in ``concurrent`` (ones that only run searches and add
+    their own results) run up to ``ctx.options.search_concurrency`` at a time, each into
+    a result of its own, merged afterwards in the order given: the catalog is the same
+    as when they run one after another, only sooner."""
+    workers = max(1, int(ctx.options.search_concurrency or 1))
+    items = list(extractors.items())
+    i = 0
+    while i < len(items):
+        j = i
+        while workers > 1 and j < len(items) and items[j][0] in concurrent:
+            j += 1
+        if j - i > 1:
+            _run_together(ctx, items[i:j], prefix, out, workers)
+            i = j
+            continue
+        name, fn = items[i]
+        _run_one(ctx, name, fn, prefix, out)
+        i += 1
+
+
+def _run_together(
+    ctx: Ctx,
+    batch: list[tuple[str, Extractor]],
+    prefix: str,
+    out: ExtractResult,
+    workers: int,
+) -> None:
+    """Run a batch of independent extractors on a few threads (Splunk runs a user's
+    searches a few at a time anyway), then merge their results in the batch's order."""
+    parts = [ExtractResult() for _ in batch]
+    # The progress callback may write the build's status: one call at a time.
+    lock = threading.Lock()
+    with ThreadPoolExecutor(max_workers=min(workers, len(batch))) as pool:
+        futures = [
+            pool.submit(_run_one, ctx, name, fn, prefix, part, lock)
+            for (name, fn), part in zip(batch, parts)
+        ]
         try:
-            result = fn(ctx, out)
-            if isinstance(result, tuple):
-                count, message = result
-                out.reports.append(
-                    {
-                        "connector": connector,
-                        "status": "partial",
-                        "counts": {"entities": count},
-                        "message": message,
-                    }
-                )
+            for f in futures:
+                f.result()  # an error the progress callback raised (the build was stopped)
+        except BaseException:
+            for f in futures:
+                f.cancel()  # the ones not started yet
+            raise
+    for part in parts:
+        _merge(out, part)
+
+
+def _merge(out: ExtractResult, part: ExtractResult) -> None:
+    """``part`` added to ``out``, as if its extractor had written to ``out`` itself: the
+    instance's nested properties (say ``httpEventCollector``, which an earlier part
+    started) are combined key by key rather than replaced."""
+    props = part.instance_facts.get("properties")
+    rest = {k: v for k, v in part.instance_facts.items() if k != "properties"}
+    part.instance_facts = rest
+    out.extend(part)
+    if props:
+        into = out.instance_facts.setdefault("properties", {})
+        for k, v in props.items():
+            if isinstance(v, dict) and isinstance(into.get(k), dict):
+                into[k].update(v)
             else:
-                out.reports.append(
-                    {"connector": connector, "status": "ok", "counts": {"entities": result}}
-                )
-        except EndpointNotFound as exc:
-            out.reports.append(
-                {"connector": connector, "status": "skipped", "message": f"not available: {exc}"}
-            )
-        except EndpointForbidden as exc:
+                into[k] = v
+
+
+def _run_one(
+    ctx: Ctx,
+    name: str,
+    fn: Extractor,
+    prefix: str,
+    out: ExtractResult,
+    lock: threading.Lock | None = None,
+) -> None:
+    connector = f"{prefix}.{name}"
+    if ctx.options.progress:
+        if lock is None:
+            ctx.options.progress(connector)
+        else:
+            with lock:
+                ctx.options.progress(connector)
+    started = time.monotonic()
+    before = len(out.reports)
+    try:
+        result = fn(ctx, out)
+        if isinstance(result, tuple):
+            count, message = result
             out.reports.append(
                 {
                     "connector": connector,
-                    "status": "skipped",
-                    "message": f"permission denied: {exc}",
+                    "status": "partial",
+                    "counts": {"entities": count},
+                    "message": message,
                 }
             )
-        except SearchTimeout as exc:
-            out.reports.append({"connector": connector, "status": "failed", "message": str(exc)})
-        except Exception as exc:  # report and keep going with the other extractors
+        else:
             out.reports.append(
-                {
-                    "connector": connector,
-                    "status": "failed",
-                    "message": f"{type(exc).__name__}: {exc}",
-                }
+                {"connector": connector, "status": "ok", "counts": {"entities": result}}
             )
-        # How long the part took (the Build page shows it).
-        for r in out.reports[before:]:
-            if r.get("connector") == connector:
-                r["durationSecs"] = round(time.monotonic() - started, 2)
-                if r.get("message"):
-                    r["message"] = _no_addresses(str(r["message"]))
+    except EndpointNotFound as exc:
+        out.reports.append(
+            {"connector": connector, "status": "skipped", "message": f"not available: {exc}"}
+        )
+    except EndpointForbidden as exc:
+        out.reports.append(
+            {
+                "connector": connector,
+                "status": "skipped",
+                "message": f"permission denied: {exc}",
+            }
+        )
+    except SearchTimeout as exc:
+        out.reports.append({"connector": connector, "status": "failed", "message": str(exc)})
+    except Exception as exc:  # report and keep going with the other extractors
+        out.reports.append(
+            {
+                "connector": connector,
+                "status": "failed",
+                "message": f"{type(exc).__name__}: {exc}",
+            }
+        )
+    # How long the part took (the Build page shows it).
+    for r in out.reports[before:]:
+        if r.get("connector") == connector:
+            r["durationSecs"] = round(time.monotonic() - started, 2)
+            if r.get("message"):
+                r["message"] = _no_addresses(str(r["message"]))
 
 
 # An email address in a report message (a path under the build user's namespace names it:
@@ -174,7 +257,8 @@ def extract(
             selected.pop(name, None)
     out = ExtractResult()
     out.as_of = getattr(transport, "as_of", None) or usage.now_iso()
-    run_extractors(ctx, selected, "splunk", out)
+    # The usage and health searches read only Splunk and add their own results.
+    run_extractors(ctx, selected, "splunk", out, frozenset(usage.USAGE_EXTRACTORS))
     return out
 
 

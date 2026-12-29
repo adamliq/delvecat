@@ -36,7 +36,13 @@ Ready-built packages (`.tgz` and `.spl`) are also committed in [`packages/`](pac
 Or download them: the *Splunk app* workflow builds both on every push and
 attaches them to the run (Actions > Splunk app > the run > Artifacts), with
 their AppInspect reports. Pushing a tag `v<version>` that matches `app.conf`
-publishes them as a GitHub release.
+publishes them as a GitHub release, with a `SHA256SUMS` file and a build
+provenance attestation for each package. To check a download:
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+gh attestation verify delvecat-<version>.tgz --repo <owner>/<repo>
+```
 
 The main package passes Splunk AppInspect's Splunk Cloud checks with no
 failures. The legacy package fails one, by design: AppInspect no longer
@@ -48,7 +54,13 @@ Cloud. Tested on Splunk 9.4 (legacy) and 10.4.
 1. **Install the app.** Enterprise: *Apps > Manage apps > Install app from
    file*. Splunk Cloud: upload it as a private app (*Apps > Manage apps >
    Upload app*, or `acs apps install private`). Cloud vets it on upload.
-2. **Create two roles** (*Settings > Roles*). They need no capabilities; the
+2. **Restart Splunk** (Enterprise; Splunk Cloud restarts when it needs to), after
+   installing and after every upgrade: the app's REST endpoints (`restmap.conf`,
+   `web.conf`) and its capability (`authorize.conf`) are read only at a start, and
+   until then the Build page's imports, tests and schedule answer "not found". The
+   app also needs the KV store (on by default; often turned off on heavy forwarders,
+   see [below](#without-the-web-interface-heavy-forwarders)): it keeps the catalog there.
+3. **Create two roles** (*Settings > Roles*). They need no capabilities; the
    app's permissions refer to them by name:
    - `delvecat_user`: may open the app and read the catalog. Add it to the
      people who should see the catalog.
@@ -57,10 +69,29 @@ Cloud. Tested on Splunk 9.4 (legacy) and 10.4.
      their usual roles: building runs a search, and reads what they can see),
      or to one service account with a token for publishing from outside.
 
+   The app creates `delvecat_publisher` itself when it is not there (`authorize.conf`),
+   with only the app's own capability `delvecat_publish`; you choose who has it.
+   Admins hold that capability too. A role that imports `delvecat_publisher` or
+   `admin` (say `soc_lead`, importing `delvecat_publisher`) inherits both what the
+   app's permissions allow the role and the capability, so the Build page's
+   imports, connection tests and schedule (which check it) work for it as
+   building does. `sc_admin` counts only when given to the person directly.
+
    Until the roles exist, only admins see the app. Someone without
    `delvecat_user` does not see the app at all (Splunk answers "app not found").
-3. **Build or publish a catalog** (next sections). Then open *Licoryx Delvecat* from
+4. **Build or publish a catalog** (next sections). Then open *Licoryx Delvecat* from
    Splunk's app menu.
+
+### Search head clusters
+
+Install the app from the cluster's deployer, not on a member: copy the package's
+`delvecat` folder into `$SPLUNK_HOME/etc/shcluster/apps/` on the deployer and run
+`splunk apply shcluster-bundle -target https://<member>:8089` (the members restart
+when the bundle asks it). Keep your own changes (an alert action on the scheduled
+reports, say) in that copy's `local/`: what is set on a member's own Splunk Web stays
+on that member. Create the roles once, on any member (roles are replicated). The KV
+store replicates the catalog between members, so build or publish on one of them;
+the scheduled build and import run on whichever member the captain picks, once.
 
 ## Build in Splunk
 
@@ -285,7 +316,15 @@ one. The same from a search:
   search it did not write. On a *Slave* it ticks *Then send* when the schedule is
   first turned on and says when the master will not hear from it; on a *Master*
   it warns when *Then send* is ticked. A cron expression typed by hand is checked
-  before it is saved.
+  before it is saved. Once on, the report is also an alert (`alert.track = 1`, no
+  actions): a scheduled build that fails still returns a row, with the scheduled
+  builds failed in a row (`failures_in_row`, kept in the `build` document), and two in
+  a row, or a KV store that is turned off or failed (`kvstore=`), list it in
+  Triggered Alerts; add an action to the stanza (in `local/`) to be told another way.
+  With *Then send*, that row carries no error text (it goes on to `| collect`).
+- **KV store first**: a build (and an export or import) asks splunkd for the KV
+  store's status first and stops at once, saying so, when it is turned off or not
+  ready, rather than failing later with a generic HTTP error.
 - **Not in Splunk**: annotations from a repository, the public redaction
   profile (it needs a secret salt), other instances. Use the command line for
   those.
@@ -327,7 +366,14 @@ one. The same from a search:
   requests are GETs to fixed Splunk REST paths; the token is sent once for the test
   and is neither stored nor logged. It runs in the app's REST endpoint
   `/services/delvecat/connectivity` (`restmap.conf`), so restart Splunk after
-  installing or upgrading to 0.21.0.
+  installing or upgrading to 0.21.0. A name that resolves to this server itself
+  (loopback), a link-local address (such as the cloud metadata service
+  169.254.169.254), or an unspecified, multicast or reserved address is refused before
+  anything connects; private ranges stay allowed. The test, imports from another
+  stack and *Check the main stack* connect to the address checked, and trust the same
+  certificate authorities: the public ones (certifi), the operating system's, and the
+  CA file `server.conf` names in `[sslConfig] sslRootCAPath` (read only; Splunk's
+  default SplunkCommonCA is never trusted). The TLS step says which one trusted it.
 
   ![Testing](../docs/screenshots/testing-connectivity.png)
 
@@ -343,7 +389,9 @@ one. The same from a search:
   here keeps them, replacing only this stack's own part (`| delvecatbuild
   keepimported=false` builds this stack alone). The Build page lists imported stacks
   with where they came from and when, flags any not refreshed for over 7 days, and
-  *Remove* publishes the catalog without one.
+  *Remove* publishes the catalog without one. An imported instance's web address that
+  is not an `http` or `https` URL is left out (the import says so): it is where every
+  *Open in Splunk search* link of that stack goes.
 - **Azure diagnostic settings** (Build page): check that Azure resources send their
   logs to an event hub the Splunk Add-on for Microsoft Cloud Services reads. Paste or
   choose the JSON of diagnostic settings (`az monitor diagnostic-settings list
@@ -668,8 +716,9 @@ run on a schedule.
    yet with when a check first saw it, or none left in the index). The panel shows them,
    and says when the schedule is on but no check has run for three of its intervals.
    The report is shipped as an alert as well (`alert.track = 1`, `alert_condition =
-   search failures_in_row>=3`, no actions): once turned on, three failed checks in a
-   row list it in Triggered Alerts; add an action to the stanza (in `local/`) to be
+   search failures_in_row>=3 OR kvstore="disabled" OR kvstore="failed"`, no actions):
+   once turned on, three failed checks in a row (or a KV store turned off or failed,
+   when the streak kept there cannot be read) list it in Triggered Alerts; add an action to the stanza (in `local/`) to be
    told another way. A check that stops with an error (the KV store refusing the
    catalog, say) still returns its row, with the error also shown with the search,
    so that the alert sees it. A check that cannot read the last check's document
@@ -727,6 +776,10 @@ ignoring*, takes it off the list.
 Every build is a search command, so an instance whose web interface is off or out
 of reach (a heavy forwarder, say) is built from its command line; its catalog is then
 seen on a master, sent there through an index (above) or as a file.
+
+The app keeps the catalog in the KV store, which many heavy forwarders turn off
+(`[kvstore] disabled = true` in server.conf): turn it on there first. A build on an
+instance without it stops at once and says so.
 
 1. **Install** the app and restart:
 
@@ -832,12 +885,17 @@ generations are deleted, so a page loading meanwhile never mixes two catalogs
 | The app | `admin`, `sc_admin`, `delvecat_user`, `delvecat_publisher` | `admin`, `sc_admin` |
 | `delvecat_catalog` | the same | `admin`, `sc_admin`, `delvecat_publisher` |
 | `delvecat_acks` (accepted and snoozed findings) | the same | `admin`, `sc_admin`, `delvecat_publisher` |
+| `delvecat_queries` (the SQL console's shared queries) | the same | `admin`, `sc_admin`, `delvecat_publisher` |
 | `delvecatbuild` command (Build page) | run: `admin`, `sc_admin`, `delvecat_publisher` | `admin`, `sc_admin` |
 | "Licoryx Delvecat - scheduled build" report | `admin`, `sc_admin`, `delvecat_publisher` | `admin`, `sc_admin`; publishers through `/delvecat/schedule` (the Schedule panel), which writes the search |
+| `delvecatexport` command (send to a main stack) | run: `admin`, `sc_admin`, `delvecat_publisher` | `admin`, `sc_admin` |
 | `delvecatimport` command (scheduled import) | run: `admin`, `sc_admin`, `delvecat_publisher` | `admin`, `sc_admin` |
 | "Licoryx Delvecat - scheduled import" report | `admin`, `sc_admin`, `delvecat_publisher` | `admin`, `sc_admin`; publishers through `/delvecat/schedule` (the Scheduled import panel), which writes the search |
 
-(`metadata/default.meta`.) The page reads the catalog with the viewer's own
+| `/delvecat/connectivity`, `/delvecat/transfer`, `/delvecat/schedule` (REST) | call: `admin`, `sc_admin` or the `delvecat_publish` capability (`delvecat_publisher`, `admin`, and roles importing them) | |
+| `/delvecat/catalog` (REST) | call: whoever may read `delvecat_catalog` | |
+
+(`metadata/default.meta`, `default/authorize.conf`.) The page reads the catalog with the viewer's own
 Splunk session, so these permissions decide who sees it. The catalog is
 deliberately not a file in the app's static folder: Splunk serves those to any
 logged-in user.
@@ -848,21 +906,54 @@ import keeps an `indexImport` document: when it last checked, who ran it and wha
 it found, its last import, streaks and recent runs, the new stacks that wait for a
 person, and what each host last sent.
 
-**Writing to Splunk.** Publishing (`delvecat-ingest publish`, or a build in
-Splunk) is the only writing Licoryx Delvecat does, and it may write only this
-collection: `POST` to its `batch_save` and `DELETE` of its older documents
-(`transport.publish_allowlist`). The schedule endpoint writes only the app's two
-scheduled reports (`schedule.schedule_allowlist`: a `POST` to each, by name).
-Every other request is read-only, as before.
-The connection test (Testing page) writes nothing: it only reads the other stack.
-An import reads the other stack the same way and writes only this stack's catalog
-collection, as a build does.
-The one other write is from the Health page, by a publisher or admin who
-accepts or snoozes a finding: one document in the app's own `delvecat_acks`
-collection (or its removal on *Undo*). Nothing outside the app is ever written by
-the app. Sending a catalog to another stack through an index is opt-in and done by
-`| collect`, which whoever runs or schedules it adds after `| delvecatexport` or
-`| delvecatbuild send=true` (those only return the events), into the index they name.
+**Writing to Splunk.** Licoryx Delvecat writes nothing outside its own app, and
+inside it only these, each by someone who may (publishers and admins, unless said):
+
+- **The catalog**: publishing (`delvecat-ingest publish`, a build in Splunk, an
+  import or a removal on the Build page, the scheduled import) writes only the
+  `delvecat_catalog` collection: `POST` to its `batch_save` and `DELETE` of its older
+  documents (`transport.publish_allowlist`).
+- **The app's other documents in that collection**: `build` (the last build's
+  progress and result), `indexImport` (the scheduled import's last checks),
+  `lastSent` (what this stack last sent through an index), `declined` (stacks kept
+  out of builds), and what the Build page's imports keep: IP allow lists and their
+  descriptions (`cloudIpAllowlist`), Azure subscription and tenant names, Azure
+  diagnostic settings and Ingest Processor pipelines (each removed again from the
+  same panel).
+- **`delvecat_acks`**: one document per finding a publisher accepts or snoozes on
+  the Health or Findings page (removed on *Undo*).
+- **`delvecat_queries`**: one document per query a publisher shares from the SQL
+  console's *Saved* tab (removed when unshared).
+- **The two scheduled reports**: `/delvecat/schedule` writes only their search,
+  schedule and on/off (`schedule.schedule_allowlist`: a `POST` to each, by name),
+  composing the search itself from checked options.
+- **One ACS token**, only when a build's `parts=` names `acsAllowlists`: a 5-minute
+  token for the person building, deleted by id straight after
+  (`transport.token_allowlist`). Never stored or logged.
+- **`delvecat.log`**, the app's own log file (below).
+
+Every other request is read-only. The connection test (Testing page) writes nothing:
+it only reads the other stack. An import reads the other stack the same way and writes
+only this stack's catalog collection, as a build does. Sending a catalog to another
+stack through an index is opt-in and done by `| collect`, which whoever runs or
+schedules it adds after `| delvecatexport` or `| delvecatbuild send=true` (those only
+return the events), into the index they name.
+
+**Log.** The app's REST endpoints and commands write one line per call or run to
+`$SPLUNK_HOME/var/log/splunk/delvecat.log` (rotated at 5 MB, five files), which Splunk
+indexes into `_internal` like its own logs: what (`action=build`, `import`,
+`export`, `transfer`, `schedule`, `connectivity`; `catalog` only for errors), who
+(`user=`, or "scheduled build"), the outcome, the HTTP status of an endpoint, how
+long it took and the search id; on an unexpected error, the error's type and where
+it happened (`where=`, files and lines). The only error text logged is what the
+person is shown anyway: an endpoint's reason for refusing a request, and the message of
+a failed build, import or export (the Build page shows it); an endpoint's unexpected
+error is logged by its type and place alone, as its text may quote what was sent.
+Never a token, a session key or a request's body. To find the failures:
+
+```
+index=_internal source=*delvecat.log (outcome=failed OR outcome=error OR outcome=refused)
+```
 
 Everyone with `delvecat_user` sees the whole catalog: every index, search,
 role and user it describes, including objects their own Splunk permissions
@@ -921,9 +1012,11 @@ app under an enforced Content-Security-Policy (see Notes).
 splunk-app/
   delvecat/                 the app (built page goes to appserver/static/build/)
     default/app.conf, collections.conf, commands.conf, searchbnf.conf, data/ui/{nav,views}
+    default/authorize.conf  the delvecat_publish capability the REST handlers check
     metadata/default.meta   permissions
     appserver/static/pages/catalog.js   loads the page (Splunk's templates load pages/<view>.js)
     bin/delvecatbuild.py    the build command; bin/lib/ is filled by make (packages below)
+    bin/delvecat_log.py     the app's log (delvecat.log, indexed into _internal)
   legacy/                   overlay for Splunk 9.x to 10.3: the view, its template, Python 3.9
   requirements.txt          pure-Python packages bundled in bin/lib (plus delvecat_ingest
                             and the Splunk SDK: 3.x, or 2.x in the legacy package)

@@ -1,0 +1,26 @@
+/* The rules only DataFlowPage.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+.dataflow-table th[scope=row] { text-align: left; font-weight: 500; white-space: nowrap; }
+.dataflow-table td { vertical-align: top; }
+.dataflow-table tr.dataflow-problem th[scope=row] { border-left: 3px solid var(--warn); }
+.dataflow-routing h2 { font-size: 1.05em; margin: 16px 0 6px; }
+.dataflow-trace { display: grid; grid-template-columns: minmax(0, 1fr) 240px minmax(0, 1fr); gap: 16px; align-items: start; }
+.dataflow-trace > div { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; background: var(--surface); }
+.dataflow-trace h3 { font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 6px; }
+.dataflow-trace-center { text-align: center; }
+.dataflow-trace-center h3 { text-transform: none; font-size: 1.1em; color: inherit; letter-spacing: 0; margin-top: 6px; overflow-wrap: anywhere; }
+.dataflow-trace-group ul { margin: 2px 0 8px; padding-left: 18px; }
+@media (max-width: 900px) { .dataflow-trace { grid-template-columns: 1fr; } }
+.dataflow-forwarding h2 { font-size: 1.05em; margin: 16px 0 6px; }
+.dataflow-list { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 10px; }
+.dataflow-list h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 0 4px; }
+.dataflow-list ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+.dataflow-list button { text-align: left; width: 100%; }
+/* Data flow index list on phones: the name column wraps so the events figure stays on screen. */
+@media (max-width: 600px) {
+  .dataflow-table th[scope=row] { white-space: normal; max-width: 52vw; }
+  .dataflow-table th[scope=row] .stack-tag { white-space: nowrap; }
+  .dataflow-perday { min-width: 9em; }
+  .dataflow-table td .spark svg { max-width: 80px; }
+}

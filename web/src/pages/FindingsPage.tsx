@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FILTER } from "../lib/filterLabels";
+import { NoMatches } from "../components/NoMatches";
 import { Link } from "react-router-dom";
 import { DataTable, type Column } from "../components/DataTable";
 import { useCatalog } from "../lib/CatalogContext";
@@ -6,7 +8,7 @@ import { AckControl, NewBadge, RemedyBox, webUrlOf } from "../components/HealthP
 import { ackStore, type Ack, type AckState } from "../lib/acks";
 import { checkTitle, filterFindings, findingTeams, NO_OWNER, prepareFindingText, sortFindings, splunkOwner } from "../lib/findings";
 import { runSliced } from "../lib/sliced";
-import { SECTIONS, ago, findingsByName, hasPrevious, previousBuildAt, sectionOf, withAcks, type Item } from "../lib/healthView";
+import { ago, findingsByName, presentSections, hasPrevious, previousBuildAt, sectionOf, withAcks, type Item } from "../lib/healthView";
 import { usePrinting } from "../lib/printing";
 import { IN_SPLUNK, splunkHomeUrl } from "../lib/splunkSource";
 import { typeGroup, typeLabel } from "../lib/labels";
@@ -15,6 +17,7 @@ import { useHistoryParams } from "../lib/urlState";
 import { StatTile, StatTiles } from "../components/StatTile";
 import { FilterBar } from "../components/FilterBar";
 import { inOrder } from "../lib/order";
+import { Titled } from "../components/Titled";
 
 // Findings printed at most, each with how to fix it; the CSV has them all.
 const PRINT_MAX_FINDINGS = 500;
@@ -56,6 +59,7 @@ export function FindingsPage() {
   const everything = useMemo(() => withAcks(raw, ackMap), [raw, ackMap]);
   const all = useMemo(() => everything.filter((x) => showHandled || !x.handled || kept.has(`${x.entity.id}|${x.check}`)), [everything, showHandled, kept]);
   const handled = useMemo(() => everything.filter((x) => x.handled).length, [everything]);
+  const areaOptions = useMemo(() => presentSections(all, (i) => sectionOf(i.check)), [all]);
   const prefix = useMemo(() => splunkHomeUrl().replace(/\/app\/launcher\/home$/, ""), []);
   const multiStack = catalog.bundle.instances.length > 1;
   const f = {
@@ -134,6 +138,7 @@ export function FindingsPage() {
       if (key === "type") next.delete("area");
       return next;
     });
+  const clearAll = () => setParams((p) => { const n = new URLSearchParams(p); for (const k of ["status", "check", "type", "area", "section", "app", "owner", "splunkOwner", "team", "instance", "q", "new"]) n.delete(k); return n; });
 
   const columns: Column<Item>[] = useMemo(() => {
     const instanceName = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
@@ -161,7 +166,7 @@ export function FindingsPage() {
       ) },
       // ISO times sort oldest first: the findings left longest.
       ...(hasSince ? [{ label: "First seen", value: (x: Item) => x.since ?? "", render: (x: Item) => (x.since
-        ? <span title={new Date(x.since).toLocaleString()}>{ago(x.since)}</span> : <span className="muted">—</span>) }] : []),
+        ? <Titled title={new Date(x.since).toLocaleString()}>{ago(x.since)}</Titled> : <span className="muted">—</span>) }] : []),
       { label: "App", className: "findings-app", value: (x) => x.entity.app ?? "" },
       { label: "Splunk owner", value: (x) => splunkOwner(x.entity) },
       { label: "Owning team", value: (x) => findingTeams(x.entity).join(", "), csvOnly: !hasTeams },
@@ -210,17 +215,17 @@ export function FindingsPage() {
           // An older link's combined owner (team, else Splunk owner).
           ...(f.owner ? [{ key: "owner", label: "Owner", value: f.owner === NO_OWNER ? "none" : f.owner, onRemove: () => set("owner", "") }] : []),
         ]}
-        onClearAll={() => setParams((p) => { const n = new URLSearchParams(p); for (const k of ["status", "check", "type", "area", "section", "app", "owner", "splunkOwner", "team", "instance", "q", "new"]) n.delete(k); return n; })}
+        onClearAll={clearAll}
         fields={[
           { kind: "search", key: "q", label: "Contains", value: f.text, placeholder: "text, finding, object, app or owner", onChange: (v) => set("q", v) },
-          { kind: "select", key: "check", label: "Finding", value: f.check, options: choices.checks.map((c) => [c, checkTitle(c)]), allLabel: "All findings", onChange: (v) => set("check", v) },
-          { kind: "select", key: "section", label: "Health area", value: f.section, options: SECTIONS.filter((x) => all.some((i) => sectionOf(i.check) === x.id)).map((x): [string, string] => [x.id, x.title]), allLabel: "Every area", onChange: (v) => set("section", v) },
-          { kind: "select", key: "type", label: "Object type", value: f.area, options: choices.types.map((x) => [x, x]), allLabel: "All types", onChange: (v) => set("type", v) },
-          { kind: "select", key: "splunkOwner", label: "Splunk owner", value: f.splunkOwner, options: choices.owners, allLabel: "Any Splunk owner", onChange: (v) => set("splunkOwner", v) },
-          ...(choices.teams.length ? [{ kind: "select" as const, key: "team", label: "Owning team", value: f.team, options: choices.teams, allLabel: "Any team", onChange: (v: string) => set("team", v) }] : []),
-          { kind: "select", key: "app", label: "App", value: f.app, options: choices.apps, allLabel: "All apps", onChange: (v) => set("app", v) },
+          { kind: "select", key: "check", label: FILTER.finding.label, value: f.check, options: choices.checks.map((c) => [c, checkTitle(c)]), allLabel: FILTER.finding.all, onChange: (v) => set("check", v) },
+          { kind: "select", key: "section", label: FILTER.area.label, value: f.section, options: areaOptions, allLabel: FILTER.area.all, onChange: (v) => set("section", v) },
+          { kind: "select", key: "type", label: FILTER.type.label, value: f.area, options: choices.types.map((x) => [x, x]), allLabel: FILTER.type.all, onChange: (v) => set("type", v) },
+          { kind: "select", key: "splunkOwner", label: FILTER.owner.label, value: f.splunkOwner, options: choices.owners, allLabel: FILTER.owner.all, onChange: (v) => set("splunkOwner", v) },
+          ...(choices.teams.length ? [{ kind: "select" as const, key: "team", label: FILTER.team.label, value: f.team, options: choices.teams, allLabel: FILTER.team.all, onChange: (v: string) => set("team", v) }] : []),
+          { kind: "select", key: "app", label: FILTER.app.label, value: f.app, options: choices.apps, allLabel: FILTER.app.all, onChange: (v) => set("app", v) },
           ...(multiStack
-            ? [{ kind: "select" as const, key: "instance", label: "Stack", value: f.instance, options: catalog.bundle.instances.map((i): [string, string] => [i.id, i.name ?? i.id]), allLabel: "All stacks", onChange: (v: string) => set("instance", v) }]
+            ? [{ kind: "select" as const, key: "instance", label: FILTER.stack.label, value: f.instance, options: catalog.bundle.instances.map((i): [string, string] => [i.id, i.name ?? i.id]), allLabel: FILTER.stack.all, onChange: (v: string) => set("instance", v) }]
             : []),
         ]}
       />
@@ -230,8 +235,10 @@ export function FindingsPage() {
         rowKey={(x) => `${x.entity.id}|${x.check}`}
         className="mini-table findings-table"
         csvName="delvecat-findings.csv"
+        sortParam="sort"
+        count={false} // the filter bar above says how many
         printMax={PRINT_MAX_FINDINGS}
-        empty={<p className="muted">{all.length ? "No finding matches these filters." : "Nothing flagged: every object passed its checks."}</p>}
+        empty={all.length ? <NoMatches noun="finding" onClear={clearAll} /> : <p className="muted">Nothing flagged: every object passed its checks.</p>}
       />
     </div>
   );

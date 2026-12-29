@@ -1,0 +1,18 @@
+/* The rules only RsyslogPanel.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+/* rsyslog configuration and destination pages */
+.rsyslog-code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rsyslog-path mark { padding: 0 2px; outline: 1px solid var(--warn); }
+.rsyslog-tester { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px 16px; max-width: 900px; margin: 8px 0 12px; }
+.rsyslog-tester > label { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.rsyslog-tester > label > span:first-child { font-weight: 500; }
+.rsyslog-tester input, .rsyslog-tester select, .rsyslog-tester textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.rsyslog-tester textarea { font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); resize: vertical; padding: 6px 9px;
+  border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--text); }
+.rsyslog-tester textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.rsyslog-tester .rsyslog-wide { grid-column: 1 / -1; }
+.rsyslog-result { max-width: 900px; }
+.rsyslog-steps { padding-left: 1.4em; margin: 6px 0; }
+.rsyslog-steps > li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.rsyslog-steps ul { margin: 2px 0 0; padding-left: 1.2em; }

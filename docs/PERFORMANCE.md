@@ -267,6 +267,14 @@ Measured and not done:
 CI now runs a large-catalog check (about 89,000 objects) with time budgets per page
 (`web/scripts/perf-budget.json`) and for the build.
 
+Since 0.181.0 every step in `scripts/perf.cjs` must have a budget (a step without one, or a
+budget naming no step, fails the check), the check covers Servers, Scheduler, Acceleration,
+Microsoft coverage, Dependencies, REST exposure, Test library, Build parts and Connectivity,
+plus choosing a filter on Findings and the Test library, and no single task may hold the page
+more than 900 ms at scale 1.0 (it was 1,500 ms; the slowest pages, Governance and Servers,
+take about 330 ms). At scale 3.0 the Servers page's first visit is allowed 2,500 ms
+(`_longestTaskFor`): it puts the whole server list together in one task.
+
 ## 0.46.0: governance, Insights and Schemas at scale
 
 | | 300k | 600k | 1M |

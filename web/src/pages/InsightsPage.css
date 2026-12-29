@@ -1,0 +1,17 @@
+/* The rules only InsightsPage.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+.rank-chart { margin: 0; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
+.rank-chart figcaption { margin-bottom: 8px; }
+.rank-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rank-name { font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* An ad-hoc search's text keeps the size .spl-title (styles.css) gives it. */
+.rank-name.spl-title { font-size: 0.92em; }
+.rank-bar-track { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rank-value { font-size: 0.8rem; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.kpi-label { font-size: 0.8rem; color: var(--muted); }
+.kpi-value { font-size: 1.6rem; font-weight: 650; }
+.seg-light { color: var(--text); }
+.kpi-trend { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.kpi-trend polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.worklist { margin-top: 12px; }

@@ -225,7 +225,7 @@ export function SearchBox({ search }: { search?: EntitySearch }) {
     }
   };
   return (
-    <form className="search-box" role="search" onSubmit={(e) => {
+    <form className="search-box" role="search" aria-label="Catalog search" onSubmit={(e) => {
       e.preventDefault();
       // Padding is not part of the search; only spaces browse everything.
       go(sel >= 0 && sel < all ? suggestions[sel].to : searchPath({ q: q.trim() }));

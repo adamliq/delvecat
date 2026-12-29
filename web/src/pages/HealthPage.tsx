@@ -1,4 +1,6 @@
 import { StackTag } from "../components/StackTag";
+import { FILTER } from "../lib/filterLabels";
+import { NoMatches, NotFiltered } from "../components/NoMatches";
 import { byLabel } from "../lib/alpha";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flag, useUrlState } from "../lib/urlState";
@@ -13,7 +15,7 @@ import { useCatalog } from "../lib/CatalogContext";
 import { checkTitle } from "../lib/findings";
 import { dailySeries, downloadCsvRows, downloadText, isBuiltin, isUnused, measuredAt, toCsv } from "../lib/health";
 import {
-  SECTIONS, ago, alertSeries, builtinApps, checkCounts, CLEANUP_TYPES, DEPENDENT_EDGES, filterItems, focusFilters, groupRows, hasPrevious, previousBuildAt,
+  SECTIONS, ago, presentSections, alertSeries, builtinApps, checkCounts, CLEANUP_TYPES, DEPENDENT_EDGES, filterItems, focusFilters, groupRows, hasPrevious, previousBuildAt,
   findingsByName, NONE, withAcks, objectRows, ownerOf, problemSeries, reclaimableMB, resolvedOn, sizeText, thresholdText, withThisBuild, type Filters, type Item,
 } from "../lib/healthView";
 import { pluralTypeLabel, typeLabel } from "../lib/labels";
@@ -27,6 +29,8 @@ import { jumpTo, scrollBehavior } from "../lib/motion";
 import { StatusLabel } from "../components/StatusLabel";
 import { SectionNav } from "../components/SectionNav";
 import { inOrder } from "../lib/order";
+import { Titled } from "../components/Titled";
+import "./HealthPage.css";
 
 // Other pages still import it from here.
 export { StatusLabel };
@@ -192,8 +196,8 @@ function Cleanup() {
           ) },
           { label: "App", value: ({ e }) => e.app ?? "", render: ({ e, builtin: b }) => <>{e.app ?? "—"}{b && <span className="muted small"> (built-in)</span>}</> },
           { label: "Splunk owner", value: ({ e }) => ownerOf(e), render: ({ e }) => ownerOf(e) || <span className="muted">—</span> },
-          { label: "Last used", value: ({ e }) => e.usage?.lastUsed ?? "", render: ({ e }) => (e.usage?.lastUsed ? <span title={new Date(e.usage.lastUsed).toLocaleString()}>{ago(e.usage.lastUsed, asOf(e))}</span> : <span className="muted">not in the window</span>) },
-          { label: "Last changed", value: ({ e }) => e.updatedAt ?? "", render: ({ e }) => (e.updatedAt ? <span title={new Date(e.updatedAt).toLocaleString()}>{ago(e.updatedAt, asOf(e))}</span> : <span className="muted">—</span>) },
+          { label: "Last used", value: ({ e }) => e.usage?.lastUsed ?? "", render: ({ e }) => (e.usage?.lastUsed ? <Titled title={new Date(e.usage.lastUsed).toLocaleString()}>{ago(e.usage.lastUsed, asOf(e))}</Titled> : <span className="muted">not in the window</span>) },
+          { label: "Last changed", value: ({ e }) => e.updatedAt ?? "", render: ({ e }) => (e.updatedAt ? <Titled title={new Date(e.updatedAt).toLocaleString()}>{ago(e.updatedAt, asOf(e))}</Titled> : <span className="muted">—</span>) },
           { label: "Size", value: ({ mb }) => mb ?? -1, render: ({ mb }) => (mb ? sizeText(mb) : <span className="muted">—</span>) },
           { label: "Refers to it", value: ({ deps }) => deps, render: ({ deps }) => (deps === 0 ? <span className="safe-hint" title="No object in the catalog uses, reads or feeds it">nothing (safe to remove)</span> : <>{deps} object{deps === 1 ? "" : "s"}</>) },
           { label: "Why", value: ({ why }) => why },
@@ -275,6 +279,7 @@ export function HealthPage() {
     return stack ? every.filter((x) => x.entity.instance === stack) : every;
   }, [catalog, stack]);
   const all = useMemo(() => withAcks(raw, ackMap), [raw, ackMap]);
+  const areaOptions = useMemo(() => presentSections(all, (i) => i.section), [all]);
   const open = useMemo(() => all.filter((x) => !x.handled), [all]);
   // One pass for the check bar (every check) and, when no check is chosen, the list too.
   const anyCheck = useMemo(() => filterItems(all, { ...filters, check: undefined }), [all, filters]);
@@ -299,6 +304,7 @@ export function HealthPage() {
   }, [catalog, stack]);
 
   const active = Object.entries(filters).some(([k, v]) => k !== "showHandled" && !!v);
+  const clearFilters = () => setFilters({ showHandled: filters.showHandled });
   const sections = useMemo(() => {
     const bySection = new Map<string, Item[]>();
     for (const x of list) (bySection.get(x.section) ?? bySection.set(x.section, []).get(x.section)!).push(x);
@@ -431,19 +437,19 @@ export function HealthPage() {
             ...(filters.check ? [{ key: "check", label: "Check", value: checkTitle(filters.check), onRemove: () => set({ check: undefined }) }] : []),
             ...(filters.object ? [{ key: "object", label: "Object", value: (() => { const e = catalog.byId.get(filters.object); return e ? e.displayName ?? e.name : filters.object; })(), onRemove: () => set({ object: undefined }) }] : []),
           ]}
-          onClearAll={active ? () => setFilters({ showHandled: filters.showHandled }) : undefined}
+          onClearAll={active ? clearFilters : undefined}
           fields={[
             { kind: "search", key: "q", label: "Contains", value: filters.text ?? "", placeholder: "text, object or owner", onChange: (v) => set({ text: v }) },
-            { kind: "select", ordered: true, key: "status", label: "Status", value: filters.status ?? "", options: [["critical", "Critical"], ["warning", "Warning"]], allLabel: "Any status", onChange: (v) => set({ status: v as Filters["status"] }) },
-            { kind: "select", key: "area", label: "Area", value: filters.section ?? "", allLabel: "Every area",
-              options: SECTIONS.filter((x) => all.some((i) => i.section === x.id)).map((x): [string, string] => [x.id, x.title]), onChange: (v) => set({ section: v }) },
+            { kind: "select", ordered: true, key: "status", label: FILTER.status.label, value: filters.status ?? "", options: [["critical", "Critical"], ["warning", "Warning"]], allLabel: FILTER.status.all, onChange: (v) => set({ status: v as Filters["status"] }) },
+            { kind: "select", key: "area", label: FILTER.area.label, value: filters.section ?? "", allLabel: FILTER.area.all,
+              options: areaOptions, onChange: (v) => set({ section: v }) },
             ...(bundle.instances.length > 1
-              ? [{ kind: "select" as const, key: "instance", label: "Stack", value: filters.instance ?? "", allLabel: "Every stack",
+              ? [{ kind: "select" as const, key: "instance", label: FILTER.stack.label, value: filters.instance ?? "", allLabel: FILTER.stack.all,
                   options: bundle.instances.map((i): [string, string] => [i.id, i.name ?? i.id]), onChange: (v: string) => set({ instance: v }) }]
               : []),
-            { kind: "select", key: "owner", label: "Splunk owner", value: filters.owner ?? "", allLabel: "Any Splunk owner",
+            { kind: "select", key: "owner", label: FILTER.owner.label, value: filters.owner ?? "", allLabel: FILTER.owner.all,
               options: [...owners.map((o): [string, string] => [o, o]), ...(all.some((x) => !ownerOf(x.entity)) ? [[NONE, "No owner"] as [string, string]] : [])], onChange: (v) => set({ owner: v }) },
-            { kind: "select", key: "app", label: "App", value: filters.app ?? "", allLabel: "Any app",
+            { kind: "select", key: "app", label: FILTER.app.label, value: filters.app ?? "", allLabel: FILTER.app.all,
               options: [...apps.map((x): [string, string] => [x, x]), ...(all.some((x) => !x.entity.app) ? [[NONE, "No app"] as [string, string]] : [])], onChange: (v) => set({ app: v }) },
           ]}
           extra={<>
@@ -481,6 +487,8 @@ export function HealthPage() {
       </p>
 
       <SectionNav deps={`${view}|${sections.map((s) => s.id).join(",")}`} />
+      {/* With filters, sections without a match are left out: with none left, say so. */}
+      {view === "objects" && active && !sections.length && <NoMatches noun="finding" onClear={clearFilters} />}
       {view === "objects" && sections.map((s) => (
         <section key={s.id} id={`health-${s.id}`}>
           <h2>{s.title} <span className="muted">({s.rows.length})</span></h2>
@@ -490,7 +498,7 @@ export function HealthPage() {
             rowKey={(r) => r.entity.id}
             limit={25}
             printMax={PRINT_PER_AREA}
-            empty={<p className="muted">{active ? "Nothing matches the filters." : s.empty}</p>}
+            empty={active ? <NoMatches noun="finding" onClear={clearFilters} /> : <p className="muted">{s.empty}</p>}
             columns={[
               { label: "Object", value: (r) => r.entity.displayName ?? r.entity.name, render: (r) => <ObjectCell e={r.entity} /> },
               { label: "Status", value: (r) => (r.status === "critical" ? 0 : 1), render: (r) => <StatusLabel status={r.status} /> },
@@ -500,7 +508,7 @@ export function HealthPage() {
                     {/* Which finding made the object critical: each says its own severity. */}
                     {r.items.length > 1 && <><StatusLabel status={x.status} />{" "}</>}
                     <strong className="small">{checkTitle(x.check)}</strong>{x.isNew && <> <NewBadge /></>}
-                    {x.since && !x.isNew && compare && <span className="muted small" title={new Date(x.since).toLocaleString()}> · first seen {ago(x.since)}</span>}
+                    {x.since && !x.isNew && compare && <Titled className="muted small" title={new Date(x.since).toLocaleString()}> · first seen {ago(x.since)}</Titled>}
                   </div>
                   <div>{x.message}</div>
                   <div className="finding-actions">
@@ -525,7 +533,7 @@ export function HealthPage() {
           <DataTable
             rows={groupRows(list, view === "owners" ? "owner" : "app")}
             rowKey={(r) => r.key || "(none)"}
-            empty={<p className="muted">No findings.</p>}
+            empty={active ? <NoMatches noun="finding" onClear={clearFilters} /> : <p className="muted">No findings.</p>}
             csvName={view === "owners" ? "delvecat-health-by-owner.csv" : "delvecat-health-by-app.csv"}
             columns={[
               { label: view === "owners" ? "Splunk owner" : "App", value: (r) => r.key, render: (r) => (
@@ -547,6 +555,7 @@ export function HealthPage() {
         <section id="resolved">
           <h2>Fixed since the last build <span className="muted">({resolved.length})</span></h2>
           <p className="muted small">Findings the previous build had that this one does not: fixed, or the object was disabled or removed.</p>
+          {active && <NotFiltered />}
           <DataTable
             rows={resolved}
             rowKey={(r) => `${r.id}|${r.check}`}
@@ -567,6 +576,10 @@ export function HealthPage() {
         </section>
       )}
 
+      {/* These two lists do not follow the filter bar: said so while the findings above are filtered. */}
+      {active && <NotFiltered>{filters.instance
+        ? <>Of the filters above, only Stack limits <em>At risk</em> below; <em>Cleanup</em> is not limited by them.</>
+        : <><em>At risk</em> and <em>Cleanup</em> below are not limited by the filters above.</>}</NotFiltered>}
       <AtRisk />
       <Cleanup />
     </div>

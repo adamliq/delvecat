@@ -989,10 +989,11 @@ def test_address_search_matches_the_regex_in_linear_time() -> None:
     for _ in range(5000):
         text = "".join(rng.choice("ab.@-+ _\u00e9") for _ in range(rng.randint(0, 20)))
         assert sub_addresses(text, "<user>") == address.sub("<user>", text), text
-    start = time.perf_counter()
+    # CPU time, not the clock: tests run in parallel (pytest -n auto) share the CPUs.
+    start = time.process_time()
     for text in ("a" * 1_000_000, "a." * 500_000 + "@", "a@" + "b." * 500_000):
         sub_addresses(text, "<user>")
-    assert time.perf_counter() - start < 2
+    assert time.process_time() - start < 2
 
 
 # --------------------------------------------------------------------------------------
@@ -1176,14 +1177,15 @@ def test_module_has_no_reference_to_real_system_files() -> None:
 
 def run_all(text: str) -> tuple[dict, tuple, list[dict], float]:
     """parse, lint, destinations and sample_path of ``text``; the output must be plain JSON.
-    Returns them with the seconds taken."""
-    start = time.perf_counter()
+    Returns them with the CPU seconds taken (not the clock's: tests run in parallel with
+    pytest -n auto share the CPUs)."""
+    start = time.process_time()
     parsed = parse(text, PATH)
     linted = lint(parsed)
     dests = destinations(parsed, linted)
     for d in dests:
         sample_path(d)
-    seconds = time.perf_counter() - start
+    seconds = time.process_time() - start
     json.dumps([parsed, linted, dests])
     return parsed, linted, dests, seconds
 
@@ -2049,9 +2051,9 @@ def test_central_server_layouts_stay_fast(text: str) -> None:
     assert seconds < 5
     assert dests
     # the checks alone took 3 to 6 seconds on each before
-    start = time.perf_counter()
+    start = time.process_time()
     lint(parsed)
-    assert time.perf_counter() - start < 2.5
+    assert time.process_time() - start < 2.5
     notes = note_checks(linted)
     assert "checkError" not in notes and "readError" not in notes
 

@@ -43,10 +43,11 @@ def test_group_numbers_with_two_digits():
 
 
 def test_long_regex_is_read_quickly_and_not_run():
-    start = time.perf_counter()
+    # CPU time, not the clock: tests run in parallel (pytest -n auto) share the CPUs.
+    start = time.process_time()
     assert format_values("(" * 100_000, "$1") == ([], True)
     assert format_values("(a|b)" + "x" * 100_000, "$1") == ([], True)  # too long to read
-    assert time.perf_counter() - start < 1
+    assert time.process_time() - start < 1
 
 
 def test_transform_lists_the_sourcetypes_fortigate_splits_into():

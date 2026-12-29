@@ -11,6 +11,7 @@ logged or returned.
 from __future__ import annotations
 
 import http.client
+import ipaddress
 import json
 import socket
 import ssl
@@ -20,6 +21,7 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from . import trust
 from .compat import UTC
 from .redact import clean_token, hide
 
@@ -34,6 +36,9 @@ Step = dict[str, Any]
 class Target:
     def __init__(self, host: str, port: int):
         self.host, self.port = host, port
+        # The address the name resolved to and was checked (resolve_target): connections
+        # go there, so a name that resolves elsewhere the second time is not followed.
+        self.address: str | None = None
 
     def __str__(self) -> str:
         # An IPv6 address in brackets, as in a URL: fd00::5 port 8089 is [fd00::5]:8089.
@@ -68,6 +73,150 @@ def parse_target(url: str) -> Target:
     return Target(parts.hostname, port)
 
 
+# Addresses a stack is never at, which only reach this server itself or its cloud's
+# metadata service: refused, so the test and imports cannot be used to probe them.
+_METADATA = (
+    ipaddress.ip_network("0.0.0.0/8"),  # "this host": connecting to it reaches localhost
+    ipaddress.ip_network("100.100.100.200/32"),  # Alibaba Cloud metadata
+    ipaddress.ip_network("fd00:ec2::254/128"),  # AWS metadata over IPv6
+)
+
+
+def refused_address(address: str) -> str | None:
+    """Why a stack cannot be at ``address`` (loopback, link-local such as the cloud
+    metadata address 169.254.169.254, unspecified, multicast, reserved), or None. Private
+    ranges (10/8, 172.16/12, 192.168/16, fc00::/7) are allowed: on-premises stacks are
+    there."""
+    try:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return "not an IP address"
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    if ip.is_loopback:
+        return "a loopback address (this server itself)"
+    if ip.is_link_local:
+        return "a link-local address (such as the cloud metadata service)"
+    if ip.is_unspecified:
+        return "the unspecified address"
+    if ip.is_multicast:
+        return "a multicast address"
+    if any(ip in net for net in _METADATA if net.version == ip.version):
+        return "an address of this server or its cloud's metadata service"
+    if ip.is_reserved:
+        return "a reserved address"
+    return None
+
+
+Resolve = Callable[..., list[Any]]
+
+
+def resolve_target(target: Target, resolve: Resolve | None = None) -> list[str]:
+    """Resolve the target's name, refuse it (ValueError) when any address it has is one
+    no stack is at (refused_address), and note the first address on ``target`` to connect
+    to. Returns its addresses; OSError when the name does not resolve."""
+    infos = (resolve or socket.getaddrinfo)(target.host, target.port, type=socket.SOCK_STREAM)
+    addresses = list(dict.fromkeys(str(a[4][0]) for a in infos))
+    if not addresses:
+        raise OSError(f"{target.host} has no address")
+    for a in addresses:
+        if why := refused_address(a):
+            raise ValueError(
+                f"{target.host} resolves to {a}, {why}: another stack cannot be there, so "
+                "it is not connected to. Give the other stack's own name or address."
+            )
+    target.address = addresses[0]
+    return addresses
+
+
+class _PinnedHTTPS(http.client.HTTPSConnection):
+    """An HTTPS connection to the checked address, with the name kept for the Host
+    header, SNI and the certificate check."""
+
+    def __init__(self, target: Target, **kwargs: Any):
+        super().__init__(target.host, target.port, **kwargs)
+        self._address = target.address or target.host
+
+    def connect(self) -> None:
+        sock = socket.create_connection((self._address, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+def remote_transport(
+    url: str,
+    token: str,
+    verify: bool = True,
+    timeout: float = 300,
+    ca_file: str | None = None,
+    resolve: Resolve | None = None,
+    inner: Any = None,
+    **options: Any,
+) -> Any:
+    """A read-only transport to another stack for imports and checks: the address is
+    checked as for the connection test (resolve_target), every connection goes to the
+    address checked, and certificates are checked against the same stores (trust).
+    ``inner`` replaces the HTTP transport underneath (tests); ``options`` go to
+    HttpTransport. Its ``target`` is the Target connected to."""
+    import httpx
+
+    from .transport import HttpTransport
+
+    target = parse_target(url)
+    resolve_target(target, resolve)
+    address = str(target.address)
+
+    class _Pinned(httpx.BaseTransport):
+        """Sends each request to the checked address; the name stays in the Host header
+        and is the TLS server name the certificate is checked against."""
+
+        def __init__(self, under: httpx.BaseTransport):
+            self._under = under
+
+        def handle_request(self, request: httpx.Request) -> httpx.Response:
+            request.url = request.url.copy_with(host=address)
+            request.extensions = {**request.extensions, "sni_hostname": target.host}
+            return self._under.handle_request(request)
+
+        def close(self) -> None:
+            self._under.close()
+
+    under = inner or httpx.HTTPTransport(verify=trust.context(verify, ca_file), trust_env=False)
+    remote = HttpTransport(
+        target.url,
+        token,
+        verify=verify,
+        trust_env=False,
+        timeout=timeout,
+        allowed_writes=(),
+        http_transport=_Pinned(under),
+        **options,
+    )
+    remote.target = target
+    return remote
+
+
+def _trusted_by(
+    target: Target, ca_file: str | None, timeout: float, connect: Callable[..., Any]
+) -> str | None:
+    """Which store (trust.STORES) trusts the certificate on its own: the first that does."""
+    for store in trust.STORES:
+        if not trust.has_store(store, ca_file):
+            continue
+        ctx = trust.context(True, ca_file, stores=(store,))
+        try:
+            sock = connect((target.address or target.host, target.port), timeout=timeout)
+        except OSError:
+            return None
+        try:
+            with ctx.wrap_socket(sock, server_hostname=target.host):
+                return store
+        except (ssl.SSLError, OSError):
+            continue
+        finally:
+            sock.close()
+    return None
+
+
 def _ms(start: float) -> int:
     return round((time.monotonic() - start) * 1000)
 
@@ -82,13 +231,9 @@ def _step(
     return s
 
 
-def _context(verify: bool) -> ssl.SSLContext:
-    if verify:
-        return ssl.create_default_context()
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
-    return ctx
+def _context(verify: bool, ca_file: str | None = None) -> ssl.SSLContext:
+    """The same stores imports trust (trust.context)."""
+    return trust.context(verify, ca_file)
 
 
 def _cert_summary(cert: dict[str, Any] | None, now: datetime) -> tuple[str, int | None]:
@@ -116,7 +261,7 @@ REQUEST_ERRORS = (OSError, http.client.HTTPException, ValueError)
 
 def _getter(target: Target, token: str, ctx: ssl.SSLContext, timeout: float) -> Get:
     def get(path: str) -> tuple[int, Any]:
-        conn = http.client.HTTPSConnection(target.host, target.port, context=ctx, timeout=timeout)
+        conn = _PinnedHTTPS(target, context=ctx, timeout=timeout)
         try:
             sep = "&" if "?" in path else "?"
             conn.request(
@@ -153,9 +298,15 @@ def check_stack(
     local_version: str | None = None,
     now: datetime | None = None,
     get: Get | None = None,
+    ca_file: str | None = None,
+    resolve: Resolve | None = None,
+    connect: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
     """Run the checks in order; a failed network step skips the ones after it.
-    ``get`` replaces the HTTPS requests (tests)."""
+    ``ca_file``: this Splunk's sslRootCAPath (trust.splunk_root_ca), trusted as imports
+    trust it. ``get`` replaces the HTTPS requests, ``resolve`` and ``connect`` the name
+    lookup and the connection (tests)."""
+    connect = connect or socket.create_connection
     now = now or datetime.now(UTC)
     steps: list[Step] = []
     try:
@@ -192,13 +343,11 @@ def check_stack(
         # Name, port and TLS, one at a time, so a failure says which.
         start = time.monotonic()
         try:
-            addresses = sorted(
-                {
-                    a[4][0]
-                    for a in socket.getaddrinfo(target.host, target.port, type=socket.SOCK_STREAM)
-                }
-            )
+            addresses = resolve_target(target, resolve)
             steps.append(_step("dns", "Name resolves", "ok", ", ".join(addresses[:4]), start))
+        except ValueError as exc:
+            steps.append(_step("dns", "Name resolves", "failed", str(exc), start))
+            return done(False)
         except OSError as exc:
             steps.append(
                 _step(
@@ -214,13 +363,13 @@ def check_stack(
 
         start = time.monotonic()
         try:
-            sock = socket.create_connection((target.host, target.port), timeout=timeout)
+            sock = connect((target.address, target.port), timeout=timeout)
             steps.append(
                 _step(
                     "tcp",
                     "Management port answers",
                     "ok",
-                    f"connected to port {target.port}",
+                    f"connected to {target.address} port {target.port}",
                     start,
                 )
             )
@@ -262,27 +411,37 @@ def check_stack(
             return done(False)
 
         start = time.monotonic()
-        ctx = _context(verify)
+        ctx = _context(verify, ca_file)
+        trusted = None
         try:
             with ctx.wrap_socket(sock, server_hostname=target.host) as tls:
                 cert_text, days = _cert_summary(tls.getpeercert() if verify else None, now)
                 detail = f"{tls.version()}" + (
                     f"; {cert_text}" if cert_text else "; certificate not checked"
                 )
+            if verify:
+                # Which store trusted it, so a stack that only this Splunk's own CA file
+                # trusts is told apart from one any client trusts.
+                trusted = _trusted_by(target, ca_file, timeout, connect)
+                if trusted:
+                    detail += f"; trusted by {trust.STORE_LABELS[trusted]}"
             status = "warning" if (not verify or (days is not None and days < 30)) else "ok"
             if not verify:
                 detail += " (verification is off: use it for a test only)"
             elif days is not None and days < 30:
                 detail += ": renew it soon"
-            steps.append(_step("tls", "TLS", status, detail, start))
+            steps.append(_step("tls", "TLS", status, detail, start, trustedBy=trusted))
         except ssl.SSLCertVerificationError as exc:
             steps.append(
                 _step(
                     "tls",
                     "TLS",
                     "failed",
-                    f"The certificate is not trusted ({exc.verify_message or exc}). "
-                    "Give this Splunk the CA that signed it, "
+                    f"The certificate is not trusted ({exc.verify_message or exc}) by the "
+                    "public certificate authorities, this server's certificate store or "
+                    "this Splunk's sslRootCAPath"
+                    + ("" if trust.has_store("stack", ca_file) else " (none readable here)")
+                    + ". Add the CA that signed it to one of them, "
                     "or turn verification off for a test only.",
                     start,
                 )

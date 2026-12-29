@@ -390,3 +390,87 @@ def test_source_terms_are_read():
     assert R("reads", "source", "/var/log/app.log") in refs("index=a source=/var/log/app.log")
     assert ("reads", "source", "*splunkd.log", True) in analyze("source=*splunkd.log").refs
     assert not [r for r in refs("index=a NOT source=/tmp/x") if r[1] == "source"]
+
+
+def test_datamodel_summariesonly_option():
+    a = analyze("| datamodel Authentication Authentication flat summariesonly=true")
+    assert a.summaries_only == {"Authentication"}
+    assert analyze("| datamodel Authentication Authentication flat").summaries_only == set()
+    assert analyze("| datamodel Web search summariesonly=f").summaries_only == set()
+    # The form of the fixture's macro body, a fragment starting with the command.
+    a = analyze(
+        "datamodel Authentication Authentication flat summariesonly=true | search $f$",
+        fragment=True,
+    )
+    assert a.summaries_only == {"Authentication"}
+
+
+def test_mcatalog_reads_the_metric_index():
+    assert refs("| mcatalog values(metric_name) WHERE index=em_metrics by host") == [
+        R("reads", "index", "em_metrics")
+    ]
+
+
+def test_union_reads_each_named_dataset():
+    got = refs(
+        '| union datamodel:"Authentication.Authentication" savedsearch:"Errors" [search index=a]'
+    )
+    assert got == [
+        R("reads", "dataModel", "Authentication"),
+        R("reads", "index", "a"),
+        R("reads", "savedSearch", "Errors"),
+    ]
+    a = analyze("| union datamodel:Authentication.Authentication lookup:hosts.csv")
+    assert a.datasets == {"Authentication.Authentication"}
+    assert R("reads", "lookup", "hosts.csv") in a.refs
+
+
+def test_sendalert_triggers_the_action_and_writes_its_index():
+    assert refs("index=web | sendalert risk param.x=1") == [
+        R("reads", "index", "web"),
+        R("triggers", "adaptiveResponseAction", "risk"),
+        R("writes", "index", "risk"),
+    ]
+    assert (
+        R("writes", "index", "es_notable")
+        in analyze("index=web | sendalert notable param.index=es_notable").refs
+    )
+    assert refs("index=web | sendalert ping_host param.host=a") == [
+        R("reads", "index", "web"),
+        R("triggers", "adaptiveResponseAction", "ping_host"),
+    ]
+    assert analyze("index=web | sendalert $act$").dynamic
+
+
+def test_eval_macro_readings():
+    from delvecat_ingest.spl import eval_macro_readings as readings
+
+    assert readings('"index=web"') == ["index=web"]
+    assert readings('"index=" . "web"') == ["index=web"]
+    assert readings("42") == ["42"]
+    assert readings('if(x>1, "index=a", "index=b")') == ["index=a", "index=b"]
+    assert readings('case(a=1, "index=a", true(), "index=b")') == ["index=a", "index=b"]
+    assert readings("tostring(now())") is None
+    assert readings('if(a, "x", y)') is None
+    assert readings('if(a, "x", "y") . lower("Z")') is None
+
+
+def test_eval_macros_are_evaluated_not_pasted():
+    macros = {
+        "web": ('"index=web"', [], True),
+        "env(1)": ('if("$e$"=="prod", "index=prod", "index=dev")', ["e"], True),
+        "now": ("tostring(now())", [], True),
+        "pipe": ('"index=a | stats count"', [], True),
+        "plain": ('"index=web"', [], False),  # not an eval macro: pasted as it is
+    }
+    a = analyze("`web` | stats count", macros.get)
+    assert R("reads", "index", "web") in a.refs and not a.implicit_index
+    a = analyze("`env(prod)` | stats count", macros.get)
+    assert {R("reads", "index", "prod"), R("reads", "index", "dev")} <= a.refs
+    assert not a.implicit_index
+    a = analyze("`now` | stats count", macros.get)
+    assert a.dynamic and not a.implicit_index
+    a = analyze("`pipe`", macros.get)
+    assert R("reads", "index", "a") in a.refs
+    a = analyze("`plain` | stats count", macros.get)
+    assert R("reads", "index", "web") not in a.refs and a.implicit_index

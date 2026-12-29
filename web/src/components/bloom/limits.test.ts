@@ -35,7 +35,8 @@ describe("shortLabel", () => {
     expect(s.endsWith(".log")).toBe(true);
   });
   it("keeps the start of ordinary names", () => {
-    expect(shortLabel("Web - Orders vs Errors by Region and Week", 20)).toBe("Web - Orders vs Err…");
+    // Cut between words: the label is the start of the object's accessible name.
+    expect(shortLabel("Web - Orders vs Errors by Region and Week", 20)).toBe("Web - Orders vs…");
     expect(shortLabel("short", 20)).toBe("short");
   });
 });

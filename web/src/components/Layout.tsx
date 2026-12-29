@@ -1,7 +1,9 @@
 import icon from "../assets/delvecat-icon.png";
 import { byLabel } from "../lib/alpha";
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from "react";
+import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { ScopeBanner, stackPickTitle } from "./ScopeBanner";
+import { startsAtTop } from "../lib/scrollTop";
 import { CommandPalette, Menu, SearchBox, useNarrow } from "./NavParts";
 import { ADMIN, ago, changesSeen, HELP_MENU, markChangesSeen, menuOf, MENUS, oldestMeasured, STALE_DAYS } from "../lib/nav";
 import { useCatalogState } from "../lib/CatalogContext";
@@ -112,6 +114,16 @@ export function Layout({ children }: { children: ReactNode }) {
     const frame = requestAnimationFrame(() => sync(el.querySelector("h1")));
     return () => { stopWait(); h1Watch?.disconnect(); cancelAnimationFrame(frame); };
   }, [location.pathname, location.search, state]);
+  // A link to another page starts at its top. A layout effect: it runs before the new page's
+  // useEffect and requestAnimationFrame callbacks, so a page that scrolls to a part of itself
+  // (a section, a row) from those still wins. Not before its own layout effects (React runs a
+  // child's before its parent's): a page must not scroll from useLayoutEffect.
+  const navType = useNavigationType();
+  const lastPath = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (startsAtTop(lastPath.current, location.pathname, navType)) window.scrollTo(0, 0);
+    lastPath.current = location.pathname;
+  }, [location.pathname, navType]);
   // On going to another page (not on a filter change, which keeps the query's path), focus
   // its heading, so keyboard and screen reader users start there instead of at the top.
   // Only while focus is nowhere in particular (the page) or still on what was used to go
@@ -229,7 +241,7 @@ export function Layout({ children }: { children: ReactNode }) {
         {allInstances.length > 1 && (
           <label className="stack-pick">
             <span className="visually-hidden">Stack</span>
-            <select value={switching || scope} aria-label="Show one stack" title={`${allInstances.length} stacks in this catalog`} onChange={(e) => setScope(e.target.value)}>
+            <select value={switching || scope} aria-label="Show one stack" title={stackPickTitle(switching || scope, allInstances)} onChange={(e) => setScope(e.target.value)}>
               <option value="">All stacks</option>
               {byLabel(allInstances, (i) => i.name ?? i.id).map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
             </select>
@@ -292,6 +304,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <CommandPalette open={paletteOpen} setOpen={setPaletteOpen} search={ready?.search} byId={ready?.catalog.byId} />
       <main className="content" id="main" ref={main} tabIndex={-1} inert={sheet || paletteOpen}>
         <BundleBanner />
+        <ScopeBanner scope={scope} instances={allInstances} onShowAll={() => setScope("")} />
         {openError && (
           <div className="banner banner-error" role="alert">
             <strong>Could not open that catalog.</strong> {openError} The catalog shown before is still open.{" "}
@@ -391,6 +404,9 @@ function useScrollRegions(root: RefObject<HTMLElement | null>) {
         box.removeAttribute("aria-label");
         delete box.dataset.scrollStop;
       }
+      // Fade the edge that has more table beyond it (styles.css), as for a row of tabs: a
+      // table cut at the screen's edge does not otherwise show that it scrolls.
+      fade(box);
     };
     // A row of tabs that scrolls (on phones): a fade at the right edge while more tabs are
     // off to the side, and the chosen tab in view when it changes.
@@ -427,11 +443,11 @@ function useScrollRegions(root: RefObject<HTMLElement | null>) {
       timer = undefined;
       const nowBoxes = new Set(el.querySelectorAll<HTMLElement>(".table-wrap, .access-scroll"));
       for (const [box, inner] of boxes) {
-        if (!nowBoxes.has(box)) { unwatch(box); unwatch(inner); boxes.delete(box); }
+        if (!nowBoxes.has(box)) { unwatch(box); unwatch(inner); boxes.delete(box); box.removeEventListener("scroll", onRowScroll); }
       }
       for (const box of nowBoxes) {
         const inner = box.firstElementChild;
-        if (!boxes.has(box)) watch(box, box);
+        if (!boxes.has(box)) { watch(box, box); box.addEventListener("scroll", onRowScroll, { passive: true }); }
         if (boxes.get(box) !== inner) {
           unwatch(boxes.get(box) ?? null);
           if (inner) watch(inner, box); // the content growing inside a box of the same size
@@ -463,6 +479,7 @@ function useScrollRegions(root: RefObject<HTMLElement | null>) {
       ro?.disconnect();
       clearTimeout(timer);
       for (const row of rows) row.removeEventListener("scroll", onRowScroll);
+      for (const box of boxes.keys()) box.removeEventListener("scroll", onRowScroll);
     };
   }, [root]);
 }

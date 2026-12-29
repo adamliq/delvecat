@@ -122,7 +122,7 @@ export function ForwardingView({ f }: { f: Forwarding }) {
       <h2>Routes</h2>
       {/* Wide tables scroll in their own box, not the whole page (phones). */}
       <div className="table-wrap">
-      <table className="mini-table">
+      <table className="mini-table"><caption className="visually-hidden">Routes</caption>
         <thead><tr><th>Route</th><th className="num">Forwarders</th></tr></thead>
         <tbody>{f.routes.slice(0, 50).map((r, i) => (
           <tr key={i}><td>{describeRoute(f, r)}{r.sources.length <= 3 && <div className="small muted">{r.sources.map((s) => s.name).join(", ")}</div>}</td><td className="num">{r.sources.length.toLocaleString()}</td></tr>
@@ -133,7 +133,7 @@ export function ForwardingView({ f }: { f: Forwarding }) {
       {f.intermediates.length > 0 && <>
         <h2>Intermediate forwarders</h2>
         <div className="table-wrap">
-        <table className="mini-table">
+        <table className="mini-table"><caption className="visually-hidden">Intermediate forwarders</caption>
           <thead><tr><th>Forwarder</th><th>Tier</th><th className="num">Sending to it</th><th>Sends to</th><th>TLS and acknowledgement</th></tr></thead>
           <tbody>{f.intermediates.map((n) => <IntermediateRow key={n.key} f={f} n={n} />)}</tbody>
         </table>

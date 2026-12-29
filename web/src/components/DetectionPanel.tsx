@@ -5,6 +5,7 @@ import { detectionStatus, STATE_LABELS } from "../lib/coverage";
 import { typeLabel } from "../lib/labels";
 import { impactThrough } from "../lib/lineage";
 import { entityPath } from "../lib/routes";
+import { FieldReadiness } from "./FieldReadiness";
 
 const DETECTION_TYPE_LABELS: Record<string, string> = { eventBased: "Event-based", findingBased: "Finding-based" };
 const OUTPUT_LABELS: Record<string, string> = { finding: "Findings", intermediateFinding: "Intermediate findings (risk events, seen through finding-based detections)" };
@@ -95,6 +96,7 @@ export function DetectionPanel({ catalog, entity }: { catalog: Catalog; entity: 
           </>
         )}
       </dl>
+      <FieldReadiness catalog={catalog} entity={entity} />
       <h3>Response chain</h3>
       <h4 className="small">Direct actions</h4>
       {response.length ? <Chain items={response} /> : (

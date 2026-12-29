@@ -389,7 +389,10 @@ export function tablesIn(sql: string, tables: Table[]): Table[] {
   return tables.filter((t) => words.has(t.name));
 }
 
-/** Create and fill an in-memory database in one go (tests, small catalogs). */
+/**
+ * Create and fill an in-memory database in one go (tests, small catalogs).
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function fillDatabase(db: SqlDatabase, tables: Table[]) {
   createSchema(db, tables);
   db.run("BEGIN");
@@ -411,7 +414,10 @@ export interface QueryResult {
   ms: number;
 }
 
-/** Run one or more statements; the last statement that returns rows is shown. */
+/**
+ * Run one or more statements; the last statement that returns rows is shown.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function runQuery(db: SqlDatabase, sql: string): QueryResult {
   const start = performance.now();
   const results = db.exec(sql);

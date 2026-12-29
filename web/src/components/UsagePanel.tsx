@@ -2,7 +2,7 @@ import type { Entity } from "../generated/catalog";
 import { useCatalog } from "../lib/CatalogContext";
 import { dailySeries, seriesOfDays } from "../lib/health";
 import { ackText, fmtBytes, fmtWindow, sendersText, type Sender } from "./HecSummary";
-import { alertSeries, problemSeries } from "../lib/healthView";
+import { alertSeries, problemSeries } from "../lib/healthSeries";
 import { usagePercentile } from "../lib/insights";
 import { pluralTypeLabel } from "../lib/labels";
 import { Meter } from "./Meter";
@@ -114,7 +114,7 @@ export function UsagePanel({ entity }: { entity: Entity }) {
       {u?.unused && <p><span className="status-label status-warning">! Unused</span> {u.reason}{u.builtin && <span className="muted small"> (Splunk built-in)</span>}</p>}
       {(facts.length > 0 || series || hecDaily) && (
         <dl className="facts">
-          {series && (<><dt>Daily events</dt><dd><Sparkline series={series} width={220} label={`Daily events for ${entity.name}`} valueNote="last day" average /></dd></>)}
+          {series && (<><dt>Daily events</dt><dd><Sparkline series={series} width={220} label={`Daily events for ${entity.name}`} valueNote="last day" average listDays /></dd></>)}
           {hecDaily && (<><dt>HEC events a day</dt><dd><Sparkline series={hecDaily} width={220} label={`HEC events per day for ${entity.name}`} valueNote="last day" average /></dd></>)}
           {problems && (<><dt>Skipped or failed runs a day</dt><dd><Sparkline series={problems} width={220} unit="skipped or failed runs" label={`Skipped or failed runs per day for ${entity.name}`} /></dd></>)}
           {fires && (<><dt>Alerts fired a day</dt><dd><Sparkline series={fires} width={220} unit="alerts fired" label={`Alerts fired per day for ${entity.name}`} /></dd></>)}

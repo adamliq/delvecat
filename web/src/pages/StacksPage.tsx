@@ -132,7 +132,7 @@ export function StacksPage() {
       <section>
         <h2>By type</h2>
         <div className="table-wrap">
-        <table className="mini-table">
+        <table className="mini-table"><caption className="visually-hidden">Objects by type</caption>
           <thead>
             <tr><th>Type</th>{STATES.map((s) => <th key={s} className="num">{label[s]}</th>)}</tr>
           </thead>
@@ -144,7 +144,7 @@ export function StacksPage() {
                   // The list it filters is above, out of view: go to it, or nothing seems to happen.
                   requestAnimationFrame(() => listHeading.current?.scrollIntoView({ block: "start" }));
                 }}>{typeLabel(t)}</button></td>
-                {STATES.map((s) => { const n = byType.get(t)?.[s] ?? 0; return <td key={s} className="num">{n ? n.toLocaleString() : <span className="cell-empty" aria-label="none">—</span>}</td>; })}
+                {STATES.map((s) => { const n = byType.get(t)?.[s] ?? 0; return <td key={s} className="num">{n ? n.toLocaleString() : <span className="cell-empty"><span aria-hidden="true">—</span><span className="visually-hidden">none</span></span>}</td>; })}
               </tr>
             ))}
           </tbody>

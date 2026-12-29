@@ -199,10 +199,11 @@ export function combineStacks(results: Entity[]): { entity: Entity; also: Entity
 function DescribedToggle({ counts, selected, onSet }: { counts?: Map<string, number>; selected: string[]; onSet: (value: string) => void }) {
   const value = selected.length === 1 ? selected[0] : "";
   const n = (v: string) => (counts?.get(v) ?? 0).toLocaleString();
+  // Each name starts with the words shown (WCAG 2.5.3: a voice user says what they see).
   const choices: [string, ReactNode, string][] = [
-    ["", "Any", "Any description or none"],
-    ["yes", <>With <span className="seg-n">{n("yes")}</span></>, `With a description: ${n("yes")}`],
-    ["no", <>Without <span className="seg-n">{n("no")}</span></>, `Without a description: ${n("no")}`],
+    ["", "Any", "Any: any description or none"],
+    ["yes", <>With <span className="seg-n">{n("yes")}</span></>, `With ${n("yes")}: with a description`],
+    ["no", <>Without <span className="seg-n">{n("no")}</span></>, `Without ${n("no")}: without a description`],
   ];
   return (
     <fieldset className="facet">
@@ -526,21 +527,21 @@ export function SearchPage() {
           <div className="active-filters">
             {q && (
               <button type="button" className="chip chip-remove" onClick={() => update((next) => next.delete("q"))}
-                aria-label={`Remove the search ${q}`}>
+                aria-label={`Search: ${q}, remove`}>
                 Search: {q} ×
               </button>
             )}
             {FACET_NAMES.flatMap((f) =>
               (filters[f] ?? []).map((v) => (
                 <button key={`${f}:${v}`} type="button" className="chip chip-remove" onClick={() => toggle(f, v)}
-                  aria-label={`Remove filter ${facetTitle(names, f)}: ${valueLabel(names, f, v)}`}>
+                  aria-label={`${facetTitle(names, f)}: ${valueLabel(names, f, v)}, remove filter`}>
                   {facetTitle(names, f)}: {valueLabel(names, f, v)} ×
                 </button>
               )),
             )}
             {texts.steps && (
               <button type="button" className="chip chip-remove" onClick={() => update((next) => next.delete("steps"))}
-                aria-label={`Remove filter Next steps contain: ${texts.steps}`}>
+                aria-label={`Next steps contain: ${texts.steps}, remove filter`}>
                 Next steps contain: {texts.steps} ×
               </button>
             )}

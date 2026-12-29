@@ -1,0 +1,14 @@
+/* The rules only SchedulerPage.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+.sched-chart { margin: 0; max-width: 960px; }
+.sched-bar { fill: var(--viz-slot-1); }
+.sched-bar-peak { fill: var(--viz-slot-2); }
+.sched-avg { stroke: var(--muted); stroke-dasharray: 4 3; stroke-width: 1; }
+.sched-busiest { padding-left: 1.4em; margin: 0; }
+.sched-busiest li { padding: 3px 0; overflow-wrap: anywhere; }
+.sched-plot { overflow-x: auto; }
+.sched-plot svg { min-width: 560px; display: block; }
+td.sched-reasons, th.sched-reasons { min-width: 18rem; }
+/* min-width does not hold on table cells everywhere: the list itself keeps the column wide. */
+td.sched-reasons > ul { min-width: 16rem; }

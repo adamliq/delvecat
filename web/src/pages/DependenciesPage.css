@@ -1,0 +1,44 @@
+/* The rules only DependenciesPage.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+/* Dependency analysis. */
+.dep-page [role=tablist] { margin-top: 8px; }
+.dep-kinds { display: grid; gap: 6px; margin: 8px 0 12px; }
+.dep-kinds li { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; align-items: baseline; }
+.dep-chain { overflow-wrap: break-word; }
+.dep-pickers { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 0 16px; }
+.dep-pick { display: flex; flex-direction: column; gap: 4px; min-width: min(100%, 22rem); }
+.dep-page h3 { margin: 20px 0 8px; }
+.dep-page td.num strong { white-space: nowrap; }
+.dep-page td.nowrap { width: 1%; }
+.dep-page .mini-table td:first-child a { overflow-wrap: break-word; }
+.dep-share-n { min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; }
+.dep-about { margin: 4px 0 8px; max-width: 80ch; }
+.dep-about summary { cursor: pointer; }
+.dep-select { margin: 8px 0; }
+.dep-select label { display: inline-flex; gap: 8px; align-items: center; font-size: 0.9rem; color: var(--muted); flex-wrap: wrap; }
+.dep-select select { width: auto; max-width: 100%; }
+.dep-share { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.dep-share-bar { display: inline-block; width: 48px; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.dep-share-bar > span { display: block; height: 100%; background: var(--accent); }
+.dep-short { color: var(--warn); }
+.dep-page input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dep-focus:focus { outline: none; }
+.dep-members { margin: 0; }
+.dep-members li + li { margin-top: 2px; }
+.dep-page td.dep-links { width: 9rem; }
+@media (max-width: 600px) {
+  .dep-kinds li { grid-template-columns: auto 1fr; }
+  .dep-page .mini-table.dep-relied td:first-child a, .dep-page .mini-table.dep-islands td a { overflow-wrap: anywhere; }
+  .dep-relied td:first-child .muted.small { display: block; }
+  .dep-islands th:nth-child(2), .dep-islands td:nth-child(2), .dep-islands th:last-child, .dep-islands td:last-child { display: none; }
+  .dep-kinds li > .small { grid-column: 1 / -1; }
+  .dep-relied th:nth-child(n+4), .dep-relied td:nth-child(n+4) { display: none; }
+  .dep-share-bar { display: none; }
+  .dep-loops th:last-child, .dep-loops td:last-child { display: none; }
+  .dep-chains th:nth-child(3), .dep-chains td:nth-child(3) { display: none; }
+}
+@media (forced-colors: active) {
+  .dep-share-bar { border: 1px solid CanvasText; }
+  .dep-share-bar > span { background: CanvasText; forced-color-adjust: none; }
+}

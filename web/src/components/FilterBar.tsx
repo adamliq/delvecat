@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { sortOptions } from "../lib/alpha";
 import { ManyPicker, SELECT_MAX } from "./ManyPicker";
+import "./FilterBar.css";
 
 export { SELECT_MAX };
 
@@ -92,7 +93,9 @@ export function FilterBar({ fields, chips: more = [], count, onClearAll, extra, 
             <button type="button" aria-label={`Remove the filter ${c.label}: ${c.value}`} onClick={c.onRemove}>×</button>
           </span>
         ))}
-        {chips.length > 1 && onClearAll && <button type="button" className="link-btn fb-clear" onClick={onClearAll}>Clear all</button>}
+        {/* From one chip on: a filter set from a tile or a link is not always the chip's own
+            control, and the same place to clear filters on every list is easier to find. */}
+        {chips.length > 0 && onClearAll && <button type="button" className="link-btn fb-clear" onClick={onClearAll}>Clear all</button>}
       </div>
     </div>
   );

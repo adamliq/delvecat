@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { jumpTo } from "../lib/motion";
 import { Link, useSearchParams } from "react-router-dom";
 import { useCatalogState } from "../lib/CatalogContext";
-import { PartsPicker } from "../components/PartsPicker";
 import { TransferPanel } from "../components/TransferPanel";
 import { AzureDiagnosticsPanel } from "../components/AzureDiagnosticsPanel";
 import { AzureSubscriptionsPanel, AzureTenantsPanel } from "../components/AzureTenantsPanel";
@@ -12,12 +11,13 @@ import { ImportProgress } from "../components/ImportProgress";
 import { exchangeIndex } from "../lib/transfer";
 import { SchedulePanel } from "../components/SchedulePanel";
 import { ImportSchedulePanel } from "../components/ImportSchedulePanel";
+import { SetupCard } from "../components/SetupCard";
+import { BuildOptionsForm, BuildProblems } from "../components/BuildForm";
 import { waitingWords, type ImportCheck } from "../lib/importSchedule";
 import { LastBuild } from "../components/LastBuild";
 import { SectionNav } from "../components/SectionNav";
 import { ImportsOverview, type ImportSummary } from "../components/ImportsOverview";
 import { onTabKeys } from "../lib/tabKeys";
-import { partRows } from "../lib/buildReport";
 import {
   buildJobState,
   type BuildOptions,
@@ -25,7 +25,6 @@ import {
   invalidIndexes,
   rsyslogPathsProblem,
   acsStackProblem,
-  DEFAULT_RSYSLOG_PATH,
   isHostName,
   isImportIndex,
   ALL_PARTS,
@@ -43,6 +42,7 @@ import {
   startingOptions,
 } from "../lib/splunkBuild";
 import { readPointer, type Pointer } from "../lib/splunkSource";
+import "./BuildPage.css";
 
 const POLL_MS = 2000;
 
@@ -57,8 +57,6 @@ function seconds(from?: string, to?: string) {
 }
 
 /** Build the catalog of this Splunk on demand (Splunk app only). */
-const sameParts = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
-
 export function BuildPage() {
   const { full: state, reload, showAllowlists } = useCatalogState();
   const bundle = state.status === "ready" ? state.catalog.bundle : null;
@@ -373,92 +371,8 @@ export function BuildPage() {
 
         {/* Where the button is: what the build is doing, how it ended, and any error. */}
         <p className="visually-hidden" aria-live="polite">{announce}</p>
-        <div className="build-status">
-          {error && <p className="error">{error}</p>}
-          {held && (
-            <div className="build-status-box">
-              <h3 ref={statusRef} tabIndex={-1}>{heldTitle}</h3>
-              <p>
-                <strong>{held.step}</strong> · started by {held.user} {seconds(held.startedAt)} ago. Builds wait
-                until it has finished.
-              </p>
-              {held.progress && <ImportProgress percent={held.progress.percent} stage={held.progress.stage} />}
-            </div>
-          )}
-          {shown && (
-            <div className={`build-status-box${shown.state === "failed" ? " failed" : ""}`}>
-              <h3 ref={held ? undefined : statusRef} tabIndex={-1}>{shownTitle}</h3>
-              {running && (
-                <p>
-                  <strong>{stepLabel(shown.step)}</strong> · started by {shown.user} {seconds(shown.startedAt)} ago
-                </p>
-              )}
-              {shown.state === "done" && (
-                <>
-                  <p>
-                    {shown.dryRun ? "Dry run: " : ""}
-                    {shown.entities?.toLocaleString()} objects and {shown.edges?.toLocaleString()} relationships
-                    from <code>{shown.instance}</code>, built by {shown.user} on {when(shown.finishedAt)} in{" "}
-                    {seconds(shown.startedAt, shown.finishedAt)}. <Link to="/">Open the catalog</Link>
-                  </p>
-                  {failed.length > 0 && (() => {
-                    // In the names the Build page and the coverage report use, not connector ids.
-                    const rows = partRows(failed.map((p) => ({ connector: p.connector, status: p.status as "partial", message: p.message })));
-                    const nFailed = failed.filter((p) => p.status === "failed").length;
-                    const nPartial = failed.length - nFailed;
-                    const anyFailed = nFailed > 0;
-                    const parts = (n: number) => `${n} part${n === 1 ? "" : "s"}`;
-                    // Failed and partly read told apart: each line has its own mark too.
-                    const heading = [nFailed ? `${parts(nFailed)} failed` : "", nPartial ? `${nFailed ? nPartial : parts(nPartial)} only partly read` : ""]
-                      .filter(Boolean).join(", ");
-                    return (
-                      <div className={anyFailed ? "build-problems failed" : "build-problems partial"}>
-                        <p>
-                          <span aria-hidden="true">{anyFailed ? "✖ " : "⚠ "}</span>
-                          <strong>{heading}</strong>
-                        </p>
-                        <ul>
-                          {rows.map((r) => (
-                            <li key={r.connector} className={r.status === "failed" ? "is-failed" : "is-partial"}>
-                              <span className="problem-mark" aria-hidden="true">{r.status === "failed" ? "✖" : "⚠"}</span>
-                              <span>
-                                <strong>{r.part}</strong>
-                                <span className="visually-hidden"> ({r.status === "failed" ? "failed" : "partly read"})</span>{r.area !== "Splunk" && r.area !== "Processing" ? <span className="muted"> ({r.area})</span> : null}: {r.reason}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    );
-                  })()}
-                </>
-              )}
-              {shown.state === "failed" && shown.reason === "smaller" && (
-                <div className="notice">
-                  <p>
-                    <strong>Not published.</strong> This build found {shown.entities?.toLocaleString()} objects (not counting fields); the
-                    current catalog has {shown.previousEntities?.toLocaleString()}.{" "}
-                    {shown.partial
-                      ? "Only some parts were selected, so the new catalog holds only what they read; publishing it would hide the rest from everyone."
-                      : `${shown.user} probably sees less of this Splunk than whoever built the current one, so publishing would hide objects from everyone.`}
-                  </p>
-                  <p>{shown.partial ? "Select all parts, or replace the catalog anyway." : "Build as an admin, or replace the catalog anyway."}</p>
-                  {allowed && (
-                    <button type="button" className="btn" onClick={() => go(true)} disabled={busy || running || !!held || cannotBuild}>
-                      Build and replace anyway
-                    </button>
-                  )}
-                </div>
-              )}
-              {shown.state === "failed" && shown.reason !== "smaller" && (
-                <p className="error">
-                  {shown.message} (started by {shown.user} on {when(shown.startedAt)}, search{" "}
-                  <code>{shown.sid}</code>)
-                </p>
-              )}
-            </div>
-          )}
-        </div>
+        <BuildStatusView error={error} held={held} heldTitle={heldTitle} shown={shown} shownTitle={shownTitle} running={running}
+          statusRef={statusRef} failed={failed} canBuild={!!allowed} onReplace={() => go(true)} disabled={busy || running || !!held || cannotBuild} />
 
       </section>
       {bundle && (
@@ -469,294 +383,9 @@ export function BuildPage() {
       )}
 
       {allowed && (
-        <section className="card build-form" id="build-options">
-          <h2>Options</h2>
-          {/* Wide screens: who this Delvecat is on the left, how it builds on the right. */}
-          <div className="build-grid">
-          <div className="build-col">
-          <div className="field">
-            <label htmlFor="build-instance">Instance id</label>
-            <input
-              id="build-instance"
-              value={opts.instance}
-              placeholder="this Splunk's server name"
-              pattern="[A-Za-z0-9_-]+"
-              onChange={(e) => edit({ instance: e.target.value })}
-              disabled={running}
-              aria-describedby="build-instance-hint"
-            />
-            <span className="muted small" id="build-instance-hint">Keep it the same between builds.</span>
-          </div>
-          <div className="field">
-            <label htmlFor="build-name">Name</label>
-            <input
-              id="build-name"
-              value={opts.instanceName}
-              placeholder="e.g. Production search head"
-              onChange={(e) => edit({ instanceName: e.target.value })}
-              disabled={running}
-            />
-          </div>
-          <fieldset className="field delvecat-role">
-            <legend>This Delvecat</legend>
-            <div className="role-ticks">
-              {/* One of three: a radio group, not tick boxes that untick each other. */}
-              {(["", "master", "slave"] as const).map((r) => (
-                <label key={r || "none"} className="tick">
-                  <input
-                    type="radio"
-                    name="delvecat-role"
-                    value={r}
-                    checked={(opts.delvecatRole ?? "") === r}
-                    onChange={() => edit({ delvecatRole: r })}
-                    disabled={running}
-                  />{" "}
-                  {r === "master" ? "Master" : r === "slave" ? "Slave" : "Neither"}
-                  <span className="muted small"> {r === "master" ? "other stacks send their catalogs here" : r === "slave" ? "sends its catalog to a master" : "not shown in the top bar"}</span>
-                </label>
-              ))}
-            </div>
-            <span className="muted small">
-              A master with slaves sending to it, step by step: <Link to="/help#master-slave">Setting up a master and slaves</Link> (Help).
-            </span>
-          </fieldset>
-          <div className="field">
-            <label htmlFor="build-host">Host name</label>
-            <input
-              id="build-host"
-              value={opts.hostName ?? ""}
-              placeholder="e.g. splunk-sh01.example.com"
-              onChange={(e) => edit({ hostName: e.target.value })}
-              disabled={running}
-              aria-invalid={badHostName}
-              aria-describedby="build-host-hint"
-            />
-            <span className={badHostName ? "error small" : "muted small"} id="build-host-hint">
-              {badHostName ? "Letters, digits, dots, - and _ only." : "Shown with the role in the top bar after the next build."}
-            </span>
-          </div>
-          </div>
-          <div className="build-col">
-          {opts.parts.includes("fields") && (
-            <div className="field">
-              <label htmlFor="build-field-indexes">Discover fields only in indexes</label>
-              <input
-                id="build-field-indexes"
-                value={opts.fieldIndexes ?? ""}
-                placeholder="all indexes"
-                list="delvecat-index-names"
-                onChange={(e) => edit({ fieldIndexes: e.target.value })}
-                disabled={running}
-                aria-invalid={badIndexes.length > 0}
-              />
-              <span className="muted small">Comma-separated, * wildcards (e.g. web, app_*); empty for all.</span>
-              <datalist id="delvecat-index-names">
-                {indexNames.map((n) => (
-                  <option key={n} value={n} />
-                ))}
-              </datalist>
-              {badIndexes.length > 0 && (
-                <span className="error">Not index names: {badIndexes.join(", ")}</span>
-              )}
-            </div>
-          )}
-          {opts.parts.includes("rsyslog") && (
-            <div className="field">
-              <label htmlFor="build-rsyslog-paths">rsyslog files to read</label>
-              <input
-                id="build-rsyslog-paths"
-                value={opts.rsyslogPaths ?? ""}
-                placeholder={DEFAULT_RSYSLOG_PATH}
-                onChange={(e) => edit({ rsyslogPaths: e.target.value })}
-                disabled={running}
-                aria-invalid={!!badRsyslogPaths}
-                aria-describedby="build-rsyslog-paths-hint"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <span className="muted small" id="build-rsyslog-paths-hint">
-                Comma-separated; empty for {DEFAULT_RSYSLOG_PATH}. The build reads this search head&apos;s own files, and only
-                /etc/rsyslog.conf and /etc/rsyslog.d/&lt;name&gt;.conf (* in the name reads every match). For a separate syslog
-                server, run <code>delvecat-ingest build --instance NAME --rsyslog-config FILE --out FILE</code> there and Combine the
-                result.
-              </span>
-              {badRsyslogPaths && <span className="error">{badRsyslogPaths}</span>}
-            </div>
-          )}
-          {opts.parts.includes("acsAllowlists") && (
-            <div className="field">
-              <label htmlFor="build-acs-stack">Splunk Cloud stack (ACS)</label>
-              <input
-                id="build-acs-stack"
-                value={opts.acsStack ?? ""}
-                placeholder="worked out from this stack's host name"
-                onChange={(e) => edit({ acsStack: e.target.value })}
-                disabled={running}
-                aria-invalid={!!badAcsStack}
-                aria-describedby="build-acs-stack-hint"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <span className="muted small" id="build-acs-stack-hint">
-                The name in https://&lt;stack&gt;.splunkcloud.com. Empty: the build tries this search head&apos;s host name, its
-                last part and the tenant&apos;s stack, and keeps the one ACS takes the token for.
-              </span>
-              {badAcsStack && <span className="error">{badAcsStack}</span>}
-            </div>
-          )}
-          <div className="field">
-            <label htmlFor="build-timeout">Search time limit (seconds per search)</label>
-            <input
-              id="build-timeout"
-              type="number"
-              min={0}
-              max={86400}
-              step={30}
-              className="input-seconds"
-              value={opts.searchTimeout}
-              onChange={(e) => edit({ searchTimeout: Math.max(0, Number(e.target.value) || 0) })}
-              disabled={running}
-            />
-            <span className="muted small">A search running longer is cancelled and its part reported as timed out; 0 for no limit.</span>
-          </div>
-          <div className="field">
-            <label htmlFor="build-import-index">Refresh stacks imported from index</label>
-            <input
-              id="build-import-index"
-              value={opts.importIndex ?? ""}
-              placeholder={`e.g. ${sharedIndex}`}
-              list="delvecat-exchange-index"
-              onChange={(e) => edit({ importIndex: e.target.value.trim() })}
-              disabled={running}
-              aria-invalid={badImportIndex}
-            />
-            <span className="muted small">
-              Leave empty to skip. Stacks imported from that index (Export and import, From an index) take their newest copy, sent by the same host.
-            </span>
-            <datalist id="delvecat-exchange-index"><option value={sharedIndex} /></datalist>
-            {checkedIndex && opts.importIndex && !badImportIndex && opts.importIndex !== checkedIndex && (
-              <span className="notice small">
-                The scheduled import checks index <code>{checkedIndex}</code>: builds and checks each leave the stacks imported from
-                the other index alone. Use the same index in both, unless two are meant.
-              </span>
-            )}
-            {badImportIndex && (
-              <span className="error">Not an index name (letters, digits, _ and -, up to 80 characters)</span>
-            )}
-          </div>
-          {opts.importIndex && !badImportIndex && (
-            <div className="field">
-              <label className="choice">
-                <input type="checkbox" checked={importNew} onChange={(e) => edit({ importNew: e.target.checked })} disabled={running} />
-                <span>Also import new stacks sent to <code>{opts.importIndex}</code></span>
-              </label>
-              <span className="muted small">
-                Each build also imports the stacks not in the catalog yet (never this stack's own, nor one imported already; a stack sent by two hosts waits for you).
-                Off: you import new stacks yourself (Imports tab).
-              </span>
-              {importNew && (
-                <>
-                  <label htmlFor="build-import-hosts">Only from hosts (optional)</label>
-                  <input
-                    id="build-import-hosts"
-                    value={opts.importHosts ?? ""}
-                    placeholder="any host; or e.g. es-sh01, idx-cm.example.com"
-                    onChange={(e) => edit({ importHosts: e.target.value })}
-                    disabled={running}
-                    aria-invalid={badImportHosts.length > 0}
-                    aria-describedby="build-import-hosts-hint"
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                  <span className="muted small" id="build-import-hosts-hint">
-                    Comma-separated, as the Imports tab lists them. Empty: from any host that forwards into the index. A sender can claim any host name: let only the stacks
-                    meant to send forward here, or name only hosts whose forwarding you control.
-                  </span>
-                  {badImportHosts.length > 0 && (
-                    <span className="error">Not host names: {badImportHosts.join(", ")} (letters, digits, dots, - and _)</span>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-          <div className="field">
-            <label htmlFor="build-redact">Redaction</label>
-            <select
-              id="build-redact"
-              value={opts.redact}
-              onChange={(e) => edit({ redact: e.target.value as BuildOptions["redact"] })}
-              disabled={running}
-            >
-              <option value="none">none</option>
-              <option value="internal">internal: drop personal names, keep only email domains</option>
-            </select>
-          </div>
-          </div>
-          </div>
-          <details className="parts-details">
-            <summary>
-              <strong>Parts to read</strong>{" "}
-              <span className="muted">
-                {partCount === ALL_PARTS.length ? `all ${ALL_PARTS.length}` : `${partCount} of ${ALL_PARTS.length}`} selected
-                {sameParts(opts.parts, DEFAULT_PARTS) ? " (the defaults)" : ""}
-              </span>{" "}
-              <span className="link-like">Change</span>
-            </summary>
-            <div className="parts-reset">
-              <span className="muted small">
-                {sameParts(opts.parts, DEFAULT_PARTS)
-                  ? "The default parts are selected."
-                  : "Starts from the last build's selection."}
-              </span>
-              <button
-                type="button"
-                className="btn btn-small"
-                onClick={() => edit({ parts: DEFAULT_PARTS })}
-                disabled={running || sameParts(opts.parts, DEFAULT_PARTS)}
-              >
-                Reset to defaults
-              </button>
-            </div>
-            <PartsPicker
-              groups={PART_GROUPS}
-              selected={opts.parts}
-              onChange={(parts) => edit({ parts })}
-              disabled={running}
-            />
-          </details>
-          {partial && opts.parts.length > 0 && (
-            <p className="notice">
-              Only the selected parts are read: the published catalog will hold just what they find, and replaces
-              the current one. Use <strong>Select all</strong> for a complete catalog.
-            </p>
-          )}
-          {others.length > 0 && (
-            <p className="notice">
-              The current catalog also has {others.map((i) => i.name).join(", ")}, imported from other stacks
-              or merged outside Splunk.{" "}
-              {redacted ? (
-                <>
-                  A redacted catalog keeps no stacks imported from others: this build replaces the whole catalog with
-                  this Splunk&apos;s part alone, and drops them.{" "}
-                  {opts.redact === "internal"
-                    ? "Build with Redaction none to keep them."
-                    : "The current catalog is redacted; import them again after a build without redaction."}
-                </>
-              ) : (
-                <>
-                  A build here replaces only this Splunk&apos;s part and keeps them (import them again to refresh
-                  them).
-                </>
-              )}
-            </p>
-          )}
-          {/* One Build now, at the top: these options are what it uses. */}
-          <p className="muted small build-form-foot">
-            <strong>Build now</strong> under{" "}
-            <a href="#build-current" onClick={(e) => { e.preventDefault(); document.getElementById("build-current")?.scrollIntoView({ block: "start" }); }}>Current catalog</a>{" "}
-            uses these options, and so does the schedule.
-          </p>
-        </section>
+        <BuildOptionsForm opts={opts} edit={edit} running={running} indexNames={indexNames} sharedIndex={sharedIndex} checkedIndex={checkedIndex}
+          importNew={importNew} partial={partial} others={others} redacted={redacted}
+          bad={{ hostName: badHostName, indexes: badIndexes, rsyslogPaths: badRsyslogPaths, acsStack: badAcsStack, importIndex: badImportIndex, importHosts: badImportHosts }} />
       )}
 
       {allowed && (
@@ -782,6 +411,9 @@ export function BuildPage() {
           buildIndex={opts.importIndex} importedIndexes={importedIndexes} bundle={bundle} />
       )}
 
+      {/* What the app needs here (roles, KV store, endpoints, exchange index): folded, read-only. */}
+      {allowed && <SetupCard index={sharedIndex} />}
+
       </div>
 
       <div id="build-panel-imports" role="tabpanel" aria-labelledby="build-tab-imports" className="stack" hidden={tab !== "imports"}>
@@ -806,6 +438,84 @@ export function BuildPage() {
       <IngestPipelinesPanel entities={entities} canImport={!!allowed} onSummary={onPipes} />
       <CloudAllowlistPanel instances={bundle?.instances ?? null} canImport={!!allowed} onSummary={onAllow} showAllowlists={showAllowlists} />
       </div>
+    </div>
+  );
+}
+
+/** Where the Build button is: what the build is doing, how it ended, and any error.
+ * ``statusRef``: the heading the page moves the focus to once a build starts. */
+function BuildStatusView({ error, held, heldTitle, shown, shownTitle, running, statusRef, failed, canBuild, onReplace, disabled }: {
+  error: string | null;
+  held: BuildStatus | null;
+  heldTitle: string;
+  shown: BuildStatus | null;
+  shownTitle: string;
+  running: boolean;
+  statusRef: RefObject<HTMLHeadingElement | null>;
+  failed: NonNullable<BuildStatus["problems"]>;
+  /** May build (then a build not published can replace the catalog anyway). */
+  canBuild: boolean;
+  onReplace: () => void;
+  /** Building is not possible now (one runs, or the options are wrong). */
+  disabled: boolean;
+}) {
+  return (
+    <div className="build-status">
+      {error && <p className="error">{error}</p>}
+      {held && (
+        <div className="build-status-box">
+          <h3 ref={statusRef} tabIndex={-1}>{heldTitle}</h3>
+          <p>
+            <strong>{held.step}</strong> · started by {held.user} {seconds(held.startedAt)} ago. Builds wait
+            until it has finished.
+          </p>
+          {held.progress && <ImportProgress percent={held.progress.percent} stage={held.progress.stage} />}
+        </div>
+      )}
+      {shown && (
+        <div className={`build-status-box${shown.state === "failed" ? " failed" : ""}`}>
+          <h3 ref={held ? undefined : statusRef} tabIndex={-1}>{shownTitle}</h3>
+          {running && (
+            <p>
+              <strong>{stepLabel(shown.step)}</strong> · started by {shown.user} {seconds(shown.startedAt)} ago
+            </p>
+          )}
+          {shown.state === "done" && (
+            <>
+              <p>
+                {shown.dryRun ? "Dry run: " : ""}
+                {shown.entities?.toLocaleString()} objects and {shown.edges?.toLocaleString()} relationships
+                from <code>{shown.instance}</code>, built by {shown.user} on {when(shown.finishedAt)} in{" "}
+                {seconds(shown.startedAt, shown.finishedAt)}. <Link to="/">Open the catalog</Link>
+              </p>
+              {failed.length > 0 && <BuildProblems failed={failed} />}
+            </>
+          )}
+          {shown.state === "failed" && shown.reason === "smaller" && (
+            <div className="notice">
+              <p>
+                <strong>Not published.</strong> This build found {shown.entities?.toLocaleString()} objects (not counting fields); the
+                current catalog has {shown.previousEntities?.toLocaleString()}.{" "}
+                {shown.partial
+                  ? "Only some parts were selected, so the new catalog holds only what they read; publishing it would hide the rest from everyone."
+                  : `${shown.user} probably sees less of this Splunk than whoever built the current one, so publishing would hide objects from everyone.`}
+              </p>
+              <p>{shown.partial ? "Select all parts, or replace the catalog anyway." : "Build as an admin, or replace the catalog anyway."}</p>
+              {canBuild && (
+                <button type="button" className="btn" onClick={onReplace} disabled={disabled}>
+                  Build and replace anyway
+                </button>
+              )}
+            </div>
+          )}
+          {shown.state === "failed" && shown.reason !== "smaller" && (
+            <p className="error">
+              {shown.message} (started by {shown.user} on {when(shown.startedAt)}, search{" "}
+              <code>{shown.sid}</code>)
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

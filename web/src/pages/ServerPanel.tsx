@@ -50,7 +50,7 @@ export function RoleTags({ roles }: { roles: string[] }) {
   return (
     <span className="role-tags">
       {shown.map((r) => <span key={r} className="role-tag">{r}</span>)}
-      {rest.length > 0 && <span className="role-tag role-more" title={rest.join(", ")} aria-label={`and ${rest.join(", ")}`}>+{rest.length}</span>}
+      {rest.length > 0 && <span className="role-tag role-more" title={rest.join(", ")}><span aria-hidden="true">+{rest.length}</span><span className="visually-hidden">and {rest.join(", ")}</span></span>}
     </span>
   );
 }
@@ -1248,7 +1248,7 @@ export function ServerCompare({ a, b, groupsA, groupsB }: { a: ServerRow; b: Ser
         <span className="muted">{plural(differ, "fact")} differ{differ === 1 ? "s" : ""}{onlyDiff ? "" : " (marked)"}{oneSide > 0 && `; ${plural(oneSide, "more")} known on one server only`}.</span>
         <label className="server-compare-only"><input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} /> Differences only</label>
       </p>
-      <table className="mini-table server-compare-table">
+      <table className="mini-table server-compare-table"><caption className="visually-hidden">{`${a.name} compared with ${b.name}`}</caption>
         <thead><tr><th>Fact</th><th>{a.name}</th><th>{b.name}</th></tr></thead>
         {sections.map(({ t, rows }) => (
           <tbody key={t}>

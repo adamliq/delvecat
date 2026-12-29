@@ -8,6 +8,7 @@ import { useCatalog } from "../lib/CatalogContext";
 import { entityPath } from "../lib/routes";
 import { schedulerLoad, secondsText, windowText, type SchedRow, type StackLoad } from "../lib/schedulerLoad";
 import { useUrlState } from "../lib/urlState";
+import "./SchedulerPage.css";
 
 /** Searches named under each busy minute; the table at the end lists them all. */
 const SHOW_NAMES = 5;
@@ -91,12 +92,12 @@ function StackSection({ load, multiStack, stackName }: { load: StackLoad; multiS
   return (
     <>
       <StatTiles label={`Scheduler load${multiStack ? ` on ${stackName}` : ""}`}>
-        <StatTile value={load.rows.length} label="Scheduled searches" note="Enabled, with a schedule" />
-        <StatTile value={busiest ? mm(busiest.minute) : "—"} label="Busiest minute"
+        <StatTile value={load.rows.length} label="scheduled searches" note="Enabled, with a schedule" />
+        <StatTile value={busiest ? mm(busiest.minute) : "—"} label="busiest minute"
           note={busiest ? `${busiest.count} search${busiest.count === 1 ? "" : "es"} start in it` : "No schedule could be read"} />
-        <StatTile value={load.hasRuns ? load.skipped : "—"} label="Skipped runs"
+        <StatTile value={load.hasRuns ? load.skipped : "—"} label="skipped runs"
           note={load.hasRuns ? `In ${win}` : "The build did not read the scheduler log"} severity={load.skipped ? "warning" : undefined} />
-        <StatTile value={load.hasRuns ? load.failed : "—"} label="Failed runs"
+        <StatTile value={load.hasRuns ? load.failed : "—"} label="failed runs"
           note={load.hasRuns ? `In ${win}` : "The build did not read the scheduler log"} severity={load.failed ? "critical" : undefined} />
       </StatTiles>
 

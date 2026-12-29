@@ -1,0 +1,9 @@
+/* The rules only FilterBar.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+.fb-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 0.85rem; }
+.fb-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 2px 2px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--text); }
+.fb-chip b { font-weight: 600; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-chip button { border: 0; background: transparent; color: var(--muted); font-size: 1rem; width: 24px; height: 24px; border-radius: 50%; cursor: pointer; line-height: 1; }
+.fb-chip button:hover, .fb-chip button:focus-visible { background: var(--border); color: var(--text); }
+.fb-clear { margin-left: 4px; }

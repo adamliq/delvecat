@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime
 from statistics import median
 from typing import Any
@@ -73,6 +74,11 @@ RETENTION_SIZE_RATIO = 0.9  # an index this full freezes data by size, not by ag
 RETENTION_KEPT_CRITICAL_RATIO = 0.1  # ... critical when it keeps under this share of its retention
 TRUNCATED_CRITICAL_RATIO = 0.01  # share of a sourcetype's events cut before truncation is critical
 ALERT_NOISY_PER_DAY = 24  # an alert firing more than hourly on average is hard to act on
+ALERT_SPIKE_RATIO = 3.0  # a day with this many times an alert's usual firings ...
+ALERT_SPIKE_MIN_FIRES = 10  # ... and at least this many (a jump from 1 to 3 is noise)
+ALERT_SILENT_DAYS = 2  # complete days without a firing, for an alert that fired ...
+ALERT_SILENT_REGULAR_RATIO = 0.8  # ... on at least this share of the days before
+LOOKBACK_SLACK_SECS = 86400  # buckets freeze whole: a day past retention is not worth a word
 SPLUNKBASE_STALE_DAYS = 3  # the Splunkbase catalogue refreshes daily: older means it stopped
 IMPORT_STALE_DAYS = 7  # an imported stack's copy this old (the web's default stale badge too)
 SUMMARY_SOURCETYPES = ("stash", "stash_new", "stash_hec")  # summary data: delay by design
@@ -122,6 +128,11 @@ def thresholds() -> dict[str, float]:
         "retentionKeptCriticalRatio": RETENTION_KEPT_CRITICAL_RATIO,
         "truncatedCriticalRatio": TRUNCATED_CRITICAL_RATIO,
         "alertNoisyPerDay": ALERT_NOISY_PER_DAY,
+        "alertSpikeRatio": ALERT_SPIKE_RATIO,
+        "alertSpikeMinFires": ALERT_SPIKE_MIN_FIRES,
+        "alertSilentDays": ALERT_SILENT_DAYS,
+        "alertSilentRegularRatio": ALERT_SILENT_REGULAR_RATIO,
+        "lookbackSlackSecs": LOOKBACK_SLACK_SECS,
         "riskNoisyPerDay": RISK_NOISY_PER_DAY,
         "splunkbaseStaleDays": SPLUNKBASE_STALE_DAYS,
         "importStaleDays": IMPORT_STALE_DAYS,
@@ -862,6 +873,85 @@ def _alert_checks(e: dict[str, Any], u: dict[str, Any], checks: list[dict[str, s
         )
 
 
+def _complete_alert_days(u: dict[str, Any], as_of: datetime) -> list[int]:
+    """An alert's firings per complete day up to yesterday (``usage.alertDaily``). The
+    series stops at the last day any alert fired, so the days after it are zeros; today is
+    still filling and is left out."""
+    daily = u.get("alertDaily") or {}
+    counts = [c if isinstance(c, (int, float)) else 0 for c in daily.get("counts") or []]
+    try:
+        first = datetime.fromisoformat(str(daily.get("start"))).date()
+    except ValueError:
+        return []
+    upto = (as_of.date() - first).days  # today's position in the series
+    if not counts or upto < 1:
+        return []
+    return (counts + [0] * max(0, upto - len(counts)))[:upto]
+
+
+def _own_history(e: dict[str, Any], u: dict[str, Any], history: list[int]) -> list[int]:
+    """The days before yesterday on which this alert existed in its current form. The
+    series starts on the first day any alert fired, so a new alert would otherwise be
+    measured against days it did not exist (a usual 0) and a steady new alert reported as
+    a spike. Days before its first firing, and before its last change when that falls in
+    the window, are left out."""
+    start = 0
+    try:
+        first = datetime.fromisoformat(str((u.get("alertDaily") or {}).get("start"))).date()
+    except ValueError:
+        first = None
+    changed = _parse(e.get("updatedAt"))
+    if first is not None and changed is not None:
+        start = max(0, (changed.date() - first).days)
+    while start < len(history) and not history[start]:
+        start += 1
+    return history[start:]
+
+
+def _alert_volume_checks(
+    e: dict[str, Any], u: dict[str, Any], as_of: datetime, checks: list[dict[str, str]]
+) -> None:
+    """An alert measured against its own usual day: a day with far more firings than usual
+    (a new noise source, or an attack), or a steady alert that stopped firing (its data, a
+    lookup or the search itself may have changed). The fixed daily limit (alertNoisy)
+    misses both."""
+    if not is_alert(e):
+        return
+    days = _complete_alert_days(u, as_of)
+    if len(days) <= VOLUME_MIN_HISTORY_DAYS:
+        return
+    latest, history = days[-1], _own_history(e, u, days[:-1])
+    base = median(history) if history else 0
+    if (
+        len(history) >= VOLUME_MIN_HISTORY_DAYS
+        and latest >= ALERT_SPIKE_MIN_FIRES
+        and latest > base * ALERT_SPIKE_RATIO
+    ):
+        _check(
+            checks,
+            "alertVolumeChange",
+            "warning",
+            f"Fired {latest:,} times yesterday against a usual {base:,.0f} a day: "
+            "check what changed (new data, a broken exclusion, or real activity)",
+        )
+    tail, before = days[-ALERT_SILENT_DAYS:], days[:-ALERT_SILENT_DAYS]
+    fired_on = sum(1 for c in before if c)
+    if (
+        len(before) >= VOLUME_MIN_HISTORY_DAYS
+        and not any(tail)
+        and fired_on >= ALERT_SILENT_REGULAR_RATIO * len(before)
+    ):
+        what = "detection" if e["type"] == "correlationSearch" else "alert"
+        _check(
+            checks,
+            "alertWentSilent",
+            "warning",
+            f"This {what} fired on {fired_on} of {len(before)} days, then not at all in the "
+            f"last {len(tail)} complete days: its data, a lookup or the search may have "
+            "changed",
+        )
+
+
 # --- health ---------------------------------------------------------------------------
 
 
@@ -1537,21 +1627,44 @@ def _hec_index_checks(
 
 
 def _routing_checks(
-    e: dict[str, Any], index_names: set[tuple[Any, str]], checks: list[dict[str, str]]
+    e: dict[str, Any],
+    index_names: set[tuple[Any, str]],
+    checks: list[dict[str, str]],
+    forwards_only: bool = False,
+    indexers: dict[Any, set[str]] | None = None,
 ) -> None:
     """An index-time transform that routes events to an index this instance does not
     have. Where the events are indexed, a missing index means they are discarded (or
-    land in lastChanceIndex, if one is set)."""
+    land in lastChanceIndex, if one is set).
+
+    ``forwards_only``: the instance forwards everything and indexes nothing (a heavy
+    forwarder): its own index list (main, _internal) says nothing about the indexers, so
+    the targets are looked up on the indexing stacks of this catalog (``indexers``: index
+    names per stack) and not judged where there is none."""
     p = e.get("properties") or {}
-    missing = sorted(
-        {
-            t
-            for a in p.get("indexTime") or []
-            if a.get("action") == "routeToIndex"
-            for t in a.get("targets") or []
-            if (e.get("instance"), t) not in index_names
-        }
-    )
+    targets = {
+        t
+        for a in p.get("indexTime") or []
+        if a.get("action") == "routeToIndex"
+        for t in a.get("targets") or []
+    }
+    if forwards_only:
+        if not indexers:
+            return
+        missing = sorted(t for t in targets if not any(t in ns for ns in indexers.values()))
+        if missing:
+            stacks = ", ".join(sorted(str(i) for i in indexers))
+            _check(
+                checks,
+                "routeToMissingIndex",
+                "warning",
+                f"Routes events to {', '.join(missing)}, an index none of the indexing stacks "
+                f"in this catalog has ({stacks}): this instance only forwards, so if its "
+                "indexers are among them the events are discarded there (or go to "
+                "lastChanceIndex)",
+            )
+        return
+    missing = sorted(t for t in targets if (e.get("instance"), t) not in index_names)
     if missing:
         _check(
             checks,
@@ -1561,6 +1674,38 @@ def _routing_checks(
             "the events are indexed, a missing index means they are discarded "
             "(or go to lastChanceIndex)",
         )
+
+
+def forward_only_instances(
+    entities: list[dict[str, Any]], instances: list[dict[str, Any]] | None = None
+) -> set[Any]:
+    """Instances with an enabled default tcpout group that do not index what they forward
+    (outputs.conf indexAndForward off, Splunk's default once forwarding is set up): a
+    heavy forwarder. From each instance's forwarding settings, its own splunkServer entry
+    and its output groups; any sign that it indexes locally keeps it out."""
+    forwards: set[Any] = set()
+    indexes: set[Any] = set()
+    for i in instances or []:
+        f = (i.get("properties") or {}).get("forwarding") or {}
+        if f.get("tcpoutDefaultGroups"):
+            forwards.add(i.get("id"))
+        if f.get("indexesLocally"):
+            indexes.add(i.get("id"))
+    for e in entities:
+        p = e.get("properties") or {}
+        if e["type"] == "splunkServer" and p.get("thisServer"):
+            if p.get("tcpoutDefaultGroups"):
+                forwards.add(e.get("instance"))
+            if p.get("indexesLocally"):
+                indexes.add(e.get("instance"))
+        elif (
+            e["type"] == "outputGroup"
+            and not e.get("disabled")
+            and p.get("kind") == "tcpout"
+            and p.get("default")
+        ):
+            forwards.add(e.get("instance"))
+    return forwards - indexes
 
 
 def _summary_checks(
@@ -1848,6 +1993,43 @@ def _command_checks(
     found += [f"{c} ({why})" for c in commands if (why := risky_custom.get((e.get("instance"), c)))]
     if found:
         _check(checks, "riskyCommand", "warning", "Runs " + "; ".join(found))
+
+
+# Where an object keeps its SPL.
+_SPL_PROPS = ("search", "definition")
+# What redaction leaves where it masked a credential (redact._mask_credentials and
+# security.scrub_text): the search had one written in it.
+_MASKED_CREDENTIAL = re.compile(
+    r"(?i)\b(bearer|basic|splunk|password|passwd|pwd|secret|client[_-]?secret|token|"
+    r"auth[_-]?token|access[_-]?token|api[_-]?key|apikey|access[_-]?key)"
+    r"(?:\s*[:=]\s*|\s+)[\"']?<redacted>"
+)
+
+
+def _secret_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
+    """Searches with a password, token or key written into their SPL: everyone who can
+    read the search (or the catalog) can read it. Filters on such a field
+    (``password=*``, ``token=$tok$``) are not flagged, and the message never quotes the
+    value."""
+    from .connectors.splunk.security import literal_secrets
+
+    props = e.get("properties") or {}
+    words: list[str] = []
+    for k in _SPL_PROPS:
+        spl = props.get(k)
+        if not isinstance(spl, str) or not spl:
+            continue
+        words += [w.lower() for w, _, _ in literal_secrets(spl)]
+        words += [m.group(1).lower() for m in _MASKED_CREDENTIAL.finditer(spl)]
+    if words:
+        what = ", ".join(sorted(set(words)))
+        _check(
+            checks,
+            "secretInSearch",
+            "warning",
+            f"Has a credential written in its search text ({what}; the value is not shown "
+            "here): change it, and keep it in a stored credential instead",
+        )
 
 
 def _rest_checks(e: dict[str, Any], splunk_apps: set[tuple[Any, str]], checks) -> None:
@@ -2229,6 +2411,176 @@ def _blind_checks(
         )
 
 
+def _lookback_checks(
+    e: dict[str, Any],
+    indexes: list[dict[str, Any]],
+    as_of: datetime,
+    checks: list[dict[str, str]],
+) -> None:
+    """A scheduled search that looks back further than an index it reads keeps (its
+    retention) or holds (its oldest event): baselines and first-seen searches then compare
+    against less history than their time range promises, and nothing says so."""
+    p = e.get("properties") or {}
+    if p.get("realtime"):
+        return
+    secs = relative_secs(p.get("earliestTime"))
+    if not secs or secs <= 0:
+        return
+    short = []
+    for ix in sorted(indexes, key=lambda x: x["name"]):
+        ip = ix.get("properties") or {}
+        obs = ip.get("observed") or {}
+        kept: list[tuple[float, str]] = []
+        if days := ip.get("retentionDays"):
+            kept.append((float(days) * 86400, f"keeps {_dur(float(days) * 86400)}"))
+        age = _age_hours(as_of, obs.get("earliestEvent"))
+        if age is not None and (obs.get("totalEventCount") or 0) > 0:
+            kept.append((age * 3600, f"holds {_dur(age * 3600)} of data"))
+        if kept:
+            span, words = min(kept)
+            if secs > span + LOOKBACK_SLACK_SECS:
+                short.append(f"{ix['name']} {words}")
+    if short:
+        _check(
+            checks,
+            "lookbackBeyondData",
+            "warning",
+            f"Looks back {_dur(secs)} ({p.get('earliestTime')}), further than "
+            + "; ".join(short)
+            + ": the older part of its range is empty, so a baseline or first-seen "
+            "comparison sees less history than it assumes",
+        )
+
+
+_INDEX_TERM = re.compile(r"\bindex\s*(?:=|::)\s*\"?([^\s\"()|,]+)", re.IGNORECASE)
+_INDEX_IN = re.compile(r"\bindex\s+in\s*\(([^)]*)\)", re.IGNORECASE)
+
+
+def _named_indexes(spl: str) -> tuple[set[str], bool]:
+    """The index names a search writes out (lowercase), and whether it also uses a wildcard
+    (index=*, index=web*): a wildcard reads whatever the owner may search, so only the
+    indexes it names are expected to be readable."""
+    terms = [m.group(1) for m in _INDEX_TERM.finditer(spl or "")]
+    for m in _INDEX_IN.finditer(spl or ""):
+        terms += [t.strip().strip('"') for t in m.group(1).replace(",", " ").split()]
+    wild = any("*" in t or "?" in t for t in terms)
+    return {t.lower() for t in terms if t and "*" not in t and "?" not in t}, wild
+
+
+def _expected_indexes(
+    e: dict[str, Any], indexes: list[dict[str, Any]], stack_indexes: int
+) -> list[dict[str, Any]]:
+    """The indexes a search reads that it means to read: when it uses a wildcard, only those
+    it names. A wildcard reads whatever matches, so a matched index that is empty, short or
+    out of reach is expected and says nothing about the search."""
+    named, wild = _named_indexes(str((e.get("properties") or {}).get("search") or ""))
+    # A macro can hide index=*: reads of every ordinary index of the stack that the search
+    # text does not name are taken as a wildcard too.
+    unnamed = {ix["name"] for ix in indexes if ix["name"].lower() not in named}
+    plain = {n for n in unnamed if not n.startswith("_")}
+    wild = wild or (stack_indexes > 1 and len(plain) >= stack_indexes)
+    return [ix for ix in indexes if not wild or ix["name"].lower() in named]
+
+
+def _role_reaches(role: dict[str, Any], index: str) -> bool:
+    """Whether a role may search an index: its own and inherited srchIndexesAllowed
+    patterns, less its srchIndexesDisallowed ones (they win, as in access.drop_disallowed)."""
+    import fnmatch
+
+    from .resolve import splunk_wildcard_match
+
+    p = role.get("properties") or {}
+    allowed = [
+        str(x)
+        for x in [
+            *(p.get("srchIndexesAllowed") or []),
+            *(p.get("importedSrchIndexesAllowed") or []),
+        ]
+        if x and not str(x).startswith("federated:")
+    ]
+    if not any(splunk_wildcard_match(a, index, ignore_case=True) for a in allowed):
+        return False
+    denied = [
+        str(x).lower()
+        for x in [
+            *(p.get("srchIndexesDisallowed") or []),
+            *(p.get("importedSrchIndexesDisallowed") or []),
+        ]
+        if x
+    ]
+    return not any(fnmatch.fnmatchcase(index.lower(), d) for d in denied)
+
+
+def _time_window_secs(roles: list[dict[str, Any]]) -> float | None:
+    """The longest time range the owner's roles allow a search (srchTimeWin, seconds);
+    None when any role sets no limit (unset, 0 or -1 mean none)."""
+    longest = 0.0
+    for r in roles:
+        try:
+            v = float((r.get("properties") or {}).get("srchTimeWin"))
+        except (TypeError, ValueError):
+            return None
+        if v <= 0:
+            return None
+        longest = max(longest, v)
+    return longest or None
+
+
+def _owner_access_checks(
+    e: dict[str, Any],
+    indexes: list[dict[str, Any]],
+    user: dict[str, Any] | None,
+    roles: dict[tuple[Any, str], dict[str, Any]],
+    checks: list[dict[str, str]],
+    stack_indexes: int = 0,
+) -> None:
+    """``stack_indexes``: how many indexes not starting with _ its stack has.
+
+    A scheduled search runs with its owner's access (the scheduler uses the owner
+    whatever dispatchAs says, which applies to runs through REST): an index none of the
+    owner's roles may search returns nothing, without an error, so a detection stays quiet.
+    Also a time range longer than the owner's roles allow (srchTimeWin): Splunk cuts it."""
+    if not user or not indexes:
+        return
+    names = (user.get("properties") or {}).get("roles") or []
+    own = [roles.get((e.get("instance"), str(n))) for n in names]
+    if not names or any(r is None for r in own):
+        return  # a role the catalog does not have: its grants are unknown
+    owned = [r for r in own if r is not None]
+    detection = e["type"] == "correlationSearch"
+    what = "detection" if detection else "scheduled search"
+    expected = _expected_indexes(e, indexes, stack_indexes)
+    missing = sorted(
+        {ix["name"] for ix in expected if not any(_role_reaches(r, ix["name"]) for r in owned)}
+    )
+    if missing:
+        all_of = len(missing) == len({ix["name"] for ix in indexes})
+        one = len(missing) == 1
+        _check(
+            checks,
+            "ownerCannotSearch",
+            "critical" if detection else "warning",
+            f"Its owner {e.get('owner')} has no role that may search "
+            f"{'index' if one else 'indexes'} {', '.join(missing)} ("
+            + ", ".join(str(n) for n in names)
+            + "): scheduled runs use the owner's access, so this "
+            + what
+            + (" finds nothing" if all_of else " misses the events there")
+            + ", without an error",
+        )
+    secs = relative_secs((e.get("properties") or {}).get("earliestTime"))
+    window = _time_window_secs(owned)
+    if secs and window and secs > window:
+        _check(
+            checks,
+            "ownerTimeWindowShort",
+            "warning",
+            f"Looks back {_dur(secs)}, but its owner's roles allow searches over "
+            f"{_dur(window)} at most (srchTimeWin): Splunk shortens the range, so older "
+            "events are not searched",
+        )
+
+
 def _python2_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None:
     """A script that asks for Python 2 (python.version = python2), end of life and being
     removed from Splunk."""
@@ -2407,15 +2759,66 @@ def _output_drop_checks(e: dict[str, Any], checks: list[dict[str, str]]) -> None
         )
 
 
+def _search_heads(entities: list[dict[str, Any]]) -> set[Any]:
+    """Stacks whose own server searches other Splunk servers (search peers)."""
+    return {
+        e.get("instance")
+        for e in entities
+        if e["type"] == "splunkServer"
+        and not (e.get("properties") or {}).get("thisServer")
+        and ((e.get("properties") or {}).get("observed") or {}).get("searchPeerStatus")
+    }
+
+
+def _event_inventory(entities: list[dict[str, Any]]) -> tuple[set[tuple[Any, str]], set[Any]]:
+    """Indexes the sourcetype inventory (tstats, run across the search peers) saw events
+    in, and the stacks where that inventory ran at all."""
+    seen: set[tuple[Any, str]] = set()
+    ran: set[Any] = set()
+    for e in entities:
+        if e["type"] != "sourcetype":
+            continue
+        by_index = ((e.get("properties") or {}).get("observed") or {}).get("eventsByIndex")
+        if not isinstance(by_index, dict):
+            continue
+        ran.add(e.get("instance"))
+        for ix, n in by_index.items():
+            if isinstance(n, (int, float)) and n > 0:
+                seen.add((e.get("instance"), ix))
+    return seen, ran
+
+
+def looks_empty(
+    e: dict[str, Any],
+    inventory: tuple[set[tuple[Any, str]], set[Any]],
+    search_heads: set[Any],
+) -> bool:
+    """Whether an index counts no events (``totalEventCount`` 0 or unset) and nothing
+    contradicts it. The count is the stack's own REST view: a search head with its own
+    copy of indexes.conf counts 0 for indexes whose events live on the indexers. So an
+    index the sourcetype inventory saw events in is not empty, and on a search head
+    without that inventory the count alone says nothing."""
+    obs = (e.get("properties") or {}).get("observed") or {}
+    if obs.get("totalEventCount"):
+        return False
+    seen, ran = inventory
+    inst = e.get("instance")
+    if (inst, e["name"]) in seen:
+        return False
+    return not (inst in search_heads and inst not in ran)
+
+
 def _index_unwritten_checks(
     e: dict[str, Any],
     obs: dict[str, Any],
     feeders: list[dict[str, Any]],
     readers: list[dict[str, Any]],
     checks: list[dict[str, str]],
+    empty: bool = True,
 ) -> None:
-    """An index with no events that inputs send to, or scheduled searches read."""
-    if obs.get("totalEventCount") != 0 or not (feeders or readers):
+    """An index with no events that inputs send to, or scheduled searches read.
+    ``empty``: whether nothing else (the sourcetype inventory) saw events in it."""
+    if obs.get("totalEventCount") != 0 or not empty or not (feeders or readers):
         return
 
     def names(es: list[dict[str, Any]]) -> str:
@@ -2464,6 +2867,7 @@ def _inactive_user_checks(
     risky_roles: dict[tuple[Any, str], list[str]],
     searches_counted: bool,
     checks: list[dict[str, str]],
+    owned: dict[tuple[Any, str], list[str]] | None = None,
 ) -> None:
     """A user who has not searched for a long time (or in the whole usage window) and holds
     a role with high-risk capabilities: an account that is not needed is a risk if it is
@@ -2486,12 +2890,24 @@ def _inactive_user_checks(
         return
     roles = [r for r in p.get("roles") or [] if risky_roles.get((e.get("instance"), r))]
     shown = ", ".join(risky[:4]) + (f" and {len(risky) - 4} more" if len(risky) > 4 else "")
+    # Removing the account orphans its scheduled detections: Splunk stops running them, so
+    # say so before anyone acts on this finding.
+    mine = (owned or {}).get((e.get("instance"), e.get("name")), [])
+    stops = ""
+    if mine:
+        one = len(mine) == 1
+        listed = ", ".join(mine[:3]) + (f" and {len(mine) - 3} more" if len(mine) > 3 else "")
+        stops = (
+            f"; it owns {len(mine)} enabled detection{'' if one else 's'} ({listed}) that "
+            f"stop{'s' if one else ''} running if the account is removed: give "
+            f"{'it' if one else 'them'} another owner first"
+        )
     _check(
         checks,
         "inactivePrivileged",
         "warning",
         f"{idle}, yet holds high-risk capabilities through {', '.join(roles)} ({shown}): "
-        "remove the role or the account if it is not needed",
+        "remove the role or the account if it is not needed" + stops,
     )
 
 
@@ -3727,35 +4143,225 @@ def detection_metadata_checks(
     return found
 
 
-def evaluate_health(
-    entities: list[dict[str, Any]],
-    as_of_iso: str | None,
-    scheduler_since_iso: str | None = None,
-    edges: list[dict[str, Any]] | None = None,
-    available: set[str] | None = None,
-) -> None:
-    """``available``: the usage parts that ran (as for ``mark_unused``): a user with no
-    searches is idle only where searches were counted."""
-    as_of = _parse(as_of_iso) or datetime.now().astimezone()
-    rba_found = evaluate_rba(entities, edges or [], available)
-    drill_found = evaluate_drilldowns(entities, edges or [])
-    es8_found = evaluate_es8(entities, edges or [])
-    meta_found = detection_metadata_checks(entities)
-    soar_found = evaluate_soar(entities, edges or [])
-    from .rsyslog_links import rsyslog_link_checks  # it builds on this module
+def _disabled_health(e: dict[str, Any]) -> None:
+    """A disabled object gets no checks, except a disabled HEC token someone still sends
+    to: their data is lost."""
+    e.pop("health", None)
+    sent = (e.get("usage") or {}).get("hecRequestsToDisabled")
+    if sent:
+        msg = f"{sent:,} requests sent to this disabled token were refused"
+        e["health"] = {
+            "status": "warning",
+            "checks": [{"check": "hecDisabledInUse", "status": "warning", "message": msg}],
+        }
 
-    rsyslog_found = rsyslog_link_checks(entities, edges or [])
-    searches_counted = bool(available and {"usageSavedSearches", "usageAdhocSearches"} & available)
-    busy = busy_minutes(entities)
-    # Ingest delay of the sourcetypes each search reads (directly, or in the indexes it reads).
-    by_id = {e["id"]: e for e in entities}
-    in_index: dict[tuple[Any, str], list[str]] = defaultdict(list)
-    for e in entities:
-        if e["type"] == "sourcetype":
-            for ix in ((e.get("properties") or {}).get("observed") or {}).get(
-                "eventsByIndex"
-            ) or {}:
-                in_index[(e.get("instance"), ix)].append(e["id"])
+
+def _forwarder_silent_checks(obs: dict[str, Any], as_of: datetime, checks: list) -> None:
+    age = _age_hours(as_of, obs.get("lastSeen"))
+    if age is not None and age > FORWARDER_SILENT_HOURS:
+        _check(
+            checks,
+            "silent",
+            "warning" if age < 24 else "critical",
+            f"Last data {_fmt_age(age)} ago",
+        )
+
+
+def _deployment_client_checks(
+    e: dict[str, Any],
+    obs: dict[str, Any],
+    as_of: datetime,
+    app_sums: dict[tuple[Any, str], str],
+    checks: list,
+) -> None:
+    """Phone-home age, apps that failed to install, and apps older than the deployment
+    server's copy (``app_sums``: each deployment app's checksum there)."""
+    age = _age_hours(as_of, obs.get("lastPhoneHome"))
+    interval = (obs.get("phoneHomeIntervalSecs") or 60) / 3600
+    if age is not None and age > max(3 * interval, 0.25):
+        _check(
+            checks,
+            "phoneHome",
+            "warning" if age < 24 else "critical",
+            f"Last phoned home {_fmt_age(age)} ago",
+        )
+    failed = [a for a, r in (obs.get("apps") or {}).items() if r and r != "Ok"]
+    if failed:
+        why = obs.get("appFailures") or {}
+        parts = [
+            f"{a} ({why[a]['reason']})" if (why.get(a) or {}).get("reason") else a for a in failed
+        ]
+        _check(checks, "deployment", "warning", f"Apps not installed: {', '.join(parts)}")
+    behind = sorted(
+        a
+        for a, got in (obs.get("appChecksums") or {}).items()
+        if a not in failed
+        and (app_now := app_sums.get((e.get("instance"), a))) is not None
+        and app_now != got
+    )
+    if behind:
+        shown = ", ".join(behind[:8]) + (f" and {len(behind) - 8} more" if len(behind) > 8 else "")
+        _check(
+            checks,
+            "clientAppOutdated",
+            "warning",
+            f"Runs an older copy of {len(behind)} app{'s' if len(behind) != 1 else ''} "
+            f"than the deployment server has: {shown} (its checksum differs: not yet "
+            "taken, or changed on the client)",
+        )
+
+
+def _input_index_checks(
+    e: dict[str, Any],
+    default_ix: dict[Any, dict[str, Any]],
+    main_daily: dict[Any, float],
+    overlaps: dict[str, list[str]],
+    checks: list,
+) -> None:
+    """An input that sets no index (its data lands in the default index), and one that reads
+    the files another monitor input reads."""
+    if _sets_no_index(e) and main_daily.get(e.get("instance")):
+        _check(
+            checks,
+            "defaultIndex",
+            "warning",
+            f"Sets no index: its data goes to {default_ix[e.get('instance')]['name']}, "
+            "the default index, mixed with whatever else lands there and readable by "
+            "every role that can search it",
+        )
+    if overlaps.get(e["id"]):
+        others = sorted(set(overlaps[e["id"]]))
+        _check(
+            checks,
+            "duplicateMonitor",
+            "warning",
+            f"Reads files another monitor input on the same machines also reads "
+            f"({', '.join(others[:3])}): the same events can be indexed twice, or "
+            "with the other input's index and sourcetype",
+        )
+
+
+def _deployment_app_checks(e: dict[str, Any], checks: list) -> None:
+    dp = e.get("properties") or {}
+    if dp.get("serverClassCount") == 0 and dp.get("clientCount") == 0:
+        _check(
+            checks,
+            "deploymentAppUnused",
+            "warning",
+            "In no server class and on no client: nothing deploys it (remove it, or "
+            "add it to a server class)",
+        )
+    workloads = (dp.get("manifest") or {}).get("targetWorkloads")
+    if (
+        workloads
+        and dp.get("clientCount")
+        and not {"_forwarders", "*"} & {str(w) for w in workloads}
+    ):
+        _check(
+            checks,
+            "deploymentAppWorkload",
+            "warning",
+            f"Its app.manifest says it is for {', '.join(workloads)}, not forwarders, "
+            f"yet it goes to {dp['clientCount']} deployment client"
+            f"{'s' if dp['clientCount'] != 1 else ''}",
+        )
+
+
+def _splunk_server_checks(
+    e: dict[str, Any], entities: list[dict[str, Any]], searches_peers: set[Any], checks: list
+) -> None:
+    """A Splunk server's own checks, its indexer cluster's (against the other members on its
+    stack) and, on a stack that searches peers, whether a search head indexes."""
+    _server_checks(e, checks)
+    obs_ = (e.get("properties") or {}).get("observed") or {}
+    label = (obs_.get("indexerCluster") or {}).get("label")
+    if label:
+        _cluster_checks(
+            e,
+            [
+                p
+                for p in entities
+                if p["type"] == "splunkServer"
+                and p.get("instance") == e.get("instance")
+                and p is not e
+                and (p.get("properties") or {}).get("clusterLabel") == label
+            ],
+            checks,
+        )
+    if e.get("instance") in searches_peers:
+        _search_head_indexing_checks(e, checks)
+
+
+def _script_missing_checks(e: dict[str, Any], checks: list) -> None:
+    _check(
+        checks,
+        "scriptMissing",
+        "warning",
+        f"Runs {e['properties']['scriptMissing']}, which its deployment app does not "
+        "have: the input fails on every client",
+    )
+
+
+def _ari_source_checks(e: dict[str, Any], checks: list) -> None:
+    """An Exposure Analytics source it marks Fail (the caller checks the verdict)."""
+    p = e["properties"]
+    window = p.get("complianceWindowSecs")
+    _check(
+        checks,
+        "eaSourceStale",
+        "warning",
+        "Exposure Analytics marks it Fail: no data"
+        + (f" within its {round(window / 86400, 1):g}-day compliance window" if window else "")
+        + (f" (last at {p['lastSeen']})" if p.get("lastSeen") else ""),
+    )
+
+
+def _role_capability_checks(e: dict[str, Any], checks: list) -> None:
+    risky = [c for c in (e.get("properties") or {}).get("capabilities") or [] if risk_of(c)]
+    if risky:
+        _check(
+            checks,
+            "riskyCapability",
+            "warning",
+            "Grants high-risk capabilities: " + ", ".join(sorted(risky)),
+        )
+
+
+def _field_filter_builder_checks(checks: list) -> None:
+    _check(
+        checks,
+        "fieldFilterOnBuilder",
+        "warning",
+        "Applies to the account that built this catalog: its searches saw filtered "
+        "data and Splunk restricts some commands for it, so the catalog may miss data",
+    )
+
+
+@dataclass
+class _EdgeMaps:
+    """What the health checks need from the relationships, gathered in one pass (a large
+    catalog has millions)."""
+
+    reads: dict[str, set[str]]
+    index_reads: dict[str, list[str]]
+    feeders: dict[str, list[dict[str, Any]]]
+    readers: dict[str, list[dict[str, Any]]]
+    uses: dict[str, list[str]]
+    model_reads: dict[str, list[str]]
+    accelerates: dict[str, str]
+    linked: dict[str, set[str]]
+    loads_disabled: dict[str, list[dict[str, Any]]]
+    consumed: set[str]
+    mapped: set[str]
+
+
+def _edge_maps(
+    edges: list[dict[str, Any]],
+    by_id: dict[str, dict[str, Any]],
+    in_index: dict[tuple[Any, str], list[str]],
+) -> _EdgeMaps:
+    """``in_index``: the sourcetypes seen in each index, for what a search of an index
+    reads."""
     reads: dict[str, set[str]] = defaultdict(set)
     # Indexes with no events; what each search reads of them; who feeds and reads them.
     index_reads: dict[str, list[str]] = defaultdict(list)
@@ -3776,7 +4382,7 @@ def evaluate_health(
     # Sourcetypes a tag, an event type or a data model is tied to (CIM mapping).
     mapped: set[str] = set()
     _maps = ("tag", "eventtype", "dataModel")
-    for x in edges or []:
+    for x in edges:
         kind = x["type"]
         a_, b_ = find(x["from"]), find(x["to"])
         if a_ and b_:
@@ -3822,22 +4428,173 @@ def evaluate_health(
                 consumed.add(dst["id"])
             if dst.get("disabled") and stype in loaders:
                 loads_disabled[src["id"]].append(dst)
+    return _EdgeMaps(
+        reads=reads,
+        index_reads=index_reads,
+        feeders=feeders,
+        readers=readers,
+        uses=uses,
+        model_reads=model_reads,
+        accelerates=accelerates,
+        linked=linked,
+        loads_disabled=loads_disabled,
+        consumed=consumed,
+        mapped=mapped,
+    )
 
-    def delays_of(e: dict[str, Any]) -> list[tuple[str, float]]:
+
+@dataclass
+class _HealthContext:
+    """What the per-object checks share: worked out once from every object and relationship,
+    so each object's checks look things up instead of scanning the catalog again."""
+
+    accel_setting: dict[tuple[Any, str], bool]
+    accelerates: dict[str, str]
+    app_sums: dict[tuple[Any, str], str]
+    as_of: datetime
+    busy: dict[Any, dict[int, int]]
+    by_id: dict[str, dict[str, Any]]
+    consumed: set[str]
+    db_names: dict[tuple[Any, str, str], dict[str, Any]]
+    default_ix: dict[Any, dict[str, Any]]
+    duplicates: dict[str, list[dict[str, Any]]]
+    empty: set[str]
+    entities: list[dict[str, Any]]
+    feeders: dict[str, list[dict[str, Any]]]
+    forwarders_only: set[Any]
+    index_names: set[tuple[Any, str]]
+    index_reads: dict[str, list[str]]
+    indexing_stacks: dict[Any, set[str]]
+    kv_collections: dict[Any, int]
+    linked: dict[str, set[str]]
+    loads_disabled: dict[str, list[dict[str, Any]]]
+    main_daily: dict[Any, float]
+    mapped: set[str]
+    model_reads: dict[str, list[str]]
+    models: dict[tuple[Any, str], bool]
+    names_index: dict[Any, list[dict[str, Any]]]
+    no_index: dict[Any, list[dict[str, Any]]]
+    overlaps: dict[str, list[str]]
+    owned_detections: dict[tuple[Any, str], list[str]]
+    plain_indexes: dict[Any, int]
+    providers: dict[tuple[Any, str], dict[str, Any]]
+    read_by: dict[str, set[str]]
+    readers: dict[str, list[dict[str, Any]]]
+    reads: dict[str, set[str]]
+    risky_custom: dict[tuple[Any, str], str]
+    risky_roles: dict[tuple[Any, str], list[str]]
+    role_names: set[tuple[Any, str]]
+    roles_by: dict[tuple[Any, str], dict[str, Any]]
+    scheduler_since: datetime | None
+    searches_counted: bool
+    searches_peers: set[Any]
+    sourcetypes_in: dict[tuple[Any, str], list[str]]
+    splunk_apps: set[tuple[Any, str]]
+    transforms: dict[tuple[Any, Any, str], dict[str, Any]]
+    user_names: set[tuple[Any, str]]
+    users_by: dict[tuple[Any, str], dict[str, Any]]
+    uses: dict[str, list[str]]
+    with_indexes: set[Any]
+    with_roles: set[Any]
+    with_users: set[Any]
+    written_by: dict[str, set[str]]
+    # The checks other modules work out per object (RBA, drilldowns, ES 8, detection
+    # metadata, SOAR, rsyslog), added after this module's own, in this order.
+    found: tuple[dict[str, list[dict[str, str]]], ...]
+
+    def delays_of(self, e: dict[str, Any]) -> list[tuple[str, float]]:
         out = []
-        for sid in reads.get(e["id"], ()):
-            st = by_id[sid]
+        for sid in self.reads.get(e["id"], ()):
+            st = self.by_id[sid]
             d = ((st.get("properties") or {}).get("observed") or {}).get("ingestDelaySecs")
             if isinstance(d, (int, float)) and st["name"] not in SUMMARY_SOURCETYPES:
                 out.append((st["name"], float(d)))
         return out
 
+    def automatic_on(self, file_id: str) -> list[str]:
+        """Sourcetypes an automatic lookup applies this lookup file (or definition) to."""
+        out: set[str] = set()
+        for d in [file_id, *self.uses.get(file_id, [])]:
+            for a in self.uses.get(d, []):
+                ae = self.by_id.get(a)
+                if ae and ae["type"] == "automaticLookup":
+                    st = (ae.get("properties") or {}).get("stanza")
+                    if st:
+                        out.add(str(st))
+        return sorted(out)
+
+    def newest_source(self, summary_id: str) -> datetime | None:
+        times = []
+        for t in self.model_reads.get(self.accelerates.get(summary_id, ""), []):
+            o = ((self.by_id.get(t) or {}).get("properties") or {}).get("observed") or {}
+            if (ts := _parse(o.get("latestEvent") or o.get("lastSeen"))) is not None:
+                times.append(ts)
+        return max(times) if times else None
+
+    def unread_targets(self, search: dict[str, Any]) -> list[dict[str, Any]]:
+        """Indexes and lookups this scheduled search writes that nothing reads: no reads or
+        uses edge from anything else, no ad-hoc search of them (lookups: of the definition
+        or the file either)."""
+        if not self.searches_counted:
+            return []
+        out = []
+        for tid in sorted(t for t, ws in self.written_by.items() if search["id"] in ws):
+            t = self.by_id.get(tid)
+            if not t or t["type"] not in ("index", "lookup") or t["name"] in ("notable", "risk"):
+                continue
+            group = {tid} | self.linked.get(tid, set())
+            readers = set().union(*(self.read_by.get(g, set()) for g in group)) - group
+            readers.discard(search["id"])
+            if t["type"] == "index":
+                for st in self.sourcetypes_in.get((t.get("instance"), t["name"]), []):
+                    readers |= self.read_by.get(st, set())
+            if readers or any(
+                (self.by_id[g].get("usage") or {}).get("adhocSearches") for g in group
+            ):
+                continue
+            out.append(t)
+        return out
+
+
+def _health_context(
+    entities: list[dict[str, Any]],
+    as_of_iso: str | None,
+    scheduler_since_iso: str | None,
+    edges: list[dict[str, Any]] | None,
+    available: set[str] | None,
+    instances: list[dict[str, Any]] | None,
+) -> _HealthContext:
+    as_of = _parse(as_of_iso) or datetime.now().astimezone()
+    rba_found = evaluate_rba(entities, edges or [], available)
+    drill_found = evaluate_drilldowns(entities, edges or [])
+    es8_found = evaluate_es8(entities, edges or [])
+    meta_found = detection_metadata_checks(entities)
+    soar_found = evaluate_soar(entities, edges or [])
+    from .rsyslog_links import rsyslog_link_checks  # it builds on this module
+
+    rsyslog_found = rsyslog_link_checks(entities, edges or [])
+    searches_counted = bool(available and {"usageSavedSearches", "usageAdhocSearches"} & available)
+    busy = busy_minutes(entities)
+    # Ingest delay of the sourcetypes each search reads (directly, or in the indexes it reads).
+    by_id = {e["id"]: e for e in entities}
+    in_index: dict[tuple[Any, str], list[str]] = defaultdict(list)
+    for e in entities:
+        if e["type"] == "sourcetype":
+            for ix in ((e.get("properties") or {}).get("observed") or {}).get(
+                "eventsByIndex"
+            ) or {}:
+                in_index[(e.get("instance"), ix)].append(e["id"])
+    em = _edge_maps(edges or [], by_id, in_index)
+
+    # Empty: a count of 0 that the sourcetype inventory does not contradict (looks_empty).
+    inventory, heads = _event_inventory(entities), _search_heads(entities)
     empty = {
         e["id"]
         for e in entities
         if e["type"] == "index"
         and not e.get("disabled")
         and ((e.get("properties") or {}).get("observed") or {}).get("totalEventCount") == 0
+        and looks_empty(e, inventory, heads)
     }
     # Data models: accelerated (its setting, or a summary Splunk keeps for it) or not.
     summarised = {
@@ -3878,6 +4635,25 @@ def evaluate_health(
         if e["type"] == "role" and not e.get("disabled")
         for p in [e.get("properties") or {}]
     }
+    # Enabled scheduled detections by owner, for the idle-user finding: they stop when the
+    # account goes (only worked out when some user exists).
+    owned_detections: dict[tuple[Any, str], list[str]] = defaultdict(list)
+    if any(e["type"] == "user" for e in entities):
+        for e in entities:
+            p = e.get("properties") or {}
+            if (
+                e.get("owner")
+                and not e.get("disabled")
+                and p.get("isScheduled", True)
+                and e["type"] in ("correlationSearch", "savedSearch")
+                and (e["type"] == "correlationSearch" or p.get("mitreAttack"))
+            ):
+                # A search's name is "app/name": the app adds nothing here.
+                owned_detections[(e.get("instance"), e["owner"])].append(
+                    str(e.get("displayName") or e["name"].split("/", 1)[-1])
+                )
+        for names in owned_detections.values():
+            names.sort()
     # ... less what Splunk's own "user" role grants everyone (run_dump, run_sendalert and
     # the like): an idle account matters when it can do more than an ordinary user.
     ordinary = {inst: set(caps) for (inst, name), caps in risky_roles.items() if name == "user"}
@@ -3888,31 +4664,18 @@ def evaluate_health(
         if e["type"] == "kvCollection":
             kv_collections[e.get("instance")] += 1
 
-    def automatic_on(file_id: str) -> list[str]:
-        """Sourcetypes an automatic lookup applies this lookup file (or definition) to."""
-        out: set[str] = set()
-        for d in [file_id, *uses.get(file_id, [])]:
-            for a in uses.get(d, []):
-                ae = by_id.get(a)
-                if ae and ae["type"] == "automaticLookup":
-                    st = (ae.get("properties") or {}).get("stanza")
-                    if st:
-                        out.add(str(st))
-        return sorted(out)
-
-    def newest_source(summary_id: str) -> datetime | None:
-        times = []
-        for t in model_reads.get(accelerates.get(summary_id, ""), []):
-            o = ((by_id.get(t) or {}).get("properties") or {}).get("observed") or {}
-            if (ts := _parse(o.get("latestEvent") or o.get("lastSeen"))) is not None:
-                times.append(ts)
-        return max(times) if times else None
-
     scheduler_since = _parse(scheduler_since_iso)
     # Users per instance, for tokens; None where users were not collected.
     user_names = {(e.get("instance"), e["name"]) for e in entities if e["type"] == "user"}
     index_names = {(e.get("instance"), e["name"]) for e in entities if e["type"] == "index"}
     with_indexes = {i for i, _ in index_names}
+    # Instances that forward everything and index nothing (heavy forwarders), and the index
+    # names of every other stack, for where routed events land.
+    forwarders_only = forward_only_instances(entities, instances)
+    indexing_stacks: dict[Any, set[str]] = defaultdict(set)
+    for inst, name in index_names:
+        if inst not in forwarders_only:
+            indexing_stacks[inst].add(name)
     with_users = {i for i, _ in user_names}
     role_names = {(e.get("instance"), e["name"]) for e in entities if e["type"] == "role"}
     # What each deployment app is now, by its checksum on the deployment server.
@@ -3923,6 +4686,13 @@ def evaluate_health(
         and (dep_sum := ((e.get("properties") or {}).get("observed") or {}).get("checksum"))
     }
     with_roles = {i for i, _ in role_names}
+    # Users and roles by name, for what a scheduled search's owner may search.
+    users_by = {(e.get("instance"), e["name"]): e for e in entities if e["type"] == "user"}
+    roles_by = {(e.get("instance"), e["name"]): e for e in entities if e["type"] == "role"}
+    plain_indexes: dict[Any, int] = defaultdict(int)
+    for inst, name in index_names:
+        if not name.startswith("_"):
+            plain_indexes[inst] += 1
     # Custom commands commands.conf marks risky, or that run with the user's session.
     risky_custom = {
         (e.get("instance"), e["name"]): (
@@ -3990,316 +4760,280 @@ def evaluate_health(
         sourcetypes_in[(inst, ix)].extend(sts)
     # Scheduled searches with the same search, schedule and time range.
     duplicates = duplicate_scheduled(entities)
+    return _HealthContext(
+        accel_setting=accel_setting,
+        accelerates=em.accelerates,
+        app_sums=app_sums,
+        as_of=as_of,
+        busy=busy,
+        by_id=by_id,
+        consumed=em.consumed,
+        db_names=db_names,
+        default_ix=default_ix,
+        duplicates=duplicates,
+        empty=empty,
+        entities=entities,
+        feeders=em.feeders,
+        forwarders_only=forwarders_only,
+        index_names=index_names,
+        index_reads=em.index_reads,
+        indexing_stacks=indexing_stacks,
+        kv_collections=kv_collections,
+        linked=em.linked,
+        loads_disabled=em.loads_disabled,
+        main_daily=main_daily,
+        mapped=em.mapped,
+        model_reads=em.model_reads,
+        models=models,
+        names_index=names_index,
+        no_index=no_index,
+        overlaps=overlaps,
+        owned_detections=owned_detections,
+        plain_indexes=plain_indexes,
+        providers=providers,
+        read_by=read_by,
+        readers=em.readers,
+        reads=em.reads,
+        risky_custom=risky_custom,
+        risky_roles=risky_roles,
+        role_names=role_names,
+        roles_by=roles_by,
+        scheduler_since=scheduler_since,
+        searches_counted=searches_counted,
+        searches_peers=searches_peers,
+        sourcetypes_in=sourcetypes_in,
+        splunk_apps=splunk_apps,
+        transforms=transforms,
+        user_names=user_names,
+        users_by=users_by,
+        uses=em.uses,
+        with_indexes=with_indexes,
+        with_roles=with_roles,
+        with_users=with_users,
+        written_by=written_by,
+        found=(rba_found, drill_found, es8_found, meta_found, soar_found, rsyslog_found),
+    )
 
-    def unread_targets(search: dict[str, Any]) -> list[dict[str, Any]]:
-        """Indexes and lookups this scheduled search writes that nothing reads: no reads or
-        uses edge from anything else, no ad-hoc search of them (lookups: of the definition
-        or the file either)."""
-        if not searches_counted:
-            return []
-        out = []
-        for tid in sorted(t for t, ws in written_by.items() if search["id"] in ws):
-            t = by_id.get(tid)
-            if not t or t["type"] not in ("index", "lookup") or t["name"] in ("notable", "risk"):
-                continue
-            group = {tid} | linked.get(tid, set())
-            readers = set().union(*(read_by.get(g, set()) for g in group)) - group
-            readers.discard(search["id"])
-            if t["type"] == "index":
-                for st in sourcetypes_in.get((t.get("instance"), t["name"]), []):
-                    readers |= read_by.get(st, set())
-            if readers or any((by_id[g].get("usage") or {}).get("adhocSearches") for g in group):
-                continue
-            out.append(t)
-        return out
 
+def _index_entity_checks(
+    e: dict[str, Any], obs: dict[str, Any], ctx: _HealthContext, checks: list
+) -> None:
+    """An index's retention, disk, written-to, default-index and read-by checks."""
+    _retention_checks(e, obs, ctx.as_of, checks)
+    _disk_ingest_checks(e, obs, checks)
+    _index_unwritten_checks(
+        e,
+        obs,
+        ctx.feeders.get(e["id"], []),
+        ctx.readers.get(e["id"], []),
+        checks,
+        e["id"] in ctx.empty,
+    )
+    if ctx.default_ix.get(e.get("instance")) is e and ctx.main_daily.get(e.get("instance")):
+        _default_index_checks(
+            e, ctx.main_daily[e.get("instance")], ctx.no_index, checks, ctx.names_index
+        )
+    if ctx.searches_counted:
+        _index_unread_checks(
+            e,
+            obs,
+            ctx.read_by,
+            ctx.sourcetypes_in.get((e.get("instance"), e["name"]), []),
+            ctx.written_by.get(e["id"], set()),
+            checks,
+        )
+
+
+def _search_entity_checks(
+    e: dict[str, Any],
+    obs: dict[str, Any],
+    usage: dict[str, Any],
+    ctx: _HealthContext,
+    checks: list,
+) -> None:
+    """A saved search's, correlation search's or scheduled view's checks: how it runs,
+    what it reads and writes, and whether it ran."""
+    props = e.get("properties") or {}
+    interval = regular_interval(props.get("cronSchedule")) if props.get("isScheduled") else None
+    _scheduler_checks(e, usage, checks, interval)
+    _alert_checks(e, usage, checks)
+    _alert_volume_checks(e, usage, ctx.as_of, checks)
+    if props.get("isScheduled"):
+        _schedule_checks(e, interval, ctx.delays_of(e), ctx.busy.get(e.get("instance"), {}), checks)
+        _blind_checks(e, ctx.empty, ctx.index_reads.get(e["id"], []), ctx.models, ctx.by_id, checks)
+        read_ix = [
+            ctx.by_id[i] for i in dict.fromkeys(ctx.index_reads.get(e["id"], [])) if i in ctx.by_id
+        ]
+        _lookback_checks(
+            e,
+            _expected_indexes(e, read_ix, ctx.plain_indexes.get(e.get("instance"), 0)),
+            ctx.as_of,
+            checks,
+        )
+        owner = e.get("owner")
+        if (
+            e["type"] != "scheduledView"
+            and owner
+            and owner not in _SYSTEM_OWNERS
+            and e.get("instance") in ctx.with_roles
+        ):
+            _owner_access_checks(
+                e,
+                read_ix,
+                ctx.users_by.get((e.get("instance"), owner)),
+                ctx.roles_by,
+                checks,
+                ctx.plain_indexes.get(e.get("instance"), 0),
+            )
+        _alert_no_action_checks(e, e["id"] in ctx.consumed, checks)
+        _risk_checks(e, checks)
+        _duplicate_checks(ctx.duplicates.get(e["id"], []), checks)
+        _dispatch_ttl_checks(e, interval, checks)
+        if e["type"] != "scheduledView":
+            _costly_checks(e, checks)
+        if e["type"] == "savedSearch":
+            _results_unread_checks(e, ctx.unread_targets(e), checks)
+    _uses_disabled_checks(ctx.loads_disabled.get(e["id"], []), checks)
+    # Lookup errors, alert fires or risk events show it ran, whatever the scheduler
+    # log missed.
+    ran_anyway = bool(obs.get("lookupErrors") or usage.get("alertFires") or usage.get("riskEvents"))
+    sched = usage.get("scheduler") or {}
+    if props.get("isScheduled") and ctx.scheduler_since and not ran_anyway:
+        _runs_checks(e, props, sched, ctx.scheduler_since, ctx.as_of, checks)
+
+
+def _entity_checks(e: dict[str, Any], ctx: _HealthContext) -> list[dict[str, str]]:
+    """The health checks of one enabled object, in the order they are shown."""
+    checks: list[dict[str, str]] = []
+    obs = (e.get("properties") or {}).get("observed") or {}
+    usage = e.get("usage") or {}
+    if e["type"] == "input":
+        _input_ssl_checks(e, checks)
+        _input_reading_checks(e, checks)
+    if e["type"] == "outputGroup":
+        _output_drop_checks(e, checks)
+    if e["type"] in ("index", "sourcetype"):
+        _data_checks(e, obs, ctx.as_of, checks)
+    if e["type"] == "sourcetype":
+        _unmapped_checks(e, obs, e["id"] in ctx.mapped, checks)
+        _future_checks(e, obs, checks)
+        _parsing_settings_checks(e, obs, checks)
+        _unconfigured_checks(e, obs, checks)
+        _gap_checks(e, obs, checks)
+        _null_queue_checks(e, obs, ctx.transforms, checks)
+    if e["type"] == "index":
+        _index_entity_checks(e, obs, ctx, checks)
+    elif e["type"] in ("savedSearch", "correlationSearch", "scheduledView"):
+        _search_entity_checks(e, obs, usage, ctx, checks)
+    elif e["type"] in ("forwarder", "streamForwarder"):
+        _forwarder_silent_checks(obs, ctx.as_of, checks)
+    elif e["type"] == "input" and (e.get("properties") or {}).get("kind") == "http":
+        _hec_checks(e, usage, checks)
+        if e.get("instance") in ctx.with_indexes:
+            _hec_index_checks(e, ctx.index_names, checks)
+    elif e["type"] == "outputGroup":
+        _output_checks(e, checks)
+    elif e["type"] == "transform" and e.get("instance") in ctx.with_indexes:
+        _routing_checks(
+            e,
+            ctx.index_names,
+            checks,
+            e.get("instance") in ctx.forwarders_only,
+            {i: ns for i, ns in ctx.indexing_stacks.items() if i != e.get("instance")},
+        )
+    elif e["type"] == "accelerationSummary":
+        _summary_checks(e, ctx.as_of, checks, ctx.newest_source(e["id"]))
+        _summary_left_checks(e, ctx.accel_setting, checks)
+    elif e["type"] == "esSuppression":
+        _suppression_checks(e, ctx.as_of, checks)
+    elif e["type"] == "authToken":
+        _token_checks(
+            e, ctx.as_of, ctx.user_names if e.get("instance") in ctx.with_users else None, checks
+        )
+    elif e["type"] == "deploymentClient":
+        _deployment_client_checks(e, obs, ctx.as_of, ctx.app_sums, checks)
+    elif e["type"] in ("dashboard", "panel"):
+        _uses_disabled_checks(ctx.loads_disabled.get(e["id"], []), checks)
+    elif e["type"] == "instance":
+        _platform_checks(e, obs, ctx.kv_collections[e.get("instance")], checks)
+    elif e["type"] == "user":
+        _inactive_user_checks(
+            e, ctx.as_of, ctx.risky_roles, ctx.searches_counted, checks, ctx.owned_detections
+        )
+    elif e["type"] == "lookup":
+        _lookup_size_checks(e, obs, ctx.automatic_on(e["id"]), checks)
+        users = [ctx.by_id[u] for u in ctx.uses.get(e["id"], []) if u in ctx.by_id]
+        _lookup_missing_checks(e, users, ctx.automatic_on(e["id"]), checks)
+    elif e["type"] == "automaticLookup":
+        _automatic_lookup_missing_checks(e, checks)
+    if e["type"] == "input":
+        _input_index_checks(e, ctx.default_ix, ctx.main_daily, ctx.overlaps, checks)
+    if e["type"] in ("forwarder", "host"):
+        _queue_checks(e, usage, checks)
+    if e["type"] in ("savedSearch", "correlationSearch", "adaptiveResponseAction"):
+        _action_failure_checks(e, usage, checks)
+    if e["type"] in _RUN_TYPES:
+        _lookup_error_checks(e, checks)
+    if e["type"] in ("searchCommand", "input", "adaptiveResponseAction"):
+        _python2_checks(e, checks)
+    if e["type"] in ("authStrategy", "authGroup"):
+        _auth_checks(e, ctx.role_names if e.get("instance") in ctx.with_roles else None, checks)
+    if e["type"] == "deploymentApp":
+        _deployment_app_checks(e, checks)
+    if e["type"] in ("input", "instance"):
+        _input_error_checks(e, checks)
+    if e["type"] == "splunkServer":
+        _splunk_server_checks(e, ctx.entities, ctx.searches_peers, checks)
+    if e["type"] == "input" and (e.get("properties") or {}).get("scriptMissing"):
+        _script_missing_checks(e, checks)
+    if e["type"] in ("streamDefinition", "streamGroup", "streamForwarder"):
+        _stream_checks(e, checks)
+    if e["type"] in ("rsyslogConfig", "rsyslogDestination"):
+        _rsyslog_checks(e, checks)
+    if e["type"] in ("dbConnection", "dbInput", "dbOutput", "dbLookup"):
+        _db_checks(e, ctx.db_names, checks)
+    if e["type"] == "dmPipeline":
+        _pipeline_checks(e, checks)
+    if e["type"] in ("dmCatalogObject", "spl2Dataset"):
+        _catalog_dataset_checks(e, checks)
+    if e["type"] == "soarAsset":
+        _soar_asset_checks(e, checks)
+    if e["type"] == "ariSource" and (e.get("properties") or {}).get("healthVerdict") == "Fail":
+        _ari_source_checks(e, checks)
+    if e["type"] in ("federatedProvider", "federatedIndex"):
+        _federated_checks(e, ctx.providers, checks)
+    if e["type"] in ("app", "deploymentApp"):
+        _splunkbase_checks(e, ctx.as_of, checks)
+    _command_checks(e, ctx.risky_custom, checks)
+    _rest_checks(e, ctx.splunk_apps, checks)
+    _secret_checks(e, checks)
+    _orphan_checks(e, ctx.user_names if e.get("instance") in ctx.with_users else None, checks)
+    if e["type"] == "role" and e["name"] not in SPLUNK_ROLES:
+        _role_capability_checks(e, checks)
+    if e["type"] == "fieldFilter" and (e.get("properties") or {}).get("appliesToBuilder"):
+        _field_filter_builder_checks(checks)
+    for found in ctx.found:
+        checks.extend(found.get(e["id"], []))
+    return checks
+
+
+def evaluate_health(
+    entities: list[dict[str, Any]],
+    as_of_iso: str | None,
+    scheduler_since_iso: str | None = None,
+    edges: list[dict[str, Any]] | None = None,
+    available: set[str] | None = None,
+    instances: list[dict[str, Any]] | None = None,
+) -> None:
+    """``available``: the usage parts that ran (as for ``mark_unused``): a user with no
+    searches is idle only where searches were counted. ``instances``: the bundle's
+    instances (their outputs.conf forwarding settings)."""
+    ctx = _health_context(entities, as_of_iso, scheduler_since_iso, edges, available, instances)
     for e in entities:
         if e.get("disabled"):
-            e.pop("health", None)
-            sent = (e.get("usage") or {}).get("hecRequestsToDisabled")
-            if sent:  # a disabled HEC token someone still sends to: their data is lost
-                msg = f"{sent:,} requests sent to this disabled token were refused"
-                e["health"] = {
-                    "status": "warning",
-                    "checks": [{"check": "hecDisabledInUse", "status": "warning", "message": msg}],
-                }
+            _disabled_health(e)
             continue
-        checks: list[dict[str, str]] = []
-        obs = (e.get("properties") or {}).get("observed") or {}
-        usage = e.get("usage") or {}
-        if e["type"] == "input":
-            _input_ssl_checks(e, checks)
-            _input_reading_checks(e, checks)
-        if e["type"] == "outputGroup":
-            _output_drop_checks(e, checks)
-        if e["type"] in ("index", "sourcetype"):
-            _data_checks(e, obs, as_of, checks)
-        if e["type"] == "sourcetype":
-            _unmapped_checks(e, obs, e["id"] in mapped, checks)
-            _future_checks(e, obs, checks)
-            _parsing_settings_checks(e, obs, checks)
-            _unconfigured_checks(e, obs, checks)
-            _gap_checks(e, obs, checks)
-            _null_queue_checks(e, obs, transforms, checks)
-        if e["type"] == "index":
-            _retention_checks(e, obs, as_of, checks)
-            _disk_ingest_checks(e, obs, checks)
-            _index_unwritten_checks(
-                e, obs, feeders.get(e["id"], []), readers.get(e["id"], []), checks
-            )
-            if default_ix.get(e.get("instance")) is e and main_daily.get(e.get("instance")):
-                _default_index_checks(
-                    e, main_daily[e.get("instance")], no_index, checks, names_index
-                )
-            if searches_counted:
-                _index_unread_checks(
-                    e,
-                    obs,
-                    read_by,
-                    sourcetypes_in.get((e.get("instance"), e["name"]), []),
-                    written_by.get(e["id"], set()),
-                    checks,
-                )
-        elif e["type"] in ("savedSearch", "correlationSearch", "scheduledView"):
-            props = e.get("properties") or {}
-            interval = (
-                regular_interval(props.get("cronSchedule")) if props.get("isScheduled") else None
-            )
-            _scheduler_checks(e, usage, checks, interval)
-            _alert_checks(e, usage, checks)
-            if props.get("isScheduled"):
-                _schedule_checks(e, interval, delays_of(e), busy.get(e.get("instance"), {}), checks)
-                _blind_checks(e, empty, index_reads.get(e["id"], []), models, by_id, checks)
-                _alert_no_action_checks(e, e["id"] in consumed, checks)
-                _risk_checks(e, checks)
-                _duplicate_checks(duplicates.get(e["id"], []), checks)
-                _dispatch_ttl_checks(e, interval, checks)
-                if e["type"] != "scheduledView":
-                    _costly_checks(e, checks)
-                if e["type"] == "savedSearch":
-                    _results_unread_checks(e, unread_targets(e), checks)
-            _uses_disabled_checks(loads_disabled.get(e["id"], []), checks)
-            # Lookup errors, alert fires or risk events show it ran, whatever the scheduler
-            # log missed.
-            ran_anyway = bool(
-                obs.get("lookupErrors") or usage.get("alertFires") or usage.get("riskEvents")
-            )
-            sched = usage.get("scheduler") or {}
-            if props.get("isScheduled") and scheduler_since and not ran_anyway:
-                _runs_checks(e, props, sched, scheduler_since, as_of, checks)
-        elif e["type"] in ("forwarder", "streamForwarder"):
-            age = _age_hours(as_of, obs.get("lastSeen"))
-            if age is not None and age > FORWARDER_SILENT_HOURS:
-                _check(
-                    checks,
-                    "silent",
-                    "warning" if age < 24 else "critical",
-                    f"Last data {_fmt_age(age)} ago",
-                )
-        elif e["type"] == "input" and (e.get("properties") or {}).get("kind") == "http":
-            _hec_checks(e, usage, checks)
-            if e.get("instance") in with_indexes:
-                _hec_index_checks(e, index_names, checks)
-        elif e["type"] == "outputGroup":
-            _output_checks(e, checks)
-        elif e["type"] == "transform" and e.get("instance") in with_indexes:
-            _routing_checks(e, index_names, checks)
-        elif e["type"] == "accelerationSummary":
-            _summary_checks(e, as_of, checks, newest_source(e["id"]))
-            _summary_left_checks(e, accel_setting, checks)
-        elif e["type"] == "esSuppression":
-            _suppression_checks(e, as_of, checks)
-        elif e["type"] == "authToken":
-            _token_checks(e, as_of, user_names if e.get("instance") in with_users else None, checks)
-        elif e["type"] == "deploymentClient":
-            age = _age_hours(as_of, obs.get("lastPhoneHome"))
-            interval = (obs.get("phoneHomeIntervalSecs") or 60) / 3600
-            if age is not None and age > max(3 * interval, 0.25):
-                _check(
-                    checks,
-                    "phoneHome",
-                    "warning" if age < 24 else "critical",
-                    f"Last phoned home {_fmt_age(age)} ago",
-                )
-            failed = [a for a, r in (obs.get("apps") or {}).items() if r and r != "Ok"]
-            if failed:
-                why = obs.get("appFailures") or {}
-                parts = [
-                    f"{a} ({why[a]['reason']})" if (why.get(a) or {}).get("reason") else a
-                    for a in failed
-                ]
-                _check(checks, "deployment", "warning", f"Apps not installed: {', '.join(parts)}")
-            behind = sorted(
-                a
-                for a, got in (obs.get("appChecksums") or {}).items()
-                if a not in failed
-                and (app_now := app_sums.get((e.get("instance"), a))) is not None
-                and app_now != got
-            )
-            if behind:
-                shown = ", ".join(behind[:8]) + (
-                    f" and {len(behind) - 8} more" if len(behind) > 8 else ""
-                )
-                _check(
-                    checks,
-                    "clientAppOutdated",
-                    "warning",
-                    f"Runs an older copy of {len(behind)} app{'s' if len(behind) != 1 else ''} "
-                    f"than the deployment server has: {shown} (its checksum differs: not yet "
-                    "taken, or changed on the client)",
-                )
-        elif e["type"] in ("dashboard", "panel"):
-            _uses_disabled_checks(loads_disabled.get(e["id"], []), checks)
-        elif e["type"] == "instance":
-            _platform_checks(e, obs, kv_collections[e.get("instance")], checks)
-        elif e["type"] == "user":
-            _inactive_user_checks(e, as_of, risky_roles, searches_counted, checks)
-        elif e["type"] == "lookup":
-            _lookup_size_checks(e, obs, automatic_on(e["id"]), checks)
-            users = [by_id[u] for u in uses.get(e["id"], []) if u in by_id]
-            _lookup_missing_checks(e, users, automatic_on(e["id"]), checks)
-        elif e["type"] == "automaticLookup":
-            _automatic_lookup_missing_checks(e, checks)
-        if e["type"] == "input":
-            if _sets_no_index(e) and main_daily.get(e.get("instance")):
-                _check(
-                    checks,
-                    "defaultIndex",
-                    "warning",
-                    f"Sets no index: its data goes to {default_ix[e.get('instance')]['name']}, "
-                    "the default index, mixed with whatever else lands there and readable by "
-                    "every role that can search it",
-                )
-            if overlaps.get(e["id"]):
-                others = sorted(set(overlaps[e["id"]]))
-                _check(
-                    checks,
-                    "duplicateMonitor",
-                    "warning",
-                    f"Reads files another monitor input on the same machines also reads "
-                    f"({', '.join(others[:3])}): the same events can be indexed twice, or "
-                    "with the other input's index and sourcetype",
-                )
-        if e["type"] in ("forwarder", "host"):
-            _queue_checks(e, usage, checks)
-        if e["type"] in ("savedSearch", "correlationSearch", "adaptiveResponseAction"):
-            _action_failure_checks(e, usage, checks)
-        if e["type"] in _RUN_TYPES:
-            _lookup_error_checks(e, checks)
-        if e["type"] in ("searchCommand", "input", "adaptiveResponseAction"):
-            _python2_checks(e, checks)
-        if e["type"] in ("authStrategy", "authGroup"):
-            _auth_checks(e, role_names if e.get("instance") in with_roles else None, checks)
-        if e["type"] == "deploymentApp":
-            dp = e.get("properties") or {}
-            if dp.get("serverClassCount") == 0 and dp.get("clientCount") == 0:
-                _check(
-                    checks,
-                    "deploymentAppUnused",
-                    "warning",
-                    "In no server class and on no client: nothing deploys it (remove it, or "
-                    "add it to a server class)",
-                )
-            workloads = (dp.get("manifest") or {}).get("targetWorkloads")
-            if (
-                workloads
-                and dp.get("clientCount")
-                and not {"_forwarders", "*"} & {str(w) for w in workloads}
-            ):
-                _check(
-                    checks,
-                    "deploymentAppWorkload",
-                    "warning",
-                    f"Its app.manifest says it is for {', '.join(workloads)}, not forwarders, "
-                    f"yet it goes to {dp['clientCount']} deployment client"
-                    f"{'s' if dp['clientCount'] != 1 else ''}",
-                )
-        if e["type"] in ("input", "instance"):
-            _input_error_checks(e, checks)
-        if e["type"] == "splunkServer":
-            _server_checks(e, checks)
-            obs_ = (e.get("properties") or {}).get("observed") or {}
-            label = (obs_.get("indexerCluster") or {}).get("label")
-            if label:
-                _cluster_checks(
-                    e,
-                    [
-                        p
-                        for p in entities
-                        if p["type"] == "splunkServer"
-                        and p.get("instance") == e.get("instance")
-                        and p is not e
-                        and (p.get("properties") or {}).get("clusterLabel") == label
-                    ],
-                    checks,
-                )
-            if e.get("instance") in searches_peers:
-                _search_head_indexing_checks(e, checks)
-        if e["type"] == "input" and (e.get("properties") or {}).get("scriptMissing"):
-            _check(
-                checks,
-                "scriptMissing",
-                "warning",
-                f"Runs {e['properties']['scriptMissing']}, which its deployment app does not "
-                "have: the input fails on every client",
-            )
-        if e["type"] in ("streamDefinition", "streamGroup", "streamForwarder"):
-            _stream_checks(e, checks)
-        if e["type"] in ("rsyslogConfig", "rsyslogDestination"):
-            _rsyslog_checks(e, checks)
-        if e["type"] in ("dbConnection", "dbInput", "dbOutput", "dbLookup"):
-            _db_checks(e, db_names, checks)
-        if e["type"] == "dmPipeline":
-            _pipeline_checks(e, checks)
-        if e["type"] in ("dmCatalogObject", "spl2Dataset"):
-            _catalog_dataset_checks(e, checks)
-        if e["type"] == "soarAsset":
-            _soar_asset_checks(e, checks)
-        if e["type"] == "ariSource" and (e.get("properties") or {}).get("healthVerdict") == "Fail":
-            p = e["properties"]
-            window = p.get("complianceWindowSecs")
-            _check(
-                checks,
-                "eaSourceStale",
-                "warning",
-                "Exposure Analytics marks it Fail: no data"
-                + (
-                    f" within its {round(window / 86400, 1):g}-day compliance window"
-                    if window
-                    else ""
-                )
-                + (f" (last at {p['lastSeen']})" if p.get("lastSeen") else ""),
-            )
-        if e["type"] in ("federatedProvider", "federatedIndex"):
-            _federated_checks(e, providers, checks)
-        if e["type"] in ("app", "deploymentApp"):
-            _splunkbase_checks(e, as_of, checks)
-        _command_checks(e, risky_custom, checks)
-        _rest_checks(e, splunk_apps, checks)
-        _orphan_checks(e, user_names if e.get("instance") in with_users else None, checks)
-        if e["type"] == "role" and e["name"] not in SPLUNK_ROLES:
-            risky = [c for c in (e.get("properties") or {}).get("capabilities") or [] if risk_of(c)]
-            if risky:
-                _check(
-                    checks,
-                    "riskyCapability",
-                    "warning",
-                    "Grants high-risk capabilities: " + ", ".join(sorted(risky)),
-                )
-        if e["type"] == "fieldFilter" and (e.get("properties") or {}).get("appliesToBuilder"):
-            _check(
-                checks,
-                "fieldFilterOnBuilder",
-                "warning",
-                "Applies to the account that built this catalog: its searches saw filtered "
-                "data and Splunk restricts some commands for it, so the catalog may miss data",
-            )
-        checks.extend(rba_found.get(e["id"], []))
-        checks.extend(drill_found.get(e["id"], []))
-        checks.extend(es8_found.get(e["id"], []))
-        checks.extend(meta_found.get(e["id"], []))
-        checks.extend(soar_found.get(e["id"], []))
-        checks.extend(rsyslog_found.get(e["id"], []))
+        checks = _entity_checks(e, ctx)
         if checks:
             worst = max(checks, key=lambda c: SEVERITY[c["status"]])["status"]
             e["health"] = {"status": worst, "checks": checks}
@@ -4430,6 +5164,8 @@ def mark_unused(
     menus = {e["id"] for e in entities if e["type"] == "navMenu"}
     in_menu = {x["to"] for x in edges if x["from"] in menus}
     views = "usageDashboardViews" in available
+    # An index is "empty" only where the sourcetype inventory agrees (looks_empty).
+    inventory, heads = _event_inventory(entities), _search_heads(entities)
     n = 0
     for e in entities:
         u = e.get("usage") or {}
@@ -4458,7 +5194,12 @@ def mark_unused(
         elif t == "index" and audit:
             obs = (e.get("properties") or {}).get("observed") or {}
             searched = consumers.get(e["id"]) or u.get("adhocSearches") or producers.get(e["id"])
-            if not obs.get("totalEventCount") and not searched and not e["name"].startswith("_"):
+            if (
+                not obs.get("totalEventCount")
+                and not searched
+                and not e["name"].startswith("_")
+                and looks_empty(e, inventory, heads)
+            ):
                 reason = "Empty, never searched, and nothing writes to it"
         elif t == "authToken" and (
             stale := [

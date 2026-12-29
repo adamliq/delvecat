@@ -125,7 +125,14 @@
    "bytes": "60134620",
    "requests": "14256",
    "errors": "0",
-   "parserErrors": "3"
+   "parserErrors": "3",
+   "bytesIndexed": "881204330",
+   "toDisabled": "0",
+   "ackQueries": "5120",
+   "acked": "5100",
+   "waitingAck": "20",
+   "oversized": "3",
+   "last": "1793942950.383"
   },
   {
    "token": "k8s_cluster_logs",
@@ -251,7 +258,14 @@
    "bytes": "1328400000",
    "requests": "64800",
    "errors": "0",
-   "parserErrors": "0"
+   "parserErrors": "0",
+   "bytesIndexed": "12779532720",
+   "toDisabled": "0",
+   "ackQueries": "128534",
+   "acked": "642672",
+   "waitingAck": "0",
+   "oversized": "0",
+   "last": "1793942950.383"
   },
   {
    "token": "aws_firehose",
@@ -377,7 +391,14 @@
    "bytes": "664832000",
    "requests": "1356",
    "errors": "0",
-   "parserErrors": "1"
+   "parserErrors": "1",
+   "bytesIndexed": "7396124288",
+   "toDisabled": "0",
+   "ackQueries": "17110",
+   "acked": "15555",
+   "waitingAck": "40",
+   "oversized": "0",
+   "last": "1793942950.383"
   },
   {
    "token": "payments_api",
@@ -503,7 +524,14 @@
    "bytes": "66144000",
    "requests": "55120",
    "errors": "0",
-   "parserErrors": "14"
+   "parserErrors": "14",
+   "bytesIndexed": "735838896",
+   "toDisabled": "0",
+   "ackQueries": "0",
+   "acked": "0",
+   "waitingAck": "0",
+   "oversized": "6",
+   "last": "1793941000.000"
   },
   {
    "token": "*",
@@ -629,12 +657,29 @@
    "bytes": "2119510620",
    "requests": "135532",
    "errors": "0",
-   "parserErrors": "18"
+   "parserErrors": "18",
+   "bytesIndexed": "21792700234",
+   "toDisabled": "1830",
+   "ackQueries": "150764",
+   "acked": "663327",
+   "waitingAck": "60",
+   "oversized": "9",
+   "authFailures": "17",
+   "incorrectUrl": "4",
+   "servers": "9306d2af8296"
   },
   {
    "token": "bad",
    "day": "not-a-day",
    "events": "1"
+  },
+  {
+   "token": "mobile_app",
+   "day": "2026-11-06",
+   "events": "0",
+   "bytes": "0",
+   "requests": "1830",
+   "toDisabled": "1830"
   }
  ]
 }

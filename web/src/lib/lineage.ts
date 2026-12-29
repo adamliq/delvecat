@@ -461,7 +461,9 @@ export function* reachGroupsSteps(catalog: Catalog, id: string, direction: "down
 }
 
 /** Everything reachable downstream ("impact") or upstream, with hop count and path: by
- * hops, then type, then name. The list is shared with later callers: do not change it. */
+ * hops, then type, then name. The list is shared with later callers: do not change it.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function reach(catalog: Catalog, id: string, direction: "down" | "up", maxDepth = 20): Reached[] {
   const g = reachGroups(catalog, id, direction, maxDepth);
   return (g.list ??= reachFirst(g.groups, Infinity));
@@ -581,6 +583,7 @@ function* reachUncached(catalog: Catalog, id: string, direction: "down" | "up", 
 
 const reachOrder = new Intl.Collator().compare;
 
+/** @internal Exported for its tests: production code does not call it (knip --production). */
 export function upstreamOf(catalog: Catalog, id: string, maxDepth = 20): Entity[] {
   return finish(upstreamSteps(catalog, id, maxDepth));
 }
@@ -591,6 +594,7 @@ export function* upstreamSteps(catalog: Catalog, id: string, maxDepth = 20): Gen
   return [...up.keys()].map((n) => catalog.byId.get(n)!).filter(Boolean);
 }
 
+/** @internal Exported for its tests: production code does not call it (knip --production). */
 export function hasLineage(catalog: Catalog, id: string): boolean {
   const f = flow(catalog);
   return Boolean(f.up.count(id) || f.down.count(id));

@@ -179,7 +179,6 @@ const textNeedles = (texts: TextFilters) =>
   (Object.entries(texts) as [TextFilter, string | undefined][]).map(([k, v]) => [k, (v ?? "").trim().toLowerCase()] as const).filter(([, v]) => v);
 
 export type Facet = string;
-export const FACET_NAMES = Object.keys(FACETS) as Facet[];
 export type Filters = Partial<Record<Facet, string[]>>;
 export type FacetFn = (e: Entity) => string[];
 export type Sort = "relevance" | "name" | "type" | "updated" | "problems" | "used";

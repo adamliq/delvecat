@@ -95,7 +95,7 @@ export function PropValue({ value, name }: { value: unknown; name?: string }): R
     const cols = [...new Set(records.flatMap((r) => Object.keys(r ?? {})))];
     return (
       <div className="table-wrap">
-        <table className="mini-table">
+        <table className="mini-table"><caption className="visually-hidden">{name ? propLabel(name) : "Values"}</caption>
           <thead><tr>{cols.map((c) => <th key={c}>{propLabel(c)}</th>)}</tr></thead>
           <tbody>
             {records.map((r, i) => (

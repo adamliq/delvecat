@@ -1461,7 +1461,7 @@ _SKIP_FIELDS = frozenset(
 )
 
 
-def extract_fields(ctx: Ctx, out: ExtractResult) -> int:
+def extract_fields(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     """Opt-in: sample events per observed sourcetype and summarize their fields."""
     if not ctx.options.fields:
         return 0

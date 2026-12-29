@@ -104,7 +104,7 @@ export function StoragePanel({ entity }: { entity: Entity }) {
       </dl>
       {s && (
         <div className="table-wrap">
-          <table className="mini-table">
+          <table className="mini-table"><caption className="visually-hidden">Storage locations</caption>
             <thead>
               <tr>
                 <th>{cloud ? "Splunk Cloud" : "Tier"}</th>

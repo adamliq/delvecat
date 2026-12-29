@@ -5,6 +5,7 @@
  * held (every object, those inside a group too: all of them are laid out) at MAX_HELD. A group
  * counts once on screen, so the graph can hold more objects than it draws.
  */
+import { cutAtWord, cutStartAtWord } from "../../lib/cutText";
 export const MAX_DRAWN = 400;
 export const MAX_HELD = 1000;
 
@@ -32,9 +33,10 @@ export function shortLabel(s: string, n: number): string {
     // "monitor:///var/log/x.log" splits into empty parts: one slash after the ellipsis.
     tail = tail.replace(/^[/\\]{2,}/, (m) => m[m.length - 1]);
     if (tail.length >= Math.min(8, n / 3)) return `…${tail}`;
-    return `…${s.slice(-(n - 1))}`;
+    return cutStartAtWord(s, n);
   }
-  return `${s.slice(0, n - 1)}…`;
+  // At a word boundary: the label is the visible part of the object's accessible name.
+  return cutAtWord(s, n);
 }
 
 /**

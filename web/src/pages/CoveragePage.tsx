@@ -16,10 +16,13 @@ import { Meter } from "../components/Meter";
 import { useUrlState } from "../lib/urlState";
 import { oneOf } from "../lib/params";
 import { StatTile, StatTiles } from "../components/StatTile";
+import { detectionRows, navigatorLayer } from "../lib/attackExport";
+import { downloadText, toCsv } from "../lib/health";
+import "./CoveragePage.css";
 
 /** One row per tactic: how many techniques have a working detection, a broken one, or none,
  * and which techniques are covered. Compact: the full matrix is one choice away. */
-function TacticSummary({ columns, onShow }: { columns: { tactic: { id: string; name: string }; cells: TechniqueCell[] }[]; onShow: (v: string) => void }) {
+function TacticSummary({ columns, onShow, cellTo }: { columns: { tactic: { id: string; name: string }; cells: TechniqueCell[] }[]; onShow: (v: string) => void; cellTo: (id: string) => string }) {
   return (
     <>
       <DataTable
@@ -36,9 +39,9 @@ function TacticSummary({ columns, onShow }: { columns: { tactic: { id: string; n
           } },
           { label: "Techniques with detections", value: (c) => c.cells.filter((x) => x.state !== "none").map((x) => x.id).join(" "), render: (c) => (
             <span className="chips">{c.cells.filter((x) => x.state !== "none").map((x) => (
-              <a key={x.id} href={`https://attack.mitre.org/techniques/${x.id}/`} target="_blank" rel="noreferrer" className={`chip attack-chip cell-${x.state}`} title={cellTitle(x)}>
+              <Link key={x.id} to={cellTo(x.id)} className={`chip attack-chip cell-${x.state}`} title={cellTitle(x)}>
                 {CELL_ICON[x.state]} {x.id} {x.name}
-              </a>
+              </Link>
             ))}</span>
           ) },
         ]}
@@ -123,6 +126,19 @@ export function CoveragePage() {
     if (at === "blocked" && cov) jumpTo(document.getElementById("cov-blocked"));
   }, [at, cov]);
 
+  // A technique opened in the side panel (?cell=); a technique asked for opens it too.
+  const openId = params.get("cell")?.toUpperCase().split(".")[0] || highlight;
+  const cellTo = (id: string) => { const next = new URLSearchParams(params); next.set("cell", id); return `?${next}`; };
+  const closeCell = () => setParam({ cell: null, technique: null, show: params.get("show") ?? (highlight ? "all" : null) });
+  useEffect(() => {
+    if (!openId) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeRef.current(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openId]);
+  const closeRef = useRef(closeCell);
+  closeRef.current = closeCell;
+
   if (!hasDetections) {
     return (
       <div className="stack">
@@ -149,6 +165,15 @@ export function CoveragePage() {
 
   // Filtered views drop tactics with nothing to show, so the matrix stays readable.
   const shownColumns = show === "all" ? cov.columns : cov.columns.filter((c) => c.cells.some(visible));
+  const stackName = (id: string) => catalog.bundle.instances.find((i) => i.id === id)?.name ?? id;
+  const fileStack = stack ? `-${stack.replace(/[^\w.-]+/g, "_")}` : "";
+  const downloadLayer = () => {
+    const layer = navigatorLayer(cov, attack, `Delvecat coverage${stack ? ` (${stackName(stack)})` : ""}`);
+    downloadText(`delvecat-attack-layer${fileStack}.json`, JSON.stringify(layer, null, 2), "application/json");
+  };
+  const downloadDetections = () => downloadText(`delvecat-detections${fileStack}.csv`, toCsv(detectionRows(cov.detections, stackName)));
+  const openCell = openId ? cov.columns.flatMap((c) => c.cells).find((c) => c.id === openId) : undefined;
+  const openTactics = openCell ? cov.columns.filter((c) => c.cells.includes(openCell)).map((c) => c.tactic.name) : [];
 
   return (
     <div className="stack">
@@ -230,7 +255,11 @@ export function CoveragePage() {
             <li key={s}><span className={`cell-swatch cell-${s}`} aria-hidden>{CELL_ICON[s]}</span>{CELL_LABEL[s]}</li>
           ))}
         </ul>
-        {show === "summary" && <TacticSummary columns={cov.columns} onShow={setShow} />}
+        <p className="small coverage-exports">
+          <button type="button" className="btn btn-small" onClick={downloadLayer} title="Open it in MITRE's ATT&CK Navigator (Open Existing Layer, Upload from local)">Download Navigator layer</button>{" "}
+          <button type="button" className="btn btn-small" onClick={downloadDetections}>Download all detections (CSV)</button>
+        </p>
+        {show === "summary" && <TacticSummary columns={cov.columns} onShow={setShow} cellTo={cellTo} />}
         {show !== "summary" && shownColumns.length === 0 && <p className="muted">Nothing to show for this filter.</p>}
         {show !== "summary" && shownColumns.length > 0 && <div className="attack-scroll" ref={matrix}>
           <div className="attack-matrix" style={{ gridTemplateColumns: `repeat(${shownColumns.length}, minmax(132px, 1fr))` }}>
@@ -243,15 +272,15 @@ export function CoveragePage() {
                     <span className="muted small">{covered} / {cells.length}</span>
                   </div>
                   {cells.filter(visible).map((c) => (
-                    <a key={c.id} href={`https://attack.mitre.org/techniques/${c.id}/`} target="_blank" rel="noreferrer"
-                      className={`attack-cell cell-${c.state}${c.id === highlight ? " cell-highlight" : ""}`} title={cellTitle(c)}>
+                    <Link key={c.id} to={cellTo(c.id)} aria-current={c.id === openId ? "true" : undefined}
+                      className={`attack-cell cell-${c.state}${c.id === highlight || c.id === openId ? " cell-highlight" : ""}`} title={cellTitle(c)}>
                       <span className="attack-cell-name">{c.name}</span>
                       <span className="attack-cell-meta">
                         <span className="muted">{c.id}</span>
                         {c.detections.length > 0 && <span className="attack-count">{CELL_ICON[c.state]} {c.detections.length}</span>}
                         {c.state === "covered" && !c.direct && c.subtechniques > 0 && <span className="muted" title="Sub-techniques with a detection that can fire">{c.subsCovered.length}/{c.subtechniques} sub</span>}
                       </span>
-                    </a>
+                    </Link>
                   ))}
                 </div>
               );
@@ -282,6 +311,45 @@ export function CoveragePage() {
       )}
 
       <p className="muted small">{attack.attribution}</p>
+      {openCell && <TechniquePanel cell={openCell} tactics={openTactics} fixes={(d) => howToFix(catalog, d)} stackName={stackName} onClose={closeCell} />}
     </div>
+  );
+}
+
+/** A technique's detections, with what stops each, beside the matrix; the MITRE page is a
+ * link inside it. */
+export function TechniquePanel({ cell, tactics, fixes, stackName, onClose }: { cell: TechniqueCell; tactics: string[]; fixes: (d: DetectionStatus) => string[]; stackName: (id: string) => string; onClose: () => void }) {
+  const head = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { head.current?.focus(); }, [cell.id]);
+  return (
+    <aside className="server-panel technique-panel" aria-labelledby="technique-panel-title">
+      <div className="server-panel-head">
+        <h2 id="technique-panel-title" ref={head} tabIndex={-1}>{cell.id} {cell.name}</h2>
+        <button type="button" className="btn btn-small" onClick={onClose} aria-label="Close the technique panel">Close</button>
+      </div>
+      <p className="small">
+        <span className={`status-label ${cell.state === "covered" ? "status-good" : cell.state === "weak" ? "status-warning" : ""}`}>{CELL_ICON[cell.state]} {CELL_LABEL[cell.state]}</span>
+      </p>
+      <p className="small muted">
+        {tactics.join(", ")}
+        {cell.subtechniques > 0 && <> · {cell.subsCovered.length} of {cell.subtechniques} sub-techniques covered{cell.subsCovered.length ? ` (${cell.subsCovered.join(", ")})` : ""}</>}
+        {cell.stacks.length > 1 && <> · can fire on {cell.stacksCovered.map(stackName).join(", ") || "no stack"} of {cell.stacks.map(stackName).join(", ")}</>}
+      </p>
+      <p className="small"><a href={`https://attack.mitre.org/techniques/${cell.id}/`} target="_blank" rel="noreferrer">{cell.id} on attack.mitre.org</a></p>
+      <h3>Mapped detections</h3>
+      {!cell.detections.length ? <p className="muted small">No detection maps to this technique or its sub-techniques.</p> : (
+        <ul className="plain-list">
+          {cell.detections.map((d) => (
+            <li key={d.entity.id}>
+              <DetectionLink d={d} /><StackTag instance={d.entity.instance} />{" "}
+              <span className={`status-label ${d.state === "ready" ? "status-good" : "status-warning"}`}>{d.state === "ready" ? "✓" : "!"} {STATE_LABELS[d.state]}</span>
+              <div className="muted small">Maps to {d.techniques.filter((t) => t.split(".")[0] === cell.id).join(", ")}</div>
+              {d.blockers.length > 0 && <ul className="plain-list small">{d.blockers.map((b, i) => <li key={i}>{b.message}</li>)}</ul>}
+              {d.state !== "ready" && fixes(d).length > 0 && <div className="small">What would fix it: {fixes(d).join(" ")}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </aside>
   );
 }

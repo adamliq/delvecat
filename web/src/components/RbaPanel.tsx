@@ -85,7 +85,7 @@ export function RbaPanel({ catalog, entity }: { catalog: Catalog; entity: Entity
       </dl>
       <h3>Risk objects <span className="muted small">({risks.length})</span></h3>
       {risks.length ? (
-        <table className="mini-table">
+        <table className="mini-table"><caption className="visually-hidden">Risk objects</caption>
           <thead><tr><th>Field</th><th>Type</th><th>Score</th></tr></thead>
           <tbody>
             {risks.map((r, i) => (
@@ -102,7 +102,7 @@ export function RbaPanel({ catalog, entity }: { catalog: Catalog; entity: Entity
       )}
       <h3>Threat objects <span className="muted small">({threats.length})</span></h3>
       {threats.length ? (
-        <table className="mini-table">
+        <table className="mini-table"><caption className="visually-hidden">Threat objects</caption>
           <thead><tr><th>Field</th><th>Type</th></tr></thead>
           <tbody>
             {threats.map((t, i) => (

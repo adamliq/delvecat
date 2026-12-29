@@ -12,6 +12,9 @@ from .model import GLOBAL_TYPES, Ref, Target, edge
 # the catalog knows which; playbooks and custom functions also by ``repo/name``.
 SOAR_TYPES = frozenset({"soarLabel", "soarPlaybook", "soarCustomFunction", "soarAsset", "soarApp"})
 REPO_TYPES = frozenset({"soarPlaybook", "soarCustomFunction"})
+# Splunk matches index=, sourcetype=, source= and host= values whatever their case, so a
+# search's index=Web reads the index "web".
+CASELESS_TYPES = frozenset({"index", "sourcetype", "source", "host"})
 
 
 def _soar_best(candidates: list[dict[str, Any]]) -> dict[str, Any]:
@@ -26,11 +29,20 @@ def _soar_best(candidates: list[dict[str, Any]]) -> dict[str, Any]:
     )[0]
 
 
-def splunk_wildcard_match(pattern: str, name: str) -> bool:
-    """Splunk index wildcards: ``*`` does not match internal (``_``-prefixed) indexes."""
+def splunk_wildcard_match(pattern: str, name: str, *, ignore_case: bool = False) -> bool:
+    """Splunk index wildcards: ``*`` does not match internal (``_``-prefixed) indexes.
+    ``ignore_case``: as Splunk compares search-term values (index=Web*)."""
     if name.startswith("_") and not pattern.startswith("_"):
         return False
+    if ignore_case:
+        return fnmatch.fnmatchcase(name.lower(), pattern.lower())
     return fnmatch.fnmatchcase(name, pattern)
+
+
+def sharing_rank(e: dict[str, Any]) -> int:
+    """Of visible objects of one name in one app, the one Splunk uses comes first: the
+    owner's private one, then the app's, then a globally shared one."""
+    return {"user": 0, "app": 1}.get(e.get("sharing") or "", 2)
 
 
 class Resolver:
@@ -41,10 +53,14 @@ class Resolver:
         self._by_name: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
         self._by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
         self._by_key: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        # Lower-cased names of CASELESS_TYPES, tried when the exact name is not found.
+        self._by_lower: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
         self._scopes = scopes or {}
         for e in entities:
             self._by_name[(e["type"], e["name"])].append(e)
             self._by_type[e["type"]].append(e)
+            if e["type"] in CASELESS_TYPES:
+                self._by_lower[(e["type"], e["name"].lower())].append(e)
             if e["type"] in REPO_TYPES and (repo := (e.get("properties") or {}).get("repository")):
                 self._by_key[(e["type"], f"{repo}/{e['name']}")].append(e)
             elif e["type"] == "dataModelDataset":
@@ -88,13 +104,17 @@ class Resolver:
             return [
                 e
                 for e in self._by_type.get(target.type, [])
-                if splunk_wildcard_match(target.name, e["name"])
+                if splunk_wildcard_match(
+                    target.name, e["name"], ignore_case=target.type in CASELESS_TYPES
+                )
             ]
         found = (
             self._by_key.get((target.type, target.name.lower()), [])
             if target.type == "dataModelDataset"
             else self._by_name.get((target.type, target.name), [])
         )
+        if not found and target.type in CASELESS_TYPES:
+            found = self._by_lower.get((target.type, target.name.lower()), [])
         if target.visible_only and target.type not in GLOBAL_TYPES:
 
             def visible(e: dict[str, Any]) -> bool:
@@ -103,7 +123,7 @@ class Resolver:
                 return e.get("app") == target.app or e.get("sharing") in ("global", "system")
 
             seen = [e for e in found if visible(e)]
-            same_app = [e for e in seen if e.get("app") == target.app]
+            same_app = sorted((e for e in seen if e.get("app") == target.app), key=sharing_rank)
             return (same_app or seen)[:1]
         if target.type in GLOBAL_TYPES or len(found) <= 1:
             return found

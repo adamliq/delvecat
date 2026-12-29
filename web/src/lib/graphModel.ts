@@ -78,7 +78,10 @@ export interface GraphModel {
   noteOf?(catalog: Catalog, e: Entity): string | undefined;
 }
 
-/** A type's initials, to mark it in the graph: Deployment Client is DC, Host is H. */
+/**
+ * A type's initials, to mark it in the graph: Deployment Client is DC, Host is H.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function typeInitials(label: string): string {
   const words = label.split(/[\s-]+/).filter((w) => /^[A-Za-z]/.test(w));
   return (words.length > 1 ? words.slice(0, 2).map((w) => w[0]) : [words[0]?.[0] ?? "?"]).join("").toUpperCase();

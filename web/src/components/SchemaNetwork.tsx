@@ -7,7 +7,9 @@ import { fieldName } from "../lib/fieldLineage";
 import { entityPath } from "../lib/routes";
 import { runLayout } from "./bloom/runLayout";
 import { nearestInDirection } from "./bloom/geometry";
+import { rovingStop } from "../lib/roving";
 import { dataModelsOf, fieldType, schemaFields, similarity } from "../lib/schema";
+import { cutAtWord } from "../lib/cutText";
 
 export type NetworkMode = "fields" | "overlap" | "matrix";
 /** Above this many sourcetypes the matrix is the default: a network of them is a hairball. */
@@ -42,7 +44,8 @@ const H = 560;
 /** The narrowest cut of the drawing shown (in its own units): a small network is not blown up. */
 const MIN_VIEW_W = 820;
 const LAYOUT_TICKS = 320;
-const truncate = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+// Cut between words: the label is the visible part of the node's accessible name.
+const truncate = cutAtWord;
 
 /** Data models ranked by how many of the given sourcetypes feed them; the top three get a color. */
 export function modelSlots(catalog: Catalog, sts: Entity[]): Map<string, number> {
@@ -160,6 +163,10 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
   }, [nodes, edges, mode]);
   const ready = laidOut === nodes;
   const nodeEls = useRef(new Map<string, SVGGElement>());
+  // One Tab stop for the network (up to a hundred nodes): the selected node, else the one
+  // last focused, else the first; arrow keys move between them.
+  const [lastFocus, setLastFocus] = useState<string | undefined>(undefined);
+  const tabStop = rovingStop(nodes.map((n) => n.id), selected ?? lastFocus);
 
   const node = (e: Edge, end: "source" | "target") => e[end] as Node;
   const neighbors = useMemo(() => {
@@ -200,8 +207,8 @@ export function SchemaNetwork({ catalog, sourcetypes: all, mode, minShared }: {
             const cls = n.kind === "st" ? `net-st ${n.colorSlot ? `net-slot-${n.colorSlot}` : "net-other"}` : `net-field${n.inconsistent ? " net-inconsistent" : ""}`;
             return (
               <g key={n.id} transform={`translate(${n.x},${n.y})`} className={`net-node${dim ? " net-dim" : ""}${selected === n.id ? " net-selected" : ""}`}
-                tabIndex={0} role="button" aria-label={n.kind === "st" ? `Sourcetype ${n.label}` : `Field ${n.label}, in ${n.members!.length} sourcetypes${n.inconsistent ? ", typed inconsistently" : ""}`}
-                onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(n.id)} onBlur={() => setHover(null)}
+                tabIndex={n.id === tabStop ? 0 : -1} role="button" aria-label={n.kind === "st" ? `Sourcetype ${n.label}` : `Field ${n.label}, in ${n.members!.length} sourcetypes${n.inconsistent ? ", typed inconsistently" : ""}`}
+                onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)} onFocus={() => { setHover(n.id); setLastFocus(n.id); }} onBlur={() => setHover(null)}
                 onClick={() => setSelected(selected === n.id ? null : n.id)}
                 ref={(el) => { if (el) nodeEls.current.set(n.id, el); else nodeEls.current.delete(n.id); }}
                 onKeyDown={(ev) => {
@@ -286,7 +293,7 @@ function SourcetypeDetail({ catalog, st, sourcetypes }: { catalog: Catalog; st: 
       <p className="small">Shares field names with {others.length} other sourcetype{others.length === 1 ? "" : "s"} in view.</p>
       {others.length > 0 && (
         <div className="table-wrap">
-          <table className="mini-table">
+          <table className="mini-table"><caption className="visually-hidden">{`Sourcetypes that share field names with ${st.displayName ?? st.name}`}</caption>
             <thead><tr><th>Sourcetype</th><th>Shared fields</th><th /></tr></thead>
             <tbody>{others.slice(0, 8).map((r) => (
               <tr key={r.o.id}>
@@ -313,7 +320,7 @@ function FieldDetail({ node }: { node: Node }) {
           : types.length ? `Typed consistently as ${types[0]}.` : ""}
       </p>
       <div className="table-wrap">
-        <table className="mini-table">
+        <table className="mini-table"><caption className="visually-hidden">{`Sourcetypes with the field ${node.label}`}</caption>
           <thead><tr><th>Sourcetype</th><th>Type</th></tr></thead>
           <tbody>{node.members!.map((m) => (
             <tr key={m.field.id}><td><Link to={entityPath(m.field.id)}>{m.st.displayName ?? m.st.name}</Link></td><td>{fieldType(m.field) === "unknown" ? "config" : fieldType(m.field)}</td></tr>

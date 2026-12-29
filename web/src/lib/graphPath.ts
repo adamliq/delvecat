@@ -12,10 +12,6 @@ import type { Entity } from "../generated/catalog";
 import type { Catalog } from "./catalog";
 import type { GraphLink, GraphModel } from "./graphModel";
 
-export type PathResult =
-  | { found: true; objects: Entity[]; links: GraphLink[] }
-  | { found: false; reason: "none" | "limit"; maxLinks: number };
-
 export interface Route { objects: Entity[]; links: GraphLink[] }
 
 export type PathsResult =
@@ -109,10 +105,4 @@ function chains(m: string, prev: Map<string, Prev[]>, max: number): { ids: strin
   };
   walk(m, [m], []);
   return out;
-}
-
-/** The first shortest path. */
-export function shortestPath(model: GraphModel, catalog: Catalog, from: string, to: string, maxLinks = 6, budget = 300_000): PathResult {
-  const r = shortestPaths(model, catalog, from, to, { maxLinks, budget, maxRoutes: 1 });
-  return r.found ? { found: true, ...r.routes[0] } : { found: false, reason: r.reason, maxLinks: r.maxLinks };
 }

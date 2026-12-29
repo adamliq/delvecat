@@ -67,7 +67,7 @@ def test_token_use_rejections_and_instance_counts():
     bundle, by_id = _build(FixtureTransport(FIXTURE))
     token = by_id[TOKEN_ID]
     u = token["usage"]
-    assert u["hecEvents"] == 1284512 and u["hecBytes"] == 903421877
+    assert u["hecEvents"] == 2189962 and u["hecBytes"] == 1539953227  # the days summed
     assert u["hecRejections"] == [
         {
             "reason": "Incorrect index",
@@ -128,7 +128,7 @@ def test_sender_addresses_are_dropped_in_public():
     for ip in ("10.20.30.40", "10.20.30.41", "203.0.113.9"):
         assert ip not in text
     hec = bundle["instances"][0]["properties"]["httpEventCollector"]
-    assert hec["totals"]["requests"] == 1504628  # counts stay
+    assert hec["totals"]["requests"] == 1653699  # counts stay
 
 
 def test_token_value_never_reaches_the_catalog():
@@ -157,7 +157,7 @@ def test_hec_switched_off_makes_tokens_feed_nothing():
 
 
 def test_idle_token_is_unused_only_when_measured():
-    idle = Patched(searches={"usage_hec": [], "usage_hec_rejections": []})
+    idle = Patched(searches={"usage_hec_by_day": [], "usage_hec_rejections": []})
     _, by_id = _build(idle)
     assert by_id[TOKEN_ID]["usage"]["unused"] is True
     assert "no events" in by_id[TOKEN_ID]["usage"]["reason"]
@@ -196,7 +196,14 @@ def test_disabled_token_still_receiving_requests():
     transport = Patched(
         rest={"/servicesNS/-/-/data/inputs/http": _tokens_with(disabled=True)},
         searches={
-            "usage_hec": [{"token": "acme_storefront", "events": "0", "toDisabled": "250"}],
+            "usage_hec_by_day": [
+                {
+                    "token": "acme_storefront",
+                    "day": "2026-11-06",
+                    "events": "0",
+                    "toDisabled": "250",
+                }
+            ],
             "usage_hec_rejections": [],
         },
     )
@@ -266,3 +273,64 @@ def test_declared_sourcetype_gives_way_to_the_real_one_on_merge():
     store = "c:input:splunk_httpinput/http://acme_storefront"
     edges = {(x["from"], x["to"], x["type"]) for x in merged["edges"]}
     assert (store, "s:sourcetype:access_combined", "feeds") in edges
+
+
+def test_one_scan_rolls_up_totals_days_and_servers():
+    """The usage window's metrics are read once, by token and day: the token's totals,
+    when it last received events, the instance's totals and its servers all come from
+    those rows."""
+    rows = [
+        {
+            "token": "acme_storefront",
+            "day": "2026-11-05",
+            "events": "10",
+            "bytes": "100",
+            "requests": "2",
+            "errors": "1",
+            "parserErrors": "1",
+            "acked": "2",
+            "last": "1793800000.5",
+        },
+        {
+            "token": "acme_storefront",
+            "day": "2026-11-04",
+            "events": "5",
+            "bytes": "50",
+            "requests": "1",
+            "parserErrors": "2",
+            "acked": "1",
+            "last": "1793700000",
+        },
+        {
+            "token": "*",
+            "day": "2026-11-04",
+            "events": "5",
+            "requests": "1",
+            "authFailures": "3",
+            "servers": ["idx1", "idx2"],
+        },
+        {"token": "*", "day": "2026-11-05", "events": "10", "requests": "2", "servers": "idx2"},
+        {"token": "", "day": "2026-11-05", "events": "99"},  # no token: dropped
+    ]
+    transport = Patched(searches={"usage_hec_by_day": rows, "usage_hec_rejections": []})
+    seen = []
+    search = transport.search
+
+    def counting(name, spl, earliest="-24h", latest="now"):
+        seen.append(name)
+        return search(name, spl, earliest, latest)
+
+    transport.search = counting
+    bundle, by_id = _build(transport)
+    u = by_id[TOKEN_ID]["usage"]
+    assert (u["hecEvents"], u["hecBytes"], u["hecRequests"], u["hecErrors"]) == (15, 150, 3, 4)
+    assert u["hecAcked"] == 3
+    assert u["lastUsed"] == "2026-11-04T13:46:40Z"  # the later of the two days
+    assert [d["day"] for d in u["hecDaily"]] == ["2026-11-04", "2026-11-05"]
+    assert u["hecDaily"][1]["errors"] == 2
+    hec = bundle["instances"][0]["properties"]["httpEventCollector"]
+    assert hec["totals"]["events"] == 15 and hec["totals"]["authFailures"] == 3
+    assert hec["totals"]["servers"] == 2
+    assert [d["events"] for d in hec["daily"]] == [5, 10]
+    hec_scans = [n for n in seen if n.startswith("usage_hec") and n != "usage_hec_rejections"]
+    assert hec_scans == ["usage_hec_by_day"]

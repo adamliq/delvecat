@@ -7,7 +7,6 @@ export type Domain = NonNullable<Catalog["bundle"]["domains"]>[number];
 export type DataProduct = NonNullable<Catalog["bundle"]["dataProducts"]>[number];
 
 export const domainOf = (e: Entity) => e.annotations?.domain;
-export const productsOf = (e: Entity) => e.annotations?.dataProducts ?? [];
 
 export function domains(catalog: Catalog): Domain[] {
   return catalog.bundle.domains ?? [];
@@ -75,11 +74,15 @@ export function domainIndex(catalog: Catalog): DomainIndex {
   return idx;
 }
 
-/** The domain and every sub-domain below it (cycle-safe). */
+/**
+ * The domain and every sub-domain below it (cycle-safe).
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function subtree(catalog: Catalog, name: string): Set<string> {
   return domainIndex(catalog).subtree(name);
 }
 
+/** @internal Exported for its tests: production code does not call it (knip --production). */
 export function domainAssets(catalog: Catalog, name: string, includeSub = true): Entity[] {
   const idx = domainIndex(catalog);
   return includeSub ? idx.assets(name) : (idx.own.get(name) ?? []);

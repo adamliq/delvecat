@@ -258,9 +258,9 @@ def _handler(monkeypatch, roles):
 
     def who(uri, key):
         asked.append(key)
-        return roles
+        return {"roles": roles}
 
-    monkeypatch.setattr(module, "_roles", who)
+    monkeypatch.setattr(module, "_caller", who)
     return module, asked
 
 

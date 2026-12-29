@@ -3,7 +3,6 @@ import type { CatalogBundle, Entity } from "../generated/catalog";
 import { bundleOverride, Catalog, contentKey, defaultBundleUrl, fetchBundle, openLocalFiles, withContentKey } from "./catalog";
 import { latest } from "./latest";
 import { edgeCount, edgeStoreOf, rebundle } from "./edgeStore";
-import { findingsLater } from "./healthView";
 import { flowLater } from "./lineage";
 import { riskLater, riskMap, useRiskMap, type Risk } from "./risk";
 import { cutFrom, historyOn } from "./stacks";
@@ -18,14 +17,24 @@ import { isVendor } from "./insights";
 import { roleCapabilities, userCapabilities } from "./capabilities";
 import { propertyDefs, propertyFacets } from "./structured";
 import { applyMicrosoftFindings } from "./microsoftCoverage";
-import { azureSignature, azureStore, fetchStaticAzure, withAzureSettings, type AzureDiagnostic } from "./azureDiagnostics";
-import { tenantSignature, tenantStore, withTenantNames, type AzureTenantName } from "./azureTenants";
-import { subscriptionSignature, subscriptionStore, withSubscriptionNames, type AzureSubscriptionName } from "./azureSubscriptions";
+import type { AzureDiagnostic } from "./azureDiagnostics";
+import type { AzureTenantName } from "./azureTenants";
+import type { AzureSubscriptionName } from "./azureSubscriptions";
 import { withDeploymentServers } from "./deploymentServers";
 import { stackServerRoles } from "./syslogServers";
-import { allowlistSignature, fetchStaticAllowlists, withAllowlists } from "./allowlistEntities";
-import { allowlistStore, noteStore, type AllowlistEntry, type AllowlistNote } from "./cloudAllowlist";
-import { fetchStaticPipelines, pipelineSignature, pipelineStore, withIngestPipelines, type IngestPipeline } from "./ingestPipelines";
+import type { AllowlistEntry, AllowlistNote } from "./cloudAllowlist";
+import type { IngestPipeline } from "./ingestPipelines";
+
+/** The overlay code (imported Azure settings, names, pipelines and IP allow lists), loaded
+ * once, the first time a catalog is opened, while it downloads. */
+let overlaysLoading: Promise<typeof import("./catalogOverlays")> | undefined;
+const overlays = () => {
+  overlaysLoading ??= import("./catalogOverlays").catch((err: unknown) => {
+    overlaysLoading = undefined; // a dropped download: try again next time
+    throw err;
+  });
+  return overlaysLoading;
+};
 
 type State =
   | { status: "loading"; stage?: string }
@@ -118,7 +127,9 @@ function ready(bundle: CatalogBundle, origin: string, built?: Catalog, parentSea
   // otherwise work it out in one go (hundreds of ms at 300,000 objects).
   search.planIndex();
   search.setPrerequisite((soon) => riskLater(catalog, soon));
-  void riskLater(catalog).then(() => search.browseInBackground(isBuiltinSetting)).then(() => findingsLater(catalog)).then(() => flowLater(catalog)).then(() => search.indexInBackground());
+  // The findings come from healthView (the advice chunk): loaded here, once the page is
+  // showing, rather than with the first screen.
+  void riskLater(catalog).then(() => search.browseInBackground(isBuiltinSetting)).then(() => import("./healthView").then((m) => m.findingsLater(catalog), () => undefined)).then(() => flowLater(catalog)).then(() => search.indexInBackground());
   return { status: "ready", catalog, search, origin };
 }
 
@@ -202,9 +213,19 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     const stage = (s: string) => show({ status: "loading", stage: s });
     const override = bundleOverride().url;
     if (IN_SPLUNK && !override) {
+      // Without its code (a failed download) the catalog shows as published.
+      const loadingOverlays = overlays().catch(() => null);
       return fetchSplunkCatalog(undefined, stage)
-        .then((r) => {
-          if (r) {
+        .then(async (r) => {
+          const o = r ? await loadingOverlays : null;
+          if (r && !o) {
+            published.current = null;
+            await prepareAndShow(r.bundle, `published to Splunk ${r.pointer.publishedAt ?? ""}`.trim(), current);
+            return;
+          }
+          if (r && o) {
+            const { azureSignature, azureStore, tenantSignature, tenantStore, subscriptionSignature, subscriptionStore, allowlistSignature, allowlistStore, noteStore,
+              pipelineSignature, pipelineStore, withAllowlists, withSubscriptionNames, withTenantNames, withAzureSettings, withIngestPipelines } = o;
             const origin = `published to Splunk ${r.pointer.publishedAt ?? ""}`.trim();
             // Imported Azure diagnostic settings join the catalog (none if they cannot be read).
             // Imported Azure tenant names name the catalog's tenants.
@@ -236,9 +257,13 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         .catch(fail);
     }
     const url = defaultBundleUrl();
+    const loadingOverlays = overlays().catch(() => null);
     return fetchBundle(url, stage, signal)
       // Pipelines imported next to it (ingest-pipelines.json) join it, as in the Splunk app.
       .then(async (b) => {
+        const o = await loadingOverlays;
+        if (!o) return prepareAndShow(b, url, current).then(() => undefined); // its code did not download
+        const { fetchStaticAllowlists, fetchStaticAzure, fetchStaticPipelines, withAllowlists, withAzureSettings, withIngestPipelines } = o;
         // And Azure diagnostic settings next to it (azure-diagnostics.json), as if imported.
         // And Splunk Cloud IP allow list entries with their descriptions (ip-allowlists.csv).
         const [pipelines, azure, ips] = await Promise.all([
@@ -258,6 +283,9 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const reshow = useCallback(async (settings: AzureDiagnostic[] | null, names: AzureTenantName[] | null, pipelines: IngestPipeline[] | null = null, subNames: AzureSubscriptionName[] | null = null, ipAll: { rows: AllowlistEntry[]; notes: AllowlistNote[] } | null = null) => {
     const p = published.current;
     if (!p || stateRef.current.status !== "ready") return;
+    const { azureSignature, tenantSignature, subscriptionSignature, pipelineSignature, allowlistSignature,
+      withAllowlists, withSubscriptionNames, withTenantNames, withAzureSettings, withIngestPipelines } = await overlays();
+    if (published.current !== p) return; // another catalog was opened meanwhile
     const azure = settings ? azureSignature(settings) : p.azure;
     const tenants = names ? tenantSignature(names) : p.tenants;
     const subs = subNames ? subscriptionSignature(subNames) : p.subs;

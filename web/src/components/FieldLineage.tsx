@@ -44,7 +44,7 @@ export function SearchFieldsTab({ catalog, entity }: { catalog: Catalog; entity:
         </p>
         {used.length === 0 ? <p className="muted">No fields are referenced.</p> : (
           <div className="table-wrap">
-            <table className="mini-table">
+            <table className="mini-table"><caption className="visually-hidden">Fields the search uses</caption>
               <thead><tr><th>Field</th><th>Used to</th>{fl.source === "events" && <th>Found in</th>}</tr></thead>
               <tbody>
                 {used.map((u) => (
@@ -70,7 +70,7 @@ export function SearchFieldsTab({ catalog, entity }: { catalog: Catalog; entity:
           <h2>Result columns <span className="muted">({fl.outputs.length})</span></h2>
           <p className="muted small">Each column of the results and the source fields it is computed from.</p>
           <div className="table-wrap">
-            <table className="mini-table">
+            <table className="mini-table"><caption className="visually-hidden">Result columns and the source fields they are computed from</caption>
               <thead><tr><th>Column</th><th>Computed from</th></tr></thead>
               <tbody>
                 {fl.outputs.map((o) => (
@@ -151,7 +151,7 @@ export function FieldPanel({ catalog, entity }: { catalog: Catalog; entity: Enti
           <p className="muted">No search in the catalog reads this field.</p>
         ) : (
           <div className="table-wrap">
-            <table className="mini-table">
+            <table className="mini-table"><caption className="visually-hidden">Searches and other objects that use this field</caption>
               <thead><tr><th>Object</th><th>Used to</th></tr></thead>
               <tbody>
                 {readers.map((r) => (

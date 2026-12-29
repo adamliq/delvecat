@@ -89,12 +89,12 @@ export function AccelerationPage() {
       </div>
 
       <StatTiles label="Data model acceleration">
-        <StatTile value={totals.accelerated} of={all.length} label="Accelerated" note="Data models with a summary kept up to date" />
-        <StatTile value={totals.needed} label="Not accelerated but needed" note="A search reads it with summariesonly"
+        <StatTile value={totals.accelerated} of={all.length} label="accelerated" note="Data models with a summary kept up to date" />
+        <StatTile value={totals.needed} label="not accelerated but needed" note="A search reads it with summariesonly"
           severity={totals.needed ? "critical" : undefined} onClick={() => update({ show: show === "needed" ? undefined : "needed" })} active={show === "needed"} />
-        <StatTile value={totals.unused} label="Accelerated and unused" note="Nothing in the catalog reads it"
+        <StatTile value={totals.unused} label="accelerated and unused" note="Nothing in the catalog reads it"
           severity={totals.unused ? "warning" : undefined} onClick={() => update({ show: show === "unused" ? undefined : "unused" })} active={show === "unused"} />
-        <StatTile value={mbText(totals.summaryMB)} label="Total summary size"
+        <StatTile value={mbText(totals.summaryMB)} label="total summary size"
           note={totals.wastedMB ? `${mbText(totals.wastedMB)} of it unused or left over` : "Disk the data model summaries take"} />
       </StatTiles>
 
@@ -129,6 +129,7 @@ export function AccelerationPage() {
           rows={rows}
           rowKey={(r) => r.entity.id}
           csvName="delvecat-data-model-acceleration.csv"
+          sortParam="sort"
           label="Data models and their acceleration"
           limit={200}
           rowClassName={(r) => (r.problem ? `row-flag row-flag-${PROBLEM[r.problem].level}` : undefined)}

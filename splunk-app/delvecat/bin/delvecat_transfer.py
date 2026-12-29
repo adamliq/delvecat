@@ -32,10 +32,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "lib"))
 sys.path.insert(0, HERE)
 
-from delvecat_connectivity import ALLOWED_ROLES, _reply, _roles  # noqa: E402
+import delvecat_log  # noqa: E402
+from delvecat_connectivity import _caller, _reply, may_publish, stack_ca  # noqa: E402
 from splunk.persistconn.application import PersistentServerConnectionApplication  # noqa: E402
 
-from delvecat_ingest.connectivity import parse_target  # noqa: E402
+from delvecat_ingest.connectivity import remote_transport  # noqa: E402
 from delvecat_ingest.exchange import (  # noqa: E402
     DEFAULT_INDEX,
     check_index,
@@ -78,11 +79,26 @@ def _local(rest_uri, session_key):
     )
 
 
+def _what(body):
+    """For the log line: the kind of request (nothing else from the body: it can hold a
+    token or a whole catalog)."""
+    return {
+        "source": delvecat_log.pick(body, "source", ("file", "stack", "index")),
+        "request": delvecat_log.pick(
+            body, "action", ("list", "remove", "ignore", "unignore", "verifySent", "checkMaster")
+        ),
+        "mode": delvecat_log.pick(body, "mode", ("combine", "replace")),
+    }
+
+
 class TransferHandler(PersistentServerConnectionApplication):
     def __init__(self, command_line, command_arg):
         PersistentServerConnectionApplication.__init__(self)
 
     def handle(self, in_string):
+        return delvecat_log.handled("transfer", in_string, self._handle, what=_what)
+
+    def _handle(self, in_string):
         try:
             request = json.loads(in_string)
         except ValueError:
@@ -92,10 +108,10 @@ class TransferHandler(PersistentServerConnectionApplication):
         session = request.get("session") or {}
         rest_uri = (request.get("server") or {}).get("rest_uri", "https://127.0.0.1:8089")
         try:
-            roles = _roles(rest_uri, session.get("authtoken", ""))
+            caller = _caller(rest_uri, session.get("authtoken", ""))
         except Exception:  # noqa: BLE001
             return _reply(403, {"error": "Could not check your roles."})
-        if not roles & ALLOWED_ROLES:
+        if not may_publish(caller):
             return _reply(
                 403,
                 {
@@ -107,6 +123,7 @@ class TransferHandler(PersistentServerConnectionApplication):
             body = json.loads(request.get("payload") or "{}")
         except ValueError:
             return _reply(400, {"error": "The body must be JSON."})
+        delvecat_log.noted(body)  # a file import's body is too large to decode twice
         local = _local(rest_uri, session.get("authtoken", ""))
         try:
             if body.get("source") == "index" and body.get("action") == "list":
@@ -130,14 +147,14 @@ class TransferHandler(PersistentServerConnectionApplication):
                 last = read_last_sent(local, APP, COLLECTION)
                 if not last or not last.get("instances"):
                     raise TransferError("No copy sent from here is noted yet: send one first.")
-                target = parse_target(str(body.get("url") or ""))
-                remote = HttpTransport(
-                    target.url,
+                # The address checked and pinned, and the CA stores trusted, as for the
+                # connection test (delvecat_ingest.connectivity).
+                remote = remote_transport(
+                    str(body.get("url") or ""),
                     str(body.get("token") or ""),
                     verify=body.get("verify", True) is not False,
-                    trust_env=False,
                     timeout=60,
-                    allowed_writes=(),
+                    ca_file=stack_ca(rest_uri, session.get("authtoken", "")),
                 )
                 try:
                     view = master_view(remote, last["instances"], APP, COLLECTION)
@@ -198,17 +215,18 @@ class TransferHandler(PersistentServerConnectionApplication):
                 bundle = parse_catalog(decode_upload(str(body.get("data") or "")))
                 origin = "file " + str(body.get("filename") or "")[:120]
             elif source == "stack":
-                target = parse_target(str(body.get("url") or ""))
-                remote = HttpTransport(
-                    target.url,
+                remote = remote_transport(
+                    str(body.get("url") or ""),
                     str(body.get("token") or ""),
                     verify=body.get("verify", True) is not False,
-                    trust_env=False,
                     timeout=300,
-                    allowed_writes=(),
+                    ca_file=stack_ca(rest_uri, session.get("authtoken", "")),
                 )
-                bundle = fetch_remote(remote, APP, COLLECTION)
-                origin = "stack " + str(target)
+                try:
+                    bundle = fetch_remote(remote, APP, COLLECTION)
+                finally:
+                    remote.close()
+                origin = "stack " + str(remote.target)
             else:
                 return _reply(400, {"error": "source must be file, stack or index."})
             summary = import_catalog(
@@ -225,6 +243,7 @@ class TransferHandler(PersistentServerConnectionApplication):
         except (TransferError, ValueError) as exc:
             return _reply(400, {"error": str(exc)})
         except Exception as exc:  # noqa: BLE001 - errors name hosts and paths, never the token
+            delvecat_log.failure("transfer", exc)
             return _reply(
                 502, {"error": f"The import failed: {type(exc).__name__}: {str(exc)[:300]}"}
             )

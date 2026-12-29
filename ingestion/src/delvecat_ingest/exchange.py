@@ -84,6 +84,7 @@ from .transfer import (
     check_catalog,
     check_versions,
     combine,
+    drop_unsafe_web_urls,
     import_catalog,
     imported_instances,
     imports_refused,
@@ -978,6 +979,12 @@ def _catalog_of(
     except (KeyError, TypeError, ValueError, IndexError):
         raise ExchangeError(f"The copy {generation} is damaged (its relationships).") from None
     check_catalog(bundle)
+    # A sender's webUrl becomes the address of every viewer's "Open in Splunk" links.
+    if (unsafe := drop_unsafe_web_urls(bundle)) and notes is not None:
+        notes.append(
+            f"the copy {generation} gave {', '.join(unsafe)} a web address that is not an "
+            "http or https URL: left out, so its Open in Splunk links are not shown"
+        )
     try:
         got = sorted(str(i["id"]) for i in bundle["instances"])
     except (KeyError, TypeError):

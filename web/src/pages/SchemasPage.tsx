@@ -21,6 +21,7 @@ import { SearchBox } from "../components/SearchBox";
 import { numParam, oneOf } from "../lib/params";
 import { useHistoryParams } from "../lib/urlState";
 import type { Catalog } from "../lib/catalog";
+import "./SchemasPage.css";
 
 /** The objects that read, write or use a lookup, each once. */
 function usersOf(catalog: Catalog, id: string): number {
@@ -98,7 +99,7 @@ export function SchemasPage() {
       </div>
 
       <div className="insights-filters schema-filters filter-bar">
-        <form role="search" onSubmit={(e) => e.preventDefault()}>
+        <form role="search" aria-label="Filter the schemas" onSubmit={(e) => e.preventDefault()}>
           <SearchBox value={qInput} placeholder="Sourcetype, lookup, field or glossary term" aria-label="Search sourcetypes, lookups, fields and glossary terms"
             onChange={(v) => set("q", v)} />
         </form>

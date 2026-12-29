@@ -1,0 +1,88 @@
+/* The rules only ServersPage.tsx (and what it shows) needs: they load with its code,
+ * not with the first screen. Shared rules stay in styles.css. */
+
+/* Servers page */
+.servers-intro { margin: 0 0 4px; }
+.servers-sources { margin: 0 0 14px; }
+.servers-sources summary { cursor: pointer; color: var(--accent); }
+.servers-sources p { margin: 6px 0 0; max-width: 80ch; }
+.servers-tiles { margin: 0 0 16px; }
+.servers-list-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.servers-list-tools { display: inline-flex; gap: 8px; align-items: center; }
+.columns-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; display: grid; gap: 4px; min-width: 220px; padding: 8px 12px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); font-size: 0.9rem; }
+.columns-menu-list label { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.role-tag { display: inline-block; padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px; font-size: 0.8rem; white-space: nowrap; background: var(--bg); }
+.role-tag.role-more { color: var(--muted); cursor: help; }
+.server-versions { margin-top: 28px; }
+.version-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.version-name { font-weight: 600; font-variant-numeric: tabular-nums; }
+.version-count { font-variant-numeric: tabular-nums; }
+.version-mismatches { margin-top: 10px; }
+.server-panel-sub { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 8px; }
+.server-findings { max-width: 95ch; }
+.server-finding-on { display: block; text-indent: 0; }
+.server-link-list a { overflow-wrap: anywhere; }
+/* Plain counts: how much there is, after the signals. */
+.server-glance-count { background: none; border-color: var(--border); color: var(--muted); }
+.server-glance-count strong { color: var(--text); font-size: 0.85rem; }
+.server-panel-jump-name { flex: 1 1 100%; padding-top: 8px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server-page-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+.server-page-flag { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--status-warning); box-shadow: 0 0 0 1px var(--sev-warning); }
+/* After the base rule, in the same sheet: same specificity, so the later one wins. */
+.server-page-flag-critical { background: var(--status-critical); box-shadow: 0 0 0 1px var(--sev-critical); border-radius: 1px; transform: rotate(45deg); }
+.server-page-next { margin-left: auto; }
+/* Sections, and the groups in them: a heading with a button that folds the group. */
+.server-section { scroll-margin-top: 0; }
+.server-missing { margin: 6px 0 0; }
+.server-index-name { white-space: nowrap; }
+.server-spark-note { display: block; }
+.server-index-table td, .server-index-table th { padding: 2px 6px; }
+/* Two servers side by side. */
+.server-compare-table { width: 100%; table-layout: fixed; font-size: 0.875rem; }
+.server-compare-table thead th { position: sticky; top: -20px; z-index: 1; background: var(--surface); }
+.server-compare-table th[scope="row"], .server-compare-table thead th:first-child { font-weight: normal; color: var(--muted); width: 13rem; }
+.server-compare-table td { overflow-wrap: anywhere; }
+/* On a phone a 13rem fact column leaves the two servers a sliver each. */
+@media (max-width: 480px) {
+  .server-compare-table th[scope="row"], .server-compare-table thead th:first-child { width: 34%; }
+  .server-compare-table th { overflow-wrap: anywhere; }
+}
+/* Known on one server only: a quiet mark, not the tint of a real difference. */
+.server-compare-missing > th[scope="row"] { border-left: 3px solid var(--border); }
+.server-compare-group th { padding-top: 14px; text-align: left; font-size: 0.95rem; }
+/* A light tint, so links in it keep their contrast; the bar at the left says it too. */
+.server-compare-differs > td, .server-compare-differs > th[scope="row"] { background: color-mix(in srgb, var(--warn) 6%, transparent); }
+.server-compare-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; align-items: center; }
+.server-compare-differs > th[scope="row"] { border-left: 3px solid var(--warn); }
+.server-meter-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+/* A group as wide as the page keeps a label column of a usual width. */
+.server-panel .server-group-wide .facts { grid-template-columns: minmax(8rem, 13rem) minmax(0, 1fr); }
+.server-token-table tbody th { font-weight: normal; }
+.server-token-table td:nth-child(3) { white-space: normal; }
+.server-index-table tbody th { font-weight: normal; text-align: left; }
+/* Maximised, tables keep their columns near their names. */
+.server-panel-max .server-group-wide table { width: auto; min-width: 55%; }
+.server-panel-max .server-token-table td:nth-child(3) { max-width: 40ch; }
+.server-token-table tr.muted td { color: var(--muted); }
+@media (max-width: 520px) { .server-token-table th:nth-child(4), .server-token-table td:nth-child(4) { display: none; } }
+/* Dark: a panel beside the list needs a stronger edge than a shadow. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .server-panel:not(.server-panel-max) { box-shadow: -1px 0 0 var(--border), -12px 0 32px rgba(0, 0, 0, 0.5); }
+  :root:not([data-theme="light"]) .server-index-table td { border-color: color-mix(in srgb, var(--border) 70%, var(--text) 30%); }
+}
+:root[data-theme="dark"] .server-panel:not(.server-panel-max) { box-shadow: -1px 0 0 var(--border), -12px 0 32px rgba(0, 0, 0, 0.5); }
+:root[data-theme="dark"] .server-index-table td { border-color: color-mix(in srgb, var(--border) 70%, var(--text) 30%); }
+/* Beside the list and on a phone the plain counts are left out of the glance strip (the
+   menu leads to them): the problems wrap, all in view. */
+.server-panel:not(.server-panel-max) .server-glance-count { display: none; }
+/* Servers table: a state a line, wide enough that a down peer's row stays a few lines tall. */
+.servers-state { min-width: 14rem; }
+.servers-states li { padding: 0; }
+/* Separated links: the dot starts a wrapped line rather than ending one. */
+.sep-item + .sep-item::before { content: "·"; margin: 0 6px 0 2px; color: var(--muted); }
+.servers-scroll-hint { display: none; }
+@media (min-width: 701px) and (max-width: 1280px) { .servers-scroll-hint { display: block; margin: 0 0 4px; } }
+/* Servers: the list catching up with a filter (tens of thousands of servers). */
+.servers-list-head h2.is-updating { opacity: 0.6; }
+.servers-list-head h2.is-updating::after { content: " · updating…"; font-size: 0.8em; font-weight: normal; }

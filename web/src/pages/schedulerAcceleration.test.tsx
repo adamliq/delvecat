@@ -19,9 +19,9 @@ function page(path: string, element: ReactElement): string {
 describe("Data model acceleration page", () => {
   it("shows the tiles, the models needing attention and the table", () => {
     const html = page("/acceleration", <AccelerationPage />);
-    expect(html).toContain("Not accelerated but needed");
-    expect(html).toContain("Accelerated and unused");
-    expect(html).toContain("Total summary size");
+    expect(html).toContain("not accelerated but needed");
+    expect(html).toContain("accelerated and unused");
+    expect(html).toContain("total summary size");
     expect(html).toContain("Searches find nothing");
     expect(html).toContain("row-flag-critical");
     expect(html).toContain("ESCU - Brute Force Access Behavior Detected");

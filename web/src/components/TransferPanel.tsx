@@ -403,7 +403,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported, default
                 <p className="muted">{emptyIndexText(found.index, found.indexEvents)}</p>
               ) : (
                 <div className="table-wrap">
-                  <table className="data-table offers">
+                  <table className="data-table offers"><caption className="visually-hidden">{`Catalogs in index ${found.index}`}</caption>
                     <thead><tr><th>Stack</th><th>Sent by</th><th>Built</th><th>Sent</th><th>Objects</th><th>Size</th><th>Status</th><th /></tr></thead>
                     <tbody>
                       {found.offers.map((o) => {

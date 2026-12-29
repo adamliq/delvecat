@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/main.tsx!",
+    "src/lib/*Worker.ts!",
+    "scripts/*.cjs"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx}!",
+    "!src/**/*.testutil.ts!",
+    "scripts/**/*.cjs"
+  ],
+  "ignoreExportsUsedInFile": true,
+  "ignoreDependencies": [
+    "playwright"
+  ]
+}

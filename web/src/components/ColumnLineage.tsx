@@ -174,7 +174,7 @@ export function ColumnLineage({ catalog, entity }: { catalog: Catalog; entity: E
       <details className="small">
         <summary>Table view</summary>
         <div className="table-wrap">
-          <table className="mini-table">
+          <table className="mini-table"><caption className="visually-hidden">Result columns and the fields they are computed from</caption>
             <thead><tr><th>Result column</th><th>Computed from</th><th>Sensitive</th></tr></thead>
             <tbody>
               {mid.map((n, i) => (

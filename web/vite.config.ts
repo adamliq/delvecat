@@ -55,8 +55,11 @@ export default defineConfig(({ mode }) => ({
               codeSplitting,
               entryFileNames: "delvecat.js",
               chunkFileNames: "chunks/[name]-[hash].js",
+              // The shared stylesheet keeps its fixed name (the app's page loads it); a lazily
+              // loaded page's own rules go beside its code, and load with it.
               assetFileNames: (info: { names?: string[] }) =>
-                info.names?.some((n) => n.endsWith(".css")) ? "delvecat.css" : "assets/[name]-[hash][extname]",
+                !info.names?.some((n) => n.endsWith(".css")) ? "assets/[name]-[hash][extname]"
+                  : info.names.includes("index.css") ? "delvecat.css" : "chunks/[name]-[hash][extname]",
             },
           },
         }

@@ -17,7 +17,8 @@ from typing import Any
 from ...compat import UTC
 from ...model import ExtractResult
 from ...transport import SEARCH_MARKER, EndpointForbidden, EndpointNotFound, SearchError
-from .common import Ctx, add_global, epoch_to_iso, to_int
+from .common import Ctx, add_global, epoch_seconds, epoch_to_iso, to_int
+from .security import scrub_spl
 
 NOT_US = f'NOT search="*{SEARCH_MARKER.strip("`")}*"'
 ALL = "(index=* OR index=_*)"
@@ -61,7 +62,7 @@ def extract_saved_search_runs(ctx: Ctx, out: ExtractResult) -> int:
     return len(rows)
 
 
-def extract_adhoc_searches(ctx: Ctx, out: ExtractResult) -> int:
+def extract_adhoc_searches(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     """Distinct ad-hoc and dashboard searches: analyzed for the objects they use, and the
     most-run ad-hoc ones (not dashboard panels) become catalog objects of their own."""
     limit = ctx.options.max_adhoc_searches
@@ -79,6 +80,8 @@ def extract_adhoc_searches(ctx: Ctx, out: ExtractResult) -> int:
         prov = r.get("provenance") or ""
         row = {
             "app": r.get("app"),
+            # As typed: only analysed here (apply_usage), never written to the catalog. The
+            # catalog's copy below is masked.
             "search": _unquote_search(r.get("search")),
             "runs": to_int(r.get("runs")) or 0,
             "lastUsed": epoch_to_iso(r.get("last")),
@@ -89,13 +92,17 @@ def extract_adhoc_searches(ctx: Ctx, out: ExtractResult) -> int:
             continue  # dashboard panels are part of their dashboards
         if not ctx.options.adhoc_splunk_apps and (row["app"] or "") in SPLUNK_APPS:
             continue
+        # What people typed can hold a password, token or session key they pasted in:
+        # every delvecat_user sees the text, so credential-like values are masked (with the
+        # SPL-aware masks, so macros, subsearches and $tok$ survive).
+        shown = scrub_spl(row["search"])
         # One object per app and text with its whitespace collapsed, as adhoc_name names it.
-        key = (row["app"] or "search", " ".join(row["search"].split()))
+        key = (row["app"] or "search", " ".join(shown.split()))
         o = objects.setdefault(
             key, {"runs": 0, "users": 0, "lastUsed": None, "from": set(), "search": "", "most": -1}
         )
         if row["runs"] > o["most"]:  # the text as it was most often typed
-            o["search"], o["most"] = row["search"], row["runs"]
+            o["search"], o["most"] = shown, row["runs"]
         o["runs"] += row["runs"]
         o["users"] = max(o["users"], to_int(r.get("users")) or 0)  # people may overlap
         o["lastUsed"] = max(filter(None, (o["lastUsed"], row["lastUsed"])), default=None)
@@ -878,7 +885,7 @@ def extract_file_errors(ctx: Ctx, out: ExtractResult) -> int:
 _INTERNAL_CALLERS = 'user!="-" user!="splunk-system-user" user!="sidecar*" user!="nobody"'
 
 
-def extract_rest_api_calls(ctx: Ctx, out: ExtractResult) -> int:
+def extract_rest_api_calls(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     """Calls to splunkd's REST API per endpoint, from its access log (_internal
     splunkd_access): how many, how many changed something (POST, PUT, DELETE), how many
     failed, when last, and from what kind of client. Splunk's own internal callers and this
@@ -992,22 +999,36 @@ def extract_hec_usage(ctx: Ctx, out: ExtractResult) -> int:
     token are counted for the instance with their senders; the token they tried is never
     read into the catalog (it may be someone's real token). Splunk records no request
     latency or acknowledgement times for HEC."""
+    # One scan of the metrics over the usage window, a row per token (or ``*`` for the
+    # instance's own series) and day: the totals, the daily series and the servers are
+    # all rolled up from it here, so the 30 days of metrics are read once, not three times.
     rows = ctx.transport.search(
-        "usage_hec",
-        _HEC_METRICS + "data.series=http_event_collector_token "
-        "| rename data.token_name as token "
+        "usage_hec_by_day",
+        _HEC_METRICS + "(data.series=http_event_collector_token OR "
+        "data.series=http_event_collector) "
+        "| eval token=if('data.series'=\"http_event_collector\", \"*\", 'data.token_name') "
+        '| eval day=strftime(_time, "%Y-%m-%d") '
         "| eval used=if('data.num_of_events'>0, _time, null()) "
-        f"| stats {_hec_stats(_HEC_SUMS)} max(used) as last by token",
+        '| eval server=if(token="*", host, null()) '
+        f"| stats {_hec_stats(_HEC_SUMS + _HEC_INSTANCE_SUMS)} max(used) as last "
+        "values(server) as servers by token, day",
         earliest=ctx.options.usage_window,
     )
-    for r in rows:
-        if not r.get("token"):
+    by_token = _hec_rollup(rows)
+    hec = out.instance_facts.setdefault("properties", {}).setdefault("httpEventCollector", {})
+    hec["usageWindow"] = ctx.options.usage_window
+    for token, got in by_token.items():
+        n = got["sums"]
+        if token == "*":
+            totals = {k: n[k] for k, _ in _HEC_SUMS + _HEC_INSTANCE_SUMS}
+            totals["servers"] = len(got["servers"])
+            hec["totals"] = totals
+            hec["daily"] = got["daily"]
             continue
-        n = {k: to_int(r.get(k)) or 0 for k, _ in _HEC_SUMS}
         out.usage.append(
             {
                 "types": ["input"],
-                "name": f"http://{r['token']}",
+                "name": f"http://{token}",
                 "usage": {
                     "hecEvents": n["events"],
                     "hecBytes": n["bytes"],
@@ -1019,78 +1040,60 @@ def extract_hec_usage(ctx: Ctx, out: ExtractResult) -> int:
                     "hecAckQueries": n["ackQueries"],
                     "hecAcked": n["acked"],
                     "hecWaitingAck": n["waitingAck"],
-                    "lastUsed": epoch_to_iso(r.get("last")),
+                    "lastUsed": epoch_to_iso(got["last"]),
                     "hecWindow": ctx.options.usage_window,
+                    "hecDaily": got["daily"],
                 },
             }
         )
-    hec = out.instance_facts.setdefault("properties", {}).setdefault("httpEventCollector", {})
-    hec["usageWindow"] = ctx.options.usage_window
-    _hec_instance(ctx, out, hec)
-    _hec_daily(ctx, out, hec)
     _hec_rejections(ctx, out, hec)
     _hec_queue(ctx, hec)
     return len(rows)
 
 
-def _hec_instance(ctx: Ctx, out: ExtractResult, hec: dict[str, Any]) -> None:
-    """The whole instance's HEC totals over the usage window (every server's series)."""
-    rows = ctx.transport.search(
-        "usage_hec_totals",
-        _HEC_METRICS + "data.series=http_event_collector "
-        f"| stats {_hec_stats(_HEC_SUMS + _HEC_INSTANCE_SUMS)} dc(host) as servers",
-        earliest=ctx.options.usage_window,
-    )
-    r = rows[0] if rows else {}
-    if not r:
-        return
-    totals = {k: to_int(r.get(k)) or 0 for k, _ in _HEC_SUMS + _HEC_INSTANCE_SUMS}
-    totals["servers"] = to_int(r.get("servers")) or 0
-    hec["totals"] = totals
-
-
-def _hec_daily(ctx: Ctx, out: ExtractResult, hec: dict[str, Any]) -> None:
-    """Events, bytes, requests and errors a day at a time, per token and for the instance
-    (``*``), over the usage window."""
-    pairs = (
-        ("events", "num_of_events"),
-        ("bytes", "total_bytes_received"),
-        ("requests", "num_of_requests"),
-        ("errors", "num_of_errors"),
-        ("parserErrors", "num_of_parser_errors"),
-    )
-    rows = ctx.transport.search(
-        "usage_hec_daily",
-        _HEC_METRICS + "(data.series=http_event_collector_token OR "
-        "data.series=http_event_collector) "
-        "| eval token=if('data.series'=\"http_event_collector\", \"*\", 'data.token_name') "
-        '| eval day=strftime(_time, "%Y-%m-%d") '
-        f"| stats {_hec_stats(pairs)} by token, day",
-        earliest=ctx.options.usage_window,
-    )
-    days: dict[str, list[dict[str, Any]]] = defaultdict(list)
+def _hec_rollup(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Per token (``*`` for the instance), in the order the rows name them: the counters
+    summed over the days, when it last received events, the servers that reported (the
+    instance only) and the daily series (events, bytes, requests, errors), oldest first."""
+    by_token: dict[str, dict[str, Any]] = {}
     for r in rows:
-        token, day = r.get("token"), str(r.get("day") or "")
-        if not token or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        token = r.get("token")
+        if not token:
             continue
-        n = {k: to_int(r.get(k)) or 0 for k, _ in pairs}
-        days[token].append(
+        got = by_token.setdefault(
+            str(token),
             {
-                "day": day,
-                "events": n["events"],
-                "bytes": n["bytes"],
-                "requests": n["requests"],
-                "errors": n["errors"] + n["parserErrors"],
-            }
+                "sums": {k: 0 for k, _ in _HEC_SUMS + _HEC_INSTANCE_SUMS},
+                "last": None,
+                "servers": set(),
+                "daily": [],
+            },
         )
-    for token, series in days.items():
-        series.sort(key=lambda x: x["day"])
-        if token == "*":
-            hec["daily"] = series
-        else:
-            out.usage.append(
-                {"types": ["input"], "name": f"http://{token}", "usage": {"hecDaily": series}}
+        n = {k: to_int(r.get(k)) or 0 for k, _ in _HEC_SUMS + _HEC_INSTANCE_SUMS}
+        for k, v in n.items():
+            got["sums"][k] += v
+        last = epoch_seconds(r.get("last"))
+        if last is not None and (got["last"] is None or last > got["last"]):
+            got["last"] = last
+        servers = r.get("servers")
+        # values() gives a list, or a plain string when there is only one.
+        got["servers"].update(
+            servers if isinstance(servers, list) else [servers] if servers else []
+        )
+        day = str(r.get("day") or "")
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            got["daily"].append(
+                {
+                    "day": day,
+                    "events": n["events"],
+                    "bytes": n["bytes"],
+                    "requests": n["requests"],
+                    "errors": n["errors"] + n["parserErrors"],
+                }
             )
+    for got in by_token.values():
+        got["daily"].sort(key=lambda x: x["day"])
+    return by_token
 
 
 def _senders(by_ip: dict[str, list[Any]]) -> list[dict[str, Any]]:

@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { isChunkLoadError } from "../lib/lazyPage";
 
 /** What shows instead of a page that failed to render: what went wrong, and ways on. With
  * ``whole``, the whole app failed (nothing renders again without a reload). */
@@ -8,7 +9,11 @@ export function PageError({ error, whole = false }: { error: unknown; whole?: bo
   return (
     <div className="stack" role="alert">
       <h1>{whole ? "Licoryx Delvecat could not be shown" : "This page could not be shown"}</h1>
-      <p>Something on it failed: <code>{message || "unknown error"}</code></p>
+      {isChunkLoadError(error)
+        // The browser's own text ("Failed to fetch dynamically imported module …") says
+        // little; the likely causes and the cure are plain.
+        ? <p>Its code could not be downloaded: the connection dropped, or Licoryx Delvecat was upgraded since this window opened. Reload to get the current version; opening the page again also tries again.</p>
+        : <p>Something on it failed: <code>{message || "unknown error"}</code></p>}
       <p>
         {!whole && <><button type="button" className="btn" onClick={() => window.history.back()}>Go back</button>{" "}</>}
         <button type="button" className="btn" onClick={() => window.location.reload()}>Reload</button>{" "}

@@ -124,7 +124,9 @@ export function sensitiveStores(entities: readonly Entity[]): Entity[] {
 }
 
 /** The Home page's governance numbers for some objects (the whole catalog or one stack's):
- * sensitive data stores and those every role can read, counted as the Governance page counts them. */
+ * sensitive data stores and those every role can read, counted as the Governance page counts them.
+ * @internal Exported for its tests: production code does not call it (knip --production).
+ */
 export function governanceCounts(entities: readonly Entity[]): { sensitiveStores: number; exposedToEveryone: number } {
   let sensitive = 0;
   let exposedToEveryone = 0;

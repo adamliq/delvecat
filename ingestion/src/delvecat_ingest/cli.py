@@ -188,6 +188,7 @@ def _build(args: argparse.Namespace) -> int:
         usage=not args.no_usage,
         usage_window=args.usage_window,
         health_window=args.health_window,
+        search_concurrency=args.search_concurrency,
         max_adhoc_searches=args.max_adhoc_searches,
         adhoc_objects=args.adhoc_objects,
         adhoc_splunk_apps=args.adhoc_splunk_apps,
@@ -774,6 +775,14 @@ def main(argv: list[str] | None = None) -> int:
         "--health-window",
         default="-24h",
         help="time range for scheduler and parsing checks (default -24h: a build a day)",
+    )
+    use.add_argument(
+        "--search-concurrency",
+        type=int,
+        default=2,
+        metavar="N",
+        help="usage and health searches run at once (default 2; 1 runs them one after "
+        "another); Splunk queues a user's searches past the role's quota",
     )
 
     def annotation_args(p: argparse.ArgumentParser) -> None:

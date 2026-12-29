@@ -144,6 +144,7 @@ def build_here(
     acs_subnets: list[dict[str, Any]] | None = None,
     acs_stack: str | None = None,
     acs_transport: Callable[[str, str], Any] | None = None,
+    search_concurrency: int | None = None,
 ) -> dict[str, Any]:
     """Extract this Splunk into a catalog bundle (not written anywhere).
 
@@ -185,6 +186,8 @@ def build_here(
         acs_subnets=acs_subnets,
         acs_transport=acs_transport,
     )
+    if search_concurrency is not None:  # else Options' default
+        options.search_concurrency = search_concurrency
     # The add-on settings whose values are kept, when the build names them.
     if (kept := parse_addon_settings(addon_settings)) is not None:
         options.addon_settings = kept

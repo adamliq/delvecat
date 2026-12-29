@@ -123,6 +123,7 @@ export interface Affected {
  * What a change to a field could break: objects that read it, fields derived
  * from it (aliases, calculated fields, lookup outputs) and their readers, and
  * everything downstream of those in lineage.
+ * @internal Exported for its tests: production code does not call it (knip --production).
  */
 export function fieldImpact(catalog: Catalog, field: Entity, maxDepth = 10): Affected[] {
   // Once per field: the field page draws several times, and the walk can take 100 ms.

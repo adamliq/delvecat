@@ -65,8 +65,8 @@ export function appMatrix(servers: TopoServer[]): MatrixRow[] {
 
 // --- Flows ---------------------------------------------------------------------------------
 
+/** @internal Exported for its tests: production code does not call it (knip --production). */
 export { OTHER } from "./sankey";
-export type { SankeyNode as FlowNode, SankeyLink as FlowLink } from "./sankey";
 
 /** Columns kept before the rest is grouped as Other, by column. */
 const TOP_WITH_CLASSES = [Infinity, 14, 18, 14];

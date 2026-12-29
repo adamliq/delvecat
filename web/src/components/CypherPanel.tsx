@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Catalog } from "../lib/catalog";
-import { CYPHER_EXAMPLES, CypherError, isNodeValue, isRelValue, runCypher, type CypherResult } from "../lib/cypher";
+import { CYPHER_EXAMPLES, CypherError, cypherCsvRow, isNodeValue, isRelValue, runCypher, type CypherResult } from "../lib/cypher";
+import { downloadCsvRows } from "../lib/health";
 import { typeLabel } from "../lib/labels";
 import { entityPath, searchPath } from "../lib/routes";
 import type { Entity } from "../generated/catalog";
@@ -25,14 +26,6 @@ function Cell({ v }: { v: unknown }) {
   if (typeof v === "boolean") return <>{String(v)}</>;
   return <>{String(v)}</>;
 }
-
-const csvText = (v: unknown): string => {
-  if (v === null || v === undefined) return "";
-  if (isNodeValue(v)) return (v as Entity).name;
-  if (isRelValue(v)) return v.type;
-  if (Array.isArray(v)) return v.map(csvText).join("; ");
-  return String(v);
-};
 
 /** A window to query the catalog's graph in Cypher, its results as a table or in the graph. */
 export function CypherPanel({ catalog, query, setQuery, onShow, docked }: {
@@ -75,11 +68,9 @@ export function CypherPanel({ catalog, query, setQuery, onShow, docked }: {
   })() : "";
   const download = () => {
     if (!result) return;
-    const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-    const body = [result.columns.map(esc).join(","), ...result.rows.map((r) => r.map((v) => esc(csvText(v))).join(","))].join("\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([body], { type: "text/csv" }));
-    a.download = "delvecat-query.csv"; a.click(); URL.revokeObjectURL(a.href);
+    // The shared writer: formula guard, a UTF-8 mark for Excel, and the link kept until the
+    // browser has started the download.
+    void downloadCsvRows("delvecat-query.csv", result.columns, result.rows, cypherCsvRow);
   };
 
   return (
@@ -125,7 +116,7 @@ export function CypherPanel({ catalog, query, setQuery, onShow, docked }: {
       {error && <p id="cypher-error" className="cypher-error" role="alert">{error.message}{where}</p>}
       {result && (!docked || tab === "table") && (result.rows.length ? (
         <div className="table-wrap cypher-results">
-          <table className="data-table">
+          <table className="data-table"><caption className="visually-hidden">Query results</caption>
             <thead><tr>{result.columns.map((c, i) => <th key={i} scope="col">{c}</th>)}</tr></thead>
             <tbody>
               {result.rows.slice(0, MAX_SHOWN).map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}><Cell v={v} /></td>)}</tr>)}

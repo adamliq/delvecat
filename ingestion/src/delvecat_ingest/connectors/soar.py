@@ -812,7 +812,7 @@ def playbook_uses(export: bytes) -> dict[str, list[str]]:
     return {k: sorted(v) for k, v in found.items()}
 
 
-def extract_playbooks(ctx: Ctx, out: ExtractResult) -> int:
+def extract_playbooks(ctx: Ctx, out: ExtractResult) -> int | tuple[int, str]:
     playbooks = _paged(ctx, "/rest/playbook")
     budget = {"left": _EXPORTS_MAX, "bytes": _EXPORT_BYTES_MAX, "unread": 0, "capped": 0}
     links = []

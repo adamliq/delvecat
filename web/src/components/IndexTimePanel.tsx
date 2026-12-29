@@ -40,7 +40,7 @@ export function IndexTimePanel({ entity }: { entity: Entity }) {
     <section>
       <h2>Index-time routing and filtering</h2>
       <div className="table-wrap">
-        <table className="mini-table">
+        <table className="mini-table"><caption className="visually-hidden">Index-time routing and filtering</caption>
           <thead><tr><th>Rule</th><th>Transform</th><th>What happens</th><th>To</th></tr></thead>
           <tbody>
             {rules.map((r, i) => (

@@ -106,8 +106,10 @@ describe("more of what a server's objects say", () => {
 describe("servers page", () => {
   it("shows tiles, puts health next to the name and leaves IP off until chosen", () => {
     const html = page("/servers");
-    expect(html).toContain("With findings");
-    expect(html).toContain("Not seen in 24 h");
+    expect(html).toContain("with findings");
+    expect(html).toContain("not seen in 24 h");
+    // Demo servers include critical ones: the tile is red, not amber.
+    expect(html).toMatch(/tile-critical[^"]*"[^>]*>(?:(?!<\/button>).)*with findings/s);
     const heads = [...html.matchAll(/<th[^>]*>.*?<button[^>]*>([^<]+)</g)].map((m) => m[1]);
     expect(heads.slice(0, 3)).toEqual(["Server", "Health", "Roles"]);
     expect(heads).toContain("CPU cores");
@@ -310,8 +312,9 @@ describe("servers page", () => {
     // Problems first, then signals, then plain counts.
     const rank = (x: (typeof g)[number]) => (x.tone === "critical" ? 0 : x.tone === "warning" ? 1 : x.count ? 3 : 2);
     expect(g.map(rank)).toEqual([...g.map(rank)].sort((a, b) => a - b));
-    // Every reason HEC refused a request: 477 errors, 17 auth, 1,830 disabled token, 4 wrong URL, 9 oversized.
-    expect(g.find((x) => x.label.startsWith("HEC errors"))).toMatchObject({ value: 2337, tone: "warning" });
+    // Every reason HEC refused a request, summed over the 30 days: 549 parser errors, 17 auth,
+    // 1,830 disabled token, 4 wrong URL, 9 oversized.
+    expect(g.find((x) => x.label.startsWith("HEC errors"))).toMatchObject({ value: 2409, tone: "warning" });
     // Blocked 2 of 1,440 samples (under 1%, below the Blocked queues finding's 1%), but it
     // peaked at 92% full: the one HEC queue pill says so, in the tone Data → HEC → Queue uses.
     expect(g.find((x) => x.label.startsWith("HEC queue"))).toMatchObject({ label: "HEC queue peak", value: "92%", tone: "warning" });

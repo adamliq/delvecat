@@ -421,7 +421,7 @@ export function ImportSchedulePanel({ role, onImported, onCheck, onIndex, buildI
           {(last.senders?.length ?? 0) > 0 && (
             <details className="small">
               <summary>Senders ({last.senders!.length}){last.senders!.some((x) => senderText(x, now).tone === "warning") ? " · some need a look" : ""}</summary>
-              <div className="table-wrap"><table className="data-table">
+              <div className="table-wrap"><table className="data-table"><caption className="visually-hidden">Senders</caption>
                 <thead><tr><th>Stack</th><th>Host</th><th>Newest copy sent</th><th>Taken here</th><th>Status</th></tr></thead>
                 <tbody>
                   {last.senders!.map((x) => {
@@ -455,7 +455,7 @@ export function ImportSchedulePanel({ role, onImported, onCheck, onIndex, buildI
           {(last.runs?.length ?? 0) > 1 && (
             <details className="small">
               <summary>Recent checks ({last.runs!.length})</summary>
-              <div className="table-wrap"><table className="data-table">
+              <div className="table-wrap"><table className="data-table"><caption className="visually-hidden">Recent checks</caption>
                 <thead><tr><th>Finished</th><th>Result</th><th>Added</th><th>Refreshed</th><th>Problem</th></tr></thead>
                 <tbody>
                   {last.runs!.map((r, n) => (

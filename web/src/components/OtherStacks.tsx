@@ -17,7 +17,7 @@ export function OtherStacks({ catalog, entity }: { catalog: Catalog; entity: Ent
     <section>
       <h2>On other stacks</h2>
       {there.length > 0 ? (
-        <table className="mini-table">
+        <table className="mini-table"><caption className="visually-hidden">On other stacks</caption>
           <thead><tr><th>Stack</th><th>Compared with this one</th></tr></thead>
           <tbody>
             {there.map((o) => (

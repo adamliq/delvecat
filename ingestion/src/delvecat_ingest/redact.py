@@ -28,6 +28,18 @@ SECRET_PARAM = re.compile(
     r"private[_-]?key|session[_-]?key))$"
 )
 
+# Words that can start a credential in text: a string with none of them is not looked at
+# again (redact sees every string of every object; substring tests are much quicker than
+# a regex here).
+_CREDENTIAL_HINTS = ("bearer", "basic", "splunk", "token", "key", "secret")
+# Credential words whose literal values are masked wherever they are written, SPL
+# included. Passwords are not: "password=*" and the like filter on the field in many
+# detections, so a literal one in a search is reported by the secretInSearch check instead.
+MASKED_WORDS = (
+    r"(?i)secret|client[_-]?secret|token|auth[_-]?token|access[_-]?token|"
+    r"api[_-]?key|apikey|access[_-]?key"
+)
+
 # What tokens are made of (JWTs, Splunk session keys, SOAR and UBA keys): visible ASCII.
 TOKEN_CHARS = re.compile(r"[!-~]+")
 
@@ -56,11 +68,63 @@ def redact(value: Any) -> Any:
         }
     if isinstance(value, list):
         return [redact(v) for v in value]
-    if isinstance(value, str) and "://" in value:
-        if "@" in value:
-            value = URL_CREDENTIALS.sub(r"\1", value)
-        return URL.sub(lambda m: _clean_query(m.group(0)), value)
+    if isinstance(value, str):
+        if "://" in value:
+            if "@" in value:
+                value = URL_CREDENTIALS.sub(r"\1", value)
+            value = URL.sub(lambda m: _clean_query(m.group(0)), value)
+            value = mask_webhooks(value)
+        # 14: the shortest text that can hold a masked secret ("token=" and 8 characters).
+        if len(value) >= 14 and _hinted(value):
+            value = _mask_credentials(value)
     return value
+
+
+def _hinted(text: str) -> bool:
+    low = text.lower()
+    return any(w in low for w in _CREDENTIAL_HINTS)
+
+
+def _mask_credentials(text: str) -> str:
+    """``text`` with authorization header values (Bearer, Basic, Splunk) and literal
+    tokens, keys and secrets (``token=...``, ``api_key="..."``) replaced by <redacted>;
+    filters such as ``token=*`` and ``api_key=$key$`` stay."""
+    from .connectors.splunk.security import literal_secret, mask_auth_headers, mask_literal_secrets
+
+    def prefixed(m: re.Match[str]) -> str:
+        if not literal_secret(m.group(3)):
+            return m.group(0)
+        v = m.group(3)
+        q = v[0] if v[:1] in "\"'" and v[-1:] == v[:1] and len(v) > 1 else ""
+        return f"{m.group(1)}{m.group(2)}{q}<redacted>{q}"
+
+    out = mask_literal_secrets(mask_auth_headers(text), MASKED_WORDS)
+    return _PREFIXED_SECRET.sub(prefixed, out) if ("_" in out or "-" in out) else out
+
+
+# A credential word with a prefix (hec_token=..., X-Splunk-Token: ...), which the plain
+# word list does not reach: its literal value is masked the same way.
+_PREFIXED_SECRET = re.compile(
+    r"(?i)(?<![\w.-])((?:[a-z0-9]+[_-])+(?:token|secret|api[_-]?key|access[_-]?key))"
+    r"(\s*(?<![=!<>])[=:](?![=~])\s*)"
+    r"(\"[^\"]*\"|'[^']*'|[^\s\"',;()|\[\]]+)(?!\s*\()"
+)
+
+
+# Hosts of chat and webhook services whose URL is itself the credential.
+_WEBHOOK_HINT = re.compile(
+    r"(?i)hooks\.slack\.com|webhook\.office\.com|outlook\.office\.com|discord"
+)
+
+
+def mask_webhooks(text: str) -> str:
+    """``text`` with each chat webhook URL (Slack, Teams, Discord: anyone holding one can
+    post to the channel) replaced by ``<url>``."""
+    if not _WEBHOOK_HINT.search(text):
+        return text
+    from .connectors.soar import webhook_url
+
+    return URL.sub(lambda m: "<url>" if webhook_url(m.group(0)) else m.group(0), text)
 
 
 def _clean_query(url: str) -> str:
