@@ -9,6 +9,10 @@ import {
   importWhen,
   readImportCheck,
   cronProblem,
+  expectedIntervalMinutes,
+  intervalWords,
+  overdue,
+  senderState,
   sameMinute,
 } from "./importSchedule";
 import { IMPORT_SCHEDULE_NAME, readSchedule, saveSchedule } from "./schedule";
@@ -65,11 +69,13 @@ describe("the scheduled import", () => {
     const s = await readSchedule(fetchFn, IMPORT_SCHEDULE_NAME);
     expect(s).toMatchObject({ enabled: false, cron: "7,22,37,52 * * * *" });
     expect(calls[0].url).toContain("/servicesNS/nobody/delvecat/saved/searches/Licoryx%20Delvecat%20-%20scheduled%20import");
-    await saveSchedule({ enabled: true, cron: "37 * * * *", search: "| delvecatimport index=x" }, fetchFn, IMPORT_SCHEDULE_NAME);
-    expect(calls[1].url).toContain("/saved/searches/Licoryx%20Delvecat%20-%20scheduled%20import");
-    expect(Object.fromEntries(new URLSearchParams(String(calls[1].init?.body)))).toMatchObject({ disabled: "0", cron_schedule: "37 * * * *", search: "| delvecatimport index=x" });
+    // Saved through the app's endpoint: the options go, never the search text.
+    const options = { index: "x", importNew: false, importHosts: "" };
+    await saveSchedule({ report: "import", enabled: true, cron: "37 * * * *", options }, fetchFn);
+    expect(calls[1].url).toContain("/services/delvecat/schedule");
+    expect(JSON.parse(String(calls[1].init?.body))).toEqual({ report: "import", enabled: true, cron: "37 * * * *", options });
     const refused = async () => new Response("{}", { status: 403 });
-    await expect(saveSchedule({ enabled: true, cron: "37 * * * *", search: "x" }, refused, IMPORT_SCHEDULE_NAME)).rejects.toThrow(/can schedule imports/);
+    await expect(saveSchedule({ report: "import", enabled: true, cron: "37 * * * *", options }, refused)).rejects.toThrow(/can schedule imports/);
   });
 
   it("reads the last check, and only what the panel shows", async () => {
@@ -96,8 +102,74 @@ describe("the scheduled import", () => {
     });
   });
 
+  it("keeps the size limits a search was saved with, and checks them", () => {
+    const o = importOptions("| delvecatimport index=hub maxparts=20000 maxsize=4000");
+    expect(o).toMatchObject({ index: "hub", maxParts: 20000, maxSizeMb: 4000 });
+    expect(importSearch(o)).toBe("| delvecatimport index=hub maxparts=20000 maxsize=4000");
+    // The defaults are not written.
+    expect(importSearch({ ...o, maxParts: 8192, maxSizeMb: undefined })).toBe("| delvecatimport index=hub");
+    expect(importOptionsProblem({ ...o, maxParts: 0 })).toMatch(/Most parts must be a whole number/);
+    expect(importOptionsProblem({ ...o, maxSizeMb: 1.5 })).toMatch(/Most size/);
+    expect(importOptionsProblem(o)).toBe("");
+  });
+
   it("checks a cron expression typed by hand", () => {
     for (const ok of ["37 * * * *", "7,22,37,52 * * * *", "0 */4 * * 1-5", "15 3 1 jan mon"]) expect(cronProblem(ok)).toBe("");
     for (const bad of ["every hour", "* * *", "60 * * * *", "5 24 * * *", "* * * * * *", "1 2 3 4 5;"]) expect(cronProblem(bad)).toMatch(/^Not a cron expression/);
+  });
+
+  it("reads the record, the stacks that wait and the senders, field by field", async () => {
+    const doc = {
+      state: "nothing", message: "nothing new", failuresInRow: 2, failingSince: "2026-12-29T09:07:00Z", skippedInRow: -1,
+      lastImported: { at: "2026-12-29T08:07:00Z", added: ["SOC", 1], refreshed: "ES" },
+      runs: [{ state: "failed", added: 1.5, decide: 4294967296, problem: "x" }, { state: "weird" }, null],
+      needsDecision: ["SOC", { x: 1 }],
+      senders: [{ stack: "ES", ids: ["es"], host: "es-sh", missing: "yes", newerIncomplete: { generation: "g", parts: "9" } }, { stack: 1, host: "x" }],
+    };
+    const c = (await readImportCheck(async () => new Response(JSON.stringify(doc))))!;
+    expect(c.failuresInRow).toBe(2);
+    expect(c.skippedInRow).toBeUndefined();
+    expect(c.lastImported).toEqual({ at: "2026-12-29T08:07:00Z", added: ["SOC"], refreshed: [], generation: undefined });
+    expect(c.runs).toEqual([{ state: "failed", added: 0, refreshed: 0, decide: 0, problem: "x", startedAt: undefined, finishedAt: undefined }]);
+    expect(c.needsDecision).toEqual(["SOC"]);
+    expect(c.senders).toHaveLength(1);
+    expect(c.senders![0]).toMatchObject({ stack: "ES", host: "es-sh", missing: undefined, newerIncomplete: { generation: "g", parts: 0, received: 0 } });
+    expect(checkSummary(c)).toBe("Nothing taken: 1 new stack waits for you");
+  });
+
+  it("knows how often a schedule runs, and when it is overdue", () => {
+    expect(expectedIntervalMinutes("7,22,37,52 * * * *")).toBe(15);
+    expect(expectedIntervalMinutes("37 * * * *")).toBe(60);
+    expect(expectedIntervalMinutes("37 */4 * * *")).toBe(240);
+    expect(expectedIntervalMinutes("17 2 * * *")).toBe(1440);
+    expect(expectedIntervalMinutes("17 2 * * 1")).toBe(10080);
+    expect(expectedIntervalMinutes("0 9,17 * * *")).toBe(960); // the night is the longest wait
+    for (const unknown of ["17 2 1 * *", "17 2 * * 1-5", "every hour", ""]) expect(expectedIntervalMinutes(unknown)).toBeNull();
+    const now = Date.parse("2026-12-29T12:00:00Z");
+    expect(overdue("7,22,37,52 * * * *", "2026-12-29T11:00:00Z", now)).toEqual({ since: "2026-12-29T11:00:00Z", every: 15 });
+    expect(overdue("7,22,37,52 * * * *", "2026-12-29T11:30:00Z", now)).toBeNull();
+    expect(overdue("37 * * * *", undefined, now)).toBeNull();
+    expect(overdue("17 2 1 * *", "2025-01-01T00:00:00Z", now)).toBeNull();
+    // Turned on (saved) just now: not late until it has had its turns, however old the last run.
+    expect(overdue("7,22,37,52 * * * *", "2026-12-20T11:00:00Z", now, "2026-12-29T11:50:00Z")).toBeNull();
+    expect(overdue("7,22,37,52 * * * *", "2026-12-20T11:00:00Z", now, "2026-12-29T11:00:00Z")).toEqual({ since: "2026-12-20T11:00:00Z", every: 15 });
+    expect([intervalWords(15), intervalWords(60), intervalWords(240), intervalWords(1440)]).toEqual(["15 minutes", "1 hour", "4 hours", "1 day"]);
+  });
+
+  it("tells each sender's state", () => {
+    const now = Date.parse("2026-12-29T12:00:00Z");
+    const base = { stack: "ES", ids: ["es"], host: "es-sh", generation: "g1", heldGeneration: "g1", newestSentAt: "2026-12-29T03:00:00Z" };
+    expect(senderState(base, now)).toEqual({ state: "current" });
+    expect(senderState({ ...base, generation: "g2" }, now).state).toBe("waiting");
+    expect(senderState({ ...base, heldGeneration: undefined }, now).state).toBe("notImported");
+    // Quiet after the Imports tab's stale days (default 7), not before: a weekly sender is not.
+    expect(senderState({ ...base, newestSentAt: "2026-12-25T03:00:00Z" }, now).state).toBe("current");
+    expect(senderState({ ...base, newestSentAt: "2026-12-21T03:00:00Z" }, now)).toEqual({ state: "quiet", days: 8 });
+    expect(senderState({ ...base, newestSentAt: "2026-12-25T03:00:00Z" }, now, 2)).toEqual({ state: "quiet", days: 4 });
+    const arriving = { generation: "g2", parts: 9, received: 4, firstSeenAt: "2026-12-29T11:30:00Z" };
+    expect(senderState({ ...base, newerIncomplete: arriving }, now).state).toBe("arriving");
+    expect(senderState({ ...base, newerIncomplete: { ...arriving, firstSeenAt: "2026-12-29T10:30:00Z" } }, now).state).toBe("stuck");
+    expect(senderState({ ...base, missing: true, heldSentAt: "2026-11-29T12:00:00Z" }, now)).toEqual({ state: "missing", days: 30 });
+    expect(senderState({ ...base, newerUnreadable: true }, now).state).toBe("unreadable");
   });
 });

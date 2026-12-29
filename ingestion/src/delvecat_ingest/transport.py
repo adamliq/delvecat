@@ -52,6 +52,10 @@ def _fatal(messages: Any) -> list[str]:
 
 
 USER_AGENT = "delvecat-ingest"
+# The events a search run as a job keeps for its results (oneshot searches return all of
+# theirs: count=0). Above the most any search here returns: the parts of a catalog sent
+# through an index, from every host that sent them.
+MAX_JOB_EVENTS = 1_000_000
 
 
 class WriteAttemptError(RuntimeError):
@@ -546,6 +550,9 @@ class HttpTransport:
                 "earliest_time": earliest,
                 "latest_time": latest,
                 "timeout": 120,  # keep the finished job only briefly
+                # A job keeps 10,000 events by default and drops the rest without a word:
+                # a search that returns events (not a table of stats) would come back cut.
+                "max_count": MAX_JOB_EVENTS,
             },
             timeout=self._search_wait(),
         )

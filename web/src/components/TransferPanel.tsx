@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { CatalogBundle } from "../generated/catalog";
 import {
   bytesToBase64, DEFAULT_EXCHANGE_INDEX, emptyIndexText, exportCatalog, importAgeDays, importCatalog, importedFromOtherHost, isIndexName, lookInIndex, newOffers, offerState,
-  removeImported, scheduledImportHosts, scheduledImportIndex, scheduledImportNew, STALE_IMPORT_DAYS, type ImportMode, type ImportSummary, type IndexOffer, type OfferState,
+  ignoreStack, removeImported, scheduledImportHosts, scheduledImportIndex, scheduledImportNew, setStaleImportDays, staleBadge, staleImportDays, unignoreStack, type DeclinedStack, type ImportMode, type ImportSummary, type IndexOffer, type OfferState,
 } from "../lib/transfer";
 import { IMPORT_SCHEDULE_NAME, readSchedule } from "../lib/schedule";
 import { importOptions } from "../lib/importSchedule";
@@ -17,8 +17,10 @@ const STATE_WORDS: Record<OfferState, string> = {
   newer: "Newer than the copy imported",
   older: "Older than the copy imported",
   new: "Not imported yet",
+  declined: "Not imported: removed or ignored here",
   incomplete: "Still arriving",
   unreadable: "From a newer Licoryx Delvecat: upgrade the app here to import it",
+  tooLarge: "Too large to read here: not imported",
 };
 /** One copy in the index: a generation sent by a host. */
 const offerKey = (o: IndexOffer) => `${o.generation}|${o.host}`;
@@ -34,7 +36,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
 }) {
   const [from, setFrom] = useState<"stack" | "file" | "index">("stack");
   const [index, setIndex] = useState(DEFAULT_EXCHANGE_INDEX);
-  const [found, setFound] = useState<{ index: string; offers: IndexOffer[]; indexEvents?: number | null } | null>(null);
+  const [found, setFound] = useState<{ index: string; offers: IndexOffer[]; indexEvents?: number | null; declined: DeclinedStack[] } | null>(null);
   // The index scheduled builds refresh imported stacks from (undefined: none, or unknown).
   const [refreshIndex, setRefreshIndex] = useState<string | undefined>(undefined);
   // The hosts whose new stacks scheduled builds import from that index (importhosts).
@@ -42,6 +44,8 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
   // Whether scheduled builds import new stacks from that index (from refreshHosts, or any).
   const [refreshNew, setRefreshNew] = useState(false);
   const [scheduleKnown, setScheduleKnown] = useState(false);
+  // Days after which an imported stack's copy is flagged as old (kept in this browser).
+  const [staleDays, setStaleDays] = useState(staleImportDays);
   // Who refreshes them: the scheduled import (between builds), or scheduled builds.
   const [refreshBy, setRefreshBy] = useState<"import" | "build">("build");
   const [bulk, setBulk] = useState<{ done: number; of: number } | null>(null);
@@ -122,8 +126,11 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
   // A new stack that two allowed hosts send is left for a person to import.
   const sentByOtherAllowed = (o: IndexOffer, all: IndexOffer[]) =>
     all.some((x) => allowedHost(x.host) && x.host.toLowerCase() !== o.host.toLowerCase() && x.instances.some((i) => o.instances.some((j) => j.id === i.id)));
-  const doRemove = async (id: string, name: string) => {
-    if (!window.confirm(`Remove ${name} from this stack's catalog? Import it again to bring it back.`)) return;
+  const doRemove = async (id: string, name: string, fromIndex: boolean) => {
+    // Builds and checks that add new stacks would bring it back from its next copy; the app
+    // keeps it out of them now, until a person imports it again.
+    const adds = fromIndex && refreshNew ? ` The scheduled ${refreshBy === "import" ? "import" : "build"} adds new stacks from index ${refreshIndex ?? "?"}: it will leave ${name} out from now on.` : "";
+    if (!window.confirm(`Remove ${name} from this stack's catalog?${adds} Import it again to bring it back.`)) return;
     setBusy("import");
     setError(null);
     try {
@@ -251,7 +258,21 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
       .filter((o) => offerState(o, bundle) === "newer")
       .flatMap((o) => o.instances.map((x) => x.id).filter((id) => imported.some((i) => i.id === id && i.imported?.index === found?.index && (i.imported?.host ?? "") === o.host))),
   );
-  const toTake = found && found.index === index ? newOffers(found.offers, bundle) : [];
+  const toTake = found && found.index === index ? newOffers(found.offers, bundle, found.declined) : [];
+  // Ignore a new stack (or stop ignoring it): only the app's list of stacks kept out of
+  // builds that add new ones is written, not the catalog.
+  const setIgnored = async (o: IndexOffer, ignore: boolean, name: string) => {
+    setBusy("import");
+    setError(null);
+    try {
+      for (const i of o.instances) await (ignore ? ignoreStack(i.id, o.host) : unignoreStack(i.id));
+      await look(name);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   return (
     <section className="card transfer" id="build-transfer">
@@ -268,7 +289,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
           <ul className="plain-list imported-list">
             {imported.map((i) => {
               const days = importAgeDays(i.imported?.at);
-              const stale = days !== undefined && days > STALE_IMPORT_DAYS;
+              const stale = staleBadge(i.imported, staleDays, scheduleKnown ? refreshIndex : undefined);
               return (
                 <li key={i.id}>
                   <strong>{i.name ?? i.id}</strong>{" "}
@@ -278,10 +299,10 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
                     {days !== undefined && <>, {days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`}</>}
                     {i.imported?.by && <> by {i.imported.by}</>}
                   </span>
-                  {stale && <> <span className="status-label status-warning" title={`Imported stacks change only when imported again; this one is over ${STALE_IMPORT_DAYS} days old`}>! Not refreshed for {days} days</span></>}
+                  {stale && <> <span className="status-label status-warning" title={stale.title}>! {stale.text}</span></>}
                   {waiting.has(i.id) && <> <span className="status-label status-partial" title={`A newer copy from ${i.imported?.host ?? "the same host"} is complete in index ${found?.index}`}>Newer copy waiting in index {found?.index}</span></>}
                   {inSplunk && canImport && (
-                    <> <button type="button" className="link-btn small" disabled={busy !== null} onClick={() => void doRemove(i.id, i.name ?? i.id)}>Remove</button></>
+                    <> <button type="button" className="link-btn small" disabled={busy !== null} onClick={() => void doRemove(i.id, i.name ?? i.id, !!i.imported?.index)}>Remove</button></>
                   )}
                 </li>
               );
@@ -298,6 +319,12 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
               "They change only when imported again: import them regularly (below) to keep them current."
             )}
           </p>
+          <label className="muted small">
+            Flag a stack whose copy was sent more than{" "}
+            <input type="number" min={1} max={365} value={staleDays} aria-label="Days before a stack is flagged" style={{ width: "4.5em" }}
+              onChange={(e) => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 1 && n <= 365) { setStaleDays(n); setStaleImportDays(n); } }} />{" "}
+            days ago (this browser)
+          </label>
         </>
       )}
 
@@ -344,7 +371,8 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
                     <thead><tr><th>Stack</th><th>Sent by</th><th>Built</th><th>Sent</th><th>Objects</th><th>Size</th><th>Status</th><th /></tr></thead>
                     <tbody>
                       {found.offers.map((o) => {
-                        const state = offerState(o, bundle);
+                        const state = offerState(o, bundle, found.declined);
+                        const kept = found.declined.find((d) => o.instances.some((i) => i.id === d.id));
                         const otherHost = importedFromOtherHost(o, bundle);
                         return (
                           <tr key={offerKey(o)}>
@@ -358,13 +386,22 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
                               {state === "incomplete" ? `${STATE_WORDS[state]} (${o.received} of ${o.parts} parts)` : STATE_WORDS[state]}
                               {otherHost !== undefined && state !== "incomplete" && <div className="muted small">The copy imported came from {otherHost ? <code>{otherHost}</code> : "an unknown host"}</div>}
                               {o.newerIncomplete && <div className="muted small">A newer copy is arriving ({o.newerIncomplete.received} of {o.newerIncomplete.parts} parts)</div>}
+                              {o.newerUnreadable && <div className="muted small">A newer copy, sent {when(o.newerUnreadable.sentAt)}, is from a newer Licoryx Delvecat: upgrade the app here to take it</div>}
+                              {o.newerTooLarge && <div className="muted small">A newer copy, sent {when(o.newerTooLarge.sentAt)}, is too large to read here</div>}
+                              {state === "declined" && kept && <div className="muted small">{kept.how === "ignored" ? "Ignored" : "Removed"}{kept.by && <> by {kept.by}</>}{kept.at && <> on {when(kept.at)}</>}: builds and checks that add new stacks leave it out until it is imported</div>}
                               {state === "new" && found.index === refreshIndex && allowedHost(o.host) && !sentByOtherAllowed(o, found.offers) && <div className="muted small">The next scheduled {refreshBy === "import" ? "import" : "build"} adds it{refreshHosts.length > 0 && " (an allowed host)"}</div>}
                             </td>
                             <td>
-                              {state !== "own" && state !== "current" && state !== "incomplete" && state !== "unreadable" && (
+                              {state !== "own" && state !== "current" && state !== "incomplete" && state !== "unreadable" && state !== "tooLarge" && (
                                 <button type="button" className="btn btn-small" disabled={busy !== null} onClick={() => void importOffer(o, found.index)}>
-                                  {importing === offerKey(o) ? "Importing…" : state === "new" ? "Import" : "Import this copy"}
+                                  {importing === offerKey(o) ? "Importing…" : state === "new" || state === "declined" ? "Import" : "Import this copy"}
                                 </button>
+                              )}
+                              {(state === "new" || state === "declined") && (
+                                <> <button type="button" className="link-btn small" disabled={busy !== null} onClick={() => void setIgnored(o, state === "new", found.index)}
+                                  title={state === "new" ? "Builds and checks that add new stacks leave it out (you can still import it here)" : "Let builds and checks that add new stacks take it again"}>
+                                  {state === "new" ? "Ignore" : "Stop ignoring"}
+                                </button></>
                               )}
                             </td>
                           </tr>

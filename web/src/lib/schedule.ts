@@ -1,5 +1,6 @@
 import { APP, splunkdUrl } from "./splunkSource";
-import { formKey } from "./splunkBuild";
+import { formKey, redactOption, withNeeds, type BuildOptions } from "./splunkBuild";
+import type { ImportOptions } from "./importSchedule";
 
 /** The scheduled report the app ships (disabled) for building on a schedule. */
 export const SCHEDULE_NAME = "Licoryx Delvecat - scheduled build";
@@ -15,7 +16,10 @@ export interface Schedule {
   cron: string;
   search: string;
   nextRun?: string;
-  /** Whether the viewer may change it. */
+  /** When the report was last saved (Splunk's ``updated``): a schedule turned on just now is
+   * not late yet, however long ago the last run was. */
+  updated?: string;
+  /** Whether the viewer may change it (through the app's schedule endpoint). */
   canWrite: boolean;
 }
 export interface When {
@@ -77,7 +81,7 @@ export async function readSchedule(fetchFn: Fetch = (u, i) => fetch(u, i), name:
   const resp = await fetchFn(splunkdUrl(`${path(name)}?output_mode=json`), { credentials: "same-origin", cache: "no-store" });
   if (resp.status === 404) return null;
   if (!resp.ok) throw new Error(`Could not read the schedule (HTTP ${resp.status})`);
-  type Body = { entry: { content: Record<string, unknown>; acl?: { can_write?: boolean } }[] };
+  type Body = { entry: { content: Record<string, unknown>; updated?: unknown; acl?: { can_write?: boolean } }[] };
   const e = ((await resp.json()) as Body).entry[0];
   const c = e.content;
   const on = (v: unknown) => v === true || v === 1 || v === "1" || v === "true";
@@ -86,26 +90,109 @@ export async function readSchedule(fetchFn: Fetch = (u, i) => fetch(u, i), name:
     cron: String(c.cron_schedule ?? ""),
     search: String(c.search ?? ""),
     nextRun: splunkTime(c.next_scheduled_time),
-    canWrite: e.acl?.can_write !== false,
+    ...(typeof e.updated === "string" && !Number.isNaN(Date.parse(e.updated)) ? { updated: e.updated } : {}),
+    // Only publishers and admins can read the report (default.meta), and the app's schedule
+    // endpoint writes it for both: Splunk's own can_write is false for publishers, since they
+    // may not write its search text themselves.
+    canWrite: true,
   };
 }
 
-/** Turn the schedule on (with this search and cron) or off. Only the app's own report. */
-export async function saveSchedule(s: { enabled: boolean; cron: string; search: string }, fetchFn: Fetch = (u, i) => fetch(u, i), name: ReportName = SCHEDULE_NAME): Promise<void> {
-  const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded", "X-Requested-With": "XMLHttpRequest" };
+/** The build options the scheduled build is saved with, as the app's schedule endpoint takes
+ * them: the endpoint writes the search itself (it runs as Splunk's system user), the same
+ * one buildSearch makes. The parts go with what they need, as a build here runs them. */
+export interface BuildScheduleOptions {
+  parts: string[];
+  searchTimeout: number;
+  redact: "none" | "internal";
+  fieldIndexes?: string;
+  rsyslogPaths?: string;
+  acsStack?: string;
+  instance?: string;
+  instanceName?: string;
+  role?: "master" | "slave";
+  hostName?: string;
+  webUrl?: string;
+  replaceSmaller?: boolean;
+  importIndex?: string;
+  importNew?: boolean;
+  importHosts?: string;
+  maxParts?: number;
+  maxSizeMb?: number;
+}
+
+export function buildScheduleOptions(o: BuildOptions): BuildScheduleOptions {
+  const out: BuildScheduleOptions = {
+    parts: withNeeds(o.parts),
+    searchTimeout: Math.max(0, Math.round(o.searchTimeout)),
+    redact: redactOption(o.redact),
+  };
+  const text = (v: string | undefined) => (v ?? "").trim();
+  if (o.parts.includes("fields") && text(o.fieldIndexes)) out.fieldIndexes = text(o.fieldIndexes);
+  if (o.parts.includes("rsyslog") && text(o.rsyslogPaths)) out.rsyslogPaths = text(o.rsyslogPaths);
+  if (o.parts.includes("acsAllowlists") && text(o.acsStack)) out.acsStack = text(o.acsStack).toLowerCase();
+  if (text(o.instance)) out.instance = text(o.instance);
+  if (text(o.instanceName)) out.instanceName = text(o.instanceName);
+  if (o.delvecatRole === "master" || o.delvecatRole === "slave") out.role = o.delvecatRole;
+  if (text(o.hostName)) out.hostName = text(o.hostName);
+  if (o.webUrl) out.webUrl = o.webUrl;
+  if (o.replaceSmaller) out.replaceSmaller = true;
+  if (text(o.importIndex)) {
+    out.importIndex = text(o.importIndex);
+    if (o.importNew !== undefined) out.importNew = o.importNew;
+    if (text(o.importHosts)) out.importHosts = text(o.importHosts);
+    if (o.maxParts !== undefined) out.maxParts = o.maxParts;
+    if (o.maxSizeMb !== undefined) out.maxSizeMb = o.maxSizeMb;
+  }
+  return out;
+}
+
+/** What the Build page asks the app's schedule endpoint for: one of its own two reports on
+ * (when, and with which options) or off (its search and time stay as saved). */
+export type ScheduleRequest =
+  | { report: "build"; enabled: true; cron: string; options: BuildScheduleOptions; sendIndex?: string }
+  | { report: "import"; enabled: true; cron: string; options: ImportOptions }
+  | { report: "build" | "import"; enabled: false };
+
+/**
+ * Turn a schedule on or off, through the app's endpoint /services/delvecat/schedule. The
+ * reports run as Splunk's system user, so the page never writes their search: it sends the
+ * options and the endpoint (publishers and admins only) writes the search from them.
+ */
+export async function saveSchedule(req: ScheduleRequest, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<void> {
+  const problem = req.enabled ? optionsProblem(req.options) : null;
+  if (problem) throw new Error(problem);
+  const headers: Record<string, string> = { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" };
   const key = formKey();
   if (key) headers["X-Splunk-Form-Key"] = key;
-  const body = new URLSearchParams({
-    output_mode: "json",
-    search: s.search,
-    cron_schedule: s.cron,
-    is_scheduled: "1",
-    disabled: s.enabled ? "0" : "1",
-  });
-  const resp = await fetchFn(splunkdUrl(path(name)), { method: "POST", credentials: "same-origin", headers, body: body.toString() });
-  if (resp.status === 401 || resp.status === 403) throw new Error(`Only catalog publishers (delvecat_publisher) and admins can schedule ${name === SCHEDULE_NAME ? "builds" : "imports"}.`);
-  if (!resp.ok) {
-    const msg = await resp.json().then((b: { messages?: { text: string }[] }) => b.messages?.map((m) => m.text).join("; ")).catch(() => "");
-    throw new Error(msg || `Could not save the schedule (HTTP ${resp.status})`);
-  }
+  const resp = await fetchFn(splunkdUrl("/services/delvecat/schedule?output_mode=json"), { method: "POST", credentials: "same-origin", headers, body: JSON.stringify(req) });
+  if (resp.ok) return;
+  const msg = await resp.json().then((b: { error?: unknown }) => (typeof b?.error === "string" ? b.error : "")).catch(() => "");
+  if (resp.status === 404) throw new Error("The schedule endpoint is not available: update the app on this Splunk, then restart Splunk.");
+  if ((resp.status === 401 || resp.status === 403) && !msg) throw new Error(`Only catalog publishers (delvecat_publisher) and admins can schedule ${req.report === "build" ? "builds" : "imports"}.`);
+  throw new Error(msg || `Could not save the schedule (HTTP ${resp.status})`);
 }
+
+/** Why the endpoint would refuse these options for their text, said before asking it: a $,
+ * a backtick or a control character in any text value (the endpoint refuses them because
+ * Splunk fills $name$ tokens in when a report is started, and a backtick starts a macro). */
+export function optionsProblem(options: object): string | null {
+  for (const [name, v] of Object.entries(options)) {
+    // eslint-disable-next-line no-control-regex
+    if (typeof v === "string" && /[$`\x00-\x1f\x7f]/.test(v)) return `${name} may not hold $, backticks or control characters.`;
+  }
+  return null;
+}
+
+/** Whether a saved search is one this page has the app write: | delvecatbuild (sent on to an
+ * index or not) or | delvecatimport, with nothing piped after. Another one was written
+ * past the page (by an admin, or before publishers lost write access to the report). */
+export function isAppSearch(search: string, name: ReportName = SCHEDULE_NAME): boolean {
+  const s = search.trim();
+  if (/[`$\n\r]/.test(s)) return false;
+  return (name === SCHEDULE_NAME ? BUILD_SEARCH : IMPORT_SEARCH).test(s);
+}
+// One option: name=value, the value bare or in double quotes (escapes allowed).
+const ARG = String.raw`[a-z]+=(?:"(?:[^"\\]|\\.)*"|[^\s"|\[\]]+)`;
+const BUILD_SEARCH = new RegExp(String.raw`^\| delvecatbuild(?: ${ARG})*(?: \| collect index=[A-Za-z0-9_][A-Za-z0-9_-]{0,79})?$`);
+const IMPORT_SEARCH = new RegExp(String.raw`^\| delvecatimport(?: ${ARG})+$`);

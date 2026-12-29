@@ -54,16 +54,23 @@ def es():
 class FakeIndex:
     """Events in an index, and the three searches the exchange runs over them."""
 
+    # When the events were indexed (seconds since 1970): after every copy's sentAt in
+    # these tests, unless a test says otherwise; each event a second after the one before.
+    INDEXED = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp()
+
     def __init__(self):
         self.events: list[dict] = []
         self.searches: list[str] = []
+        self.clock = self.INDEXED
 
-    def send(self, rows, host):
+    def send(self, rows, host, indexed=None):
         # As Splunk keeps them: empty fields left out, and field extraction drops the
         # trailing "=" of a value (base64 padding).
         for r in rows:
             fields = {k: str(v).rstrip("=") for k, v in r.items() if v is not None}
-            self.events.append({"host": host, **fields})
+            self.clock += 1
+            when = self.clock if indexed is None else indexed.timestamp()
+            self.events.append({"host": host, **fields, "_indextime": when})
 
     def search(self, name, spl, earliest="-24h", latest="now"):
         assert re.search(r'index="delvecat_exchange"', spl)
@@ -72,11 +79,33 @@ class FakeIndex:
         named = re.search(r"delvecat_generation IN \(([^)]*)\)", spl)
         gens = {only[1]} if only else set(re.findall(r'"([^"]+)"', named[1])) if named else None
         if name == "exchange manifests":
-            return [
-                {"host": e["host"], GEN: e[GEN], MANIFEST: e[MANIFEST]}
-                for e in self.events
-                if e.get(KIND) == "manifest" and (gens is None or e[GEN] in gens)
-            ]
+            # | dedup generation host | sort 0 - _indextime | streamstats count by host
+            # instance | where count<=KEEP_COPIES, newest first as Splunk returns events.
+            keep = exchange.KEEP_COPIES
+            assert f"dedup {GEN} host | sort 0 - _indextime" in spl
+            assert f"streamstats count as delvecat_rank by host {exchange.INSTANCE}" in spl
+            assert f"where delvecat_rank<={keep}" in spl and "delvecat_indexed=_indextime" in spl
+            seen, rank, out = set(), {}, []
+            ordered = sorted(
+                (e for e in reversed(self.events) if e.get(KIND) == "manifest"),
+                key=lambda e: -e.get("_indextime", 0),
+            )
+            for e in ordered:
+                if (gens is not None and e[GEN] not in gens) or (e[GEN], e["host"]) in seen:
+                    continue
+                seen.add((e[GEN], e["host"]))
+                group = (e["host"], e.get(exchange.INSTANCE))
+                rank[group] = rank.get(group, 0) + 1
+                if rank[group] <= keep:
+                    out.append(
+                        {
+                            "host": e["host"],
+                            GEN: e[GEN],
+                            MANIFEST: e[MANIFEST],
+                            "delvecat_indexed": str(e.get("_indextime", "")),
+                        }
+                    )
+            return out
         if name == "exchange parts":  # whole part numbers from 1: dc and max by generation host
             assert gens, "parts are counted only for the copies named"
             assert "p=tonumber(delvecat_part)" in spl and "where p>=1 AND p=floor(p)" in spl
@@ -349,15 +378,32 @@ def test_one_bad_copy_does_not_fail_the_build(hub, es, monkeypatch):
         index.send(export_rows({**es, "schemaVersion": "0.9.0"}, now=T2), "es-sh")
     index.send(export_rows(hub, now=T2), "hub-sh")
     fresh, reports = refresh(index, kept, INDEX, "scheduled build", "main")
-    failed = [r for r in reports if r["status"] == "failed"]
-    assert len(failed) == 1 and failed[0]["instance"] == "main"
-    assert failed[0]["message"].startswith("ES search head: The copy x20261121")
-    assert "schema version 0.9.0" in failed[0]["message"] and "upgrade" in failed[0]["message"]
-    assert failed[0]["message"].endswith("kept the last copy")
+    # Its manifest says so: the copy before it, which this version reads, stays (taken
+    # already), and the report says to upgrade.
+    assert not [r for r in reports if r["status"] == "failed"]
+    newer = [r for r in reports if "newer Licoryx Delvecat" in r["message"]]
+    assert len(newer) == 1 and newer[0]["status"] == "skipped"
+    assert newer[0]["message"].startswith("ES search head: a newer copy, sent 2026-11-21")
+    assert "upgrade the app here" in newer[0]["message"]
     assert marks(fresh)["es"]["sentAt"] == "2026-11-20T03:00:00Z"  # the last copy kept
     assert marks(fresh)["hub"]["sentAt"] == "2026-11-21T03:00:00Z"  # the other refreshed
+    # A copy whose manifest says it is readable, but whose catalog is not: refused at fetch.
+    with monkeypatch.context() as m:
+        m.setattr(exchange, "check_catalog", lambda _b: None)
+        rows = export_rows({**es, "schemaVersion": "0.9.0"}, now=T3)
+    manifest = json.loads(base64.b64decode(exchange._padded(rows[0][MANIFEST])))
+    manifest["schemaVersion"] = es["schemaVersion"]
+    rows[0][MANIFEST] = base64.b64encode(json.dumps(manifest).encode()).decode()
+    index.send(rows, "es-sh")
+    fresh, reports = refresh(index, fresh, INDEX, "scheduled build", "main")
+    failed = [r for r in reports if r["status"] == "failed"]
+    assert len(failed) == 1 and failed[0]["instance"] == "main"
+    assert failed[0]["message"].startswith("ES search head: The copy x20261122")
+    assert "schema version 0.9.0" in failed[0]["message"] and "upgrade" in failed[0]["message"]
+    assert failed[0]["message"].endswith("kept the last copy")
+    assert marks(fresh)["es"]["sentAt"] == "2026-11-20T03:00:00Z"
     # A redacted copy cannot be combined: the same.
-    index.send(export_rows({**es, "redaction": {"profile": "internal"}}, now=T3), "es-sh")
+    index.send(export_rows({**es, "redaction": {"profile": "internal"}}, now=T4), "es-sh")
     fresh, reports = refresh(index, fresh, INDEX, "scheduled build", "main")
     assert any(r["status"] == "failed" and "redacted" in r["message"] for r in reports)
     assert marks(fresh)["es"]["sentAt"] == "2026-11-20T03:00:00Z"
@@ -520,12 +566,30 @@ def test_after_some_rounds_the_rest_are_counted_at_once(es):
     times = [datetime(2026, 11, d, 3, 0, tzinfo=timezone.utc) for d in range(1, 7)]
     for t in times:
         index.send(export_rows(es, now=t), "es-sh")
-    oldest = export_rows(es, now=times[0])[0][GEN]
+    # Only the oldest copy the manifests search returns is complete.
+    oldest = export_rows(es, now=times[-exchange.KEEP_COPIES])[0][GEN]
     index.events = [e for e in index.events if e[GEN] == oldest or e.get(KIND) == "manifest"]
     index.searches.clear()
     [offer] = offers(index)
     assert offer["generation"] == oldest and offer["importable"]
     assert len(_parts_asked(index)) == exchange.ROUNDS
+
+
+def test_the_manifests_search_returns_a_few_copies_of_each_stack(es, hub):
+    """Of each stack, by host: the newest copies (by when they were indexed), as many as
+    the parts searches can reach; however many were sent in 30 days."""
+    index = FakeIndex()
+    for d in range(1, 21):
+        when = datetime(2026, 11, d, 3, 0, tzinfo=timezone.utc)
+        index.send(export_rows(es, now=when)[:1], "es-sh")  # manifests only
+        index.send(export_rows(hub, now=when)[:1], "hub-sh")
+    by: dict[str, list[str]] = {}
+    for m, host in exchange._manifests(index, INDEX, "-30d"):
+        by.setdefault(host, []).append(m["generation"])
+    assert {h: len(g) for h, g in by.items()} == {"es-sh": 4, "hub-sh": 4}
+    assert exchange.KEEP_COPIES == exchange.ROUNDS + 1 == 4
+    newest = export_rows(es, now=datetime(2026, 11, 20, 3, 0, tzinfo=timezone.utc))[0][GEN]
+    assert by["es-sh"][0] == newest
 
 
 def test_a_copy_from_a_newer_version_is_listed_but_not_imported(hub, es):
@@ -680,3 +744,244 @@ def test_new_stacks_from_any_host_without_a_host_list(hub, es):
     # Without import_new or hosts, nothing new is taken.
     kept, reports = refresh(index, empty, INDEX, "s", "main")
     assert kept is empty and "import them once" in reports[0]["message"]
+
+
+# --- copies that must not break a build (checked one by one, bounded in size) ------------
+
+
+def _with_manifest(rows, **changes):
+    """``rows`` with their manifest changed (as a sender could write it)."""
+    manifest = json.loads(base64.b64decode(exchange._padded(rows[0][MANIFEST])))
+    manifest.update(changes)
+    packed = base64.b64encode(json.dumps(manifest).encode()).decode().rstrip("=")
+    return [{**rows[0], MANIFEST: packed}, *rows[1:]]
+
+
+EMPTY = {"instances": [], "entities": [], "edges": []}
+
+
+def test_a_copy_with_an_object_of_this_stack_is_refused_at_once(es):
+    """An object whose id is this stack's ("main:..."), in a copy of another stack, would
+    pass the copy's own checks and fail the merge with this stack's part, after every copy
+    was taken: the whole build, every build until it ages out."""
+    forged = {"id": "main:index:forged", "type": "index", "name": "forged", "instance": "es"}
+    index = FakeIndex()
+    index.send(export_rows({**es, "entities": [*es["entities"], forged]}, now=T1), "es-sh")
+    kept, reports = refresh(
+        index, EMPTY, INDEX, "scheduled build", "main", own_ids={"main"}, import_new=True
+    )
+    assert kept is EMPTY and [r["status"] for r in reports] == ["failed"]
+    assert "object main:index:forged is not of its instance es" in reports[0]["message"]
+    assert reports[0]["message"].endswith("not added")
+    # Nor an object that says it is of one instance with the id of another.
+    other = {**forged, "id": "hub:index:forged"}
+    index = FakeIndex()
+    index.send(export_rows({**es, "entities": [*es["entities"], other]}, now=T1), "es-sh")
+    with pytest.raises(ExchangeError, match="not of its instance"):
+        fetch(index, INDEX, offers(index)[0])
+
+
+def test_a_redacted_copy_is_not_added_even_to_an_empty_catalog(es):
+    """With nothing imported yet the copy is not combined with anything here, so combine()
+    does not refuse it: the merge with this stack's part would, failing the build."""
+    index = FakeIndex()
+    index.send(export_rows({**es, "redaction": {"profile": "internal"}}, now=T1), "es-sh")
+    kept, reports = refresh(index, EMPTY, INDEX, "s", "main", own_ids={"main"}, import_new=True)
+    assert kept is EMPTY and [r["status"] for r in reports] == ["failed"]
+    assert "is redacted" in reports[0]["message"]
+
+
+def test_a_relayed_copy_that_also_holds_this_stack_is_still_taken_for_its_own(hub, es):
+    """A slave that relays (instances=) may send the copy of this master it imported from
+    here, beside its own stack: that part is left out, and the rest is taken as before."""
+    index = FakeIndex()
+    index.send(export_rows(es, now=T1), "es-sh")
+    kept = imported(index, offers(index)[0])
+    both = combine(es, mark_imported(hub, "index hub", "bob"))[0]
+    index.send(export_rows(both, {"es", "hub"}, now=T2), "es-sh")
+    fresh, reports = refresh(index, kept, INDEX, "s", "hub", own_ids={"hub"})
+    assert [r["status"] for r in reports] == ["ok"], reports
+    assert marks(fresh)["es"]["generation"] != marks(kept)["es"]["generation"]
+    assert [i["id"] for i in fresh["instances"]] == ["es"]
+    # And when new stacks are added from it: es is added, this stack's own is not.
+    fresh, reports = refresh(index, EMPTY, INDEX, "s", "hub", own_ids={"hub"}, import_new=True)
+    assert [i["id"] for i in fresh["instances"]] == ["es"], reports
+
+
+def test_a_held_copy_dated_in_the_future_does_not_hold_back_newer_ones(es):
+    """A marker written before sentAt was clamped to the index time may carry the sender's
+    date in the future: it is read as no later than when it was imported."""
+    index = FakeIndex()
+    index.send(export_rows(es, now=T1), "es-sh")
+    kept = imported(index, offers(index)[0])
+    for i in kept["instances"]:
+        i["imported"] = {
+            **i["imported"],
+            "sentAt": "2031-01-01T00:00:00Z",
+            "at": "2026-11-20T04:00:00+00:00",
+        }
+    index.send(export_rows(es, now=T2), "es-sh")
+    fresh, reports = refresh(index, kept, INDEX, "s", "main")
+    assert [r["status"] for r in reports] == ["ok"], reports
+    assert "refreshed with the copy sent 2026-11-21T03:00:00Z" in reports[0]["message"]
+    assert marks(fresh)["es"]["sentAt"] == "2026-11-21T03:00:00Z"
+
+
+def test_a_stack_kept_that_clashes_with_this_stack_is_left_out_not_the_build(hub, es):
+    from delvecat_ingest.transfer import rebuild
+
+    previous = combine(hub, mark_imported(es, "file es.json.gz", "alice"))[0]
+    # This stack's new build has an object with the id of one of es's.
+    taken = next(e for e in es["entities"] if e["type"] == "index")
+    bundle = {**hub, "entities": [*hub["entities"], {**taken, "instance": "hub"}]}
+    out, reports = rebuild(previous, bundle, {"es"}, now=T1)
+    assert [i["id"] for i in out["instances"]] == ["hub"]
+    [line] = [r for r in reports if r["connector"] == "imports.kept"]
+    assert line["status"] == "failed" and line["message"].startswith("ES search head: left out")
+    assert "appears in more than one bundle" in line["message"]
+
+
+def test_a_copy_larger_than_the_limits_is_listed_not_taken(es):
+    rows = export_rows(es, now=T1, part_chars=4096)
+    index = FakeIndex()
+    index.send(rows, "es-sh")
+    parts = len(rows) - 1
+    [offer] = offers(index, limits=exchange.Limits(parts=parts - 1))
+    assert offer["tooLarge"] and not offer["importable"]
+    with pytest.raises(ExchangeError, match="too large"):
+        fetch(index, INDEX, offer, limits=exchange.Limits(parts=parts - 1))
+    [offer] = offers(index)
+    assert offer["importable"] and "tooLarge" not in offer
+    # Uncompressed beyond the limit: refused before it is all in memory.
+    with pytest.raises(ExchangeError, match="too large to read here"):
+        fetch(index, INDEX, offer, limits=exchange.Limits(expanded=10_000))
+    assert fetch(index, INDEX, offer)["instances"][0]["id"] == "es"
+    kept, reports = refresh(
+        index, EMPTY, INDEX, "s", "main", import_new=True, limits=exchange.Limits(parts=parts - 1)
+    )
+    assert kept is EMPTY and "too large to read here" in reports[0]["message"]
+
+
+def test_a_manifest_that_says_another_size_or_too_much_is_not_believed(es):
+    rows = export_rows(es, now=T1, part_chars=8192)
+    manifest = json.loads(base64.b64decode(exchange._padded(rows[0][MANIFEST])))
+    index = FakeIndex()
+    index.send(_with_manifest(rows, bytes=manifest["bytes"] - 1), "es-sh")
+    with pytest.raises(ExchangeError, match="damaged: larger than its manifest says|size"):
+        fetch(index, INDEX, offers(index)[0])
+    # A thousand instances, or an id of a kilobyte: not a manifest of ours.
+    many = [{"id": f"i{n}", "name": "x"} for n in range(exchange.MAX_INSTANCES + 1)]
+    index = FakeIndex()
+    index.send(_with_manifest(rows, instances=many)[:1], "h")
+    assert offers(index) == []
+    index = FakeIndex()
+    index.send(_with_manifest(rows, instances=[{"id": "i" * 1000}])[:1], "h")
+    assert offers(index) == []
+    # One whose instance field (by which the search keeps a few copies) is not what it
+    # holds: listed by what it holds.
+    index = FakeIndex()
+    index.send([{**rows[0], exchange.INSTANCE: "other"}, *rows[1:]], "es-sh")
+    assert [i["id"] for i in offers(index)[0]["instances"]] == ["es"]
+    # A long name is cut, not refused.
+    index = FakeIndex()
+    index.send(_with_manifest(rows, instances=[{"id": "es", "name": "n" * 5000}]), "es-sh")
+    assert len(offers(index)[0]["instances"][0]["name"]) == exchange.MAX_NAME
+
+
+def test_a_newest_copy_that_loses_parts_does_not_take_the_one_before_back(es):
+    index = FakeIndex()
+    index.send(export_rows(es, now=T1), "es-sh")
+    newer = export_rows(es, now=T2)
+    index.send(newer, "es-sh")
+    kept = imported(index, offers(index)[0])
+    assert marks(kept)["es"]["sentAt"] == "2026-11-21T03:00:00Z"
+    # Its first part ages out (or a peer is down): the copy before it is the newest whole.
+    lost = [e for e in index.events if e[GEN] == newer[0][GEN] and e.get(PART) == "1"]
+    index.events = [e for e in index.events if e not in lost]
+    same, reports = refresh(index, kept, INDEX, "scheduled build", "main")
+    assert same is kept and [r["status"] for r in reports] == ["skipped"]
+    assert reports[0]["message"] == (
+        "ES search head: skipped: the newest copy is not complete here; kept the copy sent "
+        "2026-11-21T03:00:00Z"
+    )
+    # Nor in a check: nothing to take.
+    _, reports = refresh(index, kept, INDEX, "s", "main", take=False)
+    assert not [r for r in reports if r["status"] == "pending"]
+    index.events.extend(lost)
+    _, reports = refresh(index, kept, INDEX, "scheduled build", "main")
+    assert "up to date" in reports[0]["message"]
+
+
+def test_a_stack_sent_from_a_newer_version_is_taken_from_the_copy_this_one_reads(es):
+    index = FakeIndex()
+    index.send(export_rows(es, now=T1), "es-sh")
+    index.send(_with_manifest(export_rows(es, now=T2), schemaVersion="9.0.0"), "es-sh")
+    [offer] = offers(index)
+    assert offer["sentAt"] == "2026-11-20T03:00:00Z" and offer["importable"] and offer["readable"]
+    assert offer["newerUnreadable"]["schemaVersion"] == "9.0.0"
+    added, reports = refresh(index, EMPTY, INDEX, "s", "main", own_ids={"main"}, import_new=True)
+    assert marks(added)["es"]["sentAt"] == "2026-11-20T03:00:00Z"
+    assert reports[0]["status"] == "ok" and "added" in reports[0]["message"]
+    _, reports = refresh(index, added, INDEX, "s", "main")
+    assert [r["status"] for r in reports] == ["ok", "skipped"]
+    assert "newer Licoryx Delvecat: upgrade the app here" in reports[1]["message"]
+
+
+def test_a_copy_dated_in_the_future_does_not_stay_the_newest(es):
+    index = FakeIndex()
+    future = datetime(2031, 1, 1, tzinfo=timezone.utc)
+    forged = export_rows(es, now=future)
+    index.send(forged, "es-sh", indexed=datetime(2027, 1, 1, tzinfo=timezone.utc))
+    honest = export_rows(es, now=datetime(2027, 1, 5, tzinfo=timezone.utc))
+    index.send(honest, "es-sh", indexed=datetime(2027, 1, 5, 0, 1, tzinfo=timezone.utc))
+    [offer] = offers(index)
+    assert offer["generation"] == honest[0][GEN]
+    # And the copy taken is recorded as sent no later than it was indexed here.
+    index = FakeIndex()
+    index.send(forged, "es-sh", indexed=datetime(2027, 1, 1, tzinfo=timezone.utc))
+    kept, _ = refresh(index, EMPTY, INDEX, "s", "main", import_new=True)
+    assert marks(kept)["es"]["sentAt"] == "2027-01-01T00:00:00Z"
+
+
+def test_a_copy_refused_before_is_not_read_again(es):
+    index = FakeIndex()
+    index.send(export_rows(es, now=T1), "es-sh")
+    kept = imported(index, offers(index)[0])
+    bad = export_rows(es, now=T2, part_chars=8192)
+    index.send([*bad[:2], {**bad[2], DATA: "A" * len(bad[2][DATA])}, *bad[3:]], "es-sh")
+    noted: list = []
+    same, reports = refresh(index, kept, INDEX, "s", "main", refusals=noted)
+    assert same is kept and "checksum" in reports[0]["message"]
+    assert noted == [
+        {
+            "generation": bad[0][GEN],
+            "host": "es-sh",
+            "reason": f"The copy {bad[0][GEN]} is damaged: its checksum does not match",
+            "expanded": exchange.MAX_EXPANDED,
+        }
+    ]
+    skip = {(n["generation"], n["host"]): n["reason"] for n in exchange.refused({"refused": noted})}
+    index.searches.clear()
+    _, reports = refresh(index, kept, INDEX, "s", "main", skip=skip)
+    assert "exchange fetch" not in index.searches
+    assert (
+        reports[0]["status"] == "failed" and "not read again until es-sh" in reports[0]["message"]
+    )
+    # A check sees it as nothing to take (not "pending"), so it does not read the catalog.
+    _, reports = refresh(index, kept, INDEX, "s", "main", take=False, skip=skip)
+    assert [r["status"] for r in reports] == ["failed"]
+    # Raised limits read it again; what is not well formed is not used.
+    assert exchange.refused({"refused": noted}, exchange.Limits(expanded=2 * 10**9)) == []
+    assert exchange.refused({"refused": [{"generation": "x", "host": "h", "reason": "r"}]}) == []
+
+
+def test_a_stack_a_person_declined_is_not_added(es):
+    index = FakeIndex()
+    index.send(export_rows(es, now=T1), "es-sh")
+    declined = {"es": {"id": "es", "by": "bob", "at": "2026-11-25T10:00:00+00:00"}}
+    kept, reports = refresh(index, EMPTY, INDEX, "s", "main", import_new=True, declined=declined)
+    assert kept is EMPTY and [r["status"] for r in reports] == ["skipped"]
+    assert reports[0]["message"] == (
+        "ES search head: new, declined by bob on 2026-11-25: not added (import it from the "
+        "Build page to undo)"
+    )

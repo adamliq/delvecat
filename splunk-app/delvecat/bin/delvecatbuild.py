@@ -30,6 +30,9 @@ from delvecat_ingest import acs_store  # noqa: E402
 from delvecat_ingest.connectors.splunk.acs_allowlists import valid_stack  # noqa: E402
 from delvecat_ingest.exchange import (  # noqa: E402
     INDEX_NAME,
+    MAX_EXPANDED,
+    MAX_PARTS,
+    Limits,
     export_rows,
     parse_hosts,
     wait_for_check,
@@ -50,6 +53,7 @@ from delvecat_ingest.transfer import (  # noqa: E402
     check_versions,
     imports_kept,
     imports_refused,
+    read_declined,
     rebuild,
     versions_report,
     without_instances,
@@ -153,6 +157,16 @@ class DelveCatBuild(GeneratingCommand):
         validate=validators.Match(
             "importhosts", r"^\s*([A-Za-z0-9][A-Za-z0-9._-]{0,252}\s*(,\s*|$))*$"
         ),
+    )
+    # How large a copy in that index may be to be read (parts sent; MB once uncompressed):
+    # what forwards into the index cannot make this search hold many GB.
+    maxparts = Option(
+        require=False, validate=validators.Integer(minimum=1, maximum=1_000_000), default=MAX_PARTS
+    )
+    maxsize = Option(
+        require=False,
+        validate=validators.Integer(minimum=1, maximum=100_000),
+        default=MAX_EXPANDED // 1_000_000,
     )
     # Return this stack's catalog as events for | collect (to send it to a main stack
     # through an index) instead of the one-row summary.
@@ -370,6 +384,9 @@ class DelveCatBuild(GeneratingCommand):
             if import_new and not not_kept:
                 not_kept = imports_refused(previous, bundle, bool(self.keepimported))
             adding = import_new and not not_kept
+            limits = Limits(int(self.maxparts), int(self.maxsize) * 1_000_000)
+            # The stacks a person removed or ignored: not added again from the index.
+            declined = read_declined(transport, APP, COLLECTION) if adding else {}
             if imported or adding:
                 progress("adding the instances imported from other stacks")
 
@@ -387,6 +404,8 @@ class DelveCatBuild(GeneratingCommand):
                         new_hosts=hosts,
                         own_ids=own,
                         import_new=import_new,
+                        limits=limits,
+                        declined=declined,
                     )
 
                 # Compared with the whole previous catalog: this stack's objects keep their
@@ -414,6 +433,8 @@ class DelveCatBuild(GeneratingCommand):
                     new_hosts=hosts,
                     own_ids=own,
                     import_new=import_new,
+                    limits=limits,
+                    declined=declined,
                 )
             bundle["ingestionReport"] = [*bundle.get("ingestionReport", []), *refreshed]
             # How long this build has taken so far (the Build page's last build shows it).

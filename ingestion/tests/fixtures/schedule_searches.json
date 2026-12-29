@@ -1,0 +1,156 @@
+{
+ "_comment": "The searches the scheduled reports are saved with: delvecat_ingest.schedule (the app's /delvecat/schedule endpoint) writes them, and the Build page's buildSearch and importSearch make the same ones (tests on both sides read this file).",
+ "build": [
+  {
+   "options": {
+    "parts": [
+     "apps",
+     "savedSearches"
+    ],
+    "searchTimeout": 300,
+    "redact": "none"
+   },
+   "search": "| delvecatbuild parts=\"apps,savedSearches\" searchtimeout=300 redact=none"
+  },
+  {
+   "options": {
+    "parts": [
+     "inventory",
+     "fields"
+    ],
+    "searchTimeout": 120.4,
+    "redact": "internal",
+    "fieldIndexes": "web, app_*,web"
+   },
+   "sendIndex": "delvecat_exchange",
+   "search": "| delvecatbuild parts=\"inventory,fields\" searchtimeout=120 redact=internal fieldindexes=\"web,app_*\" send=true | collect index=delvecat_exchange"
+  },
+  {
+   "options": {
+    "parts": [
+     "rsyslog",
+     "acsAllowlists"
+    ],
+    "searchTimeout": 0,
+    "redact": "none",
+    "rsyslogPaths": "/etc/rsyslog.conf, /etc/rsyslog.d/*.conf",
+    "acsStack": "acme-prod"
+   },
+   "search": "| delvecatbuild parts=\"rsyslog,acsAllowlists\" searchtimeout=0 redact=none rsyslogpaths=\"/etc/rsyslog.conf,/etc/rsyslog.d/*.conf\" acsstack=acme-prod"
+  },
+  {
+   "options": {
+    "parts": [
+     "apps"
+    ],
+    "searchTimeout": 300,
+    "redact": "none",
+    "instance": "sh-eu_1",
+    "instanceName": "Search \"EU\" \\ main",
+    "role": "slave",
+    "hostName": "sh01.example.com",
+    "webUrl": "https://sh01.example.com:8000/en-US/app/delvecat/catalog",
+    "replaceSmaller": true
+   },
+   "sendIndex": "hub_x",
+   "search": "| delvecatbuild parts=\"apps\" searchtimeout=300 redact=none instance=\"sh-eu_1\" instancename=\"Search \\\"EU\\\" \\\\ main\" role=slave hostname=\"sh01.example.com\" weburl=\"https://sh01.example.com:8000/en-US/app/delvecat/catalog\" replacesmaller=true send=true | collect index=hub_x"
+  },
+  {
+   "options": {
+    "parts": [
+     "apps"
+    ],
+    "searchTimeout": 300,
+    "redact": "none",
+    "role": "master",
+    "importIndex": "delvecat_exchange",
+    "importNew": true,
+    "importHosts": "es-sh01, idx.example.com"
+   },
+   "search": "| delvecatbuild parts=\"apps\" searchtimeout=300 redact=none role=master importindex=delvecat_exchange importnew=true importhosts=\"es-sh01,idx.example.com\""
+  },
+  {
+   "options": {
+    "parts": [
+     "apps"
+    ],
+    "searchTimeout": 300,
+    "redact": "none",
+    "importIndex": "delvecat_exchange",
+    "importHosts": "es-sh01"
+   },
+   "search": "| delvecatbuild parts=\"apps\" searchtimeout=300 redact=none importindex=delvecat_exchange importnew=true importhosts=\"es-sh01\""
+  },
+  {
+   "options": {
+    "parts": [
+     "apps"
+    ],
+    "searchTimeout": 300,
+    "redact": "none",
+    "importIndex": "delvecat_exchange",
+    "importNew": false,
+    "importHosts": "es-sh01"
+   },
+   "search": "| delvecatbuild parts=\"apps\" searchtimeout=300 redact=none importindex=delvecat_exchange"
+  },
+  {
+   "options": {
+    "parts": [
+     "apps"
+    ],
+    "searchTimeout": 300,
+    "redact": "none",
+    "importIndex": "delvecat_exchange",
+    "importNew": true,
+    "maxParts": 20000,
+    "maxSizeMb": 1500
+   },
+   "search": "| delvecatbuild parts=\"apps\" searchtimeout=300 redact=none importindex=delvecat_exchange importnew=true maxparts=20000"
+  }
+ ],
+ "import": [
+  {
+   "options": {
+    "index": "delvecat_exchange",
+    "importNew": false,
+    "importHosts": ""
+   },
+   "search": "| delvecatimport index=delvecat_exchange"
+  },
+  {
+   "options": {
+    "index": "hub_x",
+    "importNew": true,
+    "importHosts": "es-sh, idx-cm.example.com,es-sh"
+   },
+   "search": "| delvecatimport index=hub_x importnew=true importhosts=\"es-sh,idx-cm.example.com\""
+  },
+  {
+   "options": {
+    "index": "hub_x",
+    "importNew": true,
+    "importHosts": ""
+   },
+   "search": "| delvecatimport index=hub_x importnew=true"
+  },
+  {
+   "options": {
+    "index": "hub_x",
+    "importNew": false,
+    "importHosts": "es-sh"
+   },
+   "search": "| delvecatimport index=hub_x"
+  },
+  {
+   "options": {
+    "index": "hub_x",
+    "importNew": false,
+    "importHosts": "",
+    "maxParts": 8192,
+    "maxSizeMb": 4000
+   },
+   "search": "| delvecatimport index=hub_x maxsize=4000"
+  }
+ ]
+}

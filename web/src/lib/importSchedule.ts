@@ -6,8 +6,8 @@
  * (document "indexImport").
  */
 import { APP, COLLECTION, splunkdUrl } from "./splunkSource";
-import { invalidHosts, isImportIndex, parseHostList, splQuote } from "./splunkBuild";
-import { DEFAULT_EXCHANGE_INDEX } from "./transfer";
+import { invalidHosts, isImportIndex, limitArgs, limitsOf, limitsProblem, parseHostList, splQuote, type CopyLimits } from "./splunkBuild";
+import { DEFAULT_EXCHANGE_INDEX, staleImportDays } from "./transfer";
 
 export type ImportFrequency = "15m" | "hourly" | "4h" | "daily" | "custom";
 export interface ImportWhen {
@@ -63,7 +63,7 @@ export function describeImport(cron: string): string {
   return `on the schedule ${cron}`;
 }
 
-export interface ImportOptions {
+export interface ImportOptions extends CopyLimits {
   index: string;
   /** Also import the stacks not in the catalog yet sent there. */
   importNew: boolean;
@@ -78,7 +78,7 @@ export function importOptionsProblem(o: ImportOptions): string {
   if (!isImportIndex(o.index.trim())) return "Not an index name (letters, digits, _ and -, up to 80 characters).";
   const bad = o.importNew ? invalidHosts(o.importHosts) : [];
   if (bad.length) return `Not host names: ${bad.join(", ")} (letters, digits, dots, - and _).`;
-  return "";
+  return limitsProblem(o);
 }
 
 /** The SPL of the scheduled import (only valid options are written). */
@@ -90,6 +90,7 @@ export function importSearch(o: ImportOptions): string {
     const hosts = parseHostList(o.importHosts);
     if (hosts.length && !invalidHosts(o.importHosts).length) args.push(`importhosts=${splQuote(hosts.join(","))}`);
   }
+  args.push(...limitArgs(o));
   return `| delvecatimport ${args.join(" ")}`;
 }
 
@@ -100,7 +101,7 @@ export function importOptions(search: string | undefined): ImportOptions {
   const m = /\bimporthosts=(?:"([^"]*)"|([^\s|"]+))/.exec(s);
   const hosts = parseHostList(m?.[1] ?? m?.[2] ?? "");
   const importNew = /\bimportnew=("?)(true|t|1|yes|y)\1(?=\s|\||$)/i.test(s) || hosts.length > 0;
-  return { index, importNew, importHosts: hosts.join(", ") };
+  return { index, importNew, importHosts: hosts.join(", "), ...limitsOf(s) };
 }
 
 /** The values a cron field can take (minute 0-59, hour 0-23), or null when it is not one
@@ -117,6 +118,51 @@ function cronValues(field: string, max: number): Set<number> | null {
     for (let v = from; v <= to; v += step) out.add(v);
   }
   return out;
+}
+
+/**
+ * The longest wait between two runs of a cron expression, in minutes, when it runs every day
+ * (day, month and weekday all *) or on one day of the week: 15 for every 15 minutes, 1440 for
+ * once a day, 10080 for once a week. Null when it is not one of the simple forms, or runs on
+ * some days of the month: then nothing is called overdue.
+ */
+export function expectedIntervalMinutes(cron: string): number | null {
+  const f = cron.trim().split(/\s+/);
+  // Every day, or one day of the week (the scheduled build's weekly choice).
+  const weekly = /^[0-7]$/.test(f[4] ?? "");
+  if (f.length !== 5 || f[2] !== "*" || f[3] !== "*" || (f[4] !== "*" && !weekly)) return null;
+  const minutes = cronValues(f[0], 59);
+  const hours = cronValues(f[1], 23);
+  if (!minutes?.size || !hours?.size) return null;
+  const times = [...hours].flatMap((h) => [...minutes].map((m) => h * 60 + m)).sort((a, b) => a - b);
+  let most = times[0] + (weekly ? 7 * 1440 : 1440) - times[times.length - 1];
+  for (let i = 1; i < times.length; i++) most = Math.max(most, times[i] - times[i - 1]);
+  return most;
+}
+
+/** How many expected intervals may pass without a run before a schedule that is on is said to
+ * have stopped: a skipped run or two is normal on a busy scheduler. */
+export const OVERDUE_INTERVALS = 3;
+
+/** When a schedule that is on should have run again by now and has not: the last run's time,
+ * and the interval expected (minutes). Null when it is not late, or that cannot be told. */
+export function overdue(cron: string, lastAt: string | undefined, now = Date.now(), savedAt?: string): { since: string; every: number } | null {
+  const every = expectedIntervalMinutes(cron);
+  const t = lastAt ? Date.parse(lastAt) : NaN;
+  if (every === null || Number.isNaN(t)) return null;
+  const late = (at: number) => now - at > OVERDUE_INTERVALS * every * 60000;
+  // Nor a schedule saved (turned on, or changed) since: it has not had its turn yet.
+  const saved = savedAt ? Date.parse(savedAt) : NaN;
+  if (!Number.isNaN(saved) && !late(saved)) return null;
+  return late(t) ? { since: lastAt!, every } : null;
+}
+
+/** "15 minutes", "4 hours", "1 day": an interval in minutes, for "expected every …". */
+export function intervalWords(minutes: number): string {
+  const unit = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  if (minutes % 1440 === 0) return unit(minutes / 1440, "day");
+  if (minutes % 60 === 0) return unit(minutes / 60, "hour");
+  return unit(minutes, "minute");
 }
 
 /** Why a cron expression typed by hand is not one Splunk runs, or "" when it is: five
@@ -145,6 +191,40 @@ export function sameMinute(buildCron: string, importCronText: string): boolean {
   return meet(cronValues(bm, 59), cronValues(im, 59)) && meet(cronValues(bh, 23), cronValues(ih, 23));
 }
 
+/** One check, of the last few the document keeps (newest first). */
+export interface ImportRun {
+  state: ImportCheck["state"];
+  startedAt?: string;
+  finishedAt?: string;
+  added: number;
+  refreshed: number;
+  /** New stacks it left for a person. */
+  decide: number;
+  /** The first thing that failed, if anything did. */
+  problem?: string;
+}
+
+/** What one host last sent of one stack, as the last check saw the index. */
+export interface ImportSender {
+  stack: string;
+  ids: string[];
+  host: string;
+  /** The newest complete copy this version can take, and when it was sent. */
+  generation?: string;
+  sentAt?: string;
+  /** When the newest copy of any kind was sent (complete or not). */
+  newestSentAt?: string;
+  /** The copy imported here from this host. */
+  heldGeneration?: string;
+  heldSentAt?: string;
+  /** A newer copy not complete yet, and when a check first saw it. */
+  newerIncomplete?: { generation: string; parts: number; received: number; sentAt?: string; firstSeenAt?: string };
+  /** Imported from the index, but no copy is there any more. */
+  missing?: boolean;
+  newerUnreadable?: boolean;
+  tooLarge?: boolean;
+}
+
 /** The last check, as | delvecatimport keeps it. */
 export interface ImportCheck {
   /** imported: copies taken and the catalog published; nothing: nothing new; skipped: not
@@ -161,7 +241,20 @@ export interface ImportCheck {
   added?: string[];
   refreshed?: string[];
   generation?: string;
+  /** decide: a new stack left for a person (sent by several hosts, or from a newer version). */
   reports?: { status: string; message: string }[];
+  /** Kept from one check to the next: the last time copies were taken. */
+  lastImported?: { at: string; added: string[]; refreshed: string[]; generation?: string };
+  /** The last check that worked (imported, or found nothing new). */
+  lastOkAt?: string;
+  failuresInRow?: number;
+  failingSince?: string;
+  skippedInRow?: number;
+  skippingSince?: string;
+  runs?: ImportRun[];
+  /** New stacks that wait for a person (Imports tab). */
+  needsDecision?: string[];
+  senders?: ImportSender[];
 }
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -173,13 +266,38 @@ export async function readImportCheck(fetchFn: Fetch = (u, i) => fetch(u, i)): P
   if (resp.status === 404) return null;
   if (!resp.ok) throw new Error(`Could not read the last import check (HTTP ${resp.status})`);
   const doc = (await resp.json()) as Record<string, unknown> | null;
-  const states = ["imported", "nothing", "skipped", "failed"];
   // The collection is shared (publishers can write it): only what the panel shows, field by
   // field and as text, so that nothing else written there can reach the page.
-  if (!doc || typeof doc !== "object" || !states.includes(String(doc.state))) return null;
+  if (!doc || typeof doc !== "object" || !["imported", "nothing", "skipped", "failed"].includes(String(doc.state))) return null;
   const text = (v: unknown) => (typeof v === "string" ? v : undefined);
   const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined);
   const generation = typeof doc.generation === "number" ? String(doc.generation) : text(doc.generation);
+  // Bounded as the app bounds it (under a million): the collection is shared, and a count
+  // is shown (and must never be used to size anything) as it is.
+  const count = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < 1_000_000 ? v : undefined);
+  const record = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+  const states = ["imported", "nothing", "skipped", "failed"];
+  const last = record(doc.lastImported);
+  const runs = Array.isArray(doc.runs)
+    ? doc.runs.map(record).filter((r): r is Record<string, unknown> => !!r && states.includes(String(r.state))).slice(0, 20).map((r): ImportRun => ({
+        state: r.state as ImportRun["state"], startedAt: text(r.startedAt), finishedAt: text(r.finishedAt),
+        added: count(r.added) ?? 0, refreshed: count(r.refreshed) ?? 0, decide: count(r.decide) ?? 0, problem: text(r.problem),
+      }))
+    : undefined;
+  const senders = Array.isArray(doc.senders)
+    ? doc.senders.map(record).filter((s): s is Record<string, unknown> => !!s && typeof s.host === "string" && typeof s.stack === "string").slice(0, 200).map((s): ImportSender => {
+        const n = record(s.newerIncomplete);
+        return {
+          stack: s.stack as string, ids: names(s.ids) ?? [], host: s.host as string,
+          generation: text(s.generation), sentAt: text(s.sentAt), newestSentAt: text(s.newestSentAt),
+          heldGeneration: text(s.heldGeneration), heldSentAt: text(s.heldSentAt),
+          newerIncomplete: n && typeof n.generation === "string"
+            ? { generation: n.generation, parts: count(n.parts) ?? 0, received: count(n.received) ?? 0, sentAt: text(n.sentAt), firstSeenAt: text(n.firstSeenAt) }
+            : undefined,
+          missing: s.missing === true || undefined, newerUnreadable: s.newerUnreadable === true || undefined, tooLarge: s.tooLarge === true || undefined,
+        };
+      })
+    : undefined;
   return {
     state: doc.state as ImportCheck["state"],
     message: typeof doc.message === "string" ? doc.message : "",
@@ -198,13 +316,63 @@ export async function readImportCheck(fetchFn: Fetch = (u, i) => fetch(u, i)): P
           .filter((r): r is { status?: unknown; message: string } => !!r && typeof r === "object" && typeof (r as { message?: unknown }).message === "string")
           .map((r) => ({ status: String(r.status), message: r.message }))
       : undefined,
+    lastImported: last && typeof last.at === "string" ? { at: last.at, added: names(last.added) ?? [], refreshed: names(last.refreshed) ?? [], generation: text(last.generation) } : undefined,
+    lastOkAt: text(doc.lastOkAt),
+    failuresInRow: count(doc.failuresInRow),
+    failingSince: text(doc.failingSince),
+    skippedInRow: count(doc.skippedInRow),
+    skippingSince: text(doc.skippingSince),
+    runs,
+    needsDecision: names(doc.needsDecision),
+    senders,
   };
 }
 
+/** "1 new stack waits for you", "3 new stacks wait for you". */
+export function waitingWords(n: number): string {
+  return `${n} new stack${n === 1 ? " waits" : "s wait"} for you`;
+}
+
 /** The last check in a few words, for the panel's heading line. */
-export function checkSummary(c: ImportCheck): string {
-  if (c.state === "imported") return "Imported";
-  if (c.state === "nothing") return "Nothing new";
-  if (c.state === "skipped") return "Skipped";
+export function checkSummary(c: Pick<ImportCheck, "state" | "needsDecision">): string {
+  return runSummary(c.state, c.needsDecision?.length ?? 0);
+}
+
+/** The same for one of the recent runs, which keeps only how many stacks waited. */
+export function runSummary(state: ImportCheck["state"], waiting: number): string {
+  if (state === "imported") return "Imported";
+  // Not "nothing new" while a new stack waits for someone to choose its host.
+  if (state === "nothing" && waiting > 0) return `Nothing taken: ${waitingWords(waiting)}`;
+  if (state === "nothing") return "Nothing new";
+  if (state === "skipped") return "Skipped";
   return "Failed";
+}
+
+/** How long a newer copy may stay incomplete before it is called stuck, not still arriving. */
+export const INCOMPLETE_AFTER_MS = 60 * 60 * 1000;
+
+export type SenderState = "current" | "arriving" | "stuck" | "quiet" | "missing" | "notImported" | "waiting" | "unreadable";
+
+/** What the panel says of a sender: its copy taken (current), a newer copy still arriving or
+ * stuck incomplete for over an hour, nothing sent for days, no copy in the index any more, a
+ * stack not imported here, or a complete newer copy not taken yet. */
+export function senderState(s: ImportSender, now = Date.now(), quietDays = staleImportDays()): { state: SenderState; days?: number } {
+  const days = (iso?: string) => {
+    const t = iso ? Date.parse(iso) : NaN;
+    return Number.isNaN(t) ? undefined : Math.floor((now - t) / 86400000);
+  };
+  if (s.missing) return { state: "missing", days: days(s.heldSentAt) };
+  if (s.newerIncomplete) {
+    const seen = s.newerIncomplete.firstSeenAt ? Date.parse(s.newerIncomplete.firstSeenAt) : NaN;
+    if (!Number.isNaN(seen) && now - seen > INCOMPLETE_AFTER_MS) return { state: "stuck" };
+    return { state: "arriving" };
+  }
+  const quiet = days(s.newestSentAt ?? s.sentAt);
+  // As many days as the Imports tab's stale badge (default 7, set per browser there): a
+  // slave whose scheduled build is weekly is not "quiet" between two of them.
+  if (quiet !== undefined && quiet >= quietDays) return { state: "quiet", days: quiet };
+  if (s.newerUnreadable) return { state: "unreadable" };
+  if (!s.heldGeneration) return { state: "notImported" };
+  if (s.generation && s.generation !== s.heldGeneration) return { state: "waiting" };
+  return { state: "current" };
 }

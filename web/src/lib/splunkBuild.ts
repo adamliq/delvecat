@@ -262,6 +262,49 @@ export interface BuildOptions {
   /** With importNew: only from these hosts (comma-separated, as the copies' host field
    * says them); empty for any. */
   importHosts?: string;
+  /** With importIndex: the size limits for copies read from the index (CopyLimits). */
+  maxParts?: number;
+  maxSizeMb?: number;
+}
+
+/** The size limits for copies read from the exchange index, as | delvecatbuild and
+ * | delvecatimport take them (maxparts=, maxsize= in MB). Unset: the commands' defaults. */
+export interface CopyLimits {
+  maxParts?: number;
+  maxSizeMb?: number;
+}
+export const DEFAULT_MAX_PARTS = 8192;
+export const DEFAULT_MAX_SIZE_MB = 1500;
+const LIMITS = [
+  { key: "maxParts", arg: "maxparts", top: 1_000_000, fallback: DEFAULT_MAX_PARTS },
+  { key: "maxSizeMb", arg: "maxsize", top: 100_000, fallback: DEFAULT_MAX_SIZE_MB },
+] as const;
+
+/** Why these limits cannot be saved, or "" (whole numbers in the commands' ranges). */
+export function limitsProblem(l: CopyLimits): string {
+  for (const { key, top } of LIMITS) {
+    const v = l[key];
+    if (v !== undefined && !(Number.isInteger(v) && v >= 1 && v <= top)) return `${key === "maxParts" ? "Most parts" : "Most size (MB)"} must be a whole number from 1 to ${top.toLocaleString("en")}.`;
+  }
+  return "";
+}
+
+/** The options for these limits, written only when they are not the defaults (as the
+ * app's schedule endpoint writes them). */
+export function limitArgs(l: CopyLimits): string[] {
+  if (limitsProblem(l)) return [];
+  return LIMITS.flatMap(({ key, arg, fallback }) => (l[key] !== undefined && l[key] !== fallback ? [`${arg}=${l[key]}`] : []));
+}
+
+/** The limits a saved search was written with, so saving it again from the page keeps
+ * those set by hand. */
+export function limitsOf(search: string | undefined): CopyLimits {
+  const out: CopyLimits = {};
+  for (const { key, arg } of LIMITS) {
+    const m = new RegExp(String.raw`\b${arg}=("?)(\d{1,7})\1(?=\s|\||$)`).exec(search ?? "");
+    if (m) out[key] = Number(m[2]);
+  }
+  return out;
 }
 
 export interface BuildStatus {
@@ -361,6 +404,7 @@ export function buildSearch(o: BuildOptions): string {
       // The Build page does not start a build while a host name is not valid.
       if (hosts.length && hosts.every(isHostName)) args.push(`importhosts=${splQuote(hosts.join(","))}`);
     }
+    args.push(...limitArgs(o));
   }
   return `| delvecatbuild ${args.join(" ")}`;
 }

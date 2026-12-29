@@ -114,9 +114,66 @@ export function importAgeDays(at: string | undefined, now = Date.now()): number 
   return Number.isNaN(t) ? undefined : Math.floor((now - t) / 86400000);
 }
 
-/** Publish this stack's catalog without an imported stack. */
-export async function removeImported(instance: string, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<{ removed: string; before: number; after: number }> {
-  return post({ action: "remove", instance }, fetchFn) as Promise<{ removed: string; before: number; after: number }>;
+const STALE_KEY = "delvecat.staleImportDays";
+
+/** The days after which an imported stack is flagged, as this browser was set (1-365). */
+export function staleImportDays(): number {
+  let v = NaN;
+  try { v = Number(globalThis.localStorage?.getItem(STALE_KEY)); } catch { /* not allowed: the default */ }
+  return Number.isInteger(v) && v >= 1 && v <= 365 ? v : STALE_IMPORT_DAYS;
+}
+
+export function setStaleImportDays(days: number): void {
+  try { globalThis.localStorage?.setItem(STALE_KEY, String(Math.min(365, Math.max(1, Math.round(days))))); } catch { /* kept for this page only */ }
+}
+
+/** The badge of an imported stack whose copy is old, or null. Measured from when the copy was
+ * sent (the sender's build), not from when it was imported: a scheduled refresh that takes
+ * the same old copy again does not make it new. ``refreshIndex``: the index the scheduled
+ * import or builds refresh from; a stack imported from it is old because its sender sent
+ * nothing newer, so it says that, not "import it again". */
+export function staleBadge(
+  imported: { at?: string; sentAt?: string; index?: string; host?: string } | undefined,
+  threshold: number,
+  refreshIndex?: string,
+  now = Date.now(),
+): { days: number; text: string; title: string } | null {
+  const days = importAgeDays(imported?.sentAt ?? imported?.at, now);
+  if (days === undefined || days <= threshold) return null;
+  if (refreshIndex && imported?.index === refreshIndex) {
+    return {
+      days,
+      text: `No newer copy from ${imported.host || "its host"} in ${refreshIndex} for ${days} days`,
+      title: `It is refreshed from index ${refreshIndex}, but ${imported.host || "its host"} has sent no newer copy there for over ${threshold} days: check that its scheduled build still runs and sends.`,
+    };
+  }
+  return { days, text: `Not refreshed for ${days} days`, title: `Imported stacks change only when imported again; the copy of this one was sent over ${threshold} days ago` };
+}
+
+/** Publish this stack's catalog without an imported stack. The app also keeps it out of
+ * builds and checks that add new stacks from an index (``declined``), until it is imported
+ * again: otherwise the next one would bring it straight back. */
+export async function removeImported(instance: string, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<{ removed: string; before: number; after: number; declined?: boolean }> {
+  return post({ action: "remove", instance }, fetchFn) as Promise<{ removed: string; before: number; after: number; declined?: boolean }>;
+}
+
+/** A stack kept out of builds and checks that add new stacks: removed here, or ignored. */
+export interface DeclinedStack {
+  id: string;
+  host?: string;
+  at?: string;
+  by?: string;
+  how?: "removed" | "ignored" | string;
+}
+
+/** Keep a stack sent to the index out of builds and checks that add new stacks (Ignore). */
+export async function ignoreStack(instance: string, host: string, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<void> {
+  await post({ action: "ignore", instance, host }, fetchFn);
+}
+
+/** Let them add it again (an import of it does that too). */
+export async function unignoreStack(instance: string, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<void> {
+  await post({ action: "unignore", instance }, fetchFn);
 }
 
 async function post(body: unknown, fetchFn: Fetch): Promise<unknown> {
@@ -200,14 +257,24 @@ export interface IndexOffer {
   schemaVersion?: string;
   /** False: a catalog from a newer Licoryx Delvecat, which this one cannot read. */
   readable?: boolean;
+  /** Larger than this stack reads (parts sent, or size): listed, never imported. */
+  tooLarge?: boolean;
+  /** When this stack indexed it: copies are ordered by the earlier of this and sentAt. */
+  indexedAt?: string | null;
   newerIncomplete?: { generation: string; host: string; sentAt?: string; parts: number; received: number };
+  /** A newer complete copy from a newer Licoryx Delvecat (this one is the newest it reads). */
+  newerUnreadable?: { generation: string; host: string; sentAt?: string; schemaVersion?: string };
+  /** A newer copy too large to read here. */
+  newerTooLarge?: { generation: string; host: string; sentAt?: string; parts: number; bytes?: number };
 }
 
 /** What other stacks sent to ``index`` (read with your own session), and, when there is
- * none, how many events the index holds (null: not there, or you cannot search it). */
-export async function lookInIndex(index: string, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<{ offers: IndexOffer[]; indexEvents?: number | null }> {
-  const data = (await post({ source: "index", index, action: "list" }, fetchFn)) as { offers?: IndexOffer[]; indexEvents?: number | null };
-  return { offers: data.offers ?? [], ...("indexEvents" in data ? { indexEvents: data.indexEvents ?? null } : {}) };
+ * none, how many events the index holds (null: not there, or you cannot search it); and
+ * the stacks kept out of builds that add new ones. */
+export async function lookInIndex(index: string, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<{ offers: IndexOffer[]; indexEvents?: number | null; declined: DeclinedStack[] }> {
+  const data = (await post({ source: "index", index, action: "list" }, fetchFn)) as { offers?: IndexOffer[]; indexEvents?: number | null; declined?: unknown };
+  const declined = Array.isArray(data.declined) ? data.declined.filter((d): d is DeclinedStack => !!d && typeof (d as DeclinedStack).id === "string") : [];
+  return { offers: data.offers ?? [], declined, ...("indexEvents" in data ? { indexEvents: data.indexEvents ?? null } : {}) };
 }
 
 /** What other stacks sent to ``index`` (read with your own session). */
@@ -225,10 +292,10 @@ export function emptyIndexText(index: string, events: number | null | undefined)
 
 /** The copies "Import all new" takes: complete, readable, of stacks not imported yet or
  * newer than the copy imported from the same host (each stack once). */
-export function newOffers(offers: IndexOffer[], bundle: Pick<CatalogBundle, "instances"> | null): IndexOffer[] {
+export function newOffers(offers: IndexOffer[], bundle: Pick<CatalogBundle, "instances"> | null, declined: DeclinedStack[] = []): IndexOffer[] {
   const seen = new Set<string>();
   return offers.filter((o) => {
-    const state = offerState(o, bundle);
+    const state = offerState(o, bundle, declined);
     if (state !== "new" && state !== "newer") return false;
     if (importedFromOtherHost(o, bundle) !== undefined) return false; // its host is a person's call
     const key = o.instances.map((i) => i.id).sort().join(",");
@@ -260,21 +327,23 @@ export function scheduledImportNew(search: string | undefined): boolean {
   return /\bimportnew=("?)(true|t|1|yes|y)\1(?=\s|\||$)/i.test(search ?? "") || scheduledImportHosts(search).length > 0;
 }
 
-export type OfferState = "own" | "current" | "resent" | "newer" | "older" | "new" | "incomplete" | "unreadable";
+export type OfferState = "own" | "current" | "resent" | "newer" | "older" | "new" | "declined" | "incomplete" | "unreadable" | "tooLarge";
 
 const time = (iso?: string) => Date.parse(iso ?? "") || 0;
 
 /** How an offer stands against this stack's catalog: sent from here, the copy imported
  * already (from that host, or sent again from another), a newer or older copy of a stack
  * imported before (than when the copy imported was sent, or imported, for one from a file
- * or a stack), a stack not imported yet, or still arriving. */
-export function offerState(offer: IndexOffer, bundle: Pick<CatalogBundle, "instances"> | null): OfferState {
+ * or a stack), a stack not imported yet (or one a person removed or ignored: ``declined``),
+ * still arriving, or too large to read here. */
+export function offerState(offer: IndexOffer, bundle: Pick<CatalogBundle, "instances"> | null, declined: DeclinedStack[] = []): OfferState {
+  if (offer.tooLarge) return "tooLarge";
   if (!offer.importable) return "incomplete";
   if (offer.readable === false) return "unreadable";
   const mine = new Map((bundle?.instances ?? []).map((i) => [i.id, i]));
   const here = offer.instances.map((i) => mine.get(i.id)).filter((i) => !!i);
   if (here.some((i) => !i.imported)) return "own";
-  if (!here.length) return "new";
+  if (!here.length) return offer.instances.every((i) => declined.some((d) => d.id === i.id)) ? "declined" : "new";
   if (here.every((i) => i.imported?.generation === offer.generation)) {
     return here.every((i) => (i.imported?.host ?? "") === offer.host) ? "current" : "resent";
   }

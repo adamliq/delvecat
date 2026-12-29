@@ -8,7 +8,10 @@ POST a JSON body:
    other stacks sent there (| delvecatexport | collect); with "generation": "<copy>"
    and "host": "<the host that sent it>" instead of "action", imports that copy.
 {"action": "remove", "instance": "<id>"} publishes the catalog without an imported
-instance.
+instance, and keeps it out of builds and checks that add new stacks from an index;
+{"action": "ignore", "instance": "<id>", "host": "<host>"} keeps a stack not imported yet
+out of them, and {"action": "unignore", "instance": "<id>"} lets them take it again (an
+import of it does too).
 mode "combine" keeps this stack's instances and takes the imported ones (an instance in
 both is replaced); "replace" publishes the imported catalog alone. Only catalog
 publishers and admins may call it. The other stack is only read; the token is used
@@ -39,11 +42,14 @@ from delvecat_ingest.exchange import (  # noqa: E402
 from delvecat_ingest.publish import Busy, holder, read_status  # noqa: E402
 from delvecat_ingest.transfer import (  # noqa: E402
     TransferError,
+    decline,
     decode_upload,
     fetch_remote,
     import_catalog,
     parse_catalog,
+    read_declined,
     remove_instance,
+    undecline,
 )
 from delvecat_ingest.transport import HttpTransport, publish_allowlist  # noqa: E402
 
@@ -103,10 +109,31 @@ class TransferHandler(PersistentServerConnectionApplication):
                 index = check_index(str(body.get("index") or DEFAULT_INDEX))
                 found = offers(local, index)
                 reply: dict = {"index": index, "offers": found}
+                # The stacks kept out of builds that add new ones (removed, or ignored here).
+                with contextlib.suppress(Exception):  # only to say so on the page
+                    reply["declined"] = list(read_declined(local, APP, COLLECTION).values())
                 if not found:  # an empty index, or one this person cannot see
                     with contextlib.suppress(Exception):  # only to explain an empty list
                         reply["indexEvents"] = index_events(local, index)
                 return _reply(200, reply)
+            # Only the app's list of stacks kept out is written, not the catalog: not held
+            # up by a build.
+            if body.get("action") in ("ignore", "unignore"):
+                instance = str(body.get("instance") or "")
+                if body["action"] == "unignore":
+                    undecline(local, [instance], APP, COLLECTION)
+                    return _reply(200, {"unignored": instance})
+                sender = body.get("host")
+                entry = decline(
+                    local,
+                    instance,
+                    session.get("user") or "",
+                    sender[:253] if isinstance(sender, str) else None,
+                    APP,
+                    COLLECTION,
+                    how="ignored",
+                )
+                return _reply(200, {"ignored": entry})
             # Before reading another stack or a big file: refused at once while a build runs
             # (its search still running) or another import holds the catalog, as a build
             # refuses; one that died does not hold it. The import holds it itself, below.

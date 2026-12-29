@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   checkSummary,
   cronProblem,
@@ -11,15 +12,22 @@ import {
   importOptionsProblem,
   importSearch,
   importWhen,
+  intervalWords,
+  overdue,
   readImportCheck,
+  runSummary,
   sameMinute,
+  senderState,
+  waitingWords,
   type ImportCheck,
+  type ImportSender,
   type ImportOptions,
   type ImportWhen,
 } from "../lib/importSchedule";
-import { describe as describeBuild, IMPORT_SCHEDULE_NAME, readSchedule, saveSchedule, type Schedule } from "../lib/schedule";
+import { describe as describeBuild, IMPORT_SCHEDULE_NAME, isAppSearch, readSchedule, saveSchedule, type Schedule } from "../lib/schedule";
 import { jobState, startSearch, type DelvecatRole } from "../lib/splunkBuild";
 import { DEFAULT_EXCHANGE_INDEX } from "../lib/transfer";
+import { CopyLimitsFields } from "./CopyLimitsFields";
 import { nextRunLabel } from "./SchedulePanel";
 
 const POLL_MS = 2000;
@@ -44,10 +52,45 @@ export function importPanelMode(role: DelvecatRole | "" | undefined, schedule: P
   return schedule?.enabled ? "turnOff" : "hidden";
 }
 
-export function ImportSchedulePanel({ role, onImported, initial }: {
+/** Whether checks run (the schedule on, and This Delvecat a master), so that what the last
+ * one found is current: the Build page counts the stacks it left waiting only then. */
+export function checksRun(role: DelvecatRole | "" | undefined, schedule: Pick<Schedule, "enabled"> | null | undefined): boolean {
+  return !!schedule?.enabled && importPanelMode(role, schedule) === "form";
+}
+
+const SENDER_WORDS = {
+  current: "Current: the copy taken here is its newest",
+  arriving: "A newer copy is arriving",
+  stuck: "A newer copy has been incomplete for over an hour",
+  quiet: "No copy sent",
+  missing: "No copy in the index",
+  notImported: "Not imported here",
+  waiting: "A newer complete copy, not taken yet",
+  unreadable: "Its newest copy is from a newer Licoryx Delvecat",
+} as const;
+
+/** One sender's state, as words (and the hint, where there is something to do). */
+function senderText(s: ImportSender, now: number): { text: string; tone: "ok" | "warning" | "muted"; hint?: string } {
+  const { state, days } = senderState(s, now);
+  const n = s.newerIncomplete;
+  if (state === "arriving" || state === "stuck") {
+    const parts = n ? ` (${n.received} of ${n.parts} parts)` : "";
+    return state === "stuck"
+      ? { text: `${SENDER_WORDS.stuck}${parts}`, tone: "warning", hint: "Parts may be cut or dropped on the way: check TRUNCATE (or the collect limits) for the sender's sourcetype and that every forwarding tier passes the index." }
+      : { text: `${SENDER_WORDS.arriving}${parts}`, tone: "muted" };
+  }
+  if (state === "quiet") return { text: `No copy sent for ${days} days`, tone: "warning", hint: "Check that the sender's scheduled build still runs and sends (Then send), and its forwarding." };
+  if (state === "missing") return { text: `${SENDER_WORDS.missing}${days !== undefined ? ` (the copy taken was sent ${days} days ago)` : ""}`, tone: "warning", hint: "The sender stopped sending, or its copies aged out of the index." };
+  if (state === "current") return { text: SENDER_WORDS.current, tone: "ok" };
+  return { text: SENDER_WORDS[state], tone: "muted" };
+}
+
+export function ImportSchedulePanel({ role, onImported, onCheck, initial }: {
   /** This Delvecat's role; undefined until the Build page knows it ("" for neither). */
   role: DelvecatRole | "" | undefined;
   onImported: () => void;
+  /** Told the last check once it is read (the Build page counts the stacks that wait). */
+  onCheck?: (c: ImportCheck | null) => void;
   /** What it starts with before Splunk answers (tests). */
   initial?: { current: Schedule | null; build?: Schedule | null; last?: ImportCheck | null };
 }) {
@@ -63,7 +106,14 @@ export function ImportSchedulePanel({ role, onImported, initial }: {
   const live = useRef(true);
   useEffect(() => () => { live.current = false; }, []);
 
+  // Held in a ref: a new callback each render must not read the check again.
+  const told = useRef(onCheck);
+  told.current = onCheck;
   const loadLast = useCallback(() => readImportCheck().then((c) => { if (live.current) setLast(c); }).catch(() => undefined), []);
+  // Told only while checks run (on, and This Delvecat a master): what an old check found
+  // otherwise stays, as no check comes to clear it.
+  const counting = checksRun(role, current);
+  useEffect(() => { told.current?.(counting ? last : null); }, [counting, last]);
   // A failure to read it keeps what is shown and says why.
   const load = useCallback(() =>
     Promise.all([readSchedule(undefined, IMPORT_SCHEDULE_NAME), readSchedule().catch(() => null)])
@@ -113,8 +163,11 @@ export function ImportSchedulePanel({ role, onImported, initial }: {
     setError(null);
     setMessage(null);
     try {
-      // Turning off keeps the search and time saved before.
-      await saveSchedule(enabled ? { enabled, cron, search } : { enabled, cron: current.cron || cron, search: current.search || search }, undefined, IMPORT_SCHEDULE_NAME);
+      // Turning off keeps the search and time saved before; the app's endpoint writes the
+      // search from these options (the report runs as Splunk's system user).
+      await saveSchedule(enabled
+        ? { report: "import", enabled, cron, options: { ...opts, index: opts.index.trim() } }
+        : { report: "import", enabled });
       setMessage(enabled ? `Scheduled: index ${opts.index.trim()} will be checked ${describeImport(cron)} (Splunk's clock).` : "The scheduled import is off.");
       await load();
     } catch (e) {
@@ -157,6 +210,11 @@ export function ImportSchedulePanel({ role, onImported, initial }: {
   const num = (v: string, max: number) => Math.min(max, Math.max(0, Number(v) || 0));
   const saved = importOptions(current.search);
   const problems = (last?.reports ?? []).filter((r) => r.status !== "ok");
+  const now = Date.now();
+  // The scheduler stopped running it (skipped, down, or disabled outside this page): the last
+  // check is then old, and nothing else would say so.
+  const late = master && current.enabled ? overdue(current.cron, last?.finishedAt ?? last?.startedAt, now, current.updated) : null;
+  const waiting = counting ? last?.needsDecision ?? [] : [];
 
   return (
     <section className="card import-schedule" id="build-import-schedule">
@@ -179,6 +237,12 @@ export function ImportSchedulePanel({ role, onImported, initial }: {
               ? <>Checks index <code>{saved.index}</code> {describeImport(current.cron)}{current.nextRun ? <>; next at {nextRunLabel(current.nextRun)}</> : null}{saved.importNew ? <>, and adds new stacks {saved.importHosts ? <>from {saved.importHosts}</> : "from any host"}</> : null}.</>
               : <>Off: stacks imported from an index are refreshed only by builds (Options: <em>Refresh stacks imported from index</em>) or by hand (Imports tab).</>}
           </p>
+          {current.enabled && current.search && !isAppSearch(current.search, IMPORT_SCHEDULE_NAME) && (
+            <p className="notice small">
+              The report&apos;s saved search is not one this page writes (it was changed outside the app). Update the schedule to
+              replace it with the options below, or ask an admin to check it: it runs as Splunk&apos;s system user.
+            </p>
+          )}
           <p className="muted small">
             Between builds, looks in the index other stacks send their catalogs to for a newer complete copy of each stack imported
             from it (from the same host only) and imports it, without building this Splunk: its own part stays as it is. The catalog
@@ -231,6 +295,7 @@ export function ImportSchedulePanel({ role, onImported, initial }: {
                   </p>
                 </>
               )}
+              <CopyLimitsFields value={opts} onChange={(l) => setOpts({ ...opts, ...l })} />
               {problem && <p className="error small" id={PROBLEM_ID} role="alert">{problem}</p>}
               {clash && (
                 <p className="notice small">
@@ -251,6 +316,12 @@ export function ImportSchedulePanel({ role, onImported, initial }: {
           )}
         </>
       )}
+      {late && (
+        <p className="notice small" role="status">
+          No check has run since {when(late.since)} (expected every {intervalWords(late.every)}). The scheduler may be skipping it or
+          not running it: look for the report in Splunk&apos;s scheduler logs (<code>index=_internal sourcetype=scheduler savedsearch_name=&quot;{IMPORT_SCHEDULE_NAME}&quot;</code>).
+        </p>
+      )}
       {last && (
         <div className={`build-status-box${last.state === "failed" ? " failed" : ""}`}>
           <h3>Last check: {checkSummary(last)}</h3>
@@ -259,10 +330,71 @@ export function ImportSchedulePanel({ role, onImported, initial }: {
             {last.finishedAt ? <> · {when(last.finishedAt)}</> : null}
             {last.user ? <> · by {last.user}</> : null}
           </p>
+          {(last.failuresInRow ?? 0) > 1 && (
+            <p className="error small">{last.failuresInRow} checks in a row failed{last.failingSince ? <> since {when(last.failingSince)}</> : null}.</p>
+          )}
+          {(last.skippedInRow ?? 0) > 1 && (
+            <p className="notice small">{last.skippedInRow} checks in a row were skipped{last.skippingSince ? <> since {when(last.skippingSince)}</> : null}: a build or an import held the catalog each time.</p>
+          )}
+          {waiting.length > 0 && (
+            <p className="notice small">
+              <strong>{waitingWords(waiting.length)}</strong> (as of the last check, {when(last.finishedAt ?? last.startedAt)}): {waiting.join(", ")}. No check adds them (they come from several hosts, or
+              from a newer version): <Link to="/build?tab=imports&section=build-transfer">import or ignore them in the Imports tab</Link>.
+            </p>
+          )}
+          <p className="small">
+            {last.lastImported
+              ? <>Last import: {when(last.lastImported.at)}, added {last.lastImported.added.length}, refreshed {last.lastImported.refreshed.length}{[...last.lastImported.added, ...last.lastImported.refreshed].length > 0 && <span className="muted"> ({[...last.lastImported.added, ...last.lastImported.refreshed].join(", ")})</span>}.</>
+              : <span className="muted">No check has imported anything yet.</span>}
+          </p>
           {problems.length > 0 && (
             <ul className="small">
-              {problems.map((r, n) => <li key={n} className={r.status === "failed" ? "error" : "muted"}>{r.message}</li>)}
+              {problems.map((r, n) => <li key={n} className={r.status === "failed" ? "error" : r.status === "decide" ? "notice" : "muted"}>{r.message}</li>)}
             </ul>
+          )}
+          {(last.senders?.length ?? 0) > 0 && (
+            <details className="small">
+              <summary>Senders ({last.senders!.length}){last.senders!.some((x) => senderText(x, now).tone === "warning") ? " · some need a look" : ""}</summary>
+              <div className="table-wrap"><table className="data-table">
+                <thead><tr><th>Stack</th><th>Host</th><th>Newest copy sent</th><th>Taken here</th><th>Status</th></tr></thead>
+                <tbody>
+                  {last.senders!.map((x) => {
+                    const t = senderText(x, now);
+                    return (
+                      <tr key={`${x.host}|${x.ids.join(",")}`}>
+                        <td>{x.stack}</td>
+                        <td><code>{x.host || "?"}</code></td>
+                        <td>{when(x.newestSentAt) || "—"}</td>
+                        <td>{x.heldGeneration ? when(x.heldSentAt) || "yes" : "—"}</td>
+                        <td className={t.tone === "warning" ? "error" : t.tone === "muted" ? "muted" : undefined}>
+                          {t.text}{t.hint && <div className="muted">{t.hint}</div>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table></div>
+              <p className="muted">As the last check saw index <code>{last.index ?? saved.index}</code>.</p>
+            </details>
+          )}
+          {(last.runs?.length ?? 0) > 1 && (
+            <details className="small">
+              <summary>Recent checks ({last.runs!.length})</summary>
+              <div className="table-wrap"><table className="data-table">
+                <thead><tr><th>Finished</th><th>Result</th><th>Added</th><th>Refreshed</th><th>Problem</th></tr></thead>
+                <tbody>
+                  {last.runs!.map((r, n) => (
+                    <tr key={n} className={r.state === "failed" ? "error" : undefined}>
+                      <td>{when(r.finishedAt ?? r.startedAt) || "—"}</td>
+                      <td>{runSummary(r.state, r.decide ?? 0)}</td>
+                      <td>{r.added}</td>
+                      <td>{r.refreshed}</td>
+                      <td>{r.problem ?? ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            </details>
           )}
         </div>
       )}

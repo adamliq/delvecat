@@ -269,7 +269,22 @@ one. The same from a search:
   cron expression of your choice, with the parts and options selected on the
   page. It is owned by `nobody`, so Splunk runs it as its system user, and it
   publishes like a build started from the page (not if the catalog would be much
-  smaller), as "scheduled build". Turn off sets it back to disabled.
+  smaller), as "scheduled build". Turn off sets it back to disabled (its search
+  and time stay). Because the report runs as the system user, publishers cannot
+  write it directly (`metadata/default.meta`): the panel sends the options to the
+  app's endpoint `/services/delvecat/schedule` (publishers and admins), which
+  checks each one and writes the search itself (`| delvecatbuild ...`, with
+  `send=true | collect index=...` for *Then send*), to this report and the
+  scheduled import only, with Splunk's system session. Text options may not hold
+  `$` (Splunk fills `$name$` tokens in when a report is dispatched), backticks or
+  control characters, and both reports set `dispatchAs = user`, so a report
+  started by hand (publishers can read it) runs as that person; only the scheduler
+  runs it as the system user. With a refresh from an index, *Size limits for
+  copies* writes `maxparts=` and `maxsize=` (only when not the defaults); limits
+  already in the saved search are kept. The panel flags a saved
+  search it did not write. On a *Slave* it ticks *Then send* when the schedule is
+  first turned on and says when the master will not hear from it; on a *Master*
+  it warns when *Then send* is ticked.
 - **Not in Splunk**: annotations from a repository, the public redaction
   profile (it needs a secret salt), other instances. Use the command line for
   those.
@@ -527,18 +542,18 @@ one. The same from a search:
 ## Catalogs from other stacks through an index
 
 Other stacks with the app send their catalog as events into an index that their
-normal forwarding carries to a main stack; the main stack imports it from there. Unlike
+normal forwarding carries to the master stack; the master imports it from there. Unlike
 reading another stack directly (which needs its management port and a token each time),
 this needs no inbound access to the other stacks and stores no credential, so it can
 run on a schedule.
 
-1. **The index**: create `delvecat_exchange` (or another name) on the main stack's
+1. **The index**: create `delvecat_exchange` (or another name) on the master's
    indexers, and on each sending stack's search head too (`collect` writes only to an
    index it knows). Keep it short-lived (14 to 30 days: the import looks back 30), and
    let only `delvecat_publisher` and admins search it: it holds catalog metadata.
-2. **Forwarding**: each sending stack's forwarding must carry that index to the main
-   stack's indexers (for separate stacks, route this index there in its outputs).
-   Search heads that share indexers with the main stack need nothing more.
+2. **Forwarding**: each sending stack's forwarding must carry that index to the
+   master's indexers (for separate stacks, route this index there in its outputs).
+   Search heads that share indexers with the master need nothing more.
 3. **Sending** (on each other stack, as a catalog publisher):
    `| delvecatexport | collect index=delvecat_exchange` sends the published catalog
    now (`collect` needs the `run_collect` capability, which Splunk's `user` role has
@@ -546,12 +561,12 @@ run on a schedule.
    index*, sends it after each scheduled build (`| delvecatbuild ... send=true |
    collect index=delvecat_exchange`, run like the build as Splunk's system user;
    between two Splunk 10.4 stacks, one forwarding to the other, the copy was on the
-   main stack 20 s after the scheduled run). Sent: the stack's own part, not the
+   master 20 s after the scheduled run). Sent: the stack's own part, not the
    stacks it imported (`instances="a,b"` names others, to relay stacks behind it),
    compressed, in parts of 64 KB with a manifest, as sourcetype `stash`: not counted
    against the license. About 120 bytes per object: 10 MB for 89,000 objects, 37 MB
    for 300,000.
-4. **Importing** (on the main stack): Build, *Export and import*, *Import*, *From an
+4. **Importing** (on the master): Build, *Export and import*, *Import*, *From an
    index*, *Look for catalogs* lists the newest complete copy of each stack from each
    host that sent one, with when it was built and sent; *Import* takes it and records
    that host. Then *Refresh stacks imported from index* (Options) makes every build,
@@ -566,7 +581,7 @@ run on a schedule.
    person to import. Not with
    `keepimported=false` or redaction. The build report says what it added and why not.
 
-5. **Importing between builds** (on the main stack, *This Delvecat: Master*): the Build
+5. **Importing between builds** (on the master, *This Delvecat: Master*): the Build
    tab's *Scheduled import* panel turns on the app's own report "Licoryx Delvecat -
    scheduled import" (shipped off), every 15 minutes, hour, 4 hours, day or on a cron
    expression of your choice. It runs `| delvecatimport index=delvecat_exchange`
@@ -587,9 +602,27 @@ run on a schedule.
    that catalog is still the one published, the next run looks in the index only and
    reads the whole catalog only when there is something to take, so frequent checks
    of a large catalog stay cheap. It returns one row: status (`imported`, `nothing`,
-   `skipped` or `failed`), message, how many stacks it added and refreshed. *Check now*
-   runs it once as you. Keep its minute away from the scheduled build's (the panel
-   warns when they meet).
+   `skipped` or `failed`), message, how many stacks it added and refreshed, the failed
+   (`failures_in_row`) and skipped (`skipped_in_row`) checks in a row, and the new
+   stacks that wait for a person (`decide`). *Check now* runs it once as you. Keep its
+   minute away from the scheduled build's (the panel warns when they meet).
+
+   The document also keeps, from one check to the next: the last import
+   (`lastImported`: when, the stacks added and refreshed, the catalog published), the
+   last check that worked (`lastOkAt`), the failed and skipped checks in a row and since
+   when, the last 20 runs (`runs`), the new stacks no check adds because several hosts
+   send them or they come from a newer version (`needsDecision`: the panel says they
+   wait for you; the reports name them `decide`), and the senders (`senders`: of each
+   stack and host, the newest copy sent, the copy taken here, a newer copy not complete
+   yet with when a check first saw it, or none left in the index). The panel shows them,
+   and says when the schedule is on but no check has run for three of its intervals.
+   The report is shipped as an alert as well (`alert.track = 1`, `alert_condition =
+   search failures_in_row>=3`, no actions): once turned on, three failed checks in a
+   row list it in Triggered Alerts; add an action to the stanza (in `local/`) to be
+   told another way. A check that stops with an error (the KV store refusing the
+   catalog, say) still returns its row, with the error also shown with the search,
+   so that the alert sees it. A check that cannot read the last check's document
+   (read twice) does not write over it.
 
 Checks: every part must be there and the sha256 must match, or the copy is passed
 over (a copy still arriving waits for the next build); a stack's own catalog is never
@@ -599,16 +632,42 @@ Copies, and their parts, are told apart by host: the same copy sent again from a
 host is listed as that host's and neither hides nor spoils the first, and an import
 names the host it takes. A host name is whatever the sender says, though: these checks
 keep mistakes apart, they do not stop a forwarder set up to pretend, so let only the
-stacks meant to send forward to the main stack's indexers (forwarder certificates or
+stacks meant to send forward to the master's indexers (forwarder certificates or
 tokens on the receiving port). *Also import new stacks* trusts whatever forwards into
 the index (with *Only from hosts*, whatever forwards under those names), so turn it on
 only where the forwarding into it is controlled.
+
+Each copy is checked on its own before a build or a check takes it, so one bad copy
+cannot fail every build until it ages out of the index: its size must be what its
+manifest says, every object must be of the instance it says (its id starts with that
+instance), none may be of this stack, and it must not be redacted. A copy that fails
+is reported for its stacks and the last good copy kept; a stack kept from before that
+cannot be combined with this stack's new build is left out of that build and reported
+(`imports.kept`). A held copy is never replaced by an older one: when the newest copy
+loses parts after it was taken, the run says "the newest copy is not complete here"
+and keeps it. When the newest copy is from a newer Licoryx Delvecat, the newest one
+this version reads is used and the report says to upgrade. Copies are ordered by
+when they were sent, but never later than when they were indexed here (a copy dated
+in the future does not stay the newest). A copy over 8,192 parts (512 MB sent) or
+1,500 MB uncompressed is listed as too large and not read; `maxparts=<n>` and
+`maxsize=<MB>` on `| delvecatbuild` and `| delvecatimport` raise the limits. The
+manifests search keeps, of each stack, the newest four copies per host (the most
+ever counted), and search jobs keep up to a million events instead of Splunk's
+default 10,000. A copy the scheduled import could not take is noted in its
+`indexImport` document (`refused`: copy, host and why) and not read again while it is
+that host's newest.
+
+*Remove* (Imported stacks) and *Ignore* (a new stack listed from the index) keep a
+stack out of builds and checks that add new stacks; otherwise the next one would bring
+a removed stack straight back from its next copy. They are listed in the `declined`
+document of the app's collection (id, host, who, when); importing the stack, or *Stop
+ignoring*, takes it off the list.
 
 ## Without the web interface (heavy forwarders)
 
 Every build is a search command, so an instance whose web interface is off or out
 of reach (a heavy forwarder, say) is built from its command line; its catalog is then
-seen on a main stack, sent there through an index (above) or as a file.
+seen on a master, sent there through an index (above) or as a file.
 
 1. **Install** the app and restart:
 
@@ -649,8 +708,8 @@ seen on a main stack, sent there through an index (above) or as a file.
    usually forwards its own logs rather than keeping them, so the searched parts find
    little there: `usage=false` skips the usage searches.
 
-3. **Send** the catalog to the main stack through the exchange index (create it on
-   the main stack's indexers, and on this instance so `collect` knows it; its events
+3. **Send** the catalog to the master through the exchange index (create it on
+   the master's indexers, and on this instance so `collect` knows it; its events
    are forwarded like any other data, so the forwarder's outputs must carry that
    index):
 
@@ -658,7 +717,7 @@ seen on a main stack, sent there through an index (above) or as a file.
    /opt/splunk/bin/splunk search '| delvecatbuild instance=hf01 instancename="Heavy Forwarder 01" send=true | collect index=delvecat_exchange' -app delvecat -auth admin:<password>
    ```
 
-   On the main stack: Build, *Export and import*, *Import*, *From an index*; with
+   On the master: Build, *Export and import*, *Import*, *From an index*; with
    *Refresh stacks imported from index* its builds then take newer copies of hf01.
 
 4. **Schedule** it: turn on the app's scheduled build in
@@ -674,7 +733,7 @@ seen on a main stack, sent there through an index (above) or as a file.
 
 Without installing the app on it, the instance can also be read from any machine
 that reaches its management port, with the command line of `ingestion/` and a token
-of an account there; the file is then imported on the main stack (Build, *Export
+of an account there; the file is then imported on the master (Build, *Export
 and import*, *Import*, from a file):
 
 ```
@@ -715,9 +774,9 @@ generations are deleted, so a page loading meanwhile never mixes two catalogs
 | `delvecat_catalog` | the same | `admin`, `sc_admin`, `delvecat_publisher` |
 | `delvecat_acks` (accepted and snoozed findings) | the same | `admin`, `sc_admin`, `delvecat_publisher` |
 | `delvecatbuild` command (Build page) | run: `admin`, `sc_admin`, `delvecat_publisher` | `admin`, `sc_admin` |
-| "Licoryx Delvecat - scheduled build" report | `admin`, `sc_admin`, `delvecat_publisher` | the same (the Schedule panel) |
+| "Licoryx Delvecat - scheduled build" report | `admin`, `sc_admin`, `delvecat_publisher` | `admin`, `sc_admin`; publishers through `/delvecat/schedule` (the Schedule panel), which writes the search |
 | `delvecatimport` command (scheduled import) | run: `admin`, `sc_admin`, `delvecat_publisher` | `admin`, `sc_admin` |
-| "Licoryx Delvecat - scheduled import" report | `admin`, `sc_admin`, `delvecat_publisher` | the same (the Scheduled import panel) |
+| "Licoryx Delvecat - scheduled import" report | `admin`, `sc_admin`, `delvecat_publisher` | `admin`, `sc_admin`; publishers through `/delvecat/schedule` (the Scheduled import panel), which writes the search |
 
 (`metadata/default.meta`.) The page reads the catalog with the viewer's own
 Splunk session, so these permissions decide who sees it. The catalog is
@@ -727,12 +786,15 @@ logged-in user.
 Building in Splunk also keeps a `build` document there: who started the
 last build, its progress and result, which the Build page shows. The scheduled
 import keeps an `indexImport` document: when it last checked, who ran it and what
-it found.
+it found, its last import, streaks and recent runs, the new stacks that wait for a
+person, and what each host last sent.
 
 **Writing to Splunk.** Publishing (`delvecat-ingest publish`, or a build in
 Splunk) is the only writing Licoryx Delvecat does, and it may write only this
 collection: `POST` to its `batch_save` and `DELETE` of its older documents
-(`transport.publish_allowlist`). Every other request is read-only, as before.
+(`transport.publish_allowlist`). The schedule endpoint writes only the app's two
+scheduled reports (`schedule.schedule_allowlist`: a `POST` to each, by name).
+Every other request is read-only, as before.
 The connection test (Testing page) writes nothing: it only reads the other stack.
 An import reads the other stack the same way and writes only this stack's catalog
 collection, as a build does.

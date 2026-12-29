@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogBundle } from "../generated/catalog";
-import { bytesToBase64, emptyIndexText, exportName, gzipBundle, importCatalog, importedFromOtherHost, isIndexName, jsonPieces, listIndexOffers, lookInIndex, newOffers, offerState, scheduledImportHosts, scheduledImportIndex, scheduledImportNew, sendSearch, type IndexOffer } from "./transfer";
+import { bytesToBase64, emptyIndexText, exportName, gzipBundle, ignoreStack, importCatalog, importedFromOtherHost, isIndexName, jsonPieces, listIndexOffers, lookInIndex, newOffers, offerState, scheduledImportHosts, scheduledImportIndex, scheduledImportNew, sendSearch, unignoreStack, type IndexOffer } from "./transfer";
 import { sentTo } from "../components/SchedulePanel";
 import { buildSearch } from "./splunkBuild";
 
@@ -126,8 +126,28 @@ describe("catalogs through an index", () => {
 
   it("reads how many events an empty index holds", async () => {
     const reply = (body: unknown) => async () => new Response(JSON.stringify(body), { status: 200 });
-    expect(await lookInIndex("x", reply({ offers: [], indexEvents: null }))).toEqual({ offers: [], indexEvents: null });
-    expect(await lookInIndex("x", reply({ offers: [] }))).toEqual({ offers: [] });
+    expect(await lookInIndex("x", reply({ offers: [], indexEvents: null }))).toEqual({ offers: [], indexEvents: null, declined: [] });
+    expect(await lookInIndex("x", reply({ offers: [] }))).toEqual({ offers: [], declined: [] });
+    // The stacks kept out of builds that add new ones; anything else in that list is dropped.
+    const declined = [{ id: "es", by: "bob", how: "removed" }];
+    expect((await lookInIndex("x", reply({ offers: [], declined: [...declined, 3, { by: "x" }] }))).declined).toEqual(declined);
+  });
+
+  it("keeps a stack removed or ignored here out of Import all new, and says so", async () => {
+    const declined = [{ id: "es", by: "bob", how: "ignored" }];
+    expect(offerState(offer(), null, declined)).toBe("declined");
+    expect(offerState(offer(), null)).toBe("new");
+    expect(newOffers([offer()], null, declined)).toEqual([]);
+    // A copy of several stacks is declined only when all of them are.
+    expect(offerState(offer({ instances: [{ id: "es", name: "ES" }, { id: "soc", name: "SOC" }] }), null, declined)).toBe("new");
+    // Too large to read here: listed, never imported.
+    expect(offerState(offer({ tooLarge: true, importable: false }), null)).toBe("tooLarge");
+    expect(newOffers([offer({ tooLarge: true, importable: false })], null)).toEqual([]);
+    const sent: unknown[] = [];
+    const ok = async (_u: string, init?: RequestInit) => { sent.push(JSON.parse(String(init?.body))); return new Response("{}", { status: 200 }); };
+    await ignoreStack("es", "es-sh", ok);
+    await unignoreStack("es", ok);
+    expect(sent).toEqual([{ action: "ignore", instance: "es", host: "es-sh" }, { action: "unignore", instance: "es" }]);
   });
 
   it("writes the searches that send a catalog, and reads the index back from a schedule", () => {

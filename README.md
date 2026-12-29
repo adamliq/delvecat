@@ -264,9 +264,15 @@ Splunk Cloud: add `--acs-stack <stack>` (ACS token in `DELVECAT_ACS_TOKEN`).
 Several instances (search heads, indexers, Deployment Server, SOAR, ...): build
 each with its own `--instance` and combine them with `delvecat-ingest merge`. In the
 Splunk app, stacks can also send their catalog through an index their forwarding
-carries to a main stack, which imports and refreshes it from there on a schedule,
+carries to the master stack, which imports and refreshes it from there on a schedule,
 with its builds or between them (the scheduled import, `| delvecatimport`, which
 publishes only when a newer copy came), with no token stored (see the app's README).
+Each copy is checked on its own (size, ids, redaction) so one bad copy cannot fail a
+build, a held copy is never replaced by an older one, and a stack removed on the master
+is not added back by builds that add new stacks. The master's Build page shows the last
+import, failed checks in a row, recent checks, new stacks that wait for a decision and
+what each sender last sent, and flags a schedule that has stopped running; the
+scheduled import report also alerts (Triggered Alerts) after three failed checks.
 The knowledge objects of stacks in one catalog are compared by a fingerprint of their
 settings (the Stacks page): the same, different, or on one only.
 With the [Splunkbase Version Catalog](https://github.com/adamliq/App_Splunkbase-catalog)

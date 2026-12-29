@@ -16,6 +16,7 @@ import base64
 import gzip
 import io
 import json
+import re
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -32,8 +33,17 @@ from .compat import UTC
 from .governance import apply_governance
 from .integrity import integrity_problems
 from .merge import MergeError, fold, merge_bundles, unfold
-from .publish import Claim, PublishError, Unreadable, publish_bundle, read_published
+from .publish import (
+    Claim,
+    PublishError,
+    Unreadable,
+    data_path,
+    publish_bundle,
+    read_published,
+    save_doc,
+)
 from .quality import apply_quality
+from .transport import EndpointNotFound
 
 MAX_UNCOMPRESSED = 1_500_000_000  # a catalog this big would not load in a browser anyway
 
@@ -340,7 +350,51 @@ def rebuild(
     if adjust is not None:
         reports.extend(adjust(kept))
     # This stack first, as an import combines them.
-    return _merge([("this stack", bundle), ("imported stacks", kept)], now, previous), reports
+    try:
+        return _merge([("this stack", bundle), ("imported stacks", kept)], now, previous), reports
+    except TransferError as exc:
+        # An imported stack that clashes with this stack's part (refresh checks each copy
+        # for that, but a stack kept from before may too) would fail this build and every
+        # build after it: it is left out, and the report says so.
+        kept, dropped = _without_clashes(bundle, kept, now, previous)
+        own = sorted(i["id"] for i in bundle["instances"])
+        for inst, why in dropped:
+            reports.append(
+                {
+                    "connector": "imports.kept",
+                    "status": "failed",
+                    "message": f"{inst.get('name') or inst['id']}: left out of this build, it "
+                    f"cannot be combined with this stack ({why}); import it again once it can",
+                    **({"instance": own[0]} if own else {}),
+                }
+            )
+        if not dropped:
+            raise exc from None
+        if not kept["instances"]:
+            return bundle, reports
+        return _merge([("this stack", bundle), ("imported stacks", kept)], now, previous), reports
+
+
+def _without_clashes(
+    bundle: dict[str, Any],
+    kept: dict[str, Any],
+    now: datetime | None,
+    previous: dict[str, Any] | None,
+) -> tuple[dict[str, Any], list[tuple[dict[str, Any], str]]]:
+    """``kept`` less the imported stacks that cannot be merged with ``bundle``, added one
+    at a time (only when the merge of them all failed), and those left out, with why."""
+    ids = [i["id"] for i in kept["instances"]]
+    good: list[str] = []
+    dropped: list[tuple[dict[str, Any], str]] = []
+    for inst in kept["instances"]:
+        trial = without_instances(kept, set(ids) - {*good, inst["id"]})
+        try:
+            _merge([("this stack", bundle), ("imported stacks", trial)], now, previous)
+        except TransferError as exc:
+            dropped.append((inst, str(exc).rstrip(".")[:300]))
+            continue
+        good.append(inst["id"])
+    return without_instances(kept, set(ids) - set(good)), dropped
 
 
 def _read_here(
@@ -422,6 +476,11 @@ def import_catalog(
         )
     summary["generation"] = pointer.get("generation")
     summary["source"] = source
+    # Imported by a person again: no longer kept out of builds that add new stacks.
+    try:
+        undecline(local, {i["id"] for i in imported["instances"]}, app, collection)
+    except Exception:  # noqa: BLE001 - the import itself is done; the next one tries again
+        summary["declinedKept"] = True
     return summary
 
 
@@ -558,10 +617,109 @@ def remove_instance(
             extra={"publishedBy": user, "removedInstance": instance_id}, log=lambda _m: None,
             hold=held,
         )  # fmt: skip
+    # Removed on purpose: builds and checks that add new stacks from an index would
+    # otherwise bring it straight back from its next copy.
+    host = (inst.get("imported") or {}).get("host")
+    try:
+        decline(local, instance_id, user, host if isinstance(host, str) else None, app, collection)
+        declined = True
+    except Exception:  # noqa: BLE001 - it is removed; only coming back is not prevented
+        declined = False
     return {
         "removed": instance_id,
+        "declined": declined,
         "before": len(current["entities"]),
         "after": len(rest["entities"]),
         "instances": [{"id": i["id"], "name": i.get("name") or i["id"]} for i in rest["instances"]],
         "generation": pointer.get("generation"),
     }
+
+
+# --- stacks kept out: removed, or ignored, by a person ----------------------------------
+
+# The app's document listing them (in the catalog collection, as the build status is).
+DECLINED = "declined"
+MAX_DECLINED = 200
+_DECLINED_ID = re.compile(r"^[^\x00-\x1f]{1,200}$")
+
+
+def read_declined(
+    transport: Any, app: str = "delvecat", collection: str = "delvecat_catalog"
+) -> dict[str, dict[str, Any]]:
+    """The stacks a person removed from this catalog or chose to ignore, by id, with who
+    did and when: builds and checks that add new stacks from an index leave them out until
+    a person imports them again. The document is in a collection others can write, so what
+    is not well formed is not used."""
+    try:
+        doc = transport.get(f"{data_path(app, collection)}/{DECLINED}")
+    except EndpointNotFound:
+        return {}
+    items = doc.get("stacks") if isinstance(doc, dict) else None
+    out: dict[str, dict[str, Any]] = {}
+    for d in items[-MAX_DECLINED:] if isinstance(items, list) else []:
+        if not isinstance(d, dict) or not isinstance(d.get("id"), str):
+            continue
+        if not _DECLINED_ID.match(d["id"]):
+            continue
+        out[d["id"]] = {
+            "id": d["id"],
+            **{
+                k: str(d[k])[:200] for k in ("host", "at", "by", "how") if isinstance(d.get(k), str)
+            },
+        }
+    return out
+
+
+def _save_declined(
+    transport: Any, stacks: dict[str, dict[str, Any]], app: str, collection: str
+) -> None:
+    save_doc(
+        transport,
+        {"_key": DECLINED, "stacks": list(stacks.values())[-MAX_DECLINED:]},
+        app,
+        collection,
+    )
+
+
+def decline(
+    transport: Any,
+    instance_id: str,
+    user: str,
+    host: str | None = None,
+    app: str = "delvecat",
+    collection: str = "delvecat_catalog",
+    how: str = "removed",
+) -> dict[str, Any]:
+    """Keep a stack out of builds and checks that add new stacks (``how``: removed from
+    the catalog, or ignored on the Build page)."""
+    if not isinstance(instance_id, str) or not _DECLINED_ID.match(instance_id):
+        raise TransferError("Name the stack (instance) to ignore.")
+    stacks = read_declined(transport, app, collection)
+    stacks.pop(instance_id, None)  # moved to the end: the newest are kept
+    entry = {
+        "id": instance_id,
+        "at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "by": str(user or "")[:200],
+        "how": how,
+        **({"host": host[:200]} if host else {}),
+    }
+    stacks[instance_id] = entry
+    _save_declined(transport, stacks, app, collection)
+    return entry
+
+
+def undecline(
+    transport: Any,
+    ids: Any,
+    app: str = "delvecat",
+    collection: str = "delvecat_catalog",
+) -> bool:
+    """Let builds that add new stacks take these again (imported, or the Build page's
+    undo). Writes only when one of them was kept out; returns whether one was."""
+    stacks = read_declined(transport, app, collection)
+    gone = [i for i in ids if i in stacks]
+    for i in gone:
+        stacks.pop(i)
+    if gone:
+        _save_declined(transport, stacks, app, collection)
+    return bool(gone)

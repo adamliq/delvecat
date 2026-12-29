@@ -12,6 +12,7 @@ import { ImportProgress } from "../components/ImportProgress";
 import { DEFAULT_EXCHANGE_INDEX } from "../lib/transfer";
 import { SchedulePanel } from "../components/SchedulePanel";
 import { ImportSchedulePanel } from "../components/ImportSchedulePanel";
+import { waitingWords, type ImportCheck } from "../lib/importSchedule";
 import { LastBuild } from "../components/LastBuild";
 import { SectionNav } from "../components/SectionNav";
 import { ImportsOverview, type ImportSummary } from "../components/ImportsOverview";
@@ -19,7 +20,6 @@ import { onTabKeys } from "../lib/tabKeys";
 import { partRows } from "../lib/buildReport";
 import {
   buildJobState,
-  buildSearch,
   type BuildOptions,
   invalidHosts,
   invalidIndexes,
@@ -275,6 +275,20 @@ export function BuildPage() {
   const onAllow = useMemo(() => reportFor("build-cloud-allowlist"), [reportFor]);
   const onPipes = useMemo(() => reportFor("build-ingest-pipelines"), [reportFor]);
   const stacks = (bundle?.instances ?? []).filter((i) => i.imported).length;
+  // New stacks the scheduled import left for a person (several hosts send them, or a newer
+  // version): counted here so the Imports overview does not read as if nothing waits.
+  const [waitingNames, setWaitingNames] = useState<string[]>([]);
+  const onCheck = useCallback((c: ImportCheck | null) => setWaitingNames(c?.needsDecision ?? []), []);
+  // Less those imported since the check (from the Imports tab): the next check would not
+  // list them again either.
+  const waitingStacks = useMemo(() => {
+    const here = new Set((bundle?.instances ?? []).map((i) => i.name || i.id));
+    return waitingNames.filter((n) => !here.has(n)).length;
+  }, [waitingNames, bundle]);
+  const transferText = [
+    stacks ? `${stacks.toLocaleString()} stack${stacks === 1 ? "" : "s"} imported from others` : "no other stacks imported",
+    waitingStacks ? waitingWords(waitingStacks) : "",
+  ].filter(Boolean).join("; ");
 
   return (
     <div className="stack build-page" data-sections>
@@ -724,7 +738,9 @@ export function BuildPage() {
 
       {allowed && (
         <SchedulePanel
-          search={buildSearch(opts)}
+          options={opts}
+          role={roleKnown ? (opts.delvecatRole ?? "") : undefined}
+          lastRun={lastBuildAt(status)}
           blocked={
             opts.parts.length === 0
               ? "Select at least one part above first."
@@ -738,7 +754,7 @@ export function BuildPage() {
       {/* For the master other stacks send their catalogs to: import them between builds. */}
       {allowed && (
         <ImportSchedulePanel role={roleKnown ? (opts.delvecatRole ?? "") : undefined}
-          onImported={() => { void refresh(); reload(); }} />
+          onImported={() => { void refresh(); reload(); }} onCheck={onCheck} />
       )}
 
       </div>
@@ -749,7 +765,7 @@ export function BuildPage() {
         settings, tenant and subscription names, Ingest Processor pipelines, Splunk Cloud IP allowlists). Imports are kept in this app and join the catalog for everyone.
       </p>
       <ImportsOverview items={[
-        { id: "build-transfer", title: "Export and import", summary: { text: stacks ? `${stacks.toLocaleString()} stack${stacks === 1 ? "" : "s"} imported from others` : "no other stacks imported" } },
+        { id: "build-transfer", title: "Export and import", summary: { text: transferText, ...(waitingStacks ? { tone: "warning" as const } : {}) } },
         { id: "build-azure", title: "Azure diagnostic settings", summary: summaries["build-azure"] },
         { id: "build-azure-tenants", title: "Azure tenant names", summary: summaries["build-azure-tenants"] },
         { id: "build-azure-subscriptions", title: "Azure subscription names", summary: summaries["build-azure-subscriptions"] },
@@ -767,6 +783,15 @@ export function BuildPage() {
       </div>
     </div>
   );
+}
+
+/** When the last build ended (failed ones too: the scheduler ran it), for the schedule's
+ * overdue flag; undefined while one runs or none is known. Under an import or a publish
+ * holding the status, the build it replaced. */
+export function lastBuildAt(status: BuildStatus | null): string | undefined {
+  const b = status?.state === "importing" || status?.state === "publishing" ? status.last : status;
+  if (!b || b.state === "running") return undefined;
+  return b.finishedAt ?? b.updatedAt;
 }
 
 /** A build step as people read it: "splunk.dashboards" is the Dashboards part. */

@@ -210,6 +210,8 @@ def test_search_time_limit_returns_results_of_a_quick_search():
     create = seen[0]
     assert "exec_mode=normal" in create[2] and "delvecat-ingest" in create[2]
     assert not any(p.endswith("/control") for _, p, _ in seen)
+    # Not cut at the job's default 10,000 events (searches returning events, not stats).
+    assert "max_count=1000000" in create[2]
 
 
 def test_search_over_the_time_limit_is_cancelled():

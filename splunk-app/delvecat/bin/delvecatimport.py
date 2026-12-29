@@ -4,6 +4,7 @@ building this Splunk. For a main stack ("This Delvecat: Master") that other stac
 their catalogs to: the app's scheduled import runs it between builds.
 
     | delvecatimport index=delvecat_exchange [importnew=true] [importhosts="es-sh01,..."]
+          [maxparts=8192] [maxsize=1500]
 
 It runs as the person (or the scheduled report) that starts it, with their session (no
 token), reads the index named and the app's published catalog, and writes nothing but the
@@ -12,6 +13,7 @@ document the Build page shows the last check from. While a build or an import ho
 catalog it does nothing and says so.
 """
 
+import contextlib
 import os
 import sys
 import time
@@ -27,7 +29,15 @@ from splunklib.searchcommands import (  # noqa: E402
     validators,
 )
 
-from delvecat_ingest.exchange import HOST_LIST, INDEX_NAME, import_updates, parse_hosts  # noqa: E402
+from delvecat_ingest.exchange import (  # noqa: E402
+    HOST_LIST,
+    INDEX_NAME,
+    MAX_EXPANDED,
+    MAX_PARTS,
+    Limits,
+    import_updates,
+    parse_hosts,
+)
 from delvecat_ingest.transport import HttpTransport, publish_allowlist  # noqa: E402
 
 APP = "delvecat"
@@ -45,6 +55,16 @@ class DelveCatImport(GeneratingCommand):
     # Only from these hosts (comma-separated, as the copies' host field says them); implies
     # importnew.
     importhosts = Option(require=False, validate=validators.Match("importhosts", HOST_LIST.pattern))
+    # How large a copy may be to be read (parts sent; MB once uncompressed): what forwards
+    # into the index cannot make this search hold many GB.
+    maxparts = Option(
+        require=False, validate=validators.Integer(minimum=1, maximum=1_000_000), default=MAX_PARTS
+    )
+    maxsize = Option(
+        require=False,
+        validate=validators.Integer(minimum=1, maximum=100_000),
+        default=MAX_EXPANDED // 1_000_000,
+    )
     # Seconds a single search of the index may run before it is cancelled; 0 for no limit.
     searchtimeout = Option(
         require=False, validate=validators.Integer(minimum=0, maximum=86400), default=300
@@ -71,16 +91,30 @@ class DelveCatImport(GeneratingCommand):
             allowed_writes=publish_allowlist(APP, COLLECTION),
             search_timeout=self.searchtimeout or None,
         )
-        result = import_updates(
-            transport,
-            self.index,
-            who,
-            import_new=bool(self.importnew),
-            new_hosts=hosts,
-            sid=info.sid,
-            app=APP,
-            collection=COLLECTION,
-        )
+        try:
+            result = import_updates(
+                transport,
+                self.index,
+                who,
+                import_new=bool(self.importnew),
+                new_hosts=hosts,
+                sid=info.sid,
+                app=APP,
+                collection=COLLECTION,
+                limits=Limits(int(self.maxparts), int(self.maxsize) * 1_000_000),
+            )
+        except Exception as exc:  # noqa: BLE001 - said in the row and as the search's error
+            # Still a row: the scheduled report alerts on failures_in_row, and a check that
+            # fails the same way every time (the KV store refusing the catalog, say) would
+            # otherwise never reach anyone. The error is shown with the search too.
+            message = str(exc)[:2000] or type(exc).__name__
+            with contextlib.suppress(Exception):
+                self.write_error("%s", message)
+            result = {
+                "state": "failed",
+                "message": message,
+                "failuresInRow": getattr(exc, "failures_in_row", None) or 1,
+            }
         yield {
             "_time": time.time(),
             "status": result["state"],
@@ -90,6 +124,11 @@ class DelveCatImport(GeneratingCommand):
             "refreshed": len(result.get("refreshed") or []),
             "generation": result.get("generation") or "",
             "problems": sum(1 for r in result.get("reports") or [] if r["status"] == "failed"),
+            # Checks in a row that failed (the report alerts on these, not on one failure
+            # that the next check may clear), and the new stacks that wait for a person.
+            "failures_in_row": result.get("failuresInRow") or 0,
+            "skipped_in_row": result.get("skippedInRow") or 0,
+            "decide": len(result.get("needsDecision") or []),
         }
 
 

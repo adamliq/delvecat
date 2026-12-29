@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
-import { DAYS, describe, fromCron, readSchedule, saveSchedule, toCron, type Schedule, type When } from "../lib/schedule";
-import { DEFAULT_EXCHANGE_INDEX, isIndexName, sendSearch } from "../lib/transfer";
+import { useEffect, useRef, useState } from "react";
+import { buildScheduleOptions, DAYS, describe, fromCron, isAppSearch, readSchedule, saveSchedule, toCron, type Schedule, type When } from "../lib/schedule";
+import { limitsOf, limitsProblem, type BuildOptions, type CopyLimits, type DelvecatRole } from "../lib/splunkBuild";
+import { CopyLimitsFields } from "./CopyLimitsFields";
+import { DEFAULT_EXCHANGE_INDEX, isIndexName } from "../lib/transfer";
+import { intervalWords, overdue } from "../lib/importSchedule";
 
 /** The index a scheduled search sends the catalog to (``send=true | collect index=``). */
 export const sentTo = (search: string): string | undefined => / send=true \| collect index=([A-Za-z0-9_][A-Za-z0-9_-]*)\s*$/.exec(search)?.[1];
@@ -11,18 +14,44 @@ export function nextRunLabel(nextRun: string): string {
   return Number.isNaN(d.getTime()) ? nextRun : d.toLocaleString();
 }
 
+/** What the panel says about sending, by This Delvecat's role: a slave reaches its master only
+ * by sending, so it is told when its schedule is off or does not send; a master is what others
+ * send to, so it is told when it would send its own catalog too. */
+export function roleNotice(role: DelvecatRole | "" | undefined, current: Pick<Schedule, "enabled" | "search">, send: boolean): "slaveOff" | "slaveNoSend" | "masterSends" | null {
+  if (role === "slave") return !current.enabled ? "slaveOff" : sentTo(current.search) ? null : "slaveNoSend";
+  if (role === "master" && (send || (current.enabled && !!sentTo(current.search)))) return "masterSends";
+  return null;
+}
+
 /** Build on a schedule: the app's own scheduled report of | delvecatbuild, with the parts
- * and options chosen above (not saved while ``blocked`` says why not). */
-export function SchedulePanel({ search, blocked }: { search: string; blocked?: string }) {
+ * and options chosen above (not saved while ``blocked`` says why not). The app's schedule
+ * endpoint writes the search from these options. */
+export function SchedulePanel({ options, blocked, role, lastRun, initial }: {
+  options: BuildOptions;
+  blocked?: string;
+  /** When the last build finished, from the build status (undefined: none, unknown, or one is
+   * running): a schedule that is on and has not built for a few intervals is flagged. */
+  lastRun?: string;
+  /** This Delvecat's role; undefined until the Build page knows it ("" for neither). */
+  role?: DelvecatRole | "";
+  /** What it starts with before Splunk answers (tests). */
+  initial?: Schedule | null;
+}) {
   // undefined while loading (or when it could not be read); null when the report is not in the app.
-  const [current, setCurrent] = useState<Schedule | null | undefined>(undefined);
-  const [when, setWhen] = useState<When>(fromCron("17 2 * * *"));
+  const [current, setCurrent] = useState<Schedule | null | undefined>(initial);
+  const [when, setWhen] = useState<When>(fromCron(initial?.cron || "17 2 * * *"));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Send this stack's catalog to an index after each scheduled build (to a main stack).
-  const [send, setSend] = useState(false);
-  const [sendIndex, setSendIndex] = useState(DEFAULT_EXCHANGE_INDEX);
+  // Send this stack's catalog to an index after each scheduled build (to the master).
+  const initialTo = initial ? sentTo(initial.search) : undefined;
+  const [send, setSend] = useState(!!initialTo || (role === "slave" && !!initial && !initial.enabled));
+  const [sendIndex, setSendIndex] = useState(initialTo ?? DEFAULT_EXCHANGE_INDEX);
+  // Once someone ticks or unticks Then send, the role no longer ticks it for them.
+  const touched = useRef(false);
+  // The size limits for copies the build reads from the index, as saved (so saving again
+  // keeps those set by hand).
+  const [limits, setLimits] = useState<CopyLimits>(limitsOf(initial?.search));
 
   // A failure to read it keeps what is shown (the form, after a save) and says why.
   const load = () =>
@@ -30,12 +59,18 @@ export function SchedulePanel({ search, blocked }: { search: string; blocked?: s
       .then((s) => {
         setCurrent(s);
         if (s?.cron) setWhen(fromCron(s.cron));
+        setLimits(limitsOf(s?.search));
         const to = s ? sentTo(s.search) : undefined;
-        setSend(!!to);
         if (to) setSendIndex(to);
+        if (!touched.current) setSend(!!to);
       })
       .catch((e: Error) => setError(e.message));
   useEffect(() => { void load(); }, []);
+  // A slave turning the schedule on for the first time sends by default: without it the
+  // master never hears from it. The role can become known after the report is read.
+  useEffect(() => {
+    if (role === "slave" && current && !current.enabled && !touched.current) setSend(true);
+  }, [role, current]);
 
   if (current === undefined) {
     return error ? (
@@ -54,14 +89,18 @@ export function SchedulePanel({ search, blocked }: { search: string; blocked?: s
     );
   }
   const cron = toCron(when);
+  // The limits matter only to a build that reads the index (Then refresh from an index).
+  const importing = !!options.importIndex?.trim();
+  const limitsBad = importing ? limitsProblem(limits) : "";
   const save = async (enabled: boolean) => {
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      // Turning off while the options above cannot be built keeps the search saved before.
-      const saved = !enabled && blocked ? current.search : send ? sendSearch(sendIndex, search) : search;
-      await saveSchedule({ enabled, cron, search: saved });
+      // Turning off keeps the search and time saved before; the endpoint writes the search.
+      await saveSchedule(enabled
+        ? { report: "build", enabled, cron, options: { ...buildScheduleOptions(options), ...(importing ? limits : {}) }, ...(send ? { sendIndex } : {}) }
+        : { report: "build", enabled });
       setMessage(enabled
         ? `Scheduled: the catalog will be built ${describe(cron)} (Splunk's clock)${send ? `, then sent to index ${sendIndex}` : ""}.`
         : "Scheduled builds are off.");
@@ -73,6 +112,8 @@ export function SchedulePanel({ search, blocked }: { search: string; blocked?: s
     }
   };
   const num = (v: string, max: number) => Math.min(max, Math.max(0, Number(v) || 0));
+  const notice = roleNotice(role, current, send);
+  const late = current.enabled ? overdue(current.cron, lastRun, Date.now(), current.updated) : null;
 
   return (
     <section className="card schedule">
@@ -82,10 +123,41 @@ export function SchedulePanel({ search, blocked }: { search: string; blocked?: s
           ? <>Builds run {describe(current.cron)}{current.nextRun ? <>; next at {nextRunLabel(current.nextRun)}</> : null}{sentTo(current.search) ? <>, and send this stack&apos;s catalog to index {sentTo(current.search)}</> : null}.</>
           : <>Builds run only when someone starts one.</>}
       </p>
+      {late && (
+        <p className="notice small" role="status">
+          No build has finished since {new Date(late.since).toLocaleString()} (expected every {intervalWords(late.every)}). The scheduler
+          may be skipping the report or not running it: look for it in Splunk&apos;s scheduler logs
+          (<code>index=_internal sourcetype=scheduler savedsearch_name=&quot;{SCHEDULE_TITLE}&quot;</code>).
+        </p>
+      )}
       <p className="muted small">
         A scheduled build runs the parts and options selected below, as the app's own report "{SCHEDULE_TITLE}", and publishes
         like a build started here (it is not published if it is much smaller than the current catalog).
       </p>
+      {notice === "slaveOff" && (
+        <p className="notice small">
+          This Delvecat is a <strong>Slave</strong>: the master hears from it only when it sends its catalog. Turn the schedule on
+          with <em>Then send</em> ticked, or send it by hand (Imports tab, Export and import).
+        </p>
+      )}
+      {notice === "slaveNoSend" && (
+        <p className="notice small">
+          This Delvecat is a <strong>Slave</strong>, but the scheduled build does not send its catalog: the master never hears from
+          it. Tick <em>Then send</em> and update the schedule.
+        </p>
+      )}
+      {notice === "masterSends" && (
+        <p className="notice small">
+          This Delvecat is the <strong>Master</strong>: other stacks send their catalogs to it. A master does not usually send its
+          own; leave <em>Then send</em> ticked only if another master imports from this one.
+        </p>
+      )}
+      {current.enabled && current.search && !isAppSearch(current.search) && (
+        <p className="notice small">
+          The report&apos;s saved search is not one this page writes (it was changed outside the app). Update the schedule to
+          replace it with the options selected below, or ask an admin to check it: it runs as Splunk&apos;s system user.
+        </p>
+      )}
       {current.canWrite ? (
         <form className="schedule-form" onSubmit={(e) => { e.preventDefault(); void save(true); }}>
           <label>How often
@@ -122,21 +194,23 @@ export function SchedulePanel({ search, blocked }: { search: string; blocked?: s
             </label>
           )}
           <label className="sort schedule-send">
-            <input type="checkbox" checked={send} onChange={(e) => setSend(e.target.checked)} />
+            <input type="checkbox" checked={send} onChange={(e) => { touched.current = true; setSend(e.target.checked); }} />
             Then send this stack&apos;s catalog to index
             <input type="text" value={sendIndex} disabled={!send} aria-label="Index to send to" aria-invalid={send && !isIndexName(sendIndex)}
               onChange={(e) => setSendIndex(e.target.value.trim())} spellCheck={false} />
           </label>
           {send && (
             <p className="muted small">
-              For a main stack to import (its Build page: Export and import, From an index). Its own part only, with{" "}
-              <code>| collect</code> as sourcetype stash, not counted against the license. The index must exist here and on the
-              main stack&apos;s indexers, and this stack&apos;s forwarding must carry it there. Like the build, it runs as
+              For the master to import (its Build page: Export and import, From an index, or its Scheduled import). Its own part
+              only, with <code>| collect</code> as sourcetype stash, not counted against the license. The index must exist here
+              and on the master&apos;s indexers, and this stack&apos;s forwarding must carry it there. Like the build, it runs as
               Splunk&apos;s system user.
             </p>
           )}
+          {importing && <CopyLimitsFields value={limits} onChange={setLimits} />}
+          {limitsBad && <p className="error small" role="alert">{limitsBad}</p>}
           <div className="schedule-actions">
-            <button type="submit" className="btn" disabled={busy || !cron || (send && !isIndexName(sendIndex)) || !!blocked}>{current.enabled ? "Update the schedule" : "Turn on"}</button>
+            <button type="submit" className="btn" disabled={busy || !cron || (send && !isIndexName(sendIndex)) || !!blocked || !!limitsBad}>{current.enabled ? "Update the schedule" : "Turn on"}</button>
             {current.enabled && <button type="button" className="btn btn-small" disabled={busy} onClick={() => void save(false)}>Turn off</button>}
             {blocked && <span className="muted small">{blocked}</span>}
           </div>
