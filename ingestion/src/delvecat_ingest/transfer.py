@@ -16,7 +16,6 @@ import base64
 import gzip
 import io
 import json
-import re
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -640,7 +639,11 @@ def remove_instance(
 # The app's document listing them (in the catalog collection, as the build status is).
 DECLINED = "declined"
 MAX_DECLINED = 200
-_DECLINED_ID = re.compile(r"^[^\x00-\x1f]{1,200}$")
+
+
+def _declined_id(text: str) -> bool:
+    # An id of 1 to 200 characters with no control characters (compared by code point).
+    return 0 < len(text) <= 200 and all(ord(c) >= 32 for c in text)
 
 
 def read_declined(
@@ -659,7 +662,7 @@ def read_declined(
     for d in items[-MAX_DECLINED:] if isinstance(items, list) else []:
         if not isinstance(d, dict) or not isinstance(d.get("id"), str):
             continue
-        if not _DECLINED_ID.match(d["id"]):
+        if not _declined_id(d["id"]):
             continue
         out[d["id"]] = {
             "id": d["id"],
@@ -692,7 +695,7 @@ def decline(
 ) -> dict[str, Any]:
     """Keep a stack out of builds and checks that add new stacks (``how``: removed from
     the catalog, or ignored on the Build page)."""
-    if not isinstance(instance_id, str) or not _DECLINED_ID.match(instance_id):
+    if not isinstance(instance_id, str) or not _declined_id(instance_id):
         raise TransferError("Name the stack (instance) to ignore.")
     stacks = read_declined(transport, app, collection)
     stacks.pop(instance_id, None)  # moved to the end: the newest are kept

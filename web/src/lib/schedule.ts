@@ -176,10 +176,12 @@ export async function saveSchedule(req: ScheduleRequest, fetchFn: Fetch = (u, i)
 /** Why the endpoint would refuse these options for their text, said before asking it: a $,
  * a backtick or a control character in any text value (the endpoint refuses them because
  * Splunk fills $name$ tokens in when a report is started, and a backtick starts a macro). */
+/** A $, a backtick or a control character (code point below 32, or 127). */
+const unsafeText = (v: string) => [...v].some((c) => c === "$" || c === "`" || c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+
 export function optionsProblem(options: object): string | null {
   for (const [name, v] of Object.entries(options)) {
-    // eslint-disable-next-line no-control-regex
-    if (typeof v === "string" && /[$`\x00-\x1f\x7f]/.test(v)) return `${name} may not hold $, backticks or control characters.`;
+    if (typeof v === "string" && unsafeText(v)) return `${name} may not hold $, backticks or control characters.`;
   }
   return null;
 }
