@@ -3,7 +3,11 @@ import { formKey } from "./splunkBuild";
 
 /** The scheduled report the app ships (disabled) for building on a schedule. */
 export const SCHEDULE_NAME = "Licoryx Delvecat - scheduled build";
-const path = () => `/servicesNS/nobody/${APP}/saved/searches/${encodeURIComponent(SCHEDULE_NAME)}`;
+/** The one it ships (disabled) for importing what other stacks send to an index, between builds. */
+export const IMPORT_SCHEDULE_NAME = "Licoryx Delvecat - scheduled import";
+/** Only the app's own two reports are ever read or written here. */
+type ReportName = typeof SCHEDULE_NAME | typeof IMPORT_SCHEDULE_NAME;
+const path = (name: ReportName) => `/servicesNS/nobody/${APP}/saved/searches/${encodeURIComponent(name)}`;
 
 export type Frequency = "daily" | "weekly" | "custom";
 export interface Schedule {
@@ -69,8 +73,8 @@ export function splunkTime(v: unknown): string | undefined {
   return Number.isNaN(new Date(iso).getTime()) ? undefined : iso;
 }
 
-export async function readSchedule(fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<Schedule | null> {
-  const resp = await fetchFn(splunkdUrl(`${path()}?output_mode=json`), { credentials: "same-origin", cache: "no-store" });
+export async function readSchedule(fetchFn: Fetch = (u, i) => fetch(u, i), name: ReportName = SCHEDULE_NAME): Promise<Schedule | null> {
+  const resp = await fetchFn(splunkdUrl(`${path(name)}?output_mode=json`), { credentials: "same-origin", cache: "no-store" });
   if (resp.status === 404) return null;
   if (!resp.ok) throw new Error(`Could not read the schedule (HTTP ${resp.status})`);
   type Body = { entry: { content: Record<string, unknown>; acl?: { can_write?: boolean } }[] };
@@ -87,7 +91,7 @@ export async function readSchedule(fetchFn: Fetch = (u, i) => fetch(u, i)): Prom
 }
 
 /** Turn the schedule on (with this search and cron) or off. Only the app's own report. */
-export async function saveSchedule(s: { enabled: boolean; cron: string; search: string }, fetchFn: Fetch = (u, i) => fetch(u, i)): Promise<void> {
+export async function saveSchedule(s: { enabled: boolean; cron: string; search: string }, fetchFn: Fetch = (u, i) => fetch(u, i), name: ReportName = SCHEDULE_NAME): Promise<void> {
   const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded", "X-Requested-With": "XMLHttpRequest" };
   const key = formKey();
   if (key) headers["X-Splunk-Form-Key"] = key;
@@ -98,8 +102,8 @@ export async function saveSchedule(s: { enabled: boolean; cron: string; search: 
     is_scheduled: "1",
     disabled: s.enabled ? "0" : "1",
   });
-  const resp = await fetchFn(splunkdUrl(path()), { method: "POST", credentials: "same-origin", headers, body: body.toString() });
-  if (resp.status === 401 || resp.status === 403) throw new Error("Only catalog publishers (delvecat_publisher) and admins can schedule builds.");
+  const resp = await fetchFn(splunkdUrl(path(name)), { method: "POST", credentials: "same-origin", headers, body: body.toString() });
+  if (resp.status === 401 || resp.status === 403) throw new Error(`Only catalog publishers (delvecat_publisher) and admins can schedule ${name === SCHEDULE_NAME ? "builds" : "imports"}.`);
   if (!resp.ok) {
     const msg = await resp.json().then((b: { messages?: { text: string }[] }) => b.messages?.map((m) => m.text).join("; ")).catch(() => "");
     throw new Error(msg || `Could not save the schedule (HTTP ${resp.status})`);

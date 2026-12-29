@@ -11,6 +11,7 @@ import { CloudAllowlistPanel } from "../components/CloudAllowlistPanel";
 import { ImportProgress } from "../components/ImportProgress";
 import { DEFAULT_EXCHANGE_INDEX } from "../lib/transfer";
 import { SchedulePanel } from "../components/SchedulePanel";
+import { ImportSchedulePanel } from "../components/ImportSchedulePanel";
 import { LastBuild } from "../components/LastBuild";
 import { SectionNav } from "../components/SectionNav";
 import { ImportsOverview, type ImportSummary } from "../components/ImportsOverview";
@@ -142,6 +143,12 @@ export function BuildPage() {
     // Under an import or a publish holding the status: the build it replaced.
     setOpts((o) => ({ ...o, ...startingOptions(bundle?.instances ?? [], firstStatus?.status ?? null) }));
   }, [bundle, firstStatus]);
+  // This Delvecat's role is known once the form was filled from both (set with the fill
+  // above, so the same render has it): before, a master would be taken for none.
+  const [roleKnown, setRoleKnown] = useState(false);
+  useEffect(() => {
+    if (firstStatus && state.status !== "loading") setRoleKnown(true);
+  }, [firstStatus, state.status]);
 
   const running = status?.state === "running";
   // An import, a removal or a publish from outside writing the catalog: builds wait.
@@ -726,6 +733,12 @@ export function BuildPage() {
                 : undefined
           }
         />
+      )}
+
+      {/* For the master other stacks send their catalogs to: import them between builds. */}
+      {allowed && (
+        <ImportSchedulePanel role={roleKnown ? (opts.delvecatRole ?? "") : undefined}
+          onImported={() => { void refresh(); reload(); }} />
       )}
 
       </div>

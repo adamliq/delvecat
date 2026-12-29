@@ -566,6 +566,31 @@ run on a schedule.
    person to import. Not with
    `keepimported=false` or redaction. The build report says what it added and why not.
 
+5. **Importing between builds** (on the main stack, *This Delvecat: Master*): the Build
+   tab's *Scheduled import* panel turns on the app's own report "Licoryx Delvecat -
+   scheduled import" (shipped off), every 15 minutes, hour, 4 hours, day or on a cron
+   expression of your choice. It runs `| delvecatimport index=delvecat_exchange`
+   (`importnew=true` to add new stacks, `importhosts="es-sh01,idx-cm01"` for only
+   those hosts), as Splunk's system user, which must be able to search the index. It
+   does not build this Splunk: it reads the published catalog, takes the newest
+   complete copy of each stack imported from that index (same host only) and, when
+   asked, the new stacks, as a build with `importindex` does, and imports them with
+   this stack's own part left as it is (versions, first-seen dates and the history of
+   changes carry on, as after an import). The catalog is published only when a copy
+   was taken; otherwise the run says "nothing new". While a build or an import holds
+   the catalog the run is skipped and says so; the index is read and the new catalog
+   made before the catalog is held, and it is not published if someone published
+   meanwhile, so it holds builds up only while it writes: a build that starts then
+   waits for it (10 minutes at most) instead of failing. Each run keeps its result in
+   the `indexImport` document of the app's collection (the panel's *Last check*), with
+   what it saw of the catalog (this stack's ids and the imported stacks' marks): while
+   that catalog is still the one published, the next run looks in the index only and
+   reads the whole catalog only when there is something to take, so frequent checks
+   of a large catalog stay cheap. It returns one row: status (`imported`, `nothing`,
+   `skipped` or `failed`), message, how many stacks it added and refreshed. *Check now*
+   runs it once as you. Keep its minute away from the scheduled build's (the panel
+   warns when they meet).
+
 Checks: every part must be there and the sha256 must match, or the copy is passed
 over (a copy still arriving waits for the next build); a stack's own catalog is never
 imported over itself; a newer copy of an imported stack sent from another host is not
@@ -691,6 +716,8 @@ generations are deleted, so a page loading meanwhile never mixes two catalogs
 | `delvecat_acks` (accepted and snoozed findings) | the same | `admin`, `sc_admin`, `delvecat_publisher` |
 | `delvecatbuild` command (Build page) | run: `admin`, `sc_admin`, `delvecat_publisher` | `admin`, `sc_admin` |
 | "Licoryx Delvecat - scheduled build" report | `admin`, `sc_admin`, `delvecat_publisher` | the same (the Schedule panel) |
+| `delvecatimport` command (scheduled import) | run: `admin`, `sc_admin`, `delvecat_publisher` | `admin`, `sc_admin` |
+| "Licoryx Delvecat - scheduled import" report | `admin`, `sc_admin`, `delvecat_publisher` | the same (the Scheduled import panel) |
 
 (`metadata/default.meta`.) The page reads the catalog with the viewer's own
 Splunk session, so these permissions decide who sees it. The catalog is
@@ -698,7 +725,9 @@ deliberately not a file in the app's static folder: Splunk serves those to any
 logged-in user.
 
 Building in Splunk also keeps a `build` document there: who started the
-last build, its progress and result, which the Build page shows.
+last build, its progress and result, which the Build page shows. The scheduled
+import keeps an `indexImport` document: when it last checked, who ran it and what
+it found.
 
 **Writing to Splunk.** Publishing (`delvecat-ingest publish`, or a build in
 Splunk) is the only writing Licoryx Delvecat does, and it may write only this

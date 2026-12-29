@@ -1009,8 +1009,8 @@ h1.spl-title { font-size: 1.35rem; overflow-wrap: anywhere; }
 .diff-table td { vertical-align: top; overflow-wrap: anywhere; }
 .diff-before { color: var(--muted-text, inherit); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
 
-.schedule-form { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; }
-.schedule-form label { display: flex; flex-direction: column; gap: 4px; }
+.schedule-form, .import-schedule-form { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; }
+.schedule-form label, .import-schedule-form label { display: flex; flex-direction: column; gap: 4px; }
 .time-inputs { display: inline-flex; align-items: center; gap: 4px; }
 .time-inputs input { width: 4.5em; }
 .schedule-actions { display: flex; gap: 8px; }
@@ -1203,7 +1203,7 @@ main.content:focus { outline: none; }
 .parts-details > summary .link-like { color: var(--accent); }
 .parts-details[open] > summary .link-like { display: none; }
 /* "Then send ... to index": the checkbox on the line of its words. */
-.schedule-form label.schedule-send { flex-direction: row; align-items: center; flex-wrap: wrap; }
+.schedule-form label.schedule-send, .import-schedule-form label.schedule-send { flex-direction: row; align-items: center; flex-wrap: wrap; }
 
 /* Health: tiles and the findings by check side by side on wide windows, so the findings
    themselves start nearer the top. */
@@ -1617,9 +1617,9 @@ a mark { color: var(--text); }
 .build-form .build-grid .field .input-seconds { max-width: 8rem; }
 .build-page .card { scroll-margin-top: 72px; }
 /* Schedule: the time in one field, sending on its own line, the action on the right. */
-.schedule-form .time-input { width: 9em; height: 37px; padding: 0 8px; box-sizing: border-box; font: inherit; }
-.schedule-form label.schedule-send { flex-basis: 100%; }
-.schedule-form .schedule-actions { margin-left: auto; }
+.schedule-form .time-input, .import-schedule-form .time-input { width: 9em; height: 37px; padding: 0 8px; box-sizing: border-box; font: inherit; }
+.schedule-form label.schedule-send, .import-schedule-form label.schedule-send { flex-basis: 100%; }
+.schedule-form .schedule-actions, .import-schedule-form .schedule-actions { margin-left: auto; }
 /* Import from: the full-size switch; stacked on a phone rather than wrapped. */
 .seg.import-from button { padding: 6px 14px; }
 @media (max-width: 600px) {
@@ -2701,3 +2701,4 @@ button.subtree-toggle:hover { color: var(--text); }
 .more-group-title { font-size: 0.8rem; font-weight: 700; color: var(--accent-strong); background: var(--accent-soft); padding: 4px 8px; border-radius: 4px; margin: 0 0 6px; }
 .more-group > .facets > .facet { padding: 10px 0; border-top: 1px solid var(--border); }
 .more-group > .facets > .facet:first-child { border-top: 0; padding-top: 2px; }
+.import-schedule-form > p { flex-basis: 100%; margin: 0; }

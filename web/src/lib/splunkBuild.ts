@@ -490,15 +490,21 @@ export async function readBuildStatus(fetchFn: Fetch = defaultFetch): Promise<Bu
 
 /** Start a build; returns the search id. */
 export async function startBuild(o: BuildOptions, fetchFn: Fetch = defaultFetch): Promise<string> {
+  return startSearch(buildSearch(o), "the build", fetchFn);
+}
+
+/** Start one of the app's commands as a search job of the viewer's (``what`` names it in an
+ * error); returns the search id. */
+export async function startSearch(search: string, what: string, fetchFn: Fetch = defaultFetch): Promise<string> {
   const user = await currentUser(fetchFn);
   const resp = await post(
     `/servicesNS/${encodeURIComponent(user)}/${APP}/search/jobs`,
-    { search: buildSearch(o), exec_mode: "normal", earliest_time: "-1m", latest_time: "now" },
+    { search, exec_mode: "normal", earliest_time: "-1m", latest_time: "now" },
     fetchFn,
   );
   const body = (await resp.json().catch(() => ({}))) as { sid?: string; messages?: { text: string }[] };
   if (!resp.ok || !body.sid) {
-    throw new Error(body.messages?.map((m) => m.text).join("; ") || `Could not start the build (HTTP ${resp.status}).`);
+    throw new Error(body.messages?.map((m) => m.text).join("; ") || `Could not start ${what} (HTTP ${resp.status}).`);
   }
   return body.sid;
 }

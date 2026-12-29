@@ -5,7 +5,8 @@ import {
   bytesToBase64, DEFAULT_EXCHANGE_INDEX, emptyIndexText, exportCatalog, importAgeDays, importCatalog, importedFromOtherHost, isIndexName, lookInIndex, newOffers, offerState,
   removeImported, scheduledImportHosts, scheduledImportIndex, scheduledImportNew, STALE_IMPORT_DAYS, type ImportMode, type ImportSummary, type IndexOffer, type OfferState,
 } from "../lib/transfer";
-import { readSchedule } from "../lib/schedule";
+import { IMPORT_SCHEDULE_NAME, readSchedule } from "../lib/schedule";
+import { importOptions } from "../lib/importSchedule";
 import { readBuildStatus } from "../lib/splunkBuild";
 import { ImportProgress } from "./ImportProgress";
 
@@ -41,6 +42,8 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
   // Whether scheduled builds import new stacks from that index (from refreshHosts, or any).
   const [refreshNew, setRefreshNew] = useState(false);
   const [scheduleKnown, setScheduleKnown] = useState(false);
+  // Who refreshes them: the scheduled import (between builds), or scheduled builds.
+  const [refreshBy, setRefreshBy] = useState<"import" | "build">("build");
   const [bulk, setBulk] = useState<{ done: number; of: number } | null>(null);
   const [looking, setLooking] = useState(false);
   const [mode, setMode] = useState<ImportMode>("combine");
@@ -92,12 +95,22 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
   useEffect(() => {
     if (!inSplunk || (!fromIndex && from !== "index")) return;
     let live = true;
-    readSchedule()
-      .then((sch) => {
+    Promise.all([readSchedule(), readSchedule(undefined, IMPORT_SCHEDULE_NAME).catch(() => null)])
+      .then(([sch, imp]) => {
         if (!live) return;
-        setRefreshIndex(sch?.enabled ? scheduledImportIndex(sch.search) : undefined);
-        setRefreshHosts(sch?.enabled ? scheduledImportHosts(sch.search) : []);
-        setRefreshNew(!!sch?.enabled && scheduledImportNew(sch.search));
+        // The scheduled import runs more often than builds: what it does is what happens next.
+        if (imp?.enabled) {
+          const o = importOptions(imp.search);
+          setRefreshBy("import");
+          setRefreshIndex(o.index);
+          setRefreshHosts(o.importNew ? o.importHosts.split(",").map((h) => h.trim()).filter(Boolean) : []);
+          setRefreshNew(o.importNew);
+        } else {
+          setRefreshBy("build");
+          setRefreshIndex(sch?.enabled ? scheduledImportIndex(sch.search) : undefined);
+          setRefreshHosts(sch?.enabled ? scheduledImportHosts(sch.search) : []);
+          setRefreshNew(!!sch?.enabled && scheduledImportNew(sch.search));
+        }
         setScheduleKnown(true);
       })
       .catch(() => undefined);
@@ -277,9 +290,9 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
           <p className="muted small">
             {fromIndex && scheduleKnown ? (
               refreshIndex ? (
-                <>Scheduled builds refresh the stacks imported from index <code>{refreshIndex}</code> with their newest copy{refreshNew && (refreshHosts.length > 0 ? <>, and add the new stacks that {hostList(refreshHosts, " or ")} send there</> : <>, and add the new stacks any host sends there</>)}.{imported.some((i) => i.imported?.index && i.imported.index !== refreshIndex) && " Stacks imported from another index change only when imported again."}</>
+                <>{refreshBy === "import" ? "The scheduled import refreshes" : "Scheduled builds refresh"} the stacks imported from index <code>{refreshIndex}</code> with their newest copy{refreshNew && (refreshHosts.length > 0 ? <>, and add the new stacks that {hostList(refreshHosts, " or ")} send there</> : <>, and add the new stacks any host sends there</>)}.{imported.some((i) => i.imported?.index && i.imported.index !== refreshIndex) && " Stacks imported from another index change only when imported again."}</>
               ) : (
-                <>Scheduled builds do not refresh them: turn on <em>Refresh stacks imported from index</em> in Options and save the schedule, or import them again (below).</>
+                <>Scheduled builds do not refresh them: turn on <em>Refresh stacks imported from index</em> in Options and save the schedule, or the <em>Scheduled import</em> (Build tab, This Delvecat: Master), or import them again (below).</>
               )
             ) : (
               "They change only when imported again: import them regularly (below) to keep them current."
@@ -345,7 +358,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
                               {state === "incomplete" ? `${STATE_WORDS[state]} (${o.received} of ${o.parts} parts)` : STATE_WORDS[state]}
                               {otherHost !== undefined && state !== "incomplete" && <div className="muted small">The copy imported came from {otherHost ? <code>{otherHost}</code> : "an unknown host"}</div>}
                               {o.newerIncomplete && <div className="muted small">A newer copy is arriving ({o.newerIncomplete.received} of {o.newerIncomplete.parts} parts)</div>}
-                              {state === "new" && found.index === refreshIndex && allowedHost(o.host) && !sentByOtherAllowed(o, found.offers) && <div className="muted small">The next scheduled build adds it{refreshHosts.length > 0 && " (an allowed host)"}</div>}
+                              {state === "new" && found.index === refreshIndex && allowedHost(o.host) && !sentByOtherAllowed(o, found.offers) && <div className="muted small">The next scheduled {refreshBy === "import" ? "import" : "build"} adds it{refreshHosts.length > 0 && " (an allowed host)"}</div>}
                             </td>
                             <td>
                               {state !== "own" && state !== "current" && state !== "incomplete" && state !== "unreadable" && (
@@ -374,7 +387,7 @@ export function TransferPanel({ bundle, canImport, inSplunk, onImported }: {
                 Importing records the host that sent the copy: builds that refresh from this index (Options: <em>Refresh stacks imported
                 from index</em>) take newer copies of that stack from that host only.{" "}
                 {scheduleKnown && refreshIndex === found?.index && refreshNew
-                  ? <>Scheduled builds also add the new stacks sent {refreshHosts.length > 0 ? <>by {hostList(refreshHosts, ", ")}</> : "by any host"} (Options: <em>Also import new stacks</em>).</>
+                  ? <>{refreshBy === "import" ? "The scheduled import also adds" : "Scheduled builds also add"} the new stacks sent {refreshHosts.length > 0 ? <>by {hostList(refreshHosts, ", ")}</> : "by any host"} (Options: <em>Also import new stacks</em>).</>
                   : <>To have builds add new stacks too, turn on <em>Also import new stacks</em> in Options (from any host, or only those you name).</>}
               </p>
             </>

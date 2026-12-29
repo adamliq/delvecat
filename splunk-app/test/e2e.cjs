@@ -730,6 +730,16 @@ const sections = {
     check('...while a person still sees both, and can choose', texts.some((t) => t.includes('e2e-intruder') && t.includes('Newer than the copy imported') && t.includes('came from e2e-stack-b'))
       && texts.some((t) => t.includes('e2e-stack-b') && t.includes('Imported (this copy)'))
       && texts.some((t) => t.includes('e2e-echo') && t.includes('Older than the copy imported')), texts.join(' | ').slice(0, 400));
+    // Between builds: | delvecatimport takes a newer copy from the same host, then finds nothing new.
+    const b3 = await relay('e2e-stack-b');
+    await arrived(b3.delvecat_generation);
+    const before = (await pointer())?.generation;
+    const took = ((await oneshot(`| delvecatimport index=${IDX}`)).results || [])[0] || {};
+    const after = (await pointer())?.generation;
+    const again = ((await oneshot(`| delvecatimport index=${IDX}`)).results || [])[0] || {};
+    check('| delvecatimport imports a newer copy without a build, then publishes nothing when nothing is new',
+      took.status === 'imported' && took.refreshed === '1' && after !== before && again.status === 'nothing' && (await pointer())?.generation === after,
+      `${JSON.stringify(took).slice(0, 160)} | ${JSON.stringify(again).slice(0, 120)}`);
     const viewer = await transfer({ source: 'index', index: IDX, action: 'list' }, 'viewer');
     check('only publishers and admins can list or import', viewer.status === 403, `HTTP ${viewer.status}`);
     check('exchange pages without script errors', pub.errors.length === 0, pub.errors.join('; '));
@@ -1025,6 +1035,8 @@ const sections = {
     const report = async () => (await rest('GET', `/servicesNS/nobody/delvecat/saved/searches/${name}`)).json?.entry?.[0]?.content;
     const shipped = await report();
     check('the app ships the scheduled build report, off', shipped && (shipped.disabled === true || shipped.disabled === '1'));
+    const imp = (await rest('GET', `/servicesNS/nobody/delvecat/saved/searches/${encodeURIComponent('Licoryx Delvecat - scheduled import')}`)).json?.entry?.[0]?.content;
+    check('the app ships the scheduled import report, off', imp && (imp.disabled === true || imp.disabled === '1') && /^\| delvecatimport index=/.test(imp.search || ''));
     const a = await session('admin');
     await a.page.goto(app('#/build'));
     await a.page.waitForSelector('.schedule-form', { timeout: 30000 });

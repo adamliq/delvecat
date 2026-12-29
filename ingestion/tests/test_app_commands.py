@@ -213,6 +213,26 @@ def test_a_build_waits_for_an_import(app, monkeypatch):
     assert build(mod, Stack(kv), monkeypatch)[0]["status"] == "done"
 
 
+def test_a_build_waits_for_the_scheduled_import_to_finish_writing(app, monkeypatch):
+    from delvecat_ingest import exchange
+
+    mod, kv = app("delvecatbuild"), FakeKV()
+    held = {
+        "_key": "build",
+        "state": "importing",
+        "sid": "importing-3",
+        "user": "scheduled import",
+        "step": f"{exchange.CHECK_STEP} delvecat_exchange",
+        "startedAt": ago(1),
+        "updatedAt": ago(0),
+    }
+    save_doc(transport(kv), held)
+    last = {"_key": "build", "state": "done", "sid": "s0", "user": "carol"}
+    # The check gives the catalog back while the build waits: the build goes on.
+    monkeypatch.setattr(exchange, "_sleep", lambda _s: save_doc(transport(kv), last))
+    assert build(mod, Stack(kv), monkeypatch)[0]["status"] == "done"
+
+
 def test_a_build_never_takes_over_a_search_still_running(app, monkeypatch):
     mod, kv = app("delvecatbuild"), FakeKV()
     # Last word two hours ago (a long part), its search still running.

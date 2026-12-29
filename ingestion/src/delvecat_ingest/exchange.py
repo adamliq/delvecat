@@ -26,31 +26,56 @@ spoil the copies of the host it was imported from: copies, and their parts, are 
 by host. Nor does a copy bring in other stacks it holds: only those imported from that
 host (or new ones, from an allowed host, or any) are taken. A copy that cannot be taken
 (damaged, redacted, from a newer version) is reported, and the last one kept.
+
+A main stack can also check the index between builds (``| delvecatimport``, the app's
+scheduled import): the same refresh, imported into the published catalog without
+building this stack, and published only when a copy was taken.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import gzip
 import hashlib
 import json
 import math
 import re
+import time
 from datetime import datetime
 from typing import Any
 
 from .bundle import expand_bundle, supported_version
 from .compat import UTC
-from .publish import ENCODING, encode, read_published
+from .publish import (
+    ENCODING,
+    Busy,
+    Claim,
+    Unreadable,
+    data_path,
+    encode,
+    holder,
+    publish_bundle,
+    published_generation,
+    read_published,
+    read_status,
+    save_doc,
+)
 from .transfer import (
     TransferError,
     check_catalog,
+    check_versions,
     combine,
     import_catalog,
+    imported_instances,
+    imports_refused,
     mark_imported,
+    rebuild,
+    versions_report,
     without_instances,
 )
+from .transport import EndpointNotFound
 
 KIND = "delvecat_kind"
 GEN = "delvecat_generation"
@@ -64,6 +89,8 @@ DEFAULT_INDEX = "delvecat_exchange"
 LOOK_BACK = "-30d"  # how far back to look for copies (keep the index shorter than this)
 INDEX_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$")
 HOST_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$")
+# importhosts as the app's commands take it: host names, comma-separated.
+HOST_LIST = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]{0,252}\s*(,\s*|$))*$")
 # Not sent: see export_rows.
 OWN_HISTORY = ("changes", "changeHistory", "healthHistory", "resolvedFindings")
 GENERATION = re.compile(r"^x\d{8}T\d{6}Z-[0-9a-f]{12}$")
@@ -563,6 +590,8 @@ def refresh(
     new_hosts: Any = (),
     own_ids: Any = (),
     import_new: bool = False,
+    found: list[dict[str, Any]] | None = None,
+    take: bool = True,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """For a build with ``importindex``: replace the stacks imported from ``index`` with
     their newest complete copy sent by the same host. Of a copy that holds other stacks
@@ -576,7 +605,12 @@ def refresh(
     (``importhosts``, which imply it), only from these (named exactly, in any case). Never
     this stack's own (``own_ids``), nor one in the catalog already, so a host cannot
     replace a stack imported from another. A new stack sent by more than one of those
-    hosts is left for a person to import from the Build page."""
+    hosts is left for a person to import from the Build page.
+
+    ``found``: the copies offers() listed already (the index is not searched again).
+    Without ``take``, nothing is fetched: what would be taken is reported "pending" and the
+    rest as it would be, so that a check can tell whether anything is new before reading the
+    whole catalog."""
     check_index(index)
     hosts = {h.casefold() for h in new_hosts if h}
     # None: from any host.
@@ -600,7 +634,7 @@ def refresh(
             )
         ]
     try:
-        found = offers(transport, index)
+        found = offers(transport, index) if found is None else found
     except Exception as exc:  # noqa: BLE001 - the build goes on with the copies it has
         return kept, [
             _report(
@@ -669,6 +703,10 @@ def refresh(
             reports.append(_report("ok", message, own))
         if not stale:
             continue
+        if not take:
+            message = f"{names(stale)}: a newer copy, sent {offer.get('sentAt')}, to take"
+            reports.append(_report("pending", message, own))
+            continue
         try:
             kept = _refreshed(transport, kept, index, user, offer, set(stale))
         except Exception as exc:  # noqa: BLE001 - one bad copy must not fail the whole build
@@ -682,7 +720,9 @@ def refresh(
         reports.append(_report("ok", message, own))
     if adding:
         present = {i["id"] for i in kept.get("instances", [])} | set(own_ids)
-        kept, added = _add_new(transport, kept, index, user, found, allowed, present, own)
+        kept, added = _add_new(
+            transport, kept, index, user, found, allowed, present, own, take=take
+        )
         reports.extend(added)
     return kept, reports
 
@@ -705,6 +745,8 @@ def _add_new(
     allowed: set[str] | None,
     present: set[str],
     own: str | None,
+    *,
+    take: bool = True,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """``kept`` with the stacks not in it yet that an allowed host (any, with ``allowed``
     None) sent (see refresh)."""
@@ -759,6 +801,10 @@ def _add_new(
             reports.append(_report("skipped", message, own))
             continue
         offer = step["offer"]
+        if not take:
+            message = f"{names(ids)}: new, sent by {offer['host']}, to add"
+            reports.append(_report("pending", message, own))
+            continue
         try:
             kept = _refreshed(transport, kept, index, user, offer, set(ids))
         except Exception as exc:  # noqa: BLE001 - one bad copy must not fail the whole build
@@ -773,3 +819,277 @@ def _add_new(
         )
         reports.append(_report("ok", message, own))
     return kept, reports
+
+
+# --- checking the index on a schedule (| delvecatimport) ---------------------------------
+
+# The app's document for the last check (the Build page shows it). Not the "build" status:
+# that one keeps the last build, whose options the Build page starts from.
+CHECK = "indexImport"
+# Lines of a build report that a check writes again: the refresh, and the imported
+# stacks' apps compared with Splunkbase.
+CHECK_REPORTS = ("exchange.refresh", "splunkbase.imported")
+# The step a check's claim names, by which a build knows to wait for it (see wait_for_check).
+CHECK_STEP = "importing catalog updates from index"
+# How long a build waits for a check that is writing the catalog before it gives up.
+CHECK_WAIT = 600  # seconds
+CHECK_POLL = 2  # seconds between looks while it waits
+_sleep = time.sleep  # (tests replace it)
+
+
+def checking(status: dict[str, Any] | None) -> bool:
+    """Whether ``status`` is the claim of a check (| delvecatimport) writing the catalog."""
+    status = status or {}
+    return status.get("state") == "importing" and str(status.get("step") or "").startswith(
+        CHECK_STEP
+    )
+
+
+def wait_for_check(
+    transport: Any,
+    status: dict[str, Any] | None,
+    app: str = "delvecat",
+    collection: str = "delvecat_catalog",
+    *,
+    wait: float = CHECK_WAIT,
+    sleep: Any = None,
+) -> dict[str, Any] | None:
+    """For a build about to start: while a check holds the catalog to write what it took
+    (it takes it only for that, after it has read the index), wait for it rather than fail,
+    so that a scheduled build is not lost to a check that happened to be publishing. Up to
+    ``wait`` seconds; returns the status as it is then, for the build to claim or refuse."""
+    end = time.monotonic() + wait
+    while checking(status) and holder(transport, status) and time.monotonic() < end:
+        (sleep or _sleep)(CHECK_POLL)
+        status = read_status(transport, app, collection)
+    return status
+
+
+def _seen_of(bundle: dict[str, Any], generation: Any) -> dict[str, Any] | None:
+    """What a check needs of the catalog published as ``generation`` to tell whether the
+    index holds anything new: this stack's own ids, and the imported stacks with their
+    marks (a few lines however large the catalog)."""
+    own = own_instances(bundle)
+    if not generation or not own:
+        return None
+    return {
+        "generation": str(generation),
+        "own": sorted(own),
+        "instances": [
+            {"id": i["id"], "name": i.get("name") or i["id"], "imported": i.get("imported")}
+            for i in bundle.get("instances", [])
+            if i.get("id") not in own
+        ],
+    }
+
+
+def _seen(doc: Any, generation: str | None) -> dict[str, Any] | None:
+    """The last check's ``seen``, if it is of the catalog published now and well formed
+    (the document is in a collection others can write: anything else is not used)."""
+    seen = doc.get("seen") if isinstance(doc, dict) else None
+    if not isinstance(seen, dict) or not generation or seen.get("generation") != generation:
+        return None
+    own, insts = seen.get("own"), seen.get("instances")
+    if not (isinstance(own, list) and own and all(isinstance(i, str) for i in own)):
+        return None
+    if not isinstance(insts, list) or not all(
+        isinstance(i, dict)
+        and isinstance(i.get("id"), str)
+        and isinstance(i.get("imported") or {}, dict)
+        for i in insts
+    ):
+        return None
+    return seen
+
+
+def _last_check(transport: Any, app: str, collection: str) -> Any:
+    try:
+        return transport.get(f"{data_path(app, collection)}/{CHECK}")
+    except EndpointNotFound:
+        return None
+
+
+def _stamp() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _imported_marks(bundle: dict[str, Any]) -> dict[str, tuple[Any, Any]]:
+    """Each imported stack, and the copy it holds (generation, host)."""
+    marks = {i["id"]: i.get("imported") or {} for i in bundle.get("instances", [])}
+    return {i: (m.get("generation"), m.get("host")) for i, m in marks.items()}
+
+
+def import_updates(
+    local: Any,
+    index: str,
+    user: str,
+    *,
+    import_new: bool = False,
+    new_hosts: Any = (),
+    sid: str | None = None,
+    app: str = "delvecat",
+    collection: str = "delvecat_catalog",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Look in ``index`` for newer copies of the stacks imported from it (from the same host
+    only), and with ``import_new`` (or ``new_hosts``, which imply it) for new stacks, as a
+    build with ``importindex`` does, and import them into the published catalog without
+    building this stack: its own instances stay as they are. Publishes only when something
+    was taken; otherwise writes nothing but the result.
+
+    The index is read and the new catalog made before the catalog is held, so a build or an
+    import is held up only while it is written; it is published only if nobody published
+    meanwhile. Not run (skipped) while a build or an import holds the catalog. Returns what
+    happened, as saved in the app's ``indexImport`` document for the Build page."""
+    check_index(index)
+    hosts = [h for h in new_hosts if h]
+    adding = bool(import_new) or bool(hosts)
+    result: dict[str, Any] = {
+        "_key": CHECK,
+        "sid": sid,
+        "user": user,
+        "index": index,
+        "importNew": adding,
+        "importHosts": hosts or None,
+        "startedAt": _stamp(),
+    }
+
+    def done(state: str, message: str, reports: Any = (), **more: Any) -> dict[str, Any]:
+        result.update(state=state, message=message, finishedAt=_stamp(), **more)
+        result["reports"] = [{"status": r["status"], "message": r["message"]} for r in reports][:50]
+        save_doc(local, result, app, collection)
+        return result
+
+    try:
+        # What the last check knew of the catalog it saw, kept for the next one while that
+        # catalog is the one published (it is checked against it before it is used).
+        last = _last_check(local, app, collection)
+        if isinstance(last, dict) and isinstance(last.get("seen"), dict):
+            result["seen"] = last["seen"]
+        if who := holder(local, read_status(local, app, collection)):
+            return done("skipped", f"not checked: {who}")
+        # Read before the catalog, so that a catalog published since is noticed.
+        generation = published_generation(local, app, collection)
+        # Most checks find nothing new: then the catalog (it can be large) is not read.
+        seen = _seen(last, generation)
+        found = None
+        if seen is not None:
+            try:
+                found = offers(local, index)
+            except Exception:  # noqa: BLE001 - the whole check below searches again, says why
+                found = None
+        if found is not None:
+            stub = {"instances": seen["instances"], "entities": [], "edges": []}
+            _, reports = refresh(
+                local, stub, index, user, seen["own"][0], new_hosts=hosts,
+                own_ids=seen["own"], import_new=adding, found=found, take=False,
+            )  # fmt: skip
+            if not any(r["status"] == "pending" for r in reports):
+                return done("nothing", f"nothing new in index {index}", reports)
+        try:
+            current = read_published(local, app, collection, strict=True)
+        except Unreadable as exc:
+            return done("skipped", f"not checked: {exc} (it may be being replaced)")
+        if current is None:
+            return done("skipped", "not checked: no catalog is published here yet; build one")
+        own = own_instances(current)
+        if not own:
+            return done(
+                "skipped",
+                "not checked: the catalog published here has no instance built here; build "
+                "this stack first",
+            )
+        if why := imports_refused(current, current):
+            return done("skipped", f"not checked: {why}")
+        if seen := _seen_of(current, generation):
+            result["seen"] = seen
+        first = sorted(own)[0]
+        imported = imported_instances(current, own)
+        every = {i["id"] for i in current["instances"]}
+        kept = (
+            without_instances(current, every - imported)
+            if imported
+            else {"instances": [], "entities": [], "edges": []}
+        )
+        # The same refresh as a build's: newest complete copy, same host only; new stacks
+        # only when asked, never this stack's own nor one imported already.
+        fresh, reports = refresh(
+            local, kept, index, user, first, new_hosts=hosts, own_ids=own,
+            import_new=adding, found=found,
+        )  # fmt: skip
+        before, after = _imported_marks(kept), _imported_marks(fresh)
+        added = sorted(set(after) - set(before))
+        renewed = sorted(i for i in before if after.get(i) != before[i])
+        if not added and not renewed:
+            # A copy that could not be taken, or an index that could not be searched, is
+            # not "nothing new": say why.
+            if failed := [r for r in reports if r["status"] == "failed"]:
+                return done("failed", f"nothing imported: {failed[0]['message']}", reports)
+            return done("nothing", f"nothing new in index {index}", reports)
+        reports.append(versions_report(check_versions(local, fresh), first))
+        # This stack's part as published, less the lines this check writes again.
+        mine = without_instances(current, imported) if imported else current
+        mine = {
+            **mine,
+            "ingestionReport": [
+                r
+                for r in mine.get("ingestionReport", [])
+                if r.get("connector") not in CHECK_REPORTS
+            ],
+        }
+        # Compared with the whole catalog published: this stack's objects keep their versions
+        # and first-seen dates, and the history of changes goes on, as after a build.
+        bundle, _ = rebuild(current, mine, set(), lambda _none: (fresh, []), now=now)
+        bundle["ingestionReport"] = [*bundle.get("ingestionReport", []), *reports]
+        if current.get("build"):
+            bundle["build"] = current["build"]  # the last build's time: this was no build
+        name = {i["id"]: i.get("name") or i["id"] for i in fresh["instances"]}
+        taken = {"added": [name[i] for i in added], "refreshed": [name[i] for i in renewed]}
+        claim = Claim(local, user, f"{CHECK_STEP} {index}", app=app, collection=collection)
+        try:
+            claim.take()
+        except Busy as exc:
+            return done("skipped", f"updates found but not imported: {exc}", reports, **taken)
+        try:
+            if published_generation(local, app, collection) != generation:
+                return done(
+                    "skipped",
+                    "updates found but not imported: the catalog was published again "
+                    "meanwhile; the next check takes them",
+                    reports,
+                    **taken,
+                )
+            try:
+                pointer = publish_bundle(
+                    bundle,
+                    local,
+                    app,
+                    collection,
+                    extra={"publishedBy": user, "importedFrom": f"index {index}"},
+                    log=lambda _m: None,
+                    hold=claim,
+                )
+            except Busy as exc:
+                # A build took the catalog between the claim and the switch: its turn.
+                return done("skipped", f"updates found but not imported: {exc}", reports, **taken)
+        finally:
+            claim.release()
+        if seen := _seen_of(bundle, pointer.get("generation")):
+            result["seen"] = seen
+        said = [
+            f"added {', '.join(taken['added'])}" if added else "",
+            f"refreshed {', '.join(taken['refreshed'])}" if renewed else "",
+        ]
+        return done(
+            "imported",
+            f"{' and '.join(s for s in said if s)} from index {index}",
+            reports,
+            generation=pointer.get("generation"),
+            entities=pointer.get("entities"),
+            **taken,
+        )
+    except Exception as exc:
+        if "state" not in result:  # not when saving the result itself failed
+            with contextlib.suppress(Exception):  # report the original error, not this one
+                done("failed", str(exc)[:2000])
+        raise

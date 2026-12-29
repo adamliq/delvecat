@@ -28,7 +28,12 @@ from splunklib.searchcommands import (  # noqa: E402
 
 from delvecat_ingest import acs_store  # noqa: E402
 from delvecat_ingest.connectors.splunk.acs_allowlists import valid_stack  # noqa: E402
-from delvecat_ingest.exchange import INDEX_NAME, export_rows, parse_hosts  # noqa: E402
+from delvecat_ingest.exchange import (  # noqa: E402
+    INDEX_NAME,
+    export_rows,
+    parse_hosts,
+    wait_for_check,
+)
 from delvecat_ingest.exchange import refresh as refresh_from_index  # noqa: E402
 from delvecat_ingest.inapp import PARTS, build_here, resolve_parts  # noqa: E402
 from delvecat_ingest.publish import (  # noqa: E402
@@ -505,8 +510,9 @@ class DelveCatBuild(GeneratingCommand):
 
     def _claim(self, transport, status):
         """One at a time: refuse while another build runs, or an import or a publish from
-        outside holds the catalog. One that died is taken over; a build whose search is
-        reported running never is, however long since it last wrote its status."""
+        outside holds the catalog (the scheduled import's is waited for, a few minutes at
+        most). One that died is taken over; a build whose search is reported running never
+        is, however long since it last wrote its status."""
         try:
             current = read_status(transport, APP, COLLECTION)
         except Exception as exc:  # noqa: BLE001
@@ -514,8 +520,12 @@ class DelveCatBuild(GeneratingCommand):
                 f"cannot use the {COLLECTION} collection: "
                 f"you need the delvecat_publisher role ({exc})"
             ) from None
-        if (current or {}).get("sid") != status["sid"] and (who := holder(transport, current)):
-            raise RuntimeError(who)
+        if (current or {}).get("sid") != status["sid"]:
+            # The scheduled import holds the catalog only while it writes what it took: wait
+            # for it, so that a scheduled build starting then is not lost until its next run.
+            current = wait_for_check(transport, current, APP, COLLECTION)
+            if who := holder(transport, current):
+                raise RuntimeError(who)
         save_doc(transport, status, APP, COLLECTION)
 
     @staticmethod

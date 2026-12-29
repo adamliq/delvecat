@@ -173,6 +173,16 @@ def read_published(
     return None
 
 
+def published_generation(
+    transport: Any, app: str = "delvecat", collection: str = "delvecat_catalog"
+) -> str | None:
+    """The generation the pointer names now (None: nothing is published). Whoever read the
+    catalog compares it again before publishing over it: a catalog published meanwhile
+    would be lost under theirs."""
+    pointer = _current(transport, data_path(app, collection), app, collection)
+    return str(pointer["generation"]) if pointer and pointer.get("generation") else None
+
+
 def save_doc(
     transport: Any,
     doc: dict[str, Any],
