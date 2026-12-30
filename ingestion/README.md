@@ -1083,7 +1083,8 @@ checked when users were not read.
 - Machine Learning Toolkit models (`mltkModels` part; `mltkModel`): one per model, from
   the model lookup files MLTK saves (`__mlspl_<model>.mlmodel`, which the `lookupFiles`
   part leaves out of the lookups and shares through the build's cache) and MLTK's REST
-  endpoint `mltk/models` where it answers (only name, app, owner, sharing and
+  endpoint `/servicesNS/<user>/Splunk_ML_Toolkit/mltk/list_models` (asked as the build
+  account) where it answers (only name, app, owner, sharing and
   algorithm; never a model file's contents, path or settings). A 404 or 403 on both
   skips the part. SPL links searches, dashboards and ad-hoc searches to models:
   `fit <Algorithm> ... into [app:]<model>` `writes` it, `apply` `reads` it and

@@ -3,14 +3,16 @@
 MLTK saves each model as a lookup file, ``__mlspl_<model>.mlmodel``, so the lookup
 table files the lookup part lists (or this part, when that one did not run) name them,
 with their app, owner and sharing; the files are never read. Where MLTK's own REST
-endpoint for models answers (``mltk/models``), the algorithm comes from it too (its
-``algo``, ``algorithm`` or ``type``), added to the file's model of that name: only the
-name, app, owner, sharing and algorithm are kept. Neither there (MLTK not
-installed, or Splunk Cloud refusing it): the part is skipped."""
+endpoint for models answers (``/servicesNS/<user>/Splunk_ML_Toolkit/mltk/list_models``,
+asked as the account running the build, so it lists the models that account can see),
+the algorithm comes from it too (its ``algo``, ``algorithm`` or ``type``), added to the
+file's model of that name: only the name, app, owner, sharing and algorithm are kept.
+Neither there (MLTK not installed, or Splunk Cloud refusing it): the part is skipped."""
 
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 from ...hidden_text import has_hidden_chars
 from ...mltk import ALGORITHM, PART, TYPE, model_name, model_of_file
@@ -19,7 +21,10 @@ from ...splunk_rest import iter_entries
 from ...transport import EndpointForbidden, EndpointNotFound
 from .common import NS, Ctx, acl, add_ko, content
 
-MODELS = f"{NS}/mltk/models"
+MLTK_APP = "Splunk_ML_Toolkit"
+# The account the build runs as fills <user>; "nobody" when Splunk does not say.
+MODELS_TEMPLATE = "/servicesNS/{user}/" + MLTK_APP + "/mltk/list_models"
+MODELS = MODELS_TEMPLATE.format(user="nobody")
 LOOKUP_FILES = f"{NS}/data/lookup-table-files"
 # The lookup part's response to /data/lookup-table-files, shared through ctx.cache.
 FILES_CACHE = "lookup-table-files"
@@ -32,6 +37,51 @@ def _algorithm(c: dict[str, Any]) -> str | None:
         if isinstance(v, str) and ALGORITHM.match(v.strip()) and not has_hidden_chars(v):
             return v.strip()
     return None
+
+
+def _builder(ctx: Ctx) -> str:
+    """The account this build runs as, for MLTK's per-user endpoint ("nobody" if unknown)."""
+    try:
+        entry = ctx.transport.get("/services/authentication/current-context")["entry"][0]
+    except (EndpointNotFound, EndpointForbidden, KeyError, IndexError, TypeError):
+        return "nobody"
+    c = content(entry)
+    name = c.get("username") or entry.get("name")
+    if not isinstance(name, str) or not name.strip() or has_hidden_chars(name):
+        return "nobody"
+    return name.strip()
+
+
+def models_path(ctx: Ctx) -> str:
+    return MODELS_TEMPLATE.format(user=quote(_builder(ctx), safe=""))
+
+
+def _models(ctx: Ctx) -> list[dict[str, Any]]:
+    """MLTK's model list. A splunkd-style feed (``entry``) is read page by page; a plain
+    list of models, or ``{"models": [...]}``, is taken as it is, each turned into an entry
+    (name, acl from its app/owner/sharing, content with its algorithm)."""
+    path = models_path(ctx)
+    body = ctx.transport.get(path, {"output_mode": "json", "count": 0})
+    if isinstance(body, dict) and "entry" in body:
+        return list(iter_entries(ctx.transport, path, {"output_mode": "json"}))
+    items = body.get("models") if isinstance(body, dict) else body
+    out: list[dict[str, Any]] = []
+    for m in items if isinstance(items, list) else []:
+        if not isinstance(m, dict) or not isinstance(m.get("name"), str):
+            continue
+        a = m.get("acl")
+        meta: dict[str, Any] = a if isinstance(a, dict) else m
+        out.append(
+            {
+                "name": m["name"],
+                "acl": {
+                    k: meta.get(k) for k in ("app", "owner", "sharing") if meta.get(k) is not None
+                },
+                "content": {k: m[k] for k in _ALGO_KEYS if k in m},
+                "updated": m.get("updated"),
+            }
+        )
+    return out
 
 
 def _lookup_files(ctx: Ctx) -> list[dict[str, Any]]:
@@ -50,7 +100,7 @@ def extract_mltk_models(ctx: Ctx, out: ExtractResult) -> int:
     rest: list[dict[str, Any]] | None
     files: list[dict[str, Any]] | None
     try:
-        rest = list(iter_entries(ctx.transport, MODELS))
+        rest = _models(ctx)
     except (EndpointNotFound, EndpointForbidden) as exc:
         rest, refused = None, exc
     try:
@@ -116,4 +166,4 @@ def extract_mltk_models(ctx: Ctx, out: ExtractResult) -> int:
     return n
 
 
-__all__ = ["MODELS", "PART", "extract_mltk_models"]
+__all__ = ["MODELS", "MODELS_TEMPLATE", "PART", "extract_mltk_models", "models_path"]

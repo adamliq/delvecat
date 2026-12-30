@@ -130,7 +130,10 @@ def test_no_mltk_is_skipped_quietly():
     )
     out = ExtractResult()
     assert mltk_models.extract_mltk_models(Ctx(t, "s", Options()), out) == 1
-    assert all(p.startswith("/servicesNS/") for p in t.paths)  # GET only, read endpoints
+    assert all(
+        p.startswith("/servicesNS/") or p == "/services/authentication/current-context"
+        for p in t.paths
+    )  # GET only, read endpoints
 
 
 def test_build_links_trainers_and_appliers_and_checks():
@@ -419,3 +422,46 @@ def test_rest_entry_in_another_app_adds_no_second_model():
         "algorithm": "KMeans",
     }
     assert by["only_rest"]["properties"] == {"source": "mltkRest"}
+
+
+def test_list_models_is_asked_as_the_build_user():
+    files = {"entry": [{"name": "__mlspl_m.mlmodel", "acl": {"app": "search", "sharing": "app"}}]}
+    path = mltk_models.MODELS_TEMPLATE.format(user="svc%20build")
+    rest = {
+        "entry": [
+            {"name": "m", "acl": {"app": "search", "sharing": "app"}, "content": {"algo": "KMeans"}}
+        ]
+    }
+    t = _Answers(
+        {
+            "/services/authentication/current-context": {
+                "entry": [{"name": "svc build", "content": {"username": "svc build"}}]
+            },
+            path: rest,
+            mltk_models.LOOKUP_FILES: files,
+        }
+    )
+    b = _build(t, only={"mltkModels"})
+    assert path in t.paths
+    (m,) = [e for e in b["entities"] if e["type"] == "mltkModel"]
+    assert m["properties"]["algorithm"] == "KMeans"
+
+
+def test_list_models_plain_list_answer():
+    t = _Answers(
+        {
+            mltk_models.MODELS: [
+                {
+                    "name": "only_rest",
+                    "app": "search",
+                    "owner": "nobody",
+                    "sharing": "app",
+                    "algo": "LinearRegression",
+                }
+            ],
+            mltk_models.LOOKUP_FILES: {"entry": []},
+        }
+    )
+    b = _build(t, only={"mltkModels"})
+    (m,) = [e for e in b["entities"] if e["type"] == "mltkModel"]
+    assert m["name"] == "only_rest" and m["properties"]["algorithm"] == "LinearRegression"

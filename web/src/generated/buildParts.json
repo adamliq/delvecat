@@ -1269,7 +1269,11 @@
    "steps": [
     {
      "kind": "rest",
-     "name": "/services/{owner}/{app}/mltk/models"
+     "name": "/services/authentication/current-context"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/mltk/list_models"
     }
    ]
   },
