@@ -43,7 +43,7 @@ def _edges(b):
 def test_model_file_names_and_spl_names():
     assert mltk.model_of_file("__mlspl_churn.mlmodel") == "churn"
     assert mltk.model_of_file("__mlspl_a.b-c_1.mlmodel") == "a.b-c_1"
-    for other in ("churn.csv", "__mlspl_.mlmodel", "__mlspl_x.csv", None, 3, "__mlspl_a b.mlmodel"):
+    for other in ("churn.csv", "__mlspl_.mlmodel", "__mlspl_.csv", None, 3, "__mlspl_a b.mlmodel"):
         assert mltk.model_of_file(other) is None
     assert mltk.model_name("app:churn") == "churn" and mltk.model_name('"churn"') == "churn"
     assert mltk.model_name("$model$") is None and mltk.model_name("") is None
@@ -72,15 +72,17 @@ def test_spl_fit_apply_summary_are_lineage():
 def test_part_reads_rest_and_model_files_names_and_metadata_only():
     out = ExtractResult()
     ctx = Ctx(FixtureTransport(FIXTURE), "acme", Options())
-    assert mltk_models.extract_mltk_models(ctx, out) == 3
+    assert mltk_models.extract_mltk_models(ctx, out) == 4
     models = {e["name"]: e for e in out.entities}
-    assert set(models) == {"login_anomaly_model", "churn_2025", "test_kmeans"}
+    assert set(models) == {"login_anomaly_model", "churn_2025", "test_kmeans", "phishing_url_onnx"}
+    assert models["phishing_url_onnx"]["properties"]["modelType"] == "onnx"
     # MLTK's REST names the algorithm; only it is kept of the model's settings
     # (added to the model file's object: its app, owner and sharing are the file's)
     assert models["login_anomaly_model"]["properties"] == {
         "source": "lookupFile",
         "file": "__mlspl_login_anomaly_model.mlmodel",
         "algorithm": "DensityFunction",
+        "modelType": "mlspl",
     }
     private = models["test_kmeans"]
     assert private["sharing"] == "user" and private["owner"] == "jlee"
@@ -465,3 +467,80 @@ def test_list_models_plain_list_answer():
     b = _build(t, only={"mltkModels"})
     (m,) = [e for e in b["entities"] if e["type"] == "mltkModel"]
     assert m["name"] == "only_rest" and m["properties"]["algorithm"] == "LinearRegression"
+
+
+# MLTK's list_models reply, as a real install gives it (names changed).
+_LIST_MODELS = {
+    "origin": "https://localhost:8089/servicesNS/admin/Splunk_ML_Toolkit/mltk/list_models",
+    "entry": [
+        {
+            "name": "rf_model",
+            "acl": {"app": "Splunk_ML_Toolkit", "owner": "admin", "sharing": "app"},
+            "content": {
+                "algorithm": "RandomForestClassifier",
+                "model_name": "rf_model",
+                "model_type": "mlspl",
+                "features": ["feature1", "feature2"],
+                "target": "label",
+                "owner": "admin",
+                "app": "Splunk_ML_Toolkit",
+                "sharing": "app",
+                "file": "__mlspl_rf_model.csv",
+            },
+        },
+        {
+            "name": "onnx_model",
+            "acl": {"app": "Splunk_ML_Toolkit", "owner": "admin", "sharing": "user"},
+            "content": {
+                "algorithm": "ONNX",
+                "model_name": "onnx_model",
+                "model_type": "onnx",
+                "file": "__mlspl_onnx_model.onnx.mlmodel",
+                "owner": "admin",
+            },
+        },
+    ],
+    "paging": {"total": 2, "perPage": 30, "offset": 0},
+}
+
+
+def test_model_files_of_every_kind():
+    assert mltk.model_of_file("__mlspl_m.mlmodel") == "m"
+    assert mltk.model_of_file("__mlspl_onnx_model.onnx.mlmodel") == "onnx_model"
+    assert mltk.model_of_file("__mlspl_rf_model.csv") == "rf_model"
+    assert mltk.model_of_file("lookup.csv") is None
+
+
+def test_real_list_models_reply():
+    path = mltk_models.MODELS_TEMPLATE.format(user="admin")
+    files = {
+        "entry": [
+            {
+                "name": "__mlspl_rf_model.csv",
+                "acl": {"app": "Splunk_ML_Toolkit", "owner": "admin", "sharing": "app"},
+            },
+            {
+                "name": "__mlspl_onnx_model.onnx.mlmodel",
+                "acl": {"app": "Splunk_ML_Toolkit", "owner": "admin", "sharing": "user"},
+            },
+        ]
+    }
+    t = _Answers(
+        {
+            "/services/authentication/current-context": {
+                "entry": [{"name": "admin", "content": {"username": "admin"}}]
+            },
+            path: _LIST_MODELS,
+            mltk_models.LOOKUP_FILES: files,
+        }
+    )
+    b = _build(t, only={"mltkModels", "lookupFiles"})
+    models = {e["name"]: e for e in b["entities"] if e["type"] == "mltkModel"}
+    assert set(models) == {"rf_model", "onnx_model"}  # one each: the file and the REST entry merge
+    assert models["rf_model"]["properties"]["algorithm"] == "RandomForestClassifier"
+    assert models["rf_model"]["properties"]["modelType"] == "mlspl"
+    assert models["onnx_model"]["properties"]["modelType"] == "onnx"
+    text = json.dumps(list(models.values()))
+    assert "feature1" not in text and "label" not in text  # features and target are not kept
+    # Model files are models, not lookups.
+    assert not [e for e in b["entities"] if e["type"] == "lookup" and "mlspl" in e["name"]]

@@ -5,12 +5,15 @@ table files the lookup part lists (or this part, when that one did not run) name
 with their app, owner and sharing; the files are never read. Where MLTK's own REST
 endpoint for models answers (``/servicesNS/<user>/Splunk_ML_Toolkit/mltk/list_models``,
 asked as the account running the build, so it lists the models that account can see),
-the algorithm comes from it too (its ``algo``, ``algorithm`` or ``type``), added to the
-file's model of that name: only the name, app, owner, sharing and algorithm are kept.
+the algorithm comes from it too (its ``algorithm``, ``algo`` or ``type``) and the kind of
+model (``model_type``: mlspl, onnx), added to the
+file's model of that name: only the name, app, owner, sharing, algorithm and kind
+are kept (never its features or target, nor the file's contents).
 Neither there (MLTK not installed, or Splunk Cloud refusing it): the part is skipped."""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -84,6 +87,17 @@ def _models(ctx: Ctx) -> list[dict[str, Any]]:
     return out
 
 
+# MLTK's kind of model (mlspl: trained with fit; onnx: uploaded, never trained by a search).
+_MODEL_TYPE = re.compile(r"^[a-z][a-z0-9_]{0,30}$")
+
+
+def _model_type(c: dict[str, Any]) -> str | None:
+    v = c.get("model_type")
+    return (
+        v.strip().lower() if isinstance(v, str) and _MODEL_TYPE.match(v.strip().lower()) else None
+    )
+
+
 def _lookup_files(ctx: Ctx) -> list[dict[str, Any]]:
     files = ctx.cache.get(FILES_CACHE)
     if files is None:
@@ -133,19 +147,32 @@ def extract_mltk_models(ctx: Ctx, out: ExtractResult) -> int:
         if not name or has_hidden_chars(name):
             continue
         algo = _algorithm(content(e))
+        kind = _model_type(content(e))
         same = by_name.get(name, [])
         here = [f for f in same if f["app"] == acl(e)[0]] or (same if len(same) == 1 else [])
         if same:
             for f in here:
                 if algo:
                     f["props"].setdefault("algorithm", algo)
+                if kind:
+                    f["props"].setdefault("modelType", kind)
             continue
         app, owner, sharing = acl(e)
         key = (app, owner if sharing == "user" else None, name)
         if key in seen:
             continue
         seen.add(key)
-        found.append((e, name, {"source": "mltkRest", **({"algorithm": algo} if algo else {})}))
+        found.append(
+            (
+                e,
+                name,
+                {
+                    "source": "mltkRest",
+                    **({"algorithm": algo} if algo else {}),
+                    **({"modelType": kind} if kind else {}),
+                },
+            )
+        )
     for entry, name, props in found:
         # Only these: never the file's path (a user's folder names them), nor its contents.
         add_ko(

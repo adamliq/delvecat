@@ -33,7 +33,9 @@ from .model import edge as make_edge
 TYPE = "mltkModel"
 PART = "mltkModels"
 # How MLTK names a model's lookup file.
-_FILE = re.compile(r"^__mlspl_(?P<name>[^/\\]+)\.mlmodel$")
+# MLTK saves a model as __mlspl_<model>.mlmodel (an ONNX model as <model>.onnx.mlmodel;
+# older versions as <model>.csv).
+_FILE = re.compile(r"^__mlspl_(?P<name>[^/\\]+?)(?:\.onnx)?\.(?:mlmodel|csv)$", re.IGNORECASE)
 # A model name: what MLTK accepts (letters, digits, _ . -), not a $token$.
 _NAME = re.compile(r"^[A-Za-z0-9_.\-]{1,200}$")
 ALGORITHM = re.compile(r"^[A-Za-z][A-Za-z0-9_.]{0,99}$")
@@ -45,8 +47,8 @@ SHARED = "app:"
 
 
 def model_of_file(file_name: Any) -> str | None:
-    """The model a lookup file holds (``__mlspl_churn.mlmodel`` holds ``churn``); None for
-    any other file."""
+    """The model a lookup file holds (``__mlspl_churn.mlmodel``, ``__mlspl_churn.onnx.mlmodel``
+    and ``__mlspl_churn.csv`` hold ``churn``); None for any other file."""
     if not isinstance(file_name, str):
         return None
     m = _FILE.match(file_name)

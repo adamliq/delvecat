@@ -1081,7 +1081,7 @@ checked when users were not read.
   recipients, webhook URLs) are never kept nor hashed. A 404 or 403 skips the part.
   The public redaction profile drops the filter and the condition's quoted values.
 - Machine Learning Toolkit models (`mltkModels` part; `mltkModel`): one per model, from
-  the model lookup files MLTK saves (`__mlspl_<model>.mlmodel`, which the `lookupFiles`
+  the model lookup files MLTK saves (`__mlspl_<model>.mlmodel`, `.onnx.mlmodel` or an older `.csv`, which the `lookupFiles`
   part leaves out of the lookups and shares through the build's cache) and MLTK's REST
   endpoint `/servicesNS/<user>/Splunk_ML_Toolkit/mltk/list_models` (asked as the build
   account) where it answers (only name, app, owner, sharing and

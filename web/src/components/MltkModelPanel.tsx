@@ -28,15 +28,18 @@ function Links({ items, none }: { items: Entity[]; none: string }) {
  * apply and summarize it. */
 export function MltkModelPanel({ catalog, entity }: { catalog: Catalog; entity: Entity }) {
   if (entity.type !== MLTK_TYPE) return null;
-  const p = (entity.properties ?? {}) as { algorithm?: string; source?: string };
+  const p = (entity.properties ?? {}) as { algorithm?: string; source?: string; modelType?: string };
+  // An ONNX model is uploaded, not trained by a search.
+  const uploaded = p.modelType === "onnx";
   const use = modelUse(catalog, entity);
   return (
     <section>
       <h2>MLTK model</h2>
       <dl className="facts">
         <div className="fact-pair"><dt>Algorithm</dt><dd>{p.algorithm ?? <span className="muted">not known</span>}</dd></div>
+        {p.modelType && <div className="fact-pair"><dt>Kind</dt><dd>{uploaded ? "ONNX (uploaded)" : p.modelType === "mlspl" ? "MLTK (trained with fit)" : p.modelType}</dd></div>}
         {p.source && <div className="fact-pair"><dt>Found from</dt><dd>{MODEL_SOURCES[p.source] ?? p.source}</dd></div>}
-        <div className="fact-pair"><dt>Trained by</dt><dd><Links items={use.trainedBy} none="no search trains it (fit ... into)" /></dd></div>
+        <div className="fact-pair"><dt>Trained by</dt><dd><Links items={use.trainedBy} none={uploaded ? "uploaded, not trained by a search" : "no search trains it (fit ... into)"} /></dd></div>
         <div className="fact-pair"><dt>Applied by</dt><dd><Links items={use.appliedBy} none="no search applies it" /></dd></div>
         {use.summarizedBy.length > 0 && <div className="fact-pair"><dt>Summary shown by</dt><dd><Links items={use.summarizedBy} none="" /></dd></div>}
       </dl>

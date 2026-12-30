@@ -7,16 +7,27 @@
     "can_write": true,
     "modifiable": true,
     "owner": "nobody",
-    "perms": {"read": ["*"], "write": ["admin"]},
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
     "sharing": "app"
    },
    "author": "nobody",
    "content": {
-    "algo": "DensityFunction",
     "disabled": false,
     "eai:acl": null,
-    "feature_variables": ["count"],
-    "options": {"params": {"threshold": "0.005"}, "split_by": ["user"]}
+    "feature_variables": [
+     "count"
+    ],
+    "algorithm": "DensityFunction",
+    "model_name": "login_anomaly_model",
+    "model_type": "mlspl",
+    "file": "__mlspl_login_anomaly_model.mlmodel"
    },
    "id": "https://localhost:8089/servicesNS/nobody/acme_secops/mltk/models/login_anomaly_model",
    "name": "login_anomaly_model",
@@ -29,24 +40,69 @@
     "can_write": true,
     "modifiable": true,
     "owner": "nobody",
-    "perms": {"read": ["*"], "write": ["admin"]},
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
     "sharing": "app"
    },
    "author": "nobody",
    "content": {
-    "algo": "RandomForestClassifier",
     "disabled": false,
     "eai:acl": null,
-    "feature_variables": ["tenure", "monthly_charges"],
-    "target_variable": "churned"
+    "feature_variables": [
+     "tenure",
+     "monthly_charges"
+    ],
+    "target_variable": "churned",
+    "algorithm": "RandomForestClassifier",
+    "model_name": "churn_2025",
+    "model_type": "mlspl",
+    "file": "__mlspl_churn_2025.mlmodel"
    },
    "id": "https://localhost:8089/servicesNS/nobody/acme_secops/mltk/models/churn_2025",
    "name": "churn_2025",
    "updated": "2025-12-01T10:22:40+00:00"
+  },
+  {
+   "name": "phishing_url_onnx",
+   "id": "https://localhost:8089/servicesNS/admin/Splunk_ML_Toolkit/mltk/list_models/phishing_url_onnx",
+   "updated": "2026-11-20T14:00:00+00:00",
+   "author": "nobody",
+   "acl": {
+    "app": "acme_secops",
+    "owner": "nobody",
+    "sharing": "app",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    }
+   },
+   "content": {
+    "algorithm": "ONNX",
+    "model_name": "phishing_url_onnx",
+    "model_type": "onnx",
+    "file": "__mlspl_phishing_url_onnx.onnx.mlmodel",
+    "owner": "nobody"
+   }
   }
  ],
- "generator": {"build": "1b0c587000b8", "version": "9.4.17"},
+ "generator": {
+  "build": "1b0c587000b8",
+  "version": "9.4.17"
+ },
  "messages": [],
- "paging": {"offset": 0, "total": 2},
+ "paging": {
+  "offset": 0,
+  "total": 3
+ },
  "updated": "2026-11-06T07:34:37+00:00"
 }

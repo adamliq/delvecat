@@ -87,3 +87,14 @@ describe("MLTK models in the demo", () => {
     expect(render(other, MltkModelPanel)).toBe("");
   });
 });
+
+describe("MltkModelPanel kind", () => {
+  it("names an ONNX model as uploaded", () => {
+    const bundle = demoBundle();
+    const catalog = new Catalog(bundle);
+    const entity = { id: "s:mltkModel:a/m", type: "mltkModel", name: "m", properties: { modelType: "onnx", algorithm: "ONNX" } } as unknown as Entity;
+    const html = renderToStaticMarkup(<MemoryRouter><MltkModelPanel catalog={catalog} entity={entity} /></MemoryRouter>);
+    expect(html).toContain("ONNX (uploaded)");
+    expect(html).toContain("uploaded, not trained by a search");
+  });
+});
