@@ -540,6 +540,10 @@ def extract_roles(ctx: Ctx, out: ExtractResult) -> int:
                 "srchJobsQuota": c.get("srchJobsQuota"),
                 "srchDiskQuota": c.get("srchDiskQuota"),
                 "defaultApp": c.get("defaultApp") or None,
+                # A workload_pool on the role, read only where the roles endpoint gives
+                # one: authorize.conf documents no such setting in 9.x (roles are placed
+                # by role= terms in workload rules), so on most stacks this stays unset.
+                "workloadPool": str(c.get("workload_pool") or "").strip() or None,
             },
         )
         # Effective access: the role's own patterns, then those only inherited from imported

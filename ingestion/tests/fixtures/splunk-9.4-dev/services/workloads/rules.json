@@ -1,0 +1,357 @@
+{
+ "links": {},
+ "origin": "https://localhost:8089/services/workloads/rules",
+ "updated": "2026-12-28T10:00:00+00:00",
+ "generator": {
+  "build": "e2b5bc7c0e2a",
+  "version": "9.4.1"
+ },
+ "entry": [
+  {
+   "name": "soc_detections",
+   "id": "https://localhost:8089/services/workloads/rules/soc_detections",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/rules/soc_detections",
+    "list": "/services/workloads/rules/soc_detections"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "predicate": "app=SplunkEnterpriseSecuritySuite OR app=DA-ESS-ContentUpdate OR role=acme_soc",
+    "workload_pool": "high_perf",
+    "action": "",
+    "order": "1",
+    "schedule": "always_on",
+    "start_time": "",
+    "end_time": "",
+    "start_date": "",
+    "end_date": "",
+    "every_week_days": "",
+    "every_month_days": "",
+    "user_message": "",
+    "disabled": "0",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "web_analysts_daytime",
+   "id": "https://localhost:8089/services/workloads/rules/web_analysts_daytime",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/rules/web_analysts_daytime",
+    "list": "/services/workloads/rules/web_analysts_daytime"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "predicate": "role=acme_web_analyst AND (index=web OR index=web_summary)",
+    "workload_pool": "limited_perf",
+    "action": "",
+    "order": "2",
+    "schedule": "every_week",
+    "start_time": "08:00",
+    "end_time": "18:00",
+    "start_date": "",
+    "end_date": "",
+    "every_week_days": "1,2,3,4,5",
+    "every_month_days": "",
+    "user_message": "",
+    "disabled": "0",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "reports_service_accounts",
+   "id": "https://localhost:8089/services/workloads/rules/reports_service_accounts",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/rules/reports_service_accounts",
+    "list": "/services/workloads/rules/reports_service_accounts"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "predicate": "user=svc_reports OR user=jane.doe@acme.example",
+    "workload_pool": "reports_pool",
+    "action": "",
+    "order": "3",
+    "schedule": "always_on",
+    "start_time": "",
+    "end_time": "",
+    "start_date": "",
+    "end_date": "",
+    "every_week_days": "",
+    "every_month_days": "",
+    "user_message": "",
+    "disabled": "0",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "abort_long_adhoc_escu",
+   "id": "https://localhost:8089/services/workloads/rules/abort_long_adhoc_escu",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/rules/abort_long_adhoc_escu",
+    "list": "/services/workloads/rules/abort_long_adhoc_escu"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "predicate": "app=DA-ESS-ContentUpdate AND search_type=adhoc AND runtime>30m",
+    "workload_pool": "",
+    "action": "abort",
+    "order": "4",
+    "schedule": "always_on",
+    "start_time": "",
+    "end_time": "",
+    "start_date": "",
+    "end_date": "",
+    "every_week_days": "",
+    "every_month_days": "",
+    "user_message": "Ask jane.doe@acme.example before running long searches",
+    "disabled": "0",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "alert_long_historical",
+   "id": "https://localhost:8089/services/workloads/rules/alert_long_historical",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/rules/alert_long_historical",
+    "list": "/services/workloads/rules/alert_long_historical"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "predicate": "search_mode=historical AND runtime>2h AND NOT index=_internal",
+    "workload_pool": "",
+    "action": "alert",
+    "order": "5",
+    "schedule": "always_on",
+    "start_time": "",
+    "end_time": "",
+    "start_date": "",
+    "end_date": "",
+    "every_week_days": "",
+    "every_month_days": "",
+    "user_message": "",
+    "disabled": "0",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "move_slow_power",
+   "id": "https://localhost:8089/services/workloads/rules/move_slow_power",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/rules/move_slow_power",
+    "list": "/services/workloads/rules/move_slow_power"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "predicate": "role=power AND search_type=scheduled AND runtime>10m",
+    "workload_pool": "limited_perf",
+    "action": "move",
+    "order": "6",
+    "schedule": "always_on",
+    "start_time": "",
+    "end_time": "",
+    "start_date": "",
+    "end_date": "",
+    "every_week_days": "",
+    "every_month_days": "",
+    "user_message": "",
+    "disabled": "0",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "abort_runaway_escu",
+   "id": "https://localhost:8089/services/workloads/rules/abort_runaway_escu",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/rules/abort_runaway_escu",
+    "list": "/services/workloads/rules/abort_runaway_escu"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "predicate": "app=DA-ESS-* AND runtime>4h",
+    "workload_pool": "",
+    "action": "abort",
+    "order": "7",
+    "schedule": "always_on",
+    "start_time": "",
+    "end_time": "",
+    "start_date": "",
+    "end_date": "",
+    "every_week_days": "",
+    "every_month_days": "",
+    "user_message": "Searches over four hours are stopped",
+    "disabled": "0",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "workload_rules_order",
+   "id": "https://localhost:8089/services/workloads/rules/workload_rules_order",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/rules/workload_rules_order",
+    "list": "/services/workloads/rules/workload_rules_order"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "rules": [
+     "soc_detections",
+     "web_analysts_daytime",
+     "reports_service_accounts",
+     "abort_long_adhoc_escu",
+     "alert_long_historical",
+     "move_slow_power",
+     "abort_runaway_escu"
+    ],
+    "eai:acl": null
+   }
+  }
+ ],
+ "paging": {
+  "total": 8,
+  "perPage": 30,
+  "offset": 0
+ },
+ "messages": []
+}

@@ -100,6 +100,10 @@ class Resolver:
     def candidates(self, target: Target, known: str | None = None) -> list[dict[str, Any]]:
         if target.type in SOAR_TYPES and not target.pattern:
             return self._soar(target, known)
+        if target.type == "mltkModel":  # MLTK's own lookup of [app:]<model> (mltk.py)
+            from .mltk import visible_models
+
+            return visible_models(self._by_name, target)
         if target.pattern and any(c in target.name for c in "*?"):
             return [
                 e

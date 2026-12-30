@@ -1,0 +1,118 @@
+{
+ "links": {},
+ "origin": "https://localhost:8089/services/workloads/status",
+ "updated": "2026-12-28T10:00:00+00:00",
+ "generator": {
+  "build": "e2b5bc7c0e2a",
+  "version": "9.4.1"
+ },
+ "entry": [
+  {
+   "name": "general",
+   "id": "https://localhost:8089/services/workloads/status/general",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/status/general",
+    "list": "/services/workloads/status/general"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "enabled": "1",
+    "total_cpu_cores": "8",
+    "total_mem_mb": "32000",
+    "status_message": "Workload management is running on cgroups v2",
+    "path": "/sys/fs/cgroup/splunk",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "standard_perf",
+   "id": "https://localhost:8089/services/workloads/status/standard_perf",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/status/standard_perf",
+    "list": "/services/workloads/status/standard_perf"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "cpu_percent": "41.5",
+    "mem_percent": "36.2",
+    "searches": "9",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "high_perf",
+   "id": "https://localhost:8089/services/workloads/status/high_perf",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/status/high_perf",
+    "list": "/services/workloads/status/high_perf"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "cpu_percent": "12.25",
+    "mem_percent": "9.8",
+    "searches": "4",
+    "eai:acl": null
+   }
+  }
+ ],
+ "paging": {
+  "total": 3,
+  "perPage": 30,
+  "offset": 0
+ },
+ "messages": []
+}

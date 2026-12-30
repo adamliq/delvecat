@@ -17,6 +17,7 @@ import os
 from collections import defaultdict
 from typing import Any
 
+from .mltk import run_owner
 from .model import Ref, Target, fqn
 from .model import edge as make_edge
 from .resolve import sharing_rank
@@ -235,7 +236,8 @@ def _derive_one(
                     app,
                     pattern,
                     visible_only=target_type in KNOWLEDGE_TYPES,
-                    owner=owner,
+                    # An MLTK model: the private one of the user the search runs as.
+                    owner=run_owner(e) if target_type == "mltkModel" else owner,
                 ),
                 edge_type,
                 origin="spl",

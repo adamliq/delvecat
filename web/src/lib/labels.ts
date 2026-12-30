@@ -95,6 +95,10 @@ const SPECIAL: Partial<Record<EntityType, string>> = {
   rsyslogDestination: "rsyslog destination",
   ipAllowlistSubnet: "IP Allow List Entry",
   aiAssistant: "AI Assistant",
+  workloadPool: "Workload Pool",
+  workloadRule: "Workload Rule",
+  metricAlert: "Metric Alert",
+  mltkModel: "MLTK Model",
 };
 
 /** "savedSearch" → "Saved Search" */
@@ -125,9 +129,9 @@ export const TYPE_GROUPS: [string, string[]][] = ([
   ["Data", ["index", "sourcetype", "source", "host", "field", "dataModel", "dataModelDataset", "lookup", "automaticLookup", "kvCollection", "federatedIndex", "federatedProvider", "accelerationSummary"]],
   ["Inputs and forwarding", ["input", "forwarder", "outputGroup", "addOnAccount", "streamForwarder", "streamGroup", "streamDefinition", "dmEdgeProcessor", "dmPipeline", "ipPipelines", "dmDestination", "azureDiagnosticSetting", "azureDiagnosticCategory", "azureTenant", "azureSubscription", "azureEventHub", "azureResourceGroup", "azureResourceType", "rsyslogConfig", "rsyslogDestination"]],
   ["Deployment Server", ["deploymentServer", "serverClass", "deploymentApp", "deploymentClient"]],
-  ["Searches, alerts and dashboards", ["savedSearch", "adhocSearch", "restEndpoint", "dashboard", "panel", "visualization", "navMenu", "timeRange", "scheduledView", "adaptiveResponseAction"]],
-  ["Knowledge objects", ["macro", "eventtype", "tag", "fieldAlias", "calculatedField", "fieldExtraction", "transform", "workflowAction", "searchCommand", "fieldDefinition", "multikvTable", "segmenter"]],
-  ["Platform and access", ["instance", "splunkServer", "splunkCloudTenant", "app", "user", "role", "authGroup", "authStrategy", "authToken", "capability", "fieldFilter", "restDefinition", "webExposeRule", "ipAllowlistSubnet", "aiAssistant"]],
+  ["Searches, alerts and dashboards", ["savedSearch", "adhocSearch", "restEndpoint", "dashboard", "panel", "visualization", "navMenu", "timeRange", "scheduledView", "adaptiveResponseAction", "metricAlert"]],
+  ["Knowledge objects", ["macro", "eventtype", "tag", "fieldAlias", "calculatedField", "fieldExtraction", "transform", "workflowAction", "searchCommand", "fieldDefinition", "multikvTable", "segmenter", "mltkModel"]],
+  ["Platform and access", ["instance", "splunkServer", "splunkCloudTenant", "app", "user", "role", "authGroup", "authStrategy", "authToken", "capability", "fieldFilter", "restDefinition", "webExposeRule", "ipAllowlistSubnet", "aiAssistant", "workloadPool", "workloadRule"]],
   ["Enterprise Security", ["correlationSearch", "drilldownSearch", "findingType", "riskRule", "threatIntelSource", "timSubscription", "timEnclave", "timWorkflow", "threatMatch", "uebaPipeline", "uebaDataClass", "assetIdentitySource", "analyticStory", "responseTemplate", "esReviewStatus", "esSuppression", "esAggregationRule", "esAutomationRule", "esQueue", "riskFactor"]],
   ["SOAR", ["soarPlaybook", "soarCustomFunction", "soarApp", "soarAsset", "soarLabel", "soarWorkbook", "soarRole"]],
   ["UEBA and Exposure Analytics", ["uebaDataSource", "uebaModel", "uebaAnomalyType", "uebaThreatRule", "uebaOutputConnector", "ariSource", "ariAssetType", "ariMetric", "ariExposure"]],

@@ -23,6 +23,8 @@ const STAGE: Record<string, Stage> = {
   sourcetype: "store", index: "store",
   savedSearch: "use", correlationSearch: "use", dashboard: "use", dataModel: "use", adhocSearch: "use",
   uebaDataSource: "use", dbOutput: "use", uebaOutputConnector: "use",
+  // Streaming metric alerts read metric indexes.
+  metricAlert: "use",
 };
 /** Links that carry or use data (not "contains", "memberOf" and the like). */
 const FLOW_EDGES = new Set(["feeds", "reads", "writes", "uses", "deploys"]);

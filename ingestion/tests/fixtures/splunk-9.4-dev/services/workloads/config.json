@@ -1,0 +1,52 @@
+{
+ "links": {},
+ "origin": "https://localhost:8089/services/workloads/config",
+ "updated": "2026-12-28T10:00:00+00:00",
+ "generator": {
+  "build": "e2b5bc7c0e2a",
+  "version": "9.4.1"
+ },
+ "entry": [
+  {
+   "name": "general",
+   "id": "https://localhost:8089/services/workloads/config/general",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/config/general",
+    "list": "/services/workloads/config/general"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "enabled": "1",
+    "default_pool": "standard_perf",
+    "ingest_pool": "ingest_pool",
+    "workload_pool_base_dir_name": "splunk",
+    "reason": "cgroups v2 found at /sys/fs/cgroup",
+    "eai:acl": null
+   }
+  }
+ ],
+ "paging": {
+  "total": 1,
+  "perPage": 30,
+  "offset": 0
+ },
+ "messages": []
+}

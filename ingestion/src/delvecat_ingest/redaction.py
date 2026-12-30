@@ -21,6 +21,10 @@ what their rules compare with (addresses, host name patterns, message text), the
 their checks give, regexes in templates and listening addresses go; with ``urls: drop``,
 forward targets too. Paths, rule order, properties, operators and findings stay.
 
+Streaming metric alerts: with ``hosts`` or ``users: pseudonymize``, the dimension filter
+goes (it picks hosts or accounts by name) and the quoted values of the condition become
+``"<value>"``; the metric indexes, group-by fields and action names stay.
+
 Pseudonyms are keyed hashes (HMAC-SHA256). With a stable secret salt
 (``DELVECAT_REDACT_SALT``) the same user gets the same pseudonym in every build;
 without one a random salt is used and pseudonyms change each run. An object's id is
@@ -68,6 +72,8 @@ WIN_FILTER_USER = re.compile(
     r"|\baccount\s+name\s*:",
     re.I,
 )
+# A double-quoted value in an eval expression (a metric alert's condition).
+_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
 URL_TEXT = re.compile(r"\b(?:https?|ftp)://[^\s<>\"'\])]+", re.I)
 IPV4 = re.compile(r"\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b")
 _HEX4 = "[0-9a-fA-F]{1,4}"
@@ -431,6 +437,38 @@ def _rsyslog_public(e: dict[str, Any], props: dict[str, Any], drop_targets: bool
     return n
 
 
+# user=name in a workload rule's predicate (quoted or not, = or !=).
+_WORKLOAD_USER = re.compile(r"(?i)(\buser\s*!?=\s*)(\"[^\"]*\"|'[^']*'|[^\s()\"']+)")
+
+
+def _workload_rule_users(props: dict[str, Any], rename: Callable[[str, str], str]) -> int:
+    """A workload rule with each user its predicate names as that user's pseudonym (as
+    the user object's own name), in the predicate text, its users and its excluded terms.
+    ``<user>`` (an email address, replaced when it was read) stays. Returns how many."""
+    n = 0
+
+    def one(name: str) -> str:
+        nonlocal n
+        plain = name.strip().strip("\"'").strip()
+        if not plain or plain == "<user>":
+            return plain or name
+        n += 1
+        return rename("user", plain)
+
+    if isinstance(props.get("predicate"), str):
+        props["predicate"] = _WORKLOAD_USER.sub(
+            lambda m: m.group(1) + one(m.group(2)), props["predicate"]
+        )
+    if isinstance(props.get("users"), list):
+        props["users"] = [one(str(u)) for u in props["users"]]
+    if isinstance(props.get("excludes"), list):
+        props["excludes"] = [
+            "user=" + one(str(x)[5:]) if str(x).startswith("user=") else x
+            for x in props["excludes"]
+        ]
+    return n
+
+
 def _renamed(type_: str, name: str, profile: Profile, rename: Any) -> str:
     """The name an object of this type gets under the profile (for lists that name
     objects outside the entities: removed objects, resolved findings)."""
@@ -668,6 +706,9 @@ def redact_bundle(
             for k in ("user", "issuedBy"):
                 if props.get(k):
                     props[k] = rename("user", str(props[k]))
+        if profile.users == "pseudonymize" and e["type"] == "workloadRule":
+            # The users a workload rule's predicate names (user=...), there and in its list.
+            counts["users"] += _workload_rule_users(props, rename)
         if profile.hosts == "pseudonymize":
             for k in HOST_PROPS:
                 # A Splunk server's own names (its full name may be no host's name).
@@ -892,6 +933,15 @@ def redact_bundle(
                 # the checks name the files (fw_10.1.2.3.log) as the object does
                 if "health" in e:
                     e["health"] = _rsyslog_addresses(e["health"], rename)
+        if e["type"] == "metricAlert" and (
+            profile.hosts == "pseudonymize" or profile.users == "pseudonymize"
+        ):
+            # A metric alert's dimension filter picks hosts, users or other values by name
+            # (host=web-01): dropped. Its condition's quoted values go the same way.
+            if props.pop("filter", None) is not None:
+                counts["hosts"] += 1
+            if isinstance(props.get("condition"), str):
+                props["condition"] = _QUOTED.sub('"<value>"', props["condition"])
         if profile.ips == "mask":
             props.pop("ip", None)
             # Who sent HEC requests it rejected: addresses only, nothing left to show.

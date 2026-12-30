@@ -257,6 +257,135 @@
    },
    "name": "web_status_codes.csv",
    "updated": "2026-11-06T07:33:04+00:00"
+  },
+  {
+   "acl": {
+    "app": "acme_secops",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "acme_secops",
+    "eai:data": "/opt/splunk/etc/apps/acme_secops/lookups/__mlspl_login_anomaly_model.mlmodel",
+    "eai:userName": "nobody"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/acme_secops/data/lookup-table-files/__mlspl_login_anomaly_model.mlmodel",
+   "links": {
+    "_reload": "/servicesNS/nobody/acme_secops/data/lookup-table-files/__mlspl_login_anomaly_model.mlmodel/_reload",
+    "alternate": "/servicesNS/nobody/acme_secops/data/lookup-table-files/__mlspl_login_anomaly_model.mlmodel",
+    "edit": "/servicesNS/nobody/acme_secops/data/lookup-table-files/__mlspl_login_anomaly_model.mlmodel",
+    "list": "/servicesNS/nobody/acme_secops/data/lookup-table-files/__mlspl_login_anomaly_model.mlmodel",
+    "move": "/servicesNS/nobody/acme_secops/data/lookup-table-files/__mlspl_login_anomaly_model.mlmodel/move",
+    "remove": "/servicesNS/nobody/acme_secops/data/lookup-table-files/__mlspl_login_anomaly_model.mlmodel"
+   },
+   "name": "__mlspl_login_anomaly_model.mlmodel",
+   "updated": "2026-09-14T03:00:12+00:00"
+  },
+  {
+   "acl": {
+    "app": "acme_secops",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "acme_secops",
+    "eai:data": "/opt/splunk/etc/apps/acme_secops/lookups/__mlspl_churn_2025.mlmodel",
+    "eai:userName": "nobody"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/acme_secops/data/lookup-table-files/__mlspl_churn_2025.mlmodel",
+   "links": {
+    "_reload": "/servicesNS/nobody/acme_secops/data/lookup-table-files/__mlspl_churn_2025.mlmodel/_reload",
+    "alternate": "/servicesNS/nobody/acme_secops/data/lookup-table-files/__mlspl_churn_2025.mlmodel",
+    "edit": "/servicesNS/nobody/acme_secops/data/lookup-table-files/__mlspl_churn_2025.mlmodel",
+    "list": "/servicesNS/nobody/acme_secops/data/lookup-table-files/__mlspl_churn_2025.mlmodel",
+    "move": "/servicesNS/nobody/acme_secops/data/lookup-table-files/__mlspl_churn_2025.mlmodel/move",
+    "remove": "/servicesNS/nobody/acme_secops/data/lookup-table-files/__mlspl_churn_2025.mlmodel"
+   },
+   "name": "__mlspl_churn_2025.mlmodel",
+   "updated": "2025-12-01T10:22:40+00:00"
+  },
+  {
+   "acl": {
+    "app": "search",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": false,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "jlee",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "user"
+   },
+   "author": "jlee",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "search",
+    "eai:data": "/opt/splunk/etc/users/jlee/search/lookups/__mlspl_test_kmeans.mlmodel",
+    "eai:userName": "jlee"
+   },
+   "id": "https://localhost:8089/servicesNS/jlee/search/data/lookup-table-files/__mlspl_test_kmeans.mlmodel",
+   "links": {
+    "_reload": "/servicesNS/jlee/search/data/lookup-table-files/__mlspl_test_kmeans.mlmodel/_reload",
+    "alternate": "/servicesNS/jlee/search/data/lookup-table-files/__mlspl_test_kmeans.mlmodel",
+    "edit": "/servicesNS/jlee/search/data/lookup-table-files/__mlspl_test_kmeans.mlmodel",
+    "list": "/servicesNS/jlee/search/data/lookup-table-files/__mlspl_test_kmeans.mlmodel",
+    "move": "/servicesNS/jlee/search/data/lookup-table-files/__mlspl_test_kmeans.mlmodel/move",
+    "remove": "/servicesNS/jlee/search/data/lookup-table-files/__mlspl_test_kmeans.mlmodel"
+   },
+   "name": "__mlspl_test_kmeans.mlmodel",
+   "updated": "2026-10-20T15:41:07+00:00"
   }
  ],
  "generator": {
@@ -266,7 +395,7 @@
  "messages": [],
  "paging": {
   "offset": 0,
-  "total": 6
+  "total": 9
  },
  "updated": "2026-11-06T07:34:37+00:00"
 }

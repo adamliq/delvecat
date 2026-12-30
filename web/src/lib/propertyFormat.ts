@@ -392,4 +392,8 @@ export function valueLabel(key: string | undefined, value: string): string {
 export const SHOWN_ELSEWHERE: Partial<Record<string, ReadonlySet<string>>> = {
   dataModel: new Set(["datasets"]),
   dataModelDataset: new Set(["path", "fields", "parent"]),
+  // Shown by the metric alert panel.
+  metricAlert: new Set(["metricIndexes", "filter", "groupby", "condition", "trigger", "actions", "truncated"]),
+  // Shown by the MLTK model panel.
+  mltkModel: new Set(["algorithm", "source"]),
 };

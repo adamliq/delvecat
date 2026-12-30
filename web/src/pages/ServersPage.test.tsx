@@ -216,7 +216,7 @@ describe("servers page", () => {
     // State first on the overview; identity last. Maximised, groups with a table (Indexes, HEC)
     // come after the rest of their page so they do not split its columns.
     expect(titles).toEqual(["Resources", "License", "Identity", "Data", "Data flow", "Inputs", "Indexes", "HEC", "Searches", "Apps",
-      "Data models and summaries", "Access", "Exposure", "Deployment server", "Changes since the last build", "Seen by"]);
+      "Data models and summaries", "Workload management", "Access", "Exposure", "Deployment server", "Changes since the last build", "Seen by"]);
     expect(html).toContain('aria-label="Server sections"');
     expect(html).toContain("Fold all");
     expect(html).toContain("Used a day, all license peers (30 days before today)");

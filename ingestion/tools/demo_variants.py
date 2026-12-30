@@ -29,6 +29,7 @@ from typing import Any, Callable
 
 from delvecat_ingest.bundle import content_hash, load_bundle, write_bundle
 from delvecat_ingest.health import evaluate_health
+from delvecat_ingest.model import edge
 
 Edit = Callable[[dict[str, Any]], None]
 
@@ -430,6 +431,7 @@ def costs(bundle: dict[str, Any], days: int = 30) -> None:
     (added to their app's ad-hoc and panel search time, as the build does). No real data."""
     window = f"-{days}d"
     apps = {e["name"]: e for e in bundle["entities"] if e["type"] == "app"}
+    pools = {e["id"] for e in bundle["entities"] if e["type"] == "workloadPool"}
     for e in bundle["entities"]:
         h = _hash(e["id"])
         p = e.get("properties") or {}
@@ -442,9 +444,16 @@ def costs(bundle: dict[str, Any], days: int = 30) -> None:
             )
             per_run = 2 + h % 180 if e["type"] != "correlationSearch" else 5 + h % 60
             u.update(runs=runs, runtimeSecs=round(runs * per_run, 2), runtimeWindow=window)
-            if e["type"] == "correlationSearch" or h % 3 == 0:
+            if (e["type"] == "correlationSearch" or h % 3 == 0) and not p.get("workloadPool"):
+                # A pool the fixtures set is kept; one added here gets the uses link the
+                # build makes (when the stack has that pool), so the graph matches.
                 pool = "high_perf" if e["type"] == "correlationSearch" else "standard_perf"
                 e.setdefault("properties", {})["workloadPool"] = pool
+                to = f"{e.get('instance')}:workloadPool:{pool}"
+                if to in pools and not any(
+                    x["from"] == e["id"] and x["to"] == to for x in bundle["edges"]
+                ):
+                    bundle["edges"].append(edge(e["id"], to, "uses"))
                 _restamp(e, "costs", ("dispatch",))
         elif (
             e["type"] == "dashboard"

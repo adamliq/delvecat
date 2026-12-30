@@ -1,0 +1,201 @@
+{
+ "links": {},
+ "origin": "https://localhost:8089/servicesNS/-/-/alerts/metric_alerts",
+ "updated": "2026-11-06T07:35:00+00:00",
+ "generator": {
+  "build": "fake",
+  "version": "9.4.0"
+ },
+ "entry": [
+  {
+   "acl": {
+    "app": "search",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "search",
+    "eai:userName": "nobody",
+    "label": "Search head CPU busy",
+    "description": "Average CPU use of splunkd over 90% for three evaluations in 5 minutes",
+    "metric_indexes": "_metrics",
+    "filter": "group=pipeline",
+    "groupby": "host,name",
+    "condition": "'avg(spl.mlog.thruput.cpu_seconds)' > 0.9",
+    "trigger.threshold": "3 in 5m",
+    "trigger.suppress": "15m",
+    "trigger.expires": "24h",
+    "trigger.max_tracked": "20",
+    "trigger.evaluation_per_group": "1",
+    "trigger.action_per_group": "1",
+    "actions": "email,webhook",
+    "action.email": "1",
+    "action.email.to": "noc-oncall@acme.example",
+    "action.email.subject": "CPU busy on $result.host$",
+    "action.webhook": "1",
+    "action.webhook.param.url": "https://hooks.acme.example/services/T000/B000/FAKEwebhook",
+    "splunk_ui_version": "2"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/search/alerts/metric_alerts/Search%20head%20CPU%20busy",
+   "links": {
+    "alternate": "/servicesNS/nobody/search/alerts/metric_alerts/Search%20head%20CPU%20busy"
+   },
+   "name": "Search head CPU busy",
+   "updated": "2026-10-20T08:00:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "search",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "admin",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "global"
+   },
+   "author": "admin",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "search",
+    "eai:userName": "admin",
+    "description": "Disk use of the infrastructure hosts over 95%",
+    "metric_indexes": "infra_metrics",
+    "filter": "mount=/opt",
+    "groupby": "host",
+    "condition": "'max(disk.used_pct)' > 95",
+    "trigger.threshold": "1",
+    "trigger.suppress": "1h",
+    "action.sendtophantom": "1",
+    "action.sendtophantom.param.phantom_server": "soar.acme.example",
+    "action.sendtophantom.param.sensitivity": "amber"
+   },
+   "id": "https://localhost:8089/servicesNS/admin/search/alerts/metric_alerts/Infra%20disk%20nearly%20full",
+   "links": {
+    "alternate": "/servicesNS/admin/search/alerts/metric_alerts/Infra%20disk%20nearly%20full"
+   },
+   "name": "Infra disk nearly full",
+   "updated": "2026-10-21T09:30:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "search",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "admin",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "admin",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "search",
+    "eai:userName": "admin",
+    "description": "Pods restarting more than five times",
+    "metric_indexes": "k8s_metrics",
+    "groupby": "namespace,pod",
+    "condition": "'sum(kube.pod.restarts)' > 5",
+    "trigger.threshold": "always"
+   },
+   "id": "https://localhost:8089/servicesNS/admin/search/alerts/metric_alerts/Kubernetes%20pod%20restarts",
+   "links": {
+    "alternate": "/servicesNS/admin/search/alerts/metric_alerts/Kubernetes%20pod%20restarts"
+   },
+   "name": "Kubernetes pod restarts",
+   "updated": "2026-10-22T10:15:00+00:00"
+  },
+  {
+   "acl": {
+    "app": "search",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "nobody",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "nobody",
+   "content": {
+    "disabled": true,
+    "eai:acl": null,
+    "eai:appName": "search",
+    "eai:userName": "nobody",
+    "description": "Replaced by the Monitoring Console's own memory alert",
+    "metric_indexes": "_metrics",
+    "condition": "'avg(spl.intr.resource_usage.Hostwide.data.mem_used)' > 30000",
+    "trigger.suppress": "30m",
+    "action.email": "1",
+    "action.email.to": "old-team@acme.example"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/search/alerts/metric_alerts/Legacy%20memory%20alert",
+   "links": {
+    "alternate": "/servicesNS/nobody/search/alerts/metric_alerts/Legacy%20memory%20alert"
+   },
+   "name": "Legacy memory alert",
+   "updated": "2026-03-02T12:00:00+00:00"
+  }
+ ],
+ "paging": {
+  "total": 4,
+  "perPage": 30,
+  "offset": 0
+ },
+ "messages": []
+}

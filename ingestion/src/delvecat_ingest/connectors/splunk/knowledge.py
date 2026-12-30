@@ -217,6 +217,8 @@ def extract_saved_searches(ctx: Ctx, out: ExtractResult) -> int:
                 "dataset": table_dataset(c),
                 "keyIndicator": key_indicator(c),
                 "swimLanes": swim_lanes(c),
+                # The workload pool it runs in (workload management, Splunk Enterprise).
+                "workloadPool": str(c.get("workload_pool") or "").strip() or None,
             },
             observed={"nextScheduledTime": c.get("next_scheduled_time") or None},
         )
@@ -816,7 +818,12 @@ _CSV_FILE = re.compile(r"\.csv(\.gz)?$", re.IGNORECASE)
 
 
 def extract_lookup_files(ctx: Ctx, out: ExtractResult) -> int:
-    files = list(iter_entries(ctx.transport, f"{NS}/data/lookup-table-files"))
+    from ...mltk import model_of_file
+
+    listed = list(iter_entries(ctx.transport, f"{NS}/data/lookup-table-files"))
+    ctx.cache["lookup-table-files"] = listed  # the MLTK models part reads its model files
+    # MLTK's model files (__mlspl_<model>.mlmodel) are models (mltkModel), not lookups.
+    files = [e for e in listed if model_of_file(e.get("name")) is None]
     # Files a definition already lists the fields of (Splunk reads them from the header).
     try:
         described = {

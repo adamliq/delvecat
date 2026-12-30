@@ -82,6 +82,7 @@ const USE_OF: Record<string, UseKind> = {
   dbOutput: "dbOutputs",
   spl2Module: "other",
   scheduledView: "dashboards",
+  metricAlert: "other",
 };
 
 export interface FlowIndex {

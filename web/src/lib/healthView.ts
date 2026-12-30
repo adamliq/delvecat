@@ -25,8 +25,9 @@ export interface Section {
 /** Every check belongs to one section; a check not listed goes to "Other". */
 export const SECTIONS: Section[] = [
   { id: "data", title: "Data sources", checks: ["freshness", "volume", "ingestDelay", "futureEvents", "truncated", "timestampFallback", "eventBreaking", "parsing", "parsingSettings", "unconfiguredSourcetype", "sourcetypeUnmapped", "nullQueued", "queueBlocked", "dataGaps", "defaultIndex", "duplicateMonitor", "scriptErrors", "fileErrors", "indexUnwritten", "indexUnread", "eaSourceStale", "azureEventHub", "azureToMain", "msLogGap", "addOnErrors"], empty: "Every index, sourcetype and input looks healthy." },
-  { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "fewerRuns", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertVolumeChange", "alertWentSilent", "lookbackBeyondData", "ownerCannotSearch", "ownerTimeWindowShort", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
+  { id: "searches", title: "Scheduled searches and alerts", checks: ["blindSearch", "summariesOnlyUnaccelerated", "alertActionFailed", "skipped", "lagged", "failed", "runtime", "notRunning", "fewerRuns", "coverageGap", "lateData", "windowOverlap", "busyMinute", "deferred", "realtimeScheduled", "allTime", "neverFinds", "remoteDispatch", "alertNoisy", "alertVolumeChange", "alertWentSilent", "lookbackBeyondData", "ownerCannotSearch", "ownerTimeWindowShort", "alertNoAction", "duplicateScheduled", "costlySpl", "resultsUnread", "usesDisabledSearch", "dispatchTtlLong", "metricAlertIndexMissing", "metricAlertNoData", "metricAlertNoAction", "metricAlertDisabled"], empty: "No blind, skipped, late, failing, missing, gapped, noisy, duplicate or costly scheduled searches." },
   { id: "lookups", title: "Lookups", checks: ["lookupErrors", "lookupMissingFile", "automaticLookupMissing"], empty: "No scheduled run failed on a lookup, and every lookup's file, collection and definition is there." },
+  { id: "mltk", title: "Machine Learning Toolkit", checks: ["mltkModelMissing", "mltkModelStale"], empty: "Every MLTK model a search applies is there or trained by a search, and every model applied is still retrained." },
   { id: "platform", title: "Splunk platform", checks: ["splunkdHealth", "license", "kvStore", "kvStoreNotMigrated", "defaultCertificate", "python2", "serverDown", "clusterFactorsNotMet", "peerVersionSkew", "serverHealth", "searchHeadIndexes", "versionEndOfSupport"], empty: "splunkd reports itself healthy, the license and KV store are fine, and nothing asks for Python 2." },
   { id: "forwarders", title: "Forwarders and deployment", checks: ["outputInsecure", "inputSslWeak", "outputDropsEvents", "inputSkipsData", "winEventAdLookup", "silent", "phoneHome", "deployment", "clientAppOutdated", "relay", "deploymentAppUnused", "deploymentAppWorkload", "serverClassNoClients", "scriptMissing"], empty: "Every forwarder and client reported recently." },
   { id: "db", title: "DB Connect", checks: ["dbMissing", "dbFailed", "dbNotRunning"], empty: "Every DB Connect input and output has what it needs and runs." },
@@ -44,6 +45,7 @@ export const SECTIONS: Section[] = [
   { id: "imports", title: "Imported stacks", checks: ["importStale"], empty: "Every imported stack's copy is recent." },
   { id: "apps", title: "Apps and Splunkbase", checks: ["appUpdate", "appArchived", "splunkbaseStale"], empty: "Every app found on Splunkbase is current and maintained." },
   { id: "rsyslog", title: "Syslog (rsyslog)", checks: ["rsyslogNotRead", "rsyslogHostSegment", "rsyslogRuleShadowed", "rsyslogNoStop", "rsyslogRegex", "rsyslogTemplateMissing", "rsyslogFilterInvalid", "rsyslogPathFromMessage", "rsyslogFileMode"], empty: "Every rsyslog file is read by an input with the right host, and no rule, regex, template or file mode looks wrong (only when the optional rsyslog part read a configuration)." },
+  { id: "workload", title: "Workload management", checks: ["workloadPoolMissing", "workloadRulePoolMissing", "workloadManagementOff", "workloadAbortsDetections"], empty: "Every workload pool named exists, and no abort rule stops detections." },
   { id: "other", title: "Other", checks: [], empty: "Nothing else." },
 ];
 
@@ -419,6 +421,26 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "A custom role grants capabilities that change who may do what, read secrets, run code, delete data or change the platform. Everyone holding the role, or a role that imports it, can do so.",
     fix: "Check each capability is needed; move it to a separate role given only to the people who need it, or remove it.",
   },
+  workloadPoolMissing: {
+    why: "A search, role or data model acceleration names a workload pool the stack does not have, often after a pool was renamed or removed, or a search was copied from another stack: Splunk runs its searches where the workload rules or the default pool put them, not where the setting says.",
+    fix: "Set workload_pool to a pool that exists (Settings > Workload management lists them), or clear it to use the default pool.",
+    spl: () => `| rest /services/workloads/pools splunk_server=local count=0 | table title category cpu_weight mem_weight default_category_pool`,
+  },
+  workloadRulePoolMissing: {
+    why: "A workload rule places or moves matching searches into a pool the stack does not have: the rule does not do what it says, and those searches stay where they are.",
+    fix: "Point the rule at a pool that exists, make the pool, or remove the rule (Settings > Workload management > Workload rules).",
+    spl: () => `| rest /services/workloads/rules splunk_server=local count=0 | table title predicate workload_pool action order`,
+  },
+  workloadManagementOff: {
+    why: "Workload management is turned off, so no pool limits CPU or memory and no rule applies, yet searches, roles or rules name this pool: whoever set them expects a limit or a priority that is not there.",
+    fix: "Turn workload management on (Settings > Workload management, where the host supports cgroups), or clear the pool settings that no longer apply.",
+    spl: () => `| rest /services/workloads/config splunk_server=local count=0 | table title enabled default_pool ingest_pool`,
+  },
+  workloadAbortsDetections: {
+    why: "An abort rule can match correlation searches (it names their app, or no app, and does not leave out scheduled searches): a detection the rule stops part-way finds nothing and raises no finding, with no error an analyst sees.",
+    fix: "Narrow the rule's predicate (search_type=adhoc, a runtime limit, a role) so scheduled detections are not matched, or move them to another pool instead of aborting.",
+    spl: () => `| rest /services/workloads/rules splunk_server=local count=0 | search action=abort | table title predicate order`,
+  },
   fieldFilterOnBuilder: {
     why: "Field filters apply to the account that builds the catalog unless one of its roles is exempt: the build's searches see filtered data, and Splunk restricts commands such as tstats and mstats for it, so objects and data can be missing from the catalog.",
     fix: "Exempt one of the building account's roles from the filter (field filter settings, role exemptions), then build again.",
@@ -679,6 +701,26 @@ export const REMEDIES: Record<string, Remedy> = {
     fix: "Give it an action (email, a ticket, a webhook, a risk or notable event) or turn on alert.track; if only the results matter, make it a report.",
     spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches search=${q(`title=${e.name}`)} | table title eai:acl.app eai:acl.owner actions alert.track alert_type alert_comparator alert_threshold`,
   },
+  metricAlertIndexMissing: {
+    why: "A streaming metric alert names a metric index the stack does not have, one that is disabled, or an event index: Splunk has no metrics to evaluate there, so the alert never fires on it.",
+    fix: "Point metric_indexes at the metric index the metrics really go to (create it if it is missing), or delete the alert if what it watched is gone.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/alerts/metric_alerts search=${q(`title=${e.name}`)} | table title eai:acl.app eai:acl.owner disabled metric_indexes filter groupby condition actions`,
+  },
+  metricAlertNoData: {
+    why: "The metric index a streaming metric alert reads has no data, or none recently: the alert keeps evaluating but has nothing to evaluate, so it stays quiet exactly when what it watches has stopped reporting.",
+    fix: "Check the metrics still arrive (the collector, the HEC token or the input sending them, and the index they are routed to); if the source is gone on purpose, disable or delete the alert.",
+    spl: (e) => `| mcatalog values(metric_name) WHERE index=${q(String(((e.properties as { metricIndexes?: string[] } | undefined)?.metricIndexes ?? [])[0] ?? "*"))} earliest=-24h`,
+  },
+  metricAlertNoAction: {
+    why: "The streaming metric alert has no alert action: when its condition is met, nothing is sent and nobody is told.",
+    fix: "Give it an action (email, a webhook, a ticket or SOAR), or delete it if nobody needs it.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/alerts/metric_alerts search=${q(`title=${e.name}`)} | table title eai:acl.app eai:acl.owner disabled metric_indexes filter groupby condition actions`,
+  },
+  metricAlertDisabled: {
+    why: "The streaming metric alert is disabled: Splunk does not evaluate it, so what it was meant to watch is not watched.",
+    fix: "Enable it if it is still wanted; delete it if it was replaced, so nobody believes the metric is watched.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/alerts/metric_alerts search=${q(`title=${e.name}`)} | table title eai:acl.app eai:acl.owner disabled metric_indexes filter groupby condition actions`,
+  },
   notableTitleOther: {
     why: "Analysts read the finding's title first: a title naming another detection sends them to the wrong runbook and the wrong tuning, and hides that this detection fired.",
     fix: "Change the finding title (action.notable.param.rule_title) to name this detection, keeping the $field$ tokens it needs.",
@@ -816,6 +858,16 @@ export const REMEDIES: Record<string, Remedy> = {
     why: "The definition names a file (or KV store collection) that is not there: every search and automatic lookup using it fails with \"The lookup table ... does not exist\".",
     fix: "Upload the file again (Settings, Lookups, Lookup table files), share it with the definition's app, or point the definition at the right file or collection; delete the definition if nothing needs it.",
     spl: (e) => `| rest splunk_server=local /servicesNS/-/-/data/transforms/lookups | search title=${q(e.name)} | table title eai:acl.app filename collection disabled`,
+  },
+  mltkModelMissing: {
+    why: "The search applies (or shows the summary of) an MLTK model that is not there and that no search trains: it stops with \"model does not exist\" and gives no results, so an alert built on it stays quiet.",
+    fix: "Run the training search (fit ... into the model) once, or point apply at the model's current name; a model saved without app: is private to its owner, so save it with into app:<model> to share it with the app.",
+    spl: () => `| rest splunk_server=local /servicesNS/-/-/data/lookup-table-files | search title="__mlspl_*" | table title eai:acl.app eai:acl.owner eai:acl.sharing updated`,
+  },
+  mltkModelStale: {
+    why: "No enabled search trains this model any more, yet searches still apply it: it keeps what it learned when last trained, so its predictions and outliers drift from today's data.",
+    fix: "Enable the training search (or schedule a new one with fit ... into this model), or stop applying the model if it is no longer wanted.",
+    spl: (e) => `| rest splunk_server=local /servicesNS/-/-/saved/searches | search search=${q(`*into*${e.name}*`)} | table title eai:acl.app disabled is_scheduled cron_schedule`,
   },
   automaticLookupMissing: {
     why: "The automatic lookup names a lookup definition that is not there: every search of its sourcetype shows an error, and the fields it should add are missing.",

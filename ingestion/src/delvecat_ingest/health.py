@@ -37,7 +37,9 @@ from .lineage import (
     command_names,
     federated_refs,
 )
-from .model import Target
+from .mltk import UNUSED_REASON as MLTK_UNUSED
+from .mltk import applied_models, model_checks
+from .model import Target, fqn
 from .model import edge as make_edge
 from .rba import RISK_NOISY_PER_DAY, evaluate_rba
 from .resolve import Resolver
@@ -45,6 +47,7 @@ from .rsyslog import CHECKS as RSYSLOG_CHECKS
 from .soar_health import evaluate_soar
 from .spl import analyze
 from .support import support_checks
+from .workload_health import workload_checks
 
 STALE_WARNING_HOURS = 24
 STALE_CRITICAL_HOURS = 24 * 7
@@ -809,6 +812,10 @@ def apply_usage(
     commands = command_names(entities)
     resolver = Resolver(entities)
     dashboards = {(e.get("app"), e["name"]): e for e in entities if e["type"] == "dashboard"}
+    private_models: dict[tuple[Any, str], list[dict[str, Any]]] = defaultdict(list)
+    for e in entities:
+        if e["type"] == "mltkModel" and e.get("sharing") == "user":
+            private_models[(e.get("app"), e["name"])].append(e)
     for row in adhoc:
         runs, last, app = row["runs"], row.get("lastUsed"), row.get("app")
         if row.get("dashboard") and (d := dashboards.get((app, row["dashboard"]))):
@@ -837,7 +844,11 @@ def apply_usage(
                 pattern,
                 visible_only=target_type in KNOWLEDGE_TYPES,
             )
-            for e in resolver.candidates(target):
+            found = resolver.candidates(target)
+            if not found and target_type == "mltkModel" and not name.lower().startswith("app:"):
+                # Who typed it is not known: any user's private model of that name in the app.
+                found = private_models.get((app, name), [])
+            for e in found:
                 _merge_usage(e.setdefault("usage", {}), {"adhocSearches": runs, "lastUsed": last})
 
 
@@ -2404,7 +2415,12 @@ def _blind_checks(
     detection = e["type"] == "correlationSearch"
     status = "critical" if detection else "warning"
     what = "detection" if detection else "scheduled search"
-    gaps = [f"{_label(r)} is not found" for r in lin.get("unresolved") or []]
+    # (an MLTK model not found has a finding of its own, mltkModelMissing)
+    gaps = [
+        f"{_label(r)} is not found"
+        for r in lin.get("unresolved") or []
+        if not r.startswith("mltkModel:")
+    ]
     gaps += [f"sourcetype {st} has no data" for st in lin.get("noData") or []]
     gaps += [f"index {by_id[i]['name']} is empty" for i in sorted(reads) if i in empty]
     if gaps:
@@ -4163,7 +4179,7 @@ def detection_metadata_checks(
 
 def _disabled_health(e: dict[str, Any]) -> None:
     """A disabled object gets no checks, except a disabled HEC token someone still sends
-    to: their data is lost."""
+    to (their data is lost) and a disabled metric alert (its metrics are not watched)."""
     e.pop("health", None)
     sent = (e.get("usage") or {}).get("hecRequestsToDisabled")
     if sent:
@@ -4172,6 +4188,8 @@ def _disabled_health(e: dict[str, Any]) -> None:
             "status": "warning",
             "checks": [{"check": "hecDisabledInUse", "status": "warning", "message": msg}],
         }
+    if e.get("type") == "metricAlert":
+        _metric_alert_disabled(e)
 
 
 def _forwarder_silent_checks(obs: dict[str, Any], as_of: datetime, checks: list) -> None:
@@ -4343,6 +4361,87 @@ def _role_capability_checks(e: dict[str, Any], checks: list) -> None:
             "warning",
             "Grants high-risk capabilities: " + ", ".join(sorted(risky)),
         )
+
+
+def _metric_alert_checks(e: dict[str, Any], ctx: _HealthContext, checks: list) -> None:
+    """A streaming metric alert's metric indexes (there, metric indexes, receiving data:
+    the index's own data age) and whether it does anything when it fires."""
+    from .resolve import splunk_wildcard_match
+
+    p = e.get("properties") or {}
+    inst = e.get("instance")
+    named = [n for n in p.get("metricIndexes") or [] if isinstance(n, str) and n]
+    if not named:
+        unread = p.get("unreadIndexes")
+        _check(
+            checks,
+            "metricAlertIndexMissing",
+            "critical",
+            "Names no metric index it can read"
+            + (f" ({unread} value(s) of metric_indexes are not index names)" if unread else "")
+            + ": it has nothing to evaluate and never fires",
+        )
+    elif inst in ctx.with_indexes:
+        missing, quiet = [], []
+        # Index names are compared without case, as lineage links them.
+        here = {n.lower(): n for i, n in ctx.index_names if i == inst}
+        for name in named:
+            if "*" in name:
+                if not any(splunk_wildcard_match(name, n, ignore_case=True) for n in here.values()):
+                    missing.append(f"{name} (matches no index on this stack)")
+                continue
+            actual = here.get(name.lower())
+            ix = ctx.by_id.get(fqn(inst, "index", actual)) if actual else None
+            if ix is None:
+                missing.append(f"{name} (not on this stack)")
+                continue
+            ip = ix.get("properties") or {}
+            if ix.get("disabled"):
+                missing.append(f"{name} (disabled)")
+            elif ip.get("datatype") not in (None, "metric"):
+                missing.append(f"{name} (an event index, not a metric index)")
+            elif ix["id"] in ctx.empty:
+                quiet.append((f"{name} has no data", "warning"))
+            else:
+                obs = ip.get("observed") or {}
+                age = _age_hours(ctx.as_of, obs.get("lastSeen") or obs.get("latestEvent"))
+                if age is not None and age > STALE_WARNING_HOURS:
+                    level = "critical" if age > STALE_CRITICAL_HOURS else "warning"
+                    quiet.append((f"{name} has had no new data for {_fmt_age(age)}", level))
+        if missing:
+            _check(
+                checks,
+                "metricAlertIndexMissing",
+                "critical",
+                f"Reads metric indexes it cannot evaluate: {', '.join(missing)}. "
+                "It never fires on them",
+            )
+        if quiet:
+            worst = "critical" if any(lv == "critical" for _, lv in quiet) else "warning"
+            _check(
+                checks,
+                "metricAlertNoData",
+                worst,
+                "; ".join(m for m, _ in quiet) + ": the alert has nothing to evaluate",
+            )
+    if not p.get("actions"):
+        _check(
+            checks,
+            "metricAlertNoAction",
+            "warning",
+            "A metric alert with no action (no email, webhook or other alert action): when "
+            "it fires, nobody is told",
+        )
+
+
+def _metric_alert_disabled(e: dict[str, Any]) -> None:
+    """A disabled metric alert: its metrics are not watched (any other check is left out,
+    as for every disabled object)."""
+    msg = "Disabled: Splunk does not evaluate it. Enable it, or delete it if it is not needed"
+    e["health"] = {
+        "status": "warning",
+        "checks": [{"check": "metricAlertDisabled", "status": "warning", "message": msg}],
+    }
 
 
 def _field_filter_builder_checks(checks: list) -> None:
@@ -4842,6 +4941,8 @@ def _health_context(
             rsyslog_found,
             support_checks(entities, instances, as_of, SUPPORT_ENDS_WARNING_DAYS),
             fleet_checks(entities),
+            workload_checks(entities),
+            model_checks(entities, edges or []),
         ),
     )
 
@@ -5041,6 +5142,8 @@ def _entity_checks(e: dict[str, Any], ctx: _HealthContext) -> list[dict[str, str
     _orphan_checks(e, ctx.user_names if e.get("instance") in ctx.with_users else None, checks)
     if e["type"] == "role" and e["name"] not in SPLUNK_ROLES:
         _role_capability_checks(e, checks)
+    if e["type"] == "metricAlert":
+        _metric_alert_checks(e, ctx, checks)
     if e["type"] == "fieldFilter" and (e.get("properties") or {}).get("appliesToBuilder"):
         _field_filter_builder_checks(checks)
     for found in ctx.found:
@@ -5197,6 +5300,7 @@ def mark_unused(
     views = "usageDashboardViews" in available
     # An index is "empty" only where the sourcetype inventory agrees (looks_empty).
     inventory, heads = _event_inventory(entities), _search_heads(entities)
+    applied = applied_models(entities, edges)
     n = 0
     for e in entities:
         u = e.get("usage") or {}
@@ -5240,6 +5344,8 @@ def mark_unused(
             ]
         ):
             reason = f"Authentication token: {stale[0]['message']}"
+        elif t == "mltkModel" and audit and e["id"] not in applied and not u.get("adhocSearches"):
+            reason = MLTK_UNUSED
         elif t == "accelerationSummary" and any(
             c["check"] == "summaryUnused" for c in (e.get("health") or {}).get("checks", [])
         ):

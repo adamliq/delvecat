@@ -39,6 +39,7 @@ from .health import (
 from .lineage import declared_sourcetypes, derive, record_unresolved, runtime_lookups
 from .link import link_hosts
 from .machines import SAME_MACHINE_PROPERTIES, link_same_machine
+from .mltk import fill_algorithms, runtime_models
 from .model import GLOBAL_TYPES, ExtractResult, Ref, Target
 from .model import edge as make_edge
 from .resolve import Resolver
@@ -464,6 +465,15 @@ def assemble(
     created, runtime_edges, unresolved = runtime_lookups(entities, unresolved)
     entities.extend(created)
     result.edges.extend(runtime_edges)
+    # MLTK models a search trains with no model file yet; references to models are judged
+    # only where the MLTK part listed them.
+    mltk_listed = any(
+        r.get("connector") == "splunk.mltkModels" and r.get("status") in ("ok", "partial")
+        for r in result.reports
+    )
+    created, runtime_edges, unresolved = runtime_models(entities, unresolved, mltk_listed)
+    entities.extend(created)
+    result.edges.extend(runtime_edges)
     # Input -> sourcetype references a declared stub answers stay open for a merge: another
     # stack (the indexers, the search head) may have the sourcetype itself.
     open_refs = cross_instance_refs(all_refs, unresolved)
@@ -504,6 +514,7 @@ def assemble(
             seen.add(key)
             edges.append(edge)
     tenant_services(entities, edges)
+    fill_algorithms(entities, edges)  # MLTK models: the algorithm their training search fits
     field_edges = 0
     for edge in link_fields(entities, edges):
         key = (edge["from"], edge["to"], edge["type"])

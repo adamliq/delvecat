@@ -25,6 +25,8 @@ GLOBAL_TYPES = frozenset(
         "field",
         "fieldFilter",
         "aiAssistant",
+        "workloadPool",
+        "workloadRule",
         "fieldDefinition",
         "capability",
         "authStrategy",

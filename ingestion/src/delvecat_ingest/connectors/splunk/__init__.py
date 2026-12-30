@@ -19,13 +19,16 @@ from . import (
     data_management,
     extras,
     knowledge,
+    metric_alerts,
     microsoft,
+    mltk_models,
     outputs,
     rest_exposure,
     rsyslog_part,
     server,
     spl2,
     usage,
+    workloads,
 )
 from .common import Ctx, Options
 
@@ -65,6 +68,7 @@ EXTRACTORS: dict[str, Extractor] = {
     "federated": data.extract_federated,
     "alertActions": knowledge.extract_alert_actions,
     "savedSearches": knowledge.extract_saved_searches,
+    "metricAlerts": metric_alerts.extract_metric_alerts,
     "dashboards": knowledge.extract_dashboards,
     "scheduledViews": knowledge.extract_scheduled_views,
     "macros": knowledge.extract_macros,
@@ -79,12 +83,16 @@ EXTRACTORS: dict[str, Extractor] = {
     "indexTimeRules": knowledge.extract_index_time_rules,
     "lookupFiles": knowledge.extract_lookup_files,
     "lookupDefinitions": knowledge.extract_lookup_definitions,
+    # MLTK models: the lookup files above (__mlspl_*.mlmodel) and MLTK's own REST.
+    "mltkModels": mltk_models.extract_mltk_models,
     "kvCollections": knowledge.extract_kv_collections,
     "dataModels": knowledge.extract_data_models,
     "accelerationSummaries": outputs.extract_acceleration_summaries,
     "workflowActions": knowledge.extract_workflow_actions,
     "spl2": spl2.extract_spl2,
     "dataManagementCatalog": data_management.extract_catalog_objects,
+    # After saved searches, roles and data models: links those that name a workload pool.
+    "workloads": workloads.extract_workloads,
     **extras.EXTRA_EXTRACTORS,
     "fields": data.extract_fields,
     **usage.USAGE_EXTRACTORS,

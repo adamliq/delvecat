@@ -1514,6 +1514,56 @@
   },
   {
    "acl": {
+    "app": "acme_secops",
+    "can_change_perms": true,
+    "can_list": true,
+    "can_share_app": true,
+    "can_share_global": true,
+    "can_share_user": true,
+    "can_write": true,
+    "modifiable": true,
+    "owner": "admin",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin",
+      "power"
+     ]
+    },
+    "removable": true,
+    "sharing": "app"
+   },
+   "author": "admin",
+   "content": {
+    "disabled": false,
+    "eai:acl": null,
+    "eai:appName": "acme_secops",
+    "eai:data": "<form version=\"1.1\"><label>ML Login Anomalies</label><row><panel><title>Login anomalies by user</title><table><search><query>index=os sourcetype=linux_secure action=failure | bin _time span=1h | stats count by _time, user | apply app:login_anomaly_model | where 'IsOutlier(count)'=1 | table _time user count</query><earliest>-24h</earliest><latest>now</latest></search></table></panel></row></form>",
+    "eai:digest": "5d1f0c2a9b7e4f1c8a3d6e0b2c4f7a91",
+    "eai:type": "views",
+    "eai:userName": "nobody",
+    "isDashboard": true,
+    "isVisible": true,
+    "label": "ML Login Anomalies",
+    "rootNode": "form",
+    "version": "1.1"
+   },
+   "id": "https://localhost:8089/servicesNS/nobody/acme_secops/data/ui/views/ml_login_anomalies",
+   "links": {
+    "_reload": "/servicesNS/nobody/acme_secops/data/ui/views/ml_login_anomalies/_reload",
+    "alternate": "/servicesNS/nobody/acme_secops/data/ui/views/ml_login_anomalies",
+    "edit": "/servicesNS/nobody/acme_secops/data/ui/views/ml_login_anomalies",
+    "list": "/servicesNS/nobody/acme_secops/data/ui/views/ml_login_anomalies",
+    "move": "/servicesNS/nobody/acme_secops/data/ui/views/ml_login_anomalies/move",
+    "remove": "/servicesNS/nobody/acme_secops/data/ui/views/ml_login_anomalies"
+   },
+   "name": "ml_login_anomalies",
+   "updated": "2026-11-06T01:54:21+00:00"
+  },
+  {
+   "acl": {
     "app": "acme_web",
     "can_change_perms": true,
     "can_list": true,
@@ -1714,7 +1764,7 @@
  "messages": [],
  "paging": {
   "offset": 0,
-  "total": 36
+  "total": 37
  },
  "updated": "2026-11-06T07:34:37+00:00"
 }

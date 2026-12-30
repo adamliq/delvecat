@@ -42,6 +42,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "authTokens", label: "Authentication tokens (never their values)" },
       { id: "restExposure", label: "REST definitions (restmap.conf) and Splunk Web exposure rules (web.conf expose)" },
       { id: "aiAssistant", label: "Splunk AI Assistant settings (versions, features switched on, context sources)" },
+      { id: "workloads", label: "Workload management: pools, rules and whether it is on (Splunk Enterprise; skipped on Splunk Cloud)" },
     ],
   },
   {
@@ -70,6 +71,7 @@ export const PART_GROUPS: PartGroup[] = [
     name: "Knowledge objects",
     parts: [
       { id: "savedSearches", label: "Saved searches and alerts" },
+      { id: "metricAlerts", label: "Streaming metric alerts (metric_alerts.conf: indexes, condition, trigger; actions by name only)" },
       { id: "dashboards", label: "Dashboards" },
       { id: "scheduledViews", label: "Scheduled views (dashboard PDFs by email)" },
       { id: "macros", label: "Macros" },
@@ -87,6 +89,7 @@ export const PART_GROUPS: PartGroup[] = [
       { id: "fieldDefinitions", label: "Indexed field settings (fields.conf)" },
       { id: "lookupFiles", label: "Lookup files" },
       { id: "lookupDefinitions", label: "Lookup definitions" },
+      { id: "mltkModels", label: "MLTK models (names, app, owner, algorithm; never the model files)" },
       { id: "kvCollections", label: "KV store collections" },
       { id: "dataModels", label: "Data models" },
       { id: "accelerationSummaries", label: "Acceleration summaries (data models, reports)" },

@@ -1,0 +1,187 @@
+{
+ "links": {},
+ "origin": "https://localhost:8089/services/workloads/pools",
+ "updated": "2026-12-28T10:00:00+00:00",
+ "generator": {
+  "build": "e2b5bc7c0e2a",
+  "version": "9.4.1"
+ },
+ "entry": [
+  {
+   "name": "standard_perf",
+   "id": "https://localhost:8089/services/workloads/pools/standard_perf",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/pools/standard_perf",
+    "list": "/services/workloads/pools/standard_perf"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "category": "search",
+    "cpu_weight": "70",
+    "mem_weight": "70",
+    "default_category_pool": "1",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "high_perf",
+   "id": "https://localhost:8089/services/workloads/pools/high_perf",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/pools/high_perf",
+    "list": "/services/workloads/pools/high_perf"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "category": "search",
+    "cpu_weight": "20",
+    "mem_weight": "20",
+    "default_category_pool": "0",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "limited_perf",
+   "id": "https://localhost:8089/services/workloads/pools/limited_perf",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/pools/limited_perf",
+    "list": "/services/workloads/pools/limited_perf"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "category": "search",
+    "cpu_weight": "10",
+    "mem_weight": "10",
+    "default_category_pool": "0",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "ingest_pool",
+   "id": "https://localhost:8089/services/workloads/pools/ingest_pool",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/pools/ingest_pool",
+    "list": "/services/workloads/pools/ingest_pool"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "category": "ingest",
+    "cpu_weight": "100",
+    "mem_weight": "100",
+    "default_category_pool": "1",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "misc_pool",
+   "id": "https://localhost:8089/services/workloads/pools/misc_pool",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/pools/misc_pool",
+    "list": "/services/workloads/pools/misc_pool"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "category": "misc",
+    "cpu_weight": "100",
+    "mem_weight": "100",
+    "default_category_pool": "1",
+    "eai:acl": null
+   }
+  }
+ ],
+ "paging": {
+  "total": 5,
+  "perPage": 30,
+  "offset": 0
+ },
+ "messages": []
+}

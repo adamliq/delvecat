@@ -1213,6 +1213,24 @@
     }
    ]
   },
+  "metricAlerts": {
+   "instanceFacts": [],
+   "links": [
+    "app contains metricAlert",
+    "metricAlert reads index",
+    "metricAlert triggers adaptiveResponseAction"
+   ],
+   "measures": [],
+   "objects": [
+    "metricAlert"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/alerts/metric_alerts"
+    }
+   ]
+  },
   "microsoftAccounts": {
    "instanceFacts": [],
    "links": [
@@ -1236,6 +1254,22 @@
     {
      "kind": "rest",
      "name": "/services/{owner}/{app}/{name}"
+    }
+   ]
+  },
+  "mltkModels": {
+   "instanceFacts": [],
+   "links": [
+    "app contains mltkModel"
+   ],
+   "measures": [],
+   "objects": [
+    "mltkModel"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/{owner}/{app}/mltk/models"
     }
    ]
   },
@@ -2181,6 +2215,44 @@
     {
      "kind": "rest",
      "name": "/services/{owner}/{app}/data/ui/workflow-actions"
+    }
+   ]
+  },
+  "workloads": {
+   "instanceFacts": [
+    "properties"
+   ],
+   "links": [
+    "workloadRule uses app",
+    "workloadRule uses index",
+    "workloadRule uses role",
+    "workloadRule uses workloadPool"
+   ],
+   "measures": [],
+   "objects": [
+    "workloadPool",
+    "workloadRule"
+   ],
+   "steps": [
+    {
+     "kind": "rest",
+     "name": "/services/workloads/categories"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/workloads/config"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/workloads/pools"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/workloads/rules"
+    },
+    {
+     "kind": "rest",
+     "name": "/services/workloads/status"
     }
    ]
   }

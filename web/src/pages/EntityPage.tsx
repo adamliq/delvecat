@@ -19,6 +19,7 @@ import { DetectionExtras } from "../components/DetectionExtras";
 import { DetectionValuePanel } from "../components/DetectionValuePanel";
 import { OwnsPanel } from "../components/OwnsPanel";
 import { IndexAccessPanel } from "../components/IndexAccessPanel";
+import { IndexMetricAlerts, MetricAlertPanel } from "../components/MetricAlertPanel";
 import { tenantIdOf } from "../lib/azureTenants";
 import { SoarPanel } from "../components/SoarPanel";
 import { isSoarObject, playbookState, productOf, STATELESS_TYPES } from "../lib/soar";
@@ -60,6 +61,8 @@ import { useFlow } from "../lib/useFlow";
 import { effectiveDescription } from "../lib/annotate";
 import { PropContext, PropValue } from "../components/PropValue";
 import { DeployedBy } from "../components/DeployedBy";
+import { WorkloadPanel } from "../components/WorkloadPanel";
+import { MltkModelPanel, SearchModels } from "../components/MltkModelPanel";
 import { rsyslogOwnKeys } from "../lib/rsyslogKeys";
 import { SectionNav } from "../components/SectionNav";
 import { SplCode } from "../components/SplCode";
@@ -384,6 +387,9 @@ export function EntityPage() {
           }} />}
 
           {entity.type === "input" && <DeployedBy catalog={catalog} entity={entity} />}
+          <WorkloadPanel catalog={catalog} entity={entity} />
+          <MltkModelPanel catalog={catalog} entity={entity} />
+          <SearchModels catalog={catalog} entity={entity} />
           {(entity.type === "rsyslogConfig" || entity.type === "rsyslogDestination") && (
             <Suspense fallback={<p className="muted" role="status">Loading the rsyslog panel…</p>}>
               {entity.type === "rsyslogConfig" ? <RsyslogConfigPanel catalog={catalog} entity={entity} /> : <RsyslogDestinationPanel catalog={catalog} entity={entity} />}
@@ -407,12 +413,15 @@ export function EntityPage() {
 
           <FieldPanel catalog={catalog} entity={entity} />
 
+          <MetricAlertPanel catalog={catalog} entity={entity} />
+
           <PropertiesPanel catalog={catalog} entity={entity} />
 
           <OtherStacks catalog={catalog} entity={entity} />
 
           <GovernancePanel catalog={catalog} entity={entity} />
           {entity.type === "index" && <IndexAccessPanel catalog={catalog} entity={entity} />}
+          {entity.type === "index" && <IndexMetricAlerts catalog={catalog} entity={entity} />}
 
           <UsagePanel entity={entity} />
           {entity.type === "index" && <StoragePanel entity={entity} />}

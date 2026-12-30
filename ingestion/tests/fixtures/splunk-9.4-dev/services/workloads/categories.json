@@ -1,0 +1,113 @@
+{
+ "links": {},
+ "origin": "https://localhost:8089/services/workloads/categories",
+ "updated": "2026-12-28T10:00:00+00:00",
+ "generator": {
+  "build": "e2b5bc7c0e2a",
+  "version": "9.4.1"
+ },
+ "entry": [
+  {
+   "name": "search",
+   "id": "https://localhost:8089/services/workloads/categories/search",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/categories/search",
+    "list": "/services/workloads/categories/search"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "cpu_weight": "70",
+    "mem_weight": "70",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "ingest",
+   "id": "https://localhost:8089/services/workloads/categories/ingest",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/categories/ingest",
+    "list": "/services/workloads/categories/ingest"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "cpu_weight": "20",
+    "mem_weight": "20",
+    "eai:acl": null
+   }
+  },
+  {
+   "name": "misc",
+   "id": "https://localhost:8089/services/workloads/categories/misc",
+   "updated": "2026-11-20T09:12:44+00:00",
+   "links": {
+    "alternate": "/services/workloads/categories/misc",
+    "list": "/services/workloads/categories/misc"
+   },
+   "author": "system",
+   "acl": {
+    "app": "system",
+    "can_list": true,
+    "can_write": true,
+    "modifiable": false,
+    "owner": "system",
+    "perms": {
+     "read": [
+      "*"
+     ],
+     "write": [
+      "admin"
+     ]
+    },
+    "removable": false,
+    "sharing": "system"
+   },
+   "content": {
+    "cpu_weight": "10",
+    "mem_weight": "10",
+    "eai:acl": null
+   }
+  }
+ ],
+ "paging": {
+  "total": 3,
+  "perPage": 30,
+  "offset": 0
+ },
+ "messages": []
+}

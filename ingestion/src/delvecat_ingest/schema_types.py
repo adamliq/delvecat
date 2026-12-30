@@ -139,6 +139,10 @@ ENTITY_TYPES = frozenset(
         "rsyslogDestination",
         "ipAllowlistSubnet",
         "aiAssistant",
+        "workloadPool",
+        "workloadRule",
+        "metricAlert",
+        "mltkModel",
     }
 )
 

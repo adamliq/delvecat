@@ -188,6 +188,10 @@ From each search's settings, SPL and lineage, and the alert action log:
 | `automaticLookupMissing` | automatic lookup | an enabled automatic lookup names a lookup definition not found on its instance (checked only where the build listed definitions): every search of its sourcetype shows an error |
 | `windowOverlap` | scheduled search, detection | a regular schedule whose relative time range is more than 3 times the interval (the other side of `coverageGap`) |
 | `alertNoAction` | saved search | an enabled scheduled alert with no actions or SOAR target, `alert.track` off (kept as `alertTrack` on alerts) and no dashboard showing it |
+| `metricAlertIndexMissing` | metric alert | an enabled streaming metric alert names a metric index not on its stack, disabled, or an event index (critical; only where indexes were collected) |
+| `metricAlertNoData` | metric alert | a metric index an enabled metric alert reads counts no data, or its newest data is older than the stale ages (the index's own data age; critical past the critical one) |
+| `metricAlertNoAction` | metric alert | an enabled metric alert has no alert action |
+| `metricAlertDisabled` | metric alert | the metric alert is disabled (it gets no other check) |
 | `duplicateScheduled` | saved search, detection | another enabled scheduled search on the stack with the same SPL (comments and whitespace aside), cron and time range |
 | `costlySpl` | scheduled search, detection | a term starting with a wildcard in the base search (quoted text and subsearches aside), `join`/`append`/`appendcols` with a subsearch, `transaction`, `\| search` right after the base search, `dedup` or `sort` before `stats`/`chart`/`timechart`/`top`/`rare` |
 | `resultsUnread` | saved search | a scheduled search writes (collect, summary indexing, outputlookup) to an index or lookup nothing else reads (a lookup's definition and file count as one) and no ad-hoc search named; `notable` and `risk` left out; only when ad-hoc searches were counted |
@@ -1055,6 +1059,40 @@ checked when users were not read.
   a filter removes, hashes or replaces as masked (`maskedBy`); a store whose every
   sensitive column is masked is not counted as exposed (`access.masked`, with the
   exempt roles in `unmaskedRoles`).
+- Workload management (Splunk Enterprise, the `workloads` part, GET
+  `workloads/pools`, `rules`, `categories`, `config` and `status`; skipped quietly
+  where they answer 404 or 403, as on Splunk Cloud): a `workloadPool` per pool (its
+  category, CPU and memory weights, default flags, whether workload management is on,
+  numbers from the status endpoint) and a `workloadRule` per rule (predicate with
+  email addresses as `<user>`, pool, action `move`, `abort` or `alert`, schedule,
+  order, and the roles, users, apps, indexes and search types it names; the rule's
+  message to users is not kept). Rules `use` the roles, apps, indexes and pool they
+  name (not terms they exclude); saved searches, roles and data model accelerations
+  whose `workload_pool` names a pool `use` it. The stack's settings are kept as
+  `workloadManagement` on the instance. Checks: `workloadPoolMissing`,
+  `workloadRulePoolMissing`, `workloadManagementOff` and `workloadAbortsDetections`
+  (an abort rule matching the app correlation searches run in). In a public catalog
+  the users a predicate names get their pseudonyms.
+- Streaming metric alerts (`metricAlerts` part, `alerts/metric_alerts`; `metricAlert`):
+  the metric indexes (`metricIndexes`, each `reads` the index), dimension `filter`,
+  `groupby`, `condition` and `trigger` settings (`thresholdCount`, `thresholdPeriod`,
+  `suppress`, `expires`, ...), and the alert actions by name (`actions`, each
+  `triggers` the alert action). An action's own settings (`action.<name>.*`:
+  recipients, webhook URLs) are never kept nor hashed. A 404 or 403 skips the part.
+  The public redaction profile drops the filter and the condition's quoted values.
+- Machine Learning Toolkit models (`mltkModels` part; `mltkModel`): one per model, from
+  the model lookup files MLTK saves (`__mlspl_<model>.mlmodel`, which the `lookupFiles`
+  part leaves out of the lookups and shares through the build's cache) and MLTK's REST
+  endpoint `mltk/models` where it answers (only name, app, owner, sharing and
+  algorithm; never a model file's contents, path or settings). A 404 or 403 on both
+  skips the part. SPL links searches, dashboards and ad-hoc searches to models:
+  `fit <Algorithm> ... into [app:]<model>` `writes` it, `apply` `reads` it and
+  `summary` `uses` it. A model a search trains with no file yet is an object of
+  `source: trainingSearch` (mltk.py), with the algorithm its `fit` names. Checks:
+  `mltkModelMissing` (a search applies a model nothing trains and no file is there
+  for; judged only where the part ran) and `mltkModelStale` (every training search is
+  disabled while an enabled search applies the model); a model no search applies is
+  unused.
 - `fields.conf` (`fieldDefinition`): indexed fields, `INDEXED_VALUE` and tokenizers.
 - App navigation menus (`navMenu`): the dashboards and reports each menu links to.
   An unused dashboard's reason says whether a menu still links it.

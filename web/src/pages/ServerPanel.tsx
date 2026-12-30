@@ -14,6 +14,7 @@ import type { Catalog } from "../lib/catalog";
 import { CHECK_TITLES } from "../lib/findings";
 import { downloadText, seriesOfDays, toCsv } from "../lib/health";
 import { plural, typeLabel } from "../lib/labels";
+import { poolText, poolUsers, ruleAction, workloadOf, workloadSettings } from "../lib/workload";
 import { entityPath } from "../lib/routes";
 import { useFlow } from "../lib/useFlow";
 import { deploymentTier, deploymentTierText, forwardingPlace, forwardingTierText, receiveForward, receiveForwardText } from "../lib/serverTiers";
@@ -92,7 +93,7 @@ export const SECTIONS: [section: string, groups: string[]][] = [
   // State first: what is wrong shows before what the server is.
   ["Overview", ["Indexer cluster", "Resources", "License", "Service", "Identity"]],
   ["Data", ["Data", "Data flow", "Indexes", "Inputs", "HEC"]],
-  ["Workload", ["Searches", "Apps", "Data models and summaries"]],
+  ["Workload", ["Searches", "Apps", "Data models and summaries", "Workload management"]],
   ["Security", ["Access", "Exposure"]],
   ["Management", ["Deployment", "Deployment server", "Changes since the last build", "Seen by"]],
 ];
@@ -201,6 +202,7 @@ export function serverGroups(row: ServerRow, { catalog, stackName, builtAt, all 
     ["Searches", searchesGroup(catalog, row)],
     ["Apps", appsGroup(catalog, row)],
     ["Data models and summaries", summariesGroup(catalog, row)],
+    ["Workload management", workloadGroup(catalog, row)],
     ["Access", accessGroup(catalog, row, builtAt)],
     ["Exposure", exposureGroup(catalog, row)],
     ["Deployment", facts(
@@ -619,6 +621,27 @@ function appsGroup(catalog: Catalog, row: ServerRow): Fact[] {
     (a.disabled.length > 0 || a.builtInDisabled.length > 0) && rich("Disabled", (
       <>{a.disabled.length > 0 && <Links items={a.disabled} />}{a.builtInDisabled.length > 0 && <span className="muted" title={linksText(a.builtInDisabled)}>{a.disabled.length ? "and " : ""}{a.builtInDisabled.length} Splunk ships disabled</span>}</>
     ), linksText([...a.disabled, ...a.builtInDisabled])),
+  );
+}
+
+/** Workload management on the stacks built here: on or off, its pools (with how many objects
+ * name each) and its rules in the order Splunk tries them. */
+function workloadGroup(catalog: Catalog, row: ServerRow): Fact[] {
+  const here = new Set(row.built.map((i) => i.id));
+  if (!here.size) return [];
+  const { pools, rules } = workloadOf(catalog, here);
+  const settings = row.built.map((i) => workloadSettings(i)).find(Boolean);
+  if (!pools.length && !rules.length && !settings) return [];
+  const named = new Map(pools.map((p) => [p.id, poolUsers(catalog, p).length]));
+  const poolNote = (e: Entity) => ` · ${[poolText(e, settings), named.get(e.id) ? plural(named.get(e.id)!, "object") + " name it" : ""].filter(Boolean).join(" · ")}`;
+  const ruleNote = (e: Entity) => ` · ${ruleAction(e)}${e.disabled ? " · disabled" : ""}`;
+  return facts(
+    settings?.enabled !== undefined && (settings.enabled
+      ? fact("Workload management", "on")
+      : rich("Workload management", <Status tone={pools.length ? "warning" : "good"}>off</Status>, "off")),
+    settings?.categories && fact("Categories (CPU / memory)", Object.entries(settings.categories).map(([k, w]) => `${k} ${w.cpuWeight ?? "?"} / ${w.memWeight ?? "?"}`).join(", ")),
+    pools.length > 0 && rich(`Pools (${pools.length})`, <Links items={pools} note={poolNote} />, pools.map((e) => `${e.name}${poolNote(e)}`).join(", ")),
+    rules.length > 0 && rich(`Rules, in order (${rules.length})`, <Links items={rules} note={ruleNote} />, rules.map((e) => `${e.name}${ruleNote(e)}`).join(", ")),
   );
 }
 

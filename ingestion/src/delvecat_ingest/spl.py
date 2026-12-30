@@ -660,6 +660,15 @@ def _command(name: str, args: str, out: SplAnalysis) -> None:
         ref("writes", "dbOutput", _options(args).get("output"))
     elif name == "dbxlookup":
         ref("uses", "dbLookup", _options(args).get("lookup"))
+    elif name in ("fit", "apply", "summary"):
+        # MLTK: fit <Algorithm> ... into [app:]<model> trains the model, apply [app:]<model>
+        # applies it, summary [app:]<model> shows it (mltk.py).
+        from .mltk import first_arg, fit_target
+
+        # (a $token$ model is no name: model_name drops it)
+        model = fit_target(args)[1] if name == "fit" else first_arg(args)
+        edge = {"fit": "writes", "apply": "reads", "summary": "uses"}[name]
+        ref(edge, "mltkModel", model)
     elif name == "savedsearch":
         pos = _positional(args)
         ref("reads", "savedSearch", pos[0] if pos else None)
