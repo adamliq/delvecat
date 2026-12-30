@@ -15,7 +15,7 @@ const fmtAge = (iso: string | undefined, now: number) => {
 
 /** The indexes.conf settings behind the retention, named as btool shows them. */
 function SettingNames({ p }: { p: Record<string, unknown> }) {
-  const keys = ["frozenTimePeriodInSecs", "maxTotalDataSizeMB", "maxGlobalDataSizeMB"].filter((k) => typeof p[k] === "number");
+  const keys = ["frozenTimePeriodInSecs", "maxTotalDataSizeMB", "maxGlobalDataSizeMB", "maxGlobalRawDataSizeMB"].filter((k) => typeof p[k] === "number");
   if (!keys.length) return null;
   return (
     <div className="muted small">

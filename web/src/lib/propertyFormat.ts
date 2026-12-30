@@ -51,6 +51,7 @@ const LABELS: Record<string, string> = {
   retentionDays: "Retention (days)",
   maxTotalDataSizeMB: "Size limit",
   maxGlobalDataSizeMB: "Size limit (SmartStore, cluster)",
+  maxGlobalRawDataSizeMB: "Raw data limit (SmartStore, cluster)",
   frozenTimePeriodInSecs: "Retention (frozenTimePeriodInSecs)",
   frozenAction: "When data freezes",
   homePath: "Hot/warm path",

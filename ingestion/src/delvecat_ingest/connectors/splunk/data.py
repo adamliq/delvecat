@@ -270,6 +270,9 @@ def extract_indexes(ctx: Ctx, out: ExtractResult) -> int:
                 "retentionDays": round(frozen_secs / 86400, 1) if frozen_secs else None,
                 "maxTotalDataSizeMB": to_int(c.get("maxTotalDataSizeMB")),
                 "maxGlobalDataSizeMB": _cap(c.get("maxGlobalDataSizeMB")),  # SmartStore
+                # SmartStore: the cap on the raw (uncompressed) data of the index across
+                # the cluster; over it, the oldest buckets freeze, as for the size cap.
+                "maxGlobalRawDataSizeMB": _cap(c.get("maxGlobalRawDataSizeMB")),
                 "frozenTimePeriodInSecs": frozen_secs,
                 "frozenAction": storage["tiers"][-2]["action"],
                 "homePath": c.get("homePath") or None,

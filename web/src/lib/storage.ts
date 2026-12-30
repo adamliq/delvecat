@@ -85,11 +85,15 @@ export function storeText(t: Tier): string | undefined {
 export const fmtMB = (mb?: number) =>
   mb == null ? "—" : mb >= 1024 * 1024 ? `${(mb / 1024 / 1024).toFixed(1)} TB` : mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toLocaleString()} MB`;
 
-/** "365 days or 500 GB, whichever comes first". */
+/** "365 days or 500 GB, whichever comes first"; a SmartStore index's raw data cap
+ * (maxGlobalRawDataSizeMB) is a third limit: "365 days, 500 GB or 1.5 TB of raw data,
+ * whichever comes first". */
 export function retentionText(p: Record<string, unknown>): string | undefined {
   const days = p.retentionDays as number | undefined;
   const size = (p.maxGlobalDataSizeMB ?? p.maxTotalDataSizeMB) as number | undefined;
-  if (!days && !size) return undefined;
-  const parts = [days ? `${days.toLocaleString()} days` : undefined, size ? fmtMB(size) : undefined].filter(Boolean);
-  return parts.length === 2 ? `${parts[0]} or ${parts[1]}, whichever comes first` : parts[0];
+  const raw = p.maxGlobalRawDataSizeMB as number | undefined;
+  const parts = [days ? `${days.toLocaleString()} days` : undefined, size ? fmtMB(size) : undefined, raw ? `${fmtMB(raw)} of raw data` : undefined].filter(Boolean) as string[];
+  if (!parts.length) return undefined;
+  if (parts.length === 1) return parts[0];
+  return `${parts.slice(0, -1).join(", ")} or ${parts[parts.length - 1]}, whichever comes first`;
 }

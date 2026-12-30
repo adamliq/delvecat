@@ -2153,7 +2153,7 @@
     "maxConcurrentOptimizes": 6,
     "maxDataSize": "auto",
     "maxGlobalDataSizeMB": 512000,
-    "maxGlobalRawDataSizeMB": 0,
+    "maxGlobalRawDataSizeMB": 1536000,
     "maxHotBuckets": "auto",
     "maxHotIdleSecs": 0,
     "maxHotSpanSecs": 7776000,

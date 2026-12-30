@@ -13,6 +13,9 @@ describe("storage terminology", () => {
     expect(retentionText({ retentionDays: 365, maxTotalDataSizeMB: 500000 })).toBe("365 days or 488.3 GB, whichever comes first");
     expect(retentionText({ retentionDays: 90 })).toBe("90 days");
     expect(retentionText({})).toBeUndefined();
+    // SmartStore: the raw data cap is a third limit.
+    expect(retentionText({ retentionDays: 365, maxGlobalDataSizeMB: 512000, maxGlobalRawDataSizeMB: 1536000 })).toBe("365 days, 500.0 GB or 1.5 TB of raw data, whichever comes first");
+    expect(retentionText({ maxGlobalRawDataSizeMB: 2048 })).toBe("2.0 GB of raw data");
     expect(fmtMB(20)).toBe("20 MB");
   });
   it("describes object stores", () => {

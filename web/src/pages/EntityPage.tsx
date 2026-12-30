@@ -88,7 +88,7 @@ const MACHINE_TYPES = new Set(["host", "forwarder", "deploymentClient", "streamF
 const SPL_KEYS = new Set(["search", "definition", "srchFilter"]);
 // Index settings the Storage and retention section already shows.
 const STORAGE_KEYS = new Set([
-  "retentionDays", "maxTotalDataSizeMB", "maxGlobalDataSizeMB", "frozenTimePeriodInSecs", "frozenAction",
+  "retentionDays", "maxTotalDataSizeMB", "maxGlobalDataSizeMB", "maxGlobalRawDataSizeMB", "frozenTimePeriodInSecs", "frozenAction",
   "homePath", "coldPath", "thawedPath", "coldToFrozenDir", "coldToFrozenScript", "remotePath", "maxDataSize",
 ]);
 // The rsyslog panels and the rsyslog parser they run load only on rsyslog pages.

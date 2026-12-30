@@ -249,3 +249,18 @@ def test_some_input_endpoints_unreadable_is_partial():
     # A kind Splunk lists without an inputs endpoint of its own is not a failure.
     assert "checkapp" not in modular["message"]
     assert reports["otherInputs"]["status"] == "ok"
+
+
+def test_smartstore_raw_data_cap_is_kept():
+    from delvecat_ingest.connectors.splunk.common import Ctx, Options
+    from delvecat_ingest.connectors.splunk.data import extract_indexes
+    from delvecat_ingest.model import ExtractResult
+    from delvecat_ingest.transport import FixtureTransport
+
+    out = ExtractResult()
+    extract_indexes(Ctx(FixtureTransport(FIXTURE), "acme", Options()), out)
+    (infra,) = [e for e in out.entities if e["type"] == "index" and e["name"] == "infra_metrics"]
+    assert infra["properties"]["maxGlobalDataSizeMB"] == 512000
+    assert infra["properties"]["maxGlobalRawDataSizeMB"] == 1536000
+    (web,) = [e for e in out.entities if e["type"] == "index" and e["name"] == "web"]
+    assert web["properties"].get("maxGlobalRawDataSizeMB") is None  # not set: no cap
